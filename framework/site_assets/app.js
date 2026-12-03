@@ -350,22 +350,21 @@
       const db = String(b.updated_at || b.last_checkpoint || "");
       const na = epicNumOf(a);
       const nb = epicNumOf(b);
-      if (mode === "oldest") {
-        return compareDates(da, db, "asc", { num: na, key: a.id }, { num: nb, key: b.id });
+      if (mode === "oldest" || mode === "num_asc") {
+        if (na !== nb) return na - nb;
+        return compareDates(da, db, "asc", a.id, b.id);
       }
-      if (mode === "num_desc") {
-        return (nb - na) || compareDates(da, db, "desc", a.id, b.id);
-      }
-      if (mode === "num_asc") {
-        return (na - nb) || compareDates(da, db, "asc", a.id, b.id);
+      if (mode === "updated") {
+        return compareDates(da, db, "desc", { num: na, key: a.id }, { num: nb, key: b.id });
       }
       if (mode === "active") {
         const ha = healthRank[a.health] != null ? healthRank[a.health] : 9;
         const hb = healthRank[b.health] != null ? healthRank[b.health] : 9;
-        return (ha - hb) || compareDates(da, db, "desc", { num: na, key: a.id }, { num: nb, key: b.id });
+        return (ha - hb) || (nb - na) || compareDates(da, db, "desc", a.id, b.id);
       }
-      // Default: "newest"
-      return compareDates(da, db, "desc", { num: na, key: a.id }, { num: nb, key: b.id });
+      // Default: "newest" / "num_desc" — highest Epic # first (monotonic newest-created order)
+      if (nb !== na) return nb - na;
+      return compareDates(da, db, "desc", a.id, b.id);
     });
   }
 
@@ -1777,10 +1776,9 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
             <span style="font-size:11px;font-weight:600;color:var(--text-muted)">${epics.length} epics</span>
             <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)">
-              <option value="newest" ${state.epicSort === "newest" ? "selected" : ""}>Newest first</option>
-              <option value="oldest" ${state.epicSort === "oldest" ? "selected" : ""}>Oldest first</option>
-              <option value="num_desc" ${state.epicSort === "num_desc" ? "selected" : ""}>Epic # (High → Low)</option>
-              <option value="num_asc" ${state.epicSort === "num_asc" ? "selected" : ""}>Epic # (Low → High)</option>
+              <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest first (Epic # High → Low)</option>
+              <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest first (Epic # Low → High)</option>
+              <option value="updated" ${state.epicSort === "updated" ? "selected" : ""}>Recently updated</option>
               <option value="active" ${state.epicSort === "active" ? "selected" : ""}>Active / Attention first</option>
             </select>
           </div>
@@ -1789,7 +1787,9 @@
               const tot = e.status_summary.total || 0;
               const done = (e.status_summary.done || 0) + (e.status_summary.moved || 0);
               const pct = tot ? Math.round((done / tot) * 100) : 0;
-              const shortDate = String(e.updated_at || e.last_checkpoint || "").slice(0, 10);
+              const shortDate = state.epicSort === "updated"
+                ? formatTimestamp(e.updated_at || e.last_checkpoint || "")
+                : String(e.updated_at || e.last_checkpoint || "").slice(0, 10);
               return `<button type="button" class="epic-nav-item ${e.id === active.id ? "active" : ""}" data-select-epic="${esc(e.id)}">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                   <span class="pill pill-mono">${esc(e.id)}</span>
@@ -2833,7 +2833,22 @@
       // Default: "newest"
       return compareDates(da, db, "desc", a.id, b.id);
     });
-    const stale = (SNAP.audit && SNAP.audit.stale_evidence) || [];
+    const stale = ((SNAP.audit && SNAP.audit.stale_evidence) || [])
+      .filter((s) => !q || matchesQuery(`${s.uid} ${s.title} ${(s.reasons || []).join(" ")}`, q))
+      .slice()
+      .sort((a, b) => {
+        const ia = itemByUid(a.uid) || {};
+        const ib = itemByUid(b.uid) || {};
+        const na = epicNumOf(ia.epic_id ? ia : { id: a.uid });
+        const nb = epicNumOf(ib.epic_id ? ib : { id: b.uid });
+        const da = String(ia.updated_at || ia.updated || "");
+        const db = String(ib.updated_at || ib.updated || "");
+        if (state.auditSort === "oldest") {
+          return (na - nb) || compareDates(da, db, "asc", a.uid, b.uid);
+        }
+        // "newest", "epic", "standing" — newest / highest epic first
+        return (nb - na) || compareDates(da, db, "desc", a.uid, b.uid);
+      });
     const awaiting = (SNAP.audit && SNAP.audit.awaiting_owner) || [];
     const overdue = (SNAP.audit && SNAP.audit.overdue_ledger) || [];
     const inbox = SNAP.owner_inbox || [];
