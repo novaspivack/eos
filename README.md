@@ -148,7 +148,7 @@ python3 framework/epic.py site serve --writable --port 8765
 python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
 ```
 
-This copies **only** the runtime framework (`eos/`), the repo-independent agent operating rulebook (`eos/EOS_AGENT_RULES.md`), and a starter template (`AGENTS.eos.example.md`) — never your existing `AGENTS.md`, and **never** EOS's own `specs/` roadmap or `examples/` showcase demos.
+This copies **only** the runtime framework (`eos/`), the repo-independent agent operating rulebook (`eos/EOS_AGENT_RULES.md`), the optional engineering playbook (`eos/EPIC_DEVELOPMENT_DISCIPLINE.md`), and a starter template (`AGENTS.eos.example.md`) — never your existing `AGENTS.md`, and **never** EOS's own `specs/` roadmap or `examples/` showcase demos.
 
 Passing `--with-starter` scaffolds four lightweight onboarding cards (`S1-01` → `S2-02`) under `specs/EPIC_000_EOS` and `specs/EOS_HOME.md` so you immediately have a working Kanban, DAG, and setup checklist on Day 1.
 
@@ -177,16 +177,29 @@ python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrad
 
 ---
 
-## Agent Rules (Required for EOS to Work)
+## Agent Instructions, Rules & Recommended Methodologies
 
-EOS is a **file-and-protocol contract between humans and AI agents** — installing the Python CLI alone is not enough. Without explicit operating rules loaded into your agent's instructions, agents fall back to chat memory, duplicate live status into spec prose, forget to card ideas/ripples, skip checkpoints, or overwrite each other's `_eos/` edits during parallel runs.
+EOS is a **file-and-protocol contract between humans and AI agents** — installing the Python CLI alone is not enough. Without clear operating rules loaded into your agent's instructions, agents fall back to chat memory, duplicate live status into spec prose, forget to card ideas or ripples, skip checkpoints, or collide on `_eos/` edits during parallel runs.
 
-This repository ships four repo-independent instruction files:
+This repository ships **four repo-independent instruction files** under [`instructions/`](instructions/) (the first three are copied automatically by `scripts/install.py`):
 
-- **[instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md)** *(Required mechanics)* — Complete, tool-agnostic EOS operating contract headed by a **Localization Checklist** (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>`), covering file-based rehydration, single-source-of-truth separation, continuous checkpoints, zero dropped balls, Deferred Ideas promotion sync (`moved`), CRM/Watchlist/Automations ledgers, atomic `claim`/`release` cross-IDE & worktree coordination, Claimed-Card Immutability, `_eos/OWNER_INBOX.md`, and session capture.
-- **[instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** *(Recommended / Optional development discipline & rigor playbook — installed alongside `eos/EOS_AGENT_RULES.md` for on-demand reference)* — How EOS works at full power: separating finished `docs/` from active `specs/`, **Epic → Master Orchestration → Numbered Child Specs → Compact Cards**, the **Crucible** multi-specialist review methodology, **Cold-Eye & Align** audits, surgical **Architectural Hardening & Formal Verification** (CAS state machines, TLA+, Lean 4 over exported tables, chaos fuzzing, AST CI ratchets), **MIT Axiomatic Design** coupling checks, clean coding defaults (3-layer separation, no God files, role-based naming, centralized config, immutable migrations, cloud/pod resilience & horizontal scaling, exponential backoff with jitter, resumable checkpointing, centralized AI Gateway attribution, audience-scoped UI + visual QA), turn-boundary living-docs sync & `## Follow-on tasks` / `## Decisions for you` continuity, defensive safety guardrails, and **Always-On Rule Context Budget & 3-Layer Global/Sub-Rule Architecture** guidance. **Not required** — EOS works out of the box with cards alone (`spec: []`) or with your existing PRDs/RFCs/ADRs, and repos that already define their own rules take precedence with zero duplication.
-- **[instructions/AGENTS.example.md](instructions/AGENTS.example.md)** — Concise starter template to merge into your project's `AGENTS.md` (Antigravity / Codex), `CLAUDE.md` (Claude Code), or `.cursor/rules/eos.mdc` (Grok Build, formerly Cursor).
-- **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** — Ready-to-paste 3-phase agent prompt for onboarding an existing repository into EOS cleanly.
+| File | Role | When to Read & Use |
+| :--- | :--- | :--- |
+| **[`instructions/EOS_AGENT_RULES.md`](instructions/EOS_AGENT_RULES.md)** | **Required** core EOS operating contract | Wire into every EOS repo. Headed by a **Localization Checklist** (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>`). Governs file-based rehydration, single-source-of-truth separation, continuous checkpoints, zero dropped balls, Deferred Ideas promotion (`moved`), CRM/Watchlist ledgers, atomic `claim`/`release` cross-IDE coordination, Claimed-Card Immutability, `_eos/OWNER_INBOX.md`, and session capture. |
+| **[`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** | **Recommended / Optional** engineering & spec-first playbook | Installed passively alongside `eos/EOS_AGENT_RULES.md` (`0` always-on context cost; pass `--skip-discipline` on `--upgrade` to omit). Adopt selectively alongside EOS — your repo's `AGENTS.md`, `docs/000.*`, and global rules always take precedence. |
+| **[`instructions/AGENTS.example.md`](instructions/AGENTS.example.md)** | Starter repo-local rule template | Merge into your project's `AGENTS.md` (Antigravity / Codex), `CLAUDE.md` (Claude Code), or `.cursor/rules/eos.mdc` (Grok Build / Cursor). |
+| **[`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** | Existing-repo onboarding prompt | Paste into your coding agent to map an existing repo's PRDs, RFCs, ADRs, or `ROADMAP.md` cleanly into EOS without renaming existing docs. |
+
+### What's Inside the Spec-First Development Discipline (`EPIC_DEVELOPMENT_DISCIPLINE.md`)
+
+Even if you already have your own engineering workflow, **[`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** packages a complete, modular set of AI-native engineering practices you can read and adopt à la carte:
+
+- **Spec-First Hierarchy & Collision-Free Numbering:** Keep adopted documentation (`docs/` + governing `docs/000.*` standards) strictly separate from active work (`specs/`), organized as **Epic → Master Orchestration → Numbered Child Specs (`NNN_XXX`) → Compact EOS Cards** with zero duplicated status checkboxes.
+- **Adversarial Delivery Loop, Crucible & Milestone Audits:** Run pre-code adversarial spec reviews, multi-specialist **Crucible** reviews (Security, Scale/Economics, Product/UX) for high-stakes design calls, and fresh-context **Cold-Eye** (first-time user) + **Align** (spec-vs-code) audits before closing major gates.
+- **Architectural Hardening, Formal Verification & Fuzzing Toolchain:** Practical install, setup, and CI recipes for single-owner CAS state machines, discriminated-union UI reducers (`requestGen` guards), **TLA+ / TLC** (with mandatory failing `*_Buggy*.cfg` race proofs), **Lean 4** (`decide` proofs over finite tables auto-exported from live source, `0 sorry`), **Hypothesis** (Python), **fast-check** (TS/JS UI chaos), **proptest** (Rust), and **AST CI ratchets** (`state-writes`, `json-spreads`, `cross-layer-imports`, `formal-model-sync`).
+- **MIT Axiomatic Design & Production Resilience Defaults:** Run FR-vs-DP **Design Matrix** coupling reviews to untangle cyclic modules, plus universal defaults for 3-layer separation, immutable forward SQL migrations, ephemeral-pod horizontal scaling, exponential backoff with jitter, transactional outbox checkpointing, centralized `AIGateway` cost attribution, and visual UI QA.
+- **Turn-Boundary Continuity & Defensive Safety Guardrails:** End-of-turn living-docs sync, cross-surface touchpoint audits, durable follow-on carding (`## Follow-on tasks` and numbered `## Decisions for you`), plus non-negotiable guardrails against autonomous deletions, unsafe recursive deletes, cross-repo edits, and unapproved external actions.
+- **Preventing Silent Rule Eviction (3-Layer Rule Architecture):** Concrete blueprint for splitting rules into **Layer 1 (lean always-on global rules)**, **Layer 2 (zero-cost conditional/on-demand sub-rules)**, and **Layer 3 (thin repo-local `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`)** across Antigravity, Grok Build (Cursor), Claude Code, and Codex so your IDE never silently truncates rules past its always-on context cap.
 
 ---
 
@@ -202,6 +215,9 @@ This repository ships four repo-independent instruction files:
 ## Documentation
 
 - [QUICKSTART.md](QUICKSTART.md) — 5-minute CLI walkthrough
+- [instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md) — Required agent operating contract & localization checklist
+- [instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) — Recommended spec-first discipline, formal verification & fuzzing toolchain, MIT Axiomatic Design, and 3-layer agent rule architecture
+- [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) — 3-phase prompt for adopting EOS in an existing repo
 - [docs/INSTALLATION.md](docs/INSTALLATION.md) — Fresh install, `--with-starter`, rule wiring, and safe `--upgrade`
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
