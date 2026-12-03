@@ -3845,6 +3845,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_ev.add_argument("--strict", action="store_true", help="exit 1 if any stale evidence or claim bindings exist (ideal for CI ratchets)")
     st_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     st_ev.add_argument("--exclude-private", action="store_true", help="omit private streams when scanning (e.g. in CI)")
+    st_ev.add_argument("--tracked-only", action="store_true", help="skip absolute machine-local paths and gitignored artifacts (for CI runners)")
 
     st = sub.add_parser("state", parents=[common], help="regenerate the mechanical sections of STATE.md between the eos:auto markers")
     st.add_argument("--print", dest="print_only", action="store_true", help="print the generated section instead of writing STATE.md")
@@ -4016,6 +4017,7 @@ def main(argv: list[str] | None = None) -> int:
                 repo_root,
                 config_path=resolved_cfg,
                 exclude_private=args.exclude_private,
+                tracked_only=args.tracked_only,
                 epic_mod=sys.modules[__name__],
             )
             if args.as_json:

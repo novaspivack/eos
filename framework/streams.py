@@ -417,7 +417,31 @@ _EVIDENCE_LABEL_RE = re.compile(
 )
 
 
-def _check_card_evidence(epic_mod: Any, epic_obj: Any, card: Any) -> tuple[bool, list[str]]:
+def _is_gitignored(repo_root: Path, rel_path: str) -> bool:
+    """Return True if ``rel_path`` is matched by ``.gitignore`` inside ``repo_root``."""
+    import subprocess
+
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(repo_root), "check-ignore", "-q", "--", rel_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _check_card_evidence(
+    epic_mod: Any,
+    epic_obj: Any,
+    card: Any,
+    *,
+    tracked_only: bool = False,
+    repo_root: Path | None = None,
+) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     for ref in card.lst("evidence"):
         raw = ref.strip()
@@ -433,9 +457,11 @@ def _check_card_evidence(epic_mod: Any, epic_obj: Any, card: Any) -> tuple[bool,
         candidate = token
         if not candidate or ("/" not in candidate and not candidate.endswith((".md", ".json", ".py", ".txt", ".html", ".csv"))):
             continue
-        # External user-config paths (e.g. ~/.gemini/...) are outside the repo; check directly if absolute
+        # External user-config paths (e.g. ~/.gemini/...) are outside the repo; skip in CI tracked-only mode.
         cand_path = Path(candidate).expanduser()
         if cand_path.is_absolute():
+            if tracked_only:
+                continue
             if not cand_path.exists():
                 reasons.append(f"missing evidence path: {candidate}")
             continue
@@ -446,6 +472,8 @@ def _check_card_evidence(epic_mod: Any, epic_obj: Any, card: Any) -> tuple[bool,
             epic_obj.resolve_stored(candidate),
         )
         if not any(p.exists() for p in checks):
+            if tracked_only and repo_root is not None and _is_gitignored(repo_root, candidate):
+                continue
             hint = ""
             if candidate.endswith(".py"):
                 pkg_init = candidate[:-3] + "/__init__.py"
@@ -615,6 +643,7 @@ def collect_repo_snapshot(
     config_path: Path | None = None,
     extra_streams_path: Path | None = None,
     exclude_private: bool = False,
+    tracked_only: bool = False,
     epic_mod: Any | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
@@ -895,7 +924,9 @@ def collect_repo_snapshot(
             else:
                 effective_status = card.status
 
-            is_stale, stale_reasons = _check_card_evidence(epic_mod, ep, card)
+            is_stale, stale_reasons = _check_card_evidence(
+                epic_mod, ep, card, tracked_only=tracked_only, repo_root=root
+            )
             if is_stale:
                 epic_stale_cards += 1
                 stale_evidence_out.append({
@@ -1564,6 +1595,7 @@ def scan_repo_stale_evidence(
     config_path: Path | None = None,
     extra_streams_path: Path | None = None,
     exclude_private: bool = False,
+    tracked_only: bool = False,
     epic_mod: Any = None,
 ) -> list[dict[str, Any]]:
     """Fast repo-wide cross-epic scan returning all stale evidence & claim entries."""
@@ -1572,6 +1604,7 @@ def scan_repo_stale_evidence(
         config_path=config_path,
         extra_streams_path=extra_streams_path,
         exclude_private=exclude_private,
+        tracked_only=tracked_only,
         epic_mod=epic_mod,
     )
     return list((snap.get("audit") or {}).get("stale_evidence") or [])
