@@ -2,12 +2,9 @@
 
 ## Requirements
 
-Python 3.10+, Git for decision-history checks, and a local macOS/Linux filesystem.
-PyYAML 6.0.2 is the runtime dependency; pytest 8.4.2 is the tested test runner.
-Use a virtual environment and the supplied requirements. The lifecycle uses POSIX
-`flock`, hard links and filesystem synchronization; Windows and network filesystems
-have not been certified. Do not run with Python `-O`: inherited lifecycle schema
-checks include assertions.
+- **Git (required):** EOS is designed to run inside a Git repository and should **not** be used without Git. Git enforces append-only decision history (`epic.py validate --strict` verifies `_eos/DECISIONS.md` against `HEAD`), provides full rollback/audit history for card and spec changes, powers `.gitignore` isolation for private streams (`.eos-chat/`, `.eos-site/`, `eos_local_streams.yaml`), and enables branch/worktree coordination across concurrent IDEs and developers. Run `git init` before adopting EOS in a brand-new folder.
+- **Python 3.10+ & `PyYAML`:** `PyYAML` (`requirements.txt`) is the only runtime package dependency (`pytest` in `requirements-dev.txt` for tests). Use a virtual environment or named Conda environment. Do not run with Python `-O` (schema checks include assertions).
+- **Local macOS/Linux POSIX filesystem:** Locking and lifecycle storage rely on POSIX `flock`, hard links, and `fsync`; Windows and network filesystems have not been certified.
 
 The verified path is a source checkout, not a published package. No global tool,
 background service, credentials or database is installed.

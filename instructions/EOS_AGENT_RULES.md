@@ -1,6 +1,6 @@
 # EOS Agent Operating Rules (Repo-Independent Standard)
 
-> **Why this file matters:** EOS is not just a Python CLI—it is an operating contract between humans, Git-versioned files, and AI coding agents. **Without these rules loaded into your agent's instructions, EOS will drift and break:** agents will rely on chat memory instead of `_eos/STATE.md`, duplicate status checkboxes into spec prose, leave ideas uncarded, skip checkpoints, or race on `_eos/` writes during parallel runs.
+> **Why this file matters:** EOS is not just a Python CLI—it is a **Git-native operating contract** between humans, versioned files, and AI coding agents. **Git is required** (never run EOS on an unversioned directory: append-only decision enforcement, rollback safety, `.gitignore` privacy isolation, and multi-agent branch/worktree coordination all depend on Git). **Without these rules loaded into your agent's instructions, EOS will drift and break:** agents will rely on chat memory instead of `_eos/STATE.md`, duplicate status checkboxes into spec prose, leave ideas uncarded, skip checkpoints, or race on `_eos/` writes during parallel runs.
 
 This document is **100% repository-independent**. Install it into any project (via `scripts/install.py`), localize the placeholders in Section 1 into your project's agent instruction file (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, or global agent rules), and keep `eos/EOS_AGENT_RULES.md` as the standing reference.
 

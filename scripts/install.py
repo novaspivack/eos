@@ -242,5 +242,8 @@ if __name__ == '__main__':
             result = install(args.destination, with_starter=args.with_starter)
             extra = ' and starter onboarding epic specs/EPIC_000_EOS' if args.with_starter else ''
             print(f'Installed {result}{extra}; review AGENTS.eos.example.md and eos/EOS_AGENT_RULES.md to wire into project instructions.')
+            dest_resolved = Path(args.destination).expanduser().resolve()
+            if not any((p / '.git').exists() for p in (dest_resolved, *dest_resolved.parents)):
+                print('WARNING: Target directory is not inside a Git repository. EOS requires Git—run `git init` before using EOS in production.')
     except (OSError, ValueError) as exc:
         p.exit(1, str(exc) + '\n')

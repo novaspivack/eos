@@ -79,9 +79,12 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 
 ## Quick Start (2 Minutes)
 
-### 1. Try EOS Directly in This Checkout
+### Requirements
 
-Requires Python 3.10+ on macOS or Linux:
+- **Git (required):** EOS is **designed exclusively for Git repositories** — do not use EOS without Git. Git provides the immutable audit trail behind append-only decision checks (`epic.py validate --strict` diffs `_eos/DECISIONS.md` against `HEAD`), rollback safety for all card/spec edits, `.gitignore` isolation for private/local streams, and branch/worktree coordination across IDEs and teammates.
+- **Python 3.10+** + `PyYAML` on macOS or Linux (local POSIX filesystem for `flock`).
+
+### 1. Try EOS Directly in This Checkout
 
 ```sh
 python3 -m venv .venv
