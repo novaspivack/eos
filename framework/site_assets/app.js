@@ -1866,19 +1866,18 @@
     const allNodes = (SNAP.dag && SNAP.dag.nodes) || [];
     const allEdges = (SNAP.dag && SNAP.dag.edges) || [];
 
+    const edgeEpics = new Set(allEdges.filter((e) => e.rel === "depends_on").map((e) => e.from.split("/")[0]));
+    const latestEpicObj =
+      sortedEpics.find((e) => edgeEpics.has(e.id)) ||
+      sortedEpics[0] ||
+      null;
+    const latestEpicId = latestEpicObj ? latestEpicObj.id : "all";
+
     if (state.dagEpic === null) {
       if (allNodes.length <= 24) {
         state.dagEpic = "all";
       } else {
-        const edgeEpics = new Set(allEdges.filter((e) => e.rel === "depends_on").map((e) => e.from.split("/")[0]));
-        const claimedEpics = new Set(allNodes.filter((n) => n.claimed).map((n) => n.epic_id));
-        const preferred =
-          sortedEpics.find((e) => claimedEpics.has(e.id) && edgeEpics.has(e.id)) ||
-          sortedEpics.find((e) => claimedEpics.has(e.id)) ||
-          sortedEpics.find((e) => edgeEpics.has(e.id) && e.health === "active") ||
-          sortedEpics.find((e) => edgeEpics.has(e.id)) ||
-          sortedEpics[0];
-        state.dagEpic = preferred ? preferred.id : "all";
+        state.dagEpic = latestEpicId;
       }
     }
 
@@ -2097,7 +2096,11 @@
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <select id="dagEpicSel" aria-label="Select epic for DAG" style="max-width:420px">
+          <div class="segmented" role="group" aria-label="Quick DAG scope">
+            <button type="button" id="dagQuickAll" aria-pressed="${state.dagEpic === "all"}">All Epics</button>
+            <button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="Jump to most recent epic (${esc(latestEpicId)})">Latest Epic</button>
+          </div>
+          <select id="dagEpicSel" aria-label="Select epic for DAG" style="max-width:380px">
             <option value="all" ${state.dagEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>
             ${sortedEpics
               .map((e) => {
@@ -2179,6 +2182,22 @@
       state.dagZoom = null;
       renderDag();
     });
+    const dagQuickAll = document.getElementById("dagQuickAll");
+    if (dagQuickAll) {
+      dagQuickAll.addEventListener("click", () => {
+        state.dagEpic = "all";
+        state.dagZoom = null;
+        renderDag();
+      });
+    }
+    const dagQuickLatest = document.getElementById("dagQuickLatest");
+    if (dagQuickLatest) {
+      dagQuickLatest.addEventListener("click", () => {
+        state.dagEpic = latestEpicId;
+        state.dagZoom = null;
+        renderDag();
+      });
+    }
     el.querySelectorAll("[data-dag-layout]").forEach((btn) =>
       btn.addEventListener("click", () => {
         state.dagLayout = btn.dataset.dagLayout;
