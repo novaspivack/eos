@@ -463,11 +463,25 @@
     if (it.private) badges.push(`<span class="pill pill-private">Private</span>`);
     if (it.stale_evidence) badges.push(`<span class="pill pill-danger">Stale Evidence</span>`);
 
+    function renderPathChip(rawPath) {
+      const full = String(rawPath || "").trim();
+      const parts = full.split("/");
+      const base = parts.pop() || full;
+      const dir = parts.length ? (parts.length > 2 ? `…/${parts.slice(-2).join("/")}/` : `${parts.join("/")}/`) : "";
+      return `<button type="button" class="path-chip" data-copy-path="${esc(full)}" title="${esc(full)} (click to copy path)">` +
+        (dir ? `<span class="path-chip-dir">${esc(dir)}</span>` : "") +
+        `<span class="path-chip-name">${esc(base)}</span>` +
+        `</button>`;
+    }
+
     const metaCells = [];
-    const addCell = (label, val) => {
-      if (val) metaCells.push(`<div><div class="meta-cell-label">${esc(label)}</div><div class="meta-cell-val">${val}</div></div>`);
+    const addCell = (label, val, fullWidth) => {
+      if (val) {
+        const cls = fullWidth ? "meta-cell meta-cell-full" : "meta-cell";
+        metaCells.push(`<div class="${cls}"><div class="meta-cell-label">${esc(label)}</div><div class="meta-cell-val">${val}</div></div>`);
+      }
     };
-    addCell("File", `<code style="font-size:12px">${esc(it.rel_path)}</code>`);
+    addCell("File", renderPathChip(it.rel_path), true);
     if (it.stage) addCell("Stage", esc(it.stage));
     if (it.owner) addCell("Owner", esc(it.owner));
     if (it.claimed) addCell("Active Lock", `Claimed by ${esc(it.claimed_by)} (direct edits disabled)`);
@@ -491,26 +505,36 @@
       );
     }
     if (it.tags && it.tags.length) {
-      addCell("Tags", it.tags.map((t) => `<span class="pill">${esc(t)}</span>`).join(" "));
+      addCell(
+        "Tags",
+        `<div class="meta-chip-list">${it.tags.map((t) => `<span class="pill">${esc(t)}</span>`).join("")}</div>`,
+        it.tags.length > 4
+      );
     }
     if (it.depends_on && it.depends_on.length) {
       addCell(
         "Depends On",
-        it.depends_on
+        `<div class="meta-chip-list">${it.depends_on
           .map((d) => `<button type="button" class="btn btn-sm" data-open-item="${esc(d)}">${esc(d)}</button>`)
-          .join(" ")
+          .join("")}</div>`,
+        it.depends_on.length > 3
       );
     }
     if (it.decisions && it.decisions.length) {
       addCell(
         "Decisions",
-        it.decisions
+        `<div class="meta-chip-list">${it.decisions
           .map((d) => `<button type="button" class="btn btn-sm" data-open-decision="${esc(it.epic_id ? it.epic_id + "/" + d : d)}">${esc(d)}</button>`)
-          .join(" ")
+          .join("")}</div>`,
+        it.decisions.length > 3
       );
     }
     if (it.specs && it.specs.length) {
-      addCell("Linked Specs", it.specs.map((s) => `<span class="pill pill-mono">${esc(s)}</span>`).join(" "));
+      addCell(
+        "Linked Specs",
+        `<div class="meta-chip-list">${it.specs.map((s) => renderPathChip(s)).join("")}</div>`,
+        true
+      );
     }
     if (it.external_refs && it.external_refs.length) {
       addCell(
@@ -520,7 +544,8 @@
             const safe = safeUrl(u);
             return safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>` : esc(u);
           })
-          .join("<br>")
+          .join("<br>"),
+        true
       );
     }
 
@@ -2598,9 +2623,9 @@
     if (jumpDag) {
       if (inspectorDialog.open) inspectorDialog.close();
       state.dagEpic = jumpDag.dataset.jumpDag;
-      state.dagPanX = 24;
-      state.dagPanY = 24;
-      state.dagZoom = 1;
+      state.dagPanX = 16;
+      state.dagPanY = 16;
+      state.dagZoom = null;
       setTab("dag");
       return;
     }
@@ -2629,9 +2654,13 @@
       const txt = copyBtn.dataset.copyPath || copyBtn.dataset.copyText || "";
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(txt).then(() => {
-          const orig = copyBtn.textContent;
-          copyBtn.textContent = "Copied!";
-          setTimeout(() => (copyBtn.textContent = orig), 1200);
+          if (copyBtn.classList.contains("path-chip")) {
+            showToast(`Copied: ${txt}`, "success");
+          } else {
+            const orig = copyBtn.textContent;
+            copyBtn.textContent = "Copied!";
+            setTimeout(() => (copyBtn.textContent = orig), 1200);
+          }
         });
       }
       return;
