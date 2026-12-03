@@ -3771,6 +3771,32 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
         for card, hours in stale:
             who = f" (agent {card.opt('agent')} still recorded)" if card.opt("agent") else ""
             lines.append(f"  {card.id}: {hours:.1f} h{who} — propose a status change; not applied")
+    # Fast cross-epic stale-evidence & claim binding scan so file moves/splits never linger unseen.
+    try:
+        repo_root = find_repo_root(epic.root)
+        if repo_root is not None:
+            import streams as _streams_mod
+
+            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+            cross_stale = _streams_mod.scan_repo_stale_evidence(
+                repo_root,
+                config_path=resolved_cfg,
+                exclude_private=False,
+                epic_mod=sys.modules[__name__],
+            )
+            if not cross_stale:
+                lines.append("cross-epic stale evidence: none")
+            else:
+                lines.append(
+                    f"WARN: cross-epic stale evidence: {len(cross_stale)} item(s) "
+                    "— run `eos/epic.py stale` to inspect & resolve"
+                )
+                for item in cross_stale[:10]:
+                    reasons_str = "; ".join(item.get("reasons") or [])
+                    lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
+    except Exception:
+        pass
     return (1 if (not rep.ok or not fresh_ok or not stamp_ok) else 0), lines
 
 
@@ -3812,7 +3838,13 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--fail-on-warnings", action="store_true", help="treat every warning as an error")
     sub.add_parser("render", parents=[common], help="write generated/LEDGER.md and generated/DAG.md, then the STATE.md auto section")
     sub.add_parser("checkpoint", parents=[common],
-                   help="render, validate --strict, stamp STATE.md 'Last checkpoint' (only after both succeed), STATE.md freshness, stale in_progress cards (never deletes or applies anything)")
+                   help="render, validate --strict, stamp STATE.md 'Last checkpoint' (only after both succeed), STATE.md freshness, stale in_progress cards, and cross-epic stale evidence scan (never deletes or applies anything)")
+
+    st_ev = sub.add_parser("stale", help="scan all epics across the repo for missing/moved evidence paths and drifted claim bindings")
+    st_ev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to the repo owning eos/epic.py or current directory)")
+    st_ev.add_argument("--strict", action="store_true", help="exit 1 if any stale evidence or claim bindings exist (ideal for CI ratchets)")
+    st_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    st_ev.add_argument("--exclude-private", action="store_true", help="omit private streams when scanning (e.g. in CI)")
 
     st = sub.add_parser("state", parents=[common], help="regenerate the mechanical sections of STATE.md between the eos:auto markers")
     st.add_argument("--print", dest="print_only", action="store_true", help="print the generated section instead of writing STATE.md")
@@ -3967,6 +3999,35 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
             return 0
+        if args.cmd == "stale":
+            import streams as _streams_mod
+
+            script_dir = Path(__file__).resolve().parent
+            script_repo = find_repo_root(script_dir)
+            if args.repo is not None:
+                repo_root = args.repo.expanduser().resolve()
+            elif script_dir.name != "framework" and script_repo is not None:
+                repo_root = script_repo
+            else:
+                repo_root = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
+            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+            stale_items = _streams_mod.scan_repo_stale_evidence(
+                repo_root,
+                config_path=resolved_cfg,
+                exclude_private=args.exclude_private,
+                epic_mod=sys.modules[__name__],
+            )
+            if args.as_json:
+                print(json.dumps({"count": len(stale_items), "items": stale_items}, indent=2))
+            elif not stale_items:
+                print("OK: 0 stale evidence paths or claim bindings across all epics.")
+            else:
+                print(f"STALE EVIDENCE: {len(stale_items)} item(s) across repository:")
+                for item in stale_items:
+                    reasons_str = "; ".join(item.get("reasons") or [])
+                    print(f"  - {item.get('uid', '?')} ({item.get('title', '')}): {reasons_str}")
+            return 1 if (args.strict and stale_items) else 0
         if args.cmd == "site":
             import eos_site
 

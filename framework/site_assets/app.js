@@ -50,6 +50,7 @@
     kgSelectedNodeId: null,
     auditQuery: "",
     auditSort: "newest", // "newest" | "oldest" | "epic" | "standing"
+    auditQueueView: null, // null (auto) | "all_followups" | "overdue" | "upcoming" | "awaiting" | "stale"
     chatOpen: false,
     chatLoaded: false,
     chatMessages: [],
@@ -2865,10 +2866,75 @@
         // "newest", "epic", "standing" — newest / highest epic first
         return (nb - na) || compareDates(da, db, "desc", a.uid, b.uid);
       });
-    const awaiting = (SNAP.audit && SNAP.audit.awaiting_owner) || [];
-    const overdue = (SNAP.audit && SNAP.audit.overdue_ledger) || [];
+    const awaiting = ((SNAP.audit && SNAP.audit.awaiting_owner) || [])
+      .filter((a) => !q || matchesQuery(`${a.uid} ${a.id} ${a.title} ${a.epic_id} ${a.question || ""}`, q));
+    const followupsAll = ((SNAP.audit && SNAP.audit.overdue_ledger) || [])
+      .filter((o) => !q || matchesQuery(`${o.uid} ${o.id} ${o.title} ${o.org || ""} ${o.contact || ""} ${o.epic_id || ""}`, q));
+    const followupsOverdue = followupsAll.filter((o) => Boolean(o.overdue));
+    const followupsUpcoming = followupsAll.filter((o) => !o.overdue);
     const inbox = SNAP.owner_inbox || [];
     const errors = (SNAP.audit && SNAP.audit.parse_errors) || [];
+
+    const activeQueueView =
+      state.auditQueueView ||
+      (stale.length ? "stale" : followupsAll.length ? "all_followups" : awaiting.length ? "awaiting" : "all_followups");
+
+    let queueRowsHtml = "";
+    if (activeQueueView === "stale") {
+      queueRowsHtml = stale.length
+        ? stale
+            .map(
+              (s) => `<button type="button" class="list-row" ${s.kind === "card" ? `data-open-item="${esc(s.uid)}"` : ""}>
+                <div>
+                  <div class="list-row-title"><span class="pill pill-mono">${esc(s.uid)}</span> ${esc(s.title)}</div>
+                  <div class="list-row-meta">${esc((s.reasons || []).join("; "))}</div>
+                </div>
+                <span class="pill pill-danger">Needs Review</span>
+              </button>`
+            )
+            .join("")
+        : '<div class="empty-state">All indexed evidence references and claim bindings are current.</div>';
+    } else if (activeQueueView === "awaiting") {
+      queueRowsHtml = awaiting.length
+        ? awaiting
+            .map(
+              (a) => `<button type="button" class="list-row" data-open-item="${esc(a.uid)}">
+                <div>
+                  <div class="list-row-title"><span class="pill pill-mono">${esc(a.id)}</span> ${esc(a.title)}</div>
+                  <div class="list-row-meta">${esc(a.epic_id)}${a.question ? " · " + esc(a.question) : ""}</div>
+                </div>
+                <span class="pill pill-held">Awaiting Owner</span>
+              </button>`
+            )
+            .join("")
+        : '<div class="empty-state">No cards are currently awaiting owner input.</div>';
+    } else {
+      const fList =
+        activeQueueView === "overdue"
+          ? followupsOverdue
+          : activeQueueView === "upcoming"
+          ? followupsUpcoming
+          : followupsAll;
+      queueRowsHtml = fList.length
+        ? fList
+            .map(
+              (o) => `<button type="button" class="list-row" data-open-item="${esc(o.uid)}">
+                <div>
+                  <div class="list-row-title"><span class="pill pill-mono">${esc(o.id)}</span> ${esc(o.title)}</div>
+                  <div class="list-row-meta">${esc(o.org || o.epic_id)}${o.contact ? " · " + esc(o.contact) : ""} · Due ${esc(o.next_due)}</div>
+                </div>
+                <span class="pill ${o.overdue ? "pill-danger" : "pill-deferred"}">${o.overdue ? "Overdue" : "Due ≤7d"}</span>
+              </button>`
+            )
+            .join("")
+        : `<div class="empty-state">${
+            activeQueueView === "overdue"
+              ? "No overdue follow-ups."
+              : activeQueueView === "upcoming"
+              ? "No upcoming follow-ups due within 7 days."
+              : "No overdue or upcoming follow-ups due within 7 days."
+          }</div>`;
+    }
 
     el.innerHTML = `
       <div class="toolbar">
@@ -2883,8 +2949,8 @@
         </div>
         <div class="toolbar-group">
           <span class="pill">${decisions.length} decisions</span>
-          <span class="pill ${stale.length ? "pill-danger" : "pill-ready"}">${stale.length} stale evidence</span>
-          <span class="pill">${awaiting.length} awaiting owner</span>
+          <button type="button" class="pill ${stale.length ? "pill-danger" : "pill-ready"}" data-audit-qview="stale" style="cursor:pointer">${stale.length} stale evidence</button>
+          <button type="button" class="pill" data-audit-qview="awaiting" style="cursor:pointer">${awaiting.length} awaiting owner</button>
           <span class="pill">${inbox.filter((e) => e.status === "pending").length} pending inbox</span>
           <span class="pill">${errors.length} parse errors</span>
         </div>
@@ -2929,47 +2995,19 @@
           : ""
       }
 
-      <div class="overview-columns" style="margin-bottom:16px">
-        <div class="panel">
-          <h2 class="section-heading">Stale Evidence &amp; Claims <span class="pill ${stale.length ? "pill-danger" : "pill-ready"}">${stale.length}</span></h2>
-          <div class="list-stack audit-scroll-list">
-            ${
-              stale.length
-                ? stale
-                    .map(
-                      (s) => `<button type="button" class="list-row" ${s.kind === "card" ? `data-open-item="${esc(s.uid)}"` : ""}>
-                <div>
-                  <div class="list-row-title"><span class="pill pill-mono">${esc(s.uid)}</span> ${esc(s.title)}</div>
-                  <div class="list-row-meta">${esc((s.reasons || []).join("; "))}</div>
-                </div>
-                <span class="pill pill-danger">Needs Review</span>
-              </button>`
-                    )
-                    .join("")
-                : '<div class="empty-state">All indexed evidence references and claim bindings are current.</div>'
-            }
+      <div class="panel" style="margin-bottom:16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <h2 class="section-heading" style="margin:0">Follow-Ups &amp; Audit Queue</h2>
+          <div class="segmented" role="group" aria-label="Filter follow-ups and audit queue">
+            <button type="button" data-audit-qview="all_followups" aria-pressed="${activeQueueView === "all_followups"}">All Follow-Ups (${followupsAll.length})</button>
+            <button type="button" data-audit-qview="overdue" aria-pressed="${activeQueueView === "overdue"}">Overdue (${followupsOverdue.length})</button>
+            <button type="button" data-audit-qview="upcoming" aria-pressed="${activeQueueView === "upcoming"}">Upcoming ≤7d (${followupsUpcoming.length})</button>
+            <button type="button" data-audit-qview="awaiting" aria-pressed="${activeQueueView === "awaiting"}">Awaiting Owner (${awaiting.length})</button>
+            <button type="button" data-audit-qview="stale" aria-pressed="${activeQueueView === "stale"}">Stale Evidence (${stale.length})</button>
           </div>
         </div>
-
-        <div class="panel">
-          <h2 class="section-heading">Upcoming &amp; Overdue Follow-Ups (CRM / Ledger) <span class="pill">${overdue.length}</span></h2>
-          <div class="list-stack audit-scroll-list">
-            ${
-              overdue.length
-                ? overdue
-                    .map(
-                      (o) => `<button type="button" class="list-row" data-open-item="${esc(o.uid)}">
-                <div>
-                  <div class="list-row-title"><span class="pill pill-mono">${esc(o.id)}</span> ${esc(o.title)}</div>
-                  <div class="list-row-meta">${esc(o.org || o.epic_id)}${o.contact ? " · " + esc(o.contact) : ""} · Due ${esc(o.next_due)}</div>
-                </div>
-                <span class="pill ${o.overdue ? "pill-danger" : "pill-deferred"}">${o.overdue ? "Overdue" : "Due ≤7d"}</span>
-              </button>`
-                    )
-                    .join("")
-                : '<div class="empty-state">No ledger follow-ups due within 7 days.</div>'
-            }
-          </div>
+        <div class="list-stack audit-scroll-list">
+          ${queueRowsHtml}
         </div>
       </div>
 
@@ -3021,6 +3059,12 @@
         renderAudit();
       });
     }
+    el.querySelectorAll("[data-audit-qview]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.auditQueueView = btn.dataset.auditQview;
+        renderAudit();
+      });
+    });
   }
 
   // --- Model & Provider Settings Modal ---

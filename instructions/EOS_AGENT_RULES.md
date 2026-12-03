@@ -101,7 +101,7 @@ At the start of every session, handoff, or context reset:
 
 ## 7. Evidence, Verification & Milestone Gates
 
-1. **Hash-bound evidence integrity:** Never refresh a stale evidence hash or claim binding just to silence validation—inspect the underlying diff and record a renewed review. Workflow `done` is distinct from verified quality or release authorization.
+1. **Hash-bound evidence integrity & zero cross-epic stale drift:** Never refresh a stale evidence hash or claim binding just to silence validation—inspect the underlying diff and record a renewed review. Before closing any epic gate, file-move/package-split refactor, or milestone commit, inspect the automatic cross-epic stale-evidence report from `epic.py checkpoint` (or run `<PYTHON_BIN> <EOS_DIR>/epic.py stale --strict`) and resolve every missing/moved evidence path across *all* epics. Workflow `done` is distinct from verified quality or release authorization.
 2. **Honest status reporting:** Never mark acceptance criteria, tests, or audit gates passing without executing real commands and recording verifiable outputs.
 3. **Milestone Cold-Eye & Align Gate:** Before closing a major phase gate or approving a release, run:
    - a fresh-context **Cold-Eye audit** (first-time user/engineer walkthrough from tracked docs and live UI/CLI), and
