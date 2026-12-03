@@ -212,6 +212,12 @@ This repository ships four repo-independent instruction files:
 
 ---
 
+## Suggestions & Feedback
+
+Have an idea, a feature request, or a question? Post it in [Discussions](https://github.com/novaspivack/eos/discussions); everyone is welcome to suggest features and join in on ideas others have posted. Bug reports go in [Issues](https://github.com/novaspivack/eos/issues).
+
+---
+
 ## Operational Boundaries
 
 EOS is a local workflow, evidence, and coordination tool — not a distributed job scheduler or hosted multi-tenant service. Individual `epic.py` file writes are crash-atomic (`tempfile` + `fsync` + `os.replace`) with advisory POSIX `flock` locking, while multi-file checkpoints remain coordinated single-writer updates. The local EOS Dashboard (`epic.py site serve`) binds strictly to loopback (`127.0.0.1`) with no user authentication; it is read-only by default, and `--writable` opts into the CSRF-protected (`X-EOS-CSRF` + loopback `Origin`) local Human Control Plane.
