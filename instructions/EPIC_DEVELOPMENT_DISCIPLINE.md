@@ -133,6 +133,12 @@ During major architecture reviews or when untangling a coupled codebase:
 ### Database & Migration Immutability
 - **Golden Rule of Migrations:** Never edit a migration that has already been executed in any shared environment — always add a **new** sequentially numbered, idempotent forward migration (`IF NOT EXISTS` / `IF EXISTS`), wrap multi-step writes in explicit transactions, and test on a fresh database before merging.
 
+### Cloud & Pod Resilience, Checkpointing & Resumability
+- **Assume an ephemeral, moving substrate:** Design every containerized / cloud-hosted service assuming pods will restart, rescale, be reassigned, or hit transient network partitions at any moment. Never store authoritative workflow state, rate limits, locks, or in-flight work solely in process RAM or container-local scratch disks.
+- **Durable checkpointing & transactional outbox:** Persist multi-step pipelines, background jobs, and agent runs as durable checkpoints in shared storage (e.g., transactional outbox + worker leases/heartbeats + `SKIP LOCKED`), so a replacement pod automatically reclaims stale leases and resumes cleanly from the last committed step.
+- **Idempotent, retry-safe side effects:** Guard every external write, webhook, payment, email, or model call with idempotency keys and compare-and-swap (CAS) state transitions so pod restarts and retries never double-execute or corrupt state.
+- **Resumable streams, graceful shutdown & chaos tests:** Support cursor-resumable streams (e.g., SSE with `Last-Event-ID` replay), handle `SIGTERM` cleanly (stop claiming new work, drain active requests, release leases), and verify restart/network-failure recovery with automated fault-injection tests rather than assuming it works.
+
 ### Centralized AI Gateway & Cost Attribution (For Apps That Call LLMs)
 - Route 100% of production LLM/embedding calls through **one centralized `AIGateway` module** (enforced by an AST CI ratchet) with model IDs and pricing in a single config file.
 - Reserve/settle budget in an append-only usage ledger, support an instant runtime `AI_KILL_SWITCH`, tag synthetic/load-test traffic separately, and require low-cardinality `call_kind` + `app_surface` attribution on every call site so AI spend is never opaque.
