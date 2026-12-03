@@ -664,3 +664,87 @@ def test_first_class_bug_cards_cli_validation_control_plane_and_snapshot(tmp_pat
     assert 'placeholder="Search epics, cards, specs…"' in html_text
 
 
+def test_audit_claims_evaluate_cleanly_and_detect_drifted_hashes(tmp_path):
+    """Epics with _eos/audit/claims.yaml evaluate without parse errors, populate KG claim nodes, and flag hash drift."""
+    import audit_state
+
+    repo, cfg_path = _make_synthetic_repo(tmp_path)
+    ep1_dir = repo / "specs" / "IN-PROCESS" / "EPIC_001_ALP"
+    # Fix S1-02's intentional missing evidence so stale_evidence reflects only audit claims
+    ev_file = ep1_dir / "evidence" / "missing_proof.md"
+    ev_file.parent.mkdir(parents=True, exist_ok=True)
+    ev_file.write_text("# Proof\n\n## Verified Finding\n\nAll invariants hold.\n", encoding="utf-8")
+
+    valid_sha = audit_state.section_hash(
+        ep1_dir, {"path": "evidence/missing_proof.md", "heading": "Verified Finding"}
+    )
+    audit_dir = ep1_dir / "_eos" / "audit"
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    claims_path = audit_dir / "claims.yaml"
+    claims_path.write_text(
+        "schema_version: 1\n"
+        "updated: '2026-12-03'\n"
+        "claims:\n"
+        "- id: CLM-001\n"
+        "  title: Atomic write durability verified\n"
+        "  aliases: [atomic]\n"
+        "  verdict: established\n"
+        "  resolution: answered\n"
+        "  summary: Confirmed crash safety.\n"
+        "  reuse: Safe to rely on.\n"
+        "  remaining: none\n"
+        "  owners: [S1-01]\n"
+        "  papers: []\n"
+        "  depends_on: []\n"
+        "  refs:\n"
+        "  - path: evidence/missing_proof.md\n"
+        "    heading: Verified Finding\n"
+        f"    sha256: {valid_sha}\n",
+        encoding="utf-8",
+    )
+
+    # 1. Valid claim binding -> 0 parse errors, 0 stale evidence, KG claim node + edges present
+    snap = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 3))
+    assert snap["audit"]["parse_errors"] == []
+    assert snap["audit"]["stale_evidence"] == []
+    claim_nodes = [n for n in snap["knowledge"]["nodes"] if n["kind"] == "claim"]
+    assert len(claim_nodes) == 1
+    assert claim_nodes[0]["id"] == "claim/EPIC_001_ALP/CLM-001"
+    assert claim_nodes[0]["stale"] is False
+    assert claim_nodes[0]["epic_num"] == 1
+    edge_tuples = {(e["from"], e["to"], e["rel"]) for e in snap["knowledge"]["edges"]}
+    assert ("claim/EPIC_001_ALP/CLM-001", "epic/EPIC_001_ALP", "belongs_to") in edge_tuples
+    assert ("claim/EPIC_001_ALP/CLM-001", "card/EPIC_001_ALP/S1-01", "owned_by") in edge_tuples
+
+    # 2. Mutate bound section -> stale claim detected by snapshot AND `epic.py stale --strict`
+    ev_file.write_text("# Proof\n\n## Verified Finding\n\nModified text causing hash drift.\n", encoding="utf-8")
+    snap_stale = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 3))
+    assert snap_stale["audit"]["parse_errors"] == []
+    stale_claims = [s for s in snap_stale["audit"]["stale_evidence"] if s["kind"] == "claim"]
+    assert len(stale_claims) == 1
+    assert stale_claims[0]["uid"] == "EPIC_001_ALP/claim/CLM-001"
+    assert any("stale reference" in r for r in stale_claims[0]["reasons"])
+
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "framework" / "epic.py"), "stale", "--strict", "--repo", str(repo)],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1
+    assert "EPIC_001_ALP/claim/CLM-001" in proc.stdout
+
+    # 3. Malformed claims.yaml surfaces cleanly in parse_errors (never silently swallowed)
+    claims_path.write_text("schema_version: 99\nclaims: not-a-list\n", encoding="utf-8")
+    snap_bad = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 3))
+    assert any("EPIC_001_ALP audit:" in err for err in snap_bad["audit"]["parse_errors"])
+
+
+def test_eos_repo_root_snapshot_has_zero_parse_errors_with_example_audit_claims():
+    """Auto-discovering the EOS repository itself (including examples/EPIC_001_DEM/_eos/audit) has 0 parse errors."""
+    snap = streams.collect_repo_snapshot(ROOT, epic_mod=epic)
+    assert snap["audit"]["parse_errors"] == []
+    assert snap["audit"]["stale_evidence"] == []
+    assert any(n["id"] == "claim/EPIC_001_DEM/DEMO-001" and not n["stale"] for n in snap["knowledge"]["nodes"])
+
+
+

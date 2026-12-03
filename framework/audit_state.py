@@ -249,6 +249,37 @@ def validate(epic: Any, cards: dict) -> list[str]:
     return _load(epic, cards)[1]
 
 
+def evaluate_epic(epic: Any, cards: dict | None = None) -> list[dict[str, Any]]:
+    """Evaluate all audit claims for ``epic`` and return binding status + problems.
+
+    Returns ``[]`` if the epic has no audit registry (``claims.yaml`` / ``AUTHORITY.json``).
+    Raises ``ValueError`` if the registry exists but is malformed so callers record a parse error
+    instead of silently ignoring broken audit state.
+    """
+    root = _root(epic)
+    audit_dir = root / '_eos/audit'
+    if not ((audit_dir / 'claims.yaml').is_file() or (audit_dir / 'AUTHORITY.json').is_file()):
+        return []
+    if cards is None:
+        import epic as eos  # local import avoids circular startup import
+        ep = eos.load_epic(root)
+        loaded_cards, _ = eos.load_cards(ep)
+        cards = {cid: c for cid, c in loaded_cards.items() if not c.error}
+    overlay, errors = _load(root, cards)
+    claims = overlay.get('claims') or []
+    if not claims and errors:
+        raise ValueError('; '.join(errors))
+    evaluated: list[dict[str, Any]] = []
+    for raw_claim in claims:
+        row = dict(raw_claim)
+        problems = list(row.get('problems') or [])
+        if row.get('binding_status') == 'NEEDS_REVIEW' and not problems and errors:
+            problems = list(errors)
+        row['binding_problems'] = problems
+        evaluated.append(row)
+    return evaluated
+
+
 def lookup(epic: Any, cards: dict, query: str = '', card: str | None = None,
            paper: str | None = None, verdict: str | None = None) -> dict:
     overlay, _ = _load(epic, cards)

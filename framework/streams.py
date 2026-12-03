@@ -798,16 +798,19 @@ def collect_repo_snapshot(
 
         master_doc, specs = _find_epic_specs(resolved, root)
         last_cp = _extract_last_checkpoint(ep.eos / "STATE.md")
+        epic_num_val = _epic_num(ep.name)
 
-        # Audit claims (if _eos/audit exists)
+        # Audit claims (if _eos/audit registry exists)
         epic_stale_claims = 0
         audit_dir = ep.eos / "audit"
-        if _audit_state is not None and audit_dir.is_dir():
+        has_audit_registry = (audit_dir / "claims.yaml").is_file() or (audit_dir / "AUTHORITY.json").is_file()
+        if _audit_state is not None and has_audit_registry:
             try:
-                claims_eval = _audit_state.evaluate_epic(ep.root)
+                claims_eval = _audit_state.evaluate_epic(ep.root, cards=valid_cards)
                 for claim in claims_eval:
                     cid_str = str(claim.get("id") or "")
                     c_stale = str(claim.get("binding_status") or "") == "NEEDS_REVIEW"
+                    c_problems = list(claim.get("binding_problems") or claim.get("problems") or [])
                     if c_stale:
                         epic_stale_claims += 1
                         stale_evidence_out.append({
@@ -816,23 +819,29 @@ def collect_repo_snapshot(
                             "epic_id": ep.name,
                             "stream_id": stream_id,
                             "title": str(claim.get("title") or cid_str),
-                            "reasons": list(claim.get("binding_problems") or ["stale claim hash"]),
+                            "reasons": c_problems or ["stale claim hash"],
                             "rel_path": _rel_display(audit_dir, root),
                         })
+                    claim_node_id = f"claim/{ep.name}/{cid_str}"
                     _add_kg_node({
-                        "id": f"claim/{ep.name}/{cid_str}",
+                        "id": claim_node_id,
                         "label": f"{cid_str}: {claim.get('title', '')}",
                         "kind": "claim",
+                        "epic_num": epic_num_val,
                         "stream_id": stream_id,
-                        "status": str(claim.get("verdict") or "NEEDS_REVIEW"),
-                        "tags": [ep.name],
+                        "status": str(claim.get("current_verdict") or claim.get("verdict") or "NEEDS_REVIEW"),
+                        "tags": [ep.name, "claim"],
                         "path": str(audit_dir),
                         "rel_path": _rel_display(audit_dir, root),
                         "stale": c_stale,
                         "summary": str(claim.get("summary") or ""),
                         "private": is_private,
                     })
-                    kg_edges.append({"from": f"claim/{ep.name}/{cid_str}", "to": f"epic/{ep.name}", "rel": "belongs_to"})
+                    kg_edges.append({"from": claim_node_id, "to": f"epic/{ep.name}", "rel": "belongs_to"})
+                    for owner_cid in claim.get("owners") or []:
+                        kg_edges.append({"from": claim_node_id, "to": f"card/{ep.name}/{owner_cid}", "rel": "owned_by"})
+                    for dep_claim in claim.get("depends_on") or []:
+                        kg_edges.append({"from": claim_node_id, "to": f"claim/{ep.name}/{dep_claim}", "rel": "depends_on"})
             except Exception as exc:
                 parse_errors.append(f"{ep.name} audit: {exc}")
 
@@ -850,7 +859,6 @@ def collect_repo_snapshot(
         counts["total_bugs"] = sum(1 for c in valid_cards.values() if epic_mod.is_bug_card(c))
 
         # Compute epic recency timestamp on a single consistent local clock from checkpoint, cards, and decisions
-        epic_num_val = _epic_num(ep.name)
         card_updated_map: dict[str, str] = {}
         cand_dates = [_fuse_date_and_mtime(last_cp, ep.eos / "STATE.md")]
         for _cid, _c in valid_cards.items():
