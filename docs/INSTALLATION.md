@@ -53,11 +53,13 @@ After copying into a project:
    - **Grok Build (formerly Cursor):** `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`)
 3. Keep `eos/EOS_AGENT_RULES.md` in the repo so `--upgrade` keeps the standard
    rulebook current without overwriting your project's `AGENTS.md`.
-4. *(Optional)* Fresh installs also place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`
-   alongside the rulebook—a recommended spec-first numbering & adversarial
-   review methodology (strictly opt-in; your repo's existing rules always take
-   precedence, and `--upgrade` never adds it unless already present or
-   `--with-discipline` is passed).
+4. *(Optional reference, installed by default)* Both fresh installs and
+   `--upgrade` place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` alongside the
+   rulebook—a recommended spec-first numbering, engineering rigor, resilience,
+   and 3-layer global/sub-rule playbook (passive on disk with 0 always-on
+   context cost; its header explicitly states that your repo's `AGENTS.md`,
+   `docs/000.*`, and global rules always take precedence; pass
+   `--skip-discipline` on `--upgrade` only if you prefer to omit it).
 5. *(Existing repositories)* To onboard an existing codebase with PRDs, RFCs,
    ADRs, or `ROADMAP.md` cleanly into EOS without renaming existing docs, paste
    the 3-phase prompt from `instructions/ADOPT_EXISTING_REPO_PROMPT.md` into
@@ -89,10 +91,11 @@ are actively mutating `_eos/`), run:
 python scripts/install.py --destination /path/to/project --upgrade
 ```
 
-`--upgrade` atomically updates EOS framework code, templates, `site_assets/`, and
-`eos/EOS_AGENT_RULES.md` while **strictly preserving** `eos/eos_repo_config.yaml`,
-`eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`, existing project footers under
-`eos/footers/`, and `AGENTS.md`.
+`--upgrade` atomically updates EOS framework code, templates, `site_assets/`,
+`eos/EOS_AGENT_RULES.md`, and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` (unless
+`--skip-discipline` is passed) while **strictly preserving**
+`eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`,
+existing project footers under `eos/footers/`, and `AGENTS.md`.
 Pass `--refresh-guide` only if you also want `AGENTS.eos.example.md` updated. Fresh
 installs without `--upgrade` continue to refuse overwriting any existing path.
 

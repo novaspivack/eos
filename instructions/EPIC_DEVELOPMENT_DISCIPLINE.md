@@ -201,7 +201,7 @@ Add these non-negotiable guardrails to your agent rules so autonomous sessions s
 
 ---
 
-## 10. Managing Always-On Rule Context Budgets (Avoid Silent Rule Eviction)
+## 10. Managing Always-On Rule Context Budgets & Recommended Rule Structure
 
 A common hidden failure mode in AI coding tools (**Antigravity, Grok Build / Cursor, Claude Code, Codex**) is the **fixed context limit on always-on injected rules**:
 
@@ -210,9 +210,37 @@ A common hidden failure mode in AI coding tools (**Antigravity, Grok Build / Cur
 
 ### How to Prevent Silent Rule Eviction
 1. **Know your tool's always-on limit & stay comfortably under it:** Check your IDE/CLI's always-on rule size limit and periodically ask your agent to **trim always-on rules without sacrificing quality** (tighten verbose prose into dense, actionable invariants).
-2. **Use the Always-On Index + Conditional Rule Pattern:** Keep your always-on rule lean — containing only your non-negotiable standing invariants (safety/non-deletion, Python/runtime env, EOS start/resume commands) — and **index separate on-demand rule files** with explicit *"when to read"* triggers:
-   - e.g. *"Read `eos/EOS_AGENT_RULES.md` when managing epics/cards"*, *"Read `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` when planning a major epic, Crucible, or hardening pass"*, *"Read `docs/000.4_SEC_...` when touching auth/RLS"*.
-   - That way agents load deep checklists **only when relevant**, keeping always-on injection fast, cheap, and 100% intact.
+2. **Use the 3-Layer Rule Architecture (Always-On Core + Conditional Sub-Rules + Thin Repo `AGENTS.md`):** Keep always-on rules small and split domain-specific playbooks into on-demand conditional rules so they cost **zero always-on tokens** until a task actually triggers them.
+
+### Recommended Global + Sub-Rule Layout (If You Don't Have One Yet)
+
+If you are setting up your agent rules from scratch across multiple projects, this proven 3-layer split keeps every session fast, safe, and free of silent eviction:
+
+#### Layer 1 — Lean Always-On Global Rules *(4–5 small files; injected every turn)*
+- **`engineering-rigor-and-honesty.md`** — Fix pre-existing bugs in the active repo; no silent fallbacks or fake empty payloads; end-of-turn touchpoint audit & living-docs sync; card every implied follow-on (3 valid outcomes: do now / card in EOS / explicitly drop); verify counts from source; sweep the whole bug class; categorized tests; triggers for Spec-First loop, Crucible, Cold-Eye/Align, and Hardening.
+- **`git-and-destructive-ops-safety.md`** — No autonomous deletions (files, branches, tables, buckets); recursive-delete safety guardrails; scoped commits only; multi-agent shared-checkout Git safety.
+- **`docs-specs-and-repo-conventions.md`** — `docs/` (adopted) vs. `specs/` (active/deferred/complete); `docs/000_INDEX.md` + `docs/000.*` upfront scan; collision-free `NNN_XXX_NAME.md` numbering; internal-only boundary; always-on rule budget hygiene.
+- **`multi-agent-handoffs-and-continuity.md`** — Consolidated numbered `## Decisions for you`; mandatory `## Follow-on tasks (explicit + implied)` on substantial turns and subagent reports; interrupt continuity (amend, don't reset scope); clean phase handoffs from files over mid-task compaction.
+- **`repo-boundaries.md`** — Active repository only (sibling repos are read-only unless authorized); explicit approval gate before external side effects (emails, public PRs/issues, billed APIs, cloud infra mutations).
+
+#### Layer 2 — Conditional / On-Demand Global Sub-Rules *(0 always-on cost; loaded only when relevant)*
+- **`eos-operating-system.md`** — Triggered when creating a repo, installing/upgrading EOS, or operating inside `_eos/` (install/upgrade commands, capability-gated `claim`/`release`, Owner Inbox, visual Dashboard, and Ideas Backlog promotion sync).
+- **`app-architecture-and-resilience.md`** — Triggered when designing/refactoring apps or cloud services (monorepo process boundaries, 3-layer separation, one writer per row family, no God files, role-based naming, centralized config, cloud/pod resilience, horizontal scalability, exponential backoff with jitter, transactional outbox/checkpointing, and MIT Axiomatic Design).
+- **`database-and-query-safety.md`** — Triggered when writing SQL migrations or schemas (immutable forward migrations, explicit transactions, fresh-DB testing, least-privilege / RLS checks).
+- **`ai-gateway-and-cost-tracking.md`** — Triggered when building/auditing LLM integrations (single `AIGateway`, append-only usage ledger, `AI_KILL_SWITCH`, `call_kind`/`app_surface` attribution, calibrated classifiers over verbose JSON).
+- **`ui-copy-and-visual-qa.md`** — Triggered when building/reviewing UIs or visual artifacts (audience-scoped plain English, consistent second-person copy, progressive disclosure, render and visually inspect before delivery).
+- **`formal-verification-and-hardening.md`** *(or reusable skill)* — Triggered post-wave or pre-launch (single-owner CAS state machines, discriminated-union frontend reducers, TLA+ with failing `*_Buggy*.cfg`, Lean 4 over exported tables, chaos fuzzing, AST CI ratchets, cold 5-lens audit).
+
+#### Layer 3 — Thin Repo-Local Instructions (`AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`)
+- Keep repo-local instructions short and strictly **repo-specific**: runtime environment (Python/Conda/Node), local DB and categorized test commands, repo-specific privacy/gitignore rules, EOS rehydration order, and 1-line on-demand pointers to `eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `docs/000.*`.
+
+#### Where These Layers Live Per Tool
+| Tool | Layer 1 (Always-On Global) | Layer 2 (On-Demand Conditional) | Layer 3 (Repo-Local) |
+| :--- | :--- | :--- | :--- |
+| **Antigravity** | `~/.gemini/config/rules/*.md` (`trigger: always_on`) | `~/.gemini/config/rules/*.md` (`trigger: model_decision` + `description:`) & skills | `<repo>/AGENTS.md` |
+| **Grok Build (formerly Cursor)** | `.cursor/rules/*.mdc` (`alwaysApply: true`) / User Rules | `.cursor/rules/*.mdc` (`description:` auto-attach or `globs:`) | `<repo>/.cursor/rules/` or `AGENTS.md` |
+| **Claude Code** | `~/.claude/CLAUDE.md` *(keep lean)* | Referenced rule files / `.claude/skills/` | `<repo>/CLAUDE.md` |
+| **Codex** | Global `AGENTS.md` *(keep lean)* | Skills & explicit on-demand index pointers | `<repo>/AGENTS.md` |
 
 ---
 

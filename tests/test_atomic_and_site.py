@@ -463,11 +463,13 @@ def test_installer_upgrade_preserves_project_config_and_agents_md(tmp_path):
     custom_footer = target / "footers" / "portable.md"
     custom_footer.write_text("Custom project safety footer.\n", encoding="utf-8")
 
-    # Simulate older epic.py to confirm upgrade updates framework code
+    # Simulate older epic.py and absent discipline doc to confirm upgrade installs/updates both by default
     (target / "epic.py").write_text("# older version\n", encoding="utf-8")
+    (target / "EPIC_DEVELOPMENT_DISCIPLINE.md").unlink()
 
     res = installer.upgrade(tmp_path)
     assert "epic.py" in res["updated"]
+    assert "EPIC_DEVELOPMENT_DISCIPLINE.md" in res["updated"]
     assert "eos_repo_config.yaml" in res["preserved"]
     assert "eos_local_streams.yaml" in res["preserved"]
     assert "ENV_PREFIX" in res["preserved"]
@@ -483,6 +485,7 @@ def test_installer_upgrade_preserves_project_config_and_agents_md(tmp_path):
     assert (target / "eos_site.py").is_file()
     assert (target / "site_assets" / "index.html").is_file()
     assert (target / "EOS_AGENT_RULES.md").is_file()
+    assert (target / "EPIC_DEVELOPMENT_DISCIPLINE.md").is_file()
     assert (target / "eos_templates" / "EOS_HOME.md").is_file()
     assert (target / "eos_templates" / "WATCHLIST.md").is_file()
 

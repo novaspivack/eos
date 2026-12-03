@@ -1,6 +1,6 @@
 # Project instructions using EOS
 
-> **Full Agent Operating Rules:** See `framework/EOS_AGENT_RULES.md` (installed as `eos/EOS_AGENT_RULES.md`) for the complete, repo-independent EOS rulebook and localization checklist (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`). EOS relies on these agent rules being active in your project instructions (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`).
+> **Full Agent Operating Rules & Optional Discipline Playbook:** See `framework/EOS_AGENT_RULES.md` (installed as `eos/EOS_AGENT_RULES.md`) for the complete, repo-independent EOS rulebook and localization checklist (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`). For optional spec-first numbering, Crucible/Cold-Eye/Align reviews, cloud resilience/scaling, turn-end touchpoint audits, and a recommended 3-layer global/sub-rule structure, read `framework/EPIC_DEVELOPMENT_DISCIPLINE.md` on demand (your repo's `AGENTS.md` and global rules always take precedence). EOS relies on these operating rules being active in your project instructions (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`).
 
 ## Start and resume
 

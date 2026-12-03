@@ -174,7 +174,7 @@ def install(destination, *, with_starter: bool = False):
     return target
 
 
-def upgrade(destination, *, refresh_guide: bool = False, with_discipline: bool = False):
+def upgrade(destination, *, refresh_guide: bool = False, include_discipline: bool = True):
     """Upgrade an existing ``<destination>/eos`` copy without touching project config or AGENTS.md."""
     destination = Path(destination).expanduser().resolve()
     target = destination / 'eos'
@@ -215,11 +215,11 @@ def upgrade(destination, *, refresh_guide: bool = False, with_discipline: bool =
             _atomic_copy_bytes(rules_dest, rules_data)
             updated.append('EOS_AGENT_RULES.md')
 
-    # Only update optional EPIC_DEVELOPMENT_DISCIPLINE.md on --upgrade if already present or explicitly requested
-    # so mature repos with their own global/AGENTS.md spec discipline never get duplicate rule files.
+    # Install/update optional passive EPIC_DEVELOPMENT_DISCIPLINE.md by default on --upgrade
+    # (0 always-on context cost; explicit precedence header ensures repo/global rules always win).
     disc_src = ROOT / 'instructions/EPIC_DEVELOPMENT_DISCIPLINE.md'
     disc_dest = target / 'EPIC_DEVELOPMENT_DISCIPLINE.md'
-    if disc_src.is_file() and (disc_dest.exists() or with_discipline):
+    if disc_src.is_file() and include_discipline:
         disc_data = disc_src.read_bytes()
         if not disc_dest.exists() or disc_dest.read_bytes() != disc_data:
             _atomic_copy_bytes(disc_dest, disc_data)
@@ -244,11 +244,12 @@ if __name__ == '__main__':
     p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/EOS_HOME.md')
     p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
     p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.eos.example.md (never touches AGENTS.md)')
-    p.add_argument('--with-discipline', action='store_true', help='with --upgrade, also install optional eos/EPIC_DEVELOPMENT_DISCIPLINE.md if absent')
+    p.add_argument('--with-discipline', action='store_true', help='deprecated no-op (EPIC_DEVELOPMENT_DISCIPLINE.md is now installed/updated by default on --upgrade)')
+    p.add_argument('--skip-discipline', action='store_true', help='with --upgrade, do not install or update eos/EPIC_DEVELOPMENT_DISCIPLINE.md')
     args = p.parse_args()
     try:
         if args.upgrade:
-            res = upgrade(args.destination, refresh_guide=args.refresh_guide, with_discipline=args.with_discipline)
+            res = upgrade(args.destination, refresh_guide=args.refresh_guide, include_discipline=not args.skip_discipline)
             print(
                 f"Upgraded {res['target']}: {len(res['updated'])} updated, "
                 f"{len(res['preserved'])} project files preserved ({', '.join(res['preserved']) or 'none'})."
