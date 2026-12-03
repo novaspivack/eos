@@ -103,14 +103,15 @@ At the start of every session, handoff, or context reset:
 
 ---
 
-## 8. Multi-Agent, Swarm & Cross-IDE Coordination Discipline
+## 8. Multi-Agent, Swarm, Cross-IDE & Multi-Human Coordination Discipline
 
-When running multiple concurrent agents — whether inside one tool (`/swarm`, `/teamwork`, parallel subagents) **or across separate IDEs on the same repository at the same time (Antigravity + Claude Code + Codex + Cursor)**:
+When running multiple concurrent agents — inside one tool (`/swarm`, `/teamwork`, parallel subagents), across separate IDEs on the same machine (**Antigravity + Claude Code + Codex + Cursor**), or across multiple human teammates on separate laptops:
 
-1. **Atomic cross-IDE claiming (`epic.py claim` / `release`):** When independent IDE sessions pull work from the same repo, claim cards atomically via `<EOS_DIR>/epic.py claim <ID> --agent <tool-worker-id> --epic <EPIC_DIR>` (which uses POSIX `flock` compare-and-swap to refuse double-claims, refuses held/closed cards, and auto-captures `session_tool`/`session_id`) and release via `<EOS_DIR>/epic.py release <ID> --agent <tool-worker-id> --status done --epic <EPIC_DIR>`.
-2. **Code-edit isolation:** Give concurrent workers/IDEs either isolated `git worktree`s (`--worktree` / `--branch`) or strictly disjoint `OWNS:` file paths so two sessions never edit the same file or race on `git commit`.
-3. **One `_eos/` checkpoint coordinator per swarm:** Inside a `/swarm`, only `@coordinator` runs `eos/epic.py checkpoint`; implementation workers **MUST NOT TOUCH** `_eos/**` or `<EOS_DIR>/**`. Every worker brief declares `OWNS:`, `MUST NOT TOUCH:`, and `DONE MEANS:` (exact verification commands).
-4. **Cross-model read-only `@verifier`:** Use a read-only verifier (ideally a different model than workers) that opens cited files, re-runs exact verification commands, pastes raw output tails, rejects unverified claims, and escalates to `<APPROVAL_AUTHORITY>` after **max 2 reject rounds**.
+1. **Atomic claiming (`epic.py claim` / `release`):** Always claim cards atomically via `<EOS_DIR>/epic.py claim <ID> --agent <owner-or-tool-id> --epic <EPIC_DIR> --worktree <PATH> --branch <BRANCH>` (uses POSIX `flock` compare-and-swap to refuse double-claims, refuses held/closed cards, and auto-captures `session_tool`/`session_id`) and release via `<EOS_DIR>/epic.py release <ID> --agent <owner-or-tool-id> --status done --epic <EPIC_DIR>`.
+2. **Mandatory isolated `git worktree`s for concurrent writers (same machine):** Whenever **2 or more** concurrent agents or separate IDEs are editing code on the same local repository at the same time, **every concurrent writer MUST work in its own isolated `git worktree` and branch** (or tool-managed equivalent such as Antigravity `workspace: "share"`/`"branch"`), never editing the same working tree simultaneously. Record `--worktree` and `--branch` on the claimed card so handoffs and reviews stay traceable. *(Note: standard `git worktree add` works out of the box while keeping `worktree.enabled: false` in `eos_repo_config.yaml`; keep the main control checkout clean for `_eos/` checkpoints and merges.)*
+3. **Multi-human team protocol (separate machines — *Pull → Claim → Push*):** Teammates on separate laptops should `git pull`, run `epic.py claim <ID> --agent <user>/<tool>`, and push that 1-file claim commit to `main` (or shared integration branch) before coding on a card-scoped feature branch—Git's non-fast-forward check acts as the distributed lock if two people race offline. Keep feature branches touching only their own `_eos/work/<ID>.md` + source files, and run `epic.py checkpoint` on `main` after merge so derived files (`STATE.md`, `generated/`) stay conflict-free.
+4. **One `_eos/` checkpoint coordinator per swarm:** Inside a `/swarm`, only `@coordinator` runs `eos/epic.py checkpoint` and merges worker branches; implementation workers **MUST NOT TOUCH** `_eos/**` or `<EOS_DIR>/**`. Every worker brief declares `OWNS:`, `MUST NOT TOUCH:`, and `DONE MEANS:` (exact verification commands).
+5. **Cross-model read-only `@verifier`:** Use a read-only verifier (ideally a different model than workers) that opens cited files, re-runs exact verification commands, pastes raw output tails, rejects unverified claims, and escalates to `<APPROVAL_AUTHORITY>` after **max 2 reject rounds**.
 
 ---
 

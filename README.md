@@ -55,8 +55,9 @@ python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP -
 python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 ```
 
-- **Race-free claiming:** `epic.py claim`, `release`, `status`, and `checkpoint` serialize cleanly via POSIX `flock` + atomic file writes.
-- **Zero code collisions:** Give each concurrent IDE either its own `git worktree` (recorded on the card via `--worktree` / `--branch`) or disjoint file ownership (`OWNS:` paths).
+- **Race-free claiming (same machine):** `epic.py claim`, `release`, `status`, and `checkpoint` serialize cleanly via POSIX `flock` + atomic file writes.
+- **Zero code collisions (worktrees required for concurrent writers):** Whenever 2+ concurrent IDEs or agents edit code on the same machine, run each card in its own isolated `git worktree` and branch (recorded on the card via `--worktree` / `--branch`) so sessions never overwrite each other's edits or collide on `.git/index`.
+- **Multi-human teams (separate laptops — *Pull → Claim → Push*):** Because every card is its own file (`_eos/work/<ID>.md`), teammates working on different cards merge cleanly with zero card conflicts. Before coding, run `git pull`, `python eos/epic.py claim <ID> --agent <name>/<tool>`, and push that 1-file claim commit—Git's non-fast-forward check acts as a distributed lock if two teammates race offline. Keep feature branches touching only their own card + code, and run `epic.py checkpoint` on `main` after merge to avoid derived-file conflicts in `STATE.md` / `generated/`.
 - **Unified mission control:** Open `python eos/epic.py site serve --writable` to see every IDE's live claimed cards in cyan, jump/resume each tool (`conversation://`, `claude --resume`, `codex resume`, `cursor://`), inspect redacted transcript tails, and steer upcoming work via `_eos/OWNER_INBOX.md` without interrupting any running IDE.
 
 ---
