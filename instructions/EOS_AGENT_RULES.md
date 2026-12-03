@@ -26,6 +26,8 @@ When installing EOS into a repository, replace these placeholders in your projec
 - **Grok Build (formerly Cursor):** Reference in `.cursor/rules/eos.mdc` (`alwaysApply: true`).
 - **Any other agent / human collaborator:** Read `<SPECS_ROOT>/EOS_HOME.md` and `<EOS_DIR>/EOS_AGENT_RULES.md` before starting work.
 
+> **Watch Your Always-On Rule Context Limit (Avoid Silent Eviction):** Many AI IDEs and CLIs (including Antigravity, Grok Build / Cursor, Claude Code, and Codex) enforce a **fixed character/token budget on always-on injected rules**—rules past that cap are **silently truncated or evicted** without warning, so agents never see them. Always check your tool's always-on rule budget, keep your always-on file lean and crisp (trim prose without losing substance), and use the **Always-On Index pattern**: put only core standing invariants in your always-on rule and point to separate on-demand files (like `<EOS_DIR>/EOS_AGENT_RULES.md` and `<EOS_DIR>/EPIC_DEVELOPMENT_DISCIPLINE.md`) with clear *"when to read"* triggers.
+
 ---
 
 ## 2. Start & Resume (Rehydrate From Files, Never Chat Memory)

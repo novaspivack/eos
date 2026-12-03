@@ -94,11 +94,19 @@ Before closing a major phase gate or cutting a release *(skip on routine edits)*
 - **Cold-Eye Audit:** A fresh-context reviewer walks the repository strictly as a first-time engineer/user starting from tracked `README.md`, `docs/`, and the live UI/CLI. Catches onboarding blind spots, broken commands, undocumented env vars, and UX friction insiders stop seeing.
 - **Align Check:** Compares implemented code, migrations, config, and tests directly against the owning specs, card acceptance criteria, and `_eos/DECISIONS.md` to catch silent scope drift or half-wired surfaces.
 
-### Architectural Hardening Pass (Post-Wave / Pre-Launch)
-After major feature waves stabilize, before Beta/enterprise/real-money launches, or when recurring state/concurrency/UI-stuck bugs appear:
-- Replace implicit state machines with single-owner compare-and-swap (CAS) state transitions and discriminated-union frontend reducers.
-- Add targeted **property-based chaos fuzzing** (`Hypothesis`, `fast-check`, `proptest`) and **AST CI ratchets** to prevent defect classes from returning.
-- For high-risk concurrent flows or finite policy matrices, optionally pair with surgical formal verification (e.g., TLA+ specs with failing buggy counterexample configs, or Lean 4 proofs over auto-exported decision tables). *(Never formalize trivial CRUD.)*
+### Architectural Hardening, Formal Verification & CI Ratchets (Optional, Post-Wave / Pre-Launch)
+After major feature waves stabilize, before Beta / real-money / enterprise launch, or when recurring state/concurrency/UI-stuck bugs appear, run a closed-loop **Architectural Hardening & Surgical Formal Verification** pass *(never formalize trivial CRUD or write disconnected toy models)*:
+
+1. **Explicit Single-Owner State Machines & Functional Core / Imperative Shell:**
+   - Route every persisted status column and multi-step async flow through **one authoritative owner module** with pure zero-I/O transition tables/reducers and compare-and-swap (CAS) write paths (keep hot reads lock-free).
+   - Replace coupled frontend boolean ladders (`isLoading` + `isErrored` + `hasSubmitted`) with discriminated unions and monotonic `requestGen` / unmount guards so illegal or stuck UI states become unrepresentable.
+2. **Surgical Formal Verification (High ROI Only — Grounded in Production Source):**
+   - **TLA+ (TLC):** Model the highest-risk concurrent, locking, or recovery flows honestly (matching real lock granularity). Every `.tla` spec declares `Models: <source files>`, passes `*_Fixed.cfg` (`distinct states > 1`), **and** includes at least one negative `*_Buggy*.cfg` reproducing a real race that **must fail** in CI (proving the model actually catches bugs).
+   - **Lean 4 (`decide`, zero `sorry`/`axiom`):** Prove universal properties (exhaustiveness, disjoint partitions, authorization/enforcement locks, transition invariants) **strictly over finite tables auto-exported from production source** (`Generated.lean` + CI `--check` drift gate so proofs never diverge from live code).
+   - **Property & Chaos Fuzzing:** Add `Hypothesis` / `fast-check` / `proptest` suites verifying pure-core algebraic invariants and randomized latency / out-of-order / `AbortError` / `5xx` / multi-tab client chaos proving **zero stuck UI states**.
+3. **Enforceable AST CI Ratchets & Cold 5-Lens Review:**
+   - Lock structural invariants into automated CI ratchets whose violation count can only stay flat or drop (`state-writes`, `json-spreads`, `cross-layer-imports`, `any-baseline`, `formal-model-sync`, `lean-table-drift`).
+   - Close each hardening wave with a **fresh, cold, read-only 5-lens adversarial review** (`Money & Races`, `External Boundaries & Clocks`, `UI Stuck States`, `Formal Spec Honesty`, `DRY & Restraint`).
 
 ---
 
@@ -149,7 +157,22 @@ Add these non-negotiable guardrails to your agent rules so autonomous sessions s
 
 ---
 
-## 9. Adapting to Your Team's Existing Conventions
+## 9. Managing Always-On Rule Context Budgets (Avoid Silent Rule Eviction)
+
+A common hidden failure mode in AI coding tools (**Antigravity, Grok Build / Cursor, Claude Code, Codex**) is the **fixed context limit on always-on injected rules**:
+
+- Most tools prefix or inject your always-on rules (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, global rules) into every agent session up to a fixed character or token budget.
+- **If your always-on rules exceed that budget, rules past the limit are silently truncated or evicted** — and you won't even realize your agents never saw them.
+
+### How to Prevent Silent Rule Eviction
+1. **Know your tool's always-on limit & stay comfortably under it:** Check your IDE/CLI's always-on rule size limit and periodically ask your agent to **trim always-on rules without sacrificing quality** (tighten verbose prose into dense, actionable invariants).
+2. **Use the Always-On Index + Conditional Rule Pattern:** Keep your always-on rule lean — containing only your non-negotiable standing invariants (safety/non-deletion, Python/runtime env, EOS start/resume commands) — and **index separate on-demand rule files** with explicit *"when to read"* triggers:
+   - e.g. *"Read `eos/EOS_AGENT_RULES.md` when managing epics/cards"*, *"Read `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` when planning a major epic, Crucible, or hardening pass"*, *"Read `docs/000.4_SEC_...` when touching auth/RLS"*.
+   - That way agents load deep checklists **only when relevant**, keeping always-on injection fast, cheap, and 100% intact.
+
+---
+
+## 10. Adapting to Your Team's Existing Conventions
 
 Already have PRDs, RFCs, ADRs, or a `design/` directory? **Keep them.**
 
