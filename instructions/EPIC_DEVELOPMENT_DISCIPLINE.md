@@ -110,7 +110,41 @@ After major feature waves stabilize, before Beta / real-money / enterprise launc
 
 ---
 
-## 6. Engineering Rigor & Anti-Brittleness Rules
+## 6. Architecture, Coding, Data & UI Best Practices (Recommended / Optional)
+
+These universal software-engineering defaults keep AI-assisted codebases clean, legible, and resilient as they scale:
+
+### Code Structure & Clean Separation of Concerns
+- **Strict three-layer separation:** Routes/handlers call services (never run raw DB queries inside HTTP routes); services own business logic; repositories/DAOs own data access.
+- **One writer per row family & clear process boundaries:** Prefer one monorepo with clear runtime directories (`apps/api`, `apps/worker`, `apps/admin`, `apps/web`, shared domain kernel) over premature microservice sprawl. Two services should never `UPDATE` the same row family or import each other's runtime internals — communicate via APIs or job queues.
+- **No God files — refactor proactively:** Keep modules cohesive and single-responsibility. When a module grows into a multi-domain "God file," split it cleanly along domain/layer boundaries rather than bolting on more handlers.
+- **Role-based, intention-revealing naming:** Name modules, functions, and procedures by their explicit architectural role (e.g., `resolve_*`, `derive_*`, `validate_*`, `apply_*`, `*_service`, `*_repository`, `*_gateway`) instead of vague catch-all `utils` / `helpers` / `manager` buckets.
+- **Centralized configuration & production-shaped defaults:** Load configuration, brand tokens, model IDs, and thresholds from one centralized config/env layer — never scatter magic constants inline. Fail fast with actionable errors when required production config is missing instead of silently falling back to dev mode.
+- **Idempotent APIs:** `GET` never mutates state; use retry-safe `POST`/`PUT` semantics and paginate all list endpoints (`limit`, cursor/`offset`, total count).
+
+### MIT Axiomatic Design — Coupling Review (Optional for Major Refactors)
+During major architecture reviews or when untangling a coupled codebase:
+1. Build a **Design Matrix** grounded in live imports and state writes: map **Functional Requirements (FRs — rows)** against **Design Parameters (DPs — columns: concrete modules, services, tables, interfaces)**.
+2. Reorder topologically and classify:
+   - **Diagonal (*Uncoupled*):** Each FR maps cleanly to one DP — hot-swappable and parallelizable.
+   - **Lower-triangular (*Decoupled*):** Acyclic dependency order — changes flow downstream predictably.
+   - **Full / cyclic (*Coupled*):** Bidirectional tangles — extract minimal interfaces, exclusive state owners, or queues to break cycles without over-fragmenting legitimate cross-cutting infrastructure (logging, auth, telemetry, shared domain types).
+
+### Database & Migration Immutability
+- **Golden Rule of Migrations:** Never edit a migration that has already been executed in any shared environment — always add a **new** sequentially numbered, idempotent forward migration (`IF NOT EXISTS` / `IF EXISTS`), wrap multi-step writes in explicit transactions, and test on a fresh database before merging.
+
+### Centralized AI Gateway & Cost Attribution (For Apps That Call LLMs)
+- Route 100% of production LLM/embedding calls through **one centralized `AIGateway` module** (enforced by an AST CI ratchet) with model IDs and pricing in a single config file.
+- Reserve/settle budget in an append-only usage ledger, support an instant runtime `AI_KILL_SWITCH`, tag synthetic/load-test traffic separately, and require low-cardinality `call_kind` + `app_surface` attribution on every call site so AI spend is never opaque.
+- For closed-ended judgments (binary safety, routing, rubric scoring), prefer calibrated/low-token classifiers over verbose generative JSON where available.
+
+### Audience-Scoped UI Copy & Visual QA
+- **Audience-scoped copy & anti-clutter:** Use plain everyday words on consumer views (never internal jargon), add concise app-specific guidance on technical/admin views, never clutter already-obvious controls, address the user consistently in second person (`You` / `Your`, never mixed `My` / `Your`), and put deeper explanations behind consistent progressive disclosure (`?` popovers, drawers, or an in-app assistant).
+- **Render & visually inspect before shipping:** Never ship UI, charts, diagrams, slides, or PDFs based only on source code — render and inspect the real output in a browser or image viewer to catch clipping, overlap, low contrast, or horizontal overflow before delivery.
+
+---
+
+## 7. Engineering Rigor & Anti-Brittleness Rules
 
 - **Fix pre-existing bugs in the active repo:** Never leave a broken import, error-level lint, or discovered defect unfixed inside the active repository regardless of origin — fix it immediately if it impacts current work, otherwise fix right after or card it in EOS. *(Never edit sibling repos without explicit approval; report external bugs as a note.)*
 - **No-masking & no silent fallbacks:** Fail loudly with actionable errors. Never swallow exceptions, return silent `null`/`[]`/`{}` defaults, or return `200 OK` with fake empty payloads when a required dependency, table, file, or artifact is missing. Never hardcode mutable external reality without a clearly named `*_FALLBACK` and a logged `WARNING`.
@@ -121,7 +155,7 @@ After major feature waves stabilize, before Beta / real-money / enterprise launc
 
 ---
 
-## 7. Turn-Boundary Continuity & Human-in-the-Loop Contracts
+## 8. Turn-Boundary Continuity & Human-in-the-Loop Contracts
 
 These four conversational habits prevent dropped balls across long multi-agent projects:
 
@@ -142,7 +176,7 @@ These four conversational habits prevent dropped balls across long multi-agent p
 
 ---
 
-## 8. Defensive Safety & Destructive-Ops Guardrails
+## 9. Defensive Safety & Destructive-Ops Guardrails
 
 Add these non-negotiable guardrails to your agent rules so autonomous sessions stay safe:
 
@@ -157,7 +191,7 @@ Add these non-negotiable guardrails to your agent rules so autonomous sessions s
 
 ---
 
-## 9. Managing Always-On Rule Context Budgets (Avoid Silent Rule Eviction)
+## 10. Managing Always-On Rule Context Budgets (Avoid Silent Rule Eviction)
 
 A common hidden failure mode in AI coding tools (**Antigravity, Grok Build / Cursor, Claude Code, Codex**) is the **fixed context limit on always-on injected rules**:
 
@@ -172,7 +206,7 @@ A common hidden failure mode in AI coding tools (**Antigravity, Grok Build / Cur
 
 ---
 
-## 10. Adapting to Your Team's Existing Conventions
+## 11. Adapting to Your Team's Existing Conventions
 
 Already have PRDs, RFCs, ADRs, or a `design/` directory? **Keep them.**
 
