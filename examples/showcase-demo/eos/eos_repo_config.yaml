@@ -1,0 +1,49 @@
+repo_id: meridian
+approval_authority: Project Owner
+epic_id:
+  pattern: ^EPIC_(?P<num>\d+)_(?P<suffix>[A-Z0-9]{3})$
+  allow_lowercase_folder: false
+  logical_id_map: {}
+push_policy: no_push
+worktree:
+  enabled: false
+validate:
+  worktree_check: false
+  plugins: []
+render:
+  plugins: []
+brief:
+  footer_template: portable
+tool_path: framework/epic.py
+site:
+  title: Meridian — Distributed Agent Engine
+  auto_discover: false
+streams:
+  - id: epics
+    title: Active & Completed Epics
+    kind: epics_dir
+    category: epics
+    color: "#2563eb"
+    path: specs/epics
+    description: Core architecture, scheduler, storage, SDKs, federation, and observability v2 epics.
+  - id: bugs
+    title: Reliability & Bug Triage
+    kind: epic_stream
+    category: watchlist
+    color: "#dc2626"
+    path: specs/reliability/EPIC_013_REL
+    description: First-class P0–P2 bug triage, chaos resilience runs, and post-incident hardening.
+  - id: crm
+    title: Partner & Ecosystem CRM
+    kind: epic_stream
+    category: crm
+    color: "#0d9488"
+    path: specs/crm/EPIC_014_CRM
+    description: Fictional cloud, telemetry, and design-partner outreach ledger with follow-up dates.
+  - id: ideas
+    title: Deferred Ideas Backlog
+    kind: epic_stream
+    category: ideas
+    color: "#9333ea"
+    path: specs/deferred/EPIC_015_IDE
+    description: Tagged post-milestone proposals, research spikes, and promoted-idea pointers.

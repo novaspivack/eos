@@ -3,7 +3,7 @@
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*
 
-![EOS Dashboard Overview](docs/images/dashboard-overview.png)
+![EOS Dashboard Overview — Meridian Showcase Demo](docs/images/dashboard-overview.png)
 
 ---
 
@@ -63,18 +63,55 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 
 ---
 
-## Dashboard Tour
+## Dashboard Tour & Live Interactive Showcase
 
-*All screenshots below are captured directly from this repository's own dogfooded `specs/` roadmap (`EPIC_001_EOS`, `EPIC_002_IDE`, and `WATCHLIST.md`).*
+*All screenshots below are captured directly from the bundled synthetic **Meridian** showcase (`examples/showcase-demo/` — 16 epics, 152 cards, 38 append-only decisions, 4 streams, and 353 Knowledge Graph nodes across 944 edges). Nothing in `examples/` is ever copied into your repository by `scripts/install.py`.*
 
-### Kanban Board (Multi-Stream + Claimed-Card Lock + Drag-to-Prioritize)
+Launch the full interactive showcase locally in one command:
+
+```sh
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+```
+
+*(Add `--writable` to test the local Human Control Plane, drag-to-prioritize, and claimed-card immutability locks.)*
+
+### Overview (Active Epics Radar, Open Bugs, Multi-IDE Claimed Locks & KPIs)
+![EOS Dashboard Overview — Dark Mode](docs/images/dashboard-overview.png)
+
+<details>
+<summary>Preview Overview in Light Mode</summary>
+
+![EOS Dashboard Overview — Light Mode](docs/images/dashboard-overview-light.png)
+
+</details>
+
+### Kanban Board (By Status, Claimed Locks, Bug Severity & Quick Filters)
 ![EOS Dashboard Kanban](docs/images/dashboard-kanban.png)
 
-### Interactive Dependency Graph (Auto-Fit Critical Path + Status Rings)
-![EOS Dashboard Dependency Graph](docs/images/dashboard-dag.png)
+### Epics & Specs Reader (Newest-First Sidebar, Master Tables & Code Contracts)
+![EOS Dashboard Epics and Specs](docs/images/dashboard-epics.png)
 
-### Append-Only Decisions Ledger & Evidence Audit
-![EOS Dashboard Decisions and Audit](docs/images/dashboard-audit.png)
+### Dependency Graph — Latest Active Epic (Critical Path & Multi-IDE Status Rings)
+![EOS Dashboard Dependency Graph — Latest Epic](docs/images/dashboard-dag-latest.png)
+
+### Dependency Graph — All Epics Cluster Atlas (152 Cards Across 16 Epics + Minimap)
+![EOS Dashboard Dependency Graph — All Epics Cluster Atlas](docs/images/dashboard-dag.png)
+
+### Knowledge Graph & Universal Search (353 Nodes · 944 Edges + Interactive Neighborhood)
+![EOS Dashboard Knowledge Graph](docs/images/dashboard-knowledge.png)
+
+### Decisions, Follow-Ups & Evidence Audit (Unified Queue + Append-Only Ledger)
+![EOS Dashboard Decisions and Audit — Dark Mode](docs/images/dashboard-audit.png)
+
+<details>
+<summary>Preview Decisions & Audit in Light Mode</summary>
+
+![EOS Dashboard Decisions and Audit — Light Mode](docs/images/dashboard-audit-light.png)
+
+</details>
+
+### Instant `⌘K` / `Ctrl+K` Command Palette
+![EOS Dashboard Command Palette](docs/images/dashboard-cmd-palette.png)
 
 ---
 
@@ -93,12 +130,15 @@ python3 -m venv .venv
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 
-# Inspect the dogfooded EOS roadmap or synthetic example
-python framework/epic.py ready --epic specs/EPIC_001_EOS
-python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
+# Inspect the dogfooded EOS roadmap or synthetic showcase demo
+python3 framework/epic.py ready --epic specs/EPIC_001_EOS
+python3 framework/epic.py stale --strict --repo examples/showcase-demo
 
-# Launch the live local EOS Dashboard (loopback 127.0.0.1 only)
-python framework/epic.py site serve --writable --port 8765
+# Explore the 16-epic Meridian showcase dashboard locally (loopback 127.0.0.1 only)
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+
+# Or launch the dashboard for this repository itself
+python3 framework/epic.py site serve --writable --port 8765
 ```
 
 ### 2. Install EOS Into Your Own Project
@@ -108,7 +148,7 @@ python framework/epic.py site serve --writable --port 8765
 python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
 ```
 
-This copies **only** the runtime framework (`eos/`), the repo-independent agent operating rulebook (`eos/EOS_AGENT_RULES.md`), and a starter template (`AGENTS.eos.example.md`) — never your existing `AGENTS.md`, and **never** EOS's own development roadmap (`specs/`).
+This copies **only** the runtime framework (`eos/`), the repo-independent agent operating rulebook (`eos/EOS_AGENT_RULES.md`), and a starter template (`AGENTS.eos.example.md`) — never your existing `AGENTS.md`, and **never** EOS's own `specs/` roadmap or `examples/` showcase demos.
 
 Passing `--with-starter` scaffolds four lightweight onboarding cards (`S1-01` → `S2-02`) under `specs/EPIC_000_EOS` and `specs/EOS_HOME.md` so you immediately have a working Kanban, DAG, and setup checklist on Day 1.
 
@@ -167,6 +207,7 @@ This repository ships four repo-independent instruction files:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
 - [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.2.0` → `v0.4.0`)
+- [examples/showcase-demo/README.md](examples/showcase-demo/README.md) — 16-epic synthetic Meridian showcase demo & deterministic generator
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
 
 ---
