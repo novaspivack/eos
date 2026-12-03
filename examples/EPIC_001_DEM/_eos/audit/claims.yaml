@@ -1,0 +1,20 @@
+schema_version: 1
+updated: '2026-11-24'
+claims:
+- id: DEMO-001
+  title: Synthetic example finding
+  aliases:
+  - example
+  verdict: open
+  resolution: open
+  summary: Illustrates a bound evidence section.
+  reuse: Use only to learn the tool.
+  remaining: Human review remains required.
+  owners:
+  - S2-01
+  papers: []
+  depends_on: []
+  refs:
+  - path: evidence/example.md
+    heading: Demonstration finding
+    sha256: 35582f36c902eeff5de685493b2e95e6bdaadacce6bac51ac167b770922dd283

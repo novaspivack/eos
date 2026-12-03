@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem("eos-color-scheme");
+      if (savedScheme === "light" || savedScheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+    } catch (e) {}
+  </script>
+  <title>__EOS_PAGE_TITLE__</title>
+  <style>__EOS_INLINE_CSS__</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-row">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">EOS</div>
+          <div>
+            <h1 class="brand-title" id="repoTitle">EOS Dashboard</h1>
+            <div class="brand-sub" id="repoMeta">Loading snapshot…</div>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <div class="search-box">
+            <label for="globalSearch" class="visually-hidden">Search across all EOS streams</label>
+            <input id="globalSearch" type="search" placeholder="Search epics, cards, specs, CRM, ideas…" autocomplete="off">
+            <span class="search-kbd" aria-hidden="true">/</span>
+          </div>
+          <button id="quickAddBtn" type="button" class="btn btn-primary" hidden>+ Quick Add</button>
+          <button id="chatToggleBtn" type="button" class="btn">EOS Chat</button>
+          <button id="settingsBtn" type="button" class="btn" hidden>Settings</button>
+          <button id="refreshBtn" type="button" class="btn" hidden>Refresh</button>
+          <div class="segmented" role="group" aria-label="Color theme">
+            <button type="button" data-theme="system" aria-pressed="true">System</button>
+            <button type="button" data-theme="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="EOS Dashboard Views">
+        <button class="tab-btn" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+          Overview
+        </button>
+        <button class="tab-btn" role="tab" id="tab-kanban" aria-selected="false" aria-controls="panel-kanban" data-tab="kanban">
+          Kanban <span class="tab-count" id="count-kanban">0</span>
+        </button>
+        <button class="tab-btn" role="tab" id="tab-epics" aria-selected="false" aria-controls="panel-epics" data-tab="epics">
+          Epics &amp; Specs <span class="tab-count" id="count-epics">0</span>
+        </button>
+        <button class="tab-btn" role="tab" id="tab-dag" aria-selected="false" aria-controls="panel-dag" data-tab="dag">
+          Dependency Graph <span class="tab-count" id="count-dag">0</span>
+        </button>
+        <button class="tab-btn" role="tab" id="tab-knowledge" aria-selected="false" aria-controls="panel-knowledge" data-tab="knowledge">
+          Knowledge Graph <span class="tab-count" id="count-knowledge">0</span>
+        </button>
+        <button class="tab-btn" role="tab" id="tab-audit" aria-selected="false" aria-controls="panel-audit" data-tab="audit">
+          Decisions &amp; Audit <span class="tab-count" id="count-audit">0</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main">
+    <section id="panel-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tab-overview"></section>
+    <section id="panel-kanban" class="tab-panel" role="tabpanel" aria-labelledby="tab-kanban"></section>
+    <section id="panel-epics" class="tab-panel" role="tabpanel" aria-labelledby="tab-epics"></section>
+    <section id="panel-dag" class="tab-panel" role="tabpanel" aria-labelledby="tab-dag"></section>
+    <section id="panel-knowledge" class="tab-panel" role="tabpanel" aria-labelledby="tab-knowledge"></section>
+    <section id="panel-audit" class="tab-panel" role="tabpanel" aria-labelledby="tab-audit"></section>
+  </main>
+
+  <dialog id="inspectorDialog" class="inspector-dialog" closedby="any" aria-labelledby="inspectorTitle">
+    <div class="inspector-header">
+      <div>
+        <div id="inspectorBadges" class="k-card-meta"></div>
+        <h1 class="inspector-title" id="inspectorTitle">Details</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm" aria-label="Close inspector">Close</button>
+      </form>
+    </div>
+    <div class="inspector-body" id="inspectorBody"></div>
+  </dialog>
+
+  <aside id="chatDrawer" class="chat-drawer" aria-label="EOS Agentic Assistant" hidden>
+    <div class="chat-header">
+      <div style="min-width:0">
+        <strong style="font-size:14px">EOS Assistant</strong>
+        <div id="chatSubtitle" style="font-size:11px;color:var(--text-secondary)">Grounded in live EOS state · Claimed cards stay locked</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0">
+        <button type="button" id="chatHistoryBtn" class="btn btn-sm" hidden>Phases</button>
+        <button type="button" id="chatNewPhaseBtn" class="btn btn-sm" hidden>+ Phase</button>
+        <button type="button" id="chatSettingsBtn" class="btn btn-sm" hidden>Model</button>
+        <button type="button" id="chatCloseBtn" class="btn btn-sm" aria-label="Close EOS Assistant">Close</button>
+      </div>
+    </div>
+    <div id="chatPhaseBar" class="chat-phase-bar" hidden></div>
+    <div id="chatHistoryPanel" class="chat-history-panel" hidden></div>
+    <div id="chatMessages" class="chat-messages"></div>
+    <form id="chatForm" class="chat-input-bar">
+      <label for="chatInput" class="visually-hidden">Ask EOS Assistant or request a safe change</label>
+      <input id="chatInput" type="text" placeholder="Ask what's claimed/ready, or request a change…" autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm">Send</button>
+    </form>
+  </aside>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script>window.__EOS_SNAPSHOT__ = __EOS_SNAPSHOT_JSON__;</script>
+  <script>window.__EOS_LIVE_API__ = __EOS_LIVE_API_JSON__;</script>
+  <script>window.__EOS_RUNTIME__ = __EOS_RUNTIME_JSON__;</script>
+  <script>__EOS_INLINE_JS__</script>
+</body>
+</html>

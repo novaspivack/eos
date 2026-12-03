@@ -1,0 +1,1433 @@
+"""Safe human control-plane actions and guardrailed agentic chat for the EOS Dashboard.
+
+All mutating operations enforce:
+1. Target resolution strictly through the scanned repository snapshot (no raw path injection).
+2. Claimed-card immutability: cards currently claimed by an active agent (``in_progress`` or
+   non-empty ``agent``) CANNOT be directly edited, reprioritized, or placed on hold. Callers
+   receive ``CardClaimedError`` (HTTP 409) with guided follow-on / Owner Inbox alternatives.
+3. Advisory POSIX ``flock`` + crash-safe atomic writes (``_atomic.py``).
+4. Human-in-the-loop chat proposals: the agentic chat inspects live repo state and proposes
+   validated actions that only execute after explicit user approval (``[Approve & Apply]``).
+
+Stdlib + PyYAML only. Model-agnostic: defaults to the offline $0 local grounded
+engine and optionally connects to Ollama, LM Studio, OpenRouter, OpenAI, Anthropic,
+Google Gemini, or any OpenAI-compatible server configured in EOS Dashboard Settings.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from _atomic import atomic_write_text
+import eos_chat_store
+
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
+ALLOWED_ACTIONS = frozenset({
+    "set_priority",
+    "reorder_cards",
+    "set_hold",
+    "answer_awaiting",
+    "add_follow_on",
+    "queue_inbox",
+    "ack_inbox",
+    "quick_capture_card",
+    "update_ledger_card",
+    "add_watchlist_row",
+})
+
+
+class ControlError(Exception):
+    """Structured control-plane error carrying an HTTP status code and machine-readable code."""
+
+    def __init__(self, message: str, *, status: int = 400, code: str = "invalid_request", extra: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.extra = extra or {}
+
+
+def _resolve_epic_from_snapshot(snapshot: dict[str, Any], epic_id: str, epic_mod: Any) -> Any:
+    wanted = str(epic_id or "").strip()
+    if not wanted:
+        raise ControlError("epic_id is required", status=400, code="missing_epic_id")
+    ep_rec = next((e for e in (snapshot.get("epics") or []) if e["id"] == wanted), None)
+    if ep_rec is None:
+        raise ControlError(f"Unknown epic {wanted!r} in current repository snapshot", status=404, code="epic_not_found")
+    return epic_mod.load_epic(Path(ep_rec["path"]))
+
+
+def _next_card_id(epic_obj: Any, stage_prefix: str, epic_mod: Any) -> str:
+    """Choose the next unused sequential card ID matching ``<STAGE>-NN``."""
+    cards, _ = epic_mod.load_cards(epic_obj)
+    prefix = stage_prefix.upper()
+    if prefix not in epic_mod.STAGES:
+        prefix = "S1"
+    used = set(cards.keys())
+    max_num = 0
+    pat = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
+    for cid in used:
+        m = pat.match(cid)
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    num = max_num + 1
+    while f"{prefix}-{num:02d}" in used:
+        num += 1
+    return f"{prefix}-{num:02d}"
+
+
+def _escape_md_table_cell(text: str) -> str:
+    return " ".join(str(text or "").strip().splitlines()).replace("|", "\\|")
+
+
+def execute_action(
+    repo_root: Path | str,
+    snapshot: dict[str, Any],
+    action_type: str,
+    payload: dict[str, Any],
+    *,
+    epic_mod: Any,
+) -> dict[str, Any]:
+    """Execute a single validated control-plane mutation and return structured details."""
+    if action_type not in ALLOWED_ACTIONS:
+        raise ControlError(f"Unsupported action {action_type!r}", status=400, code="unsupported_action")
+    if not isinstance(payload, dict):
+        raise ControlError("payload must be a JSON object", status=400, code="invalid_payload")
+
+    try:
+        if action_type == "set_priority":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            card_id = str(payload.get("card_id") or "").strip()
+            raw_prio = payload.get("priority")
+            prio = None if raw_prio in (None, "") else int(raw_prio)
+            note = str(payload.get("note") or "Updated via EOS Dashboard")
+            path = epic_mod.set_card_priority(ep, card_id, prio, note=note)
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "card_id": card_id,
+                "priority": prio,
+                "path": str(path),
+                "message": f"Set priority of {ep.name}/{card_id} to {prio if prio is not None else 'default'}.",
+            }
+
+        if action_type == "reorder_cards":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            ordered = payload.get("ordered_card_ids")
+            if not isinstance(ordered, list) or not ordered:
+                raise ControlError("ordered_card_ids must be a non-empty list", status=400, code="invalid_order")
+            cards, _ = epic_mod.load_cards(ep)
+            # Reject if any explicitly dragged card is claimed
+            dragged = str(payload.get("dragged_card_id") or "").strip()
+            if dragged and dragged in cards and epic_mod.is_card_claimed(cards[dragged]):
+                raise epic_mod.CardClaimedError(dragged, epic_mod.claimed_by(cards[dragged]) or "active worker")
+            updated_ids: list[str] = []
+            rank = 10
+            for raw_cid in ordered:
+                cid = str(raw_cid or "").strip()
+                if cid not in cards:
+                    continue
+                c = cards[cid]
+                if epic_mod.is_card_claimed(c):
+                    continue
+                if c.status not in ("todo", "deferred", "blocked"):
+                    continue
+                epic_mod.set_card_priority(ep, cid, rank, note="Reordered via EOS Kanban")
+                updated_ids.append(cid)
+                rank += 10
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "updated_ids": updated_ids,
+                "message": f"Updated Kanban priority order for {len(updated_ids)} card(s) in {ep.name}.",
+            }
+
+        if action_type == "set_hold":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            card_id = str(payload.get("card_id") or "").strip()
+            hold = bool(payload.get("hold"))
+            reason = str(payload.get("reason") or "")
+            path = epic_mod.set_card_hold(ep, card_id, hold, reason=reason)
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "card_id": card_id,
+                "hold": hold,
+                "path": str(path),
+                "message": f"{'Placed' if hold else 'Cleared'} owner hold on {ep.name}/{card_id}.",
+            }
+
+        if action_type == "answer_awaiting":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            card_id = str(payload.get("card_id") or "").strip()
+            answer = str(payload.get("answer") or "").strip()
+            path, inbox_entry = epic_mod.answer_card_awaiting(ep, card_id, answer)
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "card_id": card_id,
+                "inbox_entry": inbox_entry,
+                "path": str(path),
+                "message": f"Recorded answer for {ep.name}/{card_id} ({inbox_entry['id']}).",
+            }
+
+        if action_type == "add_follow_on":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            after_id = str(payload.get("after_card_id") or "").strip()
+            title = str(payload.get("title") or "").strip()
+            if not after_id or not title:
+                raise ControlError("after_card_id and title are required", status=400, code="missing_fields")
+            cards, _ = epic_mod.load_cards(ep)
+            if after_id not in cards:
+                raise ControlError(f"Card {after_id} not found in {ep.name}", status=404, code="card_not_found")
+            parent_card = cards[after_id]
+            stage = str(payload.get("stage") or parent_card.stage or "S1").strip().upper()
+            if stage not in epic_mod.STAGES:
+                stage = parent_card.stage if parent_card.stage in epic_mod.STAGES else "S1"
+            new_id = str(payload.get("card_id") or "").strip() or _next_card_id(ep, stage, epic_mod)
+            scope = str(payload.get("scope") or f"Follow-on task queued after `{after_id}`.").strip()
+            tags = [str(t).strip() for t in (payload.get("tags") or ["follow-on"]) if str(t).strip()]
+            with epic_mod.epic_lock(ep):
+                path = epic_mod.new_card(
+                    ep,
+                    new_id,
+                    title,
+                    stage,
+                    parent_card.opt("stream"),
+                    parent_card.opt("lane"),
+                    parent_card.opt("gate"),
+                    None,
+                    [after_id],
+                    [],
+                    [],
+                    [],
+                    scope,
+                    status="todo",
+                    tags=tags,
+                )
+            inbox_entry = epic_mod.append_owner_inbox(
+                ep,
+                message=f"Queued follow-on card {new_id} ({title}) depending on {after_id}.",
+                kind="follow_on",
+                card_id=new_id,
+            )
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "card_id": new_id,
+                "after_card_id": after_id,
+                "inbox_entry": inbox_entry,
+                "path": str(path),
+                "message": f"Created follow-on card {ep.name}/{new_id} (depends_on: [{after_id}]) and notified Owner Inbox.",
+            }
+
+        if action_type == "queue_inbox":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            message = str(payload.get("message") or "").strip()
+            kind = str(payload.get("kind") or "directive").strip()
+            card_id = str(payload.get("card_id") or "").strip() or None
+            entry = epic_mod.append_owner_inbox(ep, message=message, kind=kind, card_id=card_id)
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "inbox_entry": entry,
+                "message": f"Queued Owner Inbox {entry['kind']} ({entry['id']}) on {ep.name}.",
+            }
+
+        if action_type == "ack_inbox":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            entry_id = str(payload.get("entry_id") or "").strip()
+            by = str(payload.get("by") or "owner").strip()
+            note = str(payload.get("note") or "").strip()
+            entry = epic_mod.ack_owner_inbox(ep, entry_id, by=by, note=note)
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "inbox_entry": entry,
+                "message": f"Acknowledged {entry['id']} on {ep.name}.",
+            }
+
+        if action_type == "quick_capture_card":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            title = str(payload.get("title") or "").strip()
+            if not title:
+                raise ControlError("title is required", status=400, code="missing_title")
+            ep_upper = ep.name.upper()
+            default_stage = (
+                "IDE" if "_IDE" in ep_upper else
+                "CRM" if "_CRM" in ep_upper else
+                "WCH" if "_WCH" in ep_upper else
+                "NOT" if "_NOT" in ep_upper else
+                "S1"
+            )
+            stage = str(payload.get("stage") or default_stage).strip().upper()
+            if stage not in epic_mod.STAGES:
+                stage = default_stage
+            default_status = "deferred" if stage == "IDE" else "todo"
+            status = str(payload.get("status") or default_status).strip()
+            if status not in epic_mod.STATUSES:
+                status = default_status
+            new_id = str(payload.get("card_id") or "").strip() or _next_card_id(ep, stage, epic_mod)
+            scope = str(payload.get("scope") or title).strip()
+            raw_tags = payload.get("tags") or []
+            if isinstance(raw_tags, str):
+                tags = [t.strip() for t in re.split(r"[,;\s]+", raw_tags) if t.strip()]
+            else:
+                tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+            with epic_mod.epic_lock(ep):
+                path = epic_mod.new_card(
+                    ep,
+                    new_id,
+                    title,
+                    stage,
+                    None,
+                    None,
+                    None,
+                    None,
+                    [str(d).strip() for d in (payload.get("depends_on") or []) if str(d).strip()],
+                    [],
+                    [],
+                    [],
+                    scope,
+                    status=status,
+                    tags=tags,
+                    entity_type=str(payload.get("entity_type") or "").strip() or None,
+                    contact=str(payload.get("contact") or "").strip() or None,
+                    org=str(payload.get("org") or "").strip() or None,
+                    pipeline_stage=str(payload.get("pipeline_stage") or "").strip() or None,
+                    next_due=str(payload.get("next_due") or "").strip() or None,
+                )
+            if stage not in epic_mod.LEDGER_STAGES:
+                epic_mod.append_owner_inbox(
+                    ep,
+                    message=f"Added new card {new_id} ({title}) from EOS Dashboard.",
+                    kind="new_card",
+                    card_id=new_id,
+                )
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "card_id": new_id,
+                "path": str(path),
+                "message": f"Created {ep.name}/{new_id}: {title}.",
+            }
+
+        if action_type == "update_ledger_card":
+            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
+            card_id = str(payload.get("card_id") or "").strip()
+            updates: dict[str, Any] = {}
+            for key in ("pipeline_stage", "next_due", "last_touch", "contact", "org"):
+                if key in payload:
+                    val = str(payload.get(key) or "").strip()
+                    updates[key] = val or None
+            if not updates:
+                raise ControlError("Provide at least one ledger field to update", status=400, code="empty_update")
+            note = str(payload.get("note") or f"Updated ledger fields ({', '.join(updates.keys())}) via EOS Dashboard")
+            path = epic_mod._mutate_unclaimed_card_front_matter(ep, card_id, updates, note)
+            return {
+                "ok": True,
+                "action": action_type,
+                "epic_id": ep.name,
+                "card_id": card_id,
+                "path": str(path),
+                "message": f"Updated {ep.name}/{card_id}.",
+            }
+
+        if action_type == "add_watchlist_row":
+            stream_id = str(payload.get("stream_id") or "").strip()
+            stream_rec = next(
+                (s for s in (snapshot.get("streams") or []) if s["id"] == stream_id and s["kind"] == "markdown_table"),
+                None,
+            )
+            if stream_rec is None:
+                stream_rec = next(
+                    (s for s in (snapshot.get("streams") or []) if s["kind"] == "markdown_table"),
+                    None,
+                )
+            if stream_rec is None or not stream_rec.get("path"):
+                raise ControlError("No markdown_table watchlist stream is configured in this repository", status=404, code="watchlist_not_found")
+            target = (Path(repo_root).expanduser().resolve() / stream_rec["path"]).resolve()
+            if not target.is_file():
+                raise ControlError(f"Watchlist file not found: {stream_rec['path']}", status=404, code="file_not_found")
+            item_name = str(payload.get("item") or "").strip()
+            if not item_name:
+                raise ControlError("item name is required", status=400, code="missing_item")
+            text = target.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            # Locate the first GFM table and match its column count
+            sep_idx = next(
+                (i for i in range(1, len(lines)) if re.match(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$", lines[i])),
+                None,
+            )
+            if sep_idx is None:
+                raise ControlError(f"No Markdown table found in {stream_rec['path']}", status=400, code="table_not_found")
+            header_cells = [c.strip() for c in lines[sep_idx - 1].strip().strip("|").split("|")]
+            insert_idx = sep_idx + 1
+            while insert_idx < len(lines) and "|" in lines[insert_idx] and lines[insert_idx].strip():
+                insert_idx += 1
+
+            field_map = {
+                "item": f"**{_escape_md_table_cell(item_name)}**",
+                "category": _escape_md_table_cell(str(payload.get("category") or "Tool / Standard")),
+                "url": _escape_md_table_cell(str(payload.get("url") or "—")),
+                "verdict": _escape_md_table_cell(str(payload.get("verdict") or "Watch")),
+                "notes": _escape_md_table_cell(str(payload.get("notes") or "Added via EOS Dashboard")),
+                "trigger": _escape_md_table_cell(str(payload.get("trigger") or "TBD")),
+            }
+            row_cells: list[str] = []
+            for idx, h in enumerate(header_cells):
+                hl = h.lower()
+                if idx == 0 or "item" in hl or "tool" in hl or "name" in hl:
+                    row_cells.append(field_map["item"])
+                elif "category" in hl:
+                    row_cells.append(field_map["category"])
+                elif "url" in hl or "repo" in hl or "link" in hl and "card" not in hl:
+                    row_cells.append(field_map["url"])
+                elif "verdict" in hl or "status" in hl:
+                    row_cells.append(field_map["verdict"])
+                elif "trigger" in hl:
+                    row_cells.append(field_map["trigger"])
+                elif "borrow" in hl or "note" in hl or "what it does" in hl:
+                    row_cells.append(field_map["notes"])
+                else:
+                    row_cells.append("—")
+            new_row = "| " + " | ".join(row_cells) + " |"
+            lines.insert(insert_idx, new_row)
+            atomic_write_text(target, "\n".join(lines).rstrip() + "\n", encoding="utf-8")
+            return {
+                "ok": True,
+                "action": action_type,
+                "stream_id": stream_rec["id"],
+                "path": str(target),
+                "message": f"Added {item_name} to {stream_rec['title']}.",
+            }
+
+    except epic_mod.CardClaimedError as exc:
+        raise ControlError(
+            str(exc),
+            status=409,
+            code="card_claimed_by_agent",
+            extra={"card_id": exc.card_id, "claimed_by": exc.agent},
+        ) from exc
+    except epic_mod.EosError as exc:
+        raise ControlError(str(exc), status=400, code="eos_error") from exc
+
+    raise ControlError(f"Unhandled action {action_type!r}", status=400, code="unhandled_action")
+
+
+# ---------------------------------------------------------------------------
+# Guardrailed Agentic Chat (Local Grounded Engine + Optional Paid-Tier Gemini)
+# ---------------------------------------------------------------------------
+
+def _find_card_mention(snapshot: dict[str, Any], message: str) -> dict[str, Any] | None:
+    items = [i for i in (snapshot.get("items") or []) if i.get("item_kind") == "card"]
+    # Check exact UID first (EPIC_XXX/S1-01)
+    for it in items:
+        if re.search(rf"\b{re.escape(it['uid'])}\b", message, re.IGNORECASE):
+            return it
+    # Check bare card ID (S1-01, CRM-02, IDE-01, etc.)
+    for it in items:
+        if re.search(rf"\b{re.escape(it['id'])}\b", message, re.IGNORECASE):
+            return it
+    return None
+
+
+def _find_epic_mention(snapshot: dict[str, Any], message: str) -> dict[str, Any] | None:
+    for ep in snapshot.get("epics") or []:
+        if re.search(rf"\b{re.escape(ep['id'])}\b", message, re.IGNORECASE):
+            return ep
+    return None
+
+
+def _default_epic_for_category(snapshot: dict[str, Any], category: str) -> dict[str, Any] | None:
+    for ep in snapshot.get("epics") or []:
+        if ep.get("category") == category:
+            return ep
+    return None
+
+
+def _local_grounded_chat(snapshot: dict[str, Any], message: str, *, writable: bool) -> dict[str, Any]:
+    """Deterministic $0 grounded EOS assistant that answers questions and drafts safe action proposals."""
+    msg = message.strip()
+    low = msg.lower()
+    items = snapshot.get("items") or []
+    cards = [i for i in items if i.get("item_kind") == "card"]
+    epics = snapshot.get("epics") or []
+    inbox = snapshot.get("owner_inbox") or []
+    counts = (snapshot.get("meta") or {}).get("counts") or {}
+    proposals: list[dict[str, Any]] = []
+
+    mentioned_card = _find_card_mention(snapshot, msg)
+    mentioned_epic = _find_epic_mention(snapshot, msg)
+
+    # --- 1. Action Intent: Add follow-on task ---
+    m_fo = re.match(
+        r"^(?:add|create|queue)\s+(?:a\s+)?follow[- ]?on(?:\s+(?:task|card))?\s+(?:after|for|on)\s+\S+\s*[:\-–]?\s*(.+)$",
+        msg,
+        re.IGNORECASE,
+    )
+    if m_fo and mentioned_card:
+        fo_title = m_fo.group(1).strip().strip("\"'")
+        proposals.append({
+            "action": "add_follow_on",
+            "label": f"Add Follow-On After {mentioned_card['id']}",
+            "summary": f"Create a new `todo` card in `{mentioned_card['epic_id']}` with `depends_on: [{mentioned_card['id']}]`: \"{fo_title}\"",
+            "payload": {
+                "epic_id": mentioned_card["epic_id"],
+                "after_card_id": mentioned_card["id"],
+                "title": fo_title,
+            },
+            "cli_preview": f"eos/epic.py new <NEXT_ID> --epic <{mentioned_card['epic_id']}> --title \"{fo_title}\" --stage {mentioned_card['stage']} --depends-on {mentioned_card['id']}",
+        })
+        claimed_note = (
+            f" (`{mentioned_card['id']}` is currently claimed by `{mentioned_card['claimed_by']}`, so queueing a follow-on keeps active work safe.)"
+            if mentioned_card.get("claimed")
+            else ""
+        )
+        return {
+            "provider": "local",
+            "reply": f"Prepared a safe follow-on card after **{mentioned_card['uid']}**{claimed_note}. Review and approve below.",
+            "proposals": proposals,
+            "writable": writable,
+        }
+
+    # --- 2. Action Intent: Hold / Unhold ---
+    if re.search(r"\b(unhold|resume|release hold|clear hold)\b", low) and mentioned_card:
+        if mentioned_card.get("claimed"):
+            return {
+                "provider": "local",
+                "reply": (
+                    f"**{mentioned_card['uid']}** is currently claimed and being worked on by **{mentioned_card['claimed_by']}**. "
+                    f"Direct edits are locked while an agent owns it."
+                ),
+                "proposals": [],
+                "writable": writable,
+            }
+        proposals.append({
+            "action": "set_hold",
+            "label": f"Clear Hold on {mentioned_card['id']}",
+            "summary": f"Remove owner hold on `{mentioned_card['uid']}` so agents can pick it up again.",
+            "payload": {"epic_id": mentioned_card["epic_id"], "card_id": mentioned_card["id"], "hold": False},
+            "cli_preview": f"# Clear hold: true in {mentioned_card['rel_path']}",
+        })
+        return {
+            "provider": "local",
+            "reply": f"Ready to clear the owner hold on **{mentioned_card['uid']}** ({mentioned_card['title']}).",
+            "proposals": proposals,
+            "writable": writable,
+        }
+
+    if re.search(r"\b(hold|pause)\b", low) and mentioned_card:
+        if mentioned_card.get("claimed"):
+            proposals.append({
+                "action": "queue_inbox",
+                "label": f"Queue Hold Request in Owner Inbox ({mentioned_card['epic_id']})",
+                "summary": f"Append an owner directive to `{mentioned_card['epic_id']}/_eos/OWNER_INBOX.md` asking the coordinator to pause follow-on work after `{mentioned_card['id']}`.",
+                "payload": {
+                    "epic_id": mentioned_card["epic_id"],
+                    "card_id": mentioned_card["id"],
+                    "kind": "directive",
+                    "message": f"Owner requested pause/review after {mentioned_card['id']} completes: {msg}",
+                },
+                "cli_preview": f"eos/epic.py inbox add --epic <{mentioned_card['epic_id']}> --card {mentioned_card['id']} --message \"Owner requested pause/review\"",
+            })
+            return {
+                "provider": "local",
+                "reply": (
+                    f"**No — you cannot directly hold `{mentioned_card['uid']}` right now.** "
+                    f"It is currently claimed and being worked on by **{mentioned_card['claimed_by']}**. "
+                    f"Instead, you can queue an **Owner Inbox directive** for the coordinator at the next wave boundary (proposed below) or add a follow-on card."
+                ),
+                "proposals": proposals,
+                "writable": writable,
+            }
+        reason_m = re.search(r"(?:because|reason|:)\s*(.+)$", msg, re.IGNORECASE)
+        reason = reason_m.group(1).strip() if reason_m else "Paused by owner via EOS Chat"
+        proposals.append({
+            "action": "set_hold",
+            "label": f"Hold {mentioned_card['id']}",
+            "summary": f"Set `hold: true` on `{mentioned_card['uid']}` (excludes it from `epic.py ready`). Reason: {reason}",
+            "payload": {"epic_id": mentioned_card["epic_id"], "card_id": mentioned_card["id"], "hold": True, "reason": reason},
+            "cli_preview": f"# Set hold: true on {mentioned_card['rel_path']}",
+        })
+        return {
+            "provider": "local",
+            "reply": f"Prepared an owner hold for **{mentioned_card['uid']}** ({mentioned_card['title']}). Agents running `epic.py ready` will skip it until unheld.",
+            "proposals": proposals,
+            "writable": writable,
+        }
+
+    # --- 3. Action Intent: Reprioritize ---
+    if re.search(r"\b(priorit|top priority|move to top|rank)\b", low) and mentioned_card:
+        if mentioned_card.get("claimed"):
+            return {
+                "provider": "local",
+                "reply": (
+                    f"**{mentioned_card['uid']}** is already claimed and actively being worked on by **{mentioned_card['claimed_by']}**, "
+                    f"so its priority is locked mid-flight. You can add a follow-on card after it instead."
+                ),
+                "proposals": [],
+                "writable": writable,
+            }
+        num_m = re.search(r"\b(?:priority|p|rank)\s*[:=]?\s*(\d+)\b", low)
+        prio = int(num_m.group(1)) if num_m else 1
+        proposals.append({
+            "action": "set_priority",
+            "label": f"Set {mentioned_card['id']} Priority → P{prio}",
+            "summary": f"Update `priority: {prio}` on `{mentioned_card['uid']}` so `epic.py ready` hands it to the next agent first.",
+            "payload": {"epic_id": mentioned_card["epic_id"], "card_id": mentioned_card["id"], "priority": prio, "note": "Prioritized via EOS Chat"},
+            "cli_preview": f"# Set priority: {prio} in {mentioned_card['rel_path']}",
+        })
+        return {
+            "provider": "local",
+            "reply": f"Prepared priority update **P{prio}** for **{mentioned_card['uid']}** ({mentioned_card['title']}).",
+            "proposals": proposals,
+            "writable": writable,
+        }
+
+    # --- 4. Action Intent: Answer awaiting question ---
+    m_ans = re.match(r"^(?:answer|reply)\s+\S+\s*[:\-–]\s*(.+)$", msg, re.IGNORECASE)
+    if m_ans and mentioned_card:
+        ans_txt = m_ans.group(1).strip()
+        proposals.append({
+            "action": "answer_awaiting",
+            "label": f"Answer {mentioned_card['id']}",
+            "summary": f"Record answer in `{mentioned_card['epic_id']}/_eos/OWNER_INBOX.md` and clear `awaiting` on `{mentioned_card['id']}` (if unclaimed): \"{ans_txt}\"",
+            "payload": {"epic_id": mentioned_card["epic_id"], "card_id": mentioned_card["id"], "answer": ans_txt},
+            "cli_preview": f"eos/epic.py inbox add --epic <{mentioned_card['epic_id']}> --card {mentioned_card['id']} --kind answer --message \"{ans_txt}\"",
+        })
+        return {
+            "provider": "local",
+            "reply": f"Prepared owner answer for **{mentioned_card['uid']}**. Approving will record it in `_eos/OWNER_INBOX.md` and unblock the card.",
+            "proposals": proposals,
+            "writable": writable,
+        }
+
+    # --- 5. Action Intent: Add Idea ---
+    m_idea = re.match(r"^(?:add|remember|card|capture)\s+(?:this\s+|an?\s+)?idea\s*[:\-–]?\s*(.+)$", msg, re.IGNORECASE)
+    if m_idea:
+        idea_title = m_idea.group(1).strip().strip("\"'")
+        ide_ep = _default_epic_for_category(snapshot, "ideas") or (epics[0] if epics else None)
+        if ide_ep:
+            proposals.append({
+                "action": "quick_capture_card",
+                "label": f"Add Idea to {ide_ep['id']}",
+                "summary": f"Create a deferred idea card in `{ide_ep['id']}`: \"{idea_title}\"",
+                "payload": {"epic_id": ide_ep["id"], "title": idea_title, "stage": "IDE", "status": "deferred", "tags": ["idea", "deferred"]},
+                "cli_preview": f"eos/epic.py new IDE-XX --epic <{ide_ep['id']}> --title \"{idea_title}\" --stage IDE --status deferred",
+            })
+            return {
+                "provider": "local",
+                "reply": f"Prepared a new deferred idea card in **{ide_ep['id']}** ({ide_ep['title']}).",
+                "proposals": proposals,
+                "writable": writable,
+            }
+
+    # --- 6. Action Intent: Add Watchlist item ---
+    m_wch = re.match(r"^(?:add|watch)\s+(?:to\s+)?watchlist\s*[:\-–]?\s*(.+)$", msg, re.IGNORECASE)
+    if m_wch:
+        raw_item = m_wch.group(1).strip()
+        url_m = re.search(r"https?://\S+", raw_item)
+        url_val = url_m.group(0) if url_m else ""
+        item_name = re.sub(r"https?://\S+", "", raw_item).strip(" -–:()") or raw_item
+        wch_stream = next((s for s in (snapshot.get("streams") or []) if s["kind"] == "markdown_table"), None)
+        if wch_stream:
+            proposals.append({
+                "action": "add_watchlist_row",
+                "label": f"Add '{item_name}' to {wch_stream['title']}",
+                "summary": f"Append a new row for **{item_name}** to `{wch_stream['path']}`.",
+                "payload": {"stream_id": wch_stream["id"], "item": item_name, "url": url_val, "verdict": "Watch"},
+                "cli_preview": f"# Append row for {item_name} to {wch_stream['path']}",
+            })
+            return {
+                "provider": "local",
+                "reply": f"Prepared a new Watchlist row for **{item_name}** in **{wch_stream['title']}**.",
+                "proposals": proposals,
+                "writable": writable,
+            }
+
+    # --- 7. Action Intent: Queue Owner Inbox note/directive ---
+    m_note = re.match(r"^(?:note|tell\s+(?:agents?|coordinator)|directive|inbox)\s*(?:on\s+\S+\s*)?[:\-–]\s*(.+)$", msg, re.IGNORECASE)
+    if m_note:
+        note_text = m_note.group(1).strip()
+        target_ep = (
+            mentioned_epic
+            or (next((e for e in epics if e["id"] == mentioned_card["epic_id"]), None) if mentioned_card else None)
+            or (epics[0] if epics else None)
+        )
+        if target_ep:
+            proposals.append({
+                "action": "queue_inbox",
+                "label": f"Queue Directive on {target_ep['id']}",
+                "summary": f"Append directive to `{target_ep['id']}/_eos/OWNER_INBOX.md` so agents see it on the next `ready`/`brief`/`checkpoint`.",
+                "payload": {
+                    "epic_id": target_ep["id"],
+                    "card_id": mentioned_card["id"] if mentioned_card else "",
+                    "kind": "directive",
+                    "message": note_text,
+                },
+                "cli_preview": f"eos/epic.py inbox add --epic <{target_ep['id']}> --message \"{note_text}\"",
+            })
+            return {
+                "provider": "local",
+                "reply": f"Prepared an Owner Inbox directive on **{target_ep['id']}**. Running agents will see it on their next wave/checkpoint.",
+                "proposals": proposals,
+                "writable": writable,
+            }
+
+    # --- 8. Grounded Q&A ---
+    if any(k in low for k in ("claimed", "locked", "working on", "in progress", "running")):
+        claimed_cards = [c for c in cards if c.get("claimed")]
+        if not claimed_cards:
+            return {"provider": "local", "reply": "No cards are currently claimed (`in_progress` / active agent) in this repository.", "proposals": [], "writable": writable}
+        lines = [f"**{len(claimed_cards)} card(s) currently claimed by active agents** (locked against direct edits):"]
+        for c in claimed_cards[:12]:
+            lines.append(f"- **`{c['uid']}`** — {c['title']} *(claimed by `{c['claimed_by']}`)*")
+        lines.append("\nYou can queue a follow-on card (`add follow-on after <ID>: <title>`) or send an Owner Inbox directive without disturbing active work.")
+        return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+
+    if any(k in low for k in ("ready", "next up", "what next", "todo")):
+        ready = [c for c in cards if c.get("effective_status") == "ready"]
+        if not ready:
+            return {"provider": "local", "reply": "There are **0 ready cards** right now.", "proposals": [], "writable": writable}
+        lines = [f"**{len(ready)} card(s) ready now** (sorted by priority):"]
+        for c in ready[:12]:
+            p = f" `[P{c['priority']}]`" if c.get("priority") is not None else ""
+            lines.append(f"- **`{c['uid']}`**{p} — {c['title']}")
+        return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+
+    if any(k in low for k in ("blocked", "awaiting", "waiting", "inbox", "hold", "held", "stale", "due", "crm")):
+        audit = snapshot.get("audit") or {}
+        parts = []
+        if "inbox" in low or "directive" in low:
+            pend = [e for e in inbox if e.get("status") == "pending"]
+            parts.append(f"**Pending Owner Inbox ({len(pend)}):** " + ("; ".join(f"`{e['id']}` ({e['epic_id']}): {e['message']}" for e in pend[:6]) or "none"))
+        if "blocked" in low or "awaiting" in low or "waiting" in low:
+            aw = audit.get("awaiting_owner") or []
+            parts.append(f"**Awaiting Owner ({len(aw)}):** " + ("; ".join(f"`{a['uid']}` — {a['question'] or a['title']}" for a in aw[:6]) or "none"))
+        if "hold" in low or "held" in low:
+            held = [c for c in cards if c.get("hold")]
+            parts.append(f"**On Hold ({len(held)}):** " + ("; ".join(f"`{c['uid']}` — {c['title']}" for c in held[:6]) or "none"))
+        if "stale" in low:
+            st = audit.get("stale_evidence") or []
+            parts.append(f"**Stale Evidence ({len(st)}):** " + ("; ".join(f"`{s['uid']}`" for s in st[:6]) or "none"))
+        if "due" in low or "crm" in low:
+            ov = audit.get("overdue_ledger") or []
+            parts.append(f"**Follow-ups Due ≤7d ({len(ov)}):** " + ("; ".join(f"`{o['id']}` ({o['org'] or o['title']}, due {o['next_due']})" for o in ov[:6]) or "none"))
+        return {"provider": "local", "reply": "\n\n".join(parts) or "All clear.", "proposals": [], "writable": writable}
+
+    if mentioned_card:
+        c = mentioned_card
+        status_desc = f"**CLAIMED by `{c['claimed_by']}`** (locked)" if c.get("claimed") else f"**{c['effective_status']}**"
+        reply = (
+            f"**`{c['uid']}`** — {c['title']}\n"
+            f"- Status: {status_desc} · Stage: `{c['stage']}`"
+            + (f" · Priority: `P{c['priority']}`" if c.get("priority") is not None else "")
+            + ("\n- **On Hold**" + (f": {c['hold_reason']}" if c.get("hold_reason") else "") if c.get("hold") else "")
+            + (f"\n- Dependencies: {', '.join(c['depends_on'])}" if c.get("depends_on") else "")
+            + (f"\n- Scope: {c['excerpt']}" if c.get("excerpt") else "")
+        )
+        return {"provider": "local", "reply": reply, "proposals": [], "writable": writable}
+
+    if mentioned_epic:
+        e = mentioned_epic
+        st = e.get("status_summary") or {}
+        reply = (
+            f"**`{e['id']}` — {e['title']}** ({e['health']})\n"
+            f"- Cards: {st.get('done', 0)}/{st.get('total', 0)} done · {st.get('ready', 0)} ready · {st.get('in_progress', 0)} in progress · {st.get('blocked', 0)} blocked\n"
+            f"- Specs: {(1 if e.get('master_doc') else 0) + len(e.get('specs') or [])} · Decisions: {e.get('decisions_count', 0)}"
+            + (f"\n- Scope: {e['scope']}" if e.get("scope") else "")
+        )
+        return {"provider": "local", "reply": reply, "proposals": [], "writable": writable}
+
+    # General keyword search across items & decisions
+    tokens = [t for t in re.findall(r"[a-z0-9_-]{3,}", low) if t not in {"the", "and", "for", "with", "what", "show", "find", "list", "about", "this", "that", "are", "can", "you"}]
+    if tokens:
+        hits = []
+        for it in items:
+            hay = f"{it['uid']} {it['title']} {it['excerpt']} {' '.join(it.get('tags') or [])} {it.get('org', '')}".lower()
+            score = sum(1 for tok in tokens if tok in hay)
+            if score > 0:
+                hits.append((score, it))
+        hits.sort(key=lambda pair: pair[0], reverse=True)
+        if hits:
+            lines = [f"Found **{len(hits)}** matching item(s):"]
+            for _s, it in hits[:8]:
+                lock_lbl = f" *(🔒 claimed by `{it['claimed_by']}`)*" if it.get("claimed") else ""
+                lines.append(f"- **`{it['uid']}`** [{it['stream_title']}] — {it['title']}{lock_lbl}")
+            return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+
+    return {
+        "provider": "local",
+        "reply": (
+            f"I'm grounded in **{snapshot['meta']['repo_name']}** "
+            f"({counts.get('epics', 0)} epics, {counts.get('cards', 0)} cards, {counts.get('claimed', 0)} claimed, "
+            f"{counts.get('ready_now', 0)} ready, {counts.get('owner_inbox_pending', 0)} pending inbox).\n\n"
+            "Try asking:\n"
+            "- *What is claimed right now?* / *What's ready next?* / *What's due in CRM?*\n"
+            "- *Prioritize S1-02* / *Hold S1-02 because waiting on API*\n"
+            "- *Add follow-on after S1-02: Add mobile QA pass*\n"
+            "- *Add idea: Evaluate local embedding cache*\n"
+            "- *Note on EPIC_001_ALP: Freeze schema before Friday*"
+        ),
+        "proposals": [],
+        "writable": writable,
+    }
+
+
+_SYSTEM_PROMPT = (
+    "You are the EOS Dashboard Assistant for a local software/research repository. "
+    "Answer accurately using ONLY the live EOS snapshot and archived chat memory provided. "
+    "CRITICAL SAFETY RULE: Cards with `claimed: true` are actively being worked on by a running agent. "
+    "NEVER propose `set_priority`, `set_hold`, or direct edits on a claimed card—instead explain it is locked "
+    "by `claimed_by` and propose `add_follow_on` (depends_on the claimed card) or `queue_inbox`.\n"
+    "Respond strictly as JSON with keys: `reply` (Markdown string) and `proposals` (list of 0-3 objects with "
+    "`action` in [set_priority, set_hold, answer_awaiting, add_follow_on, queue_inbox, quick_capture_card, "
+    "update_ledger_card, add_watchlist_row], `label`, `summary`, `payload`)."
+)
+
+
+def _compact_card(c: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "uid": c["uid"],
+        "title": c["title"],
+        "status": c["effective_status"],
+        "claimed": bool(c.get("claimed")),
+        "claimed_by": c.get("claimed_by") or "",
+        "priority": c.get("priority"),
+        "hold": bool(c.get("hold")),
+        "awaiting": c.get("awaiting") or "",
+        "next_due": c.get("next_due") or "",
+    }
+
+
+def _build_relevant_context(
+    snapshot: dict[str, Any],
+    message: str,
+    *,
+    prior_summaries: str = "",
+    archive_hits: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Build a bounded, relevance-ranked EOS context bundle (no blind spots on large repos)."""
+    counts = (snapshot.get("meta") or {}).get("counts") or {}
+    epics_brief = [
+        {"id": e["id"], "title": e["title"], "category": e["category"], "health": e["health"], "counts": e["status_summary"]}
+        for e in (snapshot.get("epics") or [])[:45]
+    ]
+    all_cards = [c for c in (snapshot.get("items") or []) if c.get("item_kind") == "card"]
+
+    # Always include active/urgent cards first, then fill with query-relevant cards
+    selected_uids: set[str] = set()
+    selected_cards: list[dict[str, Any]] = []
+
+    def _add(card: dict[str, Any]) -> None:
+        uid = card["uid"]
+        if uid not in selected_uids and len(selected_cards) < 120:
+            selected_uids.add(uid)
+            selected_cards.append(_compact_card(card))
+
+    # 1. All claimed, awaiting, and held cards (never dropped)
+    for c in all_cards:
+        if c.get("claimed") or c.get("awaiting") or c.get("hold"):
+            _add(c)
+    # 2. Query-matched cards (fixes truncation blind spot on 300+ card repos)
+    q_tokens = [t for t in re.findall(r"[a-z0-9_-]{2,}", message.lower()) if t not in eos_chat_store._STOPWORDS]
+    if q_tokens:
+        scored: list[tuple[int, dict[str, Any]]] = []
+        for c in all_cards:
+            if c["uid"] in selected_uids:
+                continue
+            hay = f"{c['uid']} {c['title']} {c.get('excerpt', '')} {' '.join(c.get('tags') or [])} {c.get('org', '')}".lower()
+            score = sum(1 for tok in q_tokens if tok in hay)
+            if score > 0:
+                scored.append((score, c))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        for _sc, c in scored[:50]:
+            _add(c)
+    # 3. Top ready and remaining cards up to 120
+    for c in all_cards:
+        if c.get("effective_status") == "ready":
+            _add(c)
+    for c in all_cards:
+        _add(c)
+
+    # Relevance-matched decisions
+    decisions_brief: list[dict[str, Any]] = []
+    if q_tokens:
+        d_scored = []
+        for d in snapshot.get("decisions") or []:
+            hay = f"{d.get('id', '')} {d.get('title', '')} {d.get('summary', '')} {d.get('epic_id', '')}".lower()
+            sc = sum(1 for tok in q_tokens if tok in hay)
+            if sc > 0:
+                d_scored.append((sc, d))
+        d_scored.sort(key=lambda pair: pair[0], reverse=True)
+        decisions_brief = [
+            {"id": d["id"], "epic_id": d["epic_id"], "title": d["title"], "summary": d.get("summary", "")[:180]}
+            for _sc, d in d_scored[:10]
+        ]
+
+    bundle: dict[str, Any] = {
+        "repo": snapshot.get("meta", {}).get("repo_name"),
+        "counts": counts,
+        "epics": epics_brief,
+        "cards": selected_cards,
+        "total_cards_in_repo": len(all_cards),
+        "pending_inbox": [e for e in (snapshot.get("owner_inbox") or []) if e.get("status") == "pending"][:20],
+    }
+    if decisions_brief:
+        bundle["relevant_decisions"] = decisions_brief
+    if prior_summaries:
+        bundle["prior_chat_phase_summaries"] = prior_summaries
+    if archive_hits:
+        bundle["relevant_past_chat_excerpts"] = [
+            {"phase": h["phase_id"], "role": h["role"], "ts": h["ts"], "excerpt": h["excerpt"]}
+            for h in archive_hits[:5]
+        ]
+    return bundle
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
+    """Parse a JSON object from raw model text, handling optional ```json code fences."""
+    txt = str(raw_text or "").strip()
+    if not txt:
+        return None
+    try:
+        parsed = json.loads(txt)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        pass
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", txt, re.DOTALL)
+    if fenced:
+        try:
+            parsed = json.loads(fenced.group(1))
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            pass
+    start = txt.find("{")
+    end = txt.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(txt[start : end + 1])
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            pass
+    return None
+
+
+def _sanitize_llm_proposals(snapshot: dict[str, Any], raw_proposals: Any) -> list[dict[str, Any]]:
+    """Validate LLM proposals against ALLOWED_ACTIONS and enforce claimed-card immutability."""
+    safe_proposals: list[dict[str, Any]] = []
+    claimed_uids = {
+        f"{c['epic_id']}/{c['id']}"
+        for c in (snapshot.get("items") or [])
+        if c.get("item_kind") == "card" and c.get("claimed")
+    }
+    for prop in (raw_proposals or [])[:3]:
+        if not isinstance(prop, dict):
+            continue
+        act = str(prop.get("action") or "")
+        pl = prop.get("payload")
+        if act not in ALLOWED_ACTIONS or not isinstance(pl, dict):
+            continue
+        if act in ("set_priority", "set_hold", "update_ledger_card"):
+            uid = f"{pl.get('epic_id', '')}/{pl.get('card_id', '')}"
+            if uid in claimed_uids:
+                continue  # hard server-side filter against mutating claimed cards
+        safe_proposals.append({
+            "action": act,
+            "label": str(prop.get("label") or act),
+            "summary": str(prop.get("summary") or ""),
+            "payload": pl,
+        })
+    return safe_proposals
+
+
+def _call_openai_compat_provider(
+    settings: dict[str, Any],
+    context_blob: str,
+    message: str,
+    history: list[dict[str, Any]],
+) -> tuple[str | None, str]:
+    """Call Ollama, LM Studio, OpenRouter, OpenAI, or any OpenAI-compatible /chat/completions endpoint."""
+    base_url = str(settings.get("base_url") or "").rstrip("/")
+    model = str(settings.get("model") or "").strip()
+    env_var = str(settings.get("api_key_env") or "").strip()
+    api_key = os.environ.get(env_var, "").strip() if env_var else ""
+    if settings.get("requires_key") and not api_key:
+        return None, f"Environment variable `{env_var}` is not set"
+    if not base_url:
+        return None, "No base_url configured"
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    for turn in history[-10:]:
+        role = turn.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        txt = str(turn.get("text") or "").strip()
+        if txt:
+            messages.append({"role": role, "content": txt})
+    messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{context_blob}\n\nUSER_REQUEST:\n{message}"})
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": 4096,
+    }
+    if settings.get("provider") in ("openrouter", "openai"):
+        payload["response_format"] = {"type": "json_object"}
+
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    if settings.get("provider") == "openrouter":
+        headers["HTTP-Referer"] = "http://127.0.0.1"
+        headers["X-Title"] = "EOS Dashboard"
+
+    url = f"{base_url}/chat/completions"
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    parsed_u = urllib.parse.urlsplit(url)
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if parsed_u.hostname in eos_chat_store.LOOPBACK_HOSTS
+        else urllib.request.build_opener()
+    )
+    try:
+        with opener.open(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+        return None, f"Could not reach {settings['provider']} ({exc})"
+
+    choices = data.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return None, f"Empty response from {settings['provider']}"
+    if choices[0].get("finish_reason") == "length":
+        return None, f"Response truncated (max_tokens) from {settings['provider']}"
+    content = (choices[0].get("message") or {}).get("content")
+    if not isinstance(content, str) or not content.strip():
+        return None, f"No text returned by {settings['provider']}"
+    return content, ""
+
+
+def _call_anthropic_provider(
+    settings: dict[str, Any],
+    context_blob: str,
+    message: str,
+    history: list[dict[str, Any]],
+) -> tuple[str | None, str]:
+    """Call Anthropic Messages API (/v1/messages)."""
+    base_url = str(settings.get("base_url") or "https://api.anthropic.com/v1").rstrip("/")
+    model = str(settings.get("model") or "claude-sonnet-4-20250514").strip()
+    env_var = str(settings.get("api_key_env") or "ANTHROPIC_API_KEY").strip()
+    api_key = os.environ.get(env_var, "").strip()
+    if not api_key:
+        return None, f"Environment variable `{env_var}` is not set"
+
+    messages: list[dict[str, str]] = []
+    for turn in history[-10:]:
+        role = turn.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        txt = str(turn.get("text") or "").strip()
+        if txt:
+            messages.append({"role": role, "content": txt})
+    messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{context_blob}\n\nUSER_REQUEST:\n{message}"})
+
+    body = json.dumps({
+        "model": model,
+        "system": _SYSTEM_PROMPT,
+        "messages": messages,
+        "max_tokens": 4096,
+        "temperature": 0.2,
+    }).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+    }
+    req = urllib.request.Request(f"{base_url}/messages", data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+        return None, f"Could not reach Anthropic ({exc})"
+
+    if data.get("stop_reason") == "max_tokens":
+        return None, "Anthropic response truncated (max_tokens)"
+    parts = [p.get("text", "") for p in (data.get("content") or []) if isinstance(p, dict) and p.get("type") == "text"]
+    raw_text = "".join(parts).strip()
+    if not raw_text:
+        return None, "Empty response from Anthropic"
+    return raw_text, ""
+
+
+def _call_gemini_provider(
+    settings: dict[str, Any],
+    context_blob: str,
+    message: str,
+    history: list[dict[str, Any]],
+) -> tuple[str | None, str]:
+    """Call Google Gemini REST API using x-goog-api-key header."""
+    base_url = str(settings.get("base_url") or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+    model = str(settings.get("model") or DEFAULT_GEMINI_MODEL).strip()
+    env_var = str(settings.get("api_key_env") or "GEMINI_API_KEY").strip()
+    api_key = os.environ.get(env_var, "").strip()
+    if not api_key:
+        return None, f"Environment variable `{env_var}` is not set"
+
+    contents = []
+    for turn in history[-10:]:
+        role = turn.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        txt = str(turn.get("text") or "").strip()
+        if txt:
+            contents.append({"role": "model" if role == "assistant" else "user", "parts": [{"text": txt}]})
+    contents.append({"role": "user", "parts": [{"text": f"LIVE_EOS_CONTEXT:\n{context_blob}\n\nUSER_REQUEST:\n{message}"}]})
+
+    body = json.dumps({
+        "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+        "contents": contents,
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 4096,
+            "temperature": 0.2,
+        },
+    }).encode("utf-8")
+
+    url = f"{base_url}/models/{model}:generateContent"
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+        return None, f"Could not reach Gemini ({exc})"
+
+    candidates = data.get("candidates") or []
+    if not candidates:
+        return None, "No candidates returned by Gemini"
+    cand = candidates[0]
+    if cand.get("finishReason") == "MAX_TOKENS":
+        return None, "Gemini response truncated (MAX_TOKENS)"
+    raw_text = "".join(p.get("text", "") for p in ((cand.get("content") or {}).get("parts") or []))
+    if not raw_text.strip():
+        return None, "Empty response from Gemini"
+    return raw_text, ""
+
+
+def _dispatch_llm_chat(
+    settings: dict[str, Any],
+    snapshot: dict[str, Any],
+    message: str,
+    history: list[dict[str, Any]],
+    *,
+    prior_summaries: str = "",
+    archive_hits: list[dict[str, Any]] | None = None,
+    writable: bool = False,
+) -> tuple[dict[str, Any] | None, str]:
+    """Invoke the user-selected LLM provider (never forces Gemini) and validate proposals."""
+    if os.environ.get("EOS_CHAT_ENABLED", "1").strip() == "0":
+        return None, ""
+    provider = str(settings.get("provider") or "local").strip().lower()
+    if provider == "local":
+        return None, ""
+
+    context_bundle = _build_relevant_context(
+        snapshot,
+        message,
+        prior_summaries=prior_summaries,
+        archive_hits=archive_hits,
+    )
+    context_blob = json.dumps(context_bundle, ensure_ascii=False)
+    kind = str(settings.get("provider_kind") or "openai_compat")
+
+    if kind == "gemini":
+        raw_text, err = _call_gemini_provider(settings, context_blob, message, history)
+    elif kind == "anthropic":
+        raw_text, err = _call_anthropic_provider(settings, context_blob, message, history)
+    else:
+        raw_text, err = _call_openai_compat_provider(settings, context_blob, message, history)
+
+    if not raw_text:
+        return None, err
+
+    parsed = _extract_json_object(raw_text)
+    if parsed and isinstance(parsed.get("reply"), str):
+        reply_text = parsed["reply"]
+        proposals = _sanitize_llm_proposals(snapshot, parsed.get("proposals"))
+    else:
+        # Local small models occasionally return plain markdown instead of strict JSON
+        reply_text = raw_text.strip()
+        proposals = []
+
+    return {
+        "provider": f"{provider}:{settings.get('model') or ''}",
+        "reply": reply_text,
+        "proposals": proposals,
+        "writable": writable,
+    }, ""
+
+
+def handle_chat_message(
+    repo_root: Path | str,
+    snapshot: dict[str, Any],
+    message: str,
+    *,
+    history: list[dict[str, str]] | None = None,
+    writable: bool = False,
+    persist: bool = True,
+) -> dict[str, Any]:
+    """Process a dashboard chat turn with configured provider + rolling phased chat memory."""
+    clean = str(message or "").strip()
+    if not clean:
+        raise ControlError("message must not be empty", status=400, code="empty_message")
+
+    settings = eos_chat_store.load_settings(repo_root)
+    archive = eos_chat_store.ChatArchive(repo_root)
+    state_before = archive.get_state(
+        budget_tokens=settings["context_budget_tokens"],
+        rollover_ratio=settings["auto_rollover_ratio"],
+    )
+    active_phase = state_before["active_phase"]
+    effective_history = state_before["messages"] if state_before["messages"] else (history or [])
+    prior_summaries = archive.recent_sealed_summaries()
+    archive_hits = archive.search_history(clean, limit=5, exclude_phase=active_phase)
+
+    llm_res, fallback_reason = _dispatch_llm_chat(
+        settings,
+        snapshot,
+        clean,
+        effective_history,
+        prior_summaries=prior_summaries,
+        archive_hits=archive_hits,
+        writable=writable,
+    )
+    if llm_res is not None:
+        result = llm_res
+        result["fallback_reason"] = ""
+    else:
+        result = _local_grounded_chat(snapshot, clean, writable=writable)
+        result["fallback_reason"] = fallback_reason
+        if archive_hits and "Found **" not in result["reply"] and not result["proposals"]:
+            # Surface matching past-phase context in local mode too!
+            mem_lines = [
+                f"- `{h['phase_id']}` ({h['role']}): {h['excerpt'][:140]}"
+                for h in archive_hits[:3]
+            ]
+            result["reply"] += "\n\n**From archived chat phases:**\n" + "\n".join(mem_lines)
+
+    result["archive_hits_used"] = len(archive_hits)
+    result["settings_provider"] = settings["provider"]
+    result["settings_model"] = settings["model"]
+
+    if persist:
+        turn_meta = archive.append_turn(
+            user_text=clean,
+            assistant_text=result["reply"],
+            provider=result["provider"],
+            proposals=result.get("proposals") or [],
+            fallback_reason=result.get("fallback_reason") or "",
+            budget_tokens=settings["context_budget_tokens"],
+            rollover_ratio=settings["auto_rollover_ratio"],
+        )
+        state_after = archive.get_state(
+            budget_tokens=settings["context_budget_tokens"],
+            rollover_ratio=settings["auto_rollover_ratio"],
+        )
+        result["phase_id"] = turn_meta["phase_id"]
+        result["active_phase"] = turn_meta["active_phase"]
+        result["rolled_over"] = turn_meta["rolled_over"]
+        result["previous_phase"] = turn_meta["previous_phase"]
+        result["token_meter"] = state_after["token_meter"]
+        result["phases"] = state_after["phases"]
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Read-only live agent session transcript peek (Antigravity / Claude Code / Codex)
+# ---------------------------------------------------------------------------
+
+_SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,128}$")
+_SECRET_REDACT_RES = (
+    re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{16,})\b"),
+    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]{12,}"),
+)
+
+
+def _redact_secrets(text: str) -> str:
+    s = text
+    s = _SECRET_REDACT_RES[0].sub("[REDACTED]", s)
+    s = _SECRET_REDACT_RES[1].sub(r"\1[REDACTED]", s)
+    return s
+
+
+def _resolve_transcript_file(session_tool: str, session_id: str) -> Path | None:
+    """Resolve a known local transcript JSONL path strictly by validated session_id (no path traversal)."""
+    if not _SAFE_SESSION_ID_RE.fullmatch(session_id) or ".." in session_id:
+        return None
+    tool = session_tool.strip().lower()
+    if tool == "antigravity":
+        base = Path(
+            os.environ.get("EOS_ANTIGRAVITY_BRAIN_DIR") or (Path.home() / ".gemini" / "antigravity" / "brain")
+        ).expanduser().resolve()
+        candidate = (base / session_id / ".system_generated" / "logs" / "transcript.jsonl").resolve()
+        if str(candidate).startswith(str(base) + os.sep) and candidate.is_file():
+            return candidate
+        return None
+    if tool in ("claude-code", "claude"):
+        base = Path(
+            os.environ.get("EOS_CLAUDE_PROJECTS_DIR") or (Path.home() / ".claude" / "projects")
+        ).expanduser().resolve()
+        if base.is_dir():
+            for match in base.glob(f"*/{session_id}.jsonl"):
+                resolved = match.resolve()
+                if str(resolved).startswith(str(base) + os.sep) and resolved.is_file():
+                    return resolved
+        return None
+    if tool == "codex":
+        base = Path(
+            os.environ.get("EOS_CODEX_SESSIONS_DIR") or (Path.home() / ".codex" / "sessions")
+        ).expanduser().resolve()
+        if base.is_dir():
+            for match in base.rglob(f"*{session_id}*.jsonl"):
+                resolved = match.resolve()
+                if str(resolved).startswith(str(base) + os.sep) and resolved.is_file():
+                    return resolved
+        return None
+    return None
+
+
+def _summarize_jsonl_event(obj: dict[str, Any]) -> dict[str, str] | None:
+    """Extract a compact human-readable activity row from an Antigravity/Claude/Codex JSONL record."""
+    role = str(obj.get("role") or obj.get("type") or obj.get("event") or "event").strip()
+    ts = str(obj.get("timestamp") or obj.get("created_at") or obj.get("time") or "").strip()
+
+    # Try common text/content/tool shapes across agent tools
+    summary = ""
+    for key in ("summary", "toolSummary", "tool_name", "name", "text", "message"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            summary = val.strip()
+            break
+    if not summary:
+        content = obj.get("content") or (obj.get("message") if isinstance(obj.get("message"), dict) else None)
+        if isinstance(content, str) and content.strip():
+            summary = content.strip()
+        elif isinstance(content, list):
+            bits = []
+            for part in content[:4]:
+                if isinstance(part, dict):
+                    txt = part.get("text") or part.get("name") or part.get("toolSummary") or ""
+                    if isinstance(txt, str) and txt.strip():
+                        bits.append(txt.strip())
+                elif isinstance(part, str) and part.strip():
+                    bits.append(part.strip())
+            summary = " · ".join(bits)
+        elif isinstance(content, dict):
+            txt = content.get("text") or content.get("content") or ""
+            if isinstance(txt, str):
+                summary = txt.strip()
+    if not summary:
+        return None
+    clean = " ".join(_redact_secrets(summary).splitlines())[:280]
+    return {"role": role[:32], "timestamp": ts[:32], "summary": clean}
+
+
+def read_session_transcript(snapshot: dict[str, Any], uid: str, *, limit: int = 15) -> dict[str, Any]:
+    """Read the last ``limit`` compact activity events for a card's recorded agent session."""
+    wanted = str(uid or "").strip()
+    item = next((i for i in (snapshot.get("items") or []) if i.get("uid") == wanted), None)
+    if item is None:
+        raise ControlError(f"Card {wanted!r} not found in snapshot", status=404, code="card_not_found")
+
+    tool = str(item.get("session_tool") or "").strip()
+    sid = str(item.get("session_id") or "").strip()
+    chat_title = str(item.get("chat_title") or "").strip()
+
+    if not sid:
+        return {
+            "available": False,
+            "uid": wanted,
+            "session_tool": tool,
+            "session_id": "",
+            "chat_title": chat_title,
+            "events": [],
+            "hint": "No session_id recorded on this card yet. Agents running `epic.py status <ID> in_progress --agent <name>` auto-capture it automatically.",
+        }
+    if not _SAFE_SESSION_ID_RE.fullmatch(sid):
+        raise ControlError("Invalid session_id format on card", status=400, code="invalid_session_id")
+
+    path = _resolve_transcript_file(tool or "antigravity", sid)
+    if path is None:
+        return {
+            "available": False,
+            "uid": wanted,
+            "session_tool": tool,
+            "session_id": sid,
+            "chat_title": chat_title,
+            "events": [],
+            "hint": f"No local transcript log found on this machine for {tool or 'session'} `{sid}`.",
+        }
+
+    # Read at most the tail 96 KB so large transcripts stay instant
+    max_bytes = 96 * 1024
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+                fh.readline()  # discard partial first line
+            raw_lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        return {
+            "available": False,
+            "uid": wanted,
+            "session_tool": tool,
+            "session_id": sid,
+            "chat_title": chat_title,
+            "events": [],
+            "hint": f"Could not read transcript: {exc}",
+        }
+
+    events: list[dict[str, str]] = []
+    for line in reversed(raw_lines):
+        if len(events) >= max(1, min(limit, 40)):
+            break
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ev = _summarize_jsonl_event(obj)
+        if ev is not None:
+            events.append(ev)
+    events.reverse()
+
+    return {
+        "available": True,
+        "uid": wanted,
+        "session_tool": tool or "antigravity",
+        "session_id": sid,
+        "chat_title": chat_title,
+        "events": events,
+        "hint": "",
+    }

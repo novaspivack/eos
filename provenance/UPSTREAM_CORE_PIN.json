@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "sha256": {
+    "epic.py": "de84e64f65e712a456844b784e4265e74735dbfe0d3a36d02519df80efd5c1f4",
+    "eos_config.py": "595335c51b02a67cbad5929ec60e8c7cfe28e664bf666b568d0de010fe75648f",
+    "audit_state.py": "eb890223b51f53b4d22f2aae71b4c26e28eaf5645dc581d99e5581b3edfa6c48",
+    "claim_store.py": "e6ac457cd1db3855b48081be8dc9ceadcacf8671f95aeceb10b8aada52204363",
+    "knowledge.py": "8b78e34c5c8ef2bf3ab35b92aee67501c9c40a1ef940a8d83288114fd69f87f8",
+    "epic_plugins/scientific_audit.py": "7baeb064b31c35a465be4cfba43059f64ecdabe85dfb61aff6d7bdfcbf7f9c46"
+  },
+  "upgrade_policy": "Explicit coordinated upgrade; test preservation, recovery, compatibility and federation. Local config/footer/templates stay local."
+}

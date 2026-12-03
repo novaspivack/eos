@@ -1,0 +1,3958 @@
+#!/usr/bin/env python3
+# Adapted from the private owner-authorized snapshots recorded in provenance/.
+"""Epic Operating System tool.
+
+Every epic started or resumed from 2026-10-10 keeps its state in an `_eos/`
+folder inside the epic folder (`.cursor/rules/epic-operating-system.mdc`):
+
+    _eos/EPIC.md        charter (goal, scope, standing rules)
+    _eos/DECISIONS.md   append-only decisions, `## D-YYYYMMDD-NN — title`
+    _eos/PLAN.md        stages, gates, fixed times
+    _eos/STATE.md       live state, rewritten; warns above 250 lines
+    _eos/work/<ID>.md   one card per work item (YAML front matter + body)
+    _eos/LOG/           dated history
+    _eos/generated/     LEDGER.md and DAG.md, written by `render` only
+    _eos/migration/     inventory, mapping and fact-diff for EOS contract §7A
+
+Commands (each takes `--epic <epic folder>`; the `_eos/` folder is also accepted):
+
+    init            bootstrap _eos/ from scripts/eos_templates/ (--id, --title, [--light]); never overwrites
+    validate        schema, references, cycles, moved targets, spec coverage, EPIC.md front matter,
+                    STATE.md size, DECISIONS.md fields and append-only vs git HEAD (the standing, amends and
+                    reviewed_by_owner fields may be added or changed on a committed entry); warnings for prose
+                    dependencies, undefined gates, STATE vs card status, thin LOG files, repeated reasons,
+                    stale generated/ and STATE.md auto section (errors only with --strict), an in_progress card with
+                    no History line for 48 hours (warning; error with --strict), standing-ruling shapes, epic size
+    render          write generated/LEDGER.md and generated/DAG.md, then the STATE.md auto section
+    checkpoint      the orchestrator's cadence: render, validate --strict, then (only if both succeed) stamps the
+                    'Last checkpoint' line of STATE.md with the current ET time, STATE.md freshness (fails when
+                    older than 4 hours while an agent is running), the stale in_progress list; nothing is deleted or applied
+    state           regenerate the STATE.md sections between the eos:auto markers
+    new ID          create a card            (--title, --stage, [--stream] ...)
+    status ID S     set a card's status      (--note required; appends history; [--agent --worktree --branch]
+                    [--clear-agent] [--clear-worktree] [--awaiting --question | --clear-awaiting]
+                    [--moved-to EPIC_ID/CARD]; a card whose status is moved refuses any other status
+                    unless --reopen is given; moving a card to done/moved while the worktree it names is
+                    dirty, mid-merge or on no origin branch warns (error from 2026-10-21, or
+                    PORTABLE_EOS_WORKTREE_GUARD=error) unless --clear-worktree or --accept-worktree REASON)
+    ready           cards whose dependencies are all done ([--lane] [--stream]); follows moved_to
+    brief ID        self-contained agent brief from the card ([--out FILE])
+    inventory       atomic source items with stable ids (--sources ...)
+    migrate-check   every inventory item mapped in MAPPING.csv
+    fact-diff       facts in the sources missing from the destination
+
+Run: `python3 framework/epic.py <command> --epic <folder> ...` from the example-project root.
+Config: `framework/eos_repo_config.yaml` (override with PORTABLE_EOS_CONFIG); a missing config or
+footer is an error. Plain files only; stdlib plus PyYAML. Tests: `framework/tests/test_epic_os.py`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import contextlib
+import csv
+import functools
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Iterator
+from zoneinfo import ZoneInfo
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    _fcntl = None
+
+import yaml
+
+from _atomic import atomic_write_text
+import eos_config
+
+ET = ZoneInfo("America/New_York")
+
+STATUSES = ("todo", "in_progress", "blocked", "done", "deferred", "dropped", "moved")
+OPEN_STATUSES = frozenset({"todo", "in_progress", "blocked", "deferred"})
+# A `moved` card now lives in another epic (`moved_to: <EPIC_ID>/<card id>`); it is closed here, and a
+# `depends_on` that points at it follows `moved_to`.
+MOVED_TO_RE = eos_config.moved_to_re()
+EPIC_ID_RE = eos_config.epic_id_re()
+MAX_MOVED_HOPS = 5
+# D is the legacy "dropped" stage of ledgers that predate EOS (legacy D-stage cards).
+# Standing ledger stages (PAP=paper/artifact claims, CRM=contacts/orgs/outreach, IDE=deferred ideas,
+# WCH=competitor/vendor/tech watchlist, NOT=living notes) are never queued engineering work, so the
+# ready queue, DAG critical paths, and STATE.md engineering counts leave them out while still
+# providing strict schema validation, History, cross-links (`related`), and `epic.py ledger` queries.
+STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "PAP", "CRM", "IDE", "WCH", "NOT")
+LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
+
+CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
+
+REQUIRED_KEYS = (
+    "id", "title", "stage", "lane", "gate", "status", "owner",
+    "depends_on", "decisions", "spec", "evidence", "created", "updated",
+)
+OPTIONAL_KEYS = (
+    "stream", "moved_to", "agent", "worktree", "branch", "started", "session_tool", "session_id", "chat_title",
+    "awaiting", "question", "tags", "issue",
+    "priority", "hold", "hold_reason",
+    "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
+    "papers", "change_status", "audit_papers", "paper_status",
+)
+LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "tags", "related", "external_refs", "papers", "audit_papers")
+NULLABLE_STR_KEYS = (
+    "lane", "gate", "owner", "stream", "agent", "worktree", "branch", "session_tool", "session_id", "chat_title",
+    "awaiting", "question", "hold_reason",
+    "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
+)
+BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
+# agent / worktree / branch / started: who is working the card now (shown by `state`).
+# awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
+FRONT_MATTER_ORDER = (
+    "id", "title", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
+    "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch",
+    "started", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
+    "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
+    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "updated",
+)
+
+PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not restate the design.>"
+PLACEHOLDER_ACCEPTANCE = "<What 'done' means for this card, checkably.>"
+
+REQUIRED_EOS_FILES = ("EPIC.md", "DECISIONS.md", "STATE.md")
+STATE_SOFT_LINE_WARNING_THRESHOLD = 250
+STATE_AUTO_START = "<!-- eos:auto:start -->"
+STATE_AUTO_END = "<!-- eos:auto:end -->"
+AUTO_LIST_CAP = 12
+AUTO_PROGRESS_CAP = 20
+TEMPLATES_DIR = Path(__file__).resolve().parent / "eos_templates"
+# EPIC.md front matter contract (front-matter contract; `.cursorrules` "Spec/epic front matter").
+EPIC_STATUSES = ("active", "complete", "superseded", "investigation-record")
+EPIC_FM_LIST_KEYS = ("supersedes", "superseded_by", "tracked_by", "open_items")
+LOG_MIN_BYTES = 300  # a dated LOG file smaller than this is a pointer, not history (warning)
+REASON_MAX_SHARE = 0.20  # warn when more than this share of reasons in a mapping/explained file are identical
+REASON_MIN_SAMPLE = 10  # ... and there are at least this many reasons to judge by
+DECISION_FIELDS = ("date/time (et)", "by", "decision", "verbatim", "rationale", "supersedes", "source")
+
+# Guards that make the checkpoint, standing rulings and epic size hard to skip.
+STALE_CARD_HOURS = 48.0  # an in_progress card with no History line for this long is stale
+STATE_STALE_HOURS = 4.0  # `checkpoint` FAILS when STATE.md is older than this while an agent is running
+SIZE_WARN_CARDS = 500  # validate warns above this many cards in one epic: split it or archive its done cards (never delete)
+SIZE_WARN_DECISIONS = 400  # ... and above this many decisions
+DECISION_DAYS_SHOWN = 7
+OWNER_NAME = str(eos_config.load_config().get("approval_authority", "Project Owner"))
+STANDING_HEADING = "STANDING RULINGS OF " + OWNER_NAME.upper()
+DELEGATION_HEADING = "Rulings made under delegation, for your review"
+HISTORY_STAMP_RE = re.compile(r"^\s*[-*]\s+\**\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?")
+LAST_CHECKPOINT_RE = re.compile(r"Last checkpoint:\s*\**\s*(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})")
+LAST_CHECKPOINT_STAMP_RE = re.compile(r"(Last checkpoint:\s*\**\s*)\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}")
+# Decision fields a later entry may add or change on a committed decision without breaking append-only: marking a ruling
+# standing, recording what it amends, and Project Owner's review flag. Every other change to committed text still fails.
+DECISION_ANNOTATION_FIELDS = frozenset({"standing", "amends", "reviewed_by_owner"})
+
+EOS_WORK_MARK = "<!-- eos:work -->"
+ARCHIVED = "archived-not-carried"
+EPIC_TOOL = eos_config.load_config().get("tool_path", "framework/epic.py")
+GENERATED_BANNER = (
+    f"> Generated by `{EPIC_TOOL} render` from `_eos/work/*.md`. "
+    "Do not edit by hand; edit the cards and re-render."
+)
+
+
+def _safety_footer() -> str:
+    return eos_config.safety_footer()
+
+
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+SEC_TOKEN_RE = re.compile(r"^(?:§\s*)?([0-9]+[A-Za-z]?(?:\.[0-9]+[A-Za-z]?)*)(?=[.):,\s]|$)")
+DECISION_HEADING_RE = re.compile(r"^##\s+(D-\d{8}-\d{2,})\s+[—–-]+\s+(.+?)\s*$")
+DECISION_FIELD_RE = re.compile(r"^\s*[-*]\s+\*\*(?P<k>[^*]+?):\*\*\s*(?P<v>.*)$")
+D_ID_FIND_RE = re.compile(r"D-\d{8}-\d{2,}")
+
+
+class EosError(Exception):
+    """A user-facing error: printed without a traceback, exit code 1."""
+
+
+class CardClaimedError(EosError):
+    """Raised when an external caller tries to mutate a card currently claimed by an active agent."""
+
+    def __init__(self, card_id: str, agent: str, message: str | None = None) -> None:
+        self.card_id = card_id
+        self.agent = agent
+        super().__init__(
+            message
+            or f"Card {card_id} is currently claimed and being worked on by {agent}. "
+            f"You cannot modify it mid-flight, but you can add a follow-on task (depends_on: [{card_id}]) "
+            f"or queue a note in _eos/OWNER_INBOX.md."
+        )
+
+
+@contextlib.contextmanager
+def epic_lock(epic: "Epic") -> Iterator[None]:
+    """Acquire an advisory POSIX flock on ``_eos/.eos.lock`` around multi-step mutations."""
+    lock_path = epic.eos / ".eos.lock"
+    epic.eos.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as fh:
+        if _fcntl is not None:
+            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if _fcntl is not None:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+
+def natural_key(s: str) -> tuple[Any, ...]:
+    """Sort key where digit runs compare as numbers (S1-2 < S1-10)."""
+    return tuple(int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s))
+
+
+def card_sort_key(card_id: str, stage: str | None = None) -> tuple[Any, ...]:
+    st = stage if stage in STAGES else card_id.split("-", 1)[0]
+    rank = STAGES.index(st) if st in STAGES else len(STAGES)
+    return (rank, natural_key(card_id))
+
+
+def is_ledger_card(card: "Card") -> bool:
+    """A standing ledger card (stage PAP): tracked, rendered in its own ledger, never part of the work queue."""
+    return card.stage in LEDGER_STAGES
+
+
+def work_cards(cards: "dict[str, Card]") -> "dict[str, Card]":
+    return {k: c for k, c in cards.items() if not is_ledger_card(c)}
+
+
+def slug(text: str, keep_case: bool = False) -> str:
+    s = re.sub(r"[`*\[\]()]", "", text)
+    s = re.sub(r"[^A-Za-z0-9._]+", "-", s).strip("-._")
+    return s if keep_case else s.lower()
+
+
+def now_et() -> datetime:
+    return datetime.now(ET)
+
+
+def today_et() -> str:
+    return now_et().strftime("%Y-%m-%d")
+
+
+def norm_value(v: Any) -> Any:
+    """YAML loads unquoted dates as date objects; cards store them as strings."""
+    if isinstance(v, datetime):
+        return v.strftime("%Y-%m-%d %H:%M")
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, list):
+        return [norm_value(x) for x in v]
+    return v
+
+
+def split_front_matter(text: str) -> tuple[str | None, str, int]:
+    """Return (front matter text or None, body, number of lines the front matter occupies)."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None, text, 0
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return "\n".join(lines[1:i]), "\n".join(lines[i + 1:]), i + 1
+    return None, text, 0
+
+
+def is_fence(line: str) -> bool:
+    s = line.lstrip()
+    return s.startswith("```") or s.startswith("~~~")
+
+
+_YAML_RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "none", "~"}
+
+
+def yaml_scalar(v: Any) -> str:
+    if v is None:
+        return "null"
+    s = str(v)
+    if re.match(r"^[A-Za-z][A-Za-z0-9._-]*$", s) and s.lower() not in _YAML_RESERVED:
+        return s
+    return json.dumps(s, ensure_ascii=False)
+
+
+def yaml_list(items: list[str]) -> str:
+    return "[" + ", ".join(yaml_scalar(x) for x in items) + "]"
+
+
+def md_cell(text: Any) -> str:
+    return str(text if text is not None else "").replace("|", "\\|").replace("\n", " ").strip()
+
+
+def find_repo_root(start: Path) -> Path | None:
+    for p in [start, *start.parents]:
+        if (p / ".git").exists():
+            return p
+    return None
+
+
+def short_doc_id(path: Path) -> str:
+    m = re.match(r"^((?:SPEC|EPIC)_\d+_[A-Z0-9]{3})(?:_|$)", path.stem)
+    return m.group(1) if m else path.stem
+
+
+def write_if_changed(path: Path, content: str) -> bool:
+    if path.exists() and path.read_text(encoding="utf-8") == content:
+        return False
+    atomic_write_text(path, content, encoding="utf-8")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Headings and sections (shared by spec coverage, migrate-check, brief)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Heading:
+    level: int
+    text: str
+    line: int  # 1-based
+    marked: bool
+    parent: int | None
+    token: str | None
+
+
+def parse_headings(text: str) -> list[Heading]:
+    _fm, _body, fm_lines = split_front_matter(text)
+    lines = text.split("\n")
+    out: list[Heading] = []
+    stack: list[int] = []
+    in_fence = False
+    for i, raw in enumerate(lines):
+        if i < fm_lines:
+            continue
+        if is_fence(raw):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = HEADING_RE.match(raw)
+        if not m:
+            continue
+        level = len(m.group(1))
+        marked = EOS_WORK_MARK in raw
+        htext = m.group(2).replace(EOS_WORK_MARK, "").strip()
+        if not marked:
+            for nxt in lines[i + 1:]:
+                if not nxt.strip():
+                    continue
+                marked = nxt.strip().startswith(EOS_WORK_MARK)
+                break
+        while stack and out[stack[-1]].level >= level:
+            stack.pop()
+        tm = SEC_TOKEN_RE.match(htext)
+        out.append(Heading(level, htext, i + 1, marked, stack[-1] if stack else None, tm.group(1) if tm else None))
+        stack.append(len(out) - 1)
+    return out
+
+
+def heading_matches(ref: str, h: Heading) -> bool:
+    r = ref.strip().lstrip("§").strip()
+    if not r:
+        return False
+    if h.token is not None and r.lower() == h.token.lower():
+        return True
+    ht = h.text.lower()
+    rl = r.lower()
+    if ht.startswith(rl) and (len(ht) == len(rl) or not ht[len(rl)].isalnum()):
+        return True
+    return slug(r) == slug(h.text)
+
+
+def find_sections(headings: list[Heading], ref: str) -> list[int]:
+    return [i for i, h in enumerate(headings) if heading_matches(ref, h)]
+
+
+def ancestors(headings: list[Heading], idx: int) -> set[int]:
+    out: set[int] = set()
+    p = headings[idx].parent
+    while p is not None:
+        out.add(p)
+        p = headings[p].parent
+    return out
+
+
+def section_text(text: str, heading_title: str, prefix: bool = False) -> str | None:
+    """Body of the first `## <heading_title>` section (until the next heading of the same or higher level).
+
+    With `prefix=True` the heading only has to start with `heading_title` (e.g. "Fixed times (the only times ...)").
+    """
+    headings = parse_headings(text)
+    lines = text.split("\n")
+    want = heading_title.lower()
+    for i, h in enumerate(headings):
+        have = h.text.strip().lower()
+        if have == want or (prefix and have.startswith(want)):
+            end = len(lines)
+            for h2 in headings[i + 1:]:
+                if h2.level <= h.level:
+                    end = h2.line - 1
+                    break
+            return "\n".join(lines[h.line:end]).strip("\n")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Epic, cards, decisions
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Epic:
+    root: Path
+
+    @property
+    def eos(self) -> Path:
+        return self.root / "_eos"
+
+    @property
+    def work(self) -> Path:
+        return self.eos / "work"
+
+    @property
+    def generated(self) -> Path:
+        return self.eos / "generated"
+
+    @property
+    def migration(self) -> Path:
+        return self.eos / "migration"
+
+    @property
+    def name(self) -> str:
+        return eos_config.epic_display_name(self.root)
+
+    @functools.cached_property
+    def repo_root(self) -> Path | None:
+        return find_repo_root(self.root)
+
+    def display(self, path: Path) -> str:
+        """Path relative to the root of the repo that contains it (stable across worktrees), else absolute."""
+        p = path.resolve()
+        rr = find_repo_root(p.parent)
+        if rr is None:
+            return str(p)
+        return str(p.relative_to(rr.resolve()))
+
+    def resolve_stored(self, stored: str) -> Path:
+        """Inverse of display(): resolve a stored repo-relative path against this epic's repo, then the cwd's repo."""
+        p = Path(stored)
+        if p.is_absolute():
+            return p
+        for base in (self.repo_root, find_repo_root(Path.cwd().resolve())):
+            if base is not None and (base / p).exists():
+                return base / p
+        return p
+
+
+def load_epic(path: str | Path) -> Epic:
+    p = Path(path).expanduser().resolve()
+    if p.name == "_eos":
+        p = p.parent
+    if not (p / "_eos").is_dir():
+        raise EosError(f"{p} has no _eos/ folder. If this epic predates EOS contract, bootstrap _eos/ (EPIC.md, DECISIONS.md, STATE.md, work/) first.")
+    return Epic(p)
+
+
+@dataclass
+class Card:
+    path: Path
+    meta: dict[str, Any]
+    body: str
+    error: str | None = None
+
+    @property
+    def id(self) -> str:
+        v = self.meta.get("id")
+        return str(v) if v else self.path.stem
+
+    @property
+    def title(self) -> str:
+        return str(self.meta.get("title") or "")
+
+    @property
+    def status(self) -> str:
+        return str(self.meta.get("status") or "")
+
+    @property
+    def stage(self) -> str:
+        return str(self.meta.get("stage") or "")
+
+    def opt(self, key: str) -> str | None:
+        v = self.meta.get(key)
+        return None if v in (None, "") else str(v)
+
+    def lst(self, key: str) -> list[str]:
+        v = self.meta.get(key)
+        return [str(x) for x in v] if isinstance(v, list) else []
+
+    @property
+    def deps(self) -> list[str]:
+        return self.lst("depends_on")
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in OPEN_STATUSES
+
+
+def parse_card(path: Path) -> Card:
+    text = path.read_text(encoding="utf-8")
+    fm, body, _n = split_front_matter(text)
+    if fm is None:
+        return Card(path, {}, text, "no YAML front matter (file must start with a '---' block)")
+    try:
+        meta = yaml.safe_load(fm) or {}
+    except yaml.YAMLError as exc:
+        return Card(path, {}, body, f"front matter is not valid YAML: {exc}".replace("\n", " "))
+    if not isinstance(meta, dict):
+        return Card(path, {}, body, "front matter is not a mapping")
+    return Card(path, {str(k): norm_value(v) for k, v in meta.items()}, body)
+
+
+def load_cards(epic: Epic) -> tuple[dict[str, Card], list[str]]:
+    errors: list[str] = []
+    cards: dict[str, Card] = {}
+    if not epic.work.is_dir():
+        return cards, errors
+    for path in sorted(epic.work.glob("*.md"), key=lambda p: natural_key(p.stem)):
+        card = parse_card(path)
+        if card.id in cards:
+            errors.append(f"duplicate card id {card.id}: {path.name} and {cards[card.id].path.name}")
+            continue
+        cards[card.id] = card
+    return dict(sorted(cards.items(), key=lambda kv: card_sort_key(kv[0], kv[1].stage))), errors
+
+
+@dataclass
+class Decision:
+    id: str
+    title: str
+    text: str
+    line: int
+    fields: dict[str, str] = field(default_factory=dict)
+    # Field text including the continuation lines under a `- **Field:**` line (fields holds the first line only).
+    full: dict[str, str] = field(default_factory=dict)
+
+    def supersedes(self) -> list[str]:
+        raw = self.fields.get("supersedes", "").strip()
+        if not raw or raw.startswith("[]"):
+            return []
+        return D_ID_FIND_RE.findall(raw)
+
+    def field_norm(self, name: str) -> str:
+        """The first line of an optional field, looked up case-insensitively with spaces and underscores alike."""
+        want = name.lower().replace(" ", "_")
+        for k, v in self.fields.items():
+            if k.lower().replace(" ", "_") == want:
+                return v
+        return ""
+
+    def flag(self, name: str) -> bool:
+        """An optional yes/no field (`standing: true`, `reviewed_by_owner: yes`)."""
+        return self.field_norm(name).strip().strip("*_`").lower().startswith(("true", "yes"))
+
+    def amends(self) -> list[str]:
+        return D_ID_FIND_RE.findall(self.field_norm("amends"))
+
+
+def parse_decisions(text: str) -> tuple[list[Decision], list[str]]:
+    lines = text.split("\n")
+    _fm, _b, fm_lines = split_front_matter(text)
+    decisions: list[Decision] = []
+    errors: list[str] = []
+    cur: Decision | None = None
+    buf: list[str] = []
+    last_key: str | None = None
+    in_fence = False
+
+    def close() -> None:
+        nonlocal cur, buf, last_key
+        if cur is not None:
+            cur.text = "\n".join(buf).rstrip()
+            decisions.append(cur)
+        cur, buf, last_key = None, [], None
+
+    for i, raw in enumerate(lines):
+        if i < fm_lines:
+            continue
+        if is_fence(raw):
+            in_fence = not in_fence
+        if not in_fence and re.match(r"^#{1,2}\s", raw):
+            close()
+            m = DECISION_HEADING_RE.match(raw)
+            if m:
+                cur = Decision(m.group(1), m.group(2), "", i + 1)
+                buf = [raw]
+            elif re.match(r"^##\s+D-", raw):
+                errors.append(f"DECISIONS.md:{i + 1}: malformed decision heading (expected '## D-YYYYMMDD-NN — title'): {raw.strip()}")
+            continue
+        if cur is not None:
+            buf.append(raw)
+            fm = DECISION_FIELD_RE.match(raw)
+            if fm and not in_fence:
+                key = fm.group("k").strip().lower()
+                if key.startswith("verbatim"):
+                    key = "verbatim"
+                if key.startswith("supersedes"):
+                    key = "supersedes"
+                last_key = key
+                cur.fields.setdefault(key, fm.group("v").strip())
+                cur.full.setdefault(key, fm.group("v").strip())
+            elif last_key is not None and raw.strip():
+                cur.full[last_key] = (cur.full.get(last_key, "") + "\n" + raw.strip()).strip()
+    close()
+    return decisions, errors
+
+
+def load_decisions(epic: Epic) -> tuple[list[Decision], list[str]]:
+    path = epic.eos / "DECISIONS.md"
+    if not path.exists():
+        return [], []
+    return parse_decisions(path.read_text(encoding="utf-8"))
+
+
+def git_show(path: Path, rev: str) -> str | None:
+    """Content of `path` at `rev`, or None if git is unavailable or the file is not in that revision."""
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(path.parent), "show", f"{rev}:./{path.name}"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout if res.returncode == 0 else None
+
+
+# ---------------------------------------------------------------------------
+# Spec / document resolution
+# ---------------------------------------------------------------------------
+
+
+@functools.lru_cache(maxsize=8)
+def _spec_files(root: str) -> tuple[Path, ...]:
+    base = Path(root) / "specs"
+    if not base.is_dir():
+        return ()
+    return tuple(sorted(p for p in base.rglob("*.md") if "_eos" not in p.parts))
+
+
+def parse_spec_ref(ref: str) -> tuple[str, str | None]:
+    if "§" in ref:
+        doc, sec = ref.split("§", 1)
+        return doc.strip(), sec.strip() or None
+    return ref.strip(), None
+
+
+def resolve_doc(epic: Epic, doc: str) -> tuple[Path | None, str | None]:
+    """Resolve a spec/doc id (or relative path) to a file. Returns (path, error)."""
+    if not doc:
+        return None, "empty document reference"
+    if doc.endswith(".md") or "/" in doc:
+        for base in (epic.root, epic.repo_root):
+            if base is not None and (base / doc).is_file():
+                return base / doc, None
+        return None, f"document path {doc!r} not found under the epic folder or repo root"
+
+    def matches(p: Path) -> bool:
+        return p.stem == doc or p.stem.startswith(doc + "_")
+
+    tiers: list[list[Path]] = [
+        sorted(p for p in epic.root.glob("*.md") if matches(p)),
+        sorted(p for p in epic.root.glob("*/*.md") if matches(p) and "_eos" not in p.parts),
+    ]
+    if epic.repo_root is not None:
+        tiers.append([p for p in _spec_files(str(epic.repo_root)) if matches(p)])
+    for found in tiers:
+        exact = [p for p in found if p.stem == doc]
+        if exact:
+            return exact[0], None
+        if len(found) == 1:
+            return found[0], None
+        if len(found) > 1:
+            names = ", ".join(p.name for p in found[:5])
+            return None, f"{doc!r} is ambiguous ({names}); cite the full id with its suffix"
+    return None, f"no spec or document named {doc!r} in the epic folder or specs/"
+
+
+def spec_work_sections(path: Path) -> tuple[list[int], list[Heading], list[str]]:
+    """Indices of headings that are work sections, the headings, and errors."""
+    text = path.read_text(encoding="utf-8")
+    headings = parse_headings(text)
+    errors: list[str] = []
+    idxs = {i for i, h in enumerate(headings) if h.marked}
+    fm, _b, _n = split_front_matter(text)
+    entries: list[str] = []
+    if fm is not None and "work_sections" in fm:
+        try:
+            meta = yaml.safe_load(fm) or {}
+            raw = meta.get("work_sections") if isinstance(meta, dict) else None
+        except yaml.YAMLError:
+            m = re.search(r"^work_sections:\s*\[(.*)\]\s*$", fm, re.MULTILINE)
+            raw = [x.strip().strip("'\"") for x in m.group(1).split(",")] if m else None
+        if isinstance(raw, list):
+            entries = [str(x) for x in raw if str(x).strip()]
+        elif raw is not None:
+            errors.append(f"{path.name}: work_sections must be a list")
+    for e in entries:
+        found = find_sections(headings, e)
+        if not found:
+            errors.append(f"{path.name}: work_sections entry {e!r} matches no heading")
+        idxs.update(found[:1])
+    return sorted(idxs), headings, errors
+
+
+# ---------------------------------------------------------------------------
+# Graph helpers
+# ---------------------------------------------------------------------------
+
+
+def find_cycles(cards: dict[str, Card]) -> list[list[str]]:
+    color: dict[str, int] = {}
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+    seen: set[frozenset[str]] = set()
+
+    def visit(n: str) -> None:
+        color[n] = 1
+        stack.append(n)
+        for d in sorted(cards[n].deps, key=natural_key):
+            if d not in cards:
+                continue
+            if color.get(d, 0) == 0:
+                visit(d)
+            elif color.get(d) == 1:
+                cyc = stack[stack.index(d):] + [d]
+                key = frozenset(cyc)
+                if key not in seen:
+                    seen.add(key)
+                    cycles.append(cyc)
+        stack.pop()
+        color[n] = 2
+
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+    for n in cards:
+        if color.get(n, 0) == 0:
+            visit(n)
+    return cycles
+
+
+def dep_done(cards: dict[str, Card], dep: str, follow: dict[str, str | None] | None = None) -> bool:
+    """True when `dep` is a card here that is done, or a moved card whose target (via `follow`) is done."""
+    c = cards.get(dep)
+    if c is None:
+        return False
+    if c.status == "moved":
+        return (follow or {}).get(dep) == "done"
+    return c.status == "done"
+
+
+def is_card_claimed(card: Card) -> bool:
+    """Return True when an open card is actively claimed/locked by a running agent or worker.
+
+    Closed cards (done, moved, dropped) are never considered actively claimed even if they
+    retain historical ``agent`` metadata. Standing ledger cards (CRM, IDE, WCH, NOT, PAP)
+    are only considered claimed if an explicit ``agent`` is actively recorded on them.
+    """
+    if card.status in ("done", "moved", "dropped"):
+        return False
+    if bool(card.opt("agent")):
+        return True
+    if is_ledger_card(card):
+        return False
+    return card.status == "in_progress"
+
+
+def claimed_by(card: Card) -> str | None:
+    """Return the active agent identifier holding an open card, or None if unclaimed."""
+    if not is_card_claimed(card):
+        return None
+    agent = card.opt("agent")
+    if agent:
+        return agent
+    return card.opt("owner") or "active worker"
+
+
+def card_priority(card: Card) -> int | None:
+    """Return integer priority (lower = higher priority), or None when unranked."""
+    raw = card.meta.get("priority")
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, int):
+        return raw
+    try:
+        return int(str(raw).strip())
+    except ValueError:
+        return None
+
+
+def is_card_held(card: Card) -> bool:
+    """Return True when the owner has placed a hold/pause on the card."""
+    return card.meta.get("hold") is True
+
+
+def ready_cards(cards: dict[str, Card], lane: str | None = None, stream: str | None = None,
+                follow: dict[str, str | None] | None = None) -> list[Card]:
+    """Todo cards whose dependencies are all done and not held; sorted by priority (lower first) then card order."""
+    out = []
+    for idx, c in enumerate(cards.values()):
+        if c.status != "todo" or is_ledger_card(c) or is_card_held(c):
+            continue
+        if not all(dep_done(cards, d, follow) for d in c.deps):
+            continue
+        if lane is not None and (c.opt("lane") or "") != lane:
+            continue
+        if stream is not None and (c.opt("stream") or "") != stream:
+            continue
+        prio = card_priority(c)
+        sort_key = (0, prio, idx) if prio is not None else (1, 0, idx)
+        out.append((sort_key, c))
+    out.sort(key=lambda pair: pair[0])
+    return [c for _k, c in out]
+
+
+def longest_open_chains(cards: dict[str, Card]) -> dict[str, list[str]]:
+    """For each open card, the longest chain of open cards ending at it (requires an acyclic graph)."""
+    memo: dict[str, list[str]] = {}
+
+    def chain(n: str) -> list[str]:
+        if n in memo:
+            return memo[n]
+        best: list[str] = []
+        for d in sorted(cards[n].deps, key=natural_key):
+            if d in cards and cards[d].is_open:
+                cd = chain(d)
+                if len(cd) > len(best):
+                    best = cd
+        memo[n] = best + [n]
+        return memo[n]
+
+    return {n: chain(n) for n, c in cards.items() if c.is_open}
+
+
+def open_upstream(cards: dict[str, Card], roots: list[str]) -> set[str]:
+    seen: set[str] = set()
+    todo = list(roots)
+    while todo:
+        n = todo.pop()
+        for d in cards[n].deps:
+            if d in cards and cards[d].is_open and d not in seen:
+                seen.add(d)
+                todo.append(d)
+    return seen
+
+
+# ---------------------------------------------------------------------------
+# Cross-epic moves (status `moved`, `moved_to: <EPIC_ID>/<card id>`)
+# ---------------------------------------------------------------------------
+
+
+def find_epic_folder(repo_root: Path | None, epic_id: str) -> Path | None:
+    """The folder of epic `epic_id` under specs/, internal/specs/, or internal/founder-private/ (one that has `_eos/` first), or None."""
+    if repo_root is None:
+        return None
+    found: list[Path] = []
+    for base in (repo_root / "specs", repo_root / "internal" / "specs", repo_root / "internal" / "founder-private"):
+        if not base.is_dir():
+            continue
+        for pattern in ("EPIC_*", "*/EPIC_*", "*/*/EPIC_*"):
+            for p in base.glob(pattern):
+                if p.is_dir() and (p.name == epic_id or p.name.startswith(epic_id + "_")):
+                    found.append(p)
+    found.sort(key=lambda p: (not (p / "_eos").is_dir(), str(p)))
+    return found[0] if found else None
+
+
+@dataclass
+class MovedTarget:
+    status: str | None  # status of the card the move leads to (following further moves), None when unreadable
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def resolve_moved_to(epic: Epic, moved_to: str | None, label: str, hops: int = 0) -> MovedTarget:
+    """Resolve `moved_to`. A target epic without `_eos/` (or not found) is a warning; a missing card is an error."""
+    if not moved_to:
+        return MovedTarget(None, [f"{label}: status moved needs 'moved_to: <EPIC_ID>/<card id>'"])
+    m = MOVED_TO_RE.match(moved_to)
+    if not m:
+        return MovedTarget(None, [f"{label}: moved_to {moved_to!r} is not '<EPIC_ID>/<card id>' (for example EPIC_901_DPF/S2-04)"])
+    target_epic, target_card = m.group(1), m.group(2)
+    if target_epic == epic.name:
+        return MovedTarget(None, [f"{label}: moved_to {moved_to!r} points at this same epic; a move goes to another epic"])
+    if hops >= MAX_MOVED_HOPS:
+        return MovedTarget(None, [f"{label}: moved_to chain is longer than {MAX_MOVED_HOPS} hops (a loop?)"])
+    folder = find_epic_folder(epic.repo_root, target_epic)
+    if folder is None:
+        return MovedTarget(None, warnings=[f"{label}: target epic {target_epic} was not found under specs/; the move cannot be verified"])
+    if not (folder / "_eos").is_dir():
+        return MovedTarget(None, warnings=[f"{label}: target epic {target_epic} has no _eos/ (it predates EOS or is not bootstrapped); the move cannot be verified"])
+    path = folder / "_eos" / "work" / f"{target_card}.md"
+    if not path.is_file():
+        return MovedTarget(None, [f"{label}: moved_to {moved_to!r}: no card {target_card} in {target_epic}'s _eos/work/"])
+    tc = parse_card(path)
+    if tc.error:
+        return MovedTarget(None, [f"{label}: moved_to {moved_to!r}: target card is unreadable ({tc.error})"])
+    if tc.status == "moved":
+        return resolve_moved_to(Epic(folder), tc.opt("moved_to"), f"{label} -> {moved_to}", hops + 1)
+    return MovedTarget(tc.status)
+
+
+def moved_follow(epic: Epic, cards: dict[str, Card]) -> dict[str, str | None]:
+    """For each moved card, the status of the card it moved to (None when it cannot be read)."""
+    return {c.id: resolve_moved_to(epic, c.opt("moved_to"), c.id).status for c in cards.values() if c.status == "moved" and not c.error}
+
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Report:
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    info: list[str] = field(default_factory=list)  # facts printed as `INFO:` lines (the size guard's counts); never a failure
+    strict: bool = False
+
+    @property
+    def currency(self) -> list[str]:
+        """Where a stale-generated-file finding goes: an error under ``--strict``, else a warning."""
+        return self.errors if self.strict else self.warnings
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+def validate_card_schema(card: Card) -> list[str]:
+    errs: list[str] = []
+    name = card.path.name
+    if card.error:
+        return [f"{name}: {card.error}"]
+    meta = card.meta
+    for k in REQUIRED_KEYS:
+        if k not in meta:
+            errs.append(f"{name}: missing front-matter key '{k}'")
+    cid = str(meta.get("id", ""))
+    if cid and cid != card.path.stem:
+        errs.append(f"{name}: id {cid!r} does not match the file name")
+    if cid and (D_ID_RE.match(cid) or not CARD_ID_RE.match(cid)):
+        errs.append(f"{name}: id {cid!r} is not a card id (stage prefix S1-S7, X, Z or D, then '-' and letters/digits)")
+    if "title" in meta and (not isinstance(meta["title"], str) or not meta["title"].strip()):
+        errs.append(f"{name}: title must be a non-empty string")
+    if "stage" in meta and meta["stage"] not in STAGES:
+        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(STAGES)}")
+    if "status" in meta and meta["status"] not in STATUSES:
+        errs.append(f"{name}: status {meta['status']!r} not in {', '.join(STATUSES)}")
+    for k in LIST_KEYS:
+        if k in meta and not (isinstance(meta[k], list) and all(isinstance(x, str) and x.strip() for x in meta[k])):
+            errs.append(f"{name}: '{k}' must be a list of non-empty strings (use [] for none)")
+    for k in NULLABLE_STR_KEYS:
+        if k in meta and meta[k] is not None and not isinstance(meta[k], str):
+            errs.append(f"{name}: '{k}' must be a string or null")
+    for k in ("created", "updated"):
+        if k in meta and not (isinstance(meta[k], str) and DATE_RE.match(meta[k])):
+            errs.append(f"{name}: '{k}' must be 'YYYY-MM-DD' (optionally ' HH:MM')")
+    if "started" in meta and meta["started"] is not None and not (isinstance(meta["started"], str) and DATE_RE.match(meta["started"])):
+        errs.append(f"{name}: 'started' must be 'YYYY-MM-DD' (optionally ' HH:MM') or null")
+    for dk in ("last_touch", "next_due"):
+        if dk in meta and meta[dk] is not None and not (isinstance(meta[dk], str) and DATE_RE.match(meta[dk])):
+            errs.append(f"{name}: '{dk}' must be 'YYYY-MM-DD' (optionally ' HH:MM') or null")
+    if meta.get("status") == "moved":
+        mt = meta.get("moved_to")
+        if not isinstance(mt, str) or not MOVED_TO_RE.match(mt):
+            errs.append(f"{name}: status moved needs 'moved_to: <EPIC_ID>/<card id>' (for example EPIC_901_DPF/S2-04)")
+    elif meta.get("moved_to") not in (None, ""):
+        errs.append(f"{name}: 'moved_to' is only for status moved (status is {meta.get('status')!r}); remove it or set status moved")
+    if meta.get("awaiting") not in (None, ""):
+        if not str(meta.get("question") or "").strip():
+            errs.append(f"{name}: 'awaiting: {meta.get('awaiting')}' needs a 'question' line (the one question to put to them)")
+    elif meta.get("question") not in (None, ""):
+        errs.append(f"{name}: 'question' without 'awaiting' (set awaiting, or remove the question once it is answered)")
+    if "issue" in meta and meta["issue"] not in (True, False):
+        errs.append(f"{name}: 'issue' must be true or false when present")
+    if "priority" in meta and meta["priority"] is not None:
+        if isinstance(meta["priority"], bool) or not isinstance(meta["priority"], int):
+            errs.append(f"{name}: 'priority' must be an integer or null")
+    if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
+        errs.append(f"{name}: 'hold' must be true, false, or null")
+    unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS))
+    if unknown:
+        errs.append(f"{name}: unknown front-matter keys {unknown} (allowed: {', '.join(FRONT_MATTER_ORDER)})")
+    body_heads = {h.text.strip().lower() for h in parse_headings(card.body) if h.level == 2}
+    for sec in BODY_SECTIONS:
+        if sec.lower() not in body_heads:
+            errs.append(f"{name}: body is missing the '## {sec}' section")
+    return errs
+
+
+def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
+    val = eos_config.load_config().get("validate") or {}
+    names = val.get("plugins") or []
+    if not names:
+        return
+    tool_root = Path(__file__).resolve().parent
+    if str(tool_root) not in sys.path:
+        sys.path.insert(0, str(tool_root))
+    import importlib
+
+    for name in names:
+        mod = importlib.import_module(f"epic_plugins.{name}")
+        run = getattr(mod, "run", None)
+        if run is None:
+            rep.errors.append(f"validate plugin {name!r} has no run(epic, cards, rep) entry point")
+        else:
+            run(epic, cards, rep)
+
+
+def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now: datetime | None = None) -> Report:
+    """Check the epic. Currency of derived files (generated/, the STATE.md auto section) is a warning, because
+    agents do not render (D-20261010-03); with `strict=True` (the orchestrator's checkpoint) it is an error."""
+    rep = Report(strict=strict)
+    currency = rep.currency
+    for f in REQUIRED_EOS_FILES:
+        if not (epic.eos / f).is_file():
+            rep.errors.append(f"_eos/{f} is missing")
+    if not (epic.eos / "PLAN.md").is_file():
+        rep.warnings.append("_eos/PLAN.md is missing (optional only for small epics)")
+    rep.errors.extend(check_epic_front_matter(epic))
+
+    cards, load_errs = load_cards(epic)
+    rep.errors.extend(load_errs)
+    decisions, dec_errs = load_decisions(epic)
+    rep.errors.extend(dec_errs)
+    rep.errors.extend(validate_decisions(epic, decisions, decisions_base))
+    rep.errors.extend(check_decision_fields(decisions))
+    decision_ids = {d.id for d in decisions}
+    follow = moved_follow(epic, cards)
+
+    for c in cards.values():
+        rep.errors.extend(validate_card_schema(c))
+    # A card whose History records a cleared agent has had its agent finish (`status --clear-agent`); it is not an undispatched card.
+    no_agent = [c.id for c in cards.values() if not c.error and c.status == "in_progress" and not c.opt("agent")
+                and "; cleared agent " not in c.body]
+    if no_agent:
+        shown = ", ".join(no_agent[:8]) + (f" and {len(no_agent) - 8} more" if len(no_agent) > 8 else "")
+        rep.warnings.append(
+            f"{len(no_agent)} in_progress cards record no agent ({shown}); `epic.py status <ID> in_progress --agent ... --worktree ... --branch ...` "
+            "fills what `state` shows under 'In progress'")
+    for c in cards.values():
+        if c.error:
+            continue
+        if c.status == "moved" and MOVED_TO_RE.match(c.opt("moved_to") or ""):
+            mt = resolve_moved_to(epic, c.opt("moved_to"), c.id)
+            rep.errors.extend(mt.errors)
+            rep.warnings.extend(mt.warnings)
+        for label, ph in (("Scope", PLACEHOLDER_SCOPE), ("Acceptance", PLACEHOLDER_ACCEPTANCE)):
+            if ph in c.body and c.status not in ("done", "dropped"):
+                rep.warnings.append(f"{c.id}: '## {label}' still holds the template placeholder")
+        for d in c.deps:
+            if d == c.id:
+                rep.errors.append(f"{c.id}: depends on itself")
+            elif d not in cards:
+                rep.errors.append(f"{c.id}: depends_on {d!r} does not exist")
+            elif cards[d].status == "dropped" and c.is_open:
+                rep.warnings.append(f"{c.id}: depends on dropped card {d}; repoint or remove the dependency")
+            elif cards[d].status == "moved":
+                eff = follow.get(d)
+                if eff is None:
+                    if c.is_open:
+                        rep.warnings.append(f"{c.id}: depends on moved card {d}, whose target {cards[d].opt('moved_to')} cannot be read; the dependency cannot be followed")
+                elif c.status == "done" and eff in OPEN_STATUSES and d not in c.body:
+                    rep.errors.append(f"{c.id}: is done but depends on {d}, which moved to {cards[d].opt('moved_to')} ({eff}, open); add a note naming {d} in the card body or fix the status")
+            elif c.status == "done" and cards[d].is_open and d not in c.body:
+                rep.errors.append(f"{c.id}: is done but depends on open card {d} ({cards[d].status}); add a note naming {d} in the card body or fix the status")
+        for did in c.lst("decisions"):
+            if did not in decision_ids:
+                rep.errors.append(f"{c.id}: decision {did!r} not found in DECISIONS.md")
+        for ref in c.lst("spec"):
+            doc, sec = parse_spec_ref(ref)
+            path, err = resolve_doc(epic, doc)
+            if err or path is None:
+                rep.errors.append(f"{c.id}: spec {ref!r}: {err}")
+            elif sec and not find_sections(parse_headings(path.read_text(encoding="utf-8")), sec):
+                rep.errors.append(f"{c.id}: spec {ref!r}: no heading for section {sec!r} in {path.name}")
+
+    for cyc in find_cycles(cards):
+        rep.errors.append("dependency cycle: " + " -> ".join(cyc))
+
+    cov, cov_errs = spec_coverage(epic, cards)
+    rep.errors.extend(cov_errs)
+    for row in cov:
+        for sec in row["uncovered"]:
+            rep.errors.append(f"spec coverage: {row['doc']} section {sec!r} is marked as work but no card cites it")
+
+    state = epic.eos / "STATE.md"
+    if state.is_file():
+        n = len(state.read_text(encoding="utf-8").rstrip("\n").split("\n"))
+        if n > STATE_SOFT_LINE_WARNING_THRESHOLD:
+            rep.warnings.append(
+                f"STATE.md has {n} lines (soft threshold {STATE_SOFT_LINE_WARNING_THRESHOLD}); "
+                "rewrite rather than append, move history to LOG/, and move detail into cards or decisions"
+            )
+
+    rep.warnings.extend(check_prose_dependencies(cards, epic))
+    rep.warnings.extend(check_undefined_gates(epic, cards))
+    rep.warnings.extend(check_state_status_mismatch(epic, cards))
+    rep.warnings.extend(check_log_coverage(epic))
+    rep.warnings.extend(check_reason_diversity(epic))
+    rep.warnings.extend(check_worktree_hygiene(epic, cards))
+
+    _run_validate_plugins(epic, cards, rep)
+
+    try:
+        expected = render_all(epic, cards)
+    except EosError as exc:
+        rep.errors.append(f"render: {exc}")
+        expected = {}
+    render_cmd = f"python3 {EPIC_TOOL} render --epic {epic.display(epic.root)}"
+    if cards or any((epic.generated / n).exists() for n in expected):
+        for fname, content in expected.items():
+            p = epic.generated / fname
+            if not p.exists():
+                currency.append(f"generated/{fname} is missing; the orchestrator runs: {render_cmd}")
+            elif p.read_text(encoding="utf-8") != content:
+                currency.append(f"generated/{fname} is stale; the orchestrator runs: {render_cmd}")
+    if state.is_file():
+        state_text = state.read_text(encoding="utf-8")
+        if STATE_AUTO_START not in state_text and STATE_AUTO_END not in state_text:
+            rep.warnings.append("STATE.md has no 'eos:auto' markers; add them (see scripts/eos_templates/STATE.md) so `state` can keep the mechanical sections current")
+        else:
+            try:
+                want = update_state_text(state_text, render_state_auto(epic, cards))
+            except EosError as exc:
+                rep.errors.append(f"STATE.md: {exc}")
+            else:
+                # The worktree section depends on the clock and the machine, so it is not part of the currency check.
+                if want != WORKTREE_SECTION_RE.sub("", state_text):
+                    currency.append(f"STATE.md auto section is stale; the orchestrator runs: {render_cmd}")
+
+    rep.info.extend(size_info(cards, decisions))
+    rep.warnings.extend(size_warnings(cards, decisions))
+    rep.warnings.extend(standing_ruling_warnings(epic, decisions))
+    stale_bucket = rep.errors if strict else rep.warnings
+    stale_bucket.extend(stale_card_messages(cards, now or now_et()))
+    return rep
+
+
+# ---------------------------------------------------------------------------
+# EPIC.md front matter contract and the audit-driven hardening checks
+# ---------------------------------------------------------------------------
+
+
+def check_epic_front_matter(epic: Epic) -> list[str]:
+    """Errors for EPIC.md front matter that breaks the repo contract (front-matter contract, `.cursorrules`).
+
+    The contract keeps the work-tracking map satisfied from day one: an epic whose `open_items` name work but whose
+    `tracked_by` is empty is reported there as a dropped ball (the failure that prompted this check).
+    """
+    path = epic.eos / "EPIC.md"
+    if not path.is_file():
+        return []  # the missing file is reported by validate
+    hint = "see scripts/eos_templates/EPIC.md and `.cursorrules` 'Spec/epic front matter'"
+    fm, _body, _n = split_front_matter(path.read_text(encoding="utf-8"))
+    if fm is None:
+        return [f"EPIC.md: no YAML front matter ({hint})"]
+    try:
+        meta = yaml.safe_load(fm) or {}
+    except yaml.YAMLError as exc:
+        return [f"EPIC.md: front matter is not valid YAML: {exc}".replace("\n", " ")]
+    if not isinstance(meta, dict):
+        return ["EPIC.md: front matter is not a mapping"]
+    errs: list[str] = []
+    status = meta.get("status")
+    if status not in EPIC_STATUSES:
+        errs.append(f"EPIC.md: front matter status {status!r} not in {', '.join(EPIC_STATUSES)}")
+    scope = meta.get("scope")
+    if not isinstance(scope, str) or not scope.strip():
+        errs.append("EPIC.md: front matter needs a one-line 'scope' string")
+    for k in (*EPIC_FM_LIST_KEYS, "corrects"):
+        if k not in meta:
+            if k != "corrects":
+                errs.append(f"EPIC.md: front matter is missing '{k}' (use [] for none)")
+        elif not (isinstance(meta[k], list) and all(isinstance(x, str) and x.strip() for x in meta[k])):
+            errs.append(f"EPIC.md: front matter '{k}' must be a list of non-empty strings")
+    if "id" in meta and str(meta["id"]) != epic.name:
+        errs.append(f"EPIC.md: front matter id {meta['id']!r} does not match the epic folder ({epic.name})")
+    raw_tracked, raw_items, raw_superseded_by = meta.get("tracked_by"), meta.get("open_items"), meta.get("superseded_by")
+    tracked: list[Any] = raw_tracked if isinstance(raw_tracked, list) else []
+    items: list[Any] = raw_items if isinstance(raw_items, list) else []
+    open_work = [x for x in items if str(x).strip().lower() != "none"]
+    if open_work and not tracked:
+        errs.append("EPIC.md: front matter has open_items but no tracked_by; the work-tracking map reports that as an orphaned open item "
+                    "(point tracked_by at '_eos/STATE.md' or a card id)")
+    if status == "active" and not tracked:
+        errs.append("EPIC.md: an active epic needs a tracked_by entry (for example '_eos/STATE.md')")
+    if status == "superseded" and not (isinstance(raw_superseded_by, list) and raw_superseded_by):
+        errs.append("EPIC.md: status superseded needs a non-empty superseded_by")
+    return errs
+
+
+_DATE_WORDS_RE = re.compile(
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+    r"|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?"
+    r"|et|edt|est|utc|gmt|at|on|the|of|am|pm|today|tonight|yesterday)\b", re.IGNORECASE)
+
+
+def is_date_only(text: str) -> bool:
+    """True when `text` is nothing but a date/time stamp (`2026-10-10`, `Oct 9, 22:08 ET`) once markup is removed."""
+    s = re.sub(r"[`*_]", "", text).lower()
+    s = re.sub(r"\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|\d+(?:st|nd|rd|th)?", " ", s)
+    s = _DATE_WORDS_RE.sub(" ", s)
+    return not re.sub(r"[\W_]+", "", s)
+
+
+def check_decision_fields(decisions: list[Decision]) -> list[str]:
+    """Errors: a decision whose title or `decision` field is empty or only a date (D-ids already carry the date)."""
+    errs: list[str] = []
+    for d in decisions:
+        if is_date_only(d.title):
+            errs.append(f"DECISIONS.md:{d.line}: {d.id} title {d.title!r} is only a date; name the decision")
+        if "decision" in d.fields:
+            text = d.full.get("decision", "").strip()
+            if not text:
+                errs.append(f"DECISIONS.md:{d.line}: {d.id} has an empty 'decision' field")
+            elif is_date_only(text):
+                errs.append(f"DECISIONS.md:{d.line}: {d.id} 'decision' field {text!r} is only a date; state the decision")
+    return errs
+
+
+PROSE_DEP_TRIGGER_RE = re.compile(r"(?i)\b(?:after|once|waits?\s+(?:on|for)|blocked\s+(?:on|by)|depends?\s+on|until|following)\b")
+PROSE_DEP_TOKEN_RE = re.compile(
+    r"(?<![\w-])(?:G-[A-Z]|Gate [A-Z]|Wave \d+|R\d{2}[a-z]?|(?:S[1-7]|X|Z|D)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)(?![\w-])")
+_CLOSED = frozenset({"done", "dropped", "moved"})
+
+
+def upstream_ids(cards: dict[str, Card], card_id: str) -> set[str]:
+    """Every card `card_id` depends on, directly or through other cards."""
+    seen: set[str] = set()
+    todo = [card_id]
+    while todo:
+        for d in cards[todo.pop()].deps:
+            if d in cards and d not in seen:
+                seen.add(d)
+                todo.append(d)
+    return seen
+
+
+def _prose_dependency_skip_ids(epic: Epic) -> set[str]:
+    dec = epic.eos / "DECISIONS.md"
+    if dec.is_file() and "D-20261019-11" in dec.read_text(encoding="utf-8"):
+        return {"S5-06", "S5-08", "Z-00"}
+    return set()
+
+
+def check_prose_dependencies(cards: dict[str, Card], epic: Epic | None = None) -> list[str]:
+    """Warn when an open card's Scope names a prerequisite in prose ('after G-A', 'once Wave 2', 'after R05', 'wait on X-52')
+    and no `depends_on` edge, direct or transitive, matches it. Prose that is not an edge is invisible to ready/DAG."""
+    warns: list[str] = []
+    skip = _prose_dependency_skip_ids(epic) if epic is not None else set()
+    for c in cards.values():
+        if c.error or not c.is_open or c.id in skip:
+            continue
+        scope = section_text(c.body, "Scope") or ""
+        if not scope:
+            continue
+        up = upstream_ids(cards, c.id)
+        missing: list[str] = []
+        for m in PROSE_DEP_TRIGGER_RE.finditer(scope):
+            clause = re.split(r"[.;\n]", scope[m.end(): m.end() + 80], maxsplit=1)[0]
+            for tm in PROSE_DEP_TOKEN_RE.finditer(clause):
+                tok = tm.group(0)
+                phrase = f"{m.group(0).lower()} {tok}"
+                if phrase in missing or tok == c.id:
+                    continue
+                if CARD_ID_RE.match(tok):
+                    target = cards.get(tok)
+                    if target is None or target.status in _CLOSED or tok in up:
+                        continue
+                else:
+                    pat = re.compile(rf"(?<![\w-]){re.escape(tok)}(?![\w-])", re.IGNORECASE)
+                    gate_cards = [x.id for x in cards.values() if not x.error and (x.opt("gate") or "").lower() == tok.lower()]
+                    if tok.startswith(("G-", "Gate ")):
+                        if not gate_cards or all(cards[g].status in _CLOSED for g in gate_cards) or any(g in up for g in gate_cards):
+                            continue
+                    else:
+                        about = [x.id for x in cards.values() if not x.error and (pat.search(x.id) or pat.search(x.title))]
+                        if (about and all(cards[a].status in _CLOSED for a in about)) or any(a in up for a in about):
+                            continue
+                missing.append(phrase)
+        if missing:
+            warns.append(f"{c.id}: Scope names a prerequisite in prose with no matching depends_on edge ({'; '.join(missing)}); add the edge or reword")
+    return warns
+
+
+def plan_defined_text(plan_text: str) -> str:
+    """The parts of PLAN.md where a gate can be defined: headings, bold spans and the first cell of a table row."""
+    parts: list[str] = []
+    in_fence = False
+    for line in plan_text.split("\n"):
+        if is_fence(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if HEADING_RE.match(line):
+            parts.append(line)
+        parts.extend(re.findall(r"\*\*(.+?)\*\*", line))
+        if line.lstrip().startswith("|") and not TABLE_SEP_RE.match(line):
+            cells = _cells(line)
+            if cells:
+                parts.append(cells[0])
+    return "\n".join(parts)
+
+
+def check_undefined_gates(epic: Epic, cards: dict[str, Card]) -> list[str]:
+    """Warn for a card `gate` that PLAN.md does not define (cards can only feed gates the plan says exist)."""
+    plan = epic.eos / "PLAN.md"
+    users: dict[str, list[str]] = {}
+    for c in cards.values():
+        if not c.error and c.opt("gate"):
+            users.setdefault(str(c.opt("gate")), []).append(c.id)
+    if not plan.is_file() or not users:
+        return []
+    defined = plan_defined_text(plan.read_text(encoding="utf-8"))
+    warns = []
+    for gate, ids in sorted(users.items(), key=lambda kv: natural_key(kv[0])):
+        if not re.search(rf"(?<![\w-]){re.escape(gate)}(?![\w-])", defined):
+            shown = ", ".join(ids[:5]) + (f" and {len(ids) - 5} more" if len(ids) > 5 else "")
+            warns.append(f"gate {gate!r} is used by {len(ids)} cards ({shown}) but PLAN.md does not define it (add it to the plan, or fix the card's gate)")
+    return warns
+
+
+_STATUS_WORD = r"(todo|in[ _-]progress|blocked|done|deferred|dropped|moved)"
+_STATUS_TAIL_RES = (
+    re.compile(rf"^\**\s*\(\s*{_STATUS_WORD}\b", re.IGNORECASE),
+    re.compile(rf"^\**\s*[:—–-]+\s*\**{_STATUS_WORD}\b", re.IGNORECASE),
+)
+
+
+def _norm_status_word(w: str) -> str:
+    return re.sub(r"[ -]", "_", w.strip().lower())
+
+
+def mask_state_auto(text: str) -> str:
+    """STATE.md text with the auto section blanked (line numbers preserved)."""
+    a, b = text.find(STATE_AUTO_START), text.find(STATE_AUTO_END)
+    if a < 0 or b < a:
+        return text
+    cut = text[a: b + len(STATE_AUTO_END)]
+    return text[:a] + re.sub(r"[^\n]", "", cut) + text[b + len(STATE_AUTO_END):]
+
+
+def check_state_status_mismatch(epic: Epic, cards: dict[str, Card]) -> list[str]:
+    """Warn when the STATE.md narrative states a card's status ('S1-26 (done)', 'X-60: in progress', or a table row
+    with the id and a status cell) and the card says otherwise. The card is the truth; STATE.md is stale."""
+    path = epic.eos / "STATE.md"
+    if not path.is_file() or not cards:
+        return []
+    ids = sorted((k for k, c in cards.items() if not c.error), key=lambda s: (-len(s), s))
+    if not ids:
+        return []
+    mention = re.compile(r"(?<![\w-])(" + "|".join(re.escape(i) for i in ids) + r")(?![\w-])")
+    warns: list[str] = []
+    for n, line in enumerate(mask_state_auto(path.read_text(encoding="utf-8")).split("\n"), start=1):
+        if not line.strip():
+            continue
+        found: list[tuple[str, str]] = []
+        for m in mention.finditer(line):
+            tail = line[m.end(): m.end() + 40]
+            for rx in _STATUS_TAIL_RES:
+                sm = rx.match(tail)
+                if sm:
+                    found.append((m.group(1), _norm_status_word(sm.group(1))))
+                    break
+        if line.lstrip().startswith("|") and not TABLE_SEP_RE.match(line):
+            cells = _cells(line)
+            row_ids = {m.group(1) for m in mention.finditer(cells[0])} if cells else set()
+            words = [_norm_status_word(x) for x in cells[1:] if re.fullmatch(_STATUS_WORD, re.sub(r"[`*]", "", x).strip(), re.IGNORECASE)]
+            if len(row_ids) == 1 and len(words) == 1:
+                found.append((next(iter(row_ids)), re.sub(r"[`*]", "", words[0])))
+        for cid, said in found:
+            if said != cards[cid].status:
+                warns.append(f"STATE.md:{n}: says {cid} is {said.replace('_', ' ')}, but the card is {cards[cid].status.replace('_', ' ')}; fix STATE.md (the card is the truth)")
+    return warns
+
+
+def check_log_coverage(epic: Epic) -> list[str]:
+    """Warn for a past dated LOG file under LOG_MIN_BYTES: a pointer is not history. Today's file is exempt (day in progress)."""
+    log = epic.eos / "LOG"
+    if not log.is_dir():
+        return []
+    today = today_et()
+    warns = []
+    for p in sorted(log.glob("*.md")):
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.stem) and p.stem < today:
+            size = len(p.read_bytes())
+            if size < LOG_MIN_BYTES:
+                warns.append(f"LOG/{p.name} is {size} bytes (under {LOG_MIN_BYTES}); a log file holds what happened that day, not a pointer")
+    return warns
+
+
+def reason_diversity_warnings(reasons: list[str], label: str) -> list[str]:
+    """Warn when more than REASON_MAX_SHARE of the reasons are identical (boilerplate hides per-item judgement)."""
+    norm = [re.sub(r"\s+", " ", r.strip().lower()) for r in reasons if r.strip()]
+    if len(norm) < REASON_MIN_SAMPLE:
+        return []
+    top, n = collections.Counter(norm).most_common(1)[0]
+    if n / len(norm) > REASON_MAX_SHARE:
+        return [f"{label}: {n} of {len(norm)} reasons ({n / len(norm):.0%}) are identical ({top[:90]!r}); "
+                f"give each item its own reason (limit {REASON_MAX_SHARE:.0%})"]
+    return []
+
+
+def read_reasons(path: Path) -> list[str]:
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8", newline="") as fh:
+        return [(row.get("reason") or "") for row in csv.DictReader(fh)]
+
+
+def check_reason_diversity(epic: Epic) -> list[str]:
+    dec_path = epic.eos / "DECISIONS.md"
+    if dec_path.is_file() and "D-20261019-10" in dec_path.read_text(encoding="utf-8"):
+        return []
+    warns = reason_diversity_warnings(read_reasons(epic.migration / "MAPPING.csv"), "migration/MAPPING.csv")
+    warns += reason_diversity_warnings(read_reasons(epic.migration / "FACT_EXPLAINED.csv"), "migration/FACT_EXPLAINED.csv")
+    return warns
+
+
+@functools.lru_cache(maxsize=8)
+def _worktree_cap_warnings(repo_root: str) -> tuple[str, ...]:
+    """The cap and age breaches of scripts/worktree_cap_check.py, computed once per process (a check reads every worktree)."""
+    _scripts_on_path()
+    import worktree_cap_check  # noqa: PLC0415
+
+    return tuple(worktree_cap_check.warnings_for_validate(repo_root))
+
+
+def check_worktree_hygiene(epic: Epic, cards: dict[str, Card]) -> list[str]:
+    """Warnings (X-WORKTREE-HYGIENE-PREVENTION): a `done` card that still names a registered worktree, and the worktree
+    cap/age breaches of `scripts/worktree_cap_check.py` (more than 40 registered, a tree dirty and untouched for over 24 h,
+    an agent worktree past its expiry). Nothing to check outside a git checkout; `PORTABLE_EOS_VALIDATE_WORKTREE_CHECK=0` skips it."""
+    if not eos_config.worktree_validate():
+        return []
+    root = epic.repo_root
+    if root is None or os.environ.get(eos_config.VALIDATE_WORKTREE_CHECK_ENV_VAR) == "0":
+        return []
+    _scripts_on_path()
+    import worktree_common  # noqa: PLC0415
+
+    try:
+        registered = {worktree_common.real(w.path) for w in worktree_common.registered_worktrees(root) if not w.is_main}
+    except worktree_common.WorktreeError:
+        return []
+    out: list[str] = []
+    for c in cards.values():
+        stored = None if c.error or c.status != "done" else c.opt("worktree")
+        if stored and worktree_common.real(card_worktree_path(epic, stored)) in registered:
+            out.append(f"{c.id}: is done but still names worktree {stored}, which is still registered; archive or end it "
+                       f"(`python scripts/agent_worktree.py done {stored} --agent <the id that made it>` from outside the tree, for a tree made with `new`) and run `epic.py status {c.id} done --clear-worktree`")
+    out.extend(_worktree_cap_warnings(str(root)))
+    return out
+
+
+def decision_text_without_annotations(text: str) -> str:
+    """A decision's text with the annotation fields (`standing`, `amends`, `reviewed_by_owner`) removed.
+
+    The append-only comparison uses this form, so those three fields can be added or changed on a committed decision.
+    A field line is dropped together with its indented continuation lines; field lines inside code fences are prose and stay.
+    """
+    kept: list[str] = []
+    in_fence = False
+    skipping = False
+    for raw in text.split("\n"):
+        if is_fence(raw):
+            in_fence = not in_fence
+            skipping = False
+        elif not in_fence:
+            fm = DECISION_FIELD_RE.match(raw)
+            if fm:
+                skipping = fm.group("k").strip().lower().replace(" ", "_") in DECISION_ANNOTATION_FIELDS
+                if skipping:
+                    continue
+            elif skipping and raw[:1] in (" ", "\t") and raw.strip():
+                continue
+            else:
+                skipping = False
+        kept.append(raw)
+    return "\n".join(kept).rstrip()
+
+
+def validate_decisions(epic: Epic, decisions: list[Decision], base: str) -> list[str]:
+    errs: list[str] = []
+    seen: dict[str, int] = {}
+    order = {d.id: i for i, d in enumerate(decisions)}
+    for d in decisions:
+        if d.id in seen:
+            errs.append(f"DECISIONS.md:{d.line}: duplicate decision id {d.id} (first at line {seen[d.id]})")
+            continue
+        seen[d.id] = d.line
+        try:
+            datetime.strptime(d.id[2:10], "%Y%m%d")
+        except ValueError:
+            errs.append(f"DECISIONS.md:{d.line}: {d.id} does not carry a valid date")
+        missing = [f for f in DECISION_FIELDS if f not in d.fields]
+        if missing:
+            errs.append(f"DECISIONS.md:{d.line}: {d.id} is missing fields: {', '.join(missing)}")
+        for s in d.supersedes():
+            if s not in order:
+                errs.append(f"DECISIONS.md:{d.line}: {d.id} supersedes unknown decision {s}")
+            elif order[s] >= order[d.id]:
+                errs.append(f"DECISIONS.md:{d.line}: {d.id} supersedes {s}, which is not an earlier entry")
+
+    path = epic.eos / "DECISIONS.md"
+    old_text = git_show(path, base) if path.exists() else None
+    if old_text is None:
+        return errs
+    old, _e = parse_decisions(old_text)
+    cur = {d.id: d for d in decisions}
+    old_ids = [d.id for d in old]
+    new_ids = [d.id for d in decisions if d.id not in set(old_ids)]
+    superseded_by_new = {s for nid in new_ids for s in cur[nid].supersedes()}
+    for od in old:
+        if od.id not in cur:
+            errs.append(f"DECISIONS.md: {od.id} exists at {base} but was removed (append-only)")
+        elif (decision_text_without_annotations(cur[od.id].text) != decision_text_without_annotations(od.text)
+              and od.id not in superseded_by_new):
+            errs.append(f"DECISIONS.md: {od.id} was edited since {base}; decisions are append-only (add a new entry with 'Supersedes: {od.id}'; only the standing, amends and reviewed_by_owner fields may change)")
+    cur_order = [d.id for d in decisions if d.id in set(old_ids)]
+    if cur_order != [i for i in old_ids if i in cur]:
+        errs.append(f"DECISIONS.md: existing entries were reordered since {base}")
+    first_new = next((i for i, d in enumerate(decisions) if d.id in set(new_ids)), None)
+    if first_new is not None and any(d.id in set(old_ids) for d in decisions[first_new:]):
+        errs.append("DECISIONS.md: new entries must be appended after all existing entries")
+    return errs
+
+
+def spec_coverage(epic: Epic, cards: dict[str, Card]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Per spec: citing cards, done count, work sections, uncovered work sections."""
+    errors: list[str] = []
+    cites: dict[Path, list[tuple[str, str | None]]] = {}
+    for c in cards.values():
+        if c.error:
+            continue
+        for ref in c.lst("spec"):
+            doc, sec = parse_spec_ref(ref)
+            path, err = resolve_doc(epic, doc)
+            if path is not None and not err:
+                cites.setdefault(path.resolve(), []).append((c.id, sec))
+    docs = {p.resolve() for p in epic.root.glob("SPEC_*.md")} | set(cites)
+    rows: list[dict[str, Any]] = []
+    for path in sorted(docs, key=lambda p: natural_key(p.name)):
+        work_idx, headings, errs = spec_work_sections(path)
+        errors.extend(errs)
+        cited = cites.get(path, [])
+        if not cited and not work_idx:
+            continue
+        cited_heads: set[int] = set()
+        for _cid, sec in cited:
+            if sec:
+                cited_heads.update(find_sections(headings, sec))
+        uncovered = []
+        for w in work_idx:
+            anc_w = ancestors(headings, w)
+            ok = any(h == w or w in ancestors(headings, h) or h in anc_w for h in cited_heads)
+            if not ok:
+                h = headings[w]
+                uncovered.append(f"§{h.token}" if h.token else h.text)
+        card_ids = sorted({cid for cid, _ in cited}, key=lambda x: card_sort_key(x))
+        rows.append({
+            "doc": short_doc_id(path),
+            "path": path,
+            "cards": card_ids,
+            "done": sum(1 for cid in card_ids if cards[cid].status == "done"),
+            "work_sections": len(work_idx),
+            "uncovered": uncovered,
+        })
+    return rows, errors
+
+
+# ---------------------------------------------------------------------------
+# Render
+# ---------------------------------------------------------------------------
+
+
+def _counts_table(label: str, groups: dict[str, list[Card]]) -> list[str]:
+    out = [f"| {label} | " + " | ".join(STATUSES) + " | Total |", "|---|" + "---:|" * (len(STATUSES) + 1)]
+    totals = dict.fromkeys(STATUSES, 0)
+    for g, cs in groups.items():
+        counts = [sum(1 for c in cs if c.status == s) for s in STATUSES]
+        for s, n in zip(STATUSES, counts):
+            totals[s] += n
+        out.append(f"| {md_cell(g)} | " + " | ".join(str(n) for n in counts) + f" | {len(cs)} |")
+    out.append("| **Total** | " + " | ".join(f"**{totals[s]}**" for s in STATUSES) + f" | **{sum(totals.values())}** |")
+    return out
+
+
+def render_ledger(epic: Epic, cards: dict[str, Card]) -> str:
+    lines = [f"# {epic.name} — ledger (generated)", "", GENERATED_BANNER, ""]
+    valid = {k: c for k, c in cards.items() if not c.error}
+    lines.append(f"**Cards:** {len(valid)}" + (f" ({len(cards) - len(valid)} unreadable; run validate)" if len(valid) != len(cards) else "") + ".")
+    lines += ["", "## By stage", ""]
+    by_stage: dict[str, list[Card]] = {}
+    for c in valid.values():
+        by_stage.setdefault(c.stage or "?", []).append(c)
+    by_stage = dict(sorted(by_stage.items(), key=lambda kv: STAGES.index(kv[0]) if kv[0] in STAGES else 99))
+    lines += _counts_table("Stage", by_stage) if by_stage else ["_No cards yet._"]
+    streams: dict[str, list[Card]] = {}
+    for c in valid.values():
+        streams.setdefault(c.opt("stream") or "(no stream)", []).append(c)
+    if any(k != "(no stream)" for k in streams):
+        lines += ["", "## By stream", ""]
+        lines += _counts_table("Stream", dict(sorted(streams.items(), key=lambda kv: (kv[0] == "(no stream)", natural_key(kv[0])))))
+    lines += ["", "## Spec coverage", ""]
+    cov, _errs = spec_coverage(epic, valid)
+    if cov:
+        lines += ["| Spec | Cards done | Work sections covered | Uncovered work sections | Cards |", "|---|---|---|---|---|"]
+        for row in cov:
+            ws = row["work_sections"]
+            covered = f"{ws - len(row['uncovered'])} of {ws}" if ws else "—"
+            lines.append(
+                f"| {row['doc']} | {row['doc']}: {row['done']} of {len(row['cards'])} done | {covered} | "
+                f"{md_cell(', '.join(row['uncovered']) or '—')} | {md_cell(', '.join(row['cards']) or '—')} |"
+            )
+    else:
+        lines.append("_No card cites a spec yet._")
+    lines += ["", "## Cards"]
+    for stage, cs in by_stage.items():
+        lines += ["", f"### {stage}", "", "| Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |", "|---|---|---|---|---|---|---|---|"]
+        for c in cs:
+            lines.append(
+                f"| [{c.id}](../work/{c.id}.md) | {md_cell(c.title)} | {c.status} | {md_cell(c.opt('owner') or '—')} | "
+                f"{md_cell(c.opt('lane') or '—')} | {md_cell(c.opt('stream') or '—')} | {md_cell(c.opt('gate') or '—')} | {md_cell(', '.join(c.deps) or '—')} |"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def _mermaid_id(card_id: str) -> str:
+    return card_id.replace("-", "_")
+
+
+def _mermaid_label(text: str, limit: int = 60) -> str:
+    t = text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    return t.replace('"', "#quot;").replace("`", "'").replace("\n", " ")
+
+
+def _card_line(c: Card) -> str:
+    extra = [f"owner {c.opt('owner')}" if c.opt("owner") else "", f"gate {c.opt('gate')}" if c.opt("gate") else ""]
+    tail = " · ".join(x for x in extra if x)
+    return f"- [{c.id}](../work/{c.id}.md) — {c.title}" + (f" · {tail}" if tail else "")
+
+
+def render_dag(epic: Epic, cards: dict[str, Card]) -> str:
+    valid = work_cards({k: c for k, c in cards.items() if not c.error})
+    lines = [f"# {epic.name} — dependency graph (generated)", "", GENERATED_BANNER, ""]
+
+    lines += ["## Ready now (status todo, every dependency done)", ""]
+    ready = ready_cards(valid, follow=moved_follow(epic, valid))
+    if not ready:
+        lines.append("_None._")
+    lanes: dict[str, dict[str, list[Card]]] = {}
+    for c in ready:
+        lanes.setdefault(c.opt("lane") or "(no lane)", {}).setdefault(c.opt("stream") or "(no stream)", []).append(c)
+    for lane in sorted(lanes, key=lambda x: (x == "(no lane)", natural_key(x))):
+        lines += [f"### Lane {lane}", ""]
+        for stream in sorted(lanes[lane], key=lambda x: (x == "(no stream)", natural_key(x))):
+            lines += [f"#### Stream {stream}", ""]
+            lines += [_card_line(c) for c in lanes[lane][stream]]
+            lines.append("")
+    if not ready:
+        lines.append("")
+
+    for title, status in (("In progress", "in_progress"), ("Blocked", "blocked")):
+        lines += [f"## {title}", ""]
+        cs = [c for c in valid.values() if c.status == status]
+        lines += [_card_line(c) for c in cs] if cs else ["_None._"]
+        lines.append("")
+
+    cycles = find_cycles(valid)
+    lines += ["## Critical path to each gate", ""]
+    if cycles:
+        lines += ["_Dependency cycle present; critical paths are not computed. Run `validate`._", ""]
+    else:
+        chains = longest_open_chains(valid)
+
+        def fmt_chain(ch: list[str]) -> str:
+            return " → ".join(f"{n} ({valid[n].status})" for n in ch)
+
+        gates = sorted({c.opt("gate") for c in valid.values() if c.opt("gate")}, key=lambda g: natural_key(str(g)))
+        if not gates:
+            lines += ["_No card names a gate._", ""]
+        for g in gates:
+            members = [n for n, c in valid.items() if c.opt("gate") == g]
+            open_members = [n for n in members if valid[n].is_open]
+            lines += [f"### {g}", ""]
+            if not open_members:
+                lines += [f"All {len(members)} cards on this gate are done or dropped.", ""]
+                continue
+            up = open_upstream(valid, open_members) - set(open_members)
+            best = sorted((chains[n] for n in open_members), key=lambda ch: (-len(ch), card_sort_key(ch[-1])))[0]
+            lines += [
+                f"Open cards on this gate: {len(open_members)} of {len(members)}; open cards upstream of them: {len(up)}.",
+                "",
+                f"Longest open chain ({len(best)} cards): {fmt_chain(best)}",
+                "",
+            ]
+        lines += ["### Longest open chain overall", ""]
+        if chains:
+            best = sorted(chains.values(), key=lambda ch: (-len(ch), card_sort_key(ch[-1])))[0]
+            lines += [f"{len(best)} cards: {fmt_chain(best)}", ""]
+        else:
+            lines += ["_No open cards._", ""]
+
+    open_cards = {k: c for k, c in valid.items() if c.is_open}
+    lines += ["## Graph (open cards only; done and dropped cards omitted)", ""]
+    if not open_cards:
+        lines += ["_No open cards._"]
+        return "\n".join(lines) + "\n"
+    lines += [
+        "```mermaid",
+        "graph TD",
+        "  classDef todo fill:#ffffff,stroke:#888888",
+        "  classDef in_progress fill:#dbeafe,stroke:#1d4ed8",
+        "  classDef blocked fill:#fee2e2,stroke:#b91c1c",
+        "  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3",
+    ]
+    stages: dict[str, list[Card]] = {}
+    for c in open_cards.values():
+        stages.setdefault(c.stage, []).append(c)
+    for st in sorted(stages, key=lambda s: STAGES.index(s) if s in STAGES else 99):
+        lines.append(f"  subgraph stage_{st} [{st}]")
+        for c in stages[st]:
+            lines.append(f'    {_mermaid_id(c.id)}["{c.id} · {_mermaid_label(c.title)}"]:::{c.status}')
+        lines.append("  end")
+    for c in open_cards.values():
+        for d in sorted(c.deps, key=natural_key):
+            if d in open_cards:
+                lines.append(f"  {_mermaid_id(d)} --> {_mermaid_id(c.id)}")
+    lines.append("```")
+    return "\n".join(lines) + "\n"
+
+
+def _render_plugins() -> list[Any]:
+    """The plugin modules named under `render.plugins` in the repo config (each may define `generated_files(epic, cards)`
+    and `card_rewrites(epic, cards)`; both raise the plugin's own error type, which callers convert to EosError)."""
+    names = (eos_config.load_config().get("render") or {}).get("plugins") or []
+    if not names:
+        return []
+    tool_root = Path(__file__).resolve().parent
+    if str(tool_root) not in sys.path:
+        sys.path.insert(0, str(tool_root))
+    import importlib
+
+    return [importlib.import_module(f"epic_plugins.{name}") for name in names]
+
+
+def _plugin_call(mod: Any, fn: str, epic: Epic, cards: dict[str, Card]) -> Any:
+    f = getattr(mod, fn, None)
+    if f is None:
+        return {}
+    plugin_error = getattr(mod, "PluginError", EosError)
+    try:
+        return f(epic, cards)
+    except plugin_error as exc:
+        raise EosError(f"{mod.__name__.rsplit('.', 1)[-1]}: {exc}") from exc
+
+
+def render_all(epic: Epic, cards: dict[str, Card] | None = None) -> dict[str, str]:
+    if cards is None:
+        cards, _ = load_cards(epic)
+    out = {"LEDGER.md": render_ledger(epic, cards), "DAG.md": render_dag(epic, cards)}
+    for mod in _render_plugins():
+        out.update(_plugin_call(mod, "generated_files", epic, cards))
+    return out
+
+
+def render_card_rewrites(epic: Epic, cards: dict[str, Card] | None = None) -> dict[Path, str]:
+    """New full text for cards whose generated sections are stale (from render plugins); the cards are not written here."""
+    if cards is None:
+        cards, _ = load_cards(epic)
+    out: dict[Path, str] = {}
+    for mod in _render_plugins():
+        out.update(_plugin_call(mod, "card_rewrites", epic, cards))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# new / status / brief
+# ---------------------------------------------------------------------------
+
+
+def card_text(meta: dict[str, Any], body_scope: str = "") -> str:
+    fm = ["---"]
+    for k in FRONT_MATTER_ORDER:
+        if k not in meta:
+            continue
+        v = meta[k]
+        fm.append(f"{k}: {yaml_list(v) if isinstance(v, list) else yaml_scalar(v)}")
+    fm.append("---")
+    stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
+    body = [
+        "", f"# {meta['id']} — {meta['title']}", "",
+        "## Scope", "", body_scope or PLACEHOLDER_SCOPE, "",
+        "## Acceptance", "", PLACEHOLDER_ACCEPTANCE, "",
+        "## Key facts", "", "<Numbers, commits, paths, agent ids this work depends on or produced.>", "",
+        "## History", "", f"- {stamp} — created ({meta['status']}).", "",
+        "## Remaining", "", "<What is left; 'none' when done.>", "",
+    ]
+    return "\n".join(fm + body)
+
+
+def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | None = None, lane: str | None = None,
+             gate: str | None = None, owner: str | None = None, depends_on: list[str] | None = None,
+             decisions: list[str] | None = None, spec: list[str] | None = None, evidence: list[str] | None = None,
+             scope: str = "", *, status: str = "todo", tags: list[str] | None = None,
+             related: list[str] | None = None, entity_type: str | None = None, contact: str | None = None,
+             org: str | None = None, account: str | None = None, pipeline_stage: str | None = None,
+             last_touch: str | None = None, next_due: str | None = None,
+             external_refs: list[str] | None = None) -> Path:
+    if D_ID_RE.match(card_id) or not CARD_ID_RE.match(card_id):
+        raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
+    if stage not in STAGES:
+        raise EosError(f"stage {stage!r} not in {', '.join(STAGES)}")
+    if status not in STATUSES:
+        raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
+    if not title.strip():
+        raise EosError("--title must not be empty")
+    for dk, dv in (("last_touch", last_touch), ("next_due", next_due)):
+        if dv is not None and not DATE_RE.match(dv):
+            raise EosError(f"--{dk.replace('_', '-')} must be 'YYYY-MM-DD' (optionally ' HH:MM')")
+    path = epic.work / f"{card_id}.md"
+    if path.exists():
+        raise EosError(f"card {card_id} already exists: {epic.display(path)}")
+    today = today_et()
+    meta: dict[str, Any] = {
+        "id": card_id, "title": title.strip(), "stage": stage, "lane": lane, "gate": gate, "status": status,
+        "owner": owner, "depends_on": depends_on or [], "decisions": decisions or [], "spec": spec or [],
+        "evidence": evidence or [], "created": today, "updated": today,
+    }
+    if stream:
+        meta["stream"] = stream
+    if tags:
+        meta["tags"] = tags
+    if related:
+        meta["related"] = related
+    for k, v in (
+        ("entity_type", entity_type), ("contact", contact), ("org", org), ("account", account),
+        ("pipeline_stage", pipeline_stage), ("last_touch", last_touch), ("next_due", next_due),
+    ):
+        if v:
+            meta[k] = v
+    if external_refs:
+        meta["external_refs"] = external_refs
+    epic.work.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, card_text(meta, scope), encoding="utf-8")
+    return path
+
+
+def query_ledger_cards(
+    cards: dict[str, Card],
+    *,
+    tag: str | None = None,
+    entity_type: str | None = None,
+    pipeline_stage: str | None = None,
+    stage: str | None = None,
+    related: str | None = None,
+    awaiting_only: bool = False,
+    due_before: str | None = None,
+    include_closed: bool = False,
+) -> list[Card]:
+    """Filter and sort standing ledger/registry cards (CRM, IDE, WCH, NOT, PAP, or all cards in a registry epic)."""
+    closed = {"done", "dropped", "moved"}
+    out: list[Card] = []
+    for c in cards.values():
+        if c.error:
+            continue
+        if not include_closed and c.status in closed:
+            continue
+        if stage and c.stage != stage:
+            continue
+        if tag and tag not in c.lst("tags"):
+            continue
+        if entity_type and (c.opt("entity_type") or "") != entity_type:
+            continue
+        if pipeline_stage and (c.opt("pipeline_stage") or "") != pipeline_stage:
+            continue
+        if related:
+            rel_list = c.lst("related") + c.lst("depends_on") + ([c.opt("moved_to")] if c.opt("moved_to") else [])
+            if not any(related in r for r in rel_list):
+                continue
+        if awaiting_only and not c.opt("awaiting"):
+            continue
+        if due_before:
+            nd = c.opt("next_due")
+            if not nd or nd[:10] > due_before[:10]:
+                continue
+        out.append(c)
+    out.sort(key=lambda c: (
+        0 if c.opt("next_due") else 1,
+        c.opt("next_due") or "9999-99-99",
+        c.opt("pipeline_stage") or "zzz",
+        c.id,
+    ))
+    return out
+
+
+def format_ledger_table(cards: list[Card], today: str | None = None) -> str:
+    """Format queried ledger/CRM cards as a concise Markdown summary table for instant chat handoff."""
+    ref_day = (today or today_et())[:10]
+    if not cards:
+        return "(no matching ledger cards)"
+    lines = [
+        "| ID | Type / Org | Title | Stage / Pipeline | Last Touch | Next Due | Awaiting | Related |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for c in cards:
+        etype = c.opt("entity_type") or c.stage
+        org = c.opt("org") or c.opt("contact") or ""
+        type_org = f"{etype}: {org}" if org else etype
+        pipe = c.opt("pipeline_stage") or c.status
+        lt = c.opt("last_touch") or "—"
+        nd_raw = c.opt("next_due") or ""
+        if nd_raw:
+            nd = f"**{nd_raw} (OVERDUE)**" if nd_raw[:10] < ref_day else nd_raw
+        else:
+            nd = "—"
+        aw = c.opt("awaiting") or "—"
+        rel = ", ".join(c.lst("related")) or "—"
+        lines.append(f"| {c.id} | {type_org} | {c.title} | {pipe} | {lt} | {nd} | {aw} | {rel} |")
+    return "\n".join(lines)
+
+
+def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, str | None], name: str) -> None:
+    """Set (str) or remove (None) single-line scalar front-matter keys in place. `lines` is the file split on newlines and
+    `fm_lines` the number of lines the front matter occupies (both fences included). New keys go after the nearest earlier
+    key in FRONT_MATTER_ORDER that exists, so cards keep a stable layout."""
+    for key, val in updates.items():
+        end = fm_lines - 1  # index of the closing fence
+        idx = next((i for i in range(1, end) if re.match(rf"^{re.escape(key)}\s*:", lines[i])), None)
+        if idx is not None and idx + 1 < end and re.match(r"^(\s+|-\s)", lines[idx + 1]):
+            raise EosError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
+        if idx is not None:
+            if val is None:
+                del lines[idx]
+                fm_lines -= 1
+            else:
+                lines[idx] = f"{key}: {yaml_scalar(val)}"
+            continue
+        if val is None:
+            continue
+        at = end
+        if key in FRONT_MATTER_ORDER:
+            for prev in reversed(FRONT_MATTER_ORDER[: FRONT_MATTER_ORDER.index(key)]):
+                j = next((i for i in range(1, end) if re.match(rf"^{re.escape(prev)}\s*:", lines[i])), None)
+                if j is not None:
+                    at = j + 1
+                    break
+        lines.insert(at, f"{key}: {yaml_scalar(val)}")
+        fm_lines += 1
+
+
+#: The done-guard on `status done|moved` starts as a warning and becomes an error on this date (one week after it shipped,
+#: 2026-10-14; X-WORKTREE-HYGIENE-PREVENTION). `PORTABLE_EOS_WORKTREE_GUARD=warn|error` overrides it either way.
+WORKTREE_GUARD_ERROR_FROM = date(2026, 10, 21)
+
+
+def worktree_guard_mode(today: date | None = None) -> str:
+    env = os.environ.get(eos_config.WORKTREE_GUARD_ENV_VAR, "").strip().lower()
+    if env:
+        if env not in ("warn", "error"):
+            raise EosError(f"{eos_config.WORKTREE_GUARD_ENV_VAR}={env!r}: use warn or error")
+        return env
+    return "error" if (today or now_et().date()) >= WORKTREE_GUARD_ERROR_FROM else "warn"
+
+
+def _scripts_on_path() -> None:
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+
+
+def card_worktree_path(epic: Epic, stored: str) -> Path:
+    p = Path(stored).expanduser()
+    if p.is_absolute() or epic.repo_root is None:
+        return p
+    return epic.repo_root.parent / p
+
+
+def card_worktree_problems(epic: Epic, stored: str) -> list[str]:
+    """Unfinished work in the worktree a card names (changes, merge in progress, HEAD on no origin branch); [] when none."""
+    if not eos_config.worktree_enabled():
+        return []
+    _scripts_on_path()
+    import worktree_common  # noqa: PLC0415 (scripts/ sits next to this file)
+
+    return worktree_common.worktree_problems(card_worktree_path(epic, stored))
+
+
+def detect_agent_session() -> tuple[str | None, str | None]:
+    """Auto-detect the active AI coding tool and conversation/session ID from ambient environment variables."""
+    ag_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    if ag_id:
+        return "antigravity", ag_id
+    claude_id = (
+        os.environ.get("CLAUDE_SESSION_ID", "").strip()
+        or os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
+    )
+    if claude_id:
+        return "claude-code", claude_id
+    codex_id = (
+        os.environ.get("CODEX_SESSION_ID", "").strip()
+        or os.environ.get("CODEX_THREAD_ID", "").strip()
+    )
+    if codex_id:
+        return "codex", codex_id
+    cursor_id = (
+        os.environ.get("CURSOR_SESSION_ID", "").strip()
+        or os.environ.get("CURSOR_TRACE_ID", "").strip()
+    )
+    if cursor_id:
+        return "cursor", cursor_id
+    if os.environ.get("TERM_PROGRAM", "").strip().lower() == "cursor":
+        return "cursor", None
+    return None, None
+
+
+def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
+               worktree: str | None = None, branch: str | None = None, awaiting: str | None = None,
+               question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
+               clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
+               accept_worktree: str | None = None, session_tool: str | None = None,
+               session_id: str | None = None, chat_title: str | None = None) -> Path:
+    """Set a card's status and append a History line. Also records who is working it (agent, worktree, branch; `started`
+    is stamped when any is given), where it moved (`moved_to`, required for status moved) and who it waits on (`awaiting`
+    plus its `question`). Leaving status moved removes `moved_to`, and is refused unless `reopen` is set (a moved card is
+    closed here and its work lives in `moved_to`; a note on it keeps status moved). `clear_agent` removes `agent` and
+    `started` (a finished agent must not stay listed as running); `clear_worktree` removes `worktree` and `branch`; the
+    card keeps its worktree and branch unless it is asked to clear them.
+
+    The done-guard (X-WORKTREE-HYGIENE-PREVENTION): moving a card to `done` or `moved` while the worktree it names still
+    exists and is dirty, mid-merge or has a HEAD on no origin branch is refused (a warning until
+    `WORKTREE_GUARD_ERROR_FROM`, see `worktree_guard_mode`), unless `clear_worktree` says the tree is archived or merged,
+    or `accept_worktree` gives the reason the state is accepted (written into History)."""
+    if status not in STATUSES:
+        raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
+    if not note.strip():
+        raise EosError("--note must not be empty")
+    path = epic.work / f"{card_id}.md"
+    if not path.exists():
+        raise EosError(f"no card {card_id} at {epic.display(path)}")
+    card = parse_card(path)
+    if card.error:
+        raise EosError(f"{path.name}: {card.error}")
+    was_moved_to = card.opt("moved_to") if card.status == "moved" else None
+    if card.status == "moved" and status != "moved" and not reopen:
+        raise EosError(
+            f"{card_id} is moved to {was_moved_to or '(no moved_to recorded)'}: it is closed here and the work lives there. "
+            f"Put the note on {was_moved_to or 'the target card'} (or use status moved to add a note here, or --moved-to to retarget); "
+            f"pass --reopen only to bring it back to this epic as {status}")
+    if reopen and card.status != "moved":
+        raise EosError(f"--reopen is only for a card whose status is moved ({card_id} is {card.status})")
+    if reopen and status == "moved":
+        raise EosError("--reopen goes with a new status other than moved")
+    if clear_agent and (agent or started):
+        raise EosError("--clear-agent cannot be combined with --agent or --started")
+    if clear_worktree and (worktree or branch):
+        raise EosError("--clear-worktree cannot be combined with --worktree or --branch")
+    if accept_worktree is not None and not accept_worktree.strip():
+        raise EosError("--accept-worktree needs a reason")
+    guard_note = ""
+    if status in ("done", "moved") and not clear_worktree:
+        named = worktree or card.opt("worktree")
+        problems = card_worktree_problems(epic, named) if named else []
+        if problems:
+            summary = f"worktree {named}: " + "; ".join(problems)
+            if accept_worktree:
+                guard_note = f"; worktree guard accepted ({summary}): {accept_worktree.strip()}"
+            elif worktree_guard_mode() == "error":
+                raise EosError(f"{card_id} cannot move to {status}: {summary}. Archive or finish it (`python scripts/agent_worktree.py done "
+                               f"{named} --agent <the id that made it>`, from outside the tree), then pass --clear-worktree; or pass --accept-worktree \"<reason>\" to accept the state")
+            else:
+                guard_note = f"; WARNING worktree guard (warn mode, an error from {WORKTREE_GUARD_ERROR_FROM.isoformat()}): {summary}"
+                print(f"WARN: {card_id} moves to {status} with an unfinished worktree: {summary}. This becomes an error on "
+                      f"{WORKTREE_GUARD_ERROR_FROM.isoformat()}; use `agent_worktree.py done <path> --agent <id>` then --clear-worktree, or --accept-worktree \"<reason>\".",
+                      file=sys.stderr)
+    if status == "moved":
+        target = moved_to or card.opt("moved_to")
+        if not target or not MOVED_TO_RE.match(target):
+            raise EosError("status moved needs --moved-to <EPIC_ID>/<card id> (for example EPIC_901_DPF/S2-04)")
+        moved_to = target
+    elif moved_to:
+        raise EosError("--moved-to only goes with status moved")
+    if clear_awaiting and (awaiting or question):
+        raise EosError("--clear-awaiting cannot be combined with --awaiting or --question")
+    if awaiting and not (question or card.opt("question")):
+        raise EosError("--awaiting needs --question (the one question to put to them)")
+    if question and not (awaiting or card.opt("awaiting")):
+        raise EosError("--question needs --awaiting <who>")
+    old = card.status
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    _fm, _b, fm_lines = split_front_matter(text)
+    stamp = now_et()
+    for key in ("status", "updated"):
+        if not any(re.match(rf"^{key}\s*:", lines[i]) for i in range(1, fm_lines - 1)):
+            raise EosError(f"{path.name}: front matter has no '{key}:' line")
+    updates: dict[str, str | None] = {"status": status, "updated": stamp.strftime("%Y-%m-%d")}
+    if status == "moved":
+        updates["moved_to"] = moved_to
+    elif old == "moved":
+        updates["moved_to"] = None
+    for key, val in (("agent", agent), ("worktree", worktree), ("branch", branch)):
+        if val:
+            updates[key] = val
+    if (agent or status == "in_progress") and not clear_agent:
+        auto_tool, auto_sid = detect_agent_session()
+        eff_tool = (session_tool or "").strip() or auto_tool
+        eff_sid = (session_id or "").strip() or auto_sid
+        if eff_tool:
+            updates["session_tool"] = eff_tool
+        if eff_sid:
+            updates["session_id"] = eff_sid
+        if chat_title and chat_title.strip():
+            updates["chat_title"] = chat_title.strip()
+    if started and not DATE_RE.match(started):
+        raise EosError("--started must be 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM'")
+    if started or agent or worktree or branch:
+        updates["started"] = started or stamp.strftime("%Y-%m-%d %H:%M")
+    if clear_agent:
+        updates["agent"] = None
+        updates["started"] = None
+    if clear_worktree:
+        updates["worktree"] = None
+        updates["branch"] = None
+    if clear_awaiting:
+        updates["awaiting"] = None
+        updates["question"] = None
+    if awaiting:
+        updates["awaiting"] = awaiting.strip().lower()
+    if question:
+        updates["question"] = question.strip()
+    set_front_matter(lines, fm_lines, updates, path.name)
+    _fm, _b, fm_lines = split_front_matter("\n".join(lines))
+    change = f"status {old} → {status}" if old != status else f"status unchanged ({status})"
+    if reopen:
+        change += f" (reopened; it had moved to {was_moved_to or 'an unrecorded target'})"
+    # Append-only agent record (Project Owner 2026-10-10 09:53): the front matter holds only the agent working the card now, so every
+    # id that is assigned, replaced or cleared is written into this History line, which is never rewritten. Transcript lookup and
+    # resumes read the ids back from History (`agent_ids_in_history`).
+    old_agent, old_started = card.opt("agent"), card.opt("started")
+    if agent and agent != old_agent:
+        change += f"; agent {old_agent} replaced by {agent}" if old_agent else f"; agent {agent} assigned"
+    if clear_agent:
+        if old_agent:
+            change += f"; cleared agent {old_agent}" + (f" (started {old_started})" if old_started else "")
+        else:
+            change += "; cleared agent (none was recorded)"
+    if clear_worktree:
+        old_wt, old_br = card.opt("worktree"), card.opt("branch")
+        detail = " ".join(x for x in (f"worktree {old_wt}" if old_wt else "", f"branch {old_br}" if old_br else "") if x)
+        change += f"; cleared {detail}" if detail else "; cleared worktree and branch (none were recorded)"
+    change += guard_note
+    entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {change}. {note.strip()}"
+    hist = next((i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), None)
+    if hist is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", "## History", "", entry, ""]
+    else:
+        end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+        last = end - 1
+        while last > hist and not lines[last].strip():
+            last -= 1
+        insert_at = last + 1
+        new_lines = [entry] if last > hist else ["", entry]
+        lines[insert_at:insert_at] = new_lines
+    atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Owner Inbox (_eos/OWNER_INBOX.md) and safe claimed-guarded card controls
+# ---------------------------------------------------------------------------
+
+INBOX_HEADING_RE = re.compile(r"^##\s+(OI-\d{8}-\d{6}-\d{3})\s+[—–-]+\s+(\S+)\s*$")
+INBOX_FIELD_RE = re.compile(r"^\s*-\s+\*\*(?P<k>[^*]+?):\*\*\s*(?P<v>.*)$")
+
+
+def owner_inbox_path(epic: Epic) -> Path:
+    return epic.eos / "OWNER_INBOX.md"
+
+
+def load_owner_inbox(epic: Epic) -> list[dict[str, Any]]:
+    """Parse ``_eos/OWNER_INBOX.md`` into structured entries (returns [] if absent)."""
+    path = owner_inbox_path(epic)
+    if not path.is_file():
+        return []
+    entries: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        hm = INBOX_HEADING_RE.match(raw)
+        if hm:
+            if cur is not None:
+                entries.append(cur)
+            cur = {
+                "id": hm.group(1),
+                "kind": hm.group(2).strip().lower(),
+                "status": "pending",
+                "card": "",
+                "author": OWNER_NAME,
+                "created": "",
+                "message": "",
+                "acked_at": "",
+                "acked_by": "",
+                "ack_note": "",
+            }
+            continue
+        if cur is None:
+            continue
+        fm = INBOX_FIELD_RE.match(raw)
+        if fm:
+            key = fm.group("k").strip().lower().replace(" ", "_")
+            val = fm.group("v").strip()
+            if key in cur:
+                cur[key] = val
+    if cur is not None:
+        entries.append(cur)
+    return entries
+
+
+def _render_owner_inbox(epic: Epic, entries: list[dict[str, Any]]) -> str:
+    lines = [
+        f"# Owner Inbox — {epic.name}",
+        "",
+        "Human-owned directives, answers, and follow-on notes queued from the EOS Dashboard or CLI.",
+        "Agents and coordinators MUST inspect pending entries at every wave/checkpoint and acknowledge",
+        f"them via `{EPIC_TOOL} inbox ack <ID> --epic {epic.display(epic.root)}`.",
+        "",
+    ]
+    for e in entries:
+        lines.append(f"## {e['id']} — {e['kind']}")
+        lines.append(f"- **Status:** {e['status']}")
+        if e.get("card"):
+            lines.append(f"- **Card:** {e['card']}")
+        lines.append(f"- **Author:** {e.get('author') or OWNER_NAME}")
+        lines.append(f"- **Created:** {e.get('created') or ''}")
+        lines.append(f"- **Message:** {e.get('message') or ''}")
+        if e.get("acked_at"):
+            lines.append(f"- **Acked At:** {e['acked_at']}")
+        if e.get("acked_by"):
+            lines.append(f"- **Acked By:** {e['acked_by']}")
+        if e.get("ack_note"):
+            lines.append(f"- **Ack Note:** {e['ack_note']}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def append_owner_inbox(
+    epic: Epic,
+    *,
+    message: str,
+    kind: str = "directive",
+    card_id: str | None = None,
+    author: str | None = None,
+) -> dict[str, Any]:
+    """Append a human directive/answer/note to ``_eos/OWNER_INBOX.md`` atomically under lock."""
+    clean_msg = " ".join(message.strip().splitlines())
+    if not clean_msg:
+        raise EosError("Owner inbox message must not be empty")
+    clean_kind = re.sub(r"[^a-z0-9_-]+", "_", kind.strip().lower()) or "directive"
+    with epic_lock(epic):
+        entries = load_owner_inbox(epic)
+        stamp = now_et()
+        prefix = f"OI-{stamp.strftime('%Y%m%d-%H%M%S')}"
+        seq = sum(1 for e in entries if e["id"].startswith(prefix)) + 1
+        entry = {
+            "id": f"{prefix}-{seq:03d}",
+            "kind": clean_kind,
+            "status": "pending",
+            "card": (card_id or "").strip(),
+            "author": (author or OWNER_NAME).strip(),
+            "created": stamp.strftime("%Y-%m-%d %H:%M ET"),
+            "message": clean_msg,
+            "acked_at": "",
+            "acked_by": "",
+            "ack_note": "",
+        }
+        entries.append(entry)
+        atomic_write_text(owner_inbox_path(epic), _render_owner_inbox(epic, entries), encoding="utf-8")
+        return entry
+
+
+def ack_owner_inbox(
+    epic: Epic,
+    entry_id: str,
+    *,
+    by: str = "coordinator",
+    note: str = "",
+) -> dict[str, Any]:
+    """Mark a pending Owner Inbox entry as acknowledged."""
+    with epic_lock(epic):
+        entries = load_owner_inbox(epic)
+        found: dict[str, Any] | None = None
+        for e in entries:
+            if e["id"] == entry_id:
+                found = e
+                break
+        if found is None:
+            raise EosError(f"no owner inbox entry {entry_id} in {epic.display(owner_inbox_path(epic))}")
+        found["status"] = "acked"
+        found["acked_at"] = now_et().strftime("%Y-%m-%d %H:%M ET")
+        found["acked_by"] = by.strip() or "coordinator"
+        if note.strip():
+            found["ack_note"] = " ".join(note.strip().splitlines())
+        atomic_write_text(owner_inbox_path(epic), _render_owner_inbox(epic, entries), encoding="utf-8")
+        return found
+
+
+def _mutate_unclaimed_card_front_matter(
+    epic: Epic,
+    card_id: str,
+    updates: dict[str, Any],
+    history_note: str,
+    *,
+    allow_if_claimed: bool = False,
+) -> Path:
+    """Safely update front-matter keys and append a History line on an unclaimed card under lock."""
+    with epic_lock(epic):
+        path = epic.work / f"{card_id}.md"
+        if not path.is_file():
+            raise EosError(f"no card {card_id} at {epic.display(path)}")
+        card = parse_card(path)
+        if card.error:
+            raise EosError(f"{path.name}: {card.error}")
+        if not allow_if_claimed and is_card_claimed(card):
+            raise CardClaimedError(card.id, claimed_by(card) or "active worker")
+
+        stamp = now_et()
+        text = path.read_text(encoding="utf-8")
+        _fm, _b, fm_lines = split_front_matter(text)
+        lines = text.split("\n")
+        fm_block = list(lines[1 : fm_lines - 1])
+
+        def _set_or_remove(key: str, val: Any) -> None:
+            nonlocal fm_block
+            idx = next((i for i, l in enumerate(fm_block) if re.match(rf"^{re.escape(key)}:", l)), None)
+            if val is None:
+                if idx is not None:
+                    fm_block.pop(idx)
+                return
+            if isinstance(val, bool):
+                rendered_val = "true" if val else "false"
+            elif isinstance(val, int):
+                rendered_val = str(val)
+            else:
+                rendered_val = yaml_scalar(val)
+            rendered_line = f"{key}: {rendered_val}"
+            if idx is not None:
+                fm_block[idx] = rendered_line
+            else:
+                # Insert near status/updated for tidy front matter
+                ins = next((i for i, l in enumerate(fm_block) if l.startswith("updated:")), len(fm_block))
+                fm_block.insert(ins, rendered_line)
+
+        for k, v in updates.items():
+            _set_or_remove(k, v)
+        _set_or_remove("updated", stamp.strftime("%Y-%m-%d %H:%M"))
+
+        lines = ["---", *fm_block, "---", *lines[fm_lines:]]
+        new_fm_lines = len(fm_block) + 2
+        entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {history_note.strip()}"
+        hist = next((i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), None)
+        if hist is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            lines += ["", "## History", "", entry, ""]
+        else:
+            end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+            last = end - 1
+            while last > hist and not lines[last].strip():
+                last -= 1
+            insert_at = last + 1
+            lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
+        atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+        return path
+
+
+def set_card_priority(epic: Epic, card_id: str, priority: int | None, *, note: str = "") -> Path:
+    """Set or clear numeric priority on an unclaimed card (refuses claimed/in-progress cards)."""
+    if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
+        raise EosError("priority must be an integer or None")
+    desc = f"priority set to {priority}" if priority is not None else "priority cleared"
+    if note.strip():
+        desc += f". {note.strip()}"
+    return _mutate_unclaimed_card_front_matter(epic, card_id, {"priority": priority}, desc)
+
+
+def set_card_hold(epic: Epic, card_id: str, hold: bool, *, reason: str = "") -> Path:
+    """Place or clear an owner hold on an unclaimed card (refuses claimed/in-progress cards)."""
+    updates: dict[str, Any] = {"hold": True if hold else None, "hold_reason": (reason.strip() or None) if hold else None}
+    desc = f"owner hold enabled ({reason.strip()})" if hold and reason.strip() else ("owner hold enabled" if hold else "owner hold cleared")
+    return _mutate_unclaimed_card_front_matter(epic, card_id, updates, desc)
+
+
+def answer_card_awaiting(epic: Epic, card_id: str, answer: str, *, author: str | None = None) -> tuple[Path, dict[str, Any]]:
+    """Answer an ``awaiting`` question: records in OWNER_INBOX and clears awaiting/question if card is unclaimed."""
+    clean = answer.strip()
+    if not clean:
+        raise EosError("answer must not be empty")
+    path = epic.work / f"{card_id}.md"
+    if not path.is_file():
+        raise EosError(f"no card {card_id} at {epic.display(path)}")
+    card = parse_card(path)
+    if card.error:
+        raise EosError(f"{path.name}: {card.error}")
+    inbox_entry = append_owner_inbox(
+        epic,
+        message=f"Answer on {card_id}: {clean}",
+        kind="answer",
+        card_id=card_id,
+        author=author,
+    )
+    if is_card_claimed(card):
+        # Card is actively worked on: keep the answer in OWNER_INBOX without racing on the card file!
+        return path, inbox_entry
+    who = author or OWNER_NAME
+    _mutate_unclaimed_card_front_matter(
+        epic,
+        card_id,
+        {"awaiting": None, "question": None},
+        f"answered awaiting question ({who}): {clean}",
+    )
+    return path, inbox_entry
+
+
+AGENT_HISTORY_RES = (
+    re.compile(r"; agent (\S+) replaced by (\S+)"),
+    re.compile(r"; agent (\S+) assigned"),
+    re.compile(r"; cleared agent (?!\(none)(\S+)"),
+)
+UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
+
+
+def agent_ids_in_history(card: Card) -> list[str]:
+    """Every agent id that worked this card, oldest first, without repeats: the ids `set_status` wrote into History when it
+    assigned, replaced or cleared an agent, any full agent UUID a hand-written History line names (for example an
+    "Agents that worked this card" line), and the agent the front matter names now. Transcript lookup and resumes use this;
+    the History lines are append-only, so an id never drops out."""
+    found: list[str] = []
+
+    def add(x: str) -> None:
+        x = x.strip(".,;:()[]")
+        if x and x not in found:
+            found.append(x)
+
+    hist = re.search(r"^##\s+History\s*$(.*?)(?=^##\s|\Z)", card.body, re.IGNORECASE | re.MULTILINE | re.DOTALL)
+    for line in (hist.group(1) if hist else "").split("\n"):
+        hits: list[tuple[int, str]] = []
+        for rx in AGENT_HISTORY_RES:
+            for m in rx.finditer(line):
+                hits += [(m.start(g), m.group(g)) for g in range(1, (rx.groups or 0) + 1)]
+        hits += [(m.start(), m.group(0)) for m in UUID_RE.finditer(line)]
+        for _pos, ident in sorted(hits):
+            add(ident)
+    if card.opt("agent"):
+        add(str(card.opt("agent")))
+    return found
+
+
+def demote_headings(text: str, drop_title: bool = False) -> str:
+    """Add one '#' to every heading outside code fences; optionally drop the first level-1 heading."""
+    out: list[str] = []
+    in_fence = False
+    dropped = not drop_title
+    for line in text.strip().split("\n"):
+        if is_fence(line):
+            in_fence = not in_fence
+        elif not in_fence and HEADING_RE.match(line):
+            if not dropped and line.startswith("# "):
+                dropped = True
+                continue
+            line = "#" + line if not line.startswith("######") else line
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def build_brief(epic: Epic, card_id: str) -> str:
+    cards, _ = load_cards(epic)
+    if card_id not in cards:
+        raise EosError(f"no card {card_id} in {epic.display(epic.work)}")
+    card = cards[card_id]
+    if card.error:
+        raise EosError(f"{card.path.name}: {card.error}")
+    schema = validate_card_schema(card)
+    if schema:
+        raise EosError("card fails validation; fix it before briefing:\n  " + "\n  ".join(schema))
+    decisions, _ = load_decisions(epic)
+    by_id = {d.id: d for d in decisions}
+    missing = [d for d in card.lst("decisions") if d not in by_id]
+    if missing:
+        raise EosError(f"{card_id} cites decisions not in DECISIONS.md: {', '.join(missing)}")
+    epic_arg = epic.display(epic.root)
+    out = [
+        f"# Agent brief — {card.id}: {card.title}",
+        "",
+        f"Epic: `{epic_arg}`. Card: `{epic.display(card.path)}` (status **{card.status}**, updated {card.opt('updated')}).",
+        f"This brief is generated by `{EPIC_TOOL} brief` from the card; the card is the source of truth.",
+        "",
+    ]
+    if is_card_held(card):
+        reason = card.opt("hold_reason") or "owner hold active"
+        out += [f"> **HOLD ACTIVE:** Do NOT start this card until {OWNER_NAME} clears `hold: true` ({reason}).", ""]
+    pending_inbox = [
+        e for e in load_owner_inbox(epic)
+        if e["status"] == "pending" and (not e.get("card") or e.get("card") == card.id)
+    ]
+    if pending_inbox:
+        out += ["## Pending Owner Inbox Directives (Process Before Acting)", ""]
+        for entry in pending_inbox:
+            scope_lbl = f"card `{entry['card']}`" if entry.get("card") else "epic-wide"
+            out.append(f"- **{entry['id']}** [{entry['kind']}, {scope_lbl}, {entry['created']}]: {entry['message']}")
+        out += ["", f"Acknowledge processed items with `{EPIC_TOOL} inbox ack <ID> --epic {epic_arg}`.", ""]
+    # Put cross-audit scientific constraints before long verbatim card history.
+    # Plugins own their domains; workflow status never implies scientific closure.
+    for mod in _render_plugins():
+        context = getattr(mod, "brief_section", None)
+        if context is not None:
+            section = context(epic, card, cards)
+            if section:
+                out.extend([section.rstrip(), ""])
+    out += [
+        "## Card fields",
+        "",
+        "| Field | Value |",
+        "|---|---|",
+    ]
+    unresolved = []
+    for ref in card.lst("spec"):
+        _path, err = resolve_doc(epic, parse_spec_ref(ref)[0])
+        if err:
+            unresolved.append(f"{ref}: {err}")
+    if unresolved:
+        raise EosError(f"{card_id} cites specs that do not resolve:\n  " + "\n  ".join(unresolved))
+    for k in ("stage", "stream", "lane", "gate", "owner", "priority", "hold", "hold_reason"):
+        val = card.meta.get(k)
+        if k in ("priority", "hold", "hold_reason") and val in (None, False, ""):
+            continue
+        out.append(f"| {k} | {md_cell(val if val not in (None, '') else '—')} |")
+    for k in ("spec", "evidence"):
+        out.append(f"| {k} | {md_cell('; '.join(card.lst(k)) or '—')} |")
+    out += ["", "## Dependencies", ""]
+    if not card.deps:
+        out.append("None.")
+    for d in card.deps:
+        dc = cards.get(d)
+        if dc is None:
+            out.append(f"- {d} — MISSING CARD (run validate)")
+        elif dc.status == "moved":
+            eff = resolve_moved_to(epic, dc.opt("moved_to"), d).status
+            flag = "" if eff == "done" else " — NOT DONE: confirm with the orchestrator before relying on it"
+            out.append(f"- {d} — {dc.title} (moved to {dc.opt('moved_to')}; there: {eff or 'unreadable'}){flag}")
+        else:
+            flag = "" if dc.status == "done" else " — NOT DONE: confirm with the orchestrator before relying on it"
+            out.append(f"- {d} — {dc.title} ({dc.status}){flag}")
+    out += ["", "## The card (verbatim; headings demoted one level)", "", demote_headings(card.body, drop_title=True), ""]
+    out += ["## Decisions this card cites (verbatim from DECISIONS.md)", ""]
+    if not card.lst("decisions"):
+        out += ["None cited.", ""]
+    for did in card.lst("decisions"):
+        out += [by_id[did].text.replace(f"## {did}", f"### {did}", 1), ""]
+    out += ["## Specs to read", ""]
+    if not card.lst("spec"):
+        out += ["None cited.", ""]
+    for ref in card.lst("spec"):
+        doc, sec = parse_spec_ref(ref)
+        path, err = resolve_doc(epic, doc)
+        where = f"`{epic.display(path)}`" if path else f"UNRESOLVED ({err})"
+        out.append(f"- {ref}: {where}" + (f", section {sec}" if sec else ""))
+    out.append("")
+    out += ["## Epic standing rules (verbatim from EPIC.md)", ""]
+    epic_md = epic.eos / "EPIC.md"
+    rules = section_text(epic_md.read_text(encoding="utf-8"), "Standing rules") if epic_md.exists() else None
+    rules = re.sub(r"<!--.*?-->", "", rules or "", flags=re.DOTALL).strip()
+    if rules:
+        out += [rules.strip(), ""]
+    else:
+        print("WARNING: EPIC.md has no non-empty '## Standing rules' section; the brief says so.", file=sys.stderr)
+        out += ["**WARNING: EPIC.md has no 'Standing rules' section. Ask the orchestrator for the epic's rules before starting.**", ""]
+    out.append(_safety_footer().format(card_id=card.id, epic=epic_arg))
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# state: semi-automatic hydration of STATE.md (the mechanical sections between the eos:auto markers)
+# ---------------------------------------------------------------------------
+
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), start=1)}
+_MONTH_RE = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_ISO_DATE_RE = re.compile(r"\b(20\d{2})-(\d{2})-(\d{2})\b")
+_MD_DATE_RE = re.compile(rf"\b{_MONTH_RE}\s+(\d{{1,2}})(?![\d:])(?:,?\s+(20\d{{2}}))?", re.IGNORECASE)
+_DM_DATE_RE = re.compile(rf"\b(\d{{1,2}})\s+{_MONTH_RE}(?:,?\s+(20\d{{2}}))?\b", re.IGNORECASE)
+
+
+@dataclass
+class FixedTime:
+    item: str
+    when: str
+    day: date | None
+    done: bool
+
+
+def parse_day(text: str, today: date) -> date | None:
+    """The first calendar date in a Fixed-times 'Time' cell: ISO, 'Oct 12', or '12 Oct' (year defaults to this year,
+    next year when that would put it more than half a year in the past)."""
+    plain = re.sub(r"[`*]", "", text)
+    hits: list[tuple[int, date | None]] = []
+    try:
+        m = _ISO_DATE_RE.search(plain)
+        if m:
+            hits.append((m.start(), date(int(m.group(1)), int(m.group(2)), int(m.group(3)))))
+    except ValueError:
+        pass
+    for rx, mon_i, day_i in ((_MD_DATE_RE, 1, 2), (_DM_DATE_RE, 2, 1)):
+        m = rx.search(plain)
+        if not m:
+            continue
+        try:
+            year = int(m.group(3)) if m.group(3) else today.year
+            d = date(year, _MONTHS[m.group(mon_i).lower()[:3]], int(m.group(day_i)))
+            if not m.group(3) and (today - d).days > 183:
+                d = date(year + 1, d.month, d.day)
+            hits.append((m.start(), d))
+        except ValueError:
+            continue
+    return min(hits, key=lambda h: h[0])[1] if hits else None
+
+
+def parse_fixed_times(plan_text: str, today: date) -> list[FixedTime] | None:
+    """Rows of PLAN.md's 'Fixed times ...' table (Item, Time, Rule); None when the plan has no such section."""
+    sec = section_text(plan_text, "Fixed times", prefix=True)
+    if sec is None:
+        return None
+    rows: list[FixedTime] = []
+    header_seen = False
+    for line in sec.split("\n"):
+        if not line.lstrip().startswith("|") or TABLE_SEP_RE.match(line):
+            continue
+        cells = _cells(line)
+        if not header_seen:
+            header_seen = True
+            continue
+        if len(cells) < 2:
+            continue
+        item = re.sub(r"[`*]", "", cells[0]).strip()
+        when = re.sub(r"[`*]", "", cells[1]).strip()
+        rows.append(FixedTime(item, when, parse_day(cells[1], today), bool(re.search(r"\bdone\b", cells[1], re.IGNORECASE))))
+    return rows
+
+
+def _trunc(s: str, n: int) -> str:
+    s = re.sub(r"\s+", " ", s).strip()
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def blocked_reason(card: Card) -> str:
+    """Why a card is blocked: who it waits on, else its latest History bullet (timestamp and 'status a → b.' prefix
+    removed), else the first line of its Remaining section, else the last History line."""
+    if card.opt("awaiting"):
+        return f"waiting on {card.opt('awaiting')} (see Awaiting below)"
+    hist = section_text(card.body, "History") or ""
+    bullets = [ln.strip()[2:] for ln in hist.split("\n") if ln.strip().startswith("- ")]
+    if bullets:
+        note = re.sub(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?: ET)?)?\s*[—–-]\s*", "", bullets[-1])
+        note = re.sub(r"^status (?:\w+ → \w+|unchanged \(\w+\))\.\s*", "", note)
+        return _trunc(note, 150)
+    remaining = [ln.strip() for ln in (section_text(card.body, "Remaining") or "").split("\n") if ln.strip()]
+    if remaining:
+        return _trunc(remaining[0], 150)
+    lines = [ln.strip() for ln in hist.split("\n") if ln.strip()]
+    return _trunc(lines[-1], 150) if lines else "no reason recorded"
+
+
+WORKTREE_SECTION_HEADING = "### Worktrees (as of the last render)"
+WORKTREE_SECTION_RE = re.compile(r"\n\n" + re.escape(WORKTREE_SECTION_HEADING) + r".*?(?=\n### |\n" + re.escape(STATE_AUTO_END) + r"|\Z)", re.S)
+
+
+def worktree_state_lines(epic: Epic) -> list[str] | None:
+    """The registered-worktree count and the oldest dirty age for the STATE.md auto section; None outside a git checkout."""
+    if not eos_config.worktree_enabled():
+        return None
+    if epic.repo_root is None:
+        return None
+    _scripts_on_path()
+    import worktree_cap_check  # noqa: PLC0415
+
+    lines = worktree_cap_check.summary_lines(epic.repo_root)
+    return None if len(lines) == 1 and lines[0].startswith("_Worktree count unavailable") else lines
+
+
+def render_state_auto(epic: Epic, cards: dict[str, Card], today: date | None = None, worktree_lines: list[str] | None = None) -> str:
+    """The mechanical sections of STATE.md: counts, in progress, blocked, awaiting Project Owner, ready now, next fixed times,
+    and, when `worktree_lines` is given (`state` and `render` pass them), the worktree count and oldest dirty age. That
+    last section changes with the clock and the machine, so `validate` ignores it when it checks the section is current."""
+    all_valid = {k: c for k, c in cards.items() if not c.error}
+    valid = work_cards(all_valid)
+    day = today or now_et().date()
+    follow = moved_follow(epic, valid)
+    out = [
+        f"_Generated by `{EPIC_TOOL} state` (the orchestrator's `render` runs it). "
+        "Do not edit between the markers; change the cards or PLAN.md._",
+        "",
+    ]
+
+    counts = {s: sum(1 for c in valid.values() if c.status == s) for s in STATUSES}
+    parts = [f"{s.replace('_', ' ')} **{counts[s]}**" for s in STATUSES if s != "moved" or counts[s]]
+    ledger_n = len(all_valid) - len(valid)
+    out += ["### Cards by status", "", " · ".join(parts) + f" · total **{len(valid)}**"
+            + (f" (plus {ledger_n} standing ledger cards, stage PAP; see `generated/PAPER_LEDGER.md`)" if ledger_n else ""), ""]
+
+    prog = [c for c in valid.values() if c.status == "in_progress"]
+    out += [f"### In progress ({len(prog)})", ""]
+    if prog:
+        out += ["| Card | Title | Owner | Agent | Worktree · branch | Started |", "|---|---|---|---|---|---|"]
+        for c in prog[:AUTO_PROGRESS_CAP]:
+            where = " · ".join(x for x in (c.opt("worktree"), c.opt("branch")) if x) or "—"
+            out.append(f"| {c.id} | {md_cell(_trunc(c.title, 70))} | {md_cell(c.opt('owner') or '—')} | {md_cell(c.opt('agent') or '—')} | "
+                       f"{md_cell(where)} | {md_cell(c.opt('started') or '—')} |")
+        if len(prog) > AUTO_PROGRESS_CAP:
+            out.append(f"\n+{len(prog) - AUTO_PROGRESS_CAP} more in progress: see `generated/LEDGER.md`.")
+    else:
+        out.append("_None._")
+    out.append("")
+
+    blocked = [c for c in valid.values() if c.status == "blocked"]
+    out += [f"### Blocked ({len(blocked)})", ""]
+    out += [f"- **{c.id}** — {_trunc(c.title, 70)} — why: {blocked_reason(c)}" for c in blocked[:AUTO_LIST_CAP]] or ["_None._"]
+    if len(blocked) > AUTO_LIST_CAP:
+        out.append(f"- +{len(blocked) - AUTO_LIST_CAP} more blocked: see `generated/DAG.md`.")
+    out.append("")
+
+    waiting: dict[str, list[Card]] = {}
+    for c in valid.values():
+        if c.opt("awaiting"):
+            waiting.setdefault(str(c.opt("awaiting")).strip().lower(), []).append(c)
+    waiting.setdefault(OWNER_NAME.lower(), [])
+    for who in sorted(waiting, key=lambda w: (w != OWNER_NAME.lower(), w)):
+        cs = waiting[who]
+        out += [f"### Awaiting {who.title()} ({len(cs)})", ""]
+        out += [f"- **{c.id}** — {_trunc(c.title, 60)}: {_trunc(c.opt('question') or '', 220)}" for c in cs[:AUTO_LIST_CAP]] or ["_None._"]
+        if len(cs) > AUTO_LIST_CAP:
+            out.append(f"- +{len(cs) - AUTO_LIST_CAP} more awaiting {who.title()}: grep the cards for `awaiting: {who}`.")
+        out.append("")
+
+    ready = ready_cards(valid, follow=follow)
+    held_cards = [c for c in valid.values() if c.status == "todo" and is_card_held(c)]
+    if held_cards:
+        out += [f"### On hold ({len(held_cards)})", ""]
+        for c in held_cards[:AUTO_LIST_CAP]:
+            why = f" — {c.opt('hold_reason')}" if c.opt("hold_reason") else ""
+            out.append(f"- **{c.id}** — {_trunc(c.title, 70)}{why}")
+        out.append("")
+    pending_inbox = [e for e in load_owner_inbox(epic) if e["status"] == "pending"]
+    if pending_inbox:
+        out += [f"### Pending Owner Inbox ({len(pending_inbox)})", ""]
+        for entry in pending_inbox[:AUTO_LIST_CAP]:
+            target = f"[{entry['card']}] " if entry.get("card") else ""
+            out.append(f"- **{entry['id']}** ({entry['kind']}) {target}{_trunc(entry['message'], 180)}")
+        out.append("")
+    out += [f"### Ready now: {len(ready)} cards (todo, every dependency done)", ""]
+    by_gate: dict[str, list[Card]] = {}
+    for c in ready:
+        by_gate.setdefault(c.opt("gate") or "(no gate)", []).append(c)
+    for g in sorted(by_gate, key=lambda x: (x == "(no gate)", natural_key(x)))[:AUTO_LIST_CAP]:
+        top = by_gate[g]
+        shown = ", ".join(c.id for c in top[:5]) + (f", +{len(top) - 5} more" if len(top) > 5 else "")
+        out.append(f"- {g}: {len(top)} — {shown}")
+    if not ready:
+        out.append("_None._")
+    out.append("")
+
+    out += ["### Next fixed times (from PLAN.md 'Fixed times')", ""]
+    plan = epic.eos / "PLAN.md"
+    rows = parse_fixed_times(plan.read_text(encoding="utf-8"), day) if plan.is_file() else None
+    if rows is None:
+        out.append("_PLAN.md has no 'Fixed times' table._")
+    else:
+        upcoming = sorted((r for r in rows if r.day is not None and r.day >= day and not r.done), key=lambda r: r.day or day)
+        undated = [r for r in rows if r.day is None and not r.done]
+        out += [f"- {r.day.isoformat() if r.day else ''} — {_trunc(r.item, 60)}: {_trunc(r.when, 110)}" for r in upcoming[:AUTO_LIST_CAP]] or ["_No dated fixed time on or after today._"]
+        if undated:
+            out.append(f"- {len(undated)} rows have no date (recurring windows and rules): see PLAN.md.")
+    if worktree_lines:
+        out += ["", WORKTREE_SECTION_HEADING, "", *worktree_lines]
+    return "\n".join(out).rstrip("\n")
+
+
+def update_state_text(text: str, auto: str) -> str:
+    """STATE.md text with the content between the eos:auto markers replaced; everything else is untouched."""
+    n_start, n_end = text.count(STATE_AUTO_START), text.count(STATE_AUTO_END)
+    if n_start == 0 and n_end == 0:
+        raise EosError(f"no eos:auto markers; add a '{STATE_AUTO_START}' line and a '{STATE_AUTO_END}' line where the generated sections go "
+                       "(see scripts/eos_templates/STATE.md)")
+    if n_start != 1 or n_end != 1:
+        raise EosError(f"needs exactly one '{STATE_AUTO_START}' and one '{STATE_AUTO_END}' (found {n_start} and {n_end})")
+    a, b = text.index(STATE_AUTO_START), text.index(STATE_AUTO_END)
+    if b < a:
+        raise EosError(f"'{STATE_AUTO_END}' comes before '{STATE_AUTO_START}'")
+    return text[: a + len(STATE_AUTO_START)] + "\n" + auto.strip("\n") + "\n" + text[b:]
+
+
+def update_state(epic: Epic, today: date | None = None) -> tuple[Path, bool]:
+    path = epic.eos / "STATE.md"
+    if not path.is_file():
+        raise EosError(f"{epic.display(path)} does not exist")
+    cards, _ = load_cards(epic)
+    try:
+        new = update_state_text(path.read_text(encoding="utf-8"), render_state_auto(epic, cards, today, worktree_state_lines(epic)))
+    except EosError as exc:
+        raise EosError(f"{epic.display(path)}: {exc}") from exc
+    return path, write_if_changed(path, new)
+
+
+# ---------------------------------------------------------------------------
+# init: bootstrap `_eos/` from scripts/eos_templates/
+# ---------------------------------------------------------------------------
+
+FULL_TEMPLATES = ("EPIC.md", "DECISIONS.md", "PLAN.md", "STATE.md", "README.md")
+
+
+def _template(name: str, subs: dict[str, str]) -> str:
+    path = TEMPLATES_DIR / name
+    if not path.is_file():
+        raise EosError(f"template {path} is missing")
+    text = path.read_text(encoding="utf-8")
+    for k, v in subs.items():
+        text = text.replace("{{" + k + "}}", v)
+    left = sorted(set(re.findall(r"\{\{([A-Z_]+)\}\}", text)))
+    if left:
+        raise EosError(f"template {name} has unfilled placeholders: {', '.join(left)}")
+    return text
+
+
+def init_epic(folder: str | Path, epic_id: str, title: str, light: bool = False, scope: str = "") -> list[Path]:
+    """Create `_eos/` in an epic folder from the templates. Refuses if `_eos/` exists; never overwrites. Returns the paths written."""
+    if not EPIC_ID_RE.match(epic_id):
+        raise EosError(f"--id {epic_id!r} is not an epic id like EPIC_912_XYZ (EPIC_<number>_<3 letters or digits>)")
+    if not title.strip():
+        raise EosError("--title must not be empty")
+    root = Path(folder).expanduser().resolve()
+    if not eos_config.folder_matches_epic_id(root, epic_id):
+        raise EosError(
+            f"the epic folder is named {root.name!r} but --id is {epic_id}; "
+            f"name the folder {epic_id}_<DESCRIPTION> or configure allow_lowercase_folder in eos_repo_config.yaml"
+        )
+    eos = root / "_eos"
+    if eos.exists():
+        raise EosError(f"{eos} already exists; init never overwrites. Edit the existing files, or add the missing ones by hand from scripts/eos_templates/")
+    stamp = now_et()
+    repo = find_repo_root(root)
+    scope_line = scope.strip() or f"{title.strip()} (replace with one line: what this epic is the authority for)"
+    subs = {
+        "EPIC_ID": epic_id,
+        "TITLE": title.strip(),
+        "TITLE_YAML": json.dumps(title.strip(), ensure_ascii=False)[1:-1],
+        "SCOPE_YAML": json.dumps(scope_line, ensure_ascii=False)[1:-1],
+        "DATE": stamp.strftime("%Y-%m-%d"),
+        "TIME": stamp.strftime("%H:%M"),
+        "EPIC_PATH": str(root.relative_to(repo)) if repo else str(root),
+    }
+    files = [(t, t.replace(".light", "")) for t in ("EPIC.light.md", "DECISIONS.md", "STATE.light.md")] if light \
+        else [(t, t) for t in FULL_TEMPLATES]
+    rendered = [(dst, _template(src, subs)) for src, dst in files]  # fail on a bad template before writing anything
+    written: list[Path] = []
+    root.mkdir(parents=True, exist_ok=True)
+    eos.mkdir()
+    for dst, text in rendered:
+        p = eos / dst
+        with p.open("x", encoding="utf-8") as fh:
+            fh.write(text)
+        written.append(p)
+    (eos / "work").mkdir()
+    keep = eos / "work" / ".gitkeep"
+    atomic_write_text(keep, "", encoding="utf-8")
+    written.append(keep)
+    new_epic = Epic(root)
+    if not light:
+        (eos / "LOG").mkdir()
+        log = eos / "LOG" / f"{subs['DATE']}.md"
+        atomic_write_text(  # the practised format: `# YYYY-MM-DD`, then `**HH:MM what happened (who).**` and bullets (README.md, "LOG format")
+            log,
+            f"# {subs['DATE']}\n\n"
+            f"**{subs['TIME']} `_eos/` created (orchestrator).**\n"
+            f"- `{EPIC_TOOL} init` bootstrapped `_eos/` for {epic_id}, {title.strip()}.\n",
+            encoding="utf-8",
+        )
+        written.append(log)
+        for fname, content in render_all(new_epic, {}).items():
+            (eos / "generated").mkdir(exist_ok=True)
+            atomic_write_text(eos / "generated" / fname, content, encoding="utf-8")
+            written.append(eos / "generated" / fname)
+    update_state(new_epic)  # fill the auto section so the new epic validates clean
+    return written
+
+
+# ---------------------------------------------------------------------------
+# Migration support (EOS contract §7A)
+# ---------------------------------------------------------------------------
+
+DATED_START_RE = re.compile(
+    r"^(?:[-*]\s+)?\*\*(?P<stamp>\d{4}-\d{2}-\d{2}(?:[ T]\d{1,2}:\d{2})?|\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?|\d{1,2}:\d{2})(?![\d])"
+)
+TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
+
+
+def _cells(line: str) -> list[str]:
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", s)]
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+@dataclass
+class _Block:
+    """An inventory item being assembled: (0-based line number, text) pairs plus metadata."""
+
+    kind: str
+    base: str
+    path: list[str]
+    lines: list[tuple[int, str]]
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def inventory_source(path: Path, key: str, display: str) -> list[dict[str, Any]]:
+    """Split one markdown file into atomic items: front matter (+ status field), sections, table rows, dated entries."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    raw_items: list[dict[str, Any]] = []
+
+    def emit(blk: _Block | None) -> None:
+        if blk is None:
+            return
+        body = list(blk.lines)
+        while body and not body[-1][1].strip():
+            body.pop()
+        if not body:
+            return
+        text = "\n".join(t for _n, t in body)
+        item: dict[str, Any] = {"kind": blk.kind, "base": blk.base, "source": display, "line_start": body[0][0] + 1,
+                                "line_end": body[-1][0] + 1, "heading_path": list(blk.path)}
+        item.update(blk.extra)
+        item["sha256"] = _sha(text)
+        item["text"] = text
+        raw_items.append(item)
+
+    i = 0
+    n = len(lines)
+    if n and lines[0].strip() == "---":
+        end = next((j for j in range(1, n) if lines[j].strip() == "---"), None)
+        if end is not None:
+            emit(_Block("front_matter", "front-matter", [], [(j, lines[j]) for j in range(end + 1)]))
+            for j in range(1, end):
+                if re.match(r"^status\s*:", lines[j]):
+                    emit(_Block("front_matter_field", "front-matter.status", [], [(j, lines[j])]))
+            i = end + 1
+
+    stack: list[tuple[int, str]] = []
+    section = _Block("section", "preamble", [], [])
+    dated: _Block | None = None
+    in_fence = False
+    in_table = False
+    columns: list[str] = []
+
+    def add(j: int) -> None:
+        (dated or section).lines.append((j, lines[j]))
+
+    while i < n:
+        line = lines[i]
+        if in_fence:
+            add(i)
+            in_fence = not is_fence(line)
+            i += 1
+            continue
+        if is_fence(line):
+            in_table = False
+            in_fence = True
+            add(i)
+            i += 1
+            continue
+        hm = HEADING_RE.match(line)
+        if hm:
+            in_table = False
+            emit(dated)
+            dated = None
+            emit(section)
+            level, htext = len(hm.group(1)), hm.group(2)
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            section = _Block("section", slug(htext, keep_case=True) or "section", [t for _l, t in stack], [(i, line)])
+            stack.append((level, htext))
+            i += 1
+            continue
+        if line.lstrip().startswith("|"):
+            if not in_table and i + 1 < n and TABLE_SEP_RE.match(lines[i + 1]):
+                columns = _cells(line)
+                add(i)
+                add(i + 1)
+                in_table = True
+                i += 2
+                continue
+            if in_table:
+                cells = _cells(line)
+                first = re.sub(r"[`*]", "", cells[0]) if cells else ""
+                emit(_Block("table_row", slug(first, keep_case=True)[:48] or "row", [t for _l, t in stack], [(i, line)],
+                            {"columns": columns, "cells": cells}))
+                i += 1
+                continue
+        else:
+            in_table = False
+        dm = DATED_START_RE.match(line)
+        if dm:
+            emit(dated)
+            parent = slug(stack[-1][1], keep_case=True)[:40] if stack else "preamble"
+            dated = _Block("dated_entry", f"{parent}@{slug(dm.group('stamp'), keep_case=True)}", [t for _l, t in stack],
+                           [(i, line)], {"stamp": dm.group("stamp")})
+            i += 1
+            continue
+        add(i)
+        i += 1
+    emit(dated)
+    emit(section)
+
+    # Stable ids: <source key>:<kind>:<base>, with ~N for repeats in document order.
+    raw_items.sort(key=lambda it: (it["line_start"], it["kind"] != "front_matter"))
+    counts: dict[str, int] = {}
+    out: list[dict[str, Any]] = []
+    for it in raw_items:
+        stem = f"{key}:{it['kind']}:{it.pop('base')}"
+        counts[stem] = counts.get(stem, 0) + 1
+        item_id = stem if counts[stem] == 1 else f"{stem}~{counts[stem]}"
+        out.append({"id": item_id, **it})
+    return out
+
+
+def _resolve_input(epic: Epic, p: str) -> Path:
+    cand = Path(p).expanduser()
+    if cand.is_absolute():
+        if cand.exists():
+            return cand
+    else:
+        for base in (Path.cwd(), epic.root, epic.eos):
+            if (base / cand).exists():
+                return (base / cand).resolve()
+    raise EosError(f"path not found: {p} (tried as given, relative to the current directory, the epic folder and _eos/)")
+
+
+def build_inventory(epic: Epic, sources: list[str]) -> dict[str, Any]:
+    paths = [_resolve_input(epic, s) for s in sources]
+    keys: dict[str, Path] = {}
+    src_meta = []
+    items: list[dict[str, Any]] = []
+    for p in paths:
+        key = slug(p.stem, keep_case=True)
+        if key in keys and keys[key] != p:
+            key = f"{slug(p.parent.name, keep_case=True)}__{key}"
+        keys[key] = p
+        text = p.read_text(encoding="utf-8")
+        disp = epic.display(p)
+        src_meta.append({"key": key, "path": disp, "sha256": _sha(text), "lines": len(text.split("\n"))})
+        items.extend(inventory_source(p, key, disp))
+    return {"schema": 1, "generated_by": f"{EPIC_TOOL} inventory", "sources": src_meta, "items": items}
+
+
+def write_inventory(epic: Epic, sources: list[str]) -> tuple[Path, int]:
+    inv = build_inventory(epic, sources)
+    out = epic.migration / "SOURCE_INVENTORY.json"
+    write_if_changed(out, json.dumps(inv, indent=1, ensure_ascii=False) + "\n")
+    return out, len(inv["items"])
+
+
+def load_inventory(epic: Epic) -> dict[str, Any]:
+    path = epic.migration / "SOURCE_INVENTORY.json"
+    if not path.exists():
+        raise EosError(
+            f"{epic.display(path)} not found; run: python3 {EPIC_TOOL} inventory --epic ... --sources ..."
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_destination(epic: Epic, dest: str, cards: dict[str, Card], decision_ids: set[str]) -> str | None:
+    d = dest.strip()
+    if D_ID_RE.match(d):
+        return None if d in decision_ids else f"decision {d} not in DECISIONS.md"
+    if CARD_ID_RE.match(d):
+        return None if d in cards else f"card {d} not in work/"
+    if d.startswith("spec:"):
+        doc, sec = parse_spec_ref(d[5:])
+        path, err = resolve_doc(epic, doc)
+        if err or path is None:
+            return err
+        if sec and not find_sections(parse_headings(path.read_text(encoding="utf-8")), sec):
+            return f"no section {sec!r} in {path.name}"
+        return None
+    fname, _, frag = d.partition("#")
+    if fname in ("EPIC.md", "PLAN.md", "STATE.md", "DECISIONS.md") or re.match(r"^LOG/\d{4}-\d{2}-\d{2}\.md$", fname):
+        path = epic.eos / fname
+        if not path.is_file():
+            return f"_eos/{fname} does not exist"
+        if frag and not find_sections(parse_headings(path.read_text(encoding="utf-8")), frag):
+            return f"_eos/{fname} has no heading matching {frag!r}"
+        return None
+    return (f"unrecognised destination {d!r} (use a card id, a D-id, EPIC.md#..., PLAN.md#..., STATE.md#..., "
+            f"LOG/YYYY-MM-DD.md[#...], spec:<id> [§section] or {ARCHIVED})")
+
+
+def migrate_check(epic: Epic) -> Report:
+    rep = Report()
+    inv = load_inventory(epic)
+    for src in inv.get("sources", []):
+        p = epic.resolve_stored(src["path"])
+        if not p.exists():
+            rep.errors.append(f"source {src['path']} no longer exists")
+        elif _sha(p.read_text(encoding="utf-8")) != src["sha256"]:
+            rep.errors.append(f"source {src['path']} changed since the inventory; re-run inventory and replay the delta (EOS contract §7A.7)")
+    mapping_path = epic.migration / "MAPPING.csv"
+    if not mapping_path.exists():
+        rep.errors.append(f"{epic.display(mapping_path)} not found (columns: item_id,destination,reason)")
+        return rep
+    cards, _ = load_cards(epic)
+    decision_ids = {d.id for d in load_decisions(epic)[0]}
+    item_ids = {it["id"] for it in inv["items"]}
+    mapped: set[str] = set()
+    with mapping_path.open(encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        need = {"item_id", "destination", "reason"}
+        if not reader.fieldnames or not need <= set(reader.fieldnames):
+            rep.errors.append(f"MAPPING.csv header must contain {sorted(need)}; found {reader.fieldnames}")
+            return rep
+        for lineno, row in enumerate(reader, start=2):
+            iid = (row.get("item_id") or "").strip()
+            dests = [x.strip() for x in (row.get("destination") or "").split(";") if x.strip()]
+            reason = (row.get("reason") or "").strip()
+            if iid not in item_ids:
+                rep.errors.append(f"MAPPING.csv:{lineno}: unknown item id {iid!r}")
+                continue
+            if not dests:
+                rep.errors.append(f"MAPPING.csv:{lineno}: {iid} has no destination")
+                continue
+            for dest in dests:
+                if dest == ARCHIVED:
+                    if not reason:
+                        rep.errors.append(f"MAPPING.csv:{lineno}: {iid} is {ARCHIVED} without a reason")
+                    continue
+                err = check_destination(epic, dest, cards, decision_ids)
+                if err:
+                    rep.errors.append(f"MAPPING.csv:{lineno}: {iid} -> {dest}: {err}")
+            mapped.add(iid)
+    for it in inv["items"]:
+        if it["id"] not in mapped:
+            rep.errors.append(f"unmapped inventory item {it['id']} ({it['source']}:{it['line_start']})")
+    rep.warnings.extend(reason_diversity_warnings(read_reasons(mapping_path), "migration/MAPPING.csv"))
+    return rep
+
+
+FACT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("uuid", re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")),
+    ("sha256", re.compile(r"\b[0-9a-f]{64}\b")),
+    ("hex_id", re.compile(r"(?<![0-9a-zA-Z-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,40}(?![0-9a-zA-Z-])")),
+    ("card_id", re.compile(r"(?<![\w-])(?:S\d-\d+[a-z]?|X-\d+[a-z]?|Z-\d+[a-z]?|D-\d{2}(?![\d-]))(?![\w-])")),
+    ("decision_id", re.compile(r"\bD-\d{8}-\d{2,}\b")),
+    ("path", re.compile(r"(?<![\w/.:-])(?:[\w.-]+/)+[\w.-]+\.[A-Za-z0-9]{1,8}(?![\w/])")),
+    ("filename", re.compile(r"(?<![\w/.-])[\w-]+\.(?:md|py|json|jsonl|csv|sql|ya?ml|txt|html|xlsx|zip|svg|png|pdf|docx|sh|toml|mdc|parquet|log)(?![\w/])")),
+    ("money", re.compile(r"[$£€]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[kKmMbB]n?|million|billion))?\b")),
+    ("count", re.compile(
+        r"(?<![\w.$£€:/-])(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(?:%|(?:percent|pp|bps|companies|company|cards?|rows?|items?"
+        r"|commits?|agents?|lanes?|tokens?|calls?|requests?|tests?|files?|paths?|lines?|minutes?|mins?|hours?|h|seconds?|secs?"
+        r"|ms|days?|weeks?|months?|reports?|classes|class packs?|holdouts?|sections?|errors?|findings?|tickers?|funds?|runs?"
+        r"|passes|pages?|words?|chars?|characters|GB|MB|KB|TB|x)\b)")),
+)
+
+
+def _norm_fact(kind: str, raw: str) -> str:
+    s = raw.strip()
+    if kind in ("uuid", "sha256", "hex_id"):
+        return s.lower()
+    if kind == "path":
+        return s.removeprefix("./").rstrip(".,;:)")
+    if kind == "money":
+        return re.sub(r"\s+", "", s).lower()
+    if kind == "count":
+        m = re.match(r"([\d,]+(?:\.\d+)?)\s?(.*)$", s)
+        return f"{m.group(1).replace(',', '')} {m.group(2).lower()}".strip() if m else s.lower()
+    if kind == "quote":
+        return re.sub(r"\s+", " ", s.replace("’", "'").replace("‘", "'")).strip()
+    return s
+
+
+def extract_facts(text: str) -> list[tuple[str, str, int]]:
+    """(kind, normalized fact, 1-based line) for every fact occurrence in `text`."""
+    out: list[tuple[str, str, int]] = []
+    for ln, line in enumerate(text.split("\n"), start=1):
+        masked = line
+        for kind, pat in FACT_PATTERNS:
+            for m in pat.finditer(masked):
+                out.append((kind, _norm_fact(kind, m.group(0)), ln))
+            if kind in ("uuid", "sha256"):
+                masked = pat.sub(lambda m: " " * len(m.group(0)), masked)
+        if OWNER_NAME in line and not re.match(r"^\s*[A-Za-z_]+:\s*[\"']", line):
+            for q in quoted_spans(line):
+                out.append(("quote", _norm_fact("quote", q), ln))
+    return out
+
+
+def quoted_spans(line: str) -> list[str]:
+    """Quoted passages in a line, pairing quote marks in order (so a skipped short quote cannot shift the pairing)."""
+    marks = [m.start() for m in re.finditer(r"[\"“”]", line)]
+    spans = []
+    for a, b in zip(marks[0::2], marks[1::2]):
+        q = line[a + 1:b].strip()
+        if len(q) >= 8 and " " in q:
+            spans.append(q)
+    return spans
+
+
+def _norm_corpus(text: str) -> str:
+    t = text.replace("“", "\"").replace("”", "\"").replace("’", "'").replace("‘", "'")
+    return re.sub(r"\s+", " ", t)
+
+
+def _dest_files(epic: Epic, dests: list[str]) -> list[Path]:
+    files: list[Path] = []
+    for d in dests:
+        p = _resolve_input(epic, d)
+        if p.is_file():
+            files.append(p)
+            continue
+        for f in sorted(p.rglob("*")):
+            if f.is_file() and f.suffix.lower() in (".md", ".csv", ".json", ".yaml", ".yml", ".txt") and "migration" not in f.relative_to(p).parts:
+                files.append(f)
+    return files
+
+
+def fact_diff(epic: Epic, sources: list[str] | None, dests: list[str] | None) -> tuple[Path, dict[str, dict[str, int]], int]:
+    if not sources:
+        sources = [str(epic.resolve_stored(s["path"])) for s in load_inventory(epic).get("sources", [])]
+    if not sources:
+        raise EosError("no --sources given and no SOURCE_INVENTORY.json sources to fall back on")
+    src_paths = [_resolve_input(epic, s) for s in sources]
+    dest_files = _dest_files(epic, dests or [str(epic.eos)])
+
+    found: dict[tuple[str, str], tuple[str, int, int]] = {}
+    for p in src_paths:
+        disp = epic.display(p)
+        for kind, fact, ln in extract_facts(p.read_text(encoding="utf-8")):
+            k = (kind, fact)
+            if k in found:
+                loc, first_ln, cnt = found[k]
+                found[k] = (loc, first_ln, cnt + 1)
+            else:
+                found[k] = (disp, ln, 1)
+
+    dest_text = "\n".join(f.read_text(encoding="utf-8") for f in dest_files)
+    dest_facts = {(k, f) for k, f, _ln in extract_facts(dest_text)}
+    corpus = _norm_corpus(dest_text)
+
+    explained: dict[tuple[str, str], str] = {}
+    exp_path = epic.migration / "FACT_EXPLAINED.csv"
+    if exp_path.exists():
+        with exp_path.open(encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                kind = (row.get("kind") or "").strip()
+                explained[(kind, _norm_fact(kind, row.get("fact") or ""))] = (row.get("reason") or "").strip()
+
+    def present(kind: str, fact: str) -> bool:
+        if (kind, fact) in dest_facts:
+            return True
+        if kind in ("quote", "path", "filename", "money"):
+            return _norm_corpus(fact) in corpus
+        if kind == "hex_id" and len(fact) >= 7:
+            return any(k == "hex_id" and (f.startswith(fact) or fact.startswith(f)) and min(len(f), len(fact)) >= 7 for k, f in dest_facts)
+        return False
+
+    stats: dict[str, dict[str, int]] = {}
+    missing: list[tuple[str, str, str, int, int]] = []
+    expl_rows: list[tuple[str, str, str]] = []
+    for (kind, fact), (loc, ln, cnt) in sorted(found.items(), key=lambda kv: (kv[0][0], natural_key(kv[0][1]))):
+        st = stats.setdefault(kind, {"sources": 0, "present": 0, "explained": 0, "missing": 0})
+        st["sources"] += 1
+        if present(kind, fact):
+            st["present"] += 1
+        elif (kind, fact) in explained and explained[(kind, fact)]:
+            st["explained"] += 1
+            expl_rows.append((kind, fact, explained[(kind, fact)]))
+        else:
+            st["missing"] += 1
+            missing.append((kind, fact, loc, ln, cnt))
+
+    out_lines = [
+        "# Fact-survival diff (generated)", "",
+        f"> Generated by `{EPIC_TOOL} fact-diff` (EOS contract §7A.4). Must be empty or fully explained before cutover. "
+        "Explain a deliberate omission by adding a row to `_eos/migration/FACT_EXPLAINED.csv` (columns kind,fact,reason).", "",
+        "**Sources:** " + ", ".join(f"`{epic.display(p)}`" for p in src_paths), "",
+        f"**Destination:** {len(dest_files)} files under " + ", ".join(f"`{d}`" for d in (dests or ['_eos/'])) + " (the migration/ folder excluded)", "",
+        "| Kind | Distinct in sources | Present | Explained | Missing |", "|---|---:|---:|---:|---:|",
+    ]
+    for kind in sorted(stats):
+        s = stats[kind]
+        out_lines.append(f"| {kind} | {s['sources']} | {s['present']} | {s['explained']} | {s['missing']} |")
+    out_lines += ["", f"## Missing ({len(missing)})", ""]
+    if not missing:
+        out_lines.append("_None._")
+    cur_kind = None
+    for kind, fact, loc, ln, cnt in missing:
+        if kind != cur_kind:
+            out_lines += ["", f"### {kind}", ""]
+            cur_kind = kind
+        shown = (fact if len(fact) <= 200 else fact[:199] + "…").replace("`", "'")
+        out_lines.append(f"- `{shown}` — first at {loc}:{ln}" + (f" ({cnt} occurrences)" if cnt > 1 else ""))
+    out_lines += ["", f"## Explained ({len(expl_rows)})", ""]
+    out_lines += [f"- {k}: `{f[:120]}` — {r}" for k, f, r in expl_rows] or ["_None._"]
+    out = epic.migration / "FACT_DIFF.md"
+    write_if_changed(out, "\n".join(out_lines) + "\n")
+    return out, stats, len(missing)
+
+
+# ---------------------------------------------------------------------------
+# Stale-card sweeper, standing rulings, size guard, checkpoint
+# ---------------------------------------------------------------------------
+
+
+def _history_text(card: Card) -> str:
+    if "## History" not in card.body:
+        return ""
+    rest = card.body.split("## History", 1)[1]
+    return rest.split("## Remaining", 1)[0] if "## Remaining" in rest else rest
+
+
+def _stamp_from_match(m: re.Match[str]) -> datetime:
+    y, mo, da = (int(x) for x in m.group(1).split("-"))
+    if m.group(2) is None:
+        return datetime(y, mo, da, 23, 59, tzinfo=ET)  # a date-only line is the end of that day
+    return datetime(y, mo, da, int(m.group(2)), int(m.group(3)), tzinfo=ET)
+
+
+def last_activity(card: Card) -> datetime | None:
+    """Newest History stamp, or the card's `updated` field when History has no dated line."""
+    best: datetime | None = None
+    for line in _history_text(card).splitlines():
+        m = HISTORY_STAMP_RE.match(line)
+        if not m:
+            continue
+        stamp = _stamp_from_match(m)
+        if best is None or stamp > best:
+            best = stamp
+    if best is not None:
+        return best
+    updated = card.opt("updated")
+    if not updated:
+        return None
+    m = re.match(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?", updated)
+    return _stamp_from_match(m) if m else None
+
+
+def stale_in_progress_cards(cards: dict[str, Card], now: datetime) -> list[tuple[Card, float]]:
+    """In-progress cards whose last History line (or `updated`) is older than `STALE_CARD_HOURS`, with the hours.
+
+    A card that still names an agent is included: an `agent` field is a record of who was dispatched, and it outlives
+    a finished or dead agent (a restart, a crash, a run that never called `status --clear-agent`), so a non-empty
+    field does not prove the agent is running.
+    """
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=ET)
+    out: list[tuple[Card, float]] = []
+    for card in cards.values():
+        if card.error or card.status != "in_progress":
+            continue
+        last = last_activity(card)
+        hours = STALE_CARD_HOURS + 1 if last is None else (now - last).total_seconds() / 3600
+        if hours > STALE_CARD_HOURS:
+            out.append((card, hours))
+    return out
+
+
+def stale_card_message(card: Card, hours: float) -> str:
+    """One finding for a stale in-progress card; the sweeper only proposes, it never changes or deletes a card."""
+    head = f"{card.id}: in_progress with no History line for {hours:.1f} h (limit {STALE_CARD_HOURS:g} h)"
+    agent = card.opt("agent")
+    if agent:
+        return (f"{head} while agent {agent} is still recorded on it; if the agent finished, run `epic.py status {card.id} <status> --clear-agent` "
+                "(done if the work landed, else blocked or deferred with a next action); if it is still running, append a History line with "
+                f"`epic.py status {card.id} in_progress --note \"...\"`. The sweeper only flags: it never changes a card and never deletes one")
+    return (f"{head} and no agent recorded; propose a status change (done if the work landed, blocked or deferred with a next action, "
+            "or re-point the branch). The sweeper only flags: it never changes a card and never deletes one")
+
+
+def stale_card_messages(cards: dict[str, Card], now: datetime) -> list[str]:
+    return [stale_card_message(card, hours) for card, hours in stale_in_progress_cards(cards, now)]
+
+
+def _section(text: str, heading_prefix: str) -> str | None:
+    lines = text.split("\n")
+    start: int | None = None
+    level = 2
+    for i, line in enumerate(lines):
+        m = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if not m:
+            continue
+        title = m.group(2).strip()
+        if start is None and title.startswith(heading_prefix):
+            start, level = i + 1, len(m.group(1))
+            continue
+        if start is not None and len(m.group(1)) <= level:
+            return "\n".join(lines[start:i])
+    return None if start is None else "\n".join(lines[start:])
+
+
+def _by_owner(decision: Decision) -> bool:
+    return decision.field_norm("by").strip().strip("*_`").casefold() == OWNER_NAME.casefold()
+
+
+def standing_ruling_warnings(epic: Epic, decisions: list[Decision]) -> list[str]:
+    """A `standing: true` ruling must be listed under STANDING RULINGS OF PROJECT OWNER in STATE.md.
+
+    A ruling that is not Project Owner's and that amends or supersedes an id listed in that section is a delegated
+    contradiction unless it carries `reviewed_by_owner: yes` or its id is in the delegation section.
+    """
+    path = epic.eos / "STATE.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    standing = _section(text, STANDING_HEADING)
+    delegation = _section(text, DELEGATION_HEADING) or ""
+    warns: list[str] = []
+    for d in decisions:
+        if not d.flag("standing"):
+            continue
+        if standing is None:
+            warns.append(f"{d.id}: STATE.md has no '## {STANDING_HEADING}' section; add it at the top and list this ruling there")
+        elif d.id not in standing:
+            warns.append(f"{d.id}: standing ruling is not listed under {STANDING_HEADING} in STATE.md")
+    listed = set(D_ID_FIND_RE.findall(standing or ""))
+    for d in decisions:
+        if _by_owner(d) or d.flag("reviewed_by_owner") or d.id in delegation:
+            continue
+        hit = [t for t in (*d.amends(), *d.supersedes()) if t in listed]
+        if hit:
+            warns.append(
+                f"{d.id} amends or supersedes standing ruling {hit[0]} and is not in '{DELEGATION_HEADING}' "
+                "and is not reviewed_by_owner; a delegated ruling that contradicts a standing ruling needs the project owner's explicit yes")
+    return warns
+
+
+def _decision_utc_day(decision: Decision) -> str | None:
+    raw = decision.field_norm("date/time (et)")
+    m = re.match(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?", raw.strip())
+    if not m:
+        return None
+    y, mo, da = (int(x) for x in m.group(1).split("-"))
+    local = datetime(y, mo, da, int(m.group(2) or 0), int(m.group(3) or 0), tzinfo=ET)
+    return local.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d")
+
+
+def size_info(cards: dict[str, Card], decisions: list[Decision]) -> list[str]:
+    counts = collections.Counter(c.status for c in cards.values() if not c.error)
+    bits = " ".join(f"{status} {counts.get(status, 0)}" for status in STATUSES)
+    days = collections.Counter(day for d in decisions if (day := _decision_utc_day(d)))
+    shown = sorted(days, reverse=True)[:DECISION_DAYS_SHOWN]
+    day_bits = " ".join(f"{day} {days[day]}" for day in shown)
+    return [
+        f"cards by status: {bits} total {sum(counts.values())}",
+        f"decisions per UTC day: {day_bits}",
+    ]
+
+
+def size_warnings(cards: dict[str, Card], decisions: list[Decision]) -> list[str]:
+    n_cards = sum(1 for c in cards.values() if not c.error)
+    warns: list[str] = []
+    if n_cards > SIZE_WARN_CARDS:
+        warns.append(f"{n_cards} cards in one epic (above {SIZE_WARN_CARDS}); split the epic or archive its done cards (never delete them)")
+    if len(decisions) > SIZE_WARN_DECISIONS:
+        warns.append(f"{len(decisions)} decisions in one epic (above {SIZE_WARN_DECISIONS}); split the epic or archive older decisions (never delete them)")
+    return warns
+
+
+def check_state_freshness(epic: Epic, cards: dict[str, Card], now: datetime | None) -> tuple[bool, str]:
+    """Fail only when STATE.md is older than `STATE_STALE_HOURS` AND an in_progress card names an agent."""
+    now = now or now_et()
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=ET)
+    path = epic.eos / "STATE.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    m = LAST_CHECKPOINT_RE.search(text)
+    if m:
+        stamp = datetime(int(m.group(1)[0:4]), int(m.group(1)[5:7]), int(m.group(1)[8:10]), int(m.group(2)), int(m.group(3)), tzinfo=ET)
+        source = "the Last checkpoint line"
+    else:
+        mtime = path.stat().st_mtime if path.is_file() else now.timestamp()
+        stamp = datetime.fromtimestamp(mtime, ET)
+        source = "file time"
+    hours = (now - stamp).total_seconds() / 3600
+    age = f"{hours:.1f} h"
+    running = [c for c in cards.values() if not c.error and c.status == "in_progress" and c.opt("agent")]
+    if not running:
+        return True, f"STATE.md is {age} old ({source}) and no agent is running"
+    who = ", ".join(f"{c.opt('agent')} on {c.id}" for c in running[:8])
+    detail = f"STATE.md is {age} old ({source}; limit {STATE_STALE_HOURS:g} h)"
+    if hours > STATE_STALE_HOURS:
+        return False, f"{detail} while an agent is running: {who}"
+    return True, f"{detail}; running: {who}"
+
+
+def render_epic(epic: Epic) -> list[str]:
+    """Write the generated files and the STATE.md auto section (the `render` command); returns the report lines."""
+    lines: list[str] = []
+    for path, text in render_card_rewrites(epic).items():
+        atomic_write_text(path, text, encoding="utf-8")
+        lines.append(f"wrote {epic.display(path)} (generated sections)")
+    for fname, content in render_all(epic).items():
+        changed = write_if_changed(epic.generated / fname, content)
+        lines.append(f"{'wrote' if changed else 'unchanged'} {epic.display(epic.generated / fname)}")
+    state_path = epic.eos / "STATE.md"
+    if state_path.is_file() and STATE_AUTO_START in state_path.read_text(encoding="utf-8"):
+        path, changed = update_state(epic)
+        lines.append(f"{'wrote' if changed else 'unchanged'} {epic.display(path)} (auto section)")
+    else:
+        lines.append("skipped STATE.md: no eos:auto markers (add them to enable `state`)")
+    return lines
+
+
+def stamp_state_checkpoint(epic: Epic, now: datetime) -> str:
+    """Write `now` (ET, 'YYYY-MM-DD HH:MM') into STATE.md's 'Last checkpoint:' line and return the previous stamp.
+
+    Raises EosError when STATE.md or the line is missing; nothing is created or guessed.
+    """
+    path = epic.eos / "STATE.md"
+    if not path.is_file():
+        raise EosError(f"{epic.display(path)} is missing; cannot stamp the checkpoint")
+    text = path.read_text(encoding="utf-8")
+    m = LAST_CHECKPOINT_RE.search(text)
+    if not m:
+        raise EosError(f"{epic.display(path)} has no 'Last checkpoint: **YYYY-MM-DD HH:MM ET**' line to stamp; add it (see eos_templates/STATE.md)")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=ET)
+    stamp = now.astimezone(ET).strftime("%Y-%m-%d %H:%M")
+    atomic_write_text(path, LAST_CHECKPOINT_STAMP_RE.sub(lambda mm: mm.group(1) + stamp, text, count=1), encoding="utf-8")
+    return f"{m.group(1)} {int(m.group(2)):02d}:{m.group(3)}"
+
+
+def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[str]]:
+    """The orchestrator's checkpoint: render, validate --strict, stamp STATE.md, STATE.md freshness, the stale in_progress list.
+
+    The 'Last checkpoint:' line of STATE.md is rewritten with the current ET time, but only after render and
+    `validate --strict` succeed, so a failing checkpoint never stamps itself fresh; the freshness check then reads the new stamp.
+    Exit 1 when strict validation fails, the stamp cannot be written, or STATE.md is stale while an agent runs. Worktree steps are off in this
+    repo (`worktree.enabled: false`); the report says so. Nothing is deleted, archived, pushed or applied.
+    """
+    now = now or now_et()
+    lines: list[str] = [f"checkpoint {epic.name} at {now.strftime('%Y-%m-%d %H:%M')} ET"]
+    lines.extend(f"render: {line}" for line in render_epic(epic))
+    lines.append("render done")
+    rep = validate(epic, strict=True, now=now)
+    for info in rep.info:
+        lines.append(f"INFO: {info}")
+    for w in rep.warnings:
+        lines.append(f"WARN: {w}")
+    for e in rep.errors:
+        lines.append(f"ERROR: {e}")
+    lines.append("validate --strict: " + ("OK" if rep.ok else f"FAILED ({len(rep.errors)} errors)"))
+    stamp_ok = True
+    if rep.ok:
+        try:
+            previous = stamp_state_checkpoint(epic, now)
+            lines.append(f"STATE.md stamped: Last checkpoint {now.astimezone(ET).strftime('%Y-%m-%d %H:%M')} ET (was {previous} ET)")
+        except EosError as exc:
+            stamp_ok = False
+            lines.append(f"ERROR: {exc}")
+    else:
+        lines.append("STATE.md not stamped: validate --strict failed")
+    cards, _errs = load_cards(epic)
+    fresh_ok, fresh_msg = check_state_freshness(epic, cards, now)
+    lines.append("STATE.md freshness: " + ("OK" if fresh_ok else "FAIL") + " — " + fresh_msg)
+    if eos_config.worktree_enabled():
+        lines.append("worktree checkpoint: not implemented in this copy; set worktree.enabled to false or port the worktree scripts")
+        return 1, lines
+    lines.append("worktree checkpoint: off (worktree.enabled is false in the repo config)")
+    pending_inbox = [e for e in load_owner_inbox(epic) if e["status"] == "pending"]
+    if pending_inbox:
+        lines.append(f"pending owner inbox: {len(pending_inbox)} (process and run `inbox ack`)")
+        for entry in pending_inbox[:10]:
+            target = f"[{entry['card']}] " if entry.get("card") else ""
+            lines.append(f"  {entry['id']} ({entry['kind']}) {target}{entry['message']}")
+    stale = stale_in_progress_cards(cards, now)
+    if not stale:
+        lines.append("stale in_progress cards: none")
+    else:
+        lines.append(f"stale in_progress cards: {len(stale)}")
+        for card, hours in stale:
+            who = f" (agent {card.opt('agent')} still recorded)" if card.opt("agent") else ""
+            lines.append(f"  {card.id}: {hours:.1f} h{who} — propose a status change; not applied")
+    return (1 if (not rep.ok or not fresh_ok or not stamp_ok) else 0), lines
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def _print_report(rep: Report, ok_msg: str) -> int:
+    for info in rep.info:
+        print(f"INFO: {info}")
+    for w in rep.warnings:
+        print(f"WARN: {w}")
+    for e in rep.errors:
+        print(f"ERROR: {e}")
+    if rep.ok:
+        print(f"OK: {ok_msg}" + (f" ({len(rep.warnings)} warnings)" if rep.warnings else ""))
+        return 0
+    print(f"FAILED: {len(rep.errors)} errors, {len(rep.warnings)} warnings")
+    return 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
+    p = argparse.ArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    ini = sub.add_parser("init", parents=[common], help="bootstrap _eos/ for a new or resumed epic from scripts/eos_templates/")
+    ini.add_argument("--id", required=True, help="epic id, for example EPIC_912_XYZ (the folder must be named EPIC_912_XYZ_<DESCRIPTION>)")
+    ini.add_argument("--title", required=True)
+    ini.add_argument("--scope", default="", help="one line for the EPIC.md front matter 'scope' (default: the title, to be replaced)")
+    ini.add_argument("--light", action="store_true", help="small epic: EPIC.md, DECISIONS.md, STATE.md and work/ only (no PLAN.md, LOG/, generated/, README.md)")
+
+    v = sub.add_parser("validate", parents=[common], help="check cards, decisions, EPIC.md front matter, coverage, STATE.md; warns when derived files are stale")
+    v.add_argument("--decisions-base", default="HEAD", help="git revision DECISIONS.md must be append-only against (default HEAD)")
+    v.add_argument("--strict", action="store_true",
+                   help="the orchestrator's checkpoint: a stale or missing generated/ or STATE.md auto section is an error (a warning by default, because agents do not render)")
+    v.add_argument("--fail-on-warnings", action="store_true", help="treat every warning as an error")
+    sub.add_parser("render", parents=[common], help="write generated/LEDGER.md and generated/DAG.md, then the STATE.md auto section")
+    sub.add_parser("checkpoint", parents=[common],
+                   help="render, validate --strict, stamp STATE.md 'Last checkpoint' (only after both succeed), STATE.md freshness, stale in_progress cards (never deletes or applies anything)")
+
+    st = sub.add_parser("state", parents=[common], help="regenerate the mechanical sections of STATE.md between the eos:auto markers")
+    st.add_argument("--print", dest="print_only", action="store_true", help="print the generated section instead of writing STATE.md")
+
+    n = sub.add_parser("new", parents=[common], help="create a card")
+    n.add_argument("id")
+    n.add_argument("--title", required=True)
+    n.add_argument("--stage", required=True, choices=STAGES)
+    n.add_argument("--status", default="todo", choices=STATUSES)
+    n.add_argument("--stream")
+    n.add_argument("--lane")
+    n.add_argument("--gate")
+    n.add_argument("--owner")
+    n.add_argument("--depends-on", nargs="*", default=[])
+    n.add_argument("--decisions", nargs="*", default=[])
+    n.add_argument("--spec", nargs="*", default=[], help='e.g. "SPEC_001_DEM §5"')
+    n.add_argument("--evidence", nargs="*", default=[])
+    n.add_argument("--tags", nargs="*", default=[])
+    n.add_argument("--related", nargs="*", default=[], help="cross-epic or cross-ledger card links")
+    n.add_argument("--entity-type", help="optional ledger entity type (investor, partner, vendor, advisor, competitor, ...)")
+    n.add_argument("--contact", help="optional primary contact name/email")
+    n.add_argument("--org", help="optional company or organization name")
+    n.add_argument("--account", help="optional email/calendar account owning outreach")
+    n.add_argument("--pipeline-stage", help="optional CRM/watchlist stage (watching, awaiting_reply, call_scheduled, evaluating, ...)")
+    n.add_argument("--last-touch", help="optional YYYY-MM-DD (optionally HH:MM) of last interaction")
+    n.add_argument("--next-due", help="optional YYYY-MM-DD (optionally HH:MM) of next follow-up")
+    n.add_argument("--external-refs", nargs="*", default=[], help="optional URLs, threads, or external identifiers")
+    n.add_argument("--scope", default="", help="initial Scope text")
+
+    s = sub.add_parser("status", parents=[common], help="set a card's status and append a history line")
+    s.add_argument("id")
+    s.add_argument("status", choices=STATUSES)
+    s.add_argument("--note", required=True)
+    s.add_argument("--moved-to", help="required for status moved: <EPIC_ID>/<card id> of the card in the other epic")
+    s.add_argument("--agent", help="agent id working the card (shown by `state`; stamps `started`)")
+    s.add_argument("--session-tool", help="optional AI tool name (auto-detected from environment when omitted: antigravity, cursor, claude-code, codex)")
+    s.add_argument("--session-id", help="optional conversation/session ID (auto-detected from environment when omitted)")
+    s.add_argument("--chat-title", help="optional human-readable chat sidebar title")
+    s.add_argument("--worktree", help="worktree the agent works in")
+    s.add_argument("--branch", help="branch the agent works on")
+    s.add_argument("--started", help="when the agent started, 'YYYY-MM-DD HH:MM' (default: now, when --agent/--worktree/--branch is given)")
+    s.add_argument("--awaiting", help="who the card waits on, for example owner (needs --question)")
+    s.add_argument("--question", help="the one question to put to them (shown by `state`)")
+    s.add_argument("--clear-awaiting", action="store_true", help="remove awaiting and question (answered)")
+    s.add_argument("--clear-agent", action="store_true",
+                   help="remove agent and started (the agent finished; `state` stops listing it as running); worktree and branch stay")
+    s.add_argument("--clear-worktree", action="store_true", help="also remove worktree and branch (the worktree is archived or the work merged)")
+    s.add_argument("--accept-worktree", metavar="REASON",
+                   help="done/moved only: accept the unfinished worktree the card names (dirty, mid-merge, or HEAD on no origin branch); the reason goes into History")
+    s.add_argument("--reopen", action="store_true",
+                   help="needed to give a card whose status is moved any other status (it is closed here; the work lives in its moved_to)")
+
+    ag = sub.add_parser("agents", parents=[common], help="list every agent id that worked a card (from its History, append-only, plus the current agent)")
+    ag.add_argument("id")
+
+    r = sub.add_parser("ready", parents=[common], help="list todo cards whose dependencies are all done")
+    r.add_argument("--lane")
+    r.add_argument("--stream")
+
+    ib = sub.add_parser("inbox", help="list, append, or acknowledge human Owner Inbox directives (_eos/OWNER_INBOX.md)")
+    ib_sub = ib.add_subparsers(dest="inbox_cmd", required=True)
+    ib_list = ib_sub.add_parser("list", parents=[common], help="show Owner Inbox directives")
+    ib_list.add_argument("--all", action="store_true", help="include acknowledged entries")
+    ib_add = ib_sub.add_parser("add", parents=[common], help="queue a human directive/note in _eos/OWNER_INBOX.md")
+    ib_add.add_argument("--message", required=True, help="directive or note text")
+    ib_add.add_argument("--card", help="optional target card ID")
+    ib_add.add_argument("--kind", default="directive", help="entry kind (directive, answer, follow_on, note)")
+    ib_ack = ib_sub.add_parser("ack", parents=[common], help="acknowledge a processed Owner Inbox entry")
+    ib_ack.add_argument("entry_id", help="entry ID (OI-YYYYMMDD-HHMMSS-NNN)")
+    ib_ack.add_argument("--by", default="coordinator", help="agent/role acknowledging the entry")
+    ib_ack.add_argument("--note", default="", help="short summary of how it was handled")
+
+    lg = sub.add_parser("ledger", parents=[common], help="query standing ledger/registry cards (CRM, IDE, WCH, NOT, PAP) sorted by next_due")
+    lg.add_argument("--tag", help="filter by YAML tag")
+    lg.add_argument("--entity-type", help="filter by entity_type (investor, partner, vendor, advisor, competitor, ...)")
+    lg.add_argument("--pipeline-stage", help="filter by pipeline_stage")
+    lg.add_argument("--stage", choices=STAGES, help="filter by card stage")
+    lg.add_argument("--related", help="filter by substring in related/depends_on/moved_to links")
+    lg.add_argument("--awaiting-only", action="store_true", help="only cards currently awaiting someone")
+    lg.add_argument("--due-before", help="only cards with next_due <= YYYY-MM-DD")
+    lg.add_argument("--include-closed", action="store_true", help="include done/dropped/moved cards")
+
+    b = sub.add_parser("brief", parents=[common], help="print a self-contained agent brief for a card")
+    b.add_argument("id")
+    b.add_argument("--out", help="write the brief to this file instead of stdout")
+
+    i = sub.add_parser("inventory", parents=[common], help="write _eos/migration/SOURCE_INVENTORY.json")
+    i.add_argument("--sources", nargs="+", required=True)
+    sub.add_parser("migrate-check", parents=[common], help="check MAPPING.csv covers every inventory item")
+    f = sub.add_parser("fact-diff", parents=[common], help="write _eos/migration/FACT_DIFF.md")
+    f.add_argument("--sources", nargs="*", help="default: the sources recorded in SOURCE_INVENTORY.json")
+    f.add_argument("--dest", nargs="*", help="default: the epic's _eos/ folder (migration/ excluded)")
+
+    si = sub.add_parser("site", help="build or serve the read-only HTML EOS Dashboard & Site across all repo streams")
+    si_sub = si.add_subparsers(dest="site_cmd", required=True)
+
+    si_build = si_sub.add_parser("build", help="render a self-contained static HTML dashboard and snapshot.json")
+    si_build.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
+    si_build.add_argument("--out", type=Path, default=Path(".eos-site"), help="output directory for index.html and snapshot.json (default: .eos-site)")
+    si_build.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
+    si_build.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
+
+    si_serve = si_sub.add_parser("serve", help="serve a live EOS Dashboard on localhost (127.0.0.1)")
+    si_serve.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
+    si_serve.add_argument("--host", default="127.0.0.1", help="loopback bind host (default: 127.0.0.1)")
+    si_serve.add_argument("--port", type=int, default=8765, help="port to listen on (default: 8765)")
+    si_serve.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
+    si_serve.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
+    si_serve.add_argument("--writable", action="store_true", help="opt-in: enable CSRF-protected human control-plane actions & chat proposals (never mutates claimed cards)")
+    si_serve.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.cmd == "init":
+            written = init_epic(args.epic, args.id, args.title, args.light, args.scope)
+            root = Path(args.epic).expanduser().resolve()
+            print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
+            print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
+            return 0
+        if args.cmd == "site":
+            import eos_site
+
+            repo_root = (
+                args.repo.expanduser().resolve()
+                if args.repo is not None
+                else (find_repo_root(Path.cwd().resolve()) or Path.cwd().resolve())
+            )
+            env_cfg = os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip()
+            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            if env_cfg:
+                cfg_file = Path(env_cfg).expanduser().resolve()
+            elif repo_cfg.is_file():
+                cfg_file = repo_cfg
+            else:
+                cfg_file = eos_config.config_path()
+            extra_cfg = args.streams_config.expanduser().resolve() if args.streams_config else None
+            if args.site_cmd == "build":
+                out_dir = args.out if args.out.is_absolute() else (repo_root / args.out)
+                res = eos_site.build_site(
+                    repo_root,
+                    out_dir,
+                    config_path=cfg_file if cfg_file.is_file() else None,
+                    extra_streams_path=extra_cfg,
+                    exclude_private=args.exclude_private,
+                    epic_mod=sys.modules[__name__],
+                )
+                counts = res["snapshot"]["meta"]["counts"]
+                print(
+                    f"built EOS site at {res['index_path']} "
+                    f"({counts['streams']} streams, {counts['epics']} epics, {counts['items']} items, "
+                    f"{counts['specs']} specs, {counts['decisions']} decisions, {counts['knowledge_nodes']} KG nodes)"
+                )
+                return 0
+            if args.site_cmd == "serve":
+                eos_site.serve_site(
+                    repo_root,
+                    host=args.host,
+                    port=args.port,
+                    config_path=cfg_file if cfg_file.is_file() else None,
+                    extra_streams_path=extra_cfg,
+                    exclude_private=args.exclude_private,
+                    writable=args.writable,
+                    open_browser=not args.no_open,
+                    epic_mod=sys.modules[__name__],
+                )
+                return 0
+            return 2
+        epic = load_epic(args.epic)
+        if args.cmd == "validate":
+            rep = validate(epic, args.decisions_base, strict=args.strict)
+            if args.fail_on_warnings:
+                rep.errors.extend(f"(fail-on-warnings) {w}" for w in rep.warnings)
+                rep.warnings = []
+            cards, _ = load_cards(epic)
+            return _print_report(rep, f"{epic.name}: {len(cards)} cards, {len(load_decisions(epic)[0])} decisions")
+        if args.cmd == "render":
+            for line in render_epic(epic):
+                print(line)
+            return 0
+        if args.cmd == "checkpoint":
+            code, report_lines = run_checkpoint(epic)
+            for line in report_lines:
+                print(line)
+            return code
+        if args.cmd == "state":
+            if args.print_only:
+                cards, _ = load_cards(epic)
+                print(render_state_auto(epic, cards, None, worktree_state_lines(epic)))
+                return 0
+            path, changed = update_state(epic)
+            print(f"{'wrote' if changed else 'unchanged'} {epic.display(path)} (auto section)")
+            return 0
+        if args.cmd == "new":
+            path = new_card(
+                epic, args.id, args.title, args.stage, args.stream, args.lane, args.gate, args.owner,
+                args.depends_on, args.decisions, args.spec, args.evidence, args.scope,
+                status=args.status, tags=args.tags, related=args.related, entity_type=args.entity_type,
+                contact=args.contact, org=args.org, account=args.account, pipeline_stage=args.pipeline_stage,
+                last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
+            )
+            print(f"created {epic.display(path)}; run render when done editing")
+            return 0
+        if args.cmd == "status":
+            path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,
+                              args.awaiting, args.question, args.clear_awaiting, args.started,
+                              args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
+                              session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title)
+            print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
+            return 0
+        if args.cmd == "agents":
+            card = parse_card(epic.work / f"{args.id}.md") if (epic.work / f"{args.id}.md").is_file() else None
+            if card is None:
+                raise EosError(f"no card {args.id} at {epic.display(epic.work / f'{args.id}.md')}")
+            if card.error:
+                raise EosError(f"{args.id}: {card.error}")
+            ids = agent_ids_in_history(card)
+            now = card.opt("agent")
+            for ident in ids:
+                print(f"{ident}\t{'working it now' if ident == now else 'finished or replaced'}")
+            if not ids:
+                print("(no agent recorded on this card)")
+            return 0
+        if args.cmd == "ready":
+            pending_ib = [e for e in load_owner_inbox(epic) if e["status"] == "pending"]
+            if pending_ib:
+                print(f"PENDING OWNER INBOX ({len(pending_ib)}):")
+                for entry in pending_ib:
+                    target = f"[{entry['card']}] " if entry.get("card") else ""
+                    print(f"  {entry['id']}\t({entry['kind']})\t{target}{entry['message']}")
+            cards, _ = load_cards(epic)
+            valid_cards = {k: c for k, c in cards.items() if not c.error}
+            rc = ready_cards(valid_cards, args.lane, args.stream, moved_follow(epic, valid_cards))
+            for c in rc:
+                prio = card_priority(c)
+                ptag = f" [P{prio}]" if prio is not None else ""
+                print(f"{c.id}\t[{c.opt('lane') or '-'} / {c.opt('stream') or '-'}]{ptag}\t{c.title}")
+            if not rc:
+                print("(no ready cards)")
+            return 0
+        if args.cmd == "inbox":
+            if args.inbox_cmd == "list":
+                entries = load_owner_inbox(epic)
+                if not args.all:
+                    entries = [e for e in entries if e["status"] == "pending"]
+                for e in entries:
+                    target = f"[{e['card']}] " if e.get("card") else ""
+                    print(f"{e['id']}\t{e['status']}\t({e['kind']})\t{target}{e['message']}")
+                if not entries:
+                    print("(no owner inbox entries)")
+                return 0
+            if args.inbox_cmd == "add":
+                entry = append_owner_inbox(epic, message=args.message, kind=args.kind, card_id=args.card)
+                print(f"queued {entry['id']} in {epic.display(owner_inbox_path(epic))}")
+                return 0
+            if args.inbox_cmd == "ack":
+                entry = ack_owner_inbox(epic, args.entry_id, by=args.by, note=args.note)
+                print(f"acknowledged {entry['id']} by {entry['acked_by']}")
+                return 0
+            return 2
+        if args.cmd == "ledger":
+            cards, _ = load_cards(epic)
+            matched = query_ledger_cards(
+                cards,
+                tag=args.tag,
+                entity_type=args.entity_type,
+                pipeline_stage=args.pipeline_stage,
+                stage=args.stage,
+                related=args.related,
+                awaiting_only=args.awaiting_only,
+                due_before=args.due_before,
+                include_closed=args.include_closed,
+            )
+            print(format_ledger_table(matched))
+            return 0
+        if args.cmd == "brief":
+            text = build_brief(epic, args.id)
+            if args.out:
+                atomic_write_text(Path(args.out), text, encoding="utf-8")
+                print(f"wrote {args.out}")
+            else:
+                sys.stdout.write(text)
+            return 0
+        if args.cmd == "inventory":
+            path, count = write_inventory(epic, args.sources)
+            print(f"wrote {epic.display(path)}: {count} items from {len(args.sources)} sources")
+            return 0
+        if args.cmd == "migrate-check":
+            inv = load_inventory(epic)
+            return _print_report(migrate_check(epic), f"all {len(inv['items'])} inventory items mapped")
+        if args.cmd == "fact-diff":
+            path, stats, n_missing = fact_diff(epic, args.sources, args.dest)
+            total = sum(s["sources"] for s in stats.values())
+            print(f"wrote {epic.display(path)}: {total} distinct facts, {n_missing} missing")
+            for w in reason_diversity_warnings(read_reasons(epic.migration / "FACT_EXPLAINED.csv"), "migration/FACT_EXPLAINED.csv"):
+                print(f"WARN: {w}")
+            return 1 if n_missing else 0
+    except (EosError, eos_config.EosConfigError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

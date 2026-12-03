@@ -1,0 +1,150 @@
+# EOS — Epic Operating System
+
+**A Git-native operating system for AI coding agents and humans.**  
+*End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*
+
+![EOS Dashboard Overview](docs/images/dashboard-overview.png)
+
+---
+
+## Why EOS Exists
+
+Anyone building real software or research projects with AI coding agents (**Antigravity, Cursor, Claude Code, Codex**, or multi-agent swarms) quickly hits the same wall:
+
+- **Context rot & session amnesia:** Chats get long, get compacted, or reset — and agents forget architectural decisions, open bugs, or why a constraint existed yesterday.
+- **Status drift:** Plans live in one Markdown file, checkboxes in another, and chat summaries in a third — until nobody knows what is actually done, blocked, or safe to work on next.
+- **Unverified "done" claims:** Agents mark tasks complete when code changed later or tests were never re-run.
+- **Multi-agent & human collisions:** A human reprioritizes or edits a task while a swarm worker is actively modifying it, or two parallel agents overwrite the same tracker file.
+- **Heavyweight tool tax:** External PM tools, cloud databases, and SaaS sync daemons break offline workflows, add latency, and trap your project's state outside Git.
+
+**EOS solves this by turning Git-versioned Markdown & YAML files inside your repo into a strict, self-verifying nervous system.**
+
+---
+
+## What Makes EOS Different
+
+| Capability | How EOS Handles It |
+| :--- | :--- |
+| **Zero Database, Zero Lock-In** | Pure Python 3.10+ stdlib + `PyYAML`. Every epic, card, decision, and inbox directive is plain text committed alongside your code. |
+| **Model-Agnostic & Zero Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent (Antigravity, Cursor, Claude Code, Codex) runs on its own model and operates directly on EOS files via `eos/epic.py`. |
+| **Mechanical Guardrails (`validate --strict`)** | Catches dependency cycles, broken spec/decision references, stale hash-bound evidence, missing standing rulings, and edited append-only decisions before you checkpoint. |
+| **Crash-Safe Atomic Writes** | All `epic.py` writers use same-directory tempfiles + `fsync` + `os.replace` (`framework/_atomic.py`) with advisory POSIX `flock` locking. |
+| **Claimed-Card Immutability Lock** | Cards actively being worked on by an agent (`status: in_progress` or active `agent:`) are **locked mid-flight** (`HTTP 409`). Humans see them highlighted in cyan and are guided to queue a **Follow-On Task** (`depends_on: [<claimed_id>]`) or an **Owner Inbox Directive** (`_eos/OWNER_INBOX.md`) instead of breaking running work. |
+| **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `epic.py site serve [--writable]`): **Overview**, **Kanban** (By-Stream & By-Status), **Epics & Specs Reader**, **Interactive Dependency Graph (DAG)**, **Knowledge Graph & Search**, and **Decisions & Audit** — spanning Epics, Ideas, Watchlists, Notes, and gitignored local-only CRM streams. |
+| **Live Agent Session Link & Redacted Transcript Peek** | `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Cursor, Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
+| **Rolling Phased Assistant Chat (Never Runs Out of Context)** | Optional browser chat drawer defaults to **$0 offline local grounding** and includes a **Settings** panel for **Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, and Google Gemini**. Conversations persist in gitignored `.eos-chat/`, auto-roll into fresh phases with handoff summaries before hitting token limits, and search across all past phases. |
+
+---
+
+## Dashboard Tour
+
+*All screenshots below are captured directly from this repository's own dogfooded `specs/` roadmap (`EPIC_001_EOS`, `EPIC_002_IDE`, and `WATCHLIST.md`).*
+
+### Kanban Board (Multi-Stream + Claimed-Card Lock + Drag-to-Prioritize)
+![EOS Dashboard Kanban](docs/images/dashboard-kanban.png)
+
+### Interactive Dependency Graph (Auto-Fit Critical Path + Status Rings)
+![EOS Dashboard Dependency Graph](docs/images/dashboard-dag.png)
+
+### Append-Only Decisions Ledger & Evidence Audit
+![EOS Dashboard Decisions and Audit](docs/images/dashboard-audit.png)
+
+---
+
+## Quick Start (2 Minutes)
+
+### 1. Try EOS Directly in This Checkout
+
+Requires Python 3.10+ on macOS or Linux:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+
+# Inspect the dogfooded EOS roadmap or synthetic example
+python framework/epic.py ready --epic specs/EPIC_001_EOS
+python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
+
+# Launch the live local EOS Dashboard (loopback 127.0.0.1 only)
+python framework/epic.py site serve --writable --port 8765
+```
+
+### 2. Install EOS Into Your Own Project
+
+```sh
+# Fresh install + optional 4-card onboarding epic (specs/EPIC_000_EOS)
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+```
+
+This copies **only** the runtime framework (`eos/`), the repo-independent agent operating rulebook (`eos/EOS_AGENT_RULES.md`), and a starter template (`AGENTS.eos.example.md`) — never your existing `AGENTS.md`, and **never** EOS's own development roadmap (`specs/`).
+
+Passing `--with-starter` scaffolds four lightweight onboarding cards (`S1-01` → `S2-02`) under `specs/EPIC_000_EOS` and `specs/EOS_HOME.md` so you immediately have a working Kanban, DAG, and setup checklist on Day 1.
+
+Add local generated artifacts to your project's `.gitignore`:
+
+```gitignore
+.eos-site/
+.eos-chat/
+**/.eos.lock
+eos/eos_local_streams.yaml
+```
+
+### 3. Safe Upgrades (Quiet Window)
+
+When upgrading an existing `<project>/eos` copy (while no agents are actively mutating `_eos/`):
+
+```sh
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+```
+
+`--upgrade` atomically updates EOS framework code, templates, `site_assets/`, and `eos/EOS_AGENT_RULES.md` while **strictly preserving** `eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`, custom `eos/footers/`, and `AGENTS.md`.
+
+---
+
+## Agent Rules (Required for EOS to Work)
+
+EOS is a **file-and-protocol contract between humans and AI agents** — installing the Python CLI alone is not enough. Without explicit operating rules loaded into your agent's instructions, agents fall back to chat memory, duplicate live status into spec prose, forget to card ideas/ripples, skip checkpoints, or overwrite each other's `_eos/` edits during parallel runs.
+
+This repository ships two repo-independent instruction files:
+
+- **[instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md)** — Complete, tool-agnostic EOS operating contract headed by a **Localization Checklist** (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>`), covering file-based rehydration, single-source-of-truth separation, pre-code adversarial spec review, continuous checkpoints, zero dropped balls, Deferred Ideas promotion sync (`moved`), CRM/Watchlist/Automations ledgers, single-writer `@coordinator` + read-only `@verifier` swarm discipline, Claimed-Card Immutability, `_eos/OWNER_INBOX.md`, and session capture.
+- **[instructions/AGENTS.example.md](instructions/AGENTS.example.md)** — Concise starter template to merge into your project's `AGENTS.md` (Antigravity / Codex), `CLAUDE.md` (Claude Code), or `.cursor/rules/eos.mdc` (Cursor).
+
+---
+
+## Dashboard Chat Models & Rolling Context
+
+- **Default (`local`, $0, offline):** Works out of the box with zero API keys — answers structured queries and drafts `[Approve & Apply]` proposals directly from live EOS state.
+- **Bring your own model (`Settings` button in Dashboard):** Configure **Ollama**, **LM Studio** (with 1-click **Detect Local Models**), **OpenRouter**, **OpenAI**, **Anthropic**, **Google Gemini**, or any custom OpenAI-compatible server.
+- **Zero-leak key handling:** Settings live outside Git (`~/.eos/settings.json` for global defaults, optional per-repo override in gitignored `.eos-chat/settings.json`) and store **environment variable names** (e.g. `OPENROUTER_API_KEY`), never raw API keys.
+- **Rolling phased memory:** Chat turns persist per repo in gitignored `.eos-chat/sessions/phase-NNN.jsonl`. When a phase approaches its configurable soft token budget (or when you click **`+ Phase`**), EOS seals the phase into a compact `phase-NNN.summary.md` handoff capsule, opens `phase-(N+1)`, and searches across all prior phases automatically — so the chat never runs out of context and survives reloads.
+
+---
+
+## Documentation
+
+- [QUICKSTART.md](QUICKSTART.md) — 5-minute CLI walkthrough
+- [docs/INSTALLATION.md](docs/INSTALLATION.md) — Fresh install, `--with-starter`, rule wiring, and safe `--upgrade`
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
+- [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.2.0` → `v0.4.0`)
+- [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
+
+---
+
+## Operational Boundaries
+
+EOS is a local workflow, evidence, and coordination tool — not a distributed job scheduler or hosted multi-tenant service. Individual `epic.py` file writes are crash-atomic (`tempfile` + `fsync` + `os.replace`) with advisory POSIX `flock` locking, while multi-file checkpoints remain coordinated single-writer updates. The local EOS Dashboard (`epic.py site serve`) binds strictly to loopback (`127.0.0.1`) with no user authentication; it is read-only by default, and `--writable` opts into the CSRF-protected (`X-EOS-CSRF` + loopback `Origin`) local Human Control Plane.
+
+---
+
+## License
+
+EOS is open source under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** (`Copyright (c) 2026 Nova Spivack`).
+
+- **Free for personal and commercial projects:** Individuals, researchers, startups, and enterprises can freely install and use EOS as a development/workflow tool inside their personal or commercial repositories — running `eos/epic.py` to manage your repo does **not** make your own application code AGPL.
+- **Copyleft protection against closed forks & hosted SaaS:** Anyone who distributes a modified version of EOS or operates a modified network/SaaS version of EOS must release the full source code of their modifications under AGPL-3.0.
+- **Commercial dual licensing:** Separate commercial licenses (for non-AGPL enterprise terms, proprietary derivatives, or commercial hosted offerings) are available from the copyright holder.

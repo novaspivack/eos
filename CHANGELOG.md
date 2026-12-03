@@ -1,0 +1,69 @@
+# Changelog
+
+## 0.4.0 — 2026-12-02
+
+Adds model-agnostic multi-provider Dashboard Chat Settings (`framework/eos_chat_store.py`,
+`GET/POST /api/settings`, `GET /api/settings/detect-models`, and the Dashboard Settings
+modal), supporting Local Deterministic (`$0`, default — never assumes Gemini), Ollama,
+LM Studio (with 1-click loopback model auto-detection), OpenRouter, OpenAI, Anthropic,
+Google Gemini, and custom OpenAI-compatible endpoints while persisting only environment
+variable names outside Git (`~/.eos/settings.json` + optional per-repo override in
+gitignored `.eos-chat/settings.json`). Adds the Rolling Phased Chat Archive
+(`<repo>/.eos-chat/sessions/phase-NNN.jsonl` + `phase-NNN.summary.md`) with persistent
+reloadable history, live token budget meter, automatic and manual phase rollover
+(`POST /api/chat/new-phase`), cross-phase full-text search (`GET /api/chat/search`),
+archived-phase RAG retrieval, and relevance-ranked EOS snapshot context for 300+ card
+repositories. Also adds `scripts/install.py --with-starter` (4-card onboarding epic
+`specs/EPIC_000_EOS`), dogfooded EOS roadmap specs under `specs/` (excluded from
+installs), auto-fit DAG initial zoom, GNU Affero General Public License v3.0 (`LICENSE`),
+and a polished `README.md` with public-safe dashboard screenshots.
+
+## 0.3.1 — 2026-12-02
+
+Adds automatic agent session capture (`session_tool`, `session_id`, `chat_title`) on
+`epic.py status <ID> in_progress --agent ...` across Antigravity, Cursor, Claude Code,
+and Codex, plus a read-only secret-redacted live transcript peek endpoint
+(`GET /api/transcript?uid=...`) and tool-aware jump/copy buttons (`conversation://`,
+`cursor://file/...`, `claude --resume`, `codex resume`) inside the EOS Dashboard
+card inspector.
+
+## 0.3.0 — 2026-12-02
+
+Adds the opt-in Human Control Plane (`epic.py site serve --writable`), Claimed-Card
+Immutability Guard, `_eos/OWNER_INBOX.md` (`epic.py inbox list|add|ack`), `priority`
+and `hold` card controls wired directly into `epic.py ready`/`brief`/`state`/`checkpoint`,
+distinct visual treatment for agent-claimed cards across Overview/Kanban/DAG,
+drag-to-prioritize for unclaimed cards, Quick-Add modal, and a guardrailed EOS
+Assistant chat drawer (offline grounded engine + optional Paid-Tier Gemini REST
+with `[Approve & Apply]` proposals and server-side claimed-card enforcement).
+
+## 0.2.0 — 2026-12-02
+
+Adds crash-safe single-file atomic writes (`framework/_atomic.py`), extensible
+multi-stream repository discovery (`framework/streams.py`), a zero-dependency
+read-only HTML EOS Dashboard & Site (`epic.py site build` and strict-loopback
+`epic.py site serve` across Overview, Kanban By-Stream/By-Status, Epics & Specs,
+Interactive Dependency Graph, Knowledge Graph & Universal Search, and Decisions &
+Evidence Audit), gitignored local private-stream config (`eos_local_streams.yaml`)
+with `--exclude-private` export isolation, non-destructive `scripts/install.py --upgrade`,
+starter `EOS_HOME.md` and `WATCHLIST.md` templates, and the complete repo-independent
+EOS Agent Operating Rules (`instructions/EOS_AGENT_RULES.md`) with localization
+checklist. Verified with 179 passing pytest tests, strict reference-example validation,
+and headless Chrome visual QA.
+
+## 0.1.1 — 2026-11-24
+
+Adds optional generic worktree examples for previewed creation at a pinned commit,
+repository inspection and conservative Git-only handoff checks. Repeated matching
+creation is a no-op; collisions and changed bases fail. Includes synthetic real-Git
+tests and target-project agent guidance. No cleanup, merge, commit, fetch, push or
+card-status automation. Core worktree integration remains disabled.
+
+## 0.1.0 — 2026-11-24
+
+Initial private standalone distribution of EOS. Preserves the reusable workflow,
+evidence, claim-store and federation capabilities from inspected source snapshots;
+adds a generic installation, synthetic example and tested operating instructions.
+Ships the stronger optional namespaced artifact lifecycle and a separate legacy
+compatibility module. Generalizes project identity and owner labels. Keeps project
+state and private provenance out of the distribution. No public license selected.

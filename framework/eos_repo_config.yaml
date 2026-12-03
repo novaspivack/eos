@@ -1,0 +1,17 @@
+repo_id: example-project
+approval_authority: Project Owner
+epic_id:
+  pattern: ^EPIC_(?P<num>\d+)_(?P<suffix>[A-Z0-9]{3})$
+  allow_lowercase_folder: false
+  logical_id_map: {}
+push_policy: no_push
+worktree:
+  enabled: false
+validate:
+  worktree_check: false
+  plugins: [optional_audit, paper_changes]
+render:
+  plugins: [optional_audit, paper_changes]
+brief:
+  footer_template: portable
+tool_path: framework/epic.py

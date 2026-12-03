@@ -1,0 +1,158 @@
+[
+  {
+    "test": "_wgit",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "git_epic",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "ledger_env",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_brief_assembly",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_brief_footer_carries_the_lane_and_standing_ruling_guidelines",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_comments_not_declarations",
+    "reason": "Tests repository-specific reconciliation/backfill helper intentionally excluded; lexical inventory explicitly does not certify declarations or proof semantics."
+  },
+  {
+    "test": "test_copy_references_nothing_under_upstream",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_default_config_is_project_physics_with_project_footer",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_done_guard_looks_at_changes_merges_and_unpushed_commits_only",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "test_done_guard_refuses_in_error_mode_unless_accepted_or_cleared",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "test_done_guard_warns_in_warn_mode_and_records_it",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "test_every_real_eos_folder_validates",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_footer_template_naming_upstream_is_refused",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_foreign_mentions_not_local",
+    "reason": "Tests repository-specific reconciliation/backfill helper intentionally excluded; lexical inventory explicitly does not certify declarations or proof semantics."
+  },
+  {
+    "test": "test_init_templates_carry_the_conventions_practised_in_real_epics",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_ledger_cards_stay_out_of_the_work_queue",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_card_status_rules",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_inventory_drift_is_an_error",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_inventory_ids_and_paths",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_audit_papers_and_roles",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_pu_papers_line_is_required_and_checked",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_real_epic_is_complete_and_current",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_render_writes_touched_by_and_summary",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_severity_rule",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_stale_sections_are_currency_findings",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_unknown_paper_id_fails_loudly",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_paper_ledger_validator_field_checks",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_rule_and_tool_docstring_carry_the_guards",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_state_auto_section_shows_worktree_count_and_validate_ignores_its_age",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "test_status_cli_takes_accept_worktree",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "test_table_rows_are_individual_and_keep_section_context",
+    "reason": "Tests repository-specific reconciliation/backfill helper intentionally excluded; lexical inventory explicitly does not certify declarations or proof semantics."
+  },
+  {
+    "test": "test_templates_carry_standing_rulings_delegation_and_checkpoint",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_project_audit_cards_have_relevant_papers_artifacts_sandbox",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_project_every_card_has_issue_flag_and_matches_classification",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_project_is_issue_card_excludes_paper_edit_wave",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_project_issue_block_required_on_issue_cards",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_validate_reports_cap_breaches_as_warnings_only",
+    "reason": "Requires upstream worktree-management helper scripts not available in authorized personal framework; integration disabled and fails closed if enabled."
+  },
+  {
+    "test": "test_validate_warns_when_a_done_card_still_names_a_registered_tree",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  },
+  {
+    "test": "test_upstream_environment_variables_are_ignored",
+    "reason": "Project-specific source paths, configuration, footer, templates, or live research state; standalone equivalents cover portable behavior."
+  }
+]

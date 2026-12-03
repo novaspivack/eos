@@ -1,0 +1,136 @@
+{
+  "date": "2026-11-24",
+  "implementation": "New generic example informed by EOS metadata, interfaces, synthetic tests and operating guidance. No helper implementation copied.",
+  "source_helper_implementations_found": false,
+  "source_files_unchanged_at_final_verification": true,
+  "core_integration_enabled": false,
+  "sources": [
+    {
+      "source_id": "worktree-context-01",
+      "snapshot_id": "snapshot-A",
+      "repository_head": "6b5678585eed9fec411a54578de2a8126e996b7b",
+      "source_sha256": "d5e5a9b54f008a6f45605552250e4a6714b69b05f4cd095c63f594de1cd77e86",
+      "tracked_in_head": false,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-02",
+      "snapshot_id": "snapshot-A",
+      "repository_head": "6b5678585eed9fec411a54578de2a8126e996b7b",
+      "source_sha256": "fc2dd1daabbadc6d49fbd8ca8600fd2638936f00c5182485e96752c860c2f0a9",
+      "tracked_in_head": false,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-03",
+      "snapshot_id": "snapshot-A",
+      "repository_head": "6b5678585eed9fec411a54578de2a8126e996b7b",
+      "source_sha256": "f93bee3d8d200f22915fb1761bbf1331582cc9f289f8d8a816dd2d3d28198169",
+      "tracked_in_head": false,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-04",
+      "snapshot_id": "snapshot-A",
+      "repository_head": "6b5678585eed9fec411a54578de2a8126e996b7b",
+      "source_sha256": "de84e64f65e712a456844b784e4265e74735dbfe0d3a36d02519df80efd5c1f4",
+      "tracked_in_head": false,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-05",
+      "snapshot_id": "snapshot-A",
+      "repository_head": "6b5678585eed9fec411a54578de2a8126e996b7b",
+      "source_sha256": "95de67954c762d6e02d8867f61d996d5c9fbbee4a8ed0056ab469b251cc91196",
+      "tracked_in_head": false,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-06",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "7d5e2e6ea17a08e66e6d0112210ad9cc9b1b74a2260d04de9042fbdd39f91a5f",
+      "tracked_in_head": true,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-07",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "5db499610a025c0ff47e532ed476ef6c7c4a216d6a43f66a1cf4e2c362fc41b3",
+      "tracked_in_head": true,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-08",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "961d949c47659b5ddb2cda6fca2cc536405141aa0ae8e06231190e400aa8590a",
+      "tracked_in_head": true,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-09",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "00cbb735562c49ea0b1260a5dbea2d0a87d71b707c4244f5df87ad091960dad2",
+      "tracked_in_head": false,
+      "working_bytes_match_head": false
+    },
+    {
+      "source_id": "worktree-context-10",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "53cfc5cbaa5717709fe413a9b69724cf2ce9decc162bbc1f676ebe5902b2c453",
+      "tracked_in_head": true,
+      "working_bytes_match_head": true
+    },
+    {
+      "source_id": "worktree-context-11",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "c41809b3353fc51b6ef0c5d3257ccfcd641aa549a42be2588d381ef65cc639d6",
+      "tracked_in_head": true,
+      "working_bytes_match_head": true
+    },
+    {
+      "source_id": "worktree-context-12",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "2fd80ac88f6c73e53a05cab561dd0c1e9f728188c9058a29b3a42de4919f23ff",
+      "tracked_in_head": true,
+      "working_bytes_match_head": true
+    },
+    {
+      "source_id": "worktree-context-13",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "de84e64f65e712a456844b784e4265e74735dbfe0d3a36d02519df80efd5c1f4",
+      "tracked_in_head": true,
+      "working_bytes_match_head": true
+    },
+    {
+      "source_id": "worktree-context-14",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "82fbb235d01e154569fb5c3d5447668646c08b8646d8daef529f6d6073c6382e",
+      "tracked_in_head": true,
+      "working_bytes_match_head": true
+    },
+    {
+      "source_id": "worktree-context-15",
+      "snapshot_id": "snapshot-B",
+      "repository_head": "5b16700ba361b7dd46eaf81ce6b24a84df03e834",
+      "source_sha256": "48ffdb8521fbcd09498e815f2652a4cc9379ec606c884f92a77180893f1ccc88",
+      "tracked_in_head": true,
+      "working_bytes_match_head": true
+    }
+  ],
+  "detailed_mapping": "Local .private-provenance/ only; excluded from version control and distributions.",
+  "official_references": [
+    "https://git-scm.com/docs/git-worktree",
+    "https://git-scm.com/docs/git-status",
+    "https://git-scm.com/docs/git-rev-parse",
+    "https://git-scm.com/docs/git-merge-base"
+  ]
+}

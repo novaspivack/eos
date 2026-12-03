@@ -1,0 +1,237 @@
+"""Repository configuration for the standalone EOS framework (loaded by epic.py)."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+_CONFIG: dict[str, Any] | None = None
+_TOOL_DIR = Path(__file__).resolve().parent
+DEFAULT_CONFIG_PATH = _TOOL_DIR / "eos_repo_config.yaml"
+DEFAULT_LOCAL_STREAMS_PATH = _TOOL_DIR / "eos_local_streams.yaml"
+FOOTERS_DIR = _TOOL_DIR / "footers"
+
+# Environment variables carry a EXAMPLE_ prefix so a variable exported for UPSTREAM's own
+# EOS tool (which reads EOS_WORKTREE_GUARD and EOS_VALIDATE_WORKTREE_CHECK) can never
+# change this copy's behaviour, and nothing set for this copy can change UPSTREAM's.
+# Repository-local namespace keeps a shared core isolated across installations.
+_prefix_file = _TOOL_DIR / "ENV_PREFIX"
+_ENV_PREFIX = _prefix_file.read_text().strip() if _prefix_file.exists() else "EXAMPLE"
+if not re.fullmatch(r"[A-Z][A-Z0-9_]*", _ENV_PREFIX):
+    raise ValueError("invalid EOS environment prefix")
+CONFIG_ENV_VAR = f"{_ENV_PREFIX}_EOS_CONFIG"
+WORKTREE_GUARD_ENV_VAR = f"{_ENV_PREFIX}_EOS_WORKTREE_GUARD"
+VALIDATE_WORKTREE_CHECK_ENV_VAR = f"{_ENV_PREFIX}_EOS_VALIDATE_WORKTREE_CHECK"
+
+
+class EosConfigError(Exception):
+    """The repo config is missing or does not set something the tool needs."""
+
+
+def config_path() -> Path:
+    env = os.environ.get(CONFIG_ENV_VAR, "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    return DEFAULT_CONFIG_PATH
+
+
+def load_config() -> dict[str, Any]:
+    global _CONFIG
+    if _CONFIG is not None:
+        return _CONFIG
+    path = config_path()
+    if not path.is_file():
+        raise EosConfigError(
+            f"EOS repo config not found at {path} "
+            f"({'set by ' + CONFIG_ENV_VAR if os.environ.get(CONFIG_ENV_VAR, '').strip() else 'default path'}). "
+            f"Restore {DEFAULT_CONFIG_PATH} or point {CONFIG_ENV_VAR} at an existing config file."
+        )
+    with path.open(encoding="utf-8") as fh:
+        loaded = yaml.safe_load(fh)
+    if not isinstance(loaded, dict):
+        raise EosConfigError(f"EOS repo config {path} must be a YAML mapping, got {type(loaded).__name__}")
+    _CONFIG = loaded
+    return _CONFIG
+
+
+def epic_id_re() -> re.Pattern[str]:
+    cfg = load_config().get("epic_id") or {}
+    pat = cfg.get("pattern") or r"^EPIC_\d+_[A-Z0-9]{3}$"
+    return re.compile(pat)
+
+
+def moved_to_re() -> re.Pattern[str]:
+    epic_part = r"EPIC_\d+_[A-Z0-9]{3}"
+    card = r"(?:S[1-9][0-9]*|X|Z|D|COND|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
+    return re.compile(rf"^({epic_part})/({card})$")
+
+
+def worktree_enabled() -> bool:
+    wt = load_config().get("worktree") or {}
+    return bool(wt.get("enabled", True))
+
+
+def worktree_validate() -> bool:
+    val = load_config().get("validate") or {}
+    if not worktree_enabled():
+        return False
+    return bool(val.get("worktree_check", True))
+
+
+def logical_epic_id(folder: Path) -> str | None:
+    cfg = load_config().get("epic_id") or {}
+    mapping = cfg.get("logical_id_map") or {}
+    if folder.name in mapping:
+        return str(mapping[folder.name])
+    m = re.match(r"^(EPIC_\d+_[A-Z0-9]{3})", folder.name)
+    if m:
+        return m.group(1)
+    if cfg.get("allow_lowercase_folder"):
+        fp = cfg.get("folder_pattern") or r"^epic_(?P<num>\d+)_(?P<rest>.+)$"
+        fm = re.match(fp, folder.name)
+        if fm and mapping:
+            return mapping.get(folder.name)
+    return None
+
+
+def folder_matches_epic_id(root: Path, epic_id: str) -> bool:
+    if root.name == epic_id or root.name.startswith(epic_id + "_"):
+        return True
+    cfg = load_config().get("epic_id") or {}
+    if not cfg.get("allow_lowercase_folder"):
+        return False
+    logical = logical_epic_id(root)
+    return logical == epic_id
+
+
+def epic_display_name(epic_root: Path) -> str:
+    logical = logical_epic_id(epic_root)
+    if logical:
+        return logical
+    m = re.match(r"^(EPIC_\d+_[A-Z0-9]{3})", epic_root.name)
+    return m.group(1) if m else epic_root.name
+
+
+def safety_footer() -> str:
+    """The binding safety footer for agent briefs, read from footers/<brief.footer_template>.md.
+
+    There is no default footer: a brief without the configured project rules
+    must not be produced.
+    """
+    path_cfg = config_path()
+    name = (load_config().get("brief") or {}).get("footer_template")
+    if not isinstance(name, str) or not name.strip():
+        raise EosConfigError(
+            f"{path_cfg} does not set brief.footer_template; set it to the name of a file in {FOOTERS_DIR} "
+            f"without the .md suffix (for this repo: `brief: {{footer_template: portable}}`)"
+        )
+    footer = FOOTERS_DIR / f"{name.strip()}.md"
+    if not footer.is_file():
+        available = sorted(p.stem for p in FOOTERS_DIR.glob("*.md"))
+        raise EosConfigError(
+            f"{path_cfg} sets brief.footer_template: {name!r}, but {footer} does not exist "
+            f"(available: {', '.join(available) or 'none'})"
+        )
+    return footer.read_text(encoding="utf-8")
+
+
+def map_legacy_status(raw: str) -> tuple[str, list[str]]:
+    """Map epic 105 (and legacy) status strings to EOS status + tags."""
+    cfg = load_config()
+    ext = cfg.get("status_extensions") or {}
+    text = raw.strip().upper()
+    tags: list[str] = []
+    if text in ("HELD", "PARKED", "CONDITIONAL"):
+        key = text.lower()
+        eos = ext.get(key, "deferred")
+        tags.append(key)
+        return eos, tags
+    if text in ("PLANNED", "TODO"):
+        return ext.get("planned", "todo"), tags
+    if text in ("DONE", "COMPLETE"):
+        return ext.get("done", "done"), tags
+    if text in ("IN PROGRESS", "IN_PROGRESS"):
+        return "in_progress", tags
+    if text == "BLOCKED":
+        return "blocked", tags
+    return raw.lower() if raw else "todo", tags
+
+
+def local_streams_path(base_config_path: Path | None = None) -> Path:
+    """Return the optional gitignored local-streams YAML file beside the repo config."""
+    cfg = base_config_path or config_path()
+    return cfg.parent / "eos_local_streams.yaml"
+
+
+def load_streams_config(
+    *,
+    base_config_path: Path | None = None,
+    extra_config_path: Path | None = None,
+) -> dict[str, Any]:
+    """Load stream & site configuration, merging optional gitignored local streams.
+
+    Returns a dict with ``streams`` (list of stream dicts), ``site`` (dict),
+    and ``auto_discover`` (bool | None). Missing optional local-streams files are
+    ignored cleanly; malformed YAML raises ``EosConfigError``.
+    """
+    cfg_file = base_config_path or config_path()
+    if cfg_file.is_file():
+        with cfg_file.open(encoding="utf-8") as fh:
+            primary = yaml.safe_load(fh) or {}
+        if not isinstance(primary, dict):
+            raise EosConfigError(f"EOS repo config {cfg_file} must be a YAML mapping")
+    else:
+        primary = {}
+
+    streams: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    def _merge_stream_list(raw_streams: Any, *, source_label: str, default_private: bool) -> None:
+        if raw_streams is None:
+            return
+        if not isinstance(raw_streams, list):
+            raise EosConfigError(f"{source_label}: 'streams' must be a YAML list")
+        for idx, entry in enumerate(raw_streams):
+            if not isinstance(entry, dict):
+                raise EosConfigError(f"{source_label}: streams[{idx}] must be a mapping")
+            item = dict(entry)
+            if "private" not in item and default_private:
+                item["private"] = True
+            sid = str(item.get("id") or "").strip()
+            if sid and sid in seen_ids:
+                streams[:] = [s for s in streams if str(s.get("id") or "").strip() != sid]
+            if sid:
+                seen_ids.add(sid)
+            streams.append(item)
+
+    _merge_stream_list(primary.get("streams"), source_label=str(cfg_file), default_private=False)
+
+    site_cfg = dict(primary.get("site") or {}) if isinstance(primary.get("site"), dict) else {}
+    auto_discover = site_cfg.get("auto_discover")
+
+    local_file = local_streams_path(cfg_file)
+    for opt_path, default_priv in ((local_file, True), (extra_config_path, False)):
+        if opt_path is None or not opt_path.is_file():
+            continue
+        with opt_path.open(encoding="utf-8") as fh:
+            extra = yaml.safe_load(fh) or {}
+        if not isinstance(extra, dict):
+            raise EosConfigError(f"EOS streams config {opt_path} must be a YAML mapping")
+        _merge_stream_list(extra.get("streams"), source_label=str(opt_path), default_private=default_priv)
+        if isinstance(extra.get("site"), dict):
+            site_cfg.update(extra["site"])
+            if "auto_discover" in extra["site"]:
+                auto_discover = extra["site"]["auto_discover"]
+
+    return {
+        "repo_id": str(primary.get("repo_id") or cfg_file.parent.parent.name),
+        "approval_authority": str(primary.get("approval_authority") or "Project Owner"),
+        "streams": streams,
+        "has_primary_streams": bool(primary.get("streams")),
+        "site": site_cfg,
+        "auto_discover": auto_discover,
+    }

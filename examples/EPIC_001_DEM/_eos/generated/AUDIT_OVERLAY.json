@@ -1,0 +1,39 @@
+{
+  "caution": "Scientific verdicts are separate from card status/change_status. Done/deferred is not scientific resolution. NEEDS_REVIEW bindings are stale or invalid: do not reuse their last verdict as current. Conditional results retain their stated hypotheses; consult source sections. Claim edges are review prerequisites, not proof implications or automatic refutation propagation.",
+  "claims": [
+    {
+      "aliases": [
+        "example"
+      ],
+      "binding_status": "CURRENT",
+      "current_resolution": "open",
+      "current_verdict": "open",
+      "dependency_warnings": [],
+      "depends_on": [],
+      "id": "DEMO-001",
+      "owners": [
+        "S2-01"
+      ],
+      "papers": [],
+      "problems": [],
+      "refs": [
+        {
+          "actual_sha256": "35582f36c902eeff5de685493b2e95e6bdaadacce6bac51ac167b770922dd283",
+          "heading": "Demonstration finding",
+          "path": "evidence/example.md",
+          "sha256": "35582f36c902eeff5de685493b2e95e6bdaadacce6bac51ac167b770922dd283"
+        }
+      ],
+      "remaining": "Human review remains required.",
+      "resolution": "open",
+      "reuse": "Use only to learn the tool.",
+      "summary": "Illustrates a bound evidence section.",
+      "title": "Synthetic example finding",
+      "verdict": "open"
+    }
+  ],
+  "issues": [],
+  "schema_version": 1,
+  "updated": "2026-11-24",
+  "validation_errors": []
+}

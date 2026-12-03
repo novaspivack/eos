@@ -1,0 +1,122 @@
+# Project instructions using EOS
+
+> **Full Agent Operating Rules:** See `framework/EOS_AGENT_RULES.md` (installed as `eos/EOS_AGENT_RULES.md`) for the complete, repo-independent EOS rulebook and localization checklist (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`). EOS relies on these agent rules being active in your project instructions (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`).
+
+## Start and resume
+
+Begin with `specs/EOS_HOME.md`, the short project handoff. Identify the current scope,
+owner, next action and explicit holds. Read the owning epic's `_eos/STATE.md`,
+`_eos/EPIC.md`, `_eos/PLAN.md`, relevant `_eos/DECISIONS.md` entries and work card.
+After a restart or context reset, reopen these records; a running card is not new authorization.
+
+Generate the relevant brief before work:
+
+```sh
+python framework/epic.py brief S1-01 --epic specs/EPIC_001_DEM
+```
+
+If a knowledge configuration is installed, query it and read the returned bound sources:
+
+```sh
+python framework/knowledge.py query --config path/to/knowledge.yaml --query topic --limit 10
+```
+
+Do not infer authorization or truth from a search result, generated view, old handoff,
+done card, successful build or dependency edge. Verify actual source bytes, commit,
+working-tree differences and relevant scope. Missing coverage is unknown.
+
+## Work ownership and source discipline
+
+Use one active writer per epic for Markdown records. Give independent workers bounded,
+non-overlapping cards and explicit source paths, acceptance criteria and exclusions.
+Use card dependencies to sequence work. Keep technical implementation, independent
+review, artifact revision and external release as separate states.
+
+Do not weaken acceptance criteria to make a test pass. Preserve assumptions, rejected
+approaches, unresolved gaps and source versions. Never refresh an evidence hash merely
+to silence a stale-source warning: inspect the change and record renewed review.
+Source-owned findings remain in their originating project; downstream consumers record
+review receipts and receiving duties rather than rewriting upstream conclusions.
+
+## Checkpoint and handoff
+
+Record changed facts, evidence, results and remaining work in the owning card. Append
+decisions and historical entries rather than silently rewriting prior decisions. The
+orchestrator runs:
+
+```sh
+python framework/epic.py checkpoint --epic specs/EPIC_001_DEM
+```
+
+A checkpoint validates and stamps workflow state. Individual `epic.py` file writes
+are crash-atomic (tempfile + `fsync` + `os.replace`), while multi-file checkpoints
+remain coordinated single-writer updates (not multi-file ACID transactions or backups).
+Keep durable evidence and tested backups. Update the short `EOS_HOME.md` handoff when
+the active milestone or next action changes.
+
+To inspect all repo streams (epics, specs, ideas, CRM, watchlists, notes, knowledge
+graph, and decisions) visually without risking write contention, run:
+
+```sh
+python framework/epic.py site build --out .eos-site
+# or live read-only loopback viewer:
+python framework/epic.py site serve --port 8765
+```
+
+## Hybrid registry epics (deferred ideas and notes)
+
+When the owner asks to **"add this idea"**, **"remember this idea"**, or
+**"card this idea"** (or to maintain a separate structured **notes registry**),
+use one living hybrid registry epic (e.g., `DEFERRED/EPIC_<EEE>_IDE` for deferred
+ideas or `EPIC_<EEE>_NOT` for durable notes):
+
+- Keep one scannable master catalog `.md` (from `eos_templates/HYBRID_REGISTRY_CATALOG.md`)
+  with a `Promoted / Target` column and an optional Quick-Capture Parking Lot for
+  one-line sparks.
+- Create one compact card (`status: deferred`, `stage: D`) per substantial item with
+  searchable YAML `tags: [...]`, a concrete revisit trigger (or topic), and optional
+  links to detailed specs/notes.
+- **Same-turn promotion sync:** When a deferred idea becomes approved work in an
+  active spec or epic, mark the backlog card `status: moved` with
+  `moved_to: "<TARGET_EPIC>/<TARGET_CARD>"` (never delete it), update its
+  `Promoted / Target` pointer in the master catalog, and run `epic.py checkpoint`
+  on the registry epic. If analyzed and rejected, mark `status: dropped` with
+  rationale and note `Dropped (D-YYYYMMDD-NN)` in the catalog.
+- **Lightweight CRM, Watchlists & Chat Handoffs (`CRM` / `WCH` / `IDE` / `NOT`):**
+  Use standing ledger stages (`CRM`, `WCH`, `IDE`, `NOT`) with optional `related`,
+  `entity_type`, `contact`, `org`, `account`, `pipeline_stage`, `last_touch`,
+  `next_due`, and `external_refs` fields, and query active follow-ups via
+  `epic.py ledger --epic <PATH>`. Keep founder-confidential CRM records inside a
+  gitignored folder (e.g. `internal/founder-private/CRM/EPIC_001_CRM/`) and record
+  all active chat timers/schedules in `_eos/AUTOMATIONS.md` so fresh chats can
+  cancel old timers and re-register them without loss or duplication.
+
+## Authority and disclosure
+
+Follow the user's current authorization. This file and EOS status fields grant no new
+permission to spend, deploy, publish, send messages, delete history or change access.
+Keep source ownership, publication holds and private backup permissions distinct.
+Verify the exact repository owner, name and visibility before an authorized push.
+Never copy secrets or private project state into reusable examples. Use synthetic data.
+Before changing a record's schema or tool version, preserve a backup, document migration,
+and run preservation, conflict, recovery and compatibility tests.
+
+## Optional isolated worktrees
+
+If this project adopts EOS's separate worktree example, inspect its documentation
+and preview the exact repository, base commit, branch and destination before creation.
+Use a different branch/path per independent task and preserve uncommitted work in
+the original checkout. Keep one control checkout and writer for authoritative EOS
+cards; isolated code checkouts do not authorize divergent card histories.
+
+Record agent, absolute worktree path, branch and reviewed commit on the owning card.
+Stop the worker before inspecting a handoff. Keep Git ancestry, test evidence,
+acceptance and release authorization separate. An agent label is not authentication.
+Missing upstream configuration does not establish that work is unmerged. Preserve
+ignored/untracked files, failed creations and unresolved Git operations for review;
+never infer permission to delete, reset, merge or push from a successful check.
+
+The standalone example does not enable the core worktree checkpoint adapter. Keep
+`worktree.enabled` and `validate.worktree_check` false until a complete adapter has
+been implemented and tested. `--clear-agent` retains branch/path metadata;
+`--clear-worktree` is a metadata change after a separately verified disposition.

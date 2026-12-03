@@ -1,0 +1,200 @@
+[
+  {
+    "destination": "framework/epic.py",
+    "source_sha256": "de84e64f65e712a456844b784e4265e74735dbfe0d3a36d02519df80efd5c1f4",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "cfe0f3b5a437bfd88f4015b6c8fc049539bfb09049ca6418fba1753079d88dab",
+    "source_snapshot": "snapshot-A",
+    "source_file": "epic.py"
+  },
+  {
+    "destination": "framework/eos_config.py",
+    "source_sha256": "595335c51b02a67cbad5929ec60e8c7cfe28e664bf666b568d0de010fe75648f",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "a4438fc531c62edb7db1365ce7cf8456c442ad60270b5b5ffbe946539d7958f2",
+    "source_snapshot": "snapshot-A",
+    "source_file": "eos_config.py"
+  },
+  {
+    "destination": "framework/audit_state.py",
+    "source_sha256": "eb890223b51f53b4d22f2aae71b4c26e28eaf5645dc581d99e5581b3edfa6c48",
+    "tracked_at_inspection": false,
+    "modified_for_portability": false,
+    "packaged_sha256": "eb890223b51f53b4d22f2aae71b4c26e28eaf5645dc581d99e5581b3edfa6c48",
+    "source_snapshot": "snapshot-A",
+    "source_file": "audit_state.py"
+  },
+  {
+    "destination": "framework/claim_store.py",
+    "source_sha256": "e6ac457cd1db3855b48081be8dc9ceadcacf8671f95aeceb10b8aada52204363",
+    "tracked_at_inspection": false,
+    "modified_for_portability": false,
+    "packaged_sha256": "e6ac457cd1db3855b48081be8dc9ceadcacf8671f95aeceb10b8aada52204363",
+    "source_snapshot": "snapshot-A",
+    "source_file": "claim_store.py"
+  },
+  {
+    "destination": "framework/knowledge.py",
+    "source_sha256": "8b78e34c5c8ef2bf3ab35b92aee67501c9c40a1ef940a8d83288114fd69f87f8",
+    "tracked_at_inspection": false,
+    "modified_for_portability": false,
+    "packaged_sha256": "8b78e34c5c8ef2bf3ab35b92aee67501c9c40a1ef940a8d83288114fd69f87f8",
+    "source_snapshot": "snapshot-A",
+    "source_file": "knowledge.py"
+  },
+  {
+    "destination": "provenance/UPSTREAM_CORE_PIN.json",
+    "source_sha256": "c8fa6f5dcdf712edb1c4641cacf389f0e1bf4bff24ce3c0026fa042542808916",
+    "tracked_at_inspection": false,
+    "modified_for_portability": false,
+    "packaged_sha256": "c8fa6f5dcdf712edb1c4641cacf389f0e1bf4bff24ce3c0026fa042542808916",
+    "source_snapshot": "snapshot-A",
+    "source_file": "CORE_PIN.json"
+  },
+  {
+    "destination": "integrations/legacy_lifecycle/paper_trail_legacy.py",
+    "source_sha256": "2d182186c66fffe6d774b5f8359b0ef2bfc0248118264b88f6e5b54dc47eda40",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "69d2b61b7e7bc7f7d7402eea9a26c6cee92bffdd8de0beaefa37e96533d94489",
+    "source_snapshot": "snapshot-A",
+    "source_file": "paper_trail.py"
+  },
+  {
+    "destination": "framework/paper_trail.py",
+    "source_sha256": "b2ca960567c5c5187af80e069a9c8a4180f15e8670448ee5de03ac0382fa68d8",
+    "tracked_at_inspection": true,
+    "modified_for_portability": true,
+    "packaged_sha256": "09db9a49e01db8bed0eb0f81cdab6c70ffe4a7c8aa37bb00d4ac79b8d4f94bbf",
+    "source_snapshot": "snapshot-B",
+    "source_file": "paper_trail.py"
+  },
+  {
+    "destination": "framework/epic_plugins/paper_changes.py",
+    "source_sha256": "78054d3d7d6376816413a1297a567fce6bd3785e4069591ff305f98513f23a36",
+    "tracked_at_inspection": true,
+    "modified_for_portability": true,
+    "packaged_sha256": "51983a28b5feb50c9124a9e70049c5d5545e84dd990949db1e90d83d3417699a",
+    "source_snapshot": "snapshot-B",
+    "source_file": "paper_changes_adapter.py"
+  },
+  {
+    "destination": "framework/epic_plugins/scientific_audit.py",
+    "source_sha256": "7baeb064b31c35a465be4cfba43059f64ecdabe85dfb61aff6d7bdfcbf7f9c46",
+    "tracked_at_inspection": false,
+    "modified_for_portability": false,
+    "packaged_sha256": "7baeb064b31c35a465be4cfba43059f64ecdabe85dfb61aff6d7bdfcbf7f9c46",
+    "source_snapshot": "snapshot-A",
+    "source_file": "scientific_audit.py"
+  },
+  {
+    "destination": "framework/eos_templates/DECISIONS.md",
+    "source_sha256": "918117156fe5a8584ce2bd64401e6e03a13137c459c75b7eac2f82a383a6de04",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "c7cb36a41ce7e7f6c8c3a7de67da801f7eb806b53e82822494d740aede5b31c6",
+    "source_snapshot": "snapshot-A",
+    "source_file": "DECISIONS.md"
+  },
+  {
+    "destination": "framework/eos_templates/EPIC.light.md",
+    "source_sha256": "3446be4ff0c5cdb1ba9aadfea5e4f2d0df9fe546a834c31c77f59ebc07d0fd24",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "60c39249644c89b38db56bebbfb9ca54b2dea812a82f5d2451fa30361e3dd5c3",
+    "source_snapshot": "snapshot-A",
+    "source_file": "EPIC.light.md"
+  },
+  {
+    "destination": "framework/eos_templates/EPIC.md",
+    "source_sha256": "21b1df7280f66cc492e2b2d62d82c03fa753c6d9981f616525c3bfcde00d00ef",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "f3127f02c5523cb7aebd0ad89a3fdbafa2b09fa3ea294aa5ed459695b43b0c81",
+    "source_snapshot": "snapshot-A",
+    "source_file": "EPIC.md"
+  },
+  {
+    "destination": "framework/eos_templates/PAPER_CARD.md",
+    "source_sha256": "345042aac332d0a5786b5e767400941cdec0d77b1cd196f0a37ada02b631b6c3",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "bbbf47c34dc68c84c66ecbaefcd9f0d3f3ace32b45022da6e719838dc439684a",
+    "source_snapshot": "snapshot-A",
+    "source_file": "PAPER_CARD.md"
+  },
+  {
+    "destination": "framework/eos_templates/PLAN.md",
+    "source_sha256": "8d08f82b71867a9f883a251aa6fffc6d9b645a3ef096e4218806f295d1444973",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "2af9eb1e817a641fdec69893d44759e1d7d00834315614801267260a2550aec5",
+    "source_snapshot": "snapshot-A",
+    "source_file": "PLAN.md"
+  },
+  {
+    "destination": "framework/eos_templates/STATE.light.md",
+    "source_sha256": "52ef1a98a6c5016b234547b826b1667bcac4a7647e8e54b0266bfdb12525fa3c",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "2a7a378f32cd1e68bf6150ebfec10fef77f26b1deb48b408bea29390aa78449b",
+    "source_snapshot": "snapshot-A",
+    "source_file": "STATE.light.md"
+  },
+  {
+    "destination": "framework/eos_templates/STATE.md",
+    "source_sha256": "6add49a93d83837951104c1349c17f17b5b941d9a7b0c49d24da49e3a5807ab8",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "68773525d76bf09a8cfdf334949a4ed7e35a0facb0fe47eaba0a6789e1b4ae9d",
+    "source_snapshot": "snapshot-A",
+    "source_file": "STATE.md"
+  },
+  {
+    "destination": "framework/eos_templates/WORK_CARD.md",
+    "source_sha256": "ddc58023b61320d19d297bb4656fde469ed6cc1908a9d9e9f98ebddebf4002f5",
+    "tracked_at_inspection": false,
+    "modified_for_portability": true,
+    "packaged_sha256": "b315ad37a98cbdb744cb34f568a475d91c36cc67fc7072de63286bcfde86abe2",
+    "source_snapshot": "snapshot-A",
+    "source_file": "WORK_CARD.md"
+  },
+  {
+    "destination": "tests/test_audit_state.py",
+    "source_sha256": "f15afb0e955a46cde46fc23fb87ea45d4e032ff113fc95cb45e3f7d988046eca",
+    "tracked_at_inspection": true,
+    "modified_for_portability": true,
+    "packaged_sha256": "a056f55f657124bb0d7e2bf8728d3a785858f500f66eb62e9cdf318de10288c0",
+    "source_snapshot": "snapshot-B",
+    "source_file": "test_audit_state.py"
+  },
+  {
+    "destination": "tests/test_knowledge.py",
+    "source_sha256": "62281d9d52eeb38b31c55cf792692022a66dcee42685aedebbe9c286e6774ddb",
+    "tracked_at_inspection": true,
+    "modified_for_portability": true,
+    "packaged_sha256": "b7a5f3896e2afdfb5be71feffc54d4ee1f760f0935557f49037538eec524fe78",
+    "source_snapshot": "snapshot-B",
+    "source_file": "test_knowledge.py"
+  },
+  {
+    "destination": "tests/test_epic_os.py",
+    "source_sha256": "48ffdb8521fbcd09498e815f2652a4cc9379ec606c884f92a77180893f1ccc88",
+    "tracked_at_inspection": true,
+    "modified_for_portability": true,
+    "packaged_sha256": "2b76b561da72cbbf706418e8344ea24ad0b6700cbe32af37b63ae1a41b6f07bc",
+    "source_snapshot": "snapshot-B",
+    "source_file": "test_epic_os.py"
+  },
+  {
+    "destination": "tests/test_paper_lifecycle.py",
+    "source_sha256": "ebce62e5483a32eb0a2936460b2beffd9742037d4c278bf33817d819bec57db3",
+    "tracked_at_inspection": true,
+    "modified_for_portability": true,
+    "packaged_sha256": "df9c6fc74138bd76bf8f4216d237a5d391e5c908240513fd4556e2594c4dce64",
+    "source_snapshot": "snapshot-B",
+    "source_file": "test_paper_lifecycle.py"
+  }
+]

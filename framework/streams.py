@@ -1,0 +1,1459 @@
+"""Multi-stream EOS discovery, snapshot aggregation, DAG layering, and knowledge graph builder.
+
+Reads Git-native EOS epics, cards, specs, decisions, notes, Markdown tables
+(watchlists/catalogs), CRM/Ideas/Advisory streams, and optional ``knowledge.py``
+inventories into a single deterministic JSON-serializable snapshot for the EOS
+Dashboard & Site generator.
+
+Stdlib + PyYAML only; never mutates repository files.
+"""
+
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+import os
+import re
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+import eos_config
+
+try:
+    import audit_state as _audit_state
+except Exception:  # pragma: no cover - optional sibling module
+    _audit_state = None
+
+SKIP_DIRS = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".lake",
+    ".eos-site",
+    "_build",
+    "build",
+    "dist",
+    "backups",
+    "screenshots",
+    "logs",
+})
+
+STREAM_PALETTE: dict[str, str] = {
+    "epics": "#2563eb",
+    "ideas": "#9333ea",
+    "crm": "#0d9488",
+    "watchlist": "#d97706",
+    "notes": "#4f46e5",
+    "advisory": "#0891b2",
+    "marketing": "#db2777",
+    "knowledge": "#059669",
+    "other": "#64748b",
+}
+
+CARD_ID_REF_RE = re.compile(
+    r"\b(?:(EPIC_\d+_[A-Z0-9]{3})/)?((?:S[1-9][0-9]*|X|Z|D|COND|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
+)
+DECISION_REF_RE = re.compile(r"\bD-\d{8}-\d{2,}\b")
+URL_RE = re.compile(r"https?://[^\s)\]>\"'`]+")
+TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+MAX_EMBEDDED_MD_BYTES = 180_000
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "stream"
+
+
+def _rel_display(path: Path, repo_root: Path) -> str:
+    try:
+        return path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _safe_read_text(path: Path, max_bytes: int = MAX_EMBEDDED_MD_BYTES) -> tuple[str, bool]:
+    raw = path.read_bytes()
+    truncated = len(raw) > max_bytes
+    if truncated:
+        raw = raw[:max_bytes]
+    text = raw.decode("utf-8", errors="replace")
+    if truncated:
+        text += "\n\n_(Truncated for site preview; open source file for full content.)_"
+    return text, truncated
+
+
+def _strip_md_inline(text: str) -> str:
+    s = MD_LINK_RE.sub(r"\1", text)
+    s = re.sub(r"[`*~]+", "", s)
+    # Strip Markdown italic _word_ only at non-identifier boundaries, preserving snake_case / IDs like EPIC_001_P0V
+    s = re.sub(r"(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])", r"\1", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _extract_title_and_headings(text: str, fallback: str) -> tuple[str, list[dict[str, Any]], str]:
+    lines = text.splitlines()
+    idx = 0
+    if lines and lines[0].strip() == "---":
+        idx = 1
+        while idx < len(lines) and lines[idx].strip() != "---":
+            idx += 1
+        idx += 1
+    title = fallback
+    headings: list[dict[str, Any]] = []
+    excerpt_lines: list[str] = []
+    in_fence = False
+    for line_no, raw in enumerate(lines[idx:], start=idx + 1):
+        stripped = raw.strip()
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = re.match(r"^(#{1,4})\s+(.+?)\s*$", raw)
+        if m:
+            level = len(m.group(1))
+            clean = _strip_md_inline(m.group(2))
+            if level == 1 and title == fallback:
+                title = clean
+            headings.append({"level": level, "text": clean, "line": line_no})
+            continue
+        if stripped and not stripped.startswith(("|", "---", "<!--")) and len(excerpt_lines) < 3:
+            excerpt_lines.append(_strip_md_inline(stripped))
+    excerpt = " ".join(excerpt_lines)[:260]
+    return title, headings, excerpt
+
+
+def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            raw_fm = "\n".join(lines[1:i])
+            body = "\n".join(lines[i + 1 :]).lstrip("\n")
+            try:
+                parsed = yaml.safe_load(raw_fm) or {}
+                if isinstance(parsed, dict):
+                    return {str(k): v for k, v in parsed.items()}, body
+            except yaml.YAMLError:
+                return {}, body
+            return {}, body
+    return {}, text
+
+
+def _split_table_row(line: str) -> list[str]:
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith(r"\|"):
+        s = s[:-1]
+    cells: list[str] = []
+    buf: list[str] = []
+    escaped = False
+    for ch in s:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    if escaped:
+        buf.append("\\")
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def parse_markdown_tables(text: str) -> list[dict[str, Any]]:
+    """Extract all GFM Markdown tables (with nearest section heading) from ``text``."""
+    lines = text.splitlines()
+    tables: list[dict[str, Any]] = []
+    current_section = ""
+    in_fence = False
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        stripped = raw.strip()
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            i += 1
+            continue
+        if in_fence:
+            i += 1
+            continue
+        hm = re.match(r"^#{1,4}\s+(.+?)\s*$", raw)
+        if hm:
+            current_section = _strip_md_inline(hm.group(1))
+            i += 1
+            continue
+        if "|" in raw and i + 1 < len(lines) and TABLE_SEP_RE.match(lines[i + 1]):
+            headers = [_strip_md_inline(h) for h in _split_table_row(raw)]
+            i += 2
+            rows: list[dict[str, str]] = []
+            while i < len(lines) and "|" in lines[i] and lines[i].strip():
+                if TABLE_SEP_RE.match(lines[i]):
+                    i += 1
+                    continue
+                vals = _split_table_row(lines[i])
+                row: dict[str, str] = {}
+                for idx, h in enumerate(headers):
+                    key = h or f"Col {idx + 1}"
+                    row[key] = vals[idx] if idx < len(vals) else ""
+                if any(v.strip() for v in row.values()):
+                    rows.append(row)
+                i += 1
+            if headers and rows:
+                tables.append({"section": current_section, "headers": headers, "rows": rows})
+            continue
+        i += 1
+    return tables
+
+
+def _infer_epic_category(epic_id: str, rel_path: str) -> str:
+    upper_id = epic_id.upper()
+    upper_path = rel_path.upper()
+    if "_CRM" in upper_id or "/CRM/" in upper_path:
+        return "crm"
+    if "_IDE" in upper_id:
+        return "ideas"
+    if "_WCH" in upper_id:
+        return "watchlist"
+    if "_NOT" in upper_id:
+        return "notes"
+    if "_MKT" in upper_id:
+        return "marketing"
+    if "_TIM" in upper_id or "ADVISORY" in upper_path:
+        return "advisory"
+    return "epics"
+
+
+def _discover_epic_dirs(base_dir: Path, *, max_depth: int = 5) -> list[Path]:
+    """Find all directories under ``base_dir`` containing ``_eos/EPIC.md``."""
+    found: list[Path] = []
+    if not base_dir.is_dir():
+        return found
+    base_depth = len(base_dir.resolve().parts)
+    for dirpath, dirnames, _filenames in os.walk(base_dir, followlinks=False):
+        current = Path(dirpath)
+        depth = len(current.resolve().parts) - base_depth
+        if (current / "_eos" / "EPIC.md").is_file():
+            found.append(current)
+            # Do not descend into _eos or nested generated dirs of this epic
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d not in SKIP_DIRS and d != "_eos" and not (current / d).is_symlink()
+            ]
+            continue
+        if depth >= max_depth:
+            dirnames[:] = []
+            continue
+        dirnames[:] = [
+            d for d in sorted(dirnames)
+            if d not in SKIP_DIRS and not (current / d).is_symlink()
+        ]
+    return sorted(found, key=lambda p: p.as_posix())
+
+
+def _auto_discover_streams(repo_root: Path) -> list[dict[str, Any]]:
+    """Zero-config stream discovery when ``eos_repo_config.yaml`` defines no streams."""
+    streams: list[dict[str, Any]] = []
+    epics = _discover_epic_dirs(repo_root, max_depth=5)
+
+    grouped: dict[str, list[Path]] = collections.defaultdict(list)
+    for ep_dir in epics:
+        rel = _rel_display(ep_dir, repo_root)
+        cat = _infer_epic_category(ep_dir.name, rel)
+        grouped[cat].append(ep_dir)
+
+    if grouped["epics"]:
+        streams.append({
+            "id": "epics",
+            "title": "Epics",
+            "kind": "epics_list",
+            "category": "epics",
+            "paths": [_rel_display(p, repo_root) for p in grouped["epics"]],
+            "private": False,
+            "description": "Auto-discovered EOS build and research epics.",
+        })
+
+    cat_meta = [
+        ("ideas", "Ideas Backlog", "Deferred ideas and future evaluations."),
+        ("crm", "CRM", "Contacts, partners, investors, and outreach ledger."),
+        ("watchlist", "Watchlist", "External tools, protocols, and standards watchlist."),
+        ("notes", "Notes", "Living notes and structured registries."),
+        ("advisory", "Advisory", "Advisory and strategic partner streams."),
+        ("marketing", "Marketing", "Narrative, launch copy, and positioning streams."),
+    ]
+    for cat_key, title, desc in cat_meta:
+        for idx, ep_dir in enumerate(grouped.get(cat_key, [])):
+            rel = _rel_display(ep_dir, repo_root)
+            is_priv = "founder-private" in rel.lower() or "private" in rel.lower()
+            sid = cat_key if idx == 0 else f"{cat_key}-{idx + 1}"
+            streams.append({
+                "id": sid,
+                "title": title if idx == 0 else f"{title} ({ep_dir.name})",
+                "kind": "epic_stream",
+                "category": cat_key,
+                "path": rel,
+                "private": is_priv,
+                "description": desc,
+            })
+
+    # Discover common watchlist & notes Markdown files if not already captured
+    watchlist_candidates = [
+        "internal/notes/STANDARDS_AND_TECH_WATCHLIST.md",
+        "notes/WATCHLIST.md",
+        "WATCHLIST.md",
+    ]
+    for rel_w in watchlist_candidates:
+        if (repo_root / rel_w).is_file():
+            streams.append({
+                "id": "tech-watchlist",
+                "title": "Watchlist",
+                "kind": "markdown_table",
+                "category": "watchlist",
+                "path": rel_w,
+                "private": False,
+                "description": "Tracked standards, tools, and protocols watchlist.",
+            })
+            break
+
+    for rel_n in ("internal/notes", "notes"):
+        note_dir = repo_root / rel_n
+        if note_dir.is_dir() and any(note_dir.glob("*.md")):
+            streams.append({
+                "id": "repo-notes",
+                "title": "Notes",
+                "kind": "markdown_dir",
+                "category": "notes",
+                "path": rel_n,
+                "private": False,
+                "description": "Repository notes and reference ledgers.",
+            })
+            break
+
+    return streams
+
+
+def _find_epic_specs(epic_root: Path, repo_root: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    master_doc: dict[str, Any] | None = None
+    specs: list[dict[str, Any]] = []
+
+    top_mds = sorted(
+        p for p in epic_root.glob("*.md")
+        if p.is_file() and not p.is_symlink()
+    )
+    for p in top_mds:
+        upper = p.name.upper()
+        text, truncated = _safe_read_text(p)
+        title, headings, excerpt = _extract_title_and_headings(text, p.stem)
+        doc = {
+            "id": p.stem,
+            "title": title,
+            "path": str(p.resolve()),
+            "rel_path": _rel_display(p, repo_root),
+            "headings": headings,
+            "excerpt": excerpt,
+            "markdown": text,
+            "truncated": truncated,
+            "is_master": ("MASTER_ORCHESTRATION" in upper or "INDEX" in upper or len(top_mds) == 1),
+        }
+        if master_doc is None and doc["is_master"]:
+            master_doc = doc
+        else:
+            specs.append(doc)
+
+    for subdir_name in ("specs", "evidence"):
+        sub = epic_root / subdir_name
+        if not sub.is_dir() or sub.is_symlink():
+            continue
+        for p in sorted(sub.rglob("*.md")):
+            if not p.is_file() or p.is_symlink():
+                continue
+            text, truncated = _safe_read_text(p)
+            title, headings, excerpt = _extract_title_and_headings(text, p.stem)
+            specs.append({
+                "id": p.stem,
+                "title": title,
+                "folder": subdir_name,
+                "path": str(p.resolve()),
+                "rel_path": _rel_display(p, repo_root),
+                "headings": headings,
+                "excerpt": excerpt,
+                "markdown": text,
+                "truncated": truncated,
+                "is_master": False,
+            })
+
+    return master_doc, specs
+
+
+def _extract_last_checkpoint(state_path: Path) -> str | None:
+    if not state_path.is_file():
+        return None
+    text = state_path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"Last checkpoint:\s*\*\*([^*]+)\*\*", text)
+    return m.group(1).strip() if m else None
+
+
+_EVIDENCE_LABEL_RE = re.compile(
+    r"^(?:rule|findings|spec|doc|report|test|file|deck|migration|log|artifact|proof|commit|pr|issue|url):",
+    re.IGNORECASE,
+)
+
+
+def _check_card_evidence(epic_mod: Any, epic_obj: Any, card: Any) -> tuple[bool, list[str]]:
+    reasons: list[str] = []
+    for ref in card.lst("evidence"):
+        raw = ref.strip()
+        if not raw or raw.startswith(("http://", "https://")):
+            continue
+        # Strip inline annotations like "path/to/file.md (pass)" or "path#anchor"
+        token = raw.split(" ", 1)[0].split("#", 1)[0].strip("`[]()")
+        if _EVIDENCE_LABEL_RE.match(token):
+            prefix, rest = token.split(":", 1)
+            if prefix.lower() in ("commit", "pr", "issue", "url"):
+                continue
+            token = rest.strip()
+        candidate = token
+        if not candidate or ("/" not in candidate and not candidate.endswith((".md", ".json", ".py", ".txt", ".html", ".csv"))):
+            continue
+        # External user-config paths (e.g. ~/.gemini/...) are outside the repo; check directly if absolute
+        cand_path = Path(candidate).expanduser()
+        if cand_path.is_absolute():
+            if not cand_path.exists():
+                reasons.append(f"missing evidence path: {candidate}")
+            continue
+        checks = (
+            epic_obj.root / candidate,
+            epic_obj.root / "specs" / candidate,
+            epic_obj.root / "evidence" / candidate,
+            epic_obj.resolve_stored(candidate),
+        )
+        if not any(p.exists() for p in checks):
+            reasons.append(f"missing evidence path: {candidate}")
+    return bool(reasons), reasons
+
+
+def _compute_dag_layout(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> None:
+    """Annotate DAG nodes in place with topological ``depth`` and ``critical_path``."""
+    by_uid = {n["uid"]: n for n in nodes}
+    dep_edges = [
+        e for e in edges
+        if e["rel"] in ("depends_on", "moved_to")
+        and e["from"] in by_uid
+        and e["to"] in by_uid
+        and e["from"] != e["to"]
+    ]
+
+    # Edge convention in EOS: card A depends_on B -> B must finish before A.
+    # For left-to-right flow, prereq (to) -> dependent (from).
+    prereqs: dict[str, list[str]] = collections.defaultdict(list)
+    dependents: dict[str, list[str]] = collections.defaultdict(list)
+    for e in dep_edges:
+        prereq = e["to"]
+        dep = e["from"]
+        prereqs[dep].append(prereq)
+        dependents[prereq].append(dep)
+
+    for n in nodes:
+        uid = n["uid"]
+        n["in_degree"] = len(prereqs.get(uid, []))
+        n["out_degree"] = len(dependents.get(uid, []))
+        n["depth"] = 0
+        n["critical_path"] = False
+
+    # Kahn topological order (cycle-safe)
+    indeg = {uid: len(prereqs.get(uid, [])) for uid in by_uid}
+    q: collections.deque[str] = collections.deque(sorted(uid for uid, d in indeg.items() if d == 0))
+    order: list[str] = []
+    while q:
+        u = q.popleft()
+        order.append(u)
+        for v in dependents.get(u, []):
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                q.append(v)
+
+    for u in order:
+        p_list = prereqs.get(u, [])
+        if p_list:
+            by_uid[u]["depth"] = max(by_uid[p]["depth"] + 1 for p in p_list)
+
+    # Longest open path per epic -> critical_path
+    open_set = {
+        uid for uid, n in by_uid.items()
+        if n.get("status") in ("todo", "in_progress", "blocked")
+    }
+    by_epic: dict[str, list[str]] = collections.defaultdict(list)
+    for uid in order:
+        if uid in open_set:
+            by_epic[by_uid[uid]["epic_id"]].append(uid)
+
+    for _epic_id, epic_uids in by_epic.items():
+        if not epic_uids:
+            continue
+        epic_set = set(epic_uids)
+        best_len: dict[str, int] = {}
+        best_prev: dict[str, str | None] = {}
+        for uid in epic_uids:
+            open_ps = [p for p in prereqs.get(uid, []) if p in epic_set]
+            if not open_ps:
+                best_len[uid] = 1
+                best_prev[uid] = None
+            else:
+                winner = max(open_ps, key=lambda p: best_len.get(p, 0))
+                best_len[uid] = best_len[winner] + 1
+                best_prev[uid] = winner
+        end_uid = max(epic_uids, key=lambda u: best_len[u])
+        if best_len[end_uid] >= 2 or len(epic_uids) == 1:
+            cur: str | None = end_uid
+            while cur is not None:
+                by_uid[cur]["critical_path"] = True
+                cur = best_prev.get(cur)
+
+
+def _load_knowledge_index(
+    stream_cfg: dict[str, Any],
+    repo_root: Path,
+    stream_id: str,
+    is_private: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Read optional ``knowledge.py`` sharded inventory (``CURRENT.json``)."""
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    stale: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    raw_path = str(stream_cfg.get("path") or "").strip()
+    if not raw_path:
+        return nodes, edges, stale, errors
+    base = (repo_root / raw_path).resolve()
+    manifest_path = base / "CURRENT.json" if base.is_dir() else base
+    if not manifest_path.is_file():
+        return nodes, edges, stale, errors
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append(f"knowledge index {manifest_path}: {exc}")
+        return nodes, edges, stale, errors
+
+    inv_dir = manifest_path.parent
+    max_nodes = int(stream_cfg.get("max_nodes", 400))
+    for shard in manifest.get("shards", []):
+        shard_rel = shard.get("path", "")
+        shard_file = (inv_dir / shard_rel).resolve()
+        if not shard_file.is_file():
+            errors.append(f"knowledge shard missing: {shard_rel}")
+            continue
+        if "/nodes-" in shard_rel or shard_file.name.startswith("nodes-"):
+            for line in shard_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.strip() or len(nodes) >= max_nodes:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                nid = f"kg/{stream_id}/{row.get('id', '')}"
+                label = row.get("name") or row.get("path") or row.get("id") or nid
+                nodes.append({
+                    "id": nid,
+                    "label": str(label),
+                    "kind": str(row.get("kind") or "knowledge"),
+                    "stream_id": stream_id,
+                    "status": str(row.get("coverage") or "indexed"),
+                    "tags": [str(row.get("declaration_kind"))] if row.get("declaration_kind") else [],
+                    "path": str((repo_root / row["path"]).resolve()) if row.get("path") else "",
+                    "rel_path": str(row.get("path") or ""),
+                    "stale": False,
+                    "summary": f"{row.get('kind', 'node')} ({row.get('coverage', 'indexed')})",
+                    "private": is_private,
+                })
+        elif "/edges-" in shard_rel or shard_file.name.startswith("edges-"):
+            for line in shard_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.strip() or len(edges) >= max_nodes * 2:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                edges.append({
+                    "from": f"kg/{stream_id}/{row.get('from', '')}",
+                    "to": f"kg/{stream_id}/ref/{row.get('target_text', '')}",
+                    "rel": str(row.get("rel") or "reference"),
+                })
+    return nodes, edges, stale, errors
+
+
+def collect_repo_snapshot(
+    repo_root: Path | str,
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    exclude_private: bool = False,
+    epic_mod: Any | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Scan all configured or auto-discovered EOS streams and return a unified snapshot."""
+    if epic_mod is None:
+        import epic as epic_mod  # local import avoids circular startup import
+
+    root = Path(repo_root).expanduser().resolve()
+    today_date = today or date.today()
+    cfg = eos_config.load_streams_config(
+        base_config_path=config_path,
+        extra_config_path=extra_streams_path,
+    )
+
+    configured_streams: list[dict[str, Any]] = list(cfg.get("streams") or [])
+    auto_discover = cfg.get("auto_discover")
+    has_primary = bool(cfg.get("has_primary_streams", bool(configured_streams)))
+    if auto_discover is True or (auto_discover is not False and not has_primary):
+        discovered = _auto_discover_streams(root)
+        existing_paths = {str(s.get("path") or "").strip("/") for s in configured_streams if s.get("path")}
+        existing_ids = {str(s.get("id") or "").strip() for s in configured_streams}
+        for ds in discovered:
+            dpath = str(ds.get("path") or "").strip("/")
+            if ds["id"] in existing_ids or (dpath and dpath in existing_paths):
+                continue
+            configured_streams.append(ds)
+
+    streams_out: list[dict[str, Any]] = []
+    epics_out: list[dict[str, Any]] = []
+    items_out: list[dict[str, Any]] = []
+    decisions_out: list[dict[str, Any]] = []
+    dag_nodes: list[dict[str, Any]] = []
+    dag_edges: list[dict[str, Any]] = []
+    kg_nodes: dict[str, dict[str, Any]] = {}
+    kg_edges: list[dict[str, Any]] = []
+    stale_evidence_out: list[dict[str, Any]] = []
+    awaiting_owner_out: list[dict[str, Any]] = []
+    overdue_ledger_out: list[dict[str, Any]] = []
+    owner_inbox_out: list[dict[str, Any]] = []
+    parse_errors: list[str] = []
+
+    seen_epic_dirs: set[Path] = set()
+    claimed_epic_dirs: set[Path] = {
+        (root / str(s.get("path"))).resolve()
+        for s in configured_streams
+        if s.get("kind") == "epic_stream" and s.get("path")
+    }
+    private_streams_omitted = 0
+
+    def _add_kg_node(node: dict[str, Any]) -> None:
+        kg_nodes.setdefault(node["id"], node)
+
+    def _ingest_epic(
+        ep_dir: Path,
+        *,
+        stream_id: str,
+        stream_title: str,
+        category: str,
+        is_private: bool,
+    ) -> int:
+        resolved = ep_dir.resolve()
+        if resolved in seen_epic_dirs:
+            return 0
+        seen_epic_dirs.add(resolved)
+
+        try:
+            ep = epic_mod.load_epic(resolved)
+        except Exception as exc:
+            parse_errors.append(f"{_rel_display(resolved, root)}: {exc}")
+            return 0
+
+        epic_md = ep.eos / "EPIC.md"
+        epic_meta: dict[str, Any] = {}
+        epic_title = ep.name
+        epic_scope = ""
+        if epic_md.is_file():
+            raw_epic = epic_md.read_text(encoding="utf-8", errors="replace")
+            epic_meta, epic_body = _split_front_matter(raw_epic)
+            t_fallback, _h, exc_txt = _extract_title_and_headings(epic_body, ep.name)
+            epic_title = str(epic_meta.get("title") or t_fallback or ep.name)
+            epic_scope = str(epic_meta.get("scope") or exc_txt or "")
+
+        cards, card_errs = epic_mod.load_cards(ep)
+        for err in card_errs:
+            parse_errors.append(f"{ep.name}: {err}")
+
+        valid_cards = {cid: c for cid, c in cards.items() if not c.error}
+        for cid, c in cards.items():
+            if c.error:
+                parse_errors.append(f"{ep.name}/{cid}: {c.error}")
+
+        try:
+            moved_map = epic_mod.moved_follow(ep, valid_cards)
+        except Exception:
+            moved_map = {}
+
+        ready_list = epic_mod.ready_cards(valid_cards, None, None, moved_map)
+        ready_ids = {c.id for c in ready_list}
+
+        decisions, dec_errs = epic_mod.load_decisions(ep)
+        for err in dec_errs:
+            parse_errors.append(f"{ep.name}: {err}")
+
+        master_doc, specs = _find_epic_specs(resolved, root)
+        last_cp = _extract_last_checkpoint(ep.eos / "STATE.md")
+
+        # Audit claims (if _eos/audit exists)
+        epic_stale_claims = 0
+        audit_dir = ep.eos / "audit"
+        if _audit_state is not None and audit_dir.is_dir():
+            try:
+                claims_eval = _audit_state.evaluate_epic(ep.root)
+                for claim in claims_eval:
+                    cid_str = str(claim.get("id") or "")
+                    c_stale = str(claim.get("binding_status") or "") == "NEEDS_REVIEW"
+                    if c_stale:
+                        epic_stale_claims += 1
+                        stale_evidence_out.append({
+                            "uid": f"{ep.name}/claim/{cid_str}",
+                            "kind": "claim",
+                            "epic_id": ep.name,
+                            "stream_id": stream_id,
+                            "title": str(claim.get("title") or cid_str),
+                            "reasons": list(claim.get("binding_problems") or ["stale claim hash"]),
+                            "rel_path": _rel_display(audit_dir, root),
+                        })
+                    _add_kg_node({
+                        "id": f"claim/{ep.name}/{cid_str}",
+                        "label": f"{cid_str}: {claim.get('title', '')}",
+                        "kind": "claim",
+                        "stream_id": stream_id,
+                        "status": str(claim.get("verdict") or "NEEDS_REVIEW"),
+                        "tags": [ep.name],
+                        "path": str(audit_dir),
+                        "rel_path": _rel_display(audit_dir, root),
+                        "stale": c_stale,
+                        "summary": str(claim.get("summary") or ""),
+                        "private": is_private,
+                    })
+                    kg_edges.append({"from": f"claim/{ep.name}/{cid_str}", "to": f"epic/{ep.name}", "rel": "belongs_to"})
+            except Exception as exc:
+                parse_errors.append(f"{ep.name} audit: {exc}")
+
+        # Status counts
+        counts = {s: 0 for s in epic_mod.STATUSES}
+        for c in valid_cards.values():
+            if c.status in counts:
+                counts[c.status] += 1
+        counts["total"] = len(valid_cards)
+        counts["ready"] = len(ready_ids)
+
+        # Epic KG node + spec KG nodes
+        epic_node_id = f"epic/{ep.name}"
+        _add_kg_node({
+            "id": epic_node_id,
+            "label": f"{ep.name} — {epic_title}",
+            "kind": "epic",
+            "stream_id": stream_id,
+            "status": (
+                "blocked" if counts["blocked"] > 0 else
+                "in_progress" if counts["in_progress"] > 0 else
+                "todo" if counts["todo"] > 0 else
+                "done" if counts["done"] > 0 and counts["deferred"] == 0 else
+                "deferred" if counts["deferred"] > 0 else "empty"
+            ),
+            "tags": [category, stream_id],
+            "path": str(resolved),
+            "rel_path": _rel_display(resolved, root),
+            "stale": epic_stale_claims > 0,
+            "summary": epic_scope,
+            "private": is_private,
+        })
+
+        all_epic_specs = ([master_doc] if master_doc else []) + specs
+        for sp in all_epic_specs:
+            sp_node_id = f"spec/{ep.name}/{sp['id']}"
+            _add_kg_node({
+                "id": sp_node_id,
+                "label": sp["title"],
+                "kind": "spec",
+                "stream_id": stream_id,
+                "status": "master" if sp.get("is_master") else "spec",
+                "tags": [ep.name, category],
+                "path": sp["path"],
+                "rel_path": sp["rel_path"],
+                "stale": False,
+                "summary": sp.get("excerpt", ""),
+                "private": is_private,
+            })
+            kg_edges.append({"from": sp_node_id, "to": epic_node_id, "rel": "spec_of"})
+
+        # Track decision citations from cards
+        dec_cited_by: dict[str, list[str]] = collections.defaultdict(list)
+        epic_stale_cards = 0
+
+        for cid, card in valid_cards.items():
+            uid = f"{ep.name}/{cid}"
+            is_claimed = bool(epic_mod.is_card_claimed(card))
+            claimer = epic_mod.claimed_by(card) or ""
+            prio = epic_mod.card_priority(card)
+            is_held = bool(epic_mod.is_card_held(card))
+            hold_reason = card.opt("hold_reason") or ""
+            if is_claimed:
+                effective_status = "claimed"
+            elif card.status == "todo" and is_held:
+                effective_status = "held"
+            elif card.status == "todo":
+                effective_status = "ready" if cid in ready_ids else "waiting_deps"
+            else:
+                effective_status = card.status
+
+            is_stale, stale_reasons = _check_card_evidence(epic_mod, ep, card)
+            if is_stale:
+                epic_stale_cards += 1
+                stale_evidence_out.append({
+                    "uid": uid,
+                    "kind": "card",
+                    "epic_id": ep.name,
+                    "stream_id": stream_id,
+                    "title": card.title,
+                    "reasons": stale_reasons,
+                    "rel_path": _rel_display(card.path, root),
+                })
+
+            awaiting_who = card.opt("awaiting")
+            question_txt = card.opt("question")
+            if awaiting_who:
+                awaiting_owner_out.append({
+                    "uid": uid,
+                    "id": cid,
+                    "epic_id": ep.name,
+                    "stream_id": stream_id,
+                    "title": card.title,
+                    "awaiting": awaiting_who,
+                    "question": question_txt or "",
+                    "rel_path": _rel_display(card.path, root),
+                })
+
+            next_due = card.opt("next_due")
+            if next_due and card.status in ("todo", "in_progress", "blocked", "deferred"):
+                m_due = re.match(r"^(\d{4}-\d{2}-\d{2})", next_due)
+                if m_due:
+                    try:
+                        due_d = date.fromisoformat(m_due.group(1))
+                        if due_d <= today_date + timedelta(days=7):
+                            overdue_ledger_out.append({
+                                "uid": uid,
+                                "id": cid,
+                                "epic_id": ep.name,
+                                "stream_id": stream_id,
+                                "title": card.title,
+                                "next_due": next_due,
+                                "overdue": due_d < today_date,
+                                "pipeline_stage": card.opt("pipeline_stage") or "",
+                                "org": card.opt("org") or "",
+                                "contact": card.opt("contact") or "",
+                                "rel_path": _rel_display(card.path, root),
+                            })
+                    except ValueError:
+                        pass
+
+            # Extract Scope excerpt
+            scope_excerpt = ""
+            m_scope = re.search(r"##\s+Scope\s*\n+(.+?)(?:\n##\s+|\Z)", card.body, re.S)
+            if m_scope:
+                scope_excerpt = _strip_md_inline(m_scope.group(1))[:260]
+            else:
+                scope_excerpt = _strip_md_inline(card.body)[:220]
+
+            raw_deps = card.deps
+            resolved_deps: list[str] = []
+            for d in raw_deps:
+                target_uid = d if "/" in d else f"{ep.name}/{d}"
+                resolved_deps.append(target_uid)
+                dag_edges.append({
+                    "from": uid,
+                    "to": target_uid,
+                    "rel": "depends_on",
+                    "cross_epic": target_uid.split("/", 1)[0] != ep.name,
+                })
+                kg_edges.append({"from": f"card/{uid}", "to": f"card/{target_uid}", "rel": "depends_on"})
+
+            moved_to = card.opt("moved_to")
+            if moved_to:
+                dag_edges.append({
+                    "from": uid,
+                    "to": moved_to,
+                    "rel": "moved_to",
+                    "cross_epic": True,
+                })
+                kg_edges.append({"from": f"card/{uid}", "to": f"card/{moved_to}", "rel": "moved_to"})
+
+            related_links = card.lst("related")
+            for rel_ref in related_links:
+                for m_ref in CARD_ID_REF_RE.finditer(rel_ref):
+                    r_ep = m_ref.group(1) or ep.name
+                    r_cid = m_ref.group(2)
+                    r_uid = f"{r_ep}/{r_cid}"
+                    if r_uid != uid:
+                        dag_edges.append({
+                            "from": uid,
+                            "to": r_uid,
+                            "rel": "related",
+                            "cross_epic": r_ep != ep.name,
+                        })
+                        kg_edges.append({"from": f"card/{uid}", "to": f"card/{r_uid}", "rel": "related"})
+
+            card_decisions = card.lst("decisions")
+            for did in card_decisions:
+                dec_cited_by[did].append(uid)
+                kg_edges.append({"from": f"card/{uid}", "to": f"decision/{ep.name}/{did}", "rel": "cites_decision"})
+
+            card_specs = card.lst("spec")
+            for sp_ref in card_specs:
+                for sp in all_epic_specs:
+                    if sp["id"] in sp_ref or sp["rel_path"].endswith(sp_ref.split(" ", 1)[0]):
+                        kg_edges.append({"from": f"card/{uid}", "to": f"spec/{ep.name}/{sp['id']}", "rel": "implements_spec"})
+
+            full_card_md, _ = _safe_read_text(card.path)
+            item_record = {
+                "uid": uid,
+                "id": cid,
+                "item_kind": "card",
+                "epic_id": ep.name,
+                "epic_title": epic_title,
+                "stream_id": stream_id,
+                "stream_title": stream_title,
+                "category": category,
+                "private": is_private,
+                "title": card.title,
+                "status": card.status,
+                "effective_status": effective_status,
+                "claimed": is_claimed,
+                "claimed_by": claimer,
+                "priority": prio,
+                "hold": is_held,
+                "hold_reason": hold_reason,
+                "stage": card.stage,
+                "lane": card.opt("lane") or "",
+                "substream": card.opt("stream") or "",
+                "gate": card.opt("gate") or "",
+                "owner": card.opt("owner") or "",
+                "agent": card.opt("agent") or "",
+                "session_tool": card.opt("session_tool") or "",
+                "session_id": card.opt("session_id") or "",
+                "chat_title": card.opt("chat_title") or "",
+                "awaiting": awaiting_who or "",
+                "question": question_txt or "",
+                "tags": card.lst("tags"),
+                "depends_on": resolved_deps,
+                "depends_on_raw": raw_deps,
+                "moved_to": moved_to or "",
+                "related": related_links,
+                "decisions": card_decisions,
+                "specs": card_specs,
+                "evidence": card.lst("evidence"),
+                "stale_evidence": is_stale,
+                "stale_reasons": stale_reasons,
+                "entity_type": card.opt("entity_type") or "",
+                "contact": card.opt("contact") or "",
+                "org": card.opt("org") or "",
+                "account": card.opt("account") or "",
+                "pipeline_stage": card.opt("pipeline_stage") or "",
+                "last_touch": card.opt("last_touch") or "",
+                "next_due": next_due or "",
+                "external_refs": card.lst("external_refs"),
+                "path": str(card.path.resolve()),
+                "rel_path": _rel_display(card.path, root),
+                "excerpt": scope_excerpt,
+                "markdown": full_card_md,
+            }
+            items_out.append(item_record)
+
+            dag_nodes.append({
+                "uid": uid,
+                "id": cid,
+                "epic_id": ep.name,
+                "epic_title": epic_title,
+                "stream_id": stream_id,
+                "category": category,
+                "title": card.title,
+                "status": card.status,
+                "effective_status": effective_status,
+                "claimed": is_claimed,
+                "claimed_by": claimer,
+                "priority": prio,
+                "hold": is_held,
+                "hold_reason": hold_reason,
+                "stage": card.stage,
+                "owner": card.opt("owner") or "",
+                "awaiting": awaiting_who or "",
+                "stale_evidence": is_stale,
+                "private": is_private,
+            })
+
+            _add_kg_node({
+                "id": f"card/{uid}",
+                "label": f"{cid}: {card.title}",
+                "kind": "card",
+                "stream_id": stream_id,
+                "status": effective_status,
+                "tags": list(dict.fromkeys([ep.name, category, card.stage, *card.lst("tags")])),
+                "path": str(card.path.resolve()),
+                "rel_path": _rel_display(card.path, root),
+                "stale": is_stale,
+                "summary": scope_excerpt,
+                "private": is_private,
+                "item_uid": uid,
+            })
+            kg_edges.append({"from": f"card/{uid}", "to": epic_node_id, "rel": "card_of"})
+
+        # Owner Inbox entries (_eos/OWNER_INBOX.md)
+        for ib in epic_mod.load_owner_inbox(ep):
+            owner_inbox_out.append({
+                **ib,
+                "epic_id": ep.name,
+                "epic_title": epic_title,
+                "stream_id": stream_id,
+                "private": is_private,
+                "rel_path": _rel_display(epic_mod.owner_inbox_path(ep), root),
+            })
+
+        dec_path = ep.eos / "DECISIONS.md"
+        for dec in decisions:
+            d_uid = f"{ep.name}/{dec.id}"
+            d_date_m = re.match(r"^D-(\d{4})(\d{2})(\d{2})-", dec.id)
+            d_date = f"{d_date_m.group(1)}-{d_date_m.group(2)}-{d_date_m.group(3)}" if d_date_m else ""
+            supersedes = dec.supersedes()
+            amends = dec.amends()
+            summary = dec.fields.get("decision") or dec.fields.get("ruling") or dec.fields.get("summary") or dec.title
+            decisions_out.append({
+                "uid": d_uid,
+                "id": dec.id,
+                "epic_id": ep.name,
+                "epic_title": epic_title,
+                "stream_id": stream_id,
+                "private": is_private,
+                "title": dec.title,
+                "date": d_date,
+                "status": dec.fields.get("status", "active"),
+                "standing": dec.flag("standing"),
+                "reviewed_by_owner": dec.flag("reviewed_by_owner"),
+                "supersedes": supersedes,
+                "amends": amends,
+                "summary": _strip_md_inline(summary)[:320],
+                "markdown": dec.text,
+                "cited_by": dec_cited_by.get(dec.id, []),
+                "path": str(dec_path.resolve()),
+                "rel_path": _rel_display(dec_path, root),
+            })
+            d_node = f"decision/{d_uid}"
+            _add_kg_node({
+                "id": d_node,
+                "label": f"{dec.id}: {dec.title}",
+                "kind": "decision",
+                "stream_id": stream_id,
+                "status": "standing" if dec.flag("standing") else dec.fields.get("status", "active"),
+                "tags": [ep.name, "decision"],
+                "path": str(dec_path.resolve()),
+                "rel_path": _rel_display(dec_path, root),
+                "stale": False,
+                "summary": _strip_md_inline(summary)[:260],
+                "private": is_private,
+            })
+            kg_edges.append({"from": d_node, "to": epic_node_id, "rel": "decision_of"})
+            for sup in supersedes:
+                kg_edges.append({"from": d_node, "to": f"decision/{ep.name}/{sup}", "rel": "supersedes"})
+
+        health = (
+            "attention" if (epic_stale_cards + epic_stale_claims > 0 or counts["blocked"] > 0) else
+            "active" if (counts["in_progress"] > 0 or counts["ready"] > 0) else
+            "complete" if (counts["total"] > 0 and counts["done"] + counts["moved"] + counts["dropped"] == counts["total"]) else
+            "deferred" if counts["deferred"] > 0 else
+            "todo"
+        )
+
+        epics_out.append({
+            "id": ep.name,
+            "folder_name": resolved.name,
+            "title": epic_title,
+            "scope": epic_scope,
+            "stream_id": stream_id,
+            "stream_title": stream_title,
+            "category": category,
+            "private": is_private,
+            "path": str(resolved),
+            "rel_path": _rel_display(resolved, root),
+            "last_checkpoint": last_cp,
+            "status_summary": counts,
+            "master_doc": master_doc,
+            "specs": specs,
+            "decisions_count": len(decisions),
+            "cards_count": len(valid_cards),
+            "stale_evidence_count": epic_stale_cards + epic_stale_claims,
+            "health": health,
+        })
+        return len(valid_cards)
+
+    # Process each configured/discovered stream
+    for raw_stream in configured_streams:
+        is_private = bool(raw_stream.get("private", False))
+        if exclude_private and is_private:
+            private_streams_omitted += 1
+            continue
+
+        title = str(raw_stream.get("title") or raw_stream.get("id") or "Stream")
+        sid = str(raw_stream.get("id") or _slugify(title))
+        kind = str(raw_stream.get("kind") or "epics_dir")
+        category = str(raw_stream.get("category") or (sid if sid in STREAM_PALETTE else "other"))
+        color = str(raw_stream.get("color") or STREAM_PALETTE.get(category, STREAM_PALETTE["other"]))
+        desc = str(raw_stream.get("description") or "")
+        rel_path_str = str(raw_stream.get("path") or "")
+        item_count = 0
+        source_missing = False
+
+        if kind == "epics_list":
+            for ep_rel in raw_stream.get("paths") or []:
+                ep_dir = (root / str(ep_rel)).resolve()
+                if ep_dir.is_dir():
+                    item_count += _ingest_epic(
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                    )
+        elif kind == "epics_dir":
+            base_paths = raw_stream.get("paths") or ([rel_path_str] if rel_path_str else [])
+            any_exists = False
+            for bp in base_paths:
+                target = (root / str(bp)).resolve()
+                if not target.is_dir():
+                    continue
+                any_exists = True
+                for ep_dir in _discover_epic_dirs(target, max_depth=int(raw_stream.get("max_depth", 4))):
+                    if ep_dir.resolve() in claimed_epic_dirs:
+                        continue
+                    item_count += _ingest_epic(
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                    )
+            source_missing = not any_exists
+        elif kind == "epic_stream":
+            target = (root / rel_path_str).resolve() if rel_path_str else root
+            if (target / "_eos" / "EPIC.md").is_file():
+                item_count += _ingest_epic(
+                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                )
+            else:
+                source_missing = True
+        elif kind == "markdown_table":
+            target = (root / rel_path_str).resolve() if rel_path_str else None
+            if target is None or not target.is_file():
+                source_missing = True
+            else:
+                text, _ = _safe_read_text(target)
+                tables = parse_markdown_tables(text)
+                row_idx = 0
+                for tbl in tables:
+                    for row in tbl["rows"]:
+                        row_idx += 1
+                        values = list(row.values())
+                        headers = list(row.keys())
+                        first_val = _strip_md_inline(values[0]) if values else f"Row {row_idx}"
+                        status_val = ""
+                        tags_val: list[str] = [category]
+                        url_val = ""
+                        linked_cards: list[str] = []
+                        for h, v in row.items():
+                            hl = h.lower()
+                            if not status_val and any(k in hl for k in ("status", "verdict", "stage", "state")):
+                                status_val = _strip_md_inline(v)
+                            if any(k in hl for k in ("tag", "category")):
+                                for tok in re.split(r"[,;/]+", _strip_md_inline(v)):
+                                    t_clean = tok.strip()
+                                    if t_clean:
+                                        tags_val.append(t_clean)
+                            if not url_val:
+                                um = URL_RE.search(v)
+                                if um:
+                                    url_val = um.group(0).rstrip(".,;)")
+                            for cm in CARD_ID_REF_RE.finditer(v):
+                                linked_cards.append(cm.group(0))
+                        row_id = f"{sid.upper()}-{row_idx:02d}"
+                        uid = f"{sid}/{row_id}"
+                        md_lines = [f"# {first_val}", ""]
+                        if tbl["section"]:
+                            md_lines.append(f"**Section:** {tbl['section']}")
+                        for h, v in row.items():
+                            if v.strip():
+                                md_lines.append(f"- **{h}:** {v}")
+                        md_body = "\n".join(md_lines)
+                        summary = _strip_md_inline(values[1]) if len(values) > 1 else ""
+                        if not summary and len(values) > 2:
+                            summary = _strip_md_inline(values[2])
+                        items_out.append({
+                            "uid": uid,
+                            "id": row_id,
+                            "item_kind": "table_row",
+                            "epic_id": "",
+                            "epic_title": tbl["section"] or title,
+                            "stream_id": sid,
+                            "stream_title": title,
+                            "category": category,
+                            "private": is_private,
+                            "title": first_val,
+                            "status": status_val or "active",
+                            "effective_status": "deferred" if "defer" in status_val.lower() else "active",
+                            "stage": tbl["section"] or "",
+                            "lane": "",
+                            "substream": "",
+                            "gate": "",
+                            "owner": "",
+                            "agent": "",
+                            "awaiting": "",
+                            "question": "",
+                            "tags": list(dict.fromkeys(tags_val)),
+                            "depends_on": [],
+                            "depends_on_raw": [],
+                            "moved_to": "",
+                            "related": list(dict.fromkeys(linked_cards)),
+                            "decisions": DECISION_REF_RE.findall(md_body),
+                            "specs": [],
+                            "evidence": [],
+                            "stale_evidence": False,
+                            "stale_reasons": [],
+                            "entity_type": "",
+                            "contact": "",
+                            "org": "",
+                            "account": "",
+                            "pipeline_stage": status_val,
+                            "last_touch": "",
+                            "next_due": "",
+                            "external_refs": [url_val] if url_val else [],
+                            "columns": row,
+                            "path": str(target),
+                            "rel_path": _rel_display(target, root),
+                            "excerpt": summary[:240],
+                            "markdown": md_body,
+                        })
+                        _add_kg_node({
+                            "id": f"item/{uid}",
+                            "label": first_val,
+                            "kind": category,
+                            "stream_id": sid,
+                            "status": status_val or "active",
+                            "tags": list(dict.fromkeys(tags_val)),
+                            "path": str(target),
+                            "rel_path": _rel_display(target, root),
+                            "stale": False,
+                            "summary": summary[:240],
+                            "private": is_private,
+                            "item_uid": uid,
+                        })
+                        item_count += 1
+        elif kind == "markdown_dir":
+            target = (root / rel_path_str).resolve() if rel_path_str else None
+            if target is None or not target.is_dir():
+                source_missing = True
+            else:
+                glob_pat = str(raw_stream.get("glob") or "*.md")
+                md_files = sorted(
+                    p for p in target.glob(glob_pat)
+                    if p.is_file() and not p.is_symlink()
+                )
+                for idx, md_file in enumerate(md_files, start=1):
+                    text, _ = _safe_read_text(md_file)
+                    fm, body = _split_front_matter(text)
+                    doc_title, headings, excerpt = _extract_title_and_headings(body, md_file.stem)
+                    doc_title = str(fm.get("title") or doc_title)
+                    raw_tags = fm.get("tags")
+                    tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+                    tags = list(dict.fromkeys([category, *tags]))
+                    status_val = str(fm.get("status") or "active")
+                    row_id = md_file.stem
+                    uid = f"{sid}/{row_id}"
+                    items_out.append({
+                        "uid": uid,
+                        "id": row_id,
+                        "item_kind": "note",
+                        "epic_id": "",
+                        "epic_title": title,
+                        "stream_id": sid,
+                        "stream_title": title,
+                        "category": category,
+                        "private": is_private,
+                        "title": doc_title,
+                        "status": status_val,
+                        "effective_status": status_val,
+                        "stage": "",
+                        "lane": "",
+                        "substream": "",
+                        "gate": "",
+                        "owner": str(fm.get("owner") or ""),
+                        "agent": "",
+                        "awaiting": "",
+                        "question": "",
+                        "tags": tags,
+                        "depends_on": [],
+                        "depends_on_raw": [],
+                        "moved_to": "",
+                        "related": list(dict.fromkeys(m.group(0) for m in CARD_ID_REF_RE.finditer(text)))[:20],
+                        "decisions": list(dict.fromkeys(DECISION_REF_RE.findall(text)))[:20],
+                        "specs": [],
+                        "evidence": [],
+                        "stale_evidence": False,
+                        "stale_reasons": [],
+                        "entity_type": "",
+                        "contact": "",
+                        "org": "",
+                        "account": "",
+                        "pipeline_stage": "",
+                        "last_touch": "",
+                        "next_due": "",
+                        "external_refs": [],
+                        "headings": headings,
+                        "path": str(md_file.resolve()),
+                        "rel_path": _rel_display(md_file, root),
+                        "excerpt": excerpt,
+                        "markdown": text,
+                    })
+                    _add_kg_node({
+                        "id": f"note/{uid}",
+                        "label": doc_title,
+                        "kind": "note",
+                        "stream_id": sid,
+                        "status": status_val,
+                        "tags": tags,
+                        "path": str(md_file.resolve()),
+                        "rel_path": _rel_display(md_file, root),
+                        "stale": False,
+                        "summary": excerpt,
+                        "private": is_private,
+                        "item_uid": uid,
+                    })
+                    item_count += 1
+        elif kind == "knowledge_index":
+            kn, ke, ks, kerr = _load_knowledge_index(raw_stream, root, sid, is_private)
+            if not kn and not kerr:
+                source_missing = True
+            for node in kn:
+                _add_kg_node(node)
+            kg_edges.extend(ke)
+            stale_evidence_out.extend(ks)
+            parse_errors.extend(kerr)
+            item_count = len(kn)
+        else:
+            parse_errors.append(f"unknown stream kind {kind!r} for stream {sid!r}")
+
+        streams_out.append({
+            "id": sid,
+            "title": title,
+            "kind": kind,
+            "category": category,
+            "color": color,
+            "private": is_private,
+            "path": rel_path_str,
+            "description": desc,
+            "item_count": item_count,
+            "source_missing": source_missing,
+        })
+
+    # Compute DAG topological layers and critical paths
+    _compute_dag_layout(dag_nodes, dag_edges)
+
+    # Deduplicate KG edges and keep only edges with valid endpoints (or resolve short IDs)
+    dedup_kg_edges: list[dict[str, Any]] = []
+    seen_edges: set[tuple[str, str, str]] = set()
+    for e in kg_edges:
+        key = (e["from"], e["to"], e["rel"])
+        if key not in seen_edges and e["from"] in kg_nodes and e["to"] in kg_nodes:
+            seen_edges.add(key)
+            dedup_kg_edges.append(e)
+
+    # Sort decisions newest first
+    decisions_out.sort(key=lambda d: (d.get("date", ""), d.get("id", "")), reverse=True)
+    overdue_ledger_out.sort(key=lambda r: r.get("next_due", ""))
+
+    card_items = [it for it in items_out if it["item_kind"] == "card"]
+    specs_count = sum(
+        (1 if e.get("master_doc") else 0) + len(e.get("specs") or [])
+        for e in epics_out
+    )
+
+    counts_summary = {
+        "streams": len(streams_out),
+        "epics": len(epics_out),
+        "items": len(items_out),
+        "cards": len(card_items),
+        "specs": specs_count,
+        "decisions": len(decisions_out),
+        "ready_now": sum(1 for c in card_items if c["effective_status"] == "ready"),
+        "claimed": sum(1 for c in card_items if c.get("claimed")),
+        "held": sum(1 for c in card_items if c.get("hold")),
+        "in_progress": sum(1 for c in card_items if c["status"] == "in_progress"),
+        "blocked": sum(1 for c in card_items if c["status"] == "blocked"),
+        "done": sum(1 for c in card_items if c["status"] == "done"),
+        "deferred": sum(1 for c in card_items if c["status"] == "deferred"),
+        "awaiting_owner": len(awaiting_owner_out),
+        "owner_inbox_pending": sum(1 for e in owner_inbox_out if e.get("status") == "pending"),
+        "stale_evidence": len(stale_evidence_out),
+        "overdue_ledger": len(overdue_ledger_out),
+        "knowledge_nodes": len(kg_nodes),
+        "knowledge_edges": len(dedup_kg_edges),
+        "parse_errors": len(parse_errors),
+    }
+
+    owner_inbox_out.sort(key=lambda e: (e.get("status") != "pending", e.get("id", "")), reverse=False)
+    digest_payload = json.dumps(
+        {
+            "counts": counts_summary,
+            "epics": [e["id"] for e in epics_out],
+            "items": [(i["uid"], i.get("status"), i.get("priority"), i.get("hold"), i.get("claimed")) for i in items_out],
+            "inbox": [(e["id"], e["status"]) for e in owner_inbox_out],
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
+
+    return {
+        "schema_version": 1,
+        "meta": {
+            "repo_id": cfg.get("repo_id") or root.name,
+            "repo_name": str((cfg.get("site") or {}).get("title") or cfg.get("repo_id") or root.name),
+            "approval_authority": cfg.get("approval_authority") or "Project Owner",
+            "repo_root": str(root),
+            "generated_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
+            "exclude_private": exclude_private,
+            "private_streams_omitted": private_streams_omitted,
+            "snapshot_hash": snapshot_hash,
+            "counts": counts_summary,
+        },
+        "streams": streams_out,
+        "epics": epics_out,
+        "items": items_out,
+        "decisions": decisions_out,
+        "owner_inbox": owner_inbox_out,
+        "dag": {
+            "nodes": dag_nodes,
+            "edges": dag_edges,
+        },
+        "knowledge": {
+            "nodes": list(kg_nodes.values()),
+            "edges": dedup_kg_edges,
+        },
+        "audit": {
+            "stale_evidence": stale_evidence_out,
+            "awaiting_owner": awaiting_owner_out,
+            "overdue_ledger": overdue_ledger_out,
+            "parse_errors": parse_errors,
+        },
+    }
