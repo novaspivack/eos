@@ -1,15 +1,15 @@
-# The Spec-First Epic Development Discipline (Recommended / Optional)
+# The Spec-First Epic Development Discipline & Agent Rigor Playbook (Recommended / Optional)
 
-> **Optional Reference & Precedence Rule:** This document describes a battle-tested **development discipline** designed to get the most out of EOS. **It is not required**—EOS works out of the box with cards alone (`spec: []`) or with your team's existing PRDs, RFCs, ADRs, or design docs. If your repository's `AGENTS.md`, `docs/000.*`, or global agent rules already define a spec/epic workflow, **your repository and global rules take precedence**—do not duplicate or override them.
+> **Optional Reference & Precedence Rule:** This document shares a battle-tested **engineering and spec-first development discipline** designed to get the most out of EOS. **It is not required**—EOS works out of the box with cards alone (`spec: []`) or with your team's existing PRDs, RFCs, ADRs, or design docs. If your repository's `AGENTS.md`, `docs/000.*`, or global agent rules already define a development workflow, **your repository and global rules take precedence**—do not duplicate or override them.
 
 ---
 
-## Why Pair EOS With a Spec-First Discipline?
+## Why Pair EOS With a Spec-First Engineering Discipline?
 
-EOS manages **execution truth** (who owns what, what is blocked, what decisions were made, and what evidence was verified). A spec-first discipline manages **design truth** (what we are building, why, schemas, APIs, UI flows, and edge cases).
+EOS manages **execution truth** (who owns what, what is blocked, what decisions were made, and what evidence was verified). A spec-first engineering discipline manages **design truth** (what we are building, why, schemas, APIs, UI flows, edge cases) and **agent safety** (preventing silent fallbacks, dropped ripples, and destructive accidents).
 
 Keeping them cleanly separated gives AI coding agents superpowers:
-- **Cards stay compact and scannable** — an agent can read the entire `_eos/STATE.md`, `DAG.md`, and active card list in a few thousand tokens without context rot.
+- **Cards stay compact and scannable** — an agent can read `_eos/STATE.md`, `DAG.md`, and the active card list in a few thousand tokens without context rot.
 - **Deep design lives in linked specs** — each card's `spec: [...]` field points to the exact document(s) the agent should open only when working on that card.
 - **Zero duplicated live state** — design docs describe *what to build*; EOS cards track *whether it is done*. Two copies of status checkboxes can never drift out of sync.
 
@@ -21,7 +21,7 @@ Keep finished documentation strictly separate from active work plans:
 
 | Directory | Purpose | Rule |
 | :--- | :--- | :--- |
-| `docs/` | **Adopted, finished documentation only** — architecture, usage guides, operations, testing strategy, security, and benchmarks. | Never put draft specs, experiments, or work plans in `docs/`. Maintain a master `docs/000_INDEX.md` and governing `docs/000.1_...`, `docs/000.2_...` rules (testing, architecture, ops, security) that agents scan before starting any new epic. |
+| `docs/` | **Adopted, finished documentation only** — architecture, usage guides, operations, testing strategy, security, and benchmarks. | Never put draft specs, experiments, or work plans in `docs/`. Maintain a master `docs/000_INDEX.md` and governing `docs/000.1_...`, `docs/000.2_...` methodologies (testing, architecture, ops, security, performance) that agents scan before starting any new epic. |
 | `specs/` | **Active, deferred, and completed design specs & EOS epics.** | Organize into `specs/INCOMPLETE/IN-PROCESS/`, `specs/INCOMPLETE/DEFERRED/`, and `specs/COMPLETE/` (or a flatter `specs/` for smaller repos). |
 
 ---
@@ -54,7 +54,7 @@ specs/
 ```
 
 ### Why the `NNN_XXX_NAME.md` Numbering Works So Well
-- **Epics:** `EPIC_<EEE>_<XXX>` — 3-digit sequential epic number (`001`, `002`, …) + unique 3-character alphanumeric suffix (`CFG`, `RLS`, `AUTH`→`AUT`).
+- **Epics:** `EPIC_<EEE>_<XXX>` — 3-digit sequential epic number (`001`, `002`, …) + unique 3-character alphanumeric suffix (`CFG`, `RLS`, `AUT`).
 - **Master Orchestration:** `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` inside the epic folder — defines *what we are building and how all pieces fit together* (architecture, spec catalog, integration map, verification gates). **Never put live status checkboxes or status tables here.**
 - **Child Specs:** `<EEE>_<NNN>_<XXX>_<ALL_CAPS_NAME>.md` inside `<EPIC_DIR>/specs/` — encoding the epic number + spec number + unique 3-char code guarantees **zero filename or citation collisions** across 50+ epics and parallel agents.
 - **Standalone Docs/Specs:** `<NNN>_<XXX>_<ALL_CAPS_NAME>.md` (next sequential 3-digit number across active + completed).
@@ -63,35 +63,96 @@ specs/
 
 ## 3. The Spec-First Adversarial Delivery Loop
 
-For any non-trivial feature or architectural change:
+For any non-trivial feature or multi-part build:
 
 1. **Draft faithful specs before coding:** Ground the Master Orchestration doc and child specs in the live codebase, existing architecture, and governing `docs/000.*` rules. Trace cross-surface integration ripples upfront (APIs, UI, workers, CLI/MCP tools, auth/RBAC, migrations, tests, docs).
-2. **Run at least one pre-code adversarial spec review:** Before writing production code, review the drafted specs adversarially for missing edge cases, race conditions, security gaps, simpler alternatives, and missed touchpoints — then refine and lock the specs.
-3. **Card the work cleanly in EOS:** Create compact `_eos/work/<ID>.md` cards pointing to the locked specs (`spec: [...]`), wiring `depends_on: [...]` for sequencing, and recording key architectural rulings in `_eos/DECISIONS.md`.
-4. **Build real code (register every mock/flag):** Implement real production code by default. Whenever a capability must be temporarily mocked or gated behind a feature flag, mark it visibly and record it in a Mock/Feature-Flag Registry card/spec so it is never forgotten.
-5. **Verify through real consumer paths:** Run categorized tests (`unit`, `integration`, `security`, `e2e`), verify fixes through the actual API/UI/CLI caller path (not only raw DB queries), and visually inspect rendered UI/artifacts before claiming completion.
-6. **Milestone Cold-Eye & Align Audit:** Before closing a major phase gate or cutting a release, run:
-   - a fresh-context **Cold-Eye audit** (first-time engineer/user walkthrough from tracked `README.md`/`docs/` and live UI/CLI), and
-   - an **Align check** comparing implemented code and config against the owning specs, card acceptance criteria, and `_eos/DECISIONS.md`.
+2. **Run at least one pre-code adversarial spec review:** Before locking specs for implementation, review them adversarially for missing edge cases, race conditions, security gaps, simpler alternatives, and missed touchpoints — then refine.
+3. **Card the work cleanly in EOS:** Create compact `_eos/work/<ID>.md` cards pointing to the locked specs (`spec: [...]`), wiring `depends_on: [...]`, and recording architectural rulings in `_eos/DECISIONS.md`.
+4. **Build real code (register every mock/flag):** Implement real feature-flagged production code by default. Whenever a capability must be temporarily mocked or gated behind a feature flag, mark it visibly in the UI (if mocked) and record it in a Mock/Feature-Flag Registry card/spec so it is never forgotten.
+5. **Adversarial edge-case sweep & real-path verification:** Run categorized tests (`unit`, `integration`, `security`, `e2e`), verify fixes through the real consumer API/UI/CLI read path (not only raw database queries), and visually inspect rendered UI/charts/PDFs/screenshots before claiming completion.
 
 ---
 
-## 4. Zero Dropped Balls (Strictly 3 Valid Outcomes)
+## 4. The Crucible Methodology (Major Design, Security & Architecture Decisions)
 
-During design, coding, or review, every discovered bug, cross-surface integration ripple, deferral, or new user idea has **strictly three valid outcomes**:
+For high-stakes decisions — new architectures, pricing/unit economics, multi-tenant security boundaries, or major refactors *(skip on routine tasks)* — run a structured **Crucible**:
 
-1. **Do it now** (and verify with evidence),
-2. **Card it durably in EOS** — either in the active epic (with clear `depends_on`) or in a standing Deferred Ideas Backlog (`DEFERRED/EPIC_<EEE>_IDE`, `status: deferred`, searchable `tags`, and a concrete revisit trigger), or
-3. **Explicitly decline/drop it** (`status: dropped` with rationale agreed by the project owner).
-
-Never leave bugs, follow-ons, or ideas buried only in chat transcripts. When a deferred idea is later promoted into an active epic, close the backlog card natively with `eos/epic.py status <ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD>` (never delete it) and re-checkpoint.
+1. **Round 1 — Parallel Read-Only Specialist Lenses:** Launch 2–4 independent read-only reviewers grounded in live code and metrics (`path:line` citations):
+   - **Red-Team Security** *(strictly defensive static analysis and benign verification tests)*,
+   - **Unit Economics & Scale** (cost per user/request, database/queue bottlenecks, concurrency limits),
+   - **Product, UX & Governance** (user mental model, failure states, abuse/compliance boundaries).
+2. **Round 2 — Cross-Examination:** Feed Round-1 findings across lenses to resolve tensions, eliminate wishful assumptions, and uncover hidden code landmines.
+3. **Consolidate & Card:** Write one durable numbered spec/blueprint + phased EOS roadmap, and escalate only genuine tradeoffs to the project owner under `## Decisions for you`.
 
 ---
 
-## 5. Adapting to Your Team's Existing Conventions
+## 5. Cold-Eye Audits, Align Checks & Architectural Hardening
+
+### Milestone Gates: Cold-Eye & Align Audits
+Before closing a major phase gate or cutting a release *(skip on routine edits)*, run two complementary fresh-context read-only audits:
+
+- **Cold-Eye Audit:** A fresh-context reviewer walks the repository strictly as a first-time engineer/user starting from tracked `README.md`, `docs/`, and the live UI/CLI. Catches onboarding blind spots, broken commands, undocumented env vars, and UX friction insiders stop seeing.
+- **Align Check:** Compares implemented code, migrations, config, and tests directly against the owning specs, card acceptance criteria, and `_eos/DECISIONS.md` to catch silent scope drift or half-wired surfaces.
+
+### Architectural Hardening Pass (Post-Wave / Pre-Launch)
+After major feature waves stabilize, before Beta/enterprise/real-money launches, or when recurring state/concurrency/UI-stuck bugs appear:
+- Replace implicit state machines with single-owner compare-and-swap (CAS) state transitions and discriminated-union frontend reducers.
+- Add targeted **property-based chaos fuzzing** (`Hypothesis`, `fast-check`, `proptest`) and **AST CI ratchets** to prevent defect classes from returning.
+- For high-risk concurrent flows or finite policy matrices, optionally pair with surgical formal verification (e.g., TLA+ specs with failing buggy counterexample configs, or Lean 4 proofs over auto-exported decision tables). *(Never formalize trivial CRUD.)*
+
+---
+
+## 6. Engineering Rigor & Anti-Brittleness Rules
+
+- **Fix pre-existing bugs in the active repo:** Never leave a broken import, error-level lint, or discovered defect unfixed inside the active repository regardless of origin — fix it immediately if it impacts current work, otherwise fix right after or card it in EOS. *(Never edit sibling repos without explicit approval; report external bugs as a note.)*
+- **No-masking & no silent fallbacks:** Fail loudly with actionable errors. Never swallow exceptions, return silent `null`/`[]`/`{}` defaults, or return `200 OK` with fake empty payloads when a required dependency, table, file, or artifact is missing. Never hardcode mutable external reality without a clearly named `*_FALLBACK` and a logged `WARNING`.
+- **Sweep the entire bug class:** When fixing a defect, inspect all sibling modules and surfaces for the same defect class rather than patching only the reported instance.
+- **Verify counts from source:** Recompute counts (files, tests, modules, LOC) from live source — never copy stale numbers from earlier docs or chat replies.
+- **LLM output & thinking token hygiene:** Never silently truncate structured LLM outputs — inspect `finish_reason`/`stop_reason` (`MAX_TOKENS`/`length`) and fail or retry loudly rather than parsing half-written JSON. Budget generous headroom for output and reasoning tokens.
+- **Categorized tests:** Group tests by category (`unit`, `integration`, `security`, `e2e`, `ai_eval`) and run targeted categories on routine edits; run the full suite on shared-infra changes or milestone gates.
+
+---
+
+## 7. Turn-Boundary Continuity & Human-in-the-Loop Contracts
+
+These four conversational habits prevent dropped balls across long multi-agent projects:
+
+1. **Zero Dropped Balls (Strictly 3 Valid Outcomes):** Every discovered bug, cross-surface integration ripple (APIs, UI, workers, tests, docs), deferral, or user idea has strictly **three valid outcomes**:
+   - **(1) Do it now** (and verify),
+   - **(2) Card it durably in EOS** (active epic with `depends_on`, or `DEFERRED/EPIC_<EEE>_IDE` ideas backlog with searchable `tags` and revisit trigger), or
+   - **(3) Explicitly mark it `dropped`** with rationale agreed by the project owner.
+   When a deferred idea is promoted into an active epic, close the backlog card natively with `eos/epic.py status <ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD>` (never delete it) and re-checkpoint.
+2. **End Substantial Turns With `## Follow-on tasks (explicit + implied)`:** At the end of any substantial task or subagent report, always include a brief `## Follow-on tasks (explicit + implied)` section listing:
+   - (a) explicit next steps or authorized deferrals,
+   - (b) implied ripple checks (stale caches, sibling call sites, docs/translations/tests needing sync), and
+   - (c) any unrelated pre-existing bugs noticed — or explicitly state `None — checked and found no follow-ons`.
+   When a coordinator receives a subagent report, every item must be acted on or carded in EOS so nothing silently drops.
+3. **Consolidate Open Tradeoffs Under `## Decisions for you`:** Resolve genuinely yourself first using context, data, and precedent. Surface true judgment calls, spend/external approvals, and tradeoffs in a single numbered `## Decisions for you` section at the end of your reply — each with a concise recommendation. Carry unresolved items forward until answered.
+4. **Interrupt Continuity & Session Phase Handoffs:**
+   - Treat mid-task clarifications or additions as **amendments**, not scope resets — complete the original checklist alongside the addition unless explicitly told to drop it.
+   - At major phase boundaries (research/design → implementation → release) or long threads, **checkpoint EOS (`STATE.md`, `DECISIONS.md`, `EOS_HOME.md`) and start a clean fresh session from files** rather than relying on lossy mid-task chat compaction.
+
+---
+
+## 8. Defensive Safety & Destructive-Ops Guardrails
+
+Add these non-negotiable guardrails to your agent rules so autonomous sessions stay safe:
+
+- **No autonomous deletions:** Agents must never delete files, directories, repositories, database tables/schemas, remote buckets, or git branches (`git branch -D`) without explicit prior human approval. Prefer archiving (`mv` / `git mv`) when approved.
+- **Recursive delete safety (even when approved):**
+  - Absolute verified paths only — never pass relative paths or generic directory names (`data`, `logs`, `tmp`, `build`, `dist`, `src`, `tests`, `scratch`, `node_modules`) to `rm -r`, `shutil.rmtree`, or `find ... -delete`.
+  - Quote and fail on empty: `rm -rf -- "${DIR:?}"` (never unquoted variables or `rm -rf a || rm -rf b` fallback chains).
+  - Print the resolved absolute path before deleting, and never target `/`, `~`, `$PWD`, any parent directory, a repo root, or `.git`.
+- **No changes outside the active repository:** Sibling and reference repositories are strictly read-only unless explicitly authorized (including `git push`, PRs, or remote API writes).
+- **External action approval gate:** Draft/preview and obtain explicit human approval before external side effects — sending emails, editing shared calendars or permissions, opening public issues/PRs, publishing live posts, running billed external APIs, or mutating live cloud/observability infrastructure.
+- **Multi-agent shared-checkout Git safety:** Never run unscoped `git stash`, `--autostash`, `git checkout -- <file>`, `git reset`, `--no-verify`, `git config` edits, force-pushes to `main`/`master`, or amends of already-pushed commits. On unrecognized conflicts, back up the file and stop to inspect both sides.
+
+---
+
+## 9. Adapting to Your Team's Existing Conventions
 
 Already have PRDs, RFCs, ADRs, or a `design/` directory? **Keep them.**
 
 - Point card `spec: [...]` paths directly at your existing files (e.g., `spec: [docs/rfcs/014-billing.md]`), or skip `spec:` entirely (`spec: []`) for lightweight tasks.
-- Register existing Markdown notes or watchlists as Dashboard streams in `eos/eos_repo_config.yaml` (`kind: markdown_dir` or `kind: markdown_table`) so everything shows up together in the EOS Dashboard without renaming a single file.
-- To bring an existing repository into EOS cleanly without bloating it with historical tickets, use the copy-paste onboarding prompt in [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](ADOPT_EXISTING_REPO_PROMPT.md).
+- Register existing Markdown notes or watchlists as Dashboard streams in `eos/eos_repo_config.yaml` (`kind: markdown_dir` or `kind: markdown_table`) so everything appears together in the EOS Dashboard without renaming a single file.
+- To bring an existing repository into EOS cleanly without bloating it with historical tickets, use the copy-paste 3-phase onboarding prompt in [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](ADOPT_EXISTING_REPO_PROMPT.md).

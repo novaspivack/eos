@@ -6,7 +6,7 @@ Already have a working repository with PRDs, RFCs, ADRs, `ROADMAP.md`, `TODO.md`
    ```sh
    python /path/to/eos/scripts/install.py --destination /path/to/your-repo
    ```
-2. Then open your AI coding tool (**Antigravity, Claude Code, Codex, or Cursor**) in `/path/to/your-repo` and paste the prompt below.
+2. Then open your AI coding tool (**Antigravity, Claude Code, Codex, or Grok Build (formerly Cursor)**) in `/path/to/your-repo` and paste the prompt below.
 
 It runs in **three safe, human-gated phases** (read-only inventory → proposed EOS map for your approval → clean scaffolding & verification), never moves or renames your existing docs without permission, and avoids bloating EOS with hundreds of already-finished historical tickets.
 

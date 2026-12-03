@@ -570,7 +570,7 @@
       }
       if (it.path) {
         const cursorUri = "cursor://file" + encodeURI(it.path.startsWith("/") ? it.path : "/" + it.path);
-        sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">Open in Cursor</a>`);
+        sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">Open in Grok Build / Cursor</a>`);
       }
       const sessHeader = it.session_id
         ? `<div style="margin-top:6px;font-size:12px">Session: <strong>${esc(it.session_tool || "agent")}</strong>${it.chat_title ? " · " + esc(it.chat_title) : ""} · <code>${esc(it.session_id)}</code></div>`
@@ -2187,7 +2187,7 @@
     document.getElementById("inspectorBody").innerHTML = `
       <div class="settings-note">
         <strong>Core EOS is 100% model-agnostic and zero-overhead:</strong> your AI IDE or agent
-        (Antigravity, Cursor, Claude Code, Codex) always uses its own model directly with <code>eos/epic.py</code>.
+        (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) always uses its own model directly with <code>eos/epic.py</code>.
         These settings configure <em>only</em> this optional browser Assistant drawer.
       </div>
 

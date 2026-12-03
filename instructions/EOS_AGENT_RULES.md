@@ -23,7 +23,7 @@ When installing EOS into a repository, replace these placeholders in your projec
 ### Where to Wire These Rules Per Agent Tool
 - **Antigravity / Codex:** Merge the localized summary into `<repo>/AGENTS.md` and point to `<EOS_DIR>/EOS_AGENT_RULES.md` (optionally add a global rule in `~/.gemini/config/rules/` for cross-repo awareness).
 - **Claude Code:** Import or summarize in `<repo>/CLAUDE.md`.
-- **Cursor:** Reference in `.cursor/rules/eos.mdc` (`alwaysApply: true`).
+- **Grok Build (formerly Cursor):** Reference in `.cursor/rules/eos.mdc` (`alwaysApply: true`).
 - **Any other agent / human collaborator:** Read `<SPECS_ROOT>/EOS_HOME.md` and `<EOS_DIR>/EOS_AGENT_RULES.md` before starting work.
 
 ---
@@ -105,7 +105,7 @@ At the start of every session, handoff, or context reset:
 
 ## 8. Multi-Agent, Swarm, Cross-IDE & Multi-Human Coordination Discipline
 
-When running multiple concurrent agents — inside one tool (`/swarm`, `/teamwork`, parallel subagents), across separate IDEs on the same machine (**Antigravity + Claude Code + Codex + Cursor**), or across multiple human teammates on separate laptops:
+When running multiple concurrent agents — inside one tool (`/swarm`, `/teamwork`, parallel subagents), across separate IDEs on the same machine (**Antigravity + Claude Code + Codex + Grok Build (formerly Cursor)**), or across multiple human teammates on separate laptops:
 
 1. **Atomic claiming (`epic.py claim` / `release`):** Always claim cards atomically via `<EOS_DIR>/epic.py claim <ID> --agent <owner-or-tool-id> --epic <EPIC_DIR> --worktree <PATH> --branch <BRANCH>` (uses POSIX `flock` compare-and-swap to refuse double-claims, refuses held/closed cards, and auto-captures `session_tool`/`session_id`) and release via `<EOS_DIR>/epic.py release <ID> --agent <owner-or-tool-id> --status done --epic <EPIC_DIR>`.
 2. **Isolated `git worktree`s when scopes overlap or multiple IDEs/developers run concurrently:**
@@ -127,7 +127,7 @@ When running multiple concurrent agents — inside one tool (`/swarm`, `/teamwor
    - Use `<EOS_DIR>/epic.py site serve --port 8765` for a read-only live viewer, or pass `--writable` to enable the CSRF-protected local Human Control Plane (drag-to-prioritize unclaimed cards, 1-click Hold, Answer `Awaiting Owner`, Quick-Add Ideas/Watchlist/CRM, and guardrailed EOS Assistant chat).
    - **Claimed-Card Immutability & Owner Inbox Contract (CRITICAL FOR SWARMS):**
      - Cards with `status: in_progress` or an active `agent:` are **claimed/locked**—the dashboard visually highlights them and refuses direct edits/reordering (`409`), directing humans to add a **Follow-On Task** (`depends_on: [<claimed_id>]`) or queue an **Owner Inbox directive** (`_eos/OWNER_INBOX.md`).
-     - When claiming a card (`<EOS_DIR>/epic.py status <ID> in_progress --agent <AGENT> --epic <EPIC_DIR>`), EOS automatically captures the active tool (`session_tool`) and conversation/session ID (`session_id`) from standard Antigravity, Cursor, Claude Code, and Codex environment variables (pass `--chat-title "<title>"` when helpful) so the dashboard inspector can link back to the working session and show a live, secret-redacted transcript tail.
+     - When claiming a card (`<EOS_DIR>/epic.py claim <ID> --agent <AGENT> --epic <EPIC_DIR>` or `status <ID> in_progress --agent <AGENT>`), EOS automatically captures the active tool (`session_tool`) and conversation/session ID (`session_id`) from standard Antigravity, Grok Build (formerly Cursor), Claude Code, and Codex environment variables (pass `--chat-title "<title>"` when helpful) so the dashboard inspector can link back to the working session and show a live, secret-redacted transcript tail.
      - `@coordinator` and agents **MUST inspect pending `_eos/OWNER_INBOX.md` entries** surfaced by `epic.py ready`, `epic.py brief`, `epic.py state`, and `epic.py checkpoint` at every wave boundary, honor owner `priority:` ordering and `hold: true` pauses, and acknowledge processed items via `<EOS_DIR>/epic.py inbox ack <ID> --epic <EPIC_DIR>`.
 3. **Quiet-Window Framework Upgrades:** Never upgrade `<EOS_DIR>/` while agents are actively writing `_eos/` cards. During a quiet window, run `python3 /path/to/eos/scripts/install.py --destination <REPO_ROOT> --upgrade` (which atomically updates framework code while preserving `eos_repo_config.yaml`, `eos_local_streams.yaml`, `ENV_PREFIX`, custom footers, and `AGENTS.md`).
 4. **Authority & Non-Deletion:** EOS status fields never authorize autonomous deletions, unapproved spend, external writes, or pushes violating `<PUSH_POLICY>`.

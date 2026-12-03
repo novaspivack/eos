@@ -50,7 +50,7 @@ After copying into a project:
    `eos/EOS_AGENT_RULES.md`) into your tool's instruction file:
    - **Antigravity / Codex:** `<project>/AGENTS.md`
    - **Claude Code:** `<project>/CLAUDE.md`
-   - **Cursor:** `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`)
+   - **Grok Build (formerly Cursor):** `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`)
 3. Keep `eos/EOS_AGENT_RULES.md` in the repo so `--upgrade` keeps the standard
    rulebook current without overwriting your project's `AGENTS.md`.
 4. *(Optional)* Fresh installs also place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`

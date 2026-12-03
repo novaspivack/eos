@@ -9,7 +9,7 @@
 
 ## Why EOS Exists
 
-Anyone building real software or research projects with AI coding agents (**Antigravity, Cursor, Claude Code, Codex**, or multi-agent swarms) quickly hits the same wall:
+Anyone building real software or research projects with AI coding agents (**Antigravity, Grok Build (formerly Cursor), Claude Code, Codex**, or multi-agent swarms) quickly hits the same wall:
 
 - **Context rot & session amnesia:** Chats get long, get compacted, or reset — and agents forget architectural decisions, open bugs, or why a constraint existed yesterday.
 - **Status drift:** Plans live in one Markdown file, checkboxes in another, and chat summaries in a third — until nobody knows what is actually done, blocked, or safe to work on next.
@@ -26,20 +26,20 @@ Anyone building real software or research projects with AI coding agents (**Anti
 | Capability | How EOS Handles It |
 | :--- | :--- |
 | **Zero Database, Zero Lock-In** | Pure Python 3.10+ stdlib + `PyYAML`. Every epic, card, decision, and inbox directive is plain text committed alongside your code. |
-| **Model-Agnostic & Zero Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent (Antigravity, Cursor, Claude Code, Codex) runs on its own model and operates directly on EOS files via `eos/epic.py`. |
+| **Model-Agnostic & Zero Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) runs on its own model and operates directly on EOS files via `eos/epic.py`. |
 | **Mechanical Guardrails (`validate --strict`)** | Catches dependency cycles, broken spec/decision references, stale hash-bound evidence, missing standing rulings, and edited append-only decisions before you checkpoint. |
 | **Crash-Safe Atomic Writes** | All `epic.py` writers use same-directory tempfiles + `fsync` + `os.replace` (`framework/_atomic.py`) with advisory POSIX `flock` locking. |
 | **Claimed-Card Immutability Lock** | Cards actively being worked on by an agent (`status: in_progress` or active `agent:`) are **locked mid-flight** (`HTTP 409`). Humans see them highlighted in cyan and are guided to queue a **Follow-On Task** (`depends_on: [<claimed_id>]`) or an **Owner Inbox Directive** (`_eos/OWNER_INBOX.md`) instead of breaking running work. |
 | **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `epic.py site serve [--writable]`): **Overview**, **Kanban** (By-Stream & By-Status), **Epics & Specs Reader**, **Interactive Dependency Graph (DAG)**, **Knowledge Graph & Search**, and **Decisions & Audit** — spanning Epics, Ideas, Watchlists, Notes, and gitignored local-only CRM streams. |
-| **Cross-IDE Multi-Agent Coordination** | Run **Antigravity, Claude Code, Codex, and Cursor** on the **same repo at the same time** — coordinated through one shared EOS queue. Atomic `epic.py claim` / `release` (POSIX `flock` compare-and-swap) prevents two IDEs from double-claiming a card, while each IDE auto-captures its own `session_tool` + `session_id` into one unified mission-control Dashboard. |
-| **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim <ID> --agent ...` or `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Cursor, Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
+| **Cross-IDE Multi-Agent Coordination** | Run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor)** on the **same repo at the same time** — coordinated through one shared EOS queue. Atomic `epic.py claim` / `release` (POSIX `flock` compare-and-swap) prevents two IDEs from double-claiming a card, while each IDE auto-captures its own `session_tool` + `session_id` into one unified mission-control Dashboard. |
+| **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim <ID> --agent ...` or `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
 | **Rolling Phased Assistant Chat (Never Runs Out of Context)** | Optional browser chat drawer defaults to **$0 offline local grounding** and includes a **Settings** panel for **Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, and Google Gemini**. Conversations persist in gitignored `.eos-chat/`, auto-roll into fresh phases with handoff summaries before hitting token limits, and search across all past phases. |
 
 ---
 
 ## Cross-IDE Multi-Agent Coordination
 
-Most AI coding tools trap their task lists and agent memory inside one vendor's app. Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Cursor simultaneously on the same project** — all coordinating through one source of truth:
+Most AI coding tools trap their task lists and agent memory inside one vendor's app. Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor) simultaneously on the same project** — all coordinating through one source of truth:
 
 ```sh
 # Terminal / Antigravity claims S1-01 atomically (CAS under POSIX flock)
@@ -122,7 +122,7 @@ eos/eos_local_streams.yaml
 
 ### 3. Bringing EOS Into an Existing Repository
 
-Already have a working repo with PRDs, RFCs, ADRs, `ROADMAP.md`, `TODO.md`, or GitHub Issues (and no EOS epics yet)? Install EOS with `scripts/install.py`, then paste the 3-phase onboarding prompt from **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into Antigravity, Claude Code, Codex, or Cursor. It inspects your existing artifacts read-only, proposes a clean non-bloated EOS map (pointing card `spec:` links at your existing docs without renaming them), and scaffolds epics only after you approve.
+Already have a working repo with PRDs, RFCs, ADRs, `ROADMAP.md`, `TODO.md`, or GitHub Issues (and no EOS epics yet)? Install EOS with `scripts/install.py`, then paste the 3-phase onboarding prompt from **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into Antigravity, Claude Code, Codex, or Grok Build (formerly Cursor). It inspects your existing artifacts read-only, proposes a clean non-bloated EOS map (pointing card `spec:` links at your existing docs without renaming them), and scaffolds epics only after you approve.
 
 ### 4. Safe Upgrades (Quiet Window)
 
@@ -143,8 +143,8 @@ EOS is a **file-and-protocol contract between humans and AI agents** — install
 This repository ships four repo-independent instruction files:
 
 - **[instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md)** *(Required mechanics)* — Complete, tool-agnostic EOS operating contract headed by a **Localization Checklist** (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>`), covering file-based rehydration, single-source-of-truth separation, continuous checkpoints, zero dropped balls, Deferred Ideas promotion sync (`moved`), CRM/Watchlist/Automations ledgers, atomic `claim`/`release` cross-IDE & worktree coordination, Claimed-Card Immutability, `_eos/OWNER_INBOX.md`, and session capture.
-- **[instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** *(Recommended / Optional development discipline)* — How EOS works at full power: separating finished `docs/` from active `specs/`, structuring **Epic → Master Orchestration (`<EEE>_000_<XXX>`) → Numbered Child Specs (`<EEE>_<NNN>_<XXX>`) → Compact Cards (`_eos/work/<ID>.md`)**, running pre-code adversarial spec reviews, enforcing Zero Dropped Balls, and running Cold-Eye & Align milestone audits. **Not required** — EOS works out of the box with cards alone (`spec: []`) or with your existing PRDs/RFCs/ADRs, and repos that already define their own spec rules take precedence with zero duplication.
-- **[instructions/AGENTS.example.md](instructions/AGENTS.example.md)** — Concise starter template to merge into your project's `AGENTS.md` (Antigravity / Codex), `CLAUDE.md` (Claude Code), or `.cursor/rules/eos.mdc` (Cursor).
+- **[instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** *(Recommended / Optional development discipline & rigor playbook)* — How EOS works at full power: separating finished `docs/` from active `specs/`, structuring **Epic → Master Orchestration (`<EEE>_000_<XXX>`) → Numbered Child Specs (`<EEE>_<NNN>_<XXX>`) → Compact Cards**, the **Crucible** multi-specialist review methodology, **Cold-Eye & Align** milestone audits, architectural hardening, turn-boundary `## Follow-on tasks (explicit + implied)` & `## Decisions for you` continuity, and defensive safety guardrails (no autonomous deletions, recursive-delete safety, active-repo boundaries). **Not required** — EOS works out of the box with cards alone (`spec: []`) or with your existing PRDs/RFCs/ADRs, and repos that already define their own rules take precedence with zero duplication.
+- **[instructions/AGENTS.example.md](instructions/AGENTS.example.md)** — Concise starter template to merge into your project's `AGENTS.md` (Antigravity / Codex), `CLAUDE.md` (Claude Code), or `.cursor/rules/eos.mdc` (Grok Build, formerly Cursor).
 - **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** — Ready-to-paste 3-phase agent prompt for onboarding an existing repository into EOS cleanly.
 
 ---
