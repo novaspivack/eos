@@ -31,8 +31,33 @@ Anyone building real software or research projects with AI coding agents (**Anti
 | **Crash-Safe Atomic Writes** | All `epic.py` writers use same-directory tempfiles + `fsync` + `os.replace` (`framework/_atomic.py`) with advisory POSIX `flock` locking. |
 | **Claimed-Card Immutability Lock** | Cards actively being worked on by an agent (`status: in_progress` or active `agent:`) are **locked mid-flight** (`HTTP 409`). Humans see them highlighted in cyan and are guided to queue a **Follow-On Task** (`depends_on: [<claimed_id>]`) or an **Owner Inbox Directive** (`_eos/OWNER_INBOX.md`) instead of breaking running work. |
 | **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `epic.py site serve [--writable]`): **Overview**, **Kanban** (By-Stream & By-Status), **Epics & Specs Reader**, **Interactive Dependency Graph (DAG)**, **Knowledge Graph & Search**, and **Decisions & Audit** — spanning Epics, Ideas, Watchlists, Notes, and gitignored local-only CRM streams. |
-| **Live Agent Session Link & Redacted Transcript Peek** | `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Cursor, Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
+| **Cross-IDE Multi-Agent Coordination** | Run **Antigravity, Claude Code, Codex, and Cursor** on the **same repo at the same time** — coordinated through one shared EOS queue. Atomic `epic.py claim` / `release` (POSIX `flock` compare-and-swap) prevents two IDEs from double-claiming a card, while each IDE auto-captures its own `session_tool` + `session_id` into one unified mission-control Dashboard. |
+| **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim <ID> --agent ...` or `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Cursor, Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
 | **Rolling Phased Assistant Chat (Never Runs Out of Context)** | Optional browser chat drawer defaults to **$0 offline local grounding** and includes a **Settings** panel for **Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, and Google Gemini**. Conversations persist in gitignored `.eos-chat/`, auto-roll into fresh phases with handoff summaries before hitting token limits, and search across all past phases. |
+
+---
+
+## Cross-IDE Multi-Agent Coordination
+
+Most AI coding tools trap their task lists and agent memory inside one vendor's app. Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Cursor simultaneously on the same project** — all coordinating through one source of truth:
+
+```sh
+# Terminal / Antigravity claims S1-01 atomically (CAS under POSIX flock)
+python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --branch feat/s1-01
+
+# Claude Code in another window sees S1-01 is locked and claims S1-02 cleanly
+python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --branch feat/s1-02
+
+# If Codex accidentally tries to claim S1-01 while Antigravity holds it -> hard refusal!
+# ERROR: Card S1-01 is already claimed by antigravity-1. Pick another unclaimed card from `epic.py ready`.
+
+# When finished, each agent releases its own card (refuses releasing another IDE's card)
+python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+```
+
+- **Race-free claiming:** `epic.py claim`, `release`, `status`, and `checkpoint` serialize cleanly via POSIX `flock` + atomic file writes.
+- **Zero code collisions:** Give each concurrent IDE either its own `git worktree` (recorded on the card via `--worktree` / `--branch`) or disjoint file ownership (`OWNS:` paths).
+- **Unified mission control:** Open `python eos/epic.py site serve --writable` to see every IDE's live claimed cards in cyan, jump/resume each tool (`conversation://`, `claude --resume`, `codex resume`, `cursor://`), inspect redacted transcript tails, and steer upcoming work via `_eos/OWNER_INBOX.md` without interrupting any running IDE.
 
 ---
 

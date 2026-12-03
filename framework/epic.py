@@ -2032,23 +2032,13 @@ def detect_agent_session() -> tuple[str | None, str | None]:
     return None, None
 
 
-def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
-               worktree: str | None = None, branch: str | None = None, awaiting: str | None = None,
-               question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
-               clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
-               accept_worktree: str | None = None, session_tool: str | None = None,
-               session_id: str | None = None, chat_title: str | None = None) -> Path:
-    """Set a card's status and append a History line. Also records who is working it (agent, worktree, branch; `started`
-    is stamped when any is given), where it moved (`moved_to`, required for status moved) and who it waits on (`awaiting`
-    plus its `question`). Leaving status moved removes `moved_to`, and is refused unless `reopen` is set (a moved card is
-    closed here and its work lives in `moved_to`; a note on it keeps status moved). `clear_agent` removes `agent` and
-    `started` (a finished agent must not stay listed as running); `clear_worktree` removes `worktree` and `branch`; the
-    card keeps its worktree and branch unless it is asked to clear them.
-
-    The done-guard (X-WORKTREE-HYGIENE-PREVENTION): moving a card to `done` or `moved` while the worktree it names still
-    exists and is dirty, mid-merge or has a HEAD on no origin branch is refused (a warning until
-    `WORKTREE_GUARD_ERROR_FROM`, see `worktree_guard_mode`), unless `clear_worktree` says the tree is archived or merged,
-    or `accept_worktree` gives the reason the state is accepted (written into History)."""
+def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
+                         worktree: str | None = None, branch: str | None = None, awaiting: str | None = None,
+                         question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
+                         clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
+                         accept_worktree: str | None = None, session_tool: str | None = None,
+                         session_id: str | None = None, chat_title: str | None = None) -> Path:
+    """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
     if not note.strip():
@@ -2184,6 +2174,122 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
         lines[insert_at:insert_at] = new_lines
     atomic_write_text(path, "\n".join(lines), encoding="utf-8")
     return path
+
+
+def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
+               worktree: str | None = None, branch: str | None = None, awaiting: str | None = None,
+               question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
+               clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
+               accept_worktree: str | None = None, session_tool: str | None = None,
+               session_id: str | None = None, chat_title: str | None = None) -> Path:
+    """Set a card's status under ``epic_lock`` and append a History line."""
+    with epic_lock(epic):
+        return _set_status_unlocked(
+            epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
+            branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
+            started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
+            reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
+            session_id=session_id, chat_title=chat_title,
+        )
+
+
+def claim_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    agent: str,
+    note: str = "Claimed for execution",
+    worktree: str | None = None,
+    branch: str | None = None,
+    session_tool: str | None = None,
+    session_id: str | None = None,
+    chat_title: str | None = None,
+) -> Path:
+    """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
+
+    Refuses with ``CardClaimedError`` if another agent/IDE already holds the card, and refuses
+    with ``EosError`` if the card is on owner hold or already closed (``done``/``moved``/``dropped``).
+    """
+    clean_agent = str(agent or "").strip()
+    if not clean_agent:
+        raise EosError("--agent is required when claiming a card")
+    with epic_lock(epic):
+        path = epic.work / f"{card_id}.md"
+        if not path.exists():
+            raise EosError(f"no card {card_id} at {epic.display(path)}")
+        card = parse_card(path)
+        if card.error:
+            raise EosError(f"{path.name}: {card.error}")
+        if card.status in ("done", "moved", "dropped"):
+            raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
+        if is_card_held(card):
+            reason = card.opt("hold_reason")
+            suffix = f" ({reason})" if reason else ""
+            raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
+        if is_card_claimed(card):
+            holder = claimed_by(card) or "another agent"
+            if holder != clean_agent:
+                raise CardClaimedError(
+                    card_id,
+                    holder,
+                    f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
+                )
+        return _set_status_unlocked(
+            epic,
+            card_id,
+            "in_progress",
+            note,
+            agent=clean_agent,
+            worktree=worktree,
+            branch=branch,
+            session_tool=session_tool,
+            session_id=session_id,
+            chat_title=chat_title,
+        )
+
+
+def release_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    status: str = "done",
+    agent: str | None = None,
+    note: str = "Released card",
+    clear_worktree: bool = False,
+    accept_worktree: str | None = None,
+) -> Path:
+    """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
+
+    When ``agent`` is provided and the card is currently held by a different agent, raises
+    ``CardClaimedError`` so one IDE/session cannot accidentally release another IDE's active work.
+    """
+    if status not in ("todo", "done", "blocked", "deferred"):
+        raise EosError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
+    clean_agent = str(agent or "").strip() or None
+    with epic_lock(epic):
+        path = epic.work / f"{card_id}.md"
+        if not path.exists():
+            raise EosError(f"no card {card_id} at {epic.display(path)}")
+        card = parse_card(path)
+        if card.error:
+            raise EosError(f"{path.name}: {card.error}")
+        if clean_agent and is_card_claimed(card):
+            holder = claimed_by(card) or "another agent"
+            if holder != clean_agent:
+                raise CardClaimedError(
+                    card_id,
+                    holder,
+                    f"Card {card_id} is claimed by {holder}, not {clean_agent}; refusing to release another agent's card.",
+                )
+        return _set_status_unlocked(
+            epic,
+            card_id,
+            status,
+            note,
+            clear_agent=True,
+            clear_worktree=clear_worktree,
+            accept_worktree=accept_worktree,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -3565,6 +3671,11 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
     repo (`worktree.enabled: false`); the report says so. Nothing is deleted, archived, pushed or applied.
     """
     now = now or now_et()
+    with epic_lock(epic):
+        return _run_checkpoint_unlocked(epic, now)
+
+
+def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]:
     lines: list[str] = [f"checkpoint {epic.name} at {now.strftime('%Y-%m-%d %H:%M')} ET"]
     lines.extend(f"render: {line}" for line in render_epic(epic))
     lines.append("render done")
@@ -3707,6 +3818,24 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("ready", parents=[common], help="list todo cards whose dependencies are all done")
     r.add_argument("--lane")
     r.add_argument("--stream")
+
+    cl = sub.add_parser("claim", parents=[common], help="atomically claim an unclaimed card across concurrent IDEs/agents (CAS under flock)")
+    cl.add_argument("id")
+    cl.add_argument("--agent", required=True, help="unique agent/IDE worker identifier (e.g. antigravity-1, claude-code-1, codex-1)")
+    cl.add_argument("--note", default="Claimed for execution", help="short History note")
+    cl.add_argument("--worktree", help="optional isolated git worktree path for this card")
+    cl.add_argument("--branch", help="optional git branch for this card")
+    cl.add_argument("--session-tool", help="override auto-detected AI tool (antigravity, cursor, claude-code, codex)")
+    cl.add_argument("--session-id", help="override auto-detected conversation/session ID")
+    cl.add_argument("--chat-title", help="optional human-readable chat/session title")
+
+    rl = sub.add_parser("release", parents=[common], help="atomically release a claimed card (sets status and clears active agent)")
+    rl.add_argument("id")
+    rl.add_argument("--status", default="done", choices=("todo", "done", "blocked", "deferred"), help="target status after release (default: done)")
+    rl.add_argument("--agent", help="optional ownership guard: refuse release if another agent holds the card")
+    rl.add_argument("--note", default="Released card", help="short History note")
+    rl.add_argument("--clear-worktree", action="store_true", help="also clear worktree and branch metadata")
+    rl.add_argument("--accept-worktree", help="reason for accepting an unfinished worktree")
 
     ib = sub.add_parser("inbox", help="list, append, or acknowledge human Owner Inbox directives (_eos/OWNER_INBOX.md)")
     ib_sub = ib.add_subparsers(dest="inbox_cmd", required=True)
@@ -3853,6 +3982,32 @@ def main(argv: list[str] | None = None) -> int:
                 last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
             )
             print(f"created {epic.display(path)}; run render when done editing")
+            return 0
+        if args.cmd == "claim":
+            path = claim_card(
+                epic,
+                args.id,
+                agent=args.agent,
+                note=args.note,
+                worktree=args.worktree,
+                branch=args.branch,
+                session_tool=args.session_tool,
+                session_id=args.session_id,
+                chat_title=args.chat_title,
+            )
+            print(f"claimed {args.id} for {args.agent} ({epic.display(path)})")
+            return 0
+        if args.cmd == "release":
+            path = release_card(
+                epic,
+                args.id,
+                status=args.status,
+                agent=args.agent,
+                note=args.note,
+                clear_worktree=args.clear_worktree,
+                accept_worktree=args.accept_worktree,
+            )
+            print(f"released {args.id} → {args.status} ({epic.display(path)})")
             return 0
         if args.cmd == "status":
             path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,

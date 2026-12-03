@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1 — 2026-12-02
+
+Adds atomic cross-IDE card coordination (`epic.py claim` / `epic.py release` using
+POSIX `flock` compare-and-swap) and wraps `set_status` + `run_checkpoint` in
+`epic_lock` so concurrent sessions across Antigravity, Claude Code, Codex, and
+Cursor can safely claim, work, and release cards on the same repository without
+double-claiming. Refuses claiming held/closed/already-claimed cards, enforces
+ownership checks on `release --agent`, and documents the Cross-IDE Multi-Agent
+Coordination workflow in `README.md` and `instructions/EOS_AGENT_RULES.md`.
+
 ## 0.4.0 — 2026-12-02
 
 Adds model-agnostic multi-provider Dashboard Chat Settings (`framework/eos_chat_store.py`,

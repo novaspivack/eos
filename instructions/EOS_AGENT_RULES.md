@@ -103,16 +103,14 @@ At the start of every session, handoff, or context reset:
 
 ---
 
-## 8. Multi-Agent / Swarm Single-Writer EOS Discipline
+## 8. Multi-Agent, Swarm & Cross-IDE Coordination Discipline
 
-When running multiple concurrent agents (e.g., `/swarm`, `/teamwork`, or parallel subagents):
+When running multiple concurrent agents — whether inside one tool (`/swarm`, `/teamwork`, parallel subagents) **or across separate IDEs on the same repository at the same time (Antigravity + Claude Code + Codex + Cursor)**:
 
-1. **One sole `_eos/` writer (`@coordinator`):** Only the coordinator writes `_eos/` files and runs `eos/epic.py checkpoint`. Implementation workers **MUST NOT TOUCH** `_eos/**` or `<EOS_DIR>/**`.
-2. **Explicit worker contracts:** Every worker brief must declare:
-   - **`OWNS:`** exact directories/files this worker may edit,
-   - **`MUST NOT TOUCH:`** sibling modules plus `_eos/**` and `<EOS_DIR>/**`,
-   - **`DONE MEANS:`** exact verification commands (lint, typecheck, targeted tests).
-3. **Cross-model read-only `@verifier`:** Use a read-only verifier (ideally a different model than workers) that opens cited files, re-runs exact verification commands, pastes raw output tails, rejects unverified claims, and escalates to `<APPROVAL_AUTHORITY>` after **max 2 reject rounds**.
+1. **Atomic cross-IDE claiming (`epic.py claim` / `release`):** When independent IDE sessions pull work from the same repo, claim cards atomically via `<EOS_DIR>/epic.py claim <ID> --agent <tool-worker-id> --epic <EPIC_DIR>` (which uses POSIX `flock` compare-and-swap to refuse double-claims, refuses held/closed cards, and auto-captures `session_tool`/`session_id`) and release via `<EOS_DIR>/epic.py release <ID> --agent <tool-worker-id> --status done --epic <EPIC_DIR>`.
+2. **Code-edit isolation:** Give concurrent workers/IDEs either isolated `git worktree`s (`--worktree` / `--branch`) or strictly disjoint `OWNS:` file paths so two sessions never edit the same file or race on `git commit`.
+3. **One `_eos/` checkpoint coordinator per swarm:** Inside a `/swarm`, only `@coordinator` runs `eos/epic.py checkpoint`; implementation workers **MUST NOT TOUCH** `_eos/**` or `<EOS_DIR>/**`. Every worker brief declares `OWNS:`, `MUST NOT TOUCH:`, and `DONE MEANS:` (exact verification commands).
+4. **Cross-model read-only `@verifier`:** Use a read-only verifier (ideally a different model than workers) that opens cited files, re-runs exact verification commands, pastes raw output tails, rejects unverified claims, and escalates to `<APPROVAL_AUTHORITY>` after **max 2 reject rounds**.
 
 ---
 
