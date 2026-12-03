@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%237c3aed'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='system-ui,sans-serif' font-size='12' font-weight='800' fill='white'%3EEOS%3C/text%3E%3C/svg%3E">
   <script>
     try {
       var savedScheme = localStorage.getItem("eos-color-scheme");
@@ -29,9 +30,13 @@
         <div class="topbar-controls">
           <div class="search-box">
             <label for="globalSearch" class="visually-hidden">Search across all EOS streams</label>
-            <input id="globalSearch" type="search" placeholder="Search epics, cards, specs, CRM, ideas…" autocomplete="off">
-            <span class="search-kbd" aria-hidden="true">/</span>
+            <input id="globalSearch" type="search" placeholder="Search epics, cards, specs…" autocomplete="off">
+            <button id="globalSearchClear" type="button" class="search-clear" aria-label="Clear search" hidden>×</button>
+            <span class="search-kbd" id="globalSearchKbd" aria-hidden="true">/</span>
           </div>
+          <button id="cmdPaletteBtn" type="button" class="btn" title="Open Command Palette (⌘K / Ctrl+K)" aria-label="Open Command Palette">
+            <span class="cmd-kbd">⌘K</span>
+          </button>
           <button id="quickAddBtn" type="button" class="btn btn-primary" hidden>+ Quick Add</button>
           <button id="chatToggleBtn" type="button" class="btn">EOS Chat</button>
           <button id="settingsBtn" type="button" class="btn" hidden>Settings</button>
@@ -111,6 +116,21 @@
       <button type="submit" class="btn btn-primary btn-sm">Send</button>
     </form>
   </aside>
+
+  <dialog id="cmdPalette" class="cmd-palette" closedby="any" aria-labelledby="cmdPaletteTitle">
+    <div class="cmd-palette-head">
+      <h1 id="cmdPaletteTitle" class="visually-hidden">EOS Command Palette</h1>
+      <input id="cmdPaletteInput" type="text" autofocus placeholder="Jump to any epic, card, bug, decision, or action…" autocomplete="off" aria-label="Search commands, epics, cards, and decisions">
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm" aria-label="Close command palette">Esc</button>
+      </form>
+    </div>
+    <div id="cmdPaletteList" class="cmd-palette-list" role="listbox" aria-label="Command palette results"></div>
+    <div class="cmd-palette-foot">
+      <span>↑↓ navigate · ↵ select · Esc close</span>
+      <span>Shortcuts: <code>/</code> search · <code>⌘K</code> palette</span>
+    </div>
+  </dialog>
 
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 

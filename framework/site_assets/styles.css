@@ -213,13 +213,22 @@ button, input, select {
 .topbar-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .search-box {
   position: relative;
-  min-width: 240px;
+  flex: 0 1 228px;
+  width: 228px;
+  min-width: 190px;
+}
+
+.cmd-kbd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .search-box input {
@@ -231,10 +240,39 @@ button, input, select {
   font-size: 13px;
 }
 
+.search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .search-box input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   border-color: var(--accent);
+}
+
+.search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.search-clear:hover {
+  background: var(--border-strong);
+  color: var(--text-primary);
 }
 
 .search-kbd {
@@ -310,17 +348,57 @@ button, input, select {
   color: #fff;
 }
 
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .tabs {
   display: flex;
   align-items: center;
   gap: 4px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 2rem;
+  --fade-size: 2rem;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+    linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+  animation: eos-reveal-fade-start linear both, eos-hide-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes eos-reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes eos-hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
 }
 
 .tab-btn {
+  flex: none;
+  scroll-snap-align: start;
+  position: relative;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
   padding: 9px 14px;
   font-size: 13px;
@@ -333,13 +411,25 @@ button, input, select {
   gap: 7px;
 }
 
+.tab-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
 .tab-btn:hover {
   color: var(--text-primary);
 }
 
 .tab-btn[aria-selected="true"] {
   color: var(--accent);
-  border-bottom-color: var(--accent);
+}
+
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid var(--accent);
 }
 
 .tab-count {
@@ -404,6 +494,233 @@ button, input, select {
 .pill-claimed { background: color-mix(in srgb, var(--claimed) 18%, transparent); color: var(--claimed); border-color: color-mix(in srgb, var(--claimed) 50%, transparent); }
 .pill-held { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
 .pill-prio { background: color-mix(in srgb, var(--purple) 16%, transparent); color: var(--purple); }
+.pill-bug { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 48%, transparent); font-weight: 700; }
+.pill-sev-P0 { background: var(--danger); color: #fff; font-weight: 700; }
+.pill-sev-P1 { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.pill-sev-P2 { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.pill-sev-P3 { background: var(--bg-subtle); color: var(--text-secondary); }
+
+.k-card.is-bug {
+  border-left: 4px solid var(--danger);
+}
+
+.k-card.is-bug.is-claimed {
+  border-left: 4px solid var(--claimed);
+}
+
+/* Compact Kanban card density */
+.kanban-board.is-compact .k-card {
+  padding: 8px 10px;
+}
+.kanban-board.is-compact .k-card-excerpt {
+  display: none;
+}
+.kanban-board.is-compact .k-card-title {
+  font-size: 12.5px;
+  margin-bottom: 4px;
+}
+
+/* Quick Filter Chips */
+.chip-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: -6px 0 14px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.filter-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.filter-chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filter-chip.is-bug-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Active Epics Progress Radar on Overview */
+.radar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.radar-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 13px 15px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.radar-card.has-claimed {
+  border-color: color-mix(in srgb, var(--claimed) 55%, var(--border));
+}
+
+.radar-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.radar-card-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.radar-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+/* Native Command Palette Dialog (Modern Web Guidance compliant) */
+dialog.cmd-palette {
+  margin: min(12vh, 96px) auto auto;
+  padding: 0;
+  width: min(640px, 92vw);
+  max-width: 92vw;
+  max-height: min(72vh, 560px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.42);
+  overflow: hidden;
+}
+
+dialog.cmd-palette[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.cmd-palette:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cmd-palette::backdrop {
+  background: rgb(15 23 42 / 0.56);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.cmd-palette-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.cmd-palette-head input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 15px;
+  outline: none;
+}
+
+.cmd-palette-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.cmd-row:hover,
+.cmd-row.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.cmd-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.cmd-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-row-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-palette-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 11px;
+  color: var(--text-muted);
+}
 
 /* Distinct visual treatment for cards actively claimed/locked by an agent */
 .k-card.is-claimed {
@@ -616,9 +933,21 @@ button, input, select {
 /* Overview Layout */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
   margin-bottom: 22px;
+}
+
+@media (max-width: 1179px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .kpi-card {
@@ -627,6 +956,24 @@ button, input, select {
   border-radius: var(--radius-md);
   padding: 14px 16px;
   box-shadow: var(--shadow-sm);
+  text-align: left;
+  width: 100%;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+button.kpi-card {
+  cursor: pointer;
+}
+
+button.kpi-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+button.kpi-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .kpi-label {
@@ -835,6 +1182,14 @@ button, input, select {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kanban-col-header .pill {
+  flex-shrink: 0;
 }
 
 .kanban-col-body {
@@ -978,23 +1333,111 @@ button, input, select {
 /* DAG Visualizer */
 .dag-stage {
   position: relative;
-  background: var(--bg-surface);
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--border-strong) 45%, transparent) 1px, transparent 0) 0 0 / 24px 24px,
+    var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  height: 620px;
+  height: clamp(520px, calc(100vh - 270px), 780px);
   overflow: hidden;
   cursor: grab;
   user-select: none;
+  touch-action: none;
+}
+
+.dag-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .dag-stage.dragging {
   cursor: grabbing;
 }
 
-.dag-stage svg {
+.dag-stage svg.dag-canvas {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.dag-node rect.dag-card-bg {
+  transition: filter 0.12s ease;
+}
+
+.dag-node:hover rect.dag-card-bg {
+  filter: brightness(1.12);
+}
+
+.dag-stage.has-hover .dag-edge {
+  opacity: 0.16;
+  transition: opacity 0.12s ease;
+}
+
+.dag-stage.has-hover .dag-edge.is-connected {
+  opacity: 0.98;
+}
+
+.dag-stage.has-hover .dag-node {
+  opacity: 0.35;
+  transition: opacity 0.12s ease;
+}
+
+.dag-stage.has-hover .dag-node.is-connected {
+  opacity: 1;
+}
+
+.dag-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 196px;
+  height: 128px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  cursor: crosshair;
+  z-index: 5;
+}
+
+.dag-minimap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dag-hint-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  backdrop-filter: blur(6px);
+  font-size: 11px;
+  color: var(--text-secondary);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.audit-scroll-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.search-results-banner {
+  border-color: var(--accent);
+  margin-bottom: 18px;
+}
+
+.kg-load-more {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
 }
 
 .dag-legend {

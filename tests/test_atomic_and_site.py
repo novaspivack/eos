@@ -581,3 +581,86 @@ def test_site_build_explicit_repo_without_config_does_not_leak_foreign_config(tm
     assert snap["meta"]["counts"]["cards"] == 1
     assert all(not s.get("source_missing") for s in snap["streams"])
 
+
+def test_first_class_bug_cards_cli_validation_control_plane_and_snapshot(tmp_path):
+    """Verify BUG-NN auto-ID, kind/severity validation, snapshot open_bugs counts, and control-plane bug capture."""
+    import eos_control
+
+    repo, cfg_path = _make_synthetic_repo(tmp_path)
+    ep1_dir = repo / "specs" / "IN-PROCESS" / "EPIC_001_ALP"
+    ep1 = epic.load_epic(ep1_dir)
+
+    # 1. Create bug card via CLI `epic.py bug` (auto-generates BUG-01)
+    env = dict(os.environ)
+    env["EXAMPLE_EOS_CONFIG"] = str(cfg_path)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(FRAMEWORK / "epic.py"),
+            "bug",
+            "--epic",
+            str(ep1_dir),
+            "--title",
+            "DAG zoom floor blocks full-graph view",
+            "--severity",
+            "P0",
+            "--scope",
+            "Repro: open All Epics DAG and click Zoom Out.",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "created bug BUG-01 [P0]" in proc.stdout
+
+    # 2. Strict schema validation accepts valid kind/severity and rejects invalid values
+    cards, _ = epic.load_cards(ep1)
+    assert "BUG-01" in cards
+    assert epic.is_bug_card(cards["BUG-01"]) is True
+    assert epic.bug_severity(cards["BUG-01"]) == "P0"
+    assert epic.validate_card_schema(cards["BUG-01"]) == []
+
+    with pytest.raises(epic.EosError, match="--severity"):
+        epic.new_card(ep1, "BUG-99", "Bad sev", "BUG", kind="bug", severity="P9", scope="Nope.")
+    with pytest.raises(epic.EosError, match="--kind"):
+        epic.new_card(ep1, "S1-99", "Bad kind", "S1", kind="invalid_kind", scope="Nope.")
+
+    # 3. Control plane `quick_capture_card` creates BUG-02 atomically with kind=bug, severity=P1
+    pre_snap = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 2))
+    res = eos_control.execute_action(
+        repo,
+        pre_snap,
+        "quick_capture_card",
+        {
+            "epic_id": "EPIC_001_ALP",
+            "title": "KG newest-first mixed UTC and local clocks",
+            "kind": "bug",
+            "severity": "P1",
+            "scope": "Normalize file mtime to local timezone.",
+        },
+        epic_mod=epic,
+    )
+    assert res["ok"] is True
+    assert res["card_id"] == "BUG-02"
+
+    # 4. Snapshot exposes open_bugs / total_bugs, is_bug, severity, and built site includes new UI hooks
+    snap = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 2))
+    assert snap["meta"]["counts"]["open_bugs"] == 2
+    assert snap["meta"]["counts"]["total_bugs"] == 2
+    bug1 = next(i for i in snap["items"] if i["id"] == "BUG-01")
+    assert bug1["is_bug"] is True
+    assert bug1["severity"] == "P0"
+    assert bug1["card_kind"] == "bug"
+    assert "bug" in bug1["tags"]
+    assert bug1["updated_at"]
+
+    built = eos_site.build_site(repo, repo / ".eos-site-bugs", config_path=cfg_path, epic_mod=epic)
+    html_text = built["index_path"].read_text(encoding="utf-8")
+    assert 'id="cmdPalette"' in html_text
+    assert 'rel="icon"' in html_text
+    assert 'id="dagFit"' in html_text
+    assert "pill-bug" in html_text
+    assert 'placeholder="Search epics, cards, specs…"' in html_text
+
+

@@ -274,7 +274,12 @@ def execute_action(
                 "NOT" if "_NOT" in ep_upper else
                 "S1"
             )
-            stage = str(payload.get("stage") or default_stage).strip().upper()
+            raw_kind = str(payload.get("kind") or "").strip().lower() or None
+            raw_sev = str(payload.get("severity") or "").strip().upper() or None
+            if raw_kind == "bug" and not payload.get("stage"):
+                stage = "BUG"
+            else:
+                stage = str(payload.get("stage") or default_stage).strip().upper()
             if stage not in epic_mod.STAGES:
                 stage = default_stage
             default_status = "deferred" if stage == "IDE" else "todo"
@@ -288,6 +293,11 @@ def execute_action(
                 tags = [t.strip() for t in re.split(r"[,;\s]+", raw_tags) if t.strip()]
             else:
                 tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+            if raw_kind == "bug" or stage == "BUG":
+                if not any(t.lower() == "bug" for t in tags):
+                    tags.insert(0, "bug")
+                if raw_sev and not any(t.upper() == raw_sev for t in tags):
+                    tags.append(raw_sev.lower())
             with epic_mod.epic_lock(ep):
                 path = epic_mod.new_card(
                     ep,
@@ -305,6 +315,9 @@ def execute_action(
                     scope,
                     status=status,
                     tags=tags,
+                    kind=raw_kind,
+                    severity=raw_sev,
+                    related=[str(r).strip() for r in (payload.get("related") or []) if str(r).strip()],
                     entity_type=str(payload.get("entity_type") or "").strip() or None,
                     contact=str(payload.get("contact") or "").strip() or None,
                     org=str(payload.get("org") or "").strip() or None,
@@ -312,9 +325,10 @@ def execute_action(
                     next_due=str(payload.get("next_due") or "").strip() or None,
                 )
             if stage not in epic_mod.LEDGER_STAGES:
+                sev_prefix = f"[BUG {raw_sev}] " if (raw_kind == "bug" or stage == "BUG") and raw_sev else ("[BUG] " if (raw_kind == "bug" or stage == "BUG") else "")
                 epic_mod.append_owner_inbox(
                     ep,
-                    message=f"Added new card {new_id} ({title}) from EOS Dashboard.",
+                    message=f"Added {sev_prefix}{new_id} ({title}) from EOS Dashboard.",
                     kind="new_card",
                     card_id=new_id,
                 )

@@ -665,7 +665,7 @@ def collect_repo_snapshot(
             return ""
         try:
             st = Path(str(path_val)).stat()
-            return datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+            return datetime.fromtimestamp(st.st_mtime).astimezone().strftime("%Y-%m-%d %H:%M")
         except OSError:
             return ""
 
@@ -685,6 +685,22 @@ def collect_repo_snapshot(
         if m_dec:
             return f"{m_dec.group(1)}-{m_dec.group(2)}-{m_dec.group(3)} 00:00"
         return ""
+
+    def _fuse_date_and_mtime(declared_raw: Any, path_val: Any) -> str:
+        """Prefer declared semantic date, fusing local HH:MM from mtime when on the same day.
+
+        Prevents git-checkout mtimes from making old untouched cards look brand-new, while
+        still preserving exact minute ordering for cards/files updated today.
+        """
+        declared = _norm_sort_date(declared_raw)
+        mtime = _file_iso_date(path_val)
+        if declared:
+            if not declared.endswith(" 00:00"):
+                return declared
+            if mtime and mtime[:10] == declared[:10]:
+                return mtime
+            return declared
+        return mtime
 
     def _epic_num(epic_id: str) -> int:
         m = re.search(r"EPIC_(\d+)", str(epic_id or ""), re.IGNORECASE)
@@ -793,11 +809,20 @@ def collect_repo_snapshot(
                 counts[c.status] += 1
         counts["total"] = len(valid_cards)
         counts["ready"] = len(ready_ids)
+        counts["open_bugs"] = sum(
+            1 for c in valid_cards.values()
+            if epic_mod.is_bug_card(c) and c.status in epic_mod.OPEN_STATUSES
+        )
+        counts["total_bugs"] = sum(1 for c in valid_cards.values() if epic_mod.is_bug_card(c))
 
-        # Compute epic recency timestamp from checkpoint, cards, decisions, and STATE.md mtime
-        cand_dates = [_norm_sort_date(last_cp), _file_iso_date(ep.eos / "STATE.md")]
-        for _c in valid_cards.values():
-            cand_dates.append(_norm_sort_date(_c.opt("updated") or _c.opt("created")))
+        # Compute epic recency timestamp on a single consistent local clock from checkpoint, cards, and decisions
+        epic_num_val = _epic_num(ep.name)
+        card_updated_map: dict[str, str] = {}
+        cand_dates = [_fuse_date_and_mtime(last_cp, ep.eos / "STATE.md")]
+        for _cid, _c in valid_cards.items():
+            _cu = _fuse_date_and_mtime(_c.opt("updated") or _c.opt("created"), _c.path)
+            card_updated_map[_cid] = _cu
+            cand_dates.append(_cu)
         for _d in decisions:
             cand_dates.append(_norm_sort_date(_d.fields.get("date/time (et)") or _d.fields.get("date") or _d.id))
         epic_updated_at = max((d for d in cand_dates if d), default="")
@@ -808,6 +833,7 @@ def collect_repo_snapshot(
             "id": epic_node_id,
             "label": f"{ep.name} — {epic_title}",
             "kind": "epic",
+            "epic_num": epic_num_val,
             "stream_id": stream_id,
             "status": (
                 "blocked" if counts["blocked"] > 0 else
@@ -832,6 +858,7 @@ def collect_repo_snapshot(
                 "id": sp_node_id,
                 "label": sp["title"],
                 "kind": "spec",
+                "epic_num": epic_num_val,
                 "stream_id": stream_id,
                 "status": "master" if sp.get("is_master") else "spec",
                 "tags": [ep.name, category],
@@ -971,10 +998,16 @@ def collect_repo_snapshot(
                         kg_edges.append({"from": f"card/{uid}", "to": f"spec/{ep.name}/{sp['id']}", "rel": "implements_spec"})
 
             full_card_md, _ = _safe_read_text(card.path)
+            card_is_bug = bool(epic_mod.is_bug_card(card))
+            card_kind = (card.opt("kind") or ("bug" if card_is_bug else "task")).strip().lower()
+            card_severity = epic_mod.bug_severity(card) or ""
             item_record = {
                 "uid": uid,
                 "id": cid,
                 "item_kind": "card",
+                "card_kind": card_kind,
+                "is_bug": card_is_bug,
+                "severity": card_severity,
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
@@ -1018,6 +1051,8 @@ def collect_repo_snapshot(
                 "last_touch": card.opt("last_touch") or "",
                 "next_due": next_due or "",
                 "external_refs": card.lst("external_refs"),
+                "epic_num": epic_num_val,
+                "updated_at": card_updated_map.get(cid) or _fuse_date_and_mtime(card.opt("updated") or card.opt("created"), card.path),
                 "path": str(card.path.resolve()),
                 "rel_path": _rel_display(card.path, root),
                 "excerpt": scope_excerpt,
@@ -1029,10 +1064,14 @@ def collect_repo_snapshot(
                 "uid": uid,
                 "id": cid,
                 "epic_id": ep.name,
+                "epic_num": epic_num_val,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
                 "category": category,
                 "title": card.title,
+                "card_kind": card_kind,
+                "is_bug": card_is_bug,
+                "severity": card_severity,
                 "status": card.status,
                 "effective_status": effective_status,
                 "claimed": is_claimed,
@@ -1047,11 +1086,12 @@ def collect_repo_snapshot(
                 "private": is_private,
             })
 
-            card_updated_at = _norm_sort_date(card.opt("updated") or card.opt("created")) or _file_iso_date(card.path)
+            card_updated_at = item_record["updated_at"]
             _add_kg_node({
                 "id": f"card/{uid}",
                 "label": f"{cid}: {card.title}",
                 "kind": "card",
+                "epic_num": epic_num_val,
                 "stream_id": stream_id,
                 "status": effective_status,
                 "tags": list(dict.fromkeys([ep.name, category, card.stage, *card.lst("tags")])),
@@ -1084,15 +1124,17 @@ def collect_repo_snapshot(
             d_sort_date = _norm_sort_date(dec.fields.get("date/time (et)") or dec.fields.get("date") or d_date or dec.id)
             supersedes = dec.supersedes()
             amends = dec.amends()
-            summary = dec.fields.get("decision") or dec.fields.get("ruling") or dec.fields.get("summary") or dec.title
+            clean_dec_title = _strip_md_inline(dec.title)
+            summary = dec.fields.get("decision") or dec.fields.get("ruling") or dec.fields.get("summary") or clean_dec_title
             decisions_out.append({
                 "uid": d_uid,
                 "id": dec.id,
                 "epic_id": ep.name,
+                "epic_num": epic_num_val,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
                 "private": is_private,
-                "title": dec.title,
+                "title": clean_dec_title,
                 "date": d_date,
                 "sort_date": d_sort_date,
                 "status": dec.fields.get("status", "active"),
@@ -1109,8 +1151,9 @@ def collect_repo_snapshot(
             d_node = f"decision/{d_uid}"
             _add_kg_node({
                 "id": d_node,
-                "label": f"{dec.id}: {dec.title}",
+                "label": f"{dec.id}: {clean_dec_title}",
                 "kind": "decision",
+                "epic_num": epic_num_val,
                 "stream_id": stream_id,
                 "status": "standing" if dec.flag("standing") else dec.fields.get("status", "active"),
                 "tags": [ep.name, "decision"],
@@ -1452,6 +1495,8 @@ def collect_repo_snapshot(
         "blocked": sum(1 for c in card_items if c["status"] == "blocked"),
         "done": sum(1 for c in card_items if c["status"] == "done"),
         "deferred": sum(1 for c in card_items if c["status"] == "deferred"),
+        "open_bugs": sum(1 for c in card_items if c.get("is_bug") and c["status"] not in ("done", "moved", "dropped")),
+        "total_bugs": sum(1 for c in card_items if c.get("is_bug")),
         "awaiting_owner": len(awaiting_owner_out),
         "owner_inbox_pending": sum(1 for e in owner_inbox_out if e.get("status") == "pending"),
         "stale_evidence": len(stale_evidence_out),

@@ -28,11 +28,14 @@
     kanbanStream: "all",
     kanbanEpic: "all",
     kanbanTag: "all",
+    kanbanQuickFilter: "all", // "all" | "open" | "claimed" | "ready" | "bugs" | "blocked"
     kanbanHideDone: false,
+    kanbanCompact: false,
     selectedEpicId: null,
     selectedSpecKey: "master",
     epicSort: "newest", // "newest" | "oldest" | "num_desc" | "num_asc" | "active"
     dagEpic: null,
+    dagLayout: "cluster", // "cluster" | "flat" (for All Epics view)
     dagHighlightCritical: true,
     dagShowRelated: true,
     dagZoom: null,
@@ -43,6 +46,7 @@
     kgStream: "all",
     kgStaleOnly: false,
     kgSort: "newest", // "newest" | "oldest" | "alpha"
+    kgLimit: 120,
     kgSelectedNodeId: null,
     auditQuery: "",
     auditSort: "newest", // "newest" | "oldest" | "epic" | "standing"
@@ -65,6 +69,15 @@
   };
 
   // --- Utilities ---
+  let dagCleanup = null;
+
+  function stopDagRuntime() {
+    if (typeof dagCleanup === "function") {
+      try { dagCleanup(); } catch (e) {}
+      dagCleanup = null;
+    }
+  }
+
   function esc(str) {
     return String(str == null ? "" : str)
       .replace(/&/g, "&amp;")
@@ -291,6 +304,71 @@
       .every((tok) => hay.includes(tok));
   }
 
+  function naturalCmp(a, b) {
+    return String(a || "").localeCompare(String(b || ""), undefined, { numeric: true, sensitivity: "base" });
+  }
+
+  function epicNumOf(obj) {
+    if (!obj) return 0;
+    if (typeof obj.epic_num === "number") return obj.epic_num;
+    const src = obj.epic_id || obj.id || "";
+    const m = String(src).match(/EPIC_(\d+)/i);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function compareDates(daRaw, dbRaw, dir, tieA, tieB) {
+    const da = String(daRaw || "").trim();
+    const db = String(dbRaw || "").trim();
+    const hasA = Boolean(da);
+    const hasB = Boolean(db);
+    // Undated entries always sink to the bottom in both newest and oldest views.
+    if (hasA !== hasB) return hasA ? -1 : 1;
+    if (hasA && hasB && da !== db) {
+      return dir === "asc" ? da.localeCompare(db) : db.localeCompare(da);
+    }
+    const numA = typeof tieA === "object" && tieA !== null ? (tieA.num || 0) : 0;
+    const numB = typeof tieB === "object" && tieB !== null ? (tieB.num || 0) : 0;
+    if (numA !== numB) {
+      return dir === "asc" ? numA - numB : numB - numA;
+    }
+    const keyA = typeof tieA === "object" && tieA !== null ? (tieA.key || "") : String(tieA || "");
+    const keyB = typeof tieB === "object" && tieB !== null ? (tieB.key || "") : String(tieB || "");
+    return dir === "asc" ? naturalCmp(keyA, keyB) : naturalCmp(keyB, keyA);
+  }
+
+  function formatTimestamp(ts) {
+    const s = String(ts || "").trim();
+    if (!s) return "";
+    if (s.endsWith(" 00:00")) return s.slice(0, 10);
+    return s.slice(0, 16);
+  }
+
+  function getSortedEpics(list, mode) {
+    const healthRank = { attention: 0, active: 1, todo: 2, deferred: 3, complete: 4 };
+    return (list || []).slice().sort((a, b) => {
+      const da = String(a.updated_at || a.last_checkpoint || "");
+      const db = String(b.updated_at || b.last_checkpoint || "");
+      const na = epicNumOf(a);
+      const nb = epicNumOf(b);
+      if (mode === "oldest") {
+        return compareDates(da, db, "asc", { num: na, key: a.id }, { num: nb, key: b.id });
+      }
+      if (mode === "num_desc") {
+        return (nb - na) || compareDates(da, db, "desc", a.id, b.id);
+      }
+      if (mode === "num_asc") {
+        return (na - nb) || compareDates(da, db, "asc", a.id, b.id);
+      }
+      if (mode === "active") {
+        const ha = healthRank[a.health] != null ? healthRank[a.health] : 9;
+        const hb = healthRank[b.health] != null ? healthRank[b.health] : 9;
+        return (ha - hb) || compareDates(da, db, "desc", { num: na, key: a.id }, { num: nb, key: b.id });
+      }
+      // Default: "newest"
+      return compareDates(da, db, "desc", { num: na, key: a.id }, { num: nb, key: b.id });
+    });
+  }
+
   // --- API Helpers ---
   async function executeControlAction(action, payload) {
     if (!RUNTIME.writable || !RUNTIME.action_api) {
@@ -370,25 +448,45 @@
   const inspectorBadges = document.getElementById("inspectorBadges");
   const inspectorBody = document.getElementById("inspectorBody");
 
+  function bugBadgesHtml(it) {
+    if (!it || !it.is_bug) return "";
+    const sev = it.severity ? `<span class="pill pill-sev-${esc(it.severity)}">${esc(it.severity)}</span>` : "";
+    return `<span class="pill pill-bug">BUG</span>${sev}`;
+  }
+
+  function severityRank(it) {
+    if (!it || !it.is_bug) return 9;
+    const s = String(it.severity || "").toUpperCase();
+    return s === "P0" ? 0 : s === "P1" ? 1 : s === "P2" ? 2 : s === "P3" ? 3 : 4;
+  }
+
   function initDialogFallback() {
     if (!("closedBy" in HTMLDialogElement.prototype)) {
       const outside = (e, dlg) => {
         const r = dlg.getBoundingClientRect();
         return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
       };
-      let pressedOutside = false;
-      inspectorDialog.addEventListener("pointerdown", (e) => {
-        pressedOutside = outside(e, inspectorDialog);
-      });
-      inspectorDialog.addEventListener("pointerup", (e) => {
-        if (pressedOutside && outside(e, inspectorDialog)) inspectorDialog.close();
-      });
+      for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+        let pressedOutside = false;
+        dlg.addEventListener("pointerdown", (e) => {
+          pressedOutside = outside(e, dlg);
+        });
+        dlg.addEventListener("pointerup", (e) => {
+          if (pressedOutside && outside(e, dlg)) dlg.close();
+        });
+      }
     }
     inspectorDialog.addEventListener("close", () => {
       inspectorDialog.returnValue = "";
       state.activeInspectorUid = null;
       state.activeInspectorForm = null;
     });
+    const cmdDlg = document.getElementById("cmdPalette");
+    if (cmdDlg) {
+      cmdDlg.addEventListener("close", () => {
+        cmdDlg.returnValue = "";
+      });
+    }
   }
 
   function openInspector({ title, badgesHtml, bodyHtml }) {
@@ -461,6 +559,7 @@
       `<span class="pill">${esc(it.stream_title)}</span>`,
     ];
     if (it.priority != null) badges.push(`<span class="pill pill-prio">P${esc(it.priority)}</span>`);
+    if (it.is_bug) badges.push(bugBadgesHtml(it));
     if (it.hold) badges.push(`<span class="pill pill-held">On Hold</span>`);
     if (it.epic_id) badges.push(`<span class="pill pill-mono">${esc(it.epic_id)}</span>`);
     if (it.private) badges.push(`<span class="pill pill-private">Private</span>`);
@@ -568,7 +667,7 @@
         }
         sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="${esc(it.session_id)}">Copy Session ID</button>`);
       }
-      if (it.path) {
+      if (it.path && (toolLow === "cursor" || toolLow === "grok" || toolLow === "grok-build")) {
         const cursorUri = "cursor://file" + encodeURI(it.path.startsWith("/") ? it.path : "/" + it.path);
         sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">Open in Grok Build / Cursor</a>`);
       }
@@ -640,6 +739,7 @@
       ${controlButtons}
       ${it.epic_id ? `<button type="button" class="btn btn-sm" data-jump-epic="${esc(it.epic_id)}">Open Epic &amp; Specs</button>` : ""}
       ${it.item_kind === "card" ? `<button type="button" class="btn btn-sm" data-jump-dag="${esc(it.epic_id)}">View in DAG</button>` : ""}
+      ${RUNTIME.writable && it.item_kind === "card" && it.epic_id ? `<button type="button" class="btn btn-sm" data-report-bug-for="${esc(it.uid)}">Report Bug</button>` : ""}
       <button type="button" class="btn btn-sm" data-copy-path="${esc(it.path)}">Copy Path</button>
     </div>`;
 
@@ -708,42 +808,57 @@
     }
   }
 
-  function openQuickAddModal() {
-    const epics = SNAP.epics || [];
+  function openQuickAddModal(opts) {
+    const options = opts || {};
+    const epics = getSortedEpics(SNAP.epics || [], "newest");
     const wchStreams = (SNAP.streams || []).filter((s) => s.kind === "markdown_table");
     const ideasEpic = epics.find((e) => e.category === "ideas") || epics[0];
+    const activeEpic = epics.find((e) => e.health === "active" || e.health === "attention") || epics[0];
+    const defaultKind = options.defaultKind || "bug";
+    const defaultEpicId = options.epicId || (defaultKind === "idea" ? (ideasEpic && ideasEpic.id) : (activeEpic && activeEpic.id)) || "";
+    const relatedCardUid = options.relatedUid || "";
     const bodyHtml = `
       <form class="inline-form" id="quickAddForm">
         <label>
           <div class="meta-cell-label" style="margin-bottom:4px">Action Type</div>
           <select name="kind" id="qaKindSel">
-            <option value="idea">New Deferred Idea Card</option>
-            <option value="card">New Epic Work Card</option>
-            <option value="inbox">Queue Owner Inbox Directive</option>
-            ${wchStreams.length ? '<option value="watchlist">Add Watchlist Row</option>' : ""}
+            <option value="bug" ${defaultKind === "bug" ? "selected" : ""}>New Bug Report (BUG-NN)</option>
+            <option value="idea" ${defaultKind === "idea" ? "selected" : ""}>New Deferred Idea Card</option>
+            <option value="card" ${defaultKind === "card" ? "selected" : ""}>New Epic Work Card</option>
+            <option value="inbox" ${defaultKind === "inbox" ? "selected" : ""}>Queue Owner Inbox Directive</option>
+            ${wchStreams.length ? `<option value="watchlist" ${defaultKind === "watchlist" ? "selected" : ""}>Add Watchlist Row</option>` : ""}
           </select>
         </label>
         <label id="qaEpicRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Target Epic</div>
-          <select name="epic_id">
-            ${epics.map((e) => `<option value="${esc(e.id)}" ${ideasEpic && e.id === ideasEpic.id ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 48))}</option>`).join("")}
+          <select name="epic_id" id="qaEpicSel">
+            ${epics.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEpicId ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 48))}</option>`).join("")}
+          </select>
+        </label>
+        <label id="qaSeverityRow">
+          <div class="meta-cell-label" style="margin-bottom:4px">Bug Severity</div>
+          <select name="severity">
+            <option value="P0">P0 — Blocker / Broken Core Flow</option>
+            <option value="P1" selected>P1 — High Impact Bug</option>
+            <option value="P2">P2 — Medium / Edge Case</option>
+            <option value="P3">P3 — Low / Polish</option>
           </select>
         </label>
         <label id="qaTitleRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Title / Item Name</div>
-          <input name="title" type="text" required placeholder="Concise title or tool name…">
+          <input name="title" type="text" required autofocus placeholder="${defaultKind === "bug" ? "Short symptom summary…" : "Concise title or tool name…"}">
         </label>
         <label id="qaUrlRow" hidden>
           <div class="meta-cell-label" style="margin-bottom:4px">URL / Repo (optional)</div>
           <input name="url" type="url" placeholder="https://…">
         </label>
         <label>
-          <div class="meta-cell-label" style="margin-bottom:4px">Details / Directive / Notes</div>
-          <textarea name="details" placeholder="Scope, trigger, or instruction for agents…"></textarea>
+          <div class="meta-cell-label" style="margin-bottom:4px">Details / Repro / Directive</div>
+          <textarea name="details" placeholder="Repro steps, expected vs actual, scope, or instruction for agents…">${relatedCardUid ? `Found while reviewing ${esc(relatedCardUid)}.\n` : ""}</textarea>
         </label>
         <label id="qaTagsRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Tags (comma-separated, optional)</div>
-          <input name="tags" type="text" placeholder="idea, ux, security">
+          <input name="tags" type="text" placeholder="bug, ux, security">
         </label>
         <div style="display:flex;gap:8px">
           <button type="submit" class="btn btn-primary">Save to EOS</button>
@@ -751,16 +866,22 @@
       </form>
     `;
     openInspector({
-      title: "Quick Add to EOS",
-      badgesHtml: '<span class="pill pill-writable">Atomic Write</span>',
+      title: defaultKind === "bug" ? "Report Bug to EOS" : "Quick Add to EOS",
+      badgesHtml: defaultKind === "bug" ? '<span class="pill pill-bug">BUG</span><span class="pill pill-writable">Atomic Write</span>' : '<span class="pill pill-writable">Atomic Write</span>',
       bodyHtml,
     });
     const kindSel = document.getElementById("qaKindSel");
+    const epicSel = document.getElementById("qaEpicSel");
     const syncFields = () => {
       const k = kindSel.value;
       document.getElementById("qaEpicRow").hidden = k === "watchlist";
+      document.getElementById("qaSeverityRow").hidden = k !== "bug";
       document.getElementById("qaUrlRow").hidden = k !== "watchlist";
       document.getElementById("qaTagsRow").hidden = k === "inbox" || k === "watchlist";
+      if (!options.epicId) {
+        if (k === "idea" && ideasEpic) epicSel.value = ideasEpic.id;
+        else if ((k === "bug" || k === "card") && activeEpic) epicSel.value = activeEpic.id;
+      }
     };
     kindSel.addEventListener("change", syncFields);
     syncFields();
@@ -770,7 +891,19 @@
       const fd = new FormData(ev.target);
       const kind = fd.get("kind");
       let ok = null;
-      if (kind === "idea") {
+      if (kind === "bug") {
+        ok = await executeControlAction("quick_capture_card", {
+          epic_id: fd.get("epic_id"),
+          title: fd.get("title"),
+          kind: "bug",
+          severity: fd.get("severity") || "P1",
+          stage: "BUG",
+          status: "todo",
+          scope: fd.get("details") || fd.get("title"),
+          tags: fd.get("tags") || "bug",
+          related: relatedCardUid ? [relatedCardUid] : [],
+        });
+      } else if (kind === "idea") {
         ok = await executeControlAction("quick_capture_card", {
           epic_id: fd.get("epic_id"),
           title: fd.get("title"),
@@ -866,10 +999,23 @@
   function setTab(tabName, updateHash) {
     const valid = ["overview", "kanban", "epics", "dag", "knowledge", "audit"];
     if (!valid.includes(tabName)) tabName = "overview";
+    if (state.tab === "dag" && tabName !== "dag") {
+      stopDagRuntime();
+    }
     state.tab = tabName;
+    let activeBtn = null;
     document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.setAttribute("aria-selected", String(btn.dataset.tab === tabName));
+      const isSelected = btn.dataset.tab === tabName;
+      btn.setAttribute("aria-selected", String(isSelected));
+      if (isSelected) activeBtn = btn;
     });
+    if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+      try {
+        activeBtn.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
+      } catch (e) {
+        activeBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
     document.querySelectorAll(".tab-panel").forEach((panel) => {
       panel.classList.toggle("active", panel.id === `panel-${tabName}`);
     });
@@ -894,34 +1040,159 @@
     const c = (SNAP.meta && SNAP.meta.counts) || {};
     const streams = SNAP.streams || [];
     const items = SNAP.items || [];
-    const claimedItems = items.filter((i) => i.item_kind === "card" && i.claimed);
-    const readyItems = items.filter((i) => i.item_kind === "card" && i.effective_status === "ready");
+    const q = (state.globalQuery || "").trim();
+    const claimedItems = items
+      .filter((i) => i.item_kind === "card" && i.claimed)
+      .sort((a, b) => compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }));
+    const readyItems = items
+      .filter((i) => i.item_kind === "card" && i.effective_status === "ready")
+      .sort((a, b) => {
+        const ap = a.priority != null ? a.priority : 999999;
+        const bp = b.priority != null ? b.priority : 999999;
+        if (ap !== bp) return ap - bp;
+        return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id });
+      });
     const awaiting = (SNAP.audit && SNAP.audit.awaiting_owner) || [];
     const overdue = (SNAP.audit && SNAP.audit.overdue_ledger) || [];
     const pendingInbox = (SNAP.owner_inbox || []).filter((e) => e.status === "pending");
-    const recentDecisions = (SNAP.decisions || []).slice(0, 8);
+    const recentDecisions = (SNAP.decisions || [])
+      .slice()
+      .sort((a, b) => compareDates(a.sort_date || a.date, b.sort_date || b.date, "desc", a.id, b.id))
+      .slice(0, 8);
+
+    let searchResultsHtml = "";
+    if (q) {
+      const matchedEpics = getSortedEpics(SNAP.epics || [], "newest")
+        .filter((e) => matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title}`, q))
+        .slice(0, 5);
+      const matchedCards = items
+        .filter((it) => matchesQuery(`${it.id} ${it.title} ${it.epic_id} ${it.stream_title} ${it.excerpt} ${(it.tags || []).join(" ")} ${it.org} ${it.contact}`, q))
+        .sort((a, b) => compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }))
+        .slice(0, 8);
+      const matchedDecs = (SNAP.decisions || [])
+        .filter((d) => matchesQuery(`${d.id} ${d.title} ${d.epic_id} ${d.summary}`, q))
+        .sort((a, b) => compareDates(a.sort_date || a.date, b.sort_date || b.date, "desc", a.id, b.id))
+        .slice(0, 5);
+      const totalHits = matchedEpics.length + matchedCards.length + matchedDecs.length;
+      searchResultsHtml = `
+        <div class="panel search-results-banner">
+          <h2 class="section-heading">
+            <span>Search results for &ldquo;${esc(q)}&rdquo;</span>
+            <span class="toolbar-group">
+              <span class="pill">${totalHits ? totalHits + " top matches" : "0 matches"}</span>
+              <button type="button" class="btn btn-sm" data-kpi-jump="knowledge">All in Knowledge Graph</button>
+            </span>
+          </h2>
+          ${
+            totalHits
+              ? `<div class="list-stack">
+                  ${matchedEpics
+                    .map(
+                      (e) => `<button type="button" class="list-row" data-jump-epic="${esc(e.id)}">
+                        <div>
+                          <div class="list-row-title"><span class="pill pill-mono">epic</span> <span class="pill pill-mono">${esc(e.id)}</span> ${esc(e.title)}</div>
+                          <div class="list-row-meta">${esc(e.stream_title)} · ${esc(e.health)}</div>
+                        </div>
+                        <span class="pill">Open Epic</span>
+                      </button>`
+                    )
+                    .join("")}
+                  ${matchedCards
+                    .map(
+                      (it) => `<button type="button" class="list-row" data-open-item="${esc(it.uid)}">
+                        <div>
+                          <div class="list-row-title"><span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
+                          <div class="list-row-meta">${esc(it.epic_id || it.stream_title)} · ${esc(statusLabel(it.effective_status))}</div>
+                        </div>
+                        <span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>
+                      </button>`
+                    )
+                    .join("")}
+                  ${matchedDecs
+                    .map(
+                      (d) => `<button type="button" class="list-row" data-open-decision="${esc(d.uid)}">
+                        <div>
+                          <div class="list-row-title"><span class="pill pill-mono">${esc(d.id)}</span> ${esc(d.title)}</div>
+                          <div class="list-row-meta">${esc(d.epic_id)}${d.date ? " · " + esc(d.date) : ""}</div>
+                        </div>
+                        <span class="pill">Decision</span>
+                      </button>`
+                    )
+                    .join("")}
+                </div>`
+              : '<div class="empty-state">No epics, cards, or decisions matched your search.</div>'
+          }
+        </div>`;
+    }
+
+    const openBugs = items
+      .filter((i) => i.item_kind === "card" && i.is_bug && !["done", "moved", "dropped"].includes(i.status))
+      .sort((a, b) => severityRank(a) - severityRank(b) || compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }));
+    const activeRadarEpics = getSortedEpics(SNAP.epics || [], "newest")
+      .filter((e) => ["attention", "active"].includes(e.health) || (e.status_summary && (e.status_summary.in_progress > 0 || e.status_summary.open_bugs > 0)))
+      .sort((a, b) => {
+        const ac = (a.status_summary && a.status_summary.in_progress) || 0;
+        const bc = (b.status_summary && b.status_summary.in_progress) || 0;
+        if (Boolean(ac) !== Boolean(bc)) return bc ? 1 : -1;
+        const ab = (a.status_summary && a.status_summary.open_bugs) || 0;
+        const bb = (b.status_summary && b.status_summary.open_bugs) || 0;
+        if (Boolean(ab) !== Boolean(bb)) return bb ? 1 : -1;
+        const aa = a.health === "attention" ? 0 : 1;
+        const ba = b.health === "attention" ? 0 : 1;
+        return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }) || (aa - ba);
+      })
+      .slice(0, 6);
 
     const kpis = [
-      { label: "Streams", val: c.streams || 0, sub: `${c.epics || 0} epics · ${c.specs || 0} specs` },
-      { label: "Claimed (Locked)", val: c.claimed || 0, sub: `Active agent work · ${c.held || 0} held`, color: c.claimed ? "var(--claimed)" : "" },
-      { label: "Ready Now", val: c.ready_now || 0, sub: `${c.blocked || 0} blocked · priority-ordered`, color: "var(--ok)" },
-      { label: "Completed", val: c.done || 0, sub: `of ${c.cards || 0} total EOS cards` },
-      { label: "Awaiting & Inbox", val: (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0), sub: `${c.owner_inbox_pending || 0} pending inbox · ${c.overdue_ledger || 0} due ≤7d`, color: (c.awaiting_owner || c.owner_inbox_pending) ? "var(--warn)" : "" },
-      { label: "Knowledge Graph", val: c.knowledge_nodes || 0, sub: `${c.knowledge_edges || 0} edges · ${c.stale_evidence || 0} stale`, color: c.stale_evidence ? "var(--danger)" : "" },
+      { label: "Streams", val: c.streams || 0, sub: `${c.epics || 0} epics · ${c.specs || 0} specs`, jump: "epics" },
+      { label: "Claimed (Locked)", val: c.claimed || 0, sub: `Active agent work · ${c.held || 0} held`, color: c.claimed ? "var(--claimed)" : "", jump: "kanban-status" },
+      { label: "Ready Now", val: c.ready_now || 0, sub: `${c.blocked || 0} blocked${openBugs.length ? ` · ${openBugs.length} open bug${openBugs.length === 1 ? "" : "s"}` : " · priority-ordered"}`, color: "var(--ok)", jump: "kanban-ready" },
+      { label: "Completed", val: c.done || 0, sub: `of ${c.cards || 0} total EOS cards`, jump: "kanban-status" },
+      { label: "Awaiting & Inbox", val: (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0), sub: `${c.owner_inbox_pending || 0} pending inbox · ${c.overdue_ledger || 0} due ≤7d`, color: (c.awaiting_owner || c.owner_inbox_pending) ? "var(--warn)" : "", jump: "audit" },
+      { label: "Knowledge Graph", val: c.knowledge_nodes || 0, sub: `${c.knowledge_edges || 0} edges · ${c.stale_evidence || 0} stale`, color: c.stale_evidence ? "var(--danger)" : "", jump: "knowledge" },
     ];
 
     el.innerHTML = `
+      ${searchResultsHtml}
       <div class="kpi-grid">
         ${kpis
           .map(
-            (k) => `<div class="kpi-card">
+            (k) => `<button type="button" class="kpi-card" data-kpi-jump="${esc(k.jump)}">
           <div class="kpi-label">${esc(k.label)}</div>
           <div class="kpi-value" style="${k.color ? "color:" + k.color : ""}">${esc(k.val)}</div>
           <div class="kpi-sub">${esc(k.sub)}</div>
-        </div>`
+        </button>`
           )
           .join("")}
       </div>
+
+      ${
+        openBugs.length
+          ? `<div class="panel" style="border-color:var(--danger);margin-bottom:18px">
+              <h2 class="section-heading">
+                <span>Open Bugs Requiring Triage</span>
+                <span class="toolbar-group">
+                  <span class="pill pill-bug">${openBugs.length} open</span>
+                  <button type="button" class="btn btn-sm" data-kpi-jump="kanban-bugs">Filter Bugs in Kanban</button>
+                </span>
+              </h2>
+              <div class="list-stack">
+                ${openBugs
+                  .slice(0, 6)
+                  .map(
+                    (it) => `<button type="button" class="list-row" data-open-item="${esc(it.uid)}">
+                      <div>
+                        <div class="list-row-title">${bugBadgesHtml(it)} <span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
+                        <div class="list-row-meta">${esc(it.epic_id)} · ${esc(statusLabel(it.effective_status))}${it.claimed ? " · Claimed by " + esc(it.claimed_by) : ""}</div>
+                      </div>
+                      <span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>
+                    </button>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
 
       ${
         claimedItems.length
@@ -936,7 +1207,7 @@
                   .map(
                     (it) => `<button type="button" class="list-row" style="border-color:color-mix(in srgb, var(--claimed) 45%, var(--border))" data-open-item="${esc(it.uid)}">
                       <div>
-                        <div class="list-row-title"><span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
+                        <div class="list-row-title">${bugBadgesHtml(it)} <span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
                         <div class="list-row-meta">${esc(it.epic_id)} · Claimed by <strong>${esc(it.claimed_by)}</strong> · Click to add follow-on or queue inbox note</div>
                       </div>
                       <span class="pill pill-claimed">Claimed</span>
@@ -944,6 +1215,46 @@
                   )
                   .join("")}
               </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        activeRadarEpics.length
+          ? `<h2 class="section-heading">
+              <span>Active Epics Radar</span>
+              <button type="button" class="btn btn-sm" data-kpi-jump="epics">All ${c.epics || 0} Epics</button>
+            </h2>
+            <div class="radar-grid">
+              ${activeRadarEpics
+                .map((e) => {
+                  const st = e.status_summary || {};
+                  const tot = st.total || 0;
+                  const done = (st.done || 0) + (st.moved || 0);
+                  const pct = tot ? Math.round((done / tot) * 100) : 0;
+                  const hasClaimed = (st.in_progress || 0) > 0;
+                  return `<div class="radar-card ${hasClaimed ? "has-claimed" : ""}">
+                    <div class="radar-card-head">
+                      <span class="k-card-meta">
+                        <span class="pill pill-mono">${esc(e.id)}</span>
+                        ${hasClaimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${st.in_progress} active</span>` : `<span class="pill ${pillClass(e.health)}">${esc(e.health)}</span>`}
+                        ${st.open_bugs ? `<span class="pill pill-bug">${st.open_bugs} bug${st.open_bugs === 1 ? "" : "s"}</span>` : ""}
+                      </span>
+                      <span style="font-size:11.5px;font-weight:700;color:var(--text-secondary)">${done}/${tot} (${pct}%)</span>
+                    </div>
+                    <div class="radar-card-title">${esc(e.title)}</div>
+                    <div class="progress-bar" style="margin-top:0"><div class="progress-fill" style="width:${pct}%"></div></div>
+                    <div class="radar-card-actions">
+                      <span style="font-size:11px;color:var(--text-muted)">${st.ready || 0} ready${formatTimestamp(e.updated_at) ? " · " + esc(formatTimestamp(e.updated_at)) : ""}</span>
+                      <span style="display:flex;gap:5px">
+                        <button type="button" class="btn btn-sm" data-jump-epic="${esc(e.id)}">Specs</button>
+                        <button type="button" class="btn btn-sm" data-jump-dag="${esc(e.id)}">DAG</button>
+                        <button type="button" class="btn btn-sm" data-jump-kanban-epic="${esc(e.id)}">Board</button>
+                      </span>
+                    </div>
+                  </div>`;
+                })
+                .join("")}
             </div>`
           : ""
       }
@@ -1077,6 +1388,7 @@
     const cardClasses = ["k-card"];
     if (it.claimed) cardClasses.push("is-claimed");
     else if (it.hold) cardClasses.push("is-held");
+    if (it.is_bug) cardClasses.push("is-bug");
     const canDrag = RUNTIME.writable && it.item_kind === "card" && (it.claimed || ["todo", "deferred", "blocked"].includes(it.status));
 
     return `<button type="button" class="${cardClasses.join(" ")}"
@@ -1090,6 +1402,7 @@
       <div class="k-card-top">
         <span class="k-card-meta">
           <span class="pill pill-mono">${esc(it.id)}</span>
+          ${bugBadgesHtml(it)}
           ${it.priority != null ? `<span class="pill pill-prio">P${esc(it.priority)}</span>` : ""}
         </span>
         ${
@@ -1114,12 +1427,31 @@
   }
 
   function sortKanbanItems(list) {
+    const statusRank = {
+      claimed: 0,
+      in_progress: 1,
+      blocked: 2,
+      ready: 3,
+      held: 4,
+      waiting_deps: 5,
+      deferred: 6,
+      active: 7,
+      done: 8,
+      moved: 9,
+      dropped: 10,
+    };
     return list.slice().sort((a, b) => {
       if (Boolean(a.claimed) !== Boolean(b.claimed)) return a.claimed ? -1 : 1;
       const ap = a.priority != null ? a.priority : 999999;
       const bp = b.priority != null ? b.priority : 999999;
       if (ap !== bp) return ap - bp;
-      return 0;
+      const ra = statusRank[a.effective_status] != null ? statusRank[a.effective_status] : 9;
+      const rb = statusRank[b.effective_status] != null ? statusRank[b.effective_status] : 9;
+      if (ra !== rb) return ra - rb;
+      const sa = severityRank(a);
+      const sb = severityRank(b);
+      if (sa !== sb) return sa - sb;
+      return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id });
     });
   }
 
@@ -1195,19 +1527,37 @@
   function renderKanban() {
     const el = document.getElementById("panel-kanban");
     const streams = SNAP.streams || [];
-    const epics = SNAP.epics || [];
+    const epics = getSortedEpics(SNAP.epics || [], "newest");
     const allItems = SNAP.items || [];
     const allTags = Array.from(new Set(allItems.flatMap((i) => i.tags || []))).sort();
 
-    const filtered = allItems.filter((it) => {
+    const baseFiltered = allItems.filter((it) => {
       if (state.kanbanStream !== "all" && it.stream_id !== state.kanbanStream) return false;
       if (state.kanbanEpic !== "all" && it.epic_id !== state.kanbanEpic) return false;
       if (state.kanbanTag !== "all" && !(it.tags || []).includes(state.kanbanTag)) return false;
       if (state.kanbanHideDone && ["done", "moved", "dropped"].includes(it.status)) return false;
       if (state.globalQuery) {
-        const blob = `${it.id} ${it.title} ${it.epic_id} ${it.stream_title} ${it.excerpt} ${(it.tags || []).join(" ")} ${it.org} ${it.contact} ${it.claimed_by || ""}`;
+        const blob = `${it.id} ${it.title} ${it.epic_id} ${it.stream_title} ${it.excerpt} ${(it.tags || []).join(" ")} ${it.org} ${it.contact} ${it.claimed_by || ""} ${it.is_bug ? "bug " + (it.severity || "") : ""}`;
         if (!matchesQuery(blob, state.globalQuery)) return false;
       }
+      return true;
+    });
+
+    const qfCounts = {
+      all: baseFiltered.length,
+      open: baseFiltered.filter((i) => !["done", "moved", "dropped"].includes(i.status)).length,
+      claimed: baseFiltered.filter((i) => i.claimed).length,
+      ready: baseFiltered.filter((i) => i.effective_status === "ready").length,
+      bugs: baseFiltered.filter((i) => i.is_bug && !["done", "moved", "dropped"].includes(i.status)).length,
+      blocked: baseFiltered.filter((i) => i.effective_status === "blocked").length,
+    };
+
+    const filtered = baseFiltered.filter((it) => {
+      if (state.kanbanQuickFilter === "open") return !["done", "moved", "dropped"].includes(it.status);
+      if (state.kanbanQuickFilter === "claimed") return Boolean(it.claimed);
+      if (state.kanbanQuickFilter === "ready") return it.effective_status === "ready";
+      if (state.kanbanQuickFilter === "bugs") return Boolean(it.is_bug) && !["done", "moved", "dropped"].includes(it.status);
+      if (state.kanbanQuickFilter === "blocked") return it.effective_status === "blocked";
       return true;
     });
 
@@ -1272,10 +1622,21 @@
           <label class="checkbox-label">
             <input type="checkbox" id="kHideDone" ${state.kanbanHideDone ? "checked" : ""}> Hide done/closed
           </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="kCompactChk" ${state.kanbanCompact ? "checked" : ""}> Compact
+          </label>
           <span class="pill">${filtered.length} shown</span>
         </div>
       </div>
-      <div class="kanban-board">
+      <div class="chip-bar" role="group" aria-label="Quick card filters">
+        <button type="button" class="filter-chip" data-kqf="all" aria-pressed="${state.kanbanQuickFilter === "all"}">All (${qfCounts.all})</button>
+        <button type="button" class="filter-chip" data-kqf="open" aria-pressed="${state.kanbanQuickFilter === "open"}">Open (${qfCounts.open})</button>
+        <button type="button" class="filter-chip" data-kqf="claimed" aria-pressed="${state.kanbanQuickFilter === "claimed"}">Claimed (${qfCounts.claimed})</button>
+        <button type="button" class="filter-chip" data-kqf="ready" aria-pressed="${state.kanbanQuickFilter === "ready"}">Ready (${qfCounts.ready})</button>
+        <button type="button" class="filter-chip is-bug-chip" data-kqf="bugs" aria-pressed="${state.kanbanQuickFilter === "bugs"}">Bugs (${qfCounts.bugs})</button>
+        <button type="button" class="filter-chip" data-kqf="blocked" aria-pressed="${state.kanbanQuickFilter === "blocked"}">Blocked (${qfCounts.blocked})</button>
+      </div>
+      <div class="kanban-board ${state.kanbanCompact ? "is-compact" : ""}">
         ${
           cols.length
             ? cols
@@ -1318,45 +1679,26 @@
       state.kanbanHideDone = e.target.checked;
       renderKanban();
     });
+    document.getElementById("kCompactChk").addEventListener("change", (e) => {
+      state.kanbanCompact = e.target.checked;
+      renderKanban();
+    });
+    el.querySelectorAll("[data-kqf]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.kanbanQuickFilter = btn.dataset.kqf;
+        renderKanban();
+      })
+    );
     bindKanbanDrag(el);
   }
 
   // --- Tab 3: Epics & Specs ---
-  function epicNumOf(e) {
-    if (typeof e.epic_num === "number") return e.epic_num;
-    const m = String(e.id || "").match(/EPIC_(\d+)/i);
-    return m ? parseInt(m[1], 10) : 0;
-  }
-
   function renderEpics() {
     const el = document.getElementById("panel-epics");
-    const epics = (SNAP.epics || [])
-      .filter((e) => matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title}`, state.globalQuery))
-      .slice();
-
-    const healthRank = { attention: 0, active: 1, todo: 2, deferred: 3, complete: 4 };
-    epics.sort((a, b) => {
-      const da = String(a.updated_at || a.last_checkpoint || "");
-      const db = String(b.updated_at || b.last_checkpoint || "");
-      const na = epicNumOf(a);
-      const nb = epicNumOf(b);
-      if (state.epicSort === "oldest") {
-        return da.localeCompare(db) || (na - nb) || String(a.id).localeCompare(String(b.id));
-      }
-      if (state.epicSort === "num_desc") {
-        return (nb - na) || db.localeCompare(da) || String(b.id).localeCompare(String(a.id));
-      }
-      if (state.epicSort === "num_asc") {
-        return (na - nb) || da.localeCompare(db) || String(a.id).localeCompare(String(b.id));
-      }
-      if (state.epicSort === "active") {
-        const ha = healthRank[a.health] != null ? healthRank[a.health] : 9;
-        const hb = healthRank[b.health] != null ? healthRank[b.health] : 9;
-        return (ha - hb) || db.localeCompare(da) || (nb - na);
-      }
-      // Default: "newest" (most recent first, tie-break by highest epic number)
-      return db.localeCompare(da) || (nb - na) || String(b.id).localeCompare(String(a.id));
-    });
+    const epics = getSortedEpics(
+      (SNAP.epics || []).filter((e) => matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title}`, state.globalQuery)),
+      state.epicSort
+    );
     if (!epics.length) {
       el.innerHTML = '<div class="panel empty-state">No matching epics found.</div>';
       return;
@@ -1517,8 +1859,10 @@
 
   // --- Tab 4: Interactive Dependency Graph (DAG) ---
   function renderDag() {
+    stopDagRuntime();
     const el = document.getElementById("panel-dag");
-    const epics = SNAP.epics || [];
+    const sortedEpics = getSortedEpics(SNAP.epics || [], "newest");
+    const epicById = new Map(sortedEpics.map((e) => [e.id, e]));
     const allNodes = (SNAP.dag && SNAP.dag.nodes) || [];
     const allEdges = (SNAP.dag && SNAP.dag.edges) || [];
 
@@ -1527,10 +1871,13 @@
         state.dagEpic = "all";
       } else {
         const edgeEpics = new Set(allEdges.filter((e) => e.rel === "depends_on").map((e) => e.from.split("/")[0]));
+        const claimedEpics = new Set(allNodes.filter((n) => n.claimed).map((n) => n.epic_id));
         const preferred =
-          epics.find((e) => edgeEpics.has(e.id) && e.health === "active") ||
-          epics.find((e) => edgeEpics.has(e.id)) ||
-          epics[0];
+          sortedEpics.find((e) => claimedEpics.has(e.id) && edgeEpics.has(e.id)) ||
+          sortedEpics.find((e) => claimedEpics.has(e.id)) ||
+          sortedEpics.find((e) => edgeEpics.has(e.id) && e.health === "active") ||
+          sortedEpics.find((e) => edgeEpics.has(e.id)) ||
+          sortedEpics[0];
         state.dagEpic = preferred ? preferred.id : "all";
       }
     }
@@ -1541,49 +1888,154 @@
       return true;
     });
     const nodeSet = new Set(nodes.map((n) => n.uid));
+    const nodeByUid = new Map(nodes.map((n) => [n.uid, n]));
     const edges = allEdges.filter((e) => {
       if (!nodeSet.has(e.from) || !nodeSet.has(e.to)) return false;
       if (!state.dagShowRelated && e.rel === "related") return false;
       return true;
     });
 
+    const uniqueEpics = Array.from(new Set(nodes.map((n) => n.epic_id)));
+    const useClusterLayout = state.dagEpic === "all" && uniqueEpics.length > 1 && state.dagLayout === "cluster";
+
     const NODE_W = 224;
     const NODE_H = 68;
-    const COL_GAP = 72;
-    const ROW_GAP = 24;
-    const byCol = new Map();
-    nodes.forEach((n) => {
-      const col = n.depth || 0;
-      if (!byCol.has(col)) byCol.set(col, []);
-      byCol.get(col).push(n);
-    });
-    const sortedCols = Array.from(byCol.keys()).sort((a, b) => a - b);
+    const COL_GAP = 64;
+    const ROW_GAP = 20;
     const pos = new Map();
+    const clusterBoxes = [];
+    let minX = 0;
+    let minY = 0;
     let maxW = 900;
     let maxH = 480;
-    sortedCols.forEach((colIdx, ci) => {
-      const colNodes = byCol.get(colIdx);
-      colNodes.sort((a, b) => (a.epic_id + a.id).localeCompare(b.epic_id + b.id));
-      colNodes.forEach((n, ri) => {
-        const x = 32 + ci * (NODE_W + COL_GAP);
-        const y = 32 + ri * (NODE_H + ROW_GAP);
-        pos.set(n.uid, { x, y });
-        maxW = Math.max(maxW, x + NODE_W + 60);
-        maxH = Math.max(maxH, y + NODE_H + 60);
-      });
-    });
 
-    const vbW = Math.min(maxW, 1380);
-    const vbH = Math.min(maxH, 620);
-    const fitZoom = Math.min(1, Math.max(0.45, +((vbW - 36) / Math.max(vbW, maxW)).toFixed(2)));
-    if (state.dagZoom == null) {
-      state.dagZoom = fitZoom;
-      state.dagPanX = 16;
-      state.dagPanY = 16;
+    if (useClusterLayout) {
+      const epicOrder = new Map(sortedEpics.map((e, idx) => [e.id, idx]));
+      const byEpic = new Map();
+      nodes.forEach((n) => {
+        if (!byEpic.has(n.epic_id)) byEpic.set(n.epic_id, []);
+        byEpic.get(n.epic_id).push(n);
+      });
+      const orderedEpicIds = Array.from(byEpic.keys()).sort((a, b) => {
+        const ia = epicOrder.has(a) ? epicOrder.get(a) : 999999;
+        const ib = epicOrder.has(b) ? epicOrder.get(b) : 999999;
+        return ia - ib || naturalCmp(b, a);
+      });
+
+      const PAD_X = 20;
+      const HEADER_H = 38;
+      const PAD_BOTTOM = 18;
+      const CLUSTER_GAP = 28;
+
+      // Measure every epic cluster first so we can choose a balanced landscape row width matching the viewport
+      const clusterSpecs = orderedEpicIds.map((epId) => {
+        const epNodes = byEpic.get(epId);
+        const byCol = new Map();
+        epNodes.forEach((n) => {
+          const d = n.depth || 0;
+          if (!byCol.has(d)) byCol.set(d, []);
+          byCol.get(d).push(n);
+        });
+        const cols = Array.from(byCol.keys()).sort((a, b) => a - b);
+        let maxRows = 1;
+        cols.forEach((c) => {
+          const arr = byCol.get(c);
+          arr.sort((a, b) => naturalCmp(a.id, b.id));
+          maxRows = Math.max(maxRows, arr.length);
+        });
+        const innerW = cols.length * NODE_W + Math.max(0, cols.length - 1) * COL_GAP;
+        const innerH = maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP;
+        const boxW = innerW + PAD_X * 2;
+        const boxH = HEADER_H + innerH + PAD_BOTTOM;
+        return { epId, epNodes, byCol, cols, boxW, boxH };
+      });
+
+      const totalArea = clusterSpecs.reduce((acc, s) => acc + (s.boxW + CLUSTER_GAP) * (s.boxH + CLUSTER_GAP), 0);
+      const maxSingleW = clusterSpecs.reduce((acc, s) => Math.max(acc, s.boxW), 1200);
+      const stageAspect = Math.max(1.4, Math.min(2.4, (el.clientWidth || 1200) / 620));
+      const TARGET_ROW_W = Math.max(maxSingleW + 48, Math.round(Math.sqrt(totalArea * stageAspect * 1.15)));
+
+      let cursorX = 24;
+      let cursorY = 24;
+      let rowHeight = 0;
+      maxW = 0;
+      maxH = 0;
+
+      clusterSpecs.forEach(({ epId, epNodes, byCol, cols, boxW, boxH }) => {
+        if (cursorX > 24 && cursorX + boxW > TARGET_ROW_W) {
+          cursorX = 24;
+          cursorY += rowHeight + CLUSTER_GAP;
+          rowHeight = 0;
+        }
+
+        const epMeta = epicById.get(epId);
+        clusterBoxes.push({
+          epicId: epId,
+          title: epMeta ? epMeta.title : epId,
+          count: epNodes.length,
+          health: epMeta ? epMeta.health : "",
+          x: cursorX,
+          y: cursorY,
+          w: boxW,
+          h: boxH,
+        });
+
+        cols.forEach((colKey, ci) => {
+          const arr = byCol.get(colKey);
+          arr.forEach((n, ri) => {
+            pos.set(n.uid, {
+              x: cursorX + PAD_X + ci * (NODE_W + COL_GAP),
+              y: cursorY + HEADER_H + ri * (NODE_H + ROW_GAP),
+            });
+          });
+        });
+
+        maxW = Math.max(maxW, cursorX + boxW + 24);
+        maxH = Math.max(maxH, cursorY + boxH + 24);
+        cursorX += boxW + CLUSTER_GAP;
+        rowHeight = Math.max(rowHeight, boxH);
+      });
+      maxW = Math.max(maxW, 600);
+      maxH = Math.max(maxH, 420);
+    } else {
+      const byCol = new Map();
+      nodes.forEach((n) => {
+        const col = n.depth || 0;
+        if (!byCol.has(col)) byCol.set(col, []);
+        byCol.get(col).push(n);
+      });
+      const sortedCols = Array.from(byCol.keys()).sort((a, b) => a - b);
+      maxW = 0;
+      maxH = 0;
+      sortedCols.forEach((colIdx, ci) => {
+        const colNodes = byCol.get(colIdx);
+        colNodes.sort((a, b) => naturalCmp(a.epic_id, b.epic_id) || naturalCmp(a.id, b.id));
+        colNodes.forEach((n, ri) => {
+          const x = 32 + ci * (NODE_W + COL_GAP);
+          const y = 32 + ri * (NODE_H + ROW_GAP);
+          pos.set(n.uid, { x, y });
+          maxW = Math.max(maxW, x + NODE_W + 40);
+          maxH = Math.max(maxH, y + NODE_H + 40);
+        });
+      });
+      maxW = Math.max(maxW, 600);
+      maxH = Math.max(maxH, 360);
     }
 
+    const clustersSvg = clusterBoxes
+      .map((cb) => {
+        const lbl = `${cb.epicId} — ${cb.title}`;
+        const shortLbl = lbl.length > Math.max(24, Math.floor((cb.w - 90) / 7)) ? lbl.slice(0, Math.max(20, Math.floor((cb.w - 90) / 7))) + "…" : lbl;
+        return `<g class="dag-cluster" data-dag-focus-epic="${esc(cb.epicId)}">
+          <rect x="${cb.x}" y="${cb.y}" width="${cb.w}" height="${cb.h}" rx="12" fill="color-mix(in srgb, var(--bg-elevated) 55%, transparent)" stroke="var(--border)" stroke-width="1.2" />
+          <text x="${cb.x + 14}" y="${cb.y + 23}" font-size="12" font-weight="700" fill="var(--text-primary)" style="cursor:pointer">${esc(shortLbl)}</text>
+          <text x="${cb.x + cb.w - 14}" y="${cb.y + 23}" text-anchor="end" font-family="var(--font-mono)" font-size="10.5" fill="var(--text-muted)">${cb.count} cards</text>
+        </g>`;
+      })
+      .join("");
+
     const edgesSvg = edges
-      .map((e) => {
+      .map((e, idx) => {
         const src = pos.get(e.to);
         const dst = pos.get(e.from);
         if (!src || !dst) return "";
@@ -1591,14 +2043,14 @@
         const y1 = src.y + NODE_H / 2;
         const x2 = dst.x;
         const y2 = dst.y + NODE_H / 2;
-        const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+        const dx = Math.max(36, Math.abs(x2 - x1) * 0.42);
         const dPath = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-        const nFrom = nodes.find((n) => n.uid === e.from);
-        const nTo = nodes.find((n) => n.uid === e.to);
+        const nFrom = nodeByUid.get(e.from);
+        const nTo = nodeByUid.get(e.to);
         const isCrit = state.dagHighlightCritical && nFrom && nTo && nFrom.critical_path && nTo.critical_path && e.rel === "depends_on";
         const stroke = isCrit ? "#f59e0b" : e.rel === "moved_to" ? "#9333ea" : e.rel === "related" ? "#94a3b8" : "#64748b";
         const dash = e.rel === "related" ? ' stroke-dasharray="5 4"' : e.rel === "moved_to" ? ' stroke-dasharray="7 3"' : "";
-        return `<path d="${dPath}" fill="none" stroke="${stroke}" stroke-width="${isCrit ? 2.8 : 1.6}"${dash} marker-end="url(#dagArrow${isCrit ? "Crit" : ""})" opacity="${isCrit ? 0.95 : 0.72}" />`;
+        return `<path class="dag-edge" data-edge-idx="${idx}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${dPath}" fill="none" stroke="${stroke}" stroke-width="${isCrit ? 2.8 : 1.6}"${dash} marker-end="url(#dagArrow${isCrit ? "Crit" : ""})" opacity="${isCrit ? 0.95 : 0.72}" />`;
       })
       .join("");
 
@@ -1606,18 +2058,22 @@
       .map((n) => {
         const p = pos.get(n.uid);
         if (!p) return "";
-        const col = statusColor(n.effective_status);
+        const col = n.is_bug && !["done", "moved", "dropped"].includes(n.status) ? "#dc2626" : statusColor(n.effective_status);
         const ring = n.claimed
           ? ' stroke="#06b6d4" stroke-width="2.6"'
+          : n.is_bug && !["done", "moved", "dropped"].includes(n.status)
+          ? ' stroke="#dc2626" stroke-width="2.2"'
           : state.dagHighlightCritical && n.critical_path
           ? ' stroke="#f59e0b" stroke-width="2.4"'
           : ' stroke="var(--border-strong)" stroke-width="1.2"';
         const shortTitle = n.title.length > 28 ? n.title.slice(0, 27) + "…" : n.title;
+        const bugTag = n.is_bug ? `BUG${n.severity ? " " + n.severity : ""} · ` : "";
         const subText = n.claimed
-          ? `Claimed · ${n.claimed_by || "agent"}`
-          : `${statusLabel(n.effective_status)}${n.critical_path ? " · Critical Path" : ""}`;
-        return `<g class="dag-node" data-open-item="${esc(n.uid)}" transform="translate(${p.x},${p.y})" style="cursor:pointer">
-          <rect width="${NODE_W}" height="${NODE_H}" rx="8" fill="var(--bg-elevated)"${ring} />
+          ? `${bugTag}Claimed · ${n.claimed_by || "agent"}`
+          : `${bugTag}${statusLabel(n.effective_status)}${n.critical_path ? " · Critical Path" : ""}`;
+        return `<g class="dag-node" data-dag-uid="${esc(n.uid)}" transform="translate(${p.x},${p.y})" style="cursor:pointer">
+          <title>${esc(`${n.id} (${n.epic_id}) — ${n.title} [${subText}]`)}</title>
+          <rect class="dag-card-bg" width="${NODE_W}" height="${NODE_H}" rx="8" fill="var(--bg-elevated)"${ring} />
           <rect width="6" height="${NODE_H}" rx="2" fill="${col}" />
           <text x="14" y="21" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="${col}">${esc(n.id)}</text>
           <text x="${NODE_W - 10}" y="21" text-anchor="end" font-size="10" fill="var(--text-muted)">${esc(n.epic_id)}</text>
@@ -1627,13 +2083,37 @@
       })
       .join("");
 
+    const showMinimap = nodes.length > 6;
+    const minimapRects = showMinimap
+      ? nodes
+          .map((n) => {
+            const p = pos.get(n.uid);
+            if (!p) return "";
+            return `<rect x="${p.x}" y="${p.y}" width="${NODE_W}" height="${NODE_H}" rx="12" fill="${statusColor(n.effective_status)}" opacity="0.85" />`;
+          })
+          .join("")
+      : "";
+
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <select id="dagEpicSel" aria-label="Select epic for DAG">
+          <select id="dagEpicSel" aria-label="Select epic for DAG" style="max-width:420px">
             <option value="all" ${state.dagEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>
-            ${epics.map((e) => `<option value="${esc(e.id)}" ${state.dagEpic === e.id ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 38))}</option>`).join("")}
+            ${sortedEpics
+              .map((e) => {
+                const marker = e.health === "active" || e.health === "attention" ? "● " : e.health === "complete" ? "✓ " : "";
+                return `<option value="${esc(e.id)}" ${state.dagEpic === e.id ? "selected" : ""}>${marker}${esc(e.id)} — ${esc(e.title.slice(0, 44))}</option>`;
+              })
+              .join("")}
           </select>
+          ${
+            state.dagEpic === "all" && uniqueEpics.length > 1
+              ? `<div class="segmented" role="group" aria-label="All-epics DAG layout">
+                  <button type="button" data-dag-layout="cluster" aria-pressed="${state.dagLayout === "cluster"}">Group by Epic</button>
+                  <button type="button" data-dag-layout="flat" aria-pressed="${state.dagLayout === "flat"}">Flat Depth</button>
+                </div>`
+              : ""
+          }
           <label class="checkbox-label">
             <input type="checkbox" id="dagCritChk" ${state.dagHighlightCritical ? "checked" : ""}> Highlight critical path
           </label>
@@ -1642,17 +2122,18 @@
           </label>
         </div>
         <div class="toolbar-group">
-          <button type="button" class="btn btn-sm" id="dagZoomOut">−</button>
-          <span class="pill pill-mono" id="dagZoomVal">${Math.round(state.dagZoom * 100)}%</span>
-          <button type="button" class="btn btn-sm" id="dagZoomIn">+</button>
-          <button type="button" class="btn btn-sm" id="dagReset">Reset View</button>
+          <button type="button" class="btn btn-sm" id="dagZoomOut" aria-label="Zoom out" title="Zoom out (-)">−</button>
+          <span class="pill pill-mono" id="dagZoomVal" style="min-width:52px;justify-content:center">${Math.round((state.dagZoom || 1) * 100)}%</span>
+          <button type="button" class="btn btn-sm" id="dagZoomIn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button type="button" class="btn btn-sm" id="dagFit" title="Fit entire graph in view (0)">Fit</button>
+          <button type="button" class="btn btn-sm" id="dagReset" title="Reset to 100% (1)">100%</button>
         </div>
       </div>
 
-      <div class="dag-stage" id="dagStage">
+      <div class="dag-stage" id="dagStage" tabindex="0" aria-label="Dependency graph canvas. Drag or scroll to pan, Ctrl+scroll or pinch to zoom, press 0 to fit.">
         ${
           nodes.length
-            ? `<svg id="dagSvg" viewBox="0 0 ${vbW} ${vbH}" preserveAspectRatio="xMinYMin meet">
+            ? `<svg class="dag-canvas" id="dagSvg" viewBox="0 0 1200 620" preserveAspectRatio="xMinYMin meet">
                 <defs>
                   <marker id="dagArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
@@ -1661,11 +2142,23 @@
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
                   </marker>
                 </defs>
-                <g id="dagViewport" transform="translate(${state.dagPanX},${state.dagPanY}) scale(${state.dagZoom})">
+                <g id="dagViewport" transform="translate(${state.dagPanX},${state.dagPanY}) scale(${state.dagZoom || 1})">
+                  ${clustersSvg}
                   ${edgesSvg}
                   ${nodesSvg}
                 </g>
-              </svg>`
+              </svg>
+              ${
+                showMinimap
+                  ? `<div class="dag-minimap" id="dagMinimap" title="Click or drag minimap to pan">
+                      <svg viewBox="0 0 ${maxW} ${maxH}" preserveAspectRatio="xMidYMid meet">
+                        ${minimapRects}
+                        <rect id="dagMinimapVp" x="0" y="0" width="${maxW}" height="${maxH}" fill="color-mix(in srgb, var(--accent) 18%, transparent)" stroke="var(--accent)" stroke-width="${Math.max(10, Math.round(Math.max(maxW, maxH) * 0.006))}" />
+                      </svg>
+                    </div>`
+                  : ""
+              }
+              <div class="dag-hint-chip">Drag &amp; flick to glide · Scroll to pan · Ctrl/⌘+scroll to zoom · 0 to fit</div>`
             : '<div class="empty-state">No cards match this DAG view.</div>'
         }
       </div>
@@ -1677,17 +2170,22 @@
         <span><span class="legend-dot" style="background:#dc2626"></span>Blocked</span>
         <span><span class="legend-dot" style="background:#10b981"></span>Done</span>
         <span><span class="legend-dot" style="background:#9333ea"></span>Moved To</span>
-        <span style="margin-left:auto">Drag canvas to pan · Click any node to inspect</span>
+        <span style="margin-left:auto">${nodes.length} nodes · ${edges.length} edges${useClusterLayout ? " · Click any epic title to focus it" : ""}</span>
       </div>
     `;
 
     document.getElementById("dagEpicSel").addEventListener("change", (e) => {
       state.dagEpic = e.target.value;
-      state.dagPanX = 16;
-      state.dagPanY = 16;
       state.dagZoom = null;
       renderDag();
     });
+    el.querySelectorAll("[data-dag-layout]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.dagLayout = btn.dataset.dagLayout;
+        state.dagZoom = null;
+        renderDag();
+      })
+    );
     document.getElementById("dagCritChk").addEventListener("change", (e) => {
       state.dagHighlightCritical = e.target.checked;
       renderDag();
@@ -1697,50 +2195,341 @@
       renderDag();
     });
 
-    const applyTransform = () => {
-      const vp = document.getElementById("dagViewport");
-      if (vp) vp.setAttribute("transform", `translate(${state.dagPanX},${state.dagPanY}) scale(${state.dagZoom})`);
-      const zv = document.getElementById("dagZoomVal");
-      if (zv) zv.textContent = `${Math.round(state.dagZoom * 100)}%`;
+    const stage = document.getElementById("dagStage");
+    const svg = document.getElementById("dagSvg");
+    if (!stage || !svg || !nodes.length) return;
+
+    const MIN_ZOOM = 0.05;
+    const MAX_ZOOM = 2.5;
+    const ctrl = new AbortController();
+    const sig = ctrl.signal;
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let glideRaf = null;
+
+    const stopGlide = () => {
+      if (glideRaf != null) {
+        cancelAnimationFrame(glideRaf);
+        glideRaf = null;
+      }
     };
-    document.getElementById("dagZoomIn").addEventListener("click", () => {
-      state.dagZoom = Math.min(2.2, +(state.dagZoom + 0.15).toFixed(2));
-      applyTransform();
-    });
-    document.getElementById("dagZoomOut").addEventListener("click", () => {
-      state.dagZoom = Math.max(0.35, +(state.dagZoom - 0.15).toFixed(2));
-      applyTransform();
-    });
-    document.getElementById("dagReset").addEventListener("click", () => {
-      state.dagZoom = fitZoom;
-      state.dagPanX = 16;
-      state.dagPanY = 16;
-      applyTransform();
+
+    const getStageSize = () => ({
+      w: Math.max(320, stage.clientWidth || 1100),
+      h: Math.max(320, stage.clientHeight || 620),
     });
 
-    const stage = document.getElementById("dagStage");
-    let dragging = false;
-    let startX = 0;
-    let startY = 0;
-    stage.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".dag-node")) return;
-      dragging = true;
-      stage.classList.add("dragging");
-      startX = e.clientX - state.dagPanX;
-      startY = e.clientY - state.dagPanY;
-    });
-    window.addEventListener("pointermove", (e) => {
-      if (!dragging) return;
-      state.dagPanX = e.clientX - startX;
-      state.dagPanY = e.clientY - startY;
+    const syncSvgViewBox = () => {
+      const { w, h } = getStageSize();
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      return { w, h };
+    };
+
+    const updateMinimap = () => {
+      const vpRect = document.getElementById("dagMinimapVp");
+      if (!vpRect) return;
+      const { w, h } = getStageSize();
+      const z = state.dagZoom || 1;
+      const vx = -state.dagPanX / z;
+      const vy = -state.dagPanY / z;
+      const vw = w / z;
+      const vh = h / z;
+      vpRect.setAttribute("x", String(vx));
+      vpRect.setAttribute("y", String(vy));
+      vpRect.setAttribute("width", String(vw));
+      vpRect.setAttribute("height", String(vh));
+    };
+
+    const applyTransform = () => {
+      const vp = document.getElementById("dagViewport");
+      if (vp) vp.setAttribute("transform", `translate(${state.dagPanX.toFixed(1)},${state.dagPanY.toFixed(1)}) scale(${state.dagZoom.toFixed(4)})`);
+      const zv = document.getElementById("dagZoomVal");
+      if (zv) zv.textContent = `${Math.max(1, Math.round(state.dagZoom * 100))}%`;
+      updateMinimap();
+    };
+
+    const fitToView = () => {
+      stopGlide();
+      const { w, h } = syncSvgViewBox();
+      const pad = 32;
+      const availW = Math.max(120, w - pad * 2);
+      const availH = Math.max(120, h - pad * 2);
+      const scale = Math.min(1.15, Math.max(MIN_ZOOM, Math.min(availW / maxW, availH / maxH)));
+      state.dagZoom = scale;
+      state.dagPanX = (w - maxW * scale) / 2 - minX * scale;
+      state.dagPanY = Math.max(16, (h - maxH * scale) / 2 - minY * scale);
       applyTransform();
-    });
-    window.addEventListener("pointerup", () => {
-      if (dragging) {
-        dragging = false;
-        stage.classList.remove("dragging");
+    };
+
+    const zoomAt = (factor, anchorX, anchorY) => {
+      stopGlide();
+      const prev = state.dagZoom || 1;
+      const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev * factor));
+      if (Math.abs(next - prev) < 1e-4) return;
+      const worldX = (anchorX - state.dagPanX) / prev;
+      const worldY = (anchorY - state.dagPanY) / prev;
+      state.dagZoom = next;
+      state.dagPanX = anchorX - worldX * next;
+      state.dagPanY = anchorY - worldY * next;
+      applyTransform();
+    };
+
+    syncSvgViewBox();
+    if (state.dagZoom == null) {
+      fitToView();
+    } else {
+      applyTransform();
+    }
+
+    document.getElementById("dagZoomIn").addEventListener("click", () => {
+      const { w, h } = getStageSize();
+      zoomAt(1.25, w / 2, h / 2);
+    }, { signal: sig });
+    document.getElementById("dagZoomOut").addEventListener("click", () => {
+      const { w, h } = getStageSize();
+      zoomAt(0.8, w / 2, h / 2);
+    }, { signal: sig });
+    document.getElementById("dagFit").addEventListener("click", () => fitToView(), { signal: sig });
+    document.getElementById("dagReset").addEventListener("click", () => {
+      stopGlide();
+      const { w, h } = syncSvgViewBox();
+      state.dagZoom = 1;
+      state.dagPanX = Math.max(20, (w - maxW) / 2);
+      state.dagPanY = Math.max(20, (h - maxH) / 2);
+      applyTransform();
+    }, { signal: sig });
+
+    // Pointer drag with smooth inertial glide on release (works even if drag begins over a card)
+    let dragging = false;
+    let activePointerId = null;
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let movedDist = 0;
+    let downNodeUid = null;
+    let downClusterEpic = null;
+    const samples = [];
+
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("#dagMinimap")) return;
+      stopGlide();
+      dragging = true;
+      activePointerId = e.pointerId;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      movedDist = 0;
+      const nodeEl = e.target.closest(".dag-node");
+      downNodeUid = nodeEl ? nodeEl.dataset.dagUid : null;
+      const clusterEl = !nodeEl ? e.target.closest(".dag-cluster") : null;
+      downClusterEpic = clusterEl && e.target.tagName === "text" ? clusterEl.dataset.dagFocusEpic : null;
+      samples.length = 0;
+      samples.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+      stage.classList.add("dragging");
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    }, { signal: sig });
+
+    stage.addEventListener("pointermove", (e) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      const dx = e.clientX - lastClientX;
+      const dy = e.clientY - lastClientY;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      movedDist += Math.hypot(dx, dy);
+      state.dagPanX += dx;
+      state.dagPanY += dy;
+      const now = performance.now();
+      samples.push({ x: e.clientX, y: e.clientY, t: now });
+      while (samples.length > 6 && now - samples[0].t > 90) samples.shift();
+      applyTransform();
+    }, { signal: sig });
+
+    const finishDrag = (e, cancelled) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      dragging = false;
+      activePointerId = null;
+      stage.classList.remove("dragging");
+      try { stage.releasePointerCapture(e.pointerId); } catch (err) {}
+
+      if (!cancelled && movedDist < 6) {
+        if (downNodeUid) {
+          state.activeInspectorForm = null;
+          openItemInspector(downNodeUid);
+          return;
+        }
+        if (downClusterEpic) {
+          state.dagEpic = downClusterEpic;
+          state.dagZoom = null;
+          renderDag();
+          return;
+        }
       }
+
+      if (cancelled || reducedMotion || samples.length < 2) return;
+      const now = performance.now();
+      let oldest = samples[0];
+      for (let i = samples.length - 1; i >= 0; i--) {
+        if (now - samples[i].t <= 95) oldest = samples[i];
+      }
+      const newest = samples[samples.length - 1];
+      const dt = Math.max(10, newest.t - oldest.t);
+      if (now - newest.t > 70) return; // User paused before releasing
+      let vx = ((newest.x - oldest.x) / dt) * 16.67;
+      let vy = ((newest.y - oldest.y) / dt) * 16.67;
+      const speed = Math.hypot(vx, vy);
+      if (speed < 1.2) return;
+      const maxSpeed = 68;
+      if (speed > maxSpeed) {
+        vx = (vx / speed) * maxSpeed;
+        vy = (vy / speed) * maxSpeed;
+      }
+
+      let prevT = performance.now();
+      const stepGlide = (ts) => {
+        const frameDt = Math.min(48, Math.max(4, ts - prevT));
+        prevT = ts;
+        const factor = frameDt / 16.67;
+        state.dagPanX += vx * factor;
+        state.dagPanY += vy * factor;
+        const decay = Math.pow(0.92, factor);
+        vx *= decay;
+        vy *= decay;
+        applyTransform();
+        if (Math.hypot(vx, vy) > 0.25) {
+          glideRaf = requestAnimationFrame(stepGlide);
+        } else {
+          glideRaf = null;
+        }
+      };
+      glideRaf = requestAnimationFrame(stepGlide);
+    };
+
+    stage.addEventListener("pointerup", (e) => finishDrag(e, false), { signal: sig });
+    stage.addEventListener("pointercancel", (e) => finishDrag(e, true), { signal: sig });
+
+    // Native trackpad/wheel panning + Ctrl/Cmd+wheel (and trackpad pinch) cursor-anchored zoom
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      stopGlide();
+      const rect = stage.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      if (e.ctrlKey || e.metaKey) {
+        const factor = Math.exp(-e.deltaY * 0.008);
+        zoomAt(factor, px, py);
+      } else {
+        const mul = e.deltaMode === 1 ? 28 : 1;
+        state.dagPanX -= e.deltaX * mul;
+        state.dagPanY -= e.deltaY * mul;
+        applyTransform();
+      }
+    }, { passive: false, signal: sig });
+
+    // Keyboard shortcuts when canvas is focused
+    stage.addEventListener("keydown", (e) => {
+      const { w, h } = getStageSize();
+      if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        zoomAt(1.25, w / 2, h / 2);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        zoomAt(0.8, w / 2, h / 2);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        fitToView();
+      } else if (e.key === "1") {
+        e.preventDefault();
+        stopGlide();
+        state.dagZoom = 1;
+        state.dagPanX = Math.max(20, (w - maxW) / 2);
+        state.dagPanY = Math.max(20, (h - maxH) / 2);
+        applyTransform();
+      } else if (e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        stopGlide();
+        const step = 64;
+        if (e.key === "ArrowLeft") state.dagPanX += step;
+        if (e.key === "ArrowRight") state.dagPanX -= step;
+        if (e.key === "ArrowUp") state.dagPanY += step;
+        if (e.key === "ArrowDown") state.dagPanY -= step;
+        applyTransform();
+      }
+    }, { signal: sig });
+
+    // Hover highlight for connected upstream/downstream edges & neighbor nodes
+    const neighborsByUid = new Map();
+    edges.forEach((e) => {
+      if (!neighborsByUid.has(e.from)) neighborsByUid.set(e.from, new Set());
+      if (!neighborsByUid.has(e.to)) neighborsByUid.set(e.to, new Set());
+      neighborsByUid.get(e.from).add(e.to);
+      neighborsByUid.get(e.to).add(e.from);
     });
+    const clearHover = () => {
+      stage.classList.remove("has-hover");
+      stage.querySelectorAll(".is-connected").forEach((node) => node.classList.remove("is-connected"));
+    };
+    stage.querySelectorAll(".dag-node").forEach((nodeEl) => {
+      nodeEl.addEventListener("pointerenter", () => {
+        if (dragging) return;
+        const uid = nodeEl.dataset.dagUid;
+        clearHover();
+        stage.classList.add("has-hover");
+        nodeEl.classList.add("is-connected");
+        const nbrs = neighborsByUid.get(uid) || new Set();
+        nbrs.forEach((nuid) => {
+          const other = stage.querySelector(`.dag-node[data-dag-uid="${CSS.escape(nuid)}"]`);
+          if (other) other.classList.add("is-connected");
+        });
+        stage.querySelectorAll(`.dag-edge[data-from="${CSS.escape(uid)}"], .dag-edge[data-to="${CSS.escape(uid)}"]`).forEach((edgeEl) => {
+          edgeEl.classList.add("is-connected");
+        });
+      }, { signal: sig });
+      nodeEl.addEventListener("pointerleave", () => clearHover(), { signal: sig });
+    });
+
+    // Interactive minimap pan/jump
+    const minimap = document.getElementById("dagMinimap");
+    if (minimap) {
+      let miniDrag = false;
+      const panFromMini = (clientX, clientY) => {
+        const rect = minimap.getBoundingClientRect();
+        const scale = Math.min(rect.width / maxW, rect.height / maxH);
+        const offsetX = (rect.width - maxW * scale) / 2;
+        const offsetY = (rect.height - maxH * scale) / 2;
+        const worldX = (clientX - rect.left - offsetX) / scale;
+        const worldY = (clientY - rect.top - offsetY) / scale;
+        const { w, h } = getStageSize();
+        const z = state.dagZoom || 1;
+        state.dagPanX = w / 2 - worldX * z;
+        state.dagPanY = h / 2 - worldY * z;
+        applyTransform();
+      };
+      minimap.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        stopGlide();
+        miniDrag = true;
+        panFromMini(e.clientX, e.clientY);
+        try { minimap.setPointerCapture(e.pointerId); } catch (err) {}
+      }, { signal: sig });
+      minimap.addEventListener("pointermove", (e) => {
+        if (!miniDrag) return;
+        panFromMini(e.clientX, e.clientY);
+      }, { signal: sig });
+      minimap.addEventListener("pointerup", () => { miniDrag = false; }, { signal: sig });
+      minimap.addEventListener("pointercancel", () => { miniDrag = false; }, { signal: sig });
+    }
+
+    let resizeObs = null;
+    if (typeof ResizeObserver === "function") {
+      resizeObs = new ResizeObserver(() => {
+        syncSvgViewBox();
+        updateMinimap();
+      });
+      resizeObs.observe(stage);
+    }
+
+    dagCleanup = () => {
+      stopGlide();
+      ctrl.abort();
+      if (resizeObs) resizeObs.disconnect();
+    };
   }
 
   // --- Tab 5: Knowledge Graph & Universal Search ---
@@ -1763,16 +2552,16 @@
     });
 
     matched.sort((a, b) => {
-      const da = String(a.updated_at || "");
-      const db = String(b.updated_at || "");
-      if (state.kgSort === "oldest") {
-        return da.localeCompare(db) || String(a.label || "").localeCompare(String(b.label || ""));
-      }
       if (state.kgSort === "alpha") {
-        return String(a.label || "").localeCompare(String(b.label || ""));
+        return naturalCmp(a.label, b.label);
+      }
+      const tieA = { num: epicNumOf(a), key: a.id || a.label };
+      const tieB = { num: epicNumOf(b), key: b.id || b.label };
+      if (state.kgSort === "oldest") {
+        return compareDates(a.updated_at, b.updated_at, "asc", tieA, tieB);
       }
       // Default: "newest"
-      return db.localeCompare(da) || String(a.label || "").localeCompare(String(b.label || ""));
+      return compareDates(a.updated_at, b.updated_at, "desc", tieA, tieB);
     });
 
     if (!state.kgSelectedNodeId || !nodes.some((n) => n.id === state.kgSelectedNodeId)) {
@@ -1903,10 +2692,13 @@
       `;
     }
 
+    const shownNodes = matched.slice(0, state.kgLimit);
+    const remainingNodes = Math.max(0, matched.length - shownNodes.length);
+
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="kgSearchInput" value="${esc(state.kgQuery)}" placeholder="Search knowledge graph (nodes, tags, paths, claims…)" style="min-width:260px">
+          <input type="search" id="kgSearchInput" value="${esc(state.kgQuery)}" placeholder="Search nodes, tags, paths…" style="min-width:240px">
           <select id="kgKindSel" aria-label="Filter by node kind">
             <option value="all">All Kinds (${nodes.length})</option>
             ${kinds.map((k) => `<option value="${esc(k)}" ${state.kgKind === k ? "selected" : ""}>${esc(k)}</option>`).join("")}
@@ -1929,21 +2721,24 @@
 
       <div class="kg-layout">
         <div class="panel">
-          <div class="kg-results">
+          <div class="kg-results" id="kgResultsList">
             ${
-              matched.length
-                ? matched
-                    .slice(0, 120)
-                    .map(
-                      (n) => `<button type="button" class="list-row" style="${selected && selected.id === n.id ? "border-color:var(--accent);background:var(--accent-soft)" : ""}" data-kg-select="${esc(n.id)}">
-                <div>
+              shownNodes.length
+                ? shownNodes
+                    .map((n) => {
+                      const tsLabel = formatTimestamp(n.updated_at);
+                      return `<button type="button" class="list-row" style="${selected && selected.id === n.id ? "border-color:var(--accent);background:var(--accent-soft)" : ""}" data-kg-select="${esc(n.id)}">
+                <div style="min-width:0">
                   <div class="list-row-title"><span class="pill pill-mono">${esc(n.kind)}</span> ${esc(n.label)}</div>
-                  <div class="list-row-meta">${n.updated_at ? esc(String(n.updated_at).slice(0, 10)) + " · " : ""}${esc(n.rel_path || n.id)}${n.summary ? " — " + esc(n.summary.slice(0, 100)) : ""}</div>
+                  <div class="list-row-meta">${tsLabel ? esc(tsLabel) + " · " : ""}${esc(n.rel_path || n.id)}${n.summary ? " — " + esc(n.summary.slice(0, 100)) : ""}</div>
                 </div>
                 ${n.stale ? '<span class="pill pill-danger">Stale</span>' : `<span class="pill">${esc(n.status)}</span>`}
-              </button>`
-                    )
-                    .join("")
+              </button>`;
+                    })
+                    .join("") +
+                  (remainingNodes > 0
+                    ? `<button type="button" class="btn btn-sm kg-load-more" id="kgLoadMoreBtn">Show more (${remainingNodes} remaining)</button>`
+                    : "")
                 : '<div class="empty-state">No knowledge graph nodes match your query.</div>'
             }
           </div>
@@ -1955,6 +2750,7 @@
     const kgInput = document.getElementById("kgSearchInput");
     kgInput.addEventListener("input", (e) => {
       state.kgQuery = e.target.value;
+      state.kgLimit = 120;
       renderKnowledge();
       const refreshed = document.getElementById("kgSearchInput");
       if (refreshed) {
@@ -1964,20 +2760,35 @@
     });
     document.getElementById("kgKindSel").addEventListener("change", (e) => {
       state.kgKind = e.target.value;
+      state.kgLimit = 120;
+      state.kgSelectedNodeId = null;
       renderKnowledge();
     });
     document.getElementById("kgStreamSel").addEventListener("change", (e) => {
       state.kgStream = e.target.value;
+      state.kgLimit = 120;
+      state.kgSelectedNodeId = null;
       renderKnowledge();
     });
     document.getElementById("kgSortSel").addEventListener("change", (e) => {
       state.kgSort = e.target.value;
+      state.kgLimit = 120;
+      state.kgSelectedNodeId = null;
       renderKnowledge();
     });
     document.getElementById("kgStaleChk").addEventListener("change", (e) => {
       state.kgStaleOnly = e.target.checked;
+      state.kgLimit = 120;
+      state.kgSelectedNodeId = null;
       renderKnowledge();
     });
+    const loadMoreBtn = document.getElementById("kgLoadMoreBtn");
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener("click", () => {
+        state.kgLimit += 150;
+        renderKnowledge();
+      });
+    }
   }
 
   // --- Tab 6: Decisions & Evidence Audit ---
@@ -1989,19 +2800,19 @@
       .slice();
 
     decisions.sort((a, b) => {
-      const da = String(a.sort_date || a.date || a.id || "");
-      const db = String(b.sort_date || b.date || b.id || "");
+      const da = String(a.sort_date || a.date || "");
+      const db = String(b.sort_date || b.date || "");
       if (state.auditSort === "oldest") {
-        return da.localeCompare(db) || String(a.id || "").localeCompare(String(b.id || ""));
+        return compareDates(da, db, "asc", a.id, b.id);
       }
       if (state.auditSort === "epic") {
-        return String(b.epic_id || "").localeCompare(String(a.epic_id || "")) || db.localeCompare(da) || String(b.id || "").localeCompare(String(a.id || ""));
+        return (epicNumOf(b) - epicNumOf(a)) || naturalCmp(b.epic_id, a.epic_id) || compareDates(da, db, "desc", a.id, b.id);
       }
       if (state.auditSort === "standing") {
-        return (Number(Boolean(b.standing)) - Number(Boolean(a.standing))) || db.localeCompare(da) || String(b.id || "").localeCompare(String(a.id || ""));
+        return (Number(Boolean(b.standing)) - Number(Boolean(a.standing))) || compareDates(da, db, "desc", a.id, b.id);
       }
       // Default: "newest"
-      return db.localeCompare(da) || String(b.id || "").localeCompare(String(a.id || ""));
+      return compareDates(da, db, "desc", a.id, b.id);
     });
     const stale = (SNAP.audit && SNAP.audit.stale_evidence) || [];
     const awaiting = (SNAP.audit && SNAP.audit.awaiting_owner) || [];
@@ -2012,7 +2823,7 @@
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="Filter decisions by ID, epic, or text…" style="min-width:260px">
+          <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="Filter decisions, epics, text…" style="min-width:240px">
           <select id="auditSortSel" aria-label="Sort decisions">
             <option value="newest" ${state.auditSort === "newest" ? "selected" : ""}>Newest first</option>
             <option value="oldest" ${state.auditSort === "oldest" ? "selected" : ""}>Oldest first</option>
@@ -2071,7 +2882,7 @@
       <div class="overview-columns" style="margin-bottom:16px">
         <div class="panel">
           <h2 class="section-heading">Stale Evidence &amp; Claims <span class="pill ${stale.length ? "pill-danger" : "pill-ready"}">${stale.length}</span></h2>
-          <div class="list-stack">
+          <div class="list-stack audit-scroll-list">
             ${
               stale.length
                 ? stale
@@ -2092,7 +2903,7 @@
 
         <div class="panel">
           <h2 class="section-heading">Upcoming &amp; Overdue Follow-Ups (CRM / Ledger) <span class="pill">${overdue.length}</span></h2>
-          <div class="list-stack">
+          <div class="list-stack audit-scroll-list">
             ${
               overdue.length
                 ? overdue
@@ -2733,6 +3544,45 @@
       setTab("kanban");
       return;
     }
+    const kpiJump = e.target.closest("[data-kpi-jump]");
+    if (kpiJump) {
+      const target = kpiJump.dataset.kpiJump;
+      if (target === "kanban-ready") {
+        state.kanbanMode = "status";
+        state.kanbanStream = "all";
+        state.kanbanEpic = "all";
+        state.kanbanQuickFilter = "ready";
+        state.kanbanHideDone = true;
+        setTab("kanban");
+      } else if (target === "kanban-bugs") {
+        state.kanbanMode = "status";
+        state.kanbanStream = "all";
+        state.kanbanEpic = "all";
+        state.kanbanQuickFilter = "bugs";
+        state.kanbanHideDone = true;
+        setTab("kanban");
+      } else if (target === "kanban-status") {
+        state.kanbanMode = "status";
+        state.kanbanStream = "all";
+        state.kanbanEpic = "all";
+        state.kanbanQuickFilter = "all";
+        state.kanbanHideDone = false;
+        setTab("kanban");
+      } else {
+        setTab(target);
+      }
+      return;
+    }
+    const reportBugFor = e.target.closest("[data-report-bug-for]");
+    if (reportBugFor) {
+      const src = itemByUid(reportBugFor.dataset.reportBugFor);
+      openQuickAddModal({
+        defaultKind: "bug",
+        epicId: src ? src.epic_id : undefined,
+        relatedUid: src ? src.uid : "",
+      });
+      return;
+    }
     const jumpEpic = e.target.closest("[data-jump-epic]");
     if (jumpEpic) {
       if (inspectorDialog.open) inspectorDialog.close();
@@ -2807,20 +3657,204 @@
     } catch (e) {}
   }
 
+  // --- Command Palette (⌘K / Ctrl+K) ---
+  function initCommandPalette() {
+    const dlg = document.getElementById("cmdPalette");
+    const input = document.getElementById("cmdPaletteInput");
+    const listEl = document.getElementById("cmdPaletteList");
+    const openBtn = document.getElementById("cmdPaletteBtn");
+    if (!dlg || !input || !listEl) return;
+
+    let activeIdx = 0;
+    let currentRows = [];
+
+    function buildEntries(query) {
+      const q = (query || "").trim();
+      const rows = [];
+      const actions = [
+        { badge: "action", title: "Dependency Graph — All Epics Bird's-Eye Map", sub: "Zoom-to-fit cluster map across all epics", run: () => { state.dagEpic = "all"; state.dagZoom = null; setTab("dag"); } },
+        { badge: "action", title: "Filter Open Bugs in Kanban", sub: "Show all open bug cards ordered by severity", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "bugs"; state.kanbanHideDone = true; setTab("kanban"); } },
+        { badge: "action", title: "Filter Ready Now in Kanban", sub: "Priority-ordered ready cards across streams", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "ready"; state.kanbanHideDone = true; setTab("kanban"); } },
+        { badge: "action", title: "Open EOS Assistant Chat", sub: "Ask what's claimed, ready, or propose safe actions", run: () => { state.chatOpen = true; renderChat(); } },
+        { badge: "action", title: "Switch Theme: Light / Dark", sub: "Toggle between light and dark color scheme", run: () => {
+          const cur = document.querySelector('meta[name="color-scheme"]')?.content || "system";
+          applyTheme(cur === "dark" ? "light" : "dark", true);
+        } },
+      ];
+      if (RUNTIME.writable) {
+        actions.unshift({ badge: "bug", title: "Report New Bug (Quick Add)", sub: "Create an atomic BUG-NN card with severity P0–P3", run: () => openQuickAddModal({ defaultKind: "bug" }) });
+        actions.push({ badge: "action", title: "Quick Add Idea / Card / Inbox Note", sub: "Capture directly into EOS", run: () => openQuickAddModal({ defaultKind: "idea" }) });
+      }
+      if (LIVE_API) {
+        actions.push({ badge: "action", title: "Refresh Live Snapshot", sub: "Reload latest EOS state from disk", run: () => refreshSnapshot(true) });
+      }
+
+      actions.forEach((a) => {
+        if (!q || matchesQuery(`${a.title} ${a.sub} ${a.badge}`, q)) rows.push(a);
+      });
+
+      getSortedEpics(SNAP.epics || [], "newest")
+        .filter((e) => !q || matchesQuery(`${e.id} ${e.title} ${e.stream_title}`, q))
+        .slice(0, q ? 8 : 5)
+        .forEach((e) => {
+          rows.push({
+            badge: "epic",
+            title: `${e.id} — ${e.title}`,
+            sub: `${e.stream_title} · ${e.health} · ${(e.status_summary?.done || 0)}/${(e.status_summary?.total || 0)} done`,
+            run: () => { state.selectedEpicId = e.id; state.selectedSpecKey = "master"; setTab("epics"); },
+          });
+        });
+
+      (SNAP.items || [])
+        .filter((it) => !q ? (it.claimed || it.is_bug) : matchesQuery(`${it.id} ${it.title} ${it.epic_id} ${(it.tags || []).join(" ")} ${it.is_bug ? "bug " + (it.severity || "") : ""}`, q))
+        .sort((a, b) => (Boolean(b.claimed) - Boolean(a.claimed)) || (severityRank(a) - severityRank(b)) || compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }))
+        .slice(0, q ? 12 : 6)
+        .forEach((it) => {
+          rows.push({
+            badge: it.is_bug ? "bug" : it.claimed ? "claimed" : "card",
+            title: `${it.id}: ${it.title}`,
+            sub: `${it.epic_id || it.stream_title} · ${statusLabel(it.effective_status)}${it.severity ? " · " + it.severity : ""}`,
+            run: () => { state.activeInspectorForm = null; openItemInspector(it.uid); },
+          });
+        });
+
+      if (q) {
+        (SNAP.decisions || [])
+          .filter((d) => matchesQuery(`${d.id} ${d.title} ${d.epic_id} ${d.summary}`, q))
+          .slice(0, 6)
+          .forEach((d) => {
+            rows.push({
+              badge: "decision",
+              title: `${d.id}: ${d.title}`,
+              sub: `${d.epic_id}${d.date ? " · " + d.date : ""}`,
+              run: () => openDecisionInspector(d.uid),
+            });
+          });
+      }
+      return rows;
+    }
+
+    function renderList() {
+      currentRows = buildEntries(input.value);
+      if (activeIdx >= currentRows.length) activeIdx = Math.max(0, currentRows.length - 1);
+      if (!currentRows.length) {
+        listEl.innerHTML = '<div class="empty-state">No matching commands, epics, cards, or decisions.</div>';
+        return;
+      }
+      listEl.innerHTML = currentRows
+        .map((r, idx) => {
+          const pillCls = r.badge === "bug" ? "pill-bug" : r.badge === "claimed" ? "pill-claimed" : "pill-mono";
+          return `<button type="button" class="cmd-row ${idx === activeIdx ? "is-active" : ""}" role="option" aria-selected="${idx === activeIdx}" data-cmd-idx="${idx}">
+            <div class="cmd-row-main">
+              <div class="cmd-row-title">${esc(r.title)}</div>
+              <div class="cmd-row-sub">${esc(r.sub)}</div>
+            </div>
+            <span class="pill ${pillCls}">${esc(r.badge)}</span>
+          </button>`;
+        })
+        .join("");
+    }
+
+    function runRow(idx) {
+      const row = currentRows[idx];
+      if (!row) return;
+      if (dlg.open) dlg.close();
+      row.run();
+    }
+
+    function openPalette() {
+      input.value = "";
+      activeIdx = 0;
+      renderList();
+      if (typeof dlg.showModal === "function") {
+        if (!dlg.open) dlg.showModal();
+      } else {
+        dlg.setAttribute("open", "");
+      }
+      input.focus();
+    }
+
+    if (openBtn) openBtn.addEventListener("click", openPalette);
+    input.addEventListener("input", () => {
+      activeIdx = 0;
+      renderList();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (currentRows.length) {
+          activeIdx = (activeIdx + 1) % currentRows.length;
+          renderList();
+          const activeEl = listEl.querySelector(".cmd-row.is-active");
+          if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (currentRows.length) {
+          activeIdx = (activeIdx - 1 + currentRows.length) % currentRows.length;
+          renderList();
+          const activeEl = listEl.querySelector(".cmd-row.is-active");
+          if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        runRow(activeIdx);
+      }
+    });
+    listEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cmd-idx]");
+      if (btn) runRow(parseInt(btn.dataset.cmdIdx, 10));
+    });
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (dlg.open) dlg.close();
+        else openPalette();
+      }
+    });
+  }
+
   // --- Bootstrap ---
   function init() {
     initTheme();
     initDialogFallback();
+    initCommandPalette();
 
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => setTab(btn.dataset.tab));
     });
 
     const globalSearch = document.getElementById("globalSearch");
+    const globalSearchClear = document.getElementById("globalSearchClear");
+    const globalSearchKbd = document.getElementById("globalSearchKbd");
+    const syncSearchChrome = () => {
+      const hasVal = Boolean(globalSearch.value);
+      if (globalSearchClear) globalSearchClear.hidden = !hasVal;
+      if (globalSearchKbd) globalSearchKbd.hidden = hasVal;
+    };
     globalSearch.addEventListener("input", (e) => {
       state.globalQuery = e.target.value;
+      syncSearchChrome();
       renderActiveTab();
     });
+    if (globalSearchClear) {
+      globalSearchClear.addEventListener("click", () => {
+        globalSearch.value = "";
+        state.globalQuery = "";
+        syncSearchChrome();
+        renderActiveTab();
+        globalSearch.focus();
+      });
+    }
+    globalSearch.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && globalSearch.value) {
+        globalSearch.value = "";
+        state.globalQuery = "";
+        syncSearchChrome();
+        renderActiveTab();
+      }
+    });
+    syncSearchChrome();
     document.addEventListener("keydown", (e) => {
       if (e.key === "/" && document.activeElement !== globalSearch && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
         e.preventDefault();

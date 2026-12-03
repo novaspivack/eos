@@ -89,10 +89,12 @@ MAX_MOVED_HOPS = 5
 # WCH=competitor/vendor/tech watchlist, NOT=living notes) are never queued engineering work, so the
 # ready queue, DAG critical paths, and STATE.md engineering counts leave them out while still
 # providing strict schema validation, History, cross-links (`related`), and `epic.py ledger` queries.
-STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "PAP", "CRM", "IDE", "WCH", "NOT")
+STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "BUG", "PAP", "CRM", "IDE", "WCH", "NOT")
 LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
+CARD_KINDS = ("task", "bug", "chore", "spike")
+SEVERITIES = ("P0", "P1", "P2", "P3")
 
-CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|BUG|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
 
@@ -101,6 +103,7 @@ REQUIRED_KEYS = (
     "depends_on", "decisions", "spec", "evidence", "created", "updated",
 )
 OPTIONAL_KEYS = (
+    "kind", "severity",
     "stream", "moved_to", "agent", "worktree", "branch", "started", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
@@ -109,6 +112,7 @@ OPTIONAL_KEYS = (
 )
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
+    "kind", "severity",
     "lane", "gate", "owner", "stream", "agent", "worktree", "branch", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
@@ -117,7 +121,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # agent / worktree / branch / started: who is working the card now (shown by `state`).
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
-    "id", "title", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
+    "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
     "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch",
     "started", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
@@ -790,6 +794,29 @@ def claimed_by(card: Card) -> str | None:
     return card.opt("owner") or "active worker"
 
 
+def is_bug_card(card: Card) -> bool:
+    """Return True when a card represents a bug (kind: bug, stage: BUG, BUG-* id, or #bug tag)."""
+    if (card.opt("kind") or "").strip().lower() == "bug":
+        return True
+    if (card.stage or "").strip().upper() == "BUG":
+        return True
+    if str(card.id or "").strip().upper().startswith("BUG-"):
+        return True
+    return any(t.strip().lower() == "bug" for t in card.lst("tags"))
+
+
+def bug_severity(card: Card) -> str | None:
+    """Return normalized severity ('P0'..'P3') from front matter or tags, or None."""
+    raw = (card.opt("severity") or "").strip().upper()
+    if raw in SEVERITIES:
+        return raw
+    for t in card.lst("tags"):
+        tu = t.strip().upper()
+        if tu in SEVERITIES:
+            return tu
+    return None
+
+
 def card_priority(card: Card) -> int | None:
     """Return integer priority (lower = higher priority), or None when unranked."""
     raw = card.meta.get("priority")
@@ -992,6 +1019,12 @@ def validate_card_schema(card: Card) -> list[str]:
     if "priority" in meta and meta["priority"] is not None:
         if isinstance(meta["priority"], bool) or not isinstance(meta["priority"], int):
             errs.append(f"{name}: 'priority' must be an integer or null")
+    if "kind" in meta and meta["kind"] is not None:
+        if not isinstance(meta["kind"], str) or meta["kind"].strip().lower() not in CARD_KINDS:
+            errs.append(f"{name}: 'kind' {meta['kind']!r} must be one of {', '.join(CARD_KINDS)} or null")
+    if "severity" in meta and meta["severity"] is not None:
+        if not isinstance(meta["severity"], str) or meta["severity"].strip().upper() not in SEVERITIES:
+            errs.append(f"{name}: 'severity' {meta['severity']!r} must be one of {', '.join(SEVERITIES)} or null")
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
     unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS))
@@ -1821,18 +1854,31 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              gate: str | None = None, owner: str | None = None, depends_on: list[str] | None = None,
              decisions: list[str] | None = None, spec: list[str] | None = None, evidence: list[str] | None = None,
              scope: str = "", *, status: str = "todo", tags: list[str] | None = None,
+             kind: str | None = None, severity: str | None = None,
              related: list[str] | None = None, entity_type: str | None = None, contact: str | None = None,
              org: str | None = None, account: str | None = None, pipeline_stage: str | None = None,
              last_touch: str | None = None, next_due: str | None = None,
              external_refs: list[str] | None = None) -> Path:
     if D_ID_RE.match(card_id) or not CARD_ID_RE.match(card_id):
-        raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
+        raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, BUG-01, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
     if stage not in STAGES:
         raise EosError(f"stage {stage!r} not in {', '.join(STAGES)}")
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
     if not title.strip():
         raise EosError("--title must not be empty")
+    norm_kind: str | None = None
+    if kind is not None and str(kind).strip():
+        norm_kind = str(kind).strip().lower()
+        if norm_kind not in CARD_KINDS:
+            raise EosError(f"--kind {kind!r} not in {', '.join(CARD_KINDS)}")
+    elif stage == "BUG" or card_id.upper().startswith("BUG-"):
+        norm_kind = "bug"
+    norm_sev: str | None = None
+    if severity is not None and str(severity).strip():
+        norm_sev = str(severity).strip().upper()
+        if norm_sev not in SEVERITIES:
+            raise EosError(f"--severity {severity!r} not in {', '.join(SEVERITIES)}")
     for dk, dv in (("last_touch", last_touch), ("next_due", next_due)):
         if dv is not None and not DATE_RE.match(dv):
             raise EosError(f"--{dk.replace('_', '-')} must be 'YYYY-MM-DD' (optionally ' HH:MM')")
@@ -1845,10 +1891,17 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         "owner": owner, "depends_on": depends_on or [], "decisions": decisions or [], "spec": spec or [],
         "evidence": evidence or [], "created": today, "updated": today,
     }
+    if norm_kind:
+        meta["kind"] = norm_kind
+    if norm_sev:
+        meta["severity"] = norm_sev
     if stream:
         meta["stream"] = stream
-    if tags:
-        meta["tags"] = tags
+    merged_tags = list(dict.fromkeys(t.strip() for t in (tags or []) if t and t.strip()))
+    if norm_kind == "bug" and not any(t.lower() == "bug" for t in merged_tags):
+        merged_tags.insert(0, "bug")
+    if merged_tags:
+        meta["tags"] = merged_tags
     if related:
         meta["related"] = related
     for k, v in (
@@ -3769,6 +3822,8 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--title", required=True)
     n.add_argument("--stage", required=True, choices=STAGES)
     n.add_argument("--status", default="todo", choices=STATUSES)
+    n.add_argument("--kind", choices=CARD_KINDS, help="optional card kind: task, bug, chore, or spike")
+    n.add_argument("--severity", choices=SEVERITIES, help="optional severity for bugs/urgent work: P0..P3")
     n.add_argument("--stream")
     n.add_argument("--lane")
     n.add_argument("--gate")
@@ -3788,6 +3843,18 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--next-due", help="optional YYYY-MM-DD (optionally HH:MM) of next follow-up")
     n.add_argument("--external-refs", nargs="*", default=[], help="optional URLs, threads, or external identifiers")
     n.add_argument("--scope", default="", help="initial Scope text")
+
+    bg = sub.add_parser("bug", parents=[common], help="create a first-class bug card (auto-generates BUG-NN if id omitted)")
+    bg.add_argument("id", nargs="?", default=None, help="optional bug card id (default: next BUG-NN)")
+    bg.add_argument("--title", required=True)
+    bg.add_argument("--severity", default="P1", choices=SEVERITIES, help="bug severity P0 (blocker) .. P3 (low); default P1")
+    bg.add_argument("--stage", default="BUG", choices=STAGES, help="stage (default: BUG)")
+    bg.add_argument("--status", default="todo", choices=STATUSES)
+    bg.add_argument("--owner")
+    bg.add_argument("--depends-on", nargs="*", default=[])
+    bg.add_argument("--related", nargs="*", default=[])
+    bg.add_argument("--tags", nargs="*", default=[])
+    bg.add_argument("--scope", default="", help="repro steps, expected vs actual, and root cause notes")
 
     s = sub.add_parser("status", parents=[common], help="set a card's status and append a history line")
     s.add_argument("id")
@@ -3985,11 +4052,30 @@ def main(argv: list[str] | None = None) -> int:
             path = new_card(
                 epic, args.id, args.title, args.stage, args.stream, args.lane, args.gate, args.owner,
                 args.depends_on, args.decisions, args.spec, args.evidence, args.scope,
-                status=args.status, tags=args.tags, related=args.related, entity_type=args.entity_type,
+                status=args.status, tags=args.tags, kind=args.kind, severity=args.severity,
+                related=args.related, entity_type=args.entity_type,
                 contact=args.contact, org=args.org, account=args.account, pipeline_stage=args.pipeline_stage,
                 last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
             )
             print(f"created {epic.display(path)}; run render when done editing")
+            return 0
+        if args.cmd == "bug":
+            bug_id = args.id
+            if not bug_id:
+                existing, _ = load_cards(epic)
+                used_nums = [
+                    int(m.group(1))
+                    for cid in existing
+                    if (m := re.match(r"^BUG-(\d+)$", cid, re.IGNORECASE))
+                ]
+                bug_id = f"BUG-{(max(used_nums, default=0) + 1):02d}"
+            path = new_card(
+                epic, bug_id, args.title, args.stage, None, None, None, args.owner,
+                args.depends_on, [], [], [], args.scope,
+                status=args.status, tags=args.tags, kind="bug", severity=args.severity,
+                related=args.related,
+            )
+            print(f"created bug {bug_id} [{args.severity}] at {epic.display(path)}; run render when done editing")
             return 0
         if args.cmd == "claim":
             path = claim_card(
