@@ -183,11 +183,17 @@
           rows.push(splitRow(lines[i]));
           i++;
         }
+        const colCls = headers.map((h) => {
+          const clean = h.replace(/[`*_]/g, "").trim();
+          if (/^(#|id|card\s*id|epic|epic\s*id|gate|stage|status|prio|priority|slot|version)$/i.test(clean)) return ' class="md-col-id"';
+          if (/tags?/i.test(clean)) return ' class="md-col-tags"';
+          return "";
+        });
         out.push(
           "<table><thead><tr>" +
-            headers.map((h) => `<th>${inlineMd(h)}</th>`).join("") +
+            headers.map((h, idx) => `<th${colCls[idx]}>${inlineMd(h)}</th>`).join("") +
             "</tr></thead><tbody>" +
-            rows.map((r) => "<tr>" + headers.map((_, idx) => `<td>${inlineMd(r[idx] || "")}</td>`).join("") + "</tr>").join("") +
+            rows.map((r) => "<tr>" + headers.map((_, idx) => `<td${colCls[idx]}>${inlineMd(r[idx] || "")}</td>`).join("") + "</tr>").join("") +
             "</tbody></table>"
         );
         continue;
@@ -310,9 +316,9 @@
 
   function epicNumOf(obj) {
     if (!obj) return 0;
-    if (typeof obj.epic_num === "number") return obj.epic_num;
-    const src = obj.epic_id || obj.id || "";
-    const m = String(src).match(/EPIC_(\d+)/i);
+    if (typeof obj.epic_num === "number" && obj.epic_num > 0) return obj.epic_num;
+    const src = `${obj.epic_id || ""} ${obj.id || ""} ${obj.rel_path || ""} ${obj.label || ""}`;
+    const m = src.match(/EPIC_(\d+)/i);
     return m ? parseInt(m[1], 10) : 0;
   }
 
@@ -2574,12 +2580,21 @@
       if (state.kgSort === "alpha") {
         return naturalCmp(a.label, b.label);
       }
-      const tieA = { num: epicNumOf(a), key: a.id || a.label };
-      const tieB = { num: epicNumOf(b), key: b.id || b.label };
+      const na = epicNumOf(a);
+      const nb = epicNumOf(b);
+      const tieA = { num: na, key: a.id || a.label };
+      const tieB = { num: nb, key: b.id || b.label };
+      if (state.kgSort === "updated") {
+        return compareDates(a.updated_at, b.updated_at, "desc", tieA, tieB);
+      }
       if (state.kgSort === "oldest") {
+        if ((na > 0) !== (nb > 0)) return na > 0 ? -1 : 1;
+        if (na !== nb) return na - nb;
         return compareDates(a.updated_at, b.updated_at, "asc", tieA, tieB);
       }
-      // Default: "newest"
+      // Default: "newest" — highest Epic # first (monotonic newest-created order)
+      if ((na > 0) !== (nb > 0)) return na > 0 ? -1 : 1;
+      if (nb !== na) return nb - na;
       return compareDates(a.updated_at, b.updated_at, "desc", tieA, tieB);
     });
 
@@ -2727,8 +2742,9 @@
             ${streams.map((s) => `<option value="${esc(s.id)}" ${state.kgStream === s.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}
           </select>
           <select id="kgSortSel" aria-label="Sort knowledge graph nodes">
-            <option value="newest" ${state.kgSort === "newest" ? "selected" : ""}>Newest first</option>
-            <option value="oldest" ${state.kgSort === "oldest" ? "selected" : ""}>Oldest first</option>
+            <option value="newest" ${state.kgSort === "newest" ? "selected" : ""}>Newest first (Epic # High → Low)</option>
+            <option value="oldest" ${state.kgSort === "oldest" ? "selected" : ""}>Oldest first (Epic # Low → High)</option>
+            <option value="updated" ${state.kgSort === "updated" ? "selected" : ""}>Recently updated</option>
             <option value="alpha" ${state.kgSort === "alpha" ? "selected" : ""}>Name (A → Z)</option>
           </select>
           <label class="checkbox-label">

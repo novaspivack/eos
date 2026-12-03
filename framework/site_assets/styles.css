@@ -1549,6 +1549,20 @@ button.kpi-card:focus-visible {
   border: 1px solid var(--border);
   padding: 6px 10px;
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.md-body th.md-col-id, .md-body td.md-col-id {
+  white-space: nowrap;
+  width: 1%;
+  min-width: 78px;
+}
+
+.md-body td.md-col-tags {
+  max-width: 240px;
+  overflow-wrap: anywhere;
 }
 
 .md-body th {
