@@ -108,6 +108,36 @@ After major feature waves stabilize, before Beta / real-money / enterprise launc
    - Lock structural invariants into automated CI ratchets whose violation count can only stay flat or drop (`state-writes`, `json-spreads`, `cross-layer-imports`, `any-baseline`, `formal-model-sync`, `lean-table-drift`).
    - Close each hardening wave with a **fresh, cold, read-only 5-lens adversarial review** (`Money & Races`, `External Boundaries & Clocks`, `UI Stuck States`, `Formal Spec Honesty`, `DRY & Restraint`).
 
+#### Formal Verification & Chaos Fuzzing Toolchain — What to Install & How to Use It
+You only need the tools that match your stack (always ask the project owner before installing new toolchains into a workspace):
+
+| Tool | Best For | Install / Setup | How to Use & Wire Into CI |
+| :--- | :--- | :--- | :--- |
+| **TLA+ / TLC** | Concurrent writes, leases, locks, retries, webhooks, multi-tab races | Install Java 21+ (`brew install openjdk@21` or `apt install openjdk-21-jre-headless`) and download a SHA-256–pinned `tla2tools.jar` release into gitignored `formal/tla/.cache/tla2tools.jar` (pin hash in `formal/tla/tla2tools.sha256`). | Write `formal/tla/<Flow>.tla` with a `\* Models: <source paths>` header, a passing `<Flow>_Fixed.cfg` (`distinct states > 1`), and at least one negative `<Flow>_Buggy*.cfg` reproducing a real race that **must fail** TLC. Wrap `java -cp formal/tla/.cache/tla2tools.jar tlc2.TLC` in a runner (`scripts/run_tlc.py`) that verifies the jar SHA-256 and checks every `_Fixed` passes and every `_Buggy*` fails. |
+| **Lean 4** (`elan` / `lake`) | Finite decision matrices, RBAC/policy tables, status partitions, transition invariants | Install via [`elan`](https://github.com/leanprover/elan) (`curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf \| sh`), pin the version in `formal/lean/lean-toolchain`, and stick to **pure Lean 4 core (`Init`/`Std`, zero Mathlib)** so builds finish offline in seconds. *(If Mathlib is ever required, never build it from source — always fetch prebuilt oleans via `lake exe cache get`.)* | Write an exporter (`scripts/export_state_tables_to_lean.py --write` / `--check`) that imports your live pure-core modules and emits `formal/lean/<Pkg>/Generated.lean`. Prove universal properties via kernel `theorem ... := by decide` (`0 sorry`, `0 admit`, `0` custom `axiom`). Re-run `--write` + `(cd formal/lean && lake build)` whenever a policy/state table changes, and gate CI on `--check` + `lake build`. |
+| **Hypothesis** (Python) | Pure-core algebraic invariants, parsers, planners, policy matrices, state transitions | Add `hypothesis` to dev dependencies (`pip install hypothesis` / `pyproject.toml`). | Write `@given(...)` property tests over pure zero-I/O functions asserting idempotency, monotonicity, conservation, round-trip fidelity, and absence of illegal state combinations; run inside `pytest`. |
+| **fast-check** (TS/JS) | Framework-free frontend reducers, `requestGen` guards, async/UI chaos | `npm install --save-dev fast-check` (runs with `node --test`, Vitest, or Jest). | Lift complex UI state into pure discriminated-union reducers with zero DOM/React imports, then run `fc.assert(fc.property(...))` over randomized latency, out-of-order responses, `AbortError`, `5xx`/HTML errors, rapid tab/scope switches, and double-submits to prove **zero stuck UI states**. |
+| **proptest** (Rust) | Pure-core Rust state machines, codecs, and invariants | Add `proptest = "1"` under `[dev-dependencies]` in `Cargo.toml`. | Define `proptest! { #[test] fn ... }` strategies over transition sequences and data codecs; run with `cargo test`. |
+| **AST CI Ratchets** | Preventing architectural regressions across PRs | Pure stdlib scripts in `scripts/` + a committed `scripts/ratchet_baselines.json` ceiling file (zero extra dependencies). | Enforce non-increasing counts for `state-writes`, `json-spreads`, `cross-layer-imports`, `any-baseline`, and `formal-model-sync` (fails when a file in `\* Models:` changes without updating the `.tla` spec or documenting `Model-unchanged: <reason>`). |
+
+**Recommended `.gitignore` entries for local formal caches:**
+
+```gitignore
+formal/tla/.cache/
+formal/tla/states/
+formal/tla/*_TTrace_*
+formal/lean/.lake/
+```
+
+**Typical verification loop before closing a hardening wave or milestone gate:**
+
+```sh
+python3 scripts/run_tlc.py                               # TLA+: all _Fixed PASS & _Buggy* FAIL
+python3 scripts/export_state_tables_to_lean.py --check   # Lean: zero drift from live source tables
+(cd formal/lean && lake build)                           # Lean: all `decide` theorems compile (0 sorry)
+pytest tests/unit/ && npm test                           # Hypothesis + fast-check property & UI chaos
+```
+
 ---
 
 ## 6. Architecture, Coding, Data & UI Best Practices (Recommended / Optional)
@@ -129,6 +159,7 @@ During major architecture reviews or when untangling a coupled codebase:
    - **Diagonal (*Uncoupled*):** Each FR maps cleanly to one DP — hot-swappable and parallelizable.
    - **Lower-triangular (*Decoupled*):** Acyclic dependency order — changes flow downstream predictably.
    - **Full / cyclic (*Coupled*):** Bidirectional tangles — extract minimal interfaces, exclusive state owners, or queues to break cycles without over-fragmenting legitimate cross-cutting infrastructure (logging, auth, telemetry, shared domain types).
+3. **Lock the decoupled boundaries:** Once coupled cycles are split into single-owner pure cores and clean write paths, guard them permanently with the **Section 5 verification & CI ratchet toolchain** (TLA+ for concurrent races, Lean 4 `decide` proofs over exported tables, `Hypothesis` / `fast-check` / `proptest` chaos fuzzing, and AST `state-writes` / `cross-layer-imports` ratchets) so coupling never creeps back in.
 
 ### Database & Migration Immutability
 - **Golden Rule of Migrations:** Never edit a migration that has already been executed in any shared environment — always add a **new** sequentially numbered, idempotent forward migration (`IF NOT EXISTS` / `IF EXISTS`), wrap multi-step writes in explicit transactions, and test on a fresh database before merging.
