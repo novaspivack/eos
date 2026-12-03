@@ -1781,15 +1781,29 @@
     const selected = nodes.find((n) => n.id === state.kgSelectedNodeId) || null;
     const byId = new Map(nodes.map((n) => [n.id, n]));
 
+    function kgShortLabel(node, maxLen) {
+      const raw = String((node && node.label) || "").trim();
+      if (!raw) return "";
+      // Strip verbose leading prefixes ("Specification ", "Spec ") so structured IDs remain visible
+      const stripped = raw
+        .replace(/^Specification\s+/i, "")
+        .replace(/^Spec\s+(?=\d{3}_)/i, "")
+        .replace(/^Epic\s+(\d+)\s+Master\s+Orchestration\b.*$/i, "Epic $1 Master");
+      if (stripped.length <= maxLen) return stripped;
+      return stripped.slice(0, Math.max(4, maxLen - 1)).trimEnd() + "…";
+    }
+
     let detailHtml = '<div class="empty-state">Select a node on the left to explore its connections.</div>';
     if (selected) {
       const incoming = edges.filter((e) => e.to === selected.id && byId.has(e.from));
       const outgoing = edges.filter((e) => e.from === selected.id && byId.has(e.to));
 
-      const W = 400;
+      const W = 440;
       const H = 290;
       const cx = W / 2;
       const cy = H / 2;
+      const boxW = 124;
+      const centerW = 128;
       const inSlice = incoming.slice(0, 6);
       const outSlice = outgoing.slice(0, 6);
       const svgParts = [];
@@ -1797,30 +1811,33 @@
       inSlice.forEach((e, idx) => {
         const y = ((idx + 1) * H) / (inSlice.length + 1);
         const target = byId.get(e.from);
-        svgParts.push(`<line x1="108" y1="${y}" x2="${cx - 56}" y2="${cy}" stroke="#64748b" stroke-width="1.4" />`);
+        svgParts.push(`<line x1="${6 + boxW}" y1="${y}" x2="${cx - centerW / 2}" y2="${cy}" stroke="#64748b" stroke-width="1.4" />`);
         svgParts.push(
           `<g data-kg-select="${esc(target.id)}" style="cursor:pointer">
-            <rect x="6" y="${y - 15}" width="102" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--border-strong)" />
-            <text x="57" y="${y + 4}" text-anchor="middle" font-size="10" fill="var(--text-primary)">${esc(target.label.slice(0, 15))}</text>
+            <title>${esc(target.label)}</title>
+            <rect x="6" y="${y - 15}" width="${boxW}" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--border-strong)" />
+            <text x="${6 + boxW / 2}" y="${y + 4}" text-anchor="middle" font-size="10" fill="var(--text-primary)">${esc(kgShortLabel(target, 18))}</text>
           </g>`
         );
       });
       outSlice.forEach((e, idx) => {
         const y = ((idx + 1) * H) / (outSlice.length + 1);
         const target = byId.get(e.to);
-        svgParts.push(`<line x1="${cx + 56}" y1="${cy}" x2="${W - 108}" y2="${y}" stroke="var(--accent)" stroke-width="1.4" />`);
+        svgParts.push(`<line x1="${cx + centerW / 2}" y1="${cy}" x2="${W - 6 - boxW}" y2="${y}" stroke="var(--accent)" stroke-width="1.4" />`);
         svgParts.push(
           `<g data-kg-select="${esc(target.id)}" style="cursor:pointer">
-            <rect x="${W - 108}" y="${y - 15}" width="102" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--accent)" />
-            <text x="${W - 57}" y="${y + 4}" text-anchor="middle" font-size="10" fill="var(--text-primary)">${esc(target.label.slice(0, 15))}</text>
+            <title>${esc(target.label)}</title>
+            <rect x="${W - 6 - boxW}" y="${y - 15}" width="${boxW}" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--accent)" />
+            <text x="${W - 6 - boxW / 2}" y="${y + 4}" text-anchor="middle" font-size="10" fill="var(--text-primary)">${esc(kgShortLabel(target, 18))}</text>
           </g>`
         );
       });
       svgParts.push(
         `<g>
-          <rect x="${cx - 56}" y="${cy - 22}" width="112" height="44" rx="8" fill="var(--accent)" />
+          <title>${esc(selected.label)}</title>
+          <rect x="${cx - centerW / 2}" y="${cy - 22}" width="${centerW}" height="44" rx="8" fill="var(--accent)" />
           <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${esc(selected.kind.toUpperCase())}</text>
-          <text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="10.5" fill="#fff">${esc(selected.label.slice(0, 16))}</text>
+          <text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="10.5" fill="#fff">${esc(kgShortLabel(selected, 18))}</text>
         </g>`
       );
 
