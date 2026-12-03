@@ -503,3 +503,81 @@ def test_strip_md_inline_preserves_underscores_in_identifiers_and_labeled_eviden
     snap = streams.collect_repo_snapshot(repo, config_path=cfg_path, epic_mod=epic, today=date(2026, 12, 2))
     s104 = next(i for i in snap["items"] if i["id"] == "S1-04")
     assert s104["stale_evidence"] is False
+
+
+def test_installed_epic_site_build_resolves_owning_repo_from_foreign_git_cwd(tmp_path):
+    """An installed `<repo>/eos/epic.py site build` invoked from a different Git repo resolves its own repo."""
+    repo, cfg_path = _make_synthetic_repo(tmp_path)
+    saved_cfg = cfg_path.read_text(encoding="utf-8")
+    saved_local = (repo / "eos" / "eos_local_streams.yaml").read_text(encoding="utf-8")
+
+    # Install/upgrade full EOS framework into `repo/eos/` (preserves our synthetic multi-stream config)
+    installer = _load_installer()
+    installer.upgrade(repo)
+    cfg_path.write_text(saved_cfg, encoding="utf-8")
+    (repo / "eos" / "eos_local_streams.yaml").write_text(saved_local, encoding="utf-8")
+
+    # Create a completely separate Git repo to use as CWD
+    foreign_repo = tmp_path / "foreign_repo"
+    foreign_repo.mkdir()
+    (foreign_repo / ".git").mkdir()
+
+    out_dir = repo / ".eos-site-from-foreign-cwd"
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_EOS_CONFIG")}
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(repo / "eos" / "epic.py"),
+            "site",
+            "build",
+            "--out",
+            str(out_dir),
+        ],
+        cwd=str(foreign_repo),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    snap = json.loads((out_dir / "snapshot.json").read_text(encoding="utf-8"))
+    assert snap["meta"]["repo_id"] == "demo-workspace"
+    assert Path(snap["meta"]["repo_root"]).resolve() == repo.resolve()
+    assert snap["meta"]["counts"]["epics"] == 3
+    assert all(not s.get("source_missing") for s in snap["streams"])
+
+
+def test_site_build_explicit_repo_without_config_does_not_leak_foreign_config(tmp_path):
+    """Targeting a repo without eos_repo_config.yaml auto-discovers it instead of loading a foreign config."""
+    plain_repo = tmp_path / "plain_repo"
+    plain_repo.mkdir()
+    (plain_repo / ".git").mkdir()
+    ep_dir = plain_repo / "specs" / "EPIC_001_PLN"
+    epic.init_epic(ep_dir, "EPIC_001_PLN", "Plain Epic", light=False, scope="Auto-discovered epic.")
+    ep = epic.load_epic(ep_dir)
+    epic.new_card(ep, "S1-01", "First card", "S1", None, None, None, None, [], [], [], [], "Scope.", status="todo")
+
+    out_dir = plain_repo / ".eos-site"
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_EOS_CONFIG")}
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(FRAMEWORK / "epic.py"),
+            "site",
+            "build",
+            "--repo",
+            str(plain_repo),
+            "--out",
+            str(out_dir),
+        ],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    snap = json.loads((out_dir / "snapshot.json").read_text(encoding="utf-8"))
+    assert snap["meta"]["repo_id"] == "plain_repo"
+    assert snap["meta"]["counts"]["epics"] == 1
+    assert snap["meta"]["counts"]["cards"] == 1
+    assert all(not s.get("source_missing") for s in snap["streams"])
+

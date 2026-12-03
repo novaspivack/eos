@@ -3903,26 +3903,34 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "site":
             import eos_site
 
-            repo_root = (
-                args.repo.expanduser().resolve()
-                if args.repo is not None
-                else (find_repo_root(Path.cwd().resolve()) or Path.cwd().resolve())
-            )
+            script_dir = Path(__file__).resolve().parent
+            script_repo = find_repo_root(script_dir)
+            if args.repo is not None:
+                repo_root = args.repo.expanduser().resolve()
+            elif script_dir.name != "framework" and script_repo is not None:
+                # Installed `<repo>/eos/epic.py` defaults to its owning repo even when invoked from another CWD/repo.
+                repo_root = script_repo
+            else:
+                repo_root = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
             env_cfg = os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip()
             repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            default_cfg = eos_config.config_path().resolve()
             if env_cfg:
-                cfg_file = Path(env_cfg).expanduser().resolve()
+                cfg_file: Path | None = Path(env_cfg).expanduser().resolve()
             elif repo_cfg.is_file():
                 cfg_file = repo_cfg
+            elif default_cfg.is_file() and default_cfg.is_relative_to(repo_root):
+                cfg_file = default_cfg
             else:
-                cfg_file = eos_config.config_path()
+                cfg_file = None
+            resolved_cfg = cfg_file if (cfg_file is not None and cfg_file.is_file()) else None
             extra_cfg = args.streams_config.expanduser().resolve() if args.streams_config else None
             if args.site_cmd == "build":
                 out_dir = args.out if args.out.is_absolute() else (repo_root / args.out)
                 res = eos_site.build_site(
                     repo_root,
                     out_dir,
-                    config_path=cfg_file if cfg_file.is_file() else None,
+                    config_path=resolved_cfg,
                     extra_streams_path=extra_cfg,
                     exclude_private=args.exclude_private,
                     epic_mod=sys.modules[__name__],
@@ -3939,7 +3947,7 @@ def main(argv: list[str] | None = None) -> int:
                     repo_root,
                     host=args.host,
                     port=args.port,
-                    config_path=cfg_file if cfg_file.is_file() else None,
+                    config_path=resolved_cfg,
                     extra_streams_path=extra_cfg,
                     exclude_private=args.exclude_private,
                     writable=args.writable,

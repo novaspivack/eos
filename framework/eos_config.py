@@ -171,6 +171,7 @@ def load_streams_config(
     *,
     base_config_path: Path | None = None,
     extra_config_path: Path | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Load stream & site configuration, merging optional gitignored local streams.
 
@@ -178,7 +179,21 @@ def load_streams_config(
     and ``auto_discover`` (bool | None). Missing optional local-streams files are
     ignored cleanly; malformed YAML raises ``EosConfigError``.
     """
-    cfg_file = base_config_path or config_path()
+    resolved_root = repo_root.expanduser().resolve() if repo_root is not None else None
+    if base_config_path is not None:
+        cfg_file = base_config_path
+    elif resolved_root is not None:
+        candidate = resolved_root / "eos" / "eos_repo_config.yaml"
+        default_cfg = config_path().resolve()
+        if candidate.is_file():
+            cfg_file = candidate
+        elif os.environ.get(CONFIG_ENV_VAR, "").strip() or default_cfg.is_relative_to(resolved_root):
+            cfg_file = default_cfg
+        else:
+            # Target repo has no eos_repo_config.yaml; never borrow a foreign repo's config.
+            cfg_file = candidate
+    else:
+        cfg_file = config_path()
     if cfg_file.is_file():
         with cfg_file.open(encoding="utf-8") as fh:
             primary = yaml.safe_load(fh) or {}
@@ -227,8 +242,9 @@ def load_streams_config(
             if "auto_discover" in extra["site"]:
                 auto_discover = extra["site"]["auto_discover"]
 
+    fallback_repo_id = resolved_root.name if resolved_root is not None else cfg_file.parent.parent.name
     return {
-        "repo_id": str(primary.get("repo_id") or cfg_file.parent.parent.name),
+        "repo_id": str(primary.get("repo_id") or fallback_repo_id),
         "approval_authority": str(primary.get("approval_authority") or "Project Owner"),
         "streams": streams,
         "has_primary_streams": bool(primary.get("streams")),

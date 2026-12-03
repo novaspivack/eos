@@ -622,6 +622,7 @@ def collect_repo_snapshot(
     cfg = eos_config.load_streams_config(
         base_config_path=config_path,
         extra_config_path=extra_streams_path,
+        repo_root=root,
     )
 
     configured_streams: list[dict[str, Any]] = list(cfg.get("streams") or [])
