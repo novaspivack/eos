@@ -15,7 +15,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -659,7 +659,39 @@ def collect_repo_snapshot(
     }
     private_streams_omitted = 0
 
+    def _file_iso_date(path_val: Any) -> str:
+        if not path_val:
+            return ""
+        try:
+            st = Path(str(path_val)).stat()
+            return datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+        except OSError:
+            return ""
+
+    def _norm_sort_date(raw: Any) -> str:
+        s = str(raw or "").strip()
+        if not s:
+            return ""
+        m = re.search(r"(\d{4}-\d{2}-\d{2})(?:[T\s]+(\d{1,2}:\d{2}))?", s)
+        if m:
+            day = m.group(1)
+            tm = m.group(2)
+            if tm:
+                hh, mm = tm.split(":")
+                return f"{day} {int(hh):02d}:{mm}"
+            return f"{day} 00:00"
+        m_dec = re.match(r"^D-(\d{4})(\d{2})(\d{2})-", s)
+        if m_dec:
+            return f"{m_dec.group(1)}-{m_dec.group(2)}-{m_dec.group(3)} 00:00"
+        return ""
+
+    def _epic_num(epic_id: str) -> int:
+        m = re.search(r"EPIC_(\d+)", str(epic_id or ""), re.IGNORECASE)
+        return int(m.group(1)) if m else 0
+
     def _add_kg_node(node: dict[str, Any]) -> None:
+        if not node.get("updated_at"):
+            node["updated_at"] = _file_iso_date(node.get("path"))
         kg_nodes.setdefault(node["id"], node)
 
     def _ingest_epic(
@@ -761,6 +793,14 @@ def collect_repo_snapshot(
         counts["total"] = len(valid_cards)
         counts["ready"] = len(ready_ids)
 
+        # Compute epic recency timestamp from checkpoint, cards, decisions, and STATE.md mtime
+        cand_dates = [_norm_sort_date(last_cp), _file_iso_date(ep.eos / "STATE.md")]
+        for _c in valid_cards.values():
+            cand_dates.append(_norm_sort_date(_c.opt("updated") or _c.opt("created")))
+        for _d in decisions:
+            cand_dates.append(_norm_sort_date(_d.fields.get("date/time (et)") or _d.fields.get("date") or _d.id))
+        epic_updated_at = max((d for d in cand_dates if d), default="")
+
         # Epic KG node + spec KG nodes
         epic_node_id = f"epic/{ep.name}"
         _add_kg_node({
@@ -778,6 +818,7 @@ def collect_repo_snapshot(
             "tags": [category, stream_id],
             "path": str(resolved),
             "rel_path": _rel_display(resolved, root),
+            "updated_at": epic_updated_at,
             "stale": epic_stale_claims > 0,
             "summary": epic_scope,
             "private": is_private,
@@ -1005,6 +1046,7 @@ def collect_repo_snapshot(
                 "private": is_private,
             })
 
+            card_updated_at = _norm_sort_date(card.opt("updated") or card.opt("created")) or _file_iso_date(card.path)
             _add_kg_node({
                 "id": f"card/{uid}",
                 "label": f"{cid}: {card.title}",
@@ -1014,6 +1056,7 @@ def collect_repo_snapshot(
                 "tags": list(dict.fromkeys([ep.name, category, card.stage, *card.lst("tags")])),
                 "path": str(card.path.resolve()),
                 "rel_path": _rel_display(card.path, root),
+                "updated_at": card_updated_at,
                 "stale": is_stale,
                 "summary": scope_excerpt,
                 "private": is_private,
@@ -1037,6 +1080,7 @@ def collect_repo_snapshot(
             d_uid = f"{ep.name}/{dec.id}"
             d_date_m = re.match(r"^D-(\d{4})(\d{2})(\d{2})-", dec.id)
             d_date = f"{d_date_m.group(1)}-{d_date_m.group(2)}-{d_date_m.group(3)}" if d_date_m else ""
+            d_sort_date = _norm_sort_date(dec.fields.get("date/time (et)") or dec.fields.get("date") or d_date or dec.id)
             supersedes = dec.supersedes()
             amends = dec.amends()
             summary = dec.fields.get("decision") or dec.fields.get("ruling") or dec.fields.get("summary") or dec.title
@@ -1049,6 +1093,7 @@ def collect_repo_snapshot(
                 "private": is_private,
                 "title": dec.title,
                 "date": d_date,
+                "sort_date": d_sort_date,
                 "status": dec.fields.get("status", "active"),
                 "standing": dec.flag("standing"),
                 "reviewed_by_owner": dec.flag("reviewed_by_owner"),
@@ -1070,6 +1115,7 @@ def collect_repo_snapshot(
                 "tags": [ep.name, "decision"],
                 "path": str(dec_path.resolve()),
                 "rel_path": _rel_display(dec_path, root),
+                "updated_at": d_sort_date,
                 "stale": False,
                 "summary": _strip_md_inline(summary)[:260],
                 "private": is_private,
@@ -1088,6 +1134,7 @@ def collect_repo_snapshot(
 
         epics_out.append({
             "id": ep.name,
+            "epic_num": _epic_num(ep.name),
             "folder_name": resolved.name,
             "title": epic_title,
             "scope": epic_scope,
@@ -1098,6 +1145,7 @@ def collect_repo_snapshot(
             "path": str(resolved),
             "rel_path": _rel_display(resolved, root),
             "last_checkpoint": last_cp,
+            "updated_at": epic_updated_at,
             "status_summary": counts,
             "master_doc": master_doc,
             "specs": specs,

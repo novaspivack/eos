@@ -31,6 +31,7 @@
     kanbanHideDone: false,
     selectedEpicId: null,
     selectedSpecKey: "master",
+    epicSort: "newest", // "newest" | "oldest" | "num_desc" | "num_asc" | "active"
     dagEpic: null,
     dagHighlightCritical: true,
     dagShowRelated: true,
@@ -41,8 +42,10 @@
     kgKind: "all",
     kgStream: "all",
     kgStaleOnly: false,
+    kgSort: "newest", // "newest" | "oldest" | "alpha"
     kgSelectedNodeId: null,
     auditQuery: "",
+    auditSort: "newest", // "newest" | "oldest" | "epic" | "standing"
     chatOpen: false,
     chatLoaded: false,
     chatMessages: [],
@@ -1319,11 +1322,41 @@
   }
 
   // --- Tab 3: Epics & Specs ---
+  function epicNumOf(e) {
+    if (typeof e.epic_num === "number") return e.epic_num;
+    const m = String(e.id || "").match(/EPIC_(\d+)/i);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
   function renderEpics() {
     const el = document.getElementById("panel-epics");
-    const epics = (SNAP.epics || []).filter((e) =>
-      matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title}`, state.globalQuery)
-    );
+    const epics = (SNAP.epics || [])
+      .filter((e) => matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title}`, state.globalQuery))
+      .slice();
+
+    const healthRank = { attention: 0, active: 1, todo: 2, deferred: 3, complete: 4 };
+    epics.sort((a, b) => {
+      const da = String(a.updated_at || a.last_checkpoint || "");
+      const db = String(b.updated_at || b.last_checkpoint || "");
+      const na = epicNumOf(a);
+      const nb = epicNumOf(b);
+      if (state.epicSort === "oldest") {
+        return da.localeCompare(db) || (na - nb) || String(a.id).localeCompare(String(b.id));
+      }
+      if (state.epicSort === "num_desc") {
+        return (nb - na) || db.localeCompare(da) || String(b.id).localeCompare(String(a.id));
+      }
+      if (state.epicSort === "num_asc") {
+        return (na - nb) || da.localeCompare(db) || String(a.id).localeCompare(String(b.id));
+      }
+      if (state.epicSort === "active") {
+        const ha = healthRank[a.health] != null ? healthRank[a.health] : 9;
+        const hb = healthRank[b.health] != null ? healthRank[b.health] : 9;
+        return (ha - hb) || db.localeCompare(da) || (nb - na);
+      }
+      // Default: "newest" (most recent first, tie-break by highest epic number)
+      return db.localeCompare(da) || (nb - na) || String(b.id).localeCompare(String(a.id));
+    });
     if (!epics.length) {
       el.innerHTML = '<div class="panel empty-state">No matching epics found.</div>';
       return;
@@ -1399,11 +1432,22 @@
     el.innerHTML = `
       <div class="split-explorer">
         <aside class="epic-sidebar" aria-label="Epics list">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+            <span style="font-size:11px;font-weight:600;color:var(--text-muted)">${epics.length} epics</span>
+            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)">
+              <option value="newest" ${state.epicSort === "newest" ? "selected" : ""}>Newest first</option>
+              <option value="oldest" ${state.epicSort === "oldest" ? "selected" : ""}>Oldest first</option>
+              <option value="num_desc" ${state.epicSort === "num_desc" ? "selected" : ""}>Epic # (High → Low)</option>
+              <option value="num_asc" ${state.epicSort === "num_asc" ? "selected" : ""}>Epic # (Low → High)</option>
+              <option value="active" ${state.epicSort === "active" ? "selected" : ""}>Active / Attention first</option>
+            </select>
+          </div>
           ${epics
             .map((e) => {
               const tot = e.status_summary.total || 0;
               const done = (e.status_summary.done || 0) + (e.status_summary.moved || 0);
               const pct = tot ? Math.round((done / tot) * 100) : 0;
+              const shortDate = String(e.updated_at || e.last_checkpoint || "").slice(0, 10);
               return `<button type="button" class="epic-nav-item ${e.id === active.id ? "active" : ""}" data-select-epic="${esc(e.id)}">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                   <span class="pill pill-mono">${esc(e.id)}</span>
@@ -1411,7 +1455,7 @@
                 </div>
                 <div style="font-weight:600;font-size:13px;margin-top:4px">${esc(e.title)}</div>
                 <div style="font-size:11px;color:var(--text-secondary);margin-top:2px">
-                  ${esc(e.stream_title)} · ${done}/${tot} done · ${(e.specs || []).length + (e.master_doc ? 1 : 0)} specs
+                  ${esc(e.stream_title)} · ${done}/${tot} done · ${(e.specs || []).length + (e.master_doc ? 1 : 0)} specs${shortDate ? " · " + esc(shortDate) : ""}
                 </div>
                 <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
               </button>`;
@@ -1449,6 +1493,13 @@
       </div>
     `;
 
+    const epicSortSel = document.getElementById("epicSortSel");
+    if (epicSortSel) {
+      epicSortSel.addEventListener("change", (e) => {
+        state.epicSort = e.target.value;
+        renderEpics();
+      });
+    }
     el.querySelectorAll("[data-select-epic]").forEach((b) =>
       b.addEventListener("click", () => {
         state.selectedEpicId = b.dataset.selectEpic;
@@ -1711,6 +1762,19 @@
       return true;
     });
 
+    matched.sort((a, b) => {
+      const da = String(a.updated_at || "");
+      const db = String(b.updated_at || "");
+      if (state.kgSort === "oldest") {
+        return da.localeCompare(db) || String(a.label || "").localeCompare(String(b.label || ""));
+      }
+      if (state.kgSort === "alpha") {
+        return String(a.label || "").localeCompare(String(b.label || ""));
+      }
+      // Default: "newest"
+      return db.localeCompare(da) || String(a.label || "").localeCompare(String(b.label || ""));
+    });
+
     if (!state.kgSelectedNodeId || !nodes.some((n) => n.id === state.kgSelectedNodeId)) {
       state.kgSelectedNodeId = matched[0] ? matched[0].id : null;
     }
@@ -1834,6 +1898,11 @@
             <option value="all">All Streams</option>
             ${streams.map((s) => `<option value="${esc(s.id)}" ${state.kgStream === s.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}
           </select>
+          <select id="kgSortSel" aria-label="Sort knowledge graph nodes">
+            <option value="newest" ${state.kgSort === "newest" ? "selected" : ""}>Newest first</option>
+            <option value="oldest" ${state.kgSort === "oldest" ? "selected" : ""}>Oldest first</option>
+            <option value="alpha" ${state.kgSort === "alpha" ? "selected" : ""}>Name (A → Z)</option>
+          </select>
           <label class="checkbox-label">
             <input type="checkbox" id="kgStaleChk" ${state.kgStaleOnly ? "checked" : ""}> Stale only
           </label>
@@ -1852,7 +1921,7 @@
                       (n) => `<button type="button" class="list-row" style="${selected && selected.id === n.id ? "border-color:var(--accent);background:var(--accent-soft)" : ""}" data-kg-select="${esc(n.id)}">
                 <div>
                   <div class="list-row-title"><span class="pill pill-mono">${esc(n.kind)}</span> ${esc(n.label)}</div>
-                  <div class="list-row-meta">${esc(n.rel_path || n.id)}${n.summary ? " — " + esc(n.summary.slice(0, 100)) : ""}</div>
+                  <div class="list-row-meta">${n.updated_at ? esc(String(n.updated_at).slice(0, 10)) + " · " : ""}${esc(n.rel_path || n.id)}${n.summary ? " — " + esc(n.summary.slice(0, 100)) : ""}</div>
                 </div>
                 ${n.stale ? '<span class="pill pill-danger">Stale</span>' : `<span class="pill">${esc(n.status)}</span>`}
               </button>`
@@ -1884,6 +1953,10 @@
       state.kgStream = e.target.value;
       renderKnowledge();
     });
+    document.getElementById("kgSortSel").addEventListener("change", (e) => {
+      state.kgSort = e.target.value;
+      renderKnowledge();
+    });
     document.getElementById("kgStaleChk").addEventListener("change", (e) => {
       state.kgStaleOnly = e.target.checked;
       renderKnowledge();
@@ -1894,9 +1967,25 @@
   function renderAudit() {
     const el = document.getElementById("panel-audit");
     const q = (state.auditQuery || state.globalQuery || "").trim();
-    const decisions = (SNAP.decisions || []).filter((d) =>
-      matchesQuery(`${d.id} ${d.title} ${d.epic_id} ${d.summary}`, q)
-    );
+    const decisions = (SNAP.decisions || [])
+      .filter((d) => matchesQuery(`${d.id} ${d.title} ${d.epic_id} ${d.summary}`, q))
+      .slice();
+
+    decisions.sort((a, b) => {
+      const da = String(a.sort_date || a.date || a.id || "");
+      const db = String(b.sort_date || b.date || b.id || "");
+      if (state.auditSort === "oldest") {
+        return da.localeCompare(db) || String(a.id || "").localeCompare(String(b.id || ""));
+      }
+      if (state.auditSort === "epic") {
+        return String(b.epic_id || "").localeCompare(String(a.epic_id || "")) || db.localeCompare(da) || String(b.id || "").localeCompare(String(a.id || ""));
+      }
+      if (state.auditSort === "standing") {
+        return (Number(Boolean(b.standing)) - Number(Boolean(a.standing))) || db.localeCompare(da) || String(b.id || "").localeCompare(String(a.id || ""));
+      }
+      // Default: "newest"
+      return db.localeCompare(da) || String(b.id || "").localeCompare(String(a.id || ""));
+    });
     const stale = (SNAP.audit && SNAP.audit.stale_evidence) || [];
     const awaiting = (SNAP.audit && SNAP.audit.awaiting_owner) || [];
     const overdue = (SNAP.audit && SNAP.audit.overdue_ledger) || [];
@@ -1907,6 +1996,12 @@
       <div class="toolbar">
         <div class="toolbar-group">
           <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="Filter decisions by ID, epic, or text…" style="min-width:260px">
+          <select id="auditSortSel" aria-label="Sort decisions">
+            <option value="newest" ${state.auditSort === "newest" ? "selected" : ""}>Newest first</option>
+            <option value="oldest" ${state.auditSort === "oldest" ? "selected" : ""}>Oldest first</option>
+            <option value="epic" ${state.auditSort === "epic" ? "selected" : ""}>By Epic (newest)</option>
+            <option value="standing" ${state.auditSort === "standing" ? "selected" : ""}>Standing first</option>
+          </select>
         </div>
         <div class="toolbar-group">
           <span class="pill">${decisions.length} decisions</span>
@@ -2010,7 +2105,10 @@
                   ${decisions
                     .map(
                       (d) => `<tr style="cursor:pointer" data-open-decision="${esc(d.uid)}">
-                    <td><span class="pill pill-mono">${esc(d.id)}</span></td>
+                    <td>
+                      <span class="pill pill-mono">${esc(d.id)}</span>
+                      ${d.date ? `<div style="font-size:11px;color:var(--text-muted);margin-top:3px">${esc(d.date)}</div>` : ""}
+                    </td>
                     <td><span class="pill pill-mono">${esc(d.epic_id)}</span></td>
                     <td><strong>${esc(d.title)}</strong><div style="font-size:12px;color:var(--text-secondary)">${esc(d.summary)}</div></td>
                     <td>
@@ -2038,6 +2136,13 @@
         refreshed.setSelectionRange(refreshed.value.length, refreshed.value.length);
       }
     });
+    const aSort = document.getElementById("auditSortSel");
+    if (aSort) {
+      aSort.addEventListener("change", (e) => {
+        state.auditSort = e.target.value;
+        renderAudit();
+      });
+    }
   }
 
   // --- Model & Provider Settings Modal ---
