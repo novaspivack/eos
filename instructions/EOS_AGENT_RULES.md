@@ -76,11 +76,14 @@ At the start of every session, handoff, or context reset:
    <PYTHON_BIN> <EOS_DIR>/epic.py checkpoint --epic <EPIC_DIR>
    ```
    A checkpoint renders derived views, runs `validate --strict`, and stamps `STATE.md` only when strict validation passes.
-2. **Zero Dropped Balls & Zero Lost Ideas (3 Valid Outcomes):** Every task, cross-surface integration ripple (APIs, UI, workers, tests, docs), discovered bug, deferred mock, or user idea has strictly **three valid outcomes**:
-   - **(1) Do it now** (and verify),
-   - **(2) Card it durably in EOS** with clear `depends_on` / `tags` / revisit trigger, or
-   - **(3) Explicitly mark it `dropped`** with rationale (agreed with `<APPROVAL_AUTHORITY>`).
-   Never silently defer, forget, or leave scope only in chat prose.
+2. **End-of-Turn Touchpoint Audit, Living Docs & Zero Dropped Balls (3 Valid Outcomes):** Before closing any turn or card:
+   - **Maintain living docs** (`docs/`, `README.md`, help corpus) in the same turn whenever behavior, APIs, CLIs, or config change.
+   - **Check all integration touchpoints** (APIs, UI, workers, CLI/MCP, auth/RBAC, migrations, tests, docs) to verify every required ripple is accounted for.
+   - **Card every implied follow-on:** Every discovered ripple, bug, deferred mock, or work implied by what you just built has strictly **three valid outcomes**:
+     - **(1) Do it now** (and verify),
+     - **(2) Card it durably in EOS** with clear `depends_on` / `tags` / revisit trigger, or
+     - **(3) Explicitly mark it `dropped`** with rationale (agreed with `<APPROVAL_AUTHORITY>`).
+   Never silently defer, forget, or leave implied follow-on work only in chat prose.
 3. **Track every mock or feature-flagged deferral:** Build real implementations by default. Whenever a capability must be mocked or gated behind a feature flag, record it in a Mock/Feature-Flag Registry spec & EOS card so it cannot be forgotten later.
 
 ---

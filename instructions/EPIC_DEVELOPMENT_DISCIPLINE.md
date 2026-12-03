@@ -165,20 +165,22 @@ During major architecture reviews or when untangling a coupled codebase:
 
 ## 8. Turn-Boundary Continuity & Human-in-the-Loop Contracts
 
-These four conversational habits prevent dropped balls across long multi-agent projects:
+These turn-end engineering habits prevent doc rot, missed integration ripples, and dropped balls across long multi-agent projects:
 
-1. **Zero Dropped Balls (Strictly 3 Valid Outcomes):** Every discovered bug, cross-surface integration ripple (APIs, UI, workers, tests, docs), deferral, or user idea has strictly **three valid outcomes**:
+1. **Living Docs Sync at Turn End:** Whenever a feature, behavior, API, CLI flag, or config changes, update `docs/000_INDEX.md`, the owning architecture/feature docs, and any user-facing help corpus in the **same turn / card** — never leave docs stale for "later."
+2. **Cross-Surface Touchpoint Audit (Fix Now or Card It):** Before finishing any turn or marking a card `done`, check every touchpoint and integration surface affected by your work — APIs, workers, CLIs/MCP tools, UI, auth/RBAC/audit, feature flags, migrations, localization, tests, and docs. Either **apply the required sync fixes now** or **card them immediately in EOS** with explicit `depends_on` wiring.
+3. **Card Every Implied Follow-On (Zero Dropped Balls — 3 Valid Outcomes):** Whenever work you do implies further work (downstream integrations, sibling refactors, deferred edge cases, discovered bugs, or new ideas), **card it durably in EOS right away** — every item has strictly **three valid outcomes**:
    - **(1) Do it now** (and verify),
    - **(2) Card it durably in EOS** (active epic with `depends_on`, or `DEFERRED/EPIC_<EEE>_IDE` ideas backlog with searchable `tags` and revisit trigger), or
    - **(3) Explicitly mark it `dropped`** with rationale agreed by the project owner.
    When a deferred idea is promoted into an active epic, close the backlog card natively with `eos/epic.py status <ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD>` (never delete it) and re-checkpoint.
-2. **End Substantial Turns With `## Follow-on tasks (explicit + implied)`:** At the end of any substantial task or subagent report, always include a brief `## Follow-on tasks (explicit + implied)` section listing:
-   - (a) explicit next steps or authorized deferrals,
+4. **End Substantial Turns With `## Follow-on tasks (explicit + implied)`:** At the end of any substantial task or subagent report, always include a brief `## Follow-on tasks (explicit + implied)` section listing:
+   - (a) explicit next steps or newly carded follow-ons,
    - (b) implied ripple checks (stale caches, sibling call sites, docs/translations/tests needing sync), and
    - (c) any unrelated pre-existing bugs noticed — or explicitly state `None — checked and found no follow-ons`.
    When a coordinator receives a subagent report, every item must be acted on or carded in EOS so nothing silently drops.
-3. **Consolidate Open Tradeoffs Under `## Decisions for you`:** Resolve genuinely yourself first using context, data, and precedent. Surface true judgment calls, spend/external approvals, and tradeoffs in a single numbered `## Decisions for you` section at the end of your reply — each with a concise recommendation. Carry unresolved items forward until answered.
-4. **Interrupt Continuity & Session Phase Handoffs:**
+5. **Consolidate Open Tradeoffs Under `## Decisions for you`:** Resolve genuinely yourself first using context, data, and precedent. Surface true judgment calls, spend/external approvals, and tradeoffs in a single numbered `## Decisions for you` section at the end of your reply — each with a concise recommendation. Carry unresolved items forward until answered.
+6. **Interrupt Continuity & Session Phase Handoffs:**
    - Treat mid-task clarifications or additions as **amendments**, not scope resets — complete the original checklist alongside the addition unless explicitly told to drop it.
    - At major phase boundaries (research/design → implementation → release) or long threads, **checkpoint EOS (`STATE.md`, `DECISIONS.md`, `EOS_HOME.md`) and start a clean fresh session from files** rather than relying on lossy mid-task chat compaction.
 
