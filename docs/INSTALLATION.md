@@ -53,6 +53,15 @@ After copying into a project:
    - **Cursor:** `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`)
 3. Keep `eos/EOS_AGENT_RULES.md` in the repo so `--upgrade` keeps the standard
    rulebook current without overwriting your project's `AGENTS.md`.
+4. *(Optional)* Fresh installs also place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`
+   alongside the rulebook—a recommended spec-first numbering & adversarial
+   review methodology (strictly opt-in; your repo's existing rules always take
+   precedence, and `--upgrade` never adds it unless already present or
+   `--with-discipline` is passed).
+5. *(Existing repositories)* To onboard an existing codebase with PRDs, RFCs,
+   ADRs, or `ROADMAP.md` cleanly into EOS without renaming existing docs, paste
+   the 3-phase prompt from `instructions/ADOPT_EXISTING_REPO_PROMPT.md` into
+   your AI coding tool.
 
 Set `repo_id` and `approval_authority` in `eos/eos_repo_config.yaml` before creating
 real data. These identify the project and expected approval label; they are not

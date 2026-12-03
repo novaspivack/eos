@@ -1,0 +1,56 @@
+# Adopting EOS in an Existing Repository (Copy-Paste Agent Prompt)
+
+Already have a working repository with PRDs, RFCs, ADRs, `ROADMAP.md`, `TODO.md`, GitHub Issues, or scattered design notes — and **no** EOS epics yet?
+
+1. First, install EOS into your Git repository:
+   ```sh
+   python /path/to/eos/scripts/install.py --destination /path/to/your-repo
+   ```
+2. Then open your AI coding tool (**Antigravity, Claude Code, Codex, or Cursor**) in `/path/to/your-repo` and paste the prompt below.
+
+It runs in **three safe, human-gated phases** (read-only inventory → proposed EOS map for your approval → clean scaffolding & verification), never moves or renames your existing docs without permission, and avoids bloating EOS with hundreds of already-finished historical tickets.
+
+---
+
+## Copy-Paste Prompt
+
+```markdown
+We just installed EOS (`eos/epic.py`) into this existing Git repository and want to onboard our current project state cleanly into EOS without disrupting our existing codebase or renaming existing docs.
+
+Follow this exact 3-phase process and STOP after Phase 2 to get my approval before creating any EOS epics, cards, or config edits:
+
+### Phase 1 — Read-Only Discovery & Inventory (DO NOT EDIT ANY FILES YET)
+1. Confirm this directory is a Git repository (`git status`) and check `eos/epic.py` and `eos/EOS_AGENT_RULES.md` exist.
+2. Scan the repository for existing planning, design, and tracking artifacts — whatever this repo calls them:
+   - Existing specs, PRDs, RFCs, ADRs, design docs (`docs/`, `design/`, `rfcs/`, `specs/`, `adr/`, `notes/`)
+   - Roadmaps, changelogs, task lists (`ROADMAP.md`, `TODO.md`, `BACKLOG.md`, `PLAN.md`, `CHANGELOG.md`)
+   - Open GitHub Issues / Milestones / PRs (if `gh` CLI is authenticated and available; skip gracefully if not)
+   - Active feature branches or obvious `TODO`/`FIXME` hotspots if relevant
+   - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`)
+3. **Do NOT move, rename, or rewrite any existing docs or code.**
+
+### Phase 2 — Propose an EOS Adoption Map (STOP & ASK MY APPROVAL)
+Present a concise, actionable onboarding plan covering:
+1. **Repository config (`eos/eos_repo_config.yaml`):** Suggested `repo_id`, `approval_authority`, `push_policy`, and `streams:` mapping:
+   - Map any existing living notes/RFC/ADR folders (`kind: markdown_dir`) or watchlists (`kind: markdown_table`) as Dashboard streams right where they already live.
+   - Ask if I have any private/local-only streams (such as a CRM or founder notes) that belong in gitignored `eos/eos_local_streams.yaml`.
+2. **Initial Epics & Cards (Anti-Bloat Rule):**
+   - **Do NOT retroactively create cards for hundreds of already-shipped historical features.** Summarize already-shipped foundation work in a single baseline context note (or link to `README.md`/`docs/`).
+   - Propose **1–3 focused initial epics** (`EPIC_001_<XXX>`, etc.) covering **only**:
+     - Active in-flight work (`in_progress` or `todo`),
+     - Upcoming planned milestones / roadmap items (`todo`),
+     - Known open bugs or high-priority tech debt (`todo`), and
+     - Optionally a `DEFERRED/EPIC_099_IDE` Ideas Backlog for unscheduled future ideas (`deferred`).
+   - For each proposed card, show which existing PRD / RFC / ADR / design doc it will point to via `spec: [...]` (keeping existing file paths!), or flag major active features that currently have no design doc so I can decide whether to write a short spec.
+3. **Agent Rules Wiring:**
+   - Show the exact short section you plan to merge into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/eos.mdc` pointing to `eos/EOS_AGENT_RULES.md` (and ask whether I also want to opt into the recommended spec numbering in `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` or keep my repo's existing doc naming).
+4. **Ask me to confirm or tweak the plan before running Phase 3.**
+
+### Phase 3 — Scaffold, Configure & Verify (ONLY AFTER I APPROVE)
+1. Update `eos/eos_repo_config.yaml` with the approved `repo_id`, `approval_authority`, and `streams:`.
+2. Add `.eos-site/`, `.eos-chat/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml` to `.gitignore`.
+3. Initialize the approved epics (`eos/epic.py init`), create the approved cards (`eos/epic.py new`) pointing `spec:` at existing docs where applicable, record any major standing architectural decisions in `_eos/DECISIONS.md`, and create a short `specs/EOS_HOME.md`.
+4. Wire the localized EOS rules pointer into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`.
+5. Run `eos/epic.py checkpoint --epic <EPIC_DIR>` on every created epic and confirm `validate --strict: OK` with zero errors.
+6. Build a quick verification snapshot (`eos/epic.py site build --out .eos-site`) and give me the exact command to launch the live EOS Dashboard (`eos/epic.py site serve --writable --port 8765`).
+```

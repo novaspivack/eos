@@ -120,7 +120,11 @@ Add local generated artifacts to your project's `.gitignore`:
 eos/eos_local_streams.yaml
 ```
 
-### 3. Safe Upgrades (Quiet Window)
+### 3. Bringing EOS Into an Existing Repository
+
+Already have a working repo with PRDs, RFCs, ADRs, `ROADMAP.md`, `TODO.md`, or GitHub Issues (and no EOS epics yet)? Install EOS with `scripts/install.py`, then paste the 3-phase onboarding prompt from **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into Antigravity, Claude Code, Codex, or Cursor. It inspects your existing artifacts read-only, proposes a clean non-bloated EOS map (pointing card `spec:` links at your existing docs without renaming them), and scaffolds epics only after you approve.
+
+### 4. Safe Upgrades (Quiet Window)
 
 When upgrading an existing `<project>/eos` copy (while no agents are actively mutating `_eos/`):
 
@@ -136,10 +140,12 @@ python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrad
 
 EOS is a **file-and-protocol contract between humans and AI agents** — installing the Python CLI alone is not enough. Without explicit operating rules loaded into your agent's instructions, agents fall back to chat memory, duplicate live status into spec prose, forget to card ideas/ripples, skip checkpoints, or overwrite each other's `_eos/` edits during parallel runs.
 
-This repository ships two repo-independent instruction files:
+This repository ships four repo-independent instruction files:
 
-- **[instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md)** — Complete, tool-agnostic EOS operating contract headed by a **Localization Checklist** (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>`), covering file-based rehydration, single-source-of-truth separation, pre-code adversarial spec review, continuous checkpoints, zero dropped balls, Deferred Ideas promotion sync (`moved`), CRM/Watchlist/Automations ledgers, single-writer `@coordinator` + read-only `@verifier` swarm discipline, Claimed-Card Immutability, `_eos/OWNER_INBOX.md`, and session capture.
+- **[instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md)** *(Required mechanics)* — Complete, tool-agnostic EOS operating contract headed by a **Localization Checklist** (`<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`, `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, `<SITE_OUT_DIR>`), covering file-based rehydration, single-source-of-truth separation, continuous checkpoints, zero dropped balls, Deferred Ideas promotion sync (`moved`), CRM/Watchlist/Automations ledgers, atomic `claim`/`release` cross-IDE & worktree coordination, Claimed-Card Immutability, `_eos/OWNER_INBOX.md`, and session capture.
+- **[instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** *(Recommended / Optional development discipline)* — How EOS works at full power: separating finished `docs/` from active `specs/`, structuring **Epic → Master Orchestration (`<EEE>_000_<XXX>`) → Numbered Child Specs (`<EEE>_<NNN>_<XXX>`) → Compact Cards (`_eos/work/<ID>.md`)**, running pre-code adversarial spec reviews, enforcing Zero Dropped Balls, and running Cold-Eye & Align milestone audits. **Not required** — EOS works out of the box with cards alone (`spec: []`) or with your existing PRDs/RFCs/ADRs, and repos that already define their own spec rules take precedence with zero duplication.
 - **[instructions/AGENTS.example.md](instructions/AGENTS.example.md)** — Concise starter template to merge into your project's `AGENTS.md` (Antigravity / Codex), `CLAUDE.md` (Claude Code), or `.cursor/rules/eos.mdc` (Cursor).
+- **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** — Ready-to-paste 3-phase agent prompt for onboarding an existing repository into EOS cleanly.
 
 ---
 

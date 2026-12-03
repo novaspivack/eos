@@ -61,7 +61,7 @@ At the start of every session, handoff, or context reset:
 
 ## 4. Epic → Spec → Compact Card Workflow & Pre-Code Adversarial Review
 
-1. **Organize numbered specs inside the owning epic:** Place `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` at the epic root and detailed child specs in `<EPIC_DIR>/specs/<EEE>_<NNN>_<XXX>_<NAME>.md`.
+1. **Organize numbered specs inside the owning epic (recommended, optional):** Place `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` at the epic root and detailed child specs in `<EPIC_DIR>/specs/<EEE>_<NNN>_<XXX>_<NAME>.md` (see the optional companion guide `EPIC_DEVELOPMENT_DISCIPLINE.md`; teams using existing PRDs/RFCs/ADRs can point `spec: [...]` directly at those paths, or leave `spec: []` for lightweight cards).
 2. **Mandatory pre-code adversarial spec review:** After drafting any non-trivial epic or spec, run at least one dedicated adversarial review pass (checking gaps, missed integration touchpoints, edge cases, and simpler designs) and refine the spec *before* locking it for implementation.
 3. **Keep EOS cards compact:** Put deep technical detail in `specs/*.md`, and point cards to them via `spec: [...]`. Cards track ownership, dependencies, status, concise history, and verifiable evidence paths.
 

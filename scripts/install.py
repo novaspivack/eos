@@ -163,6 +163,10 @@ def install(destination, *, with_starter: bool = False):
     rules_dest = target / 'EOS_AGENT_RULES.md'
     with rules_dest.open('xb') as output:
         output.write((ROOT / 'instructions/EOS_AGENT_RULES.md').read_bytes())
+    disc_src = ROOT / 'instructions/EPIC_DEVELOPMENT_DISCIPLINE.md'
+    if disc_src.is_file():
+        with (target / 'EPIC_DEVELOPMENT_DISCIPLINE.md').open('xb') as output:
+            output.write(disc_src.read_bytes())
     with guide.open('xb') as output:
         output.write((ROOT / 'instructions/AGENTS.example.md').read_bytes().replace(b'framework/', b'eos/'))
     if with_starter:
@@ -170,7 +174,7 @@ def install(destination, *, with_starter: bool = False):
     return target
 
 
-def upgrade(destination, *, refresh_guide: bool = False):
+def upgrade(destination, *, refresh_guide: bool = False, with_discipline: bool = False):
     """Upgrade an existing ``<destination>/eos`` copy without touching project config or AGENTS.md."""
     destination = Path(destination).expanduser().resolve()
     target = destination / 'eos'
@@ -211,6 +215,16 @@ def upgrade(destination, *, refresh_guide: bool = False):
             _atomic_copy_bytes(rules_dest, rules_data)
             updated.append('EOS_AGENT_RULES.md')
 
+    # Only update optional EPIC_DEVELOPMENT_DISCIPLINE.md on --upgrade if already present or explicitly requested
+    # so mature repos with their own global/AGENTS.md spec discipline never get duplicate rule files.
+    disc_src = ROOT / 'instructions/EPIC_DEVELOPMENT_DISCIPLINE.md'
+    disc_dest = target / 'EPIC_DEVELOPMENT_DISCIPLINE.md'
+    if disc_src.is_file() and (disc_dest.exists() or with_discipline):
+        disc_data = disc_src.read_bytes()
+        if not disc_dest.exists() or disc_dest.read_bytes() != disc_data:
+            _atomic_copy_bytes(disc_dest, disc_data)
+            updated.append('EPIC_DEVELOPMENT_DISCIPLINE.md')
+
     for rel_preserved in sorted(PRESERVED_ON_UPGRADE):
         if (target / rel_preserved).exists() and rel_preserved not in preserved:
             preserved.append(rel_preserved)
@@ -230,10 +244,11 @@ if __name__ == '__main__':
     p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/EOS_HOME.md')
     p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
     p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.eos.example.md (never touches AGENTS.md)')
+    p.add_argument('--with-discipline', action='store_true', help='with --upgrade, also install optional eos/EPIC_DEVELOPMENT_DISCIPLINE.md if absent')
     args = p.parse_args()
     try:
         if args.upgrade:
-            res = upgrade(args.destination, refresh_guide=args.refresh_guide)
+            res = upgrade(args.destination, refresh_guide=args.refresh_guide, with_discipline=args.with_discipline)
             print(
                 f"Upgraded {res['target']}: {len(res['updated'])} updated, "
                 f"{len(res['preserved'])} project files preserved ({', '.join(res['preserved']) or 'none'})."
