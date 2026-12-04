@@ -34,6 +34,7 @@ Anyone building real software or research projects with AI coding agents (**Anti
 | **First-Class Git-Native Bugs** | File bugs directly in any epic via `epic.py bug --title "..." --severity P1` (`kind: bug`, `severity: P0–P3`, `stage: BUG`, auto-ID `BUG-NN`) or **`+ Quick Add → New Bug Report`** in the Dashboard. Bugs participate in `epic.py ready`, DAG critical paths, atomic claiming, and Dashboard severity badges / open-bug triage filters. |
 | **Cross-IDE Multi-Agent Coordination** | Run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor)** on the **same repo at the same time** — coordinated through one shared EOS queue. Atomic `epic.py claim` / `release` (POSIX `flock` compare-and-swap) prevents two IDEs from double-claiming a card, while each IDE auto-captures its own `session_tool` + `session_id` into one unified mission-control Dashboard. |
 | **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim <ID> --agent ...` or `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
+| **Optional Theory & Reasoning Module (Semantic Agent Memory)** | For repos that do theoretical work, alone or alongside code, the opt-in `theory` module turns EOS records into memory an agent can reason across: typed links (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards and claims, validated for cycles, forks and dangling links, with queries that follow a supersession chain to its latest version and a support/derivation chain to its end points, flagging refuted, contested and undermined items on the way. Off by default: code-only repos never install it or see it. See [Theory & Reasoning Module](#optional-theory--reasoning-module). |
 | **Rolling Phased Assistant Chat (Never Runs Out of Context)** | Optional browser chat drawer defaults to **$0 offline local grounding** and includes a **Settings** panel for **Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, and Google Gemini**. Conversations persist in gitignored `.eos-chat/`, auto-roll into fresh phases with handoff summaries before hitting token limits, and search across all past phases. |
 
 ---
@@ -60,6 +61,69 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 - **Zero code collisions (worktrees when needed):** A single agent—or parallel agents working on strictly disjoint, isolated directories under one commit coordinator—needs no worktree. Whenever concurrent IDEs or agents touch overlapping files or run independent commits/builds on the same repo (or across multi-developer workflows), isolated `git worktree`s + per-card branches (recorded via `--worktree` / `--branch`) are advised for safety so sessions never collide on edits or `.git/index`.
 - **Multi-human teams (separate laptops — *Pull → Claim → Push*):** Because every card is its own file (`_eos/work/<ID>.md`), teammates working on different cards merge cleanly with zero card conflicts. Before coding, run `git pull`, `python eos/epic.py claim <ID> --agent <name>/<tool>`, and push that 1-file claim commit—Git's non-fast-forward check acts as a distributed lock if two teammates race offline. Keep feature branches touching only their own card + code, and run `epic.py checkpoint` on `main` after merge to avoid derived-file conflicts in `STATE.md` / `generated/`.
 - **Unified mission control:** Open `python eos/epic.py site serve --writable` to see every IDE's live claimed cards in cyan, jump/resume each tool (`conversation://`, `claude --resume`, `codex resume`, `cursor://`), inspect redacted transcript tails, and steer upcoming work via `_eos/OWNER_INBOX.md` without interrupting any running IDE.
+
+---
+
+## Optional Theory & Reasoning Module
+
+EOS already works as-is for ordinary software projects. The optional **`theory` module** is for repositories
+where theoretical reasoning happens: research programmes, mathematics, physics, model building, proof work, or
+theory alongside code. It adds **agentic memory with semantics**: besides tracking work, EOS records how results
+relate logically, so an agent can ask what the latest version of something is, what a result rests on, where a
+line of reasoning ends, and whether anything along it has been refuted.
+
+**It is optional and invisible unless installed.** A plain install or upgrade never copies it; the default agent
+rules carry one neutral line saying it exists; and with it off the core never imports it, so validation behaves
+exactly as before (a relation field on a card is rejected as an unknown key). Install it for theory, or theory
+plus code, not for code-only repositories.
+
+**What it adds**
+
+- **Homes for theory items:** where hypotheses, open questions, notes, derivations, proofs, refutations, decisions
+  and findings go (cards, the claims registry with hash-bound source sections, the append-only decision log), with
+  a hypothesis lifecycle from idea to settled claim.
+- **Five reasoning relations** written as plain list fields on cards and claims (decisions keep their existing
+  `supersedes` field): `supersedes` (newer version), `supports`, `derives_from` (premise), `refutes`, and
+  `contradicts` (symmetric). They appear as edges in the Knowledge Graph.
+- **Validation** inside `epic.py validate` / `checkpoint`: errors for dangling or malformed links, supersession
+  cycles, forks (two items superseding one, so no single live head), circular support or derivation, and an item
+  that both supports and refutes the same target; warnings when a claim's verdict disagrees with its links, a
+  supersession chain ends in a refuted item, or two live items contradict each other.
+- **Derived states, never verdicts:** `refuted`, `superseded`, `contested`, `undermined` (a premise upstream is
+  refuted) and `stale_premise` (a premise upstream has a newer version) are computed on each query as review
+  signals. Nothing propagates a proof or a refutation automatically.
+
+**Install**
+
+```sh
+# fresh install with the module
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory
+
+# add it to an existing EOS installation
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module theory
+```
+
+This copies the rules and tools to `eos/modules/theory/`, adds `modules: [theory]` to `eos/eos_repo_config.yaml`
+(the only config line it touches), and prints one line to add to your agent instructions. Later plain `--upgrade`
+runs keep the module current.
+
+**Use**
+
+```sh
+REL="python eos/modules/theory/relations.py"
+$REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1 in step 3"
+$REL relate S2-CX refutes S2-L1 --epic specs/EPIC_001_THY --note "counterexample at n=3"
+$REL relate S2-V2 supersedes S2-V1 --epic specs/EPIC_001_THY --note "fixes the boundary term"
+
+$REL latest S2-V1 --epic specs/EPIC_001_THY   # follow supersession to the head (or report a fork/cycle)
+$REL chain S2-T1 --epic specs/EPIC_001_THY    # premises and conclusions, end points, refutations on the way
+$REL heads                                    # live and dead heads of every supersession chain
+$REL contested                                # refuted, contested, undermined and stale-premise items
+$REL show claim:H1 --epic specs/EPIC_001_THY  # one item's state and links
+```
+
+Every command takes `--format json`. Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md);
+module overview: [modules/README.md](modules/README.md).
 
 ---
 
@@ -219,7 +283,7 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 - [instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) — Recommended spec-first discipline, formal verification & fuzzing toolchain, MIT Axiomatic Design, and 3-layer agent rule architecture
 - [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) — 3-phase prompt for adopting EOS in an existing repo
 - [docs/INSTALLATION.md](docs/INSTALLATION.md) — Fresh install, `--with-starter`, rule wiring, and safe `--upgrade`
-- [modules/README.md](modules/README.md) — Optional modules (off by default); `theory` is for repositories that do theoretical reasoning, not code-only repositories
+- [modules/README.md](modules/README.md) — Optional modules (off by default); [`theory`](modules/theory/THEORY_RULES.md) is for repositories that do theoretical reasoning, not code-only repositories
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
