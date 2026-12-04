@@ -49,3 +49,8 @@ def claim_kg_edges(epic_name: str, claim: dict) -> list[dict[str, str]]:
             if dst:
                 out.append({"from": src, "to": dst, "rel": rel})
     return out
+
+
+def site_snapshot(repo_root: Any) -> dict:
+    """The ``reasoning`` section of the dashboard snapshot (present only when this module is enabled)."""
+    return relations.snapshot(relations.load_graph(repo_root))

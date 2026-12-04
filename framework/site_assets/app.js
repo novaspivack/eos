@@ -997,6 +997,7 @@
     document.getElementById("count-epics").textContent = String(c.epics || 0);
     document.getElementById("count-dag").textContent = String(SNAP.dag && SNAP.dag.nodes ? SNAP.dag.nodes.length : 0);
     document.getElementById("count-knowledge").textContent = String(c.knowledge_nodes || 0);
+    syncReasoningTab();
     document.getElementById("count-audit").textContent = String(
       (c.decisions || 0) + (c.stale_evidence || 0) + (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0)
     );
@@ -1004,6 +1005,7 @@
 
   function setTab(tabName, updateHash) {
     const valid = ["overview", "kanban", "epics", "dag", "knowledge", "audit"];
+    if (SNAP.reasoning) valid.push("reasoning");
     if (!valid.includes(tabName)) tabName = "overview";
     if (state.tab === "dag" && tabName !== "dag") {
       stopDagRuntime();
@@ -1038,6 +1040,192 @@
     else if (state.tab === "dag") renderDag();
     else if (state.tab === "knowledge") renderKnowledge();
     else if (state.tab === "audit") renderAudit();
+    else if (state.tab === "reasoning" && SNAP.reasoning) renderReasoning();
+  }
+
+  // --- Optional Reasoning tab (only when the snapshot carries a "reasoning" section: theory module enabled) ---
+  const REASON_COLORS = {
+    supersedes: "#9333ea",
+    supports: "#16a34a",
+    derives_from: "#16a34a",
+    refutes: "#dc2626",
+    contradicts: "#ea580c",
+  };
+  const REASON_DASH = { derives_from: ' stroke-dasharray="5 3"', contradicts: ' stroke-dasharray="2 3"' };
+  const REASON_STATE_PILL = {
+    refuted: "pill-danger",
+    superseded: "pill-moved",
+    contested: "pill-deferred",
+    undermined: "pill-attention",
+    stale_premise: "pill-deferred",
+    live: "pill-ready",
+  };
+
+  function syncReasoningTab() {
+    const existing = document.getElementById("tab-reasoning");
+    if (!SNAP.reasoning) {
+      if (existing) existing.remove();
+      const panel = document.getElementById("panel-reasoning");
+      if (panel) panel.remove();
+      return;
+    }
+    if (!existing) {
+      const anchor = document.getElementById("tab-knowledge");
+      const btn = document.createElement("button");
+      btn.className = "tab-btn";
+      btn.setAttribute("role", "tab");
+      btn.id = "tab-reasoning";
+      btn.setAttribute("aria-selected", "false");
+      btn.setAttribute("aria-controls", "panel-reasoning");
+      btn.dataset.tab = "reasoning";
+      btn.innerHTML = 'Reasoning <span class="tab-count" id="count-reasoning">0</span>';
+      btn.addEventListener("click", () => setTab("reasoning"));
+      anchor.insertAdjacentElement("afterend", btn);
+      const panel = document.createElement("section");
+      panel.id = "panel-reasoning";
+      panel.className = "tab-panel";
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", "tab-reasoning");
+      document.getElementById("panel-knowledge").insertAdjacentElement("afterend", panel);
+    }
+    document.getElementById("count-reasoning").textContent = String((SNAP.reasoning.counts || {}).links || 0);
+  }
+
+  function renderReasoning() {
+    const el = document.getElementById("panel-reasoning");
+    if (!el || !SNAP.reasoning) return;
+    const R = SNAP.reasoning;
+    const nodes = R.nodes || [];
+    const edges = R.edges || [];
+    const byKey = new Map(nodes.map((n) => [n.key, n]));
+    const c = R.counts || {};
+    const q = (state.reasonQuery || state.globalQuery || "").trim();
+    const hit = (k) => {
+      const n = byKey.get(k);
+      return !q || matchesQuery(`${k} ${n ? n.title : ""}`, q);
+    };
+
+    const nodeBtn = (k) => {
+      const n = byKey.get(k);
+      const label = n ? `${n.id}${n.title ? ": " + n.title : ""}` : k;
+      const pill = n ? `<span class="pill ${REASON_STATE_PILL[n.state] || ""}">${esc(n.state.replace("_", " "))}</span>` : "";
+      return `<button type="button" class="btn btn-sm" data-reason-select="${esc(k)}" title="${esc(k)}">${esc(n ? n.kind : "")} ${esc(label.length > 70 ? label.slice(0, 69) + "…" : label)}</button> ${pill}`;
+    };
+    const openBtn = (k) => {
+      const n = byKey.get(k);
+      if (!n) return "";
+      if (n.kind === "card") return `<button type="button" class="btn btn-sm" data-open-item="${esc(n.epic + "/" + n.id)}">Open card</button>`;
+      if (n.kind === "decision") return `<button type="button" class="btn btn-sm" data-open-decision="${esc(n.epic + "/" + n.id)}">Open decision</button>`;
+      return `<button type="button" class="btn btn-sm" data-kpi-jump="knowledge" data-reason-kg="${esc(k)}">In Knowledge Graph</button>`;
+    };
+
+    const kpis = [
+      ["Links", c.links],
+      ["Live heads", c.live_heads],
+      ["Dead heads", c.dead_heads],
+      ["Refuted", c.refuted],
+      ["Contested", c.contested],
+      ["Undermined", c.undermined],
+      ["Stale premise", c.stale_premise],
+      ["Errors", c.errors],
+    ]
+      .map(([label, v]) => `<div class="kpi-card"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${esc(String(v || 0))}</div></div>`)
+      .join("");
+
+    const legend = Object.entries(REASON_COLORS)
+      .map(([rel, col]) => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:12px"><svg width="26" height="8"><line x1="0" y1="4" x2="26" y2="4" stroke="${col}" stroke-width="2"${REASON_DASH[rel] || ""}/></svg>${esc(rel)}</span>`)
+      .join("");
+
+    const problems = (R.errors || []).map((e) => `<div class="pill pill-danger" style="display:block;margin:2px 0;white-space:normal">${esc(e)}</div>`).join("");
+
+    const headRows = (R.heads || [])
+      .filter((h) => h.versions.some(hit))
+      .map((h) => {
+        const chain = h.versions.slice().reverse().map((k) => (k === h.head ? `<strong>${nodeBtn(k)}</strong>` : nodeBtn(k))).join(' <span style="color:#9333ea">→</span> ');
+        return `<div class="list-row" style="padding:6px 0;border-bottom:1px solid var(--border)"><span class="pill ${h.live ? "pill-live" : "pill-danger"}">${h.live ? "LIVE" : "DEAD"}</span> ${chain}</div>`;
+      })
+      .join("");
+
+    const con = R.contested || {};
+    const section = (title, rows, detail) =>
+      `<div style="margin:8px 0"><strong>${esc(title)} (${rows.length})</strong>${
+        rows.length
+          ? rows.filter((r) => hit(r.key)).map((r) => `<div style="padding:3px 0">${nodeBtn(r.key)} <span style="font-size:12px;color:var(--text-secondary)">${detail(r)}</span></div>`).join("")
+          : '<div style="font-size:12px;color:var(--text-muted)">none</div>'
+      }</div>`;
+    const keys = (xs) => (xs || []).map((k) => esc(k.split("/").slice(2).join("/"))).join(", ");
+    const review =
+      section("Refuted", con.refuted || [], (r) => (r.by && r.by.length ? "by " + keys(r.by) : "verdict refuted")) +
+      section("Contested", con.contested || [], (r) => "contradicts " + keys(r.with)) +
+      section("Undermined", con.undermined || [], (r) => "refuted premise " + keys(r.refuted_premises)) +
+      section("Stale premise", con.stale_premise || [], (r) => "superseded premise " + keys(r.superseded_premises));
+
+    // Chain explorer: premises upstream (supports / derives_from), conclusions downstream.
+    const premisesOf = new Map();
+    const conclusionsOf = new Map();
+    const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    edges.forEach((e) => {
+      if (e.rel === "supports") { push(premisesOf, e.to, { k: e.from, rel: "supports" }); push(conclusionsOf, e.from, { k: e.to, rel: "supports" }); }
+      if (e.rel === "derives_from") { push(premisesOf, e.from, { k: e.to, rel: "derives_from" }); push(conclusionsOf, e.to, { k: e.from, rel: "derives_from" }); }
+    });
+    if (!state.reasonSelected || !byKey.has(state.reasonSelected)) state.reasonSelected = nodes.length ? nodes[0].key : null;
+    const sel = state.reasonSelected;
+    const tree = (start, m, dir) => {
+      const out = [];
+      const seen = new Set([start]);
+      const walk = (k, depth) => {
+        (m.get(k) || []).forEach((x) => {
+          const col = REASON_COLORS[x.rel];
+          out.push(`<div style="padding:2px 0 2px ${depth * 18}px"><span class="pill pill-mono" style="color:${col}">${dir === "up" ? "←" : "→"} ${esc(x.rel)}</span> ${nodeBtn(x.k)}</div>`);
+          if (!seen.has(x.k) && depth < 40) { seen.add(x.k); walk(x.k, depth + 1); }
+        });
+      };
+      walk(start, 0);
+      return out.length ? out.join("") : '<div style="font-size:12px;color:var(--text-muted)">none</div>';
+    };
+    let explorer = '<div class="empty-state">No reasoning links yet.</div>';
+    if (sel) {
+      const n = byKey.get(sel);
+      const other = edges.filter((e) => (e.from === sel || e.to === sel) && !["supports", "derives_from"].includes(e.rel));
+      const latest = (n.flags && n.flags.superseded) ? `<div style="margin:6px 0">Latest version: ${n.flags.superseded.head ? nodeBtn(n.flags.superseded.head) : `<span class="pill pill-danger">${esc(n.flags.superseded.walk)}: no single head</span>`}</div>` : "";
+      explorer = `
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${nodeBtn(sel)} ${openBtn(sel)}</div>
+        ${latest}
+        <div style="margin-top:8px"><strong>Rests on (premises, upstream)</strong>${tree(sel, premisesOf, "up")}</div>
+        <div style="margin-top:8px"><strong>Leads to (conclusions, downstream)</strong>${tree(sel, conclusionsOf, "down")}</div>
+        <div style="margin-top:8px"><strong>Other links</strong>${
+          other.length
+            ? other.map((e) => `<div style="padding:2px 0"><span class="pill pill-mono" style="color:${REASON_COLORS[e.rel]}">${esc(e.from === sel ? e.rel : e.rel + " (from)")}</span> ${nodeBtn(e.from === sel ? e.to : e.from)}</div>`).join("")
+            : '<div style="font-size:12px;color:var(--text-muted)">none</div>'
+        }</div>`;
+    }
+    const options = nodes
+      .filter((n) => hit(n.key))
+      .map((n) => `<option value="${esc(n.key)}" ${n.key === sel ? "selected" : ""}>${esc(n.kind + " " + n.epic + "/" + n.id + (n.title ? ": " + n.title.slice(0, 60) : ""))}</option>`)
+      .join("");
+
+    el.innerHTML = `
+      <div class="toolbar"><div class="toolbar-group">
+        <input type="search" id="reasonSearch" placeholder="Filter reasoning items…" value="${esc(state.reasonQuery || "")}" style="min-width:240px">
+        <select id="reasonSel" aria-label="Item to explore">${options}</select>
+        <span style="font-size:12px;color:var(--text-secondary)">${legend}</span>
+      </div></div>
+      <div class="kpi-grid" style="grid-template-columns:repeat(8,minmax(0,1fr));margin:12px 0">${kpis}</div>
+      ${problems ? `<div class="panel" style="margin-bottom:12px"><strong>Relation errors</strong>${problems}</div>` : ""}
+      <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px">
+        <div>
+          <div class="panel" style="margin-bottom:12px"><h3 style="margin:0 0 6px;font-size:15px">Chain explorer</h3>${explorer}</div>
+          <div class="panel"><h3 style="margin:0 0 6px;font-size:15px">Latest versions (supersession chains, oldest → head)</h3>${headRows || '<div style="font-size:12px;color:var(--text-muted)">No supersession chains.</div>'}</div>
+        </div>
+        <div class="panel"><h3 style="margin:0 0 6px;font-size:15px">Needs review</h3>
+          <div style="font-size:12px;color:var(--text-secondary)">Derived states are review signals, not verdicts.</div>${review}</div>
+      </div>`;
+
+    const search = document.getElementById("reasonSearch");
+    search.addEventListener("input", (e) => { state.reasonQuery = e.target.value; renderReasoning(); const s2 = document.getElementById("reasonSearch"); s2.focus(); s2.setSelectionRange(s2.value.length, s2.value.length); });
+    document.getElementById("reasonSel").addEventListener("change", (e) => { state.reasonSelected = e.target.value; renderReasoning(); });
+    el.querySelectorAll("[data-reason-select]").forEach((b) => b.addEventListener("click", () => { state.reasonSelected = b.dataset.reasonSelect; renderReasoning(); }));
+    el.querySelectorAll("[data-reason-kg]").forEach((b) => b.addEventListener("click", () => { state.kgSelectedNodeId = b.dataset.reasonKg; }));
   }
 
   // --- Tab 1: Overview ---
@@ -2635,7 +2823,7 @@
       inSlice.forEach((e, idx) => {
         const y = ((idx + 1) * H) / (inSlice.length + 1);
         const target = byId.get(e.from);
-        svgParts.push(`<line x1="${6 + boxW}" y1="${y}" x2="${cx - centerW / 2}" y2="${cy}" stroke="#64748b" stroke-width="1.4" />`);
+        svgParts.push(`<line x1="${6 + boxW}" y1="${y}" x2="${cx - centerW / 2}" y2="${cy}" stroke="${REASON_COLORS[e.rel] || "#64748b"}" stroke-width="1.4"${REASON_DASH[e.rel] || ""}><title>${esc(e.rel)}</title></line>`);
         svgParts.push(
           `<g data-kg-select="${esc(target.id)}" style="cursor:pointer">
             <title>${esc(target.label)}</title>
@@ -2647,7 +2835,7 @@
       outSlice.forEach((e, idx) => {
         const y = ((idx + 1) * H) / (outSlice.length + 1);
         const target = byId.get(e.to);
-        svgParts.push(`<line x1="${cx + centerW / 2}" y1="${cy}" x2="${W - 6 - boxW}" y2="${y}" stroke="var(--accent)" stroke-width="1.4" />`);
+        svgParts.push(`<line x1="${cx + centerW / 2}" y1="${cy}" x2="${W - 6 - boxW}" y2="${y}" stroke="${REASON_COLORS[e.rel] || "var(--accent)"}" stroke-width="1.4"${REASON_DASH[e.rel] || ""}><title>${esc(e.rel)}</title></line>`);
         svgParts.push(
           `<g data-kg-select="${esc(target.id)}" style="cursor:pointer">
             <title>${esc(target.label)}</title>

@@ -254,3 +254,37 @@ def test_claims_relations_verdict_dominance_and_knowledge_graph(theory_repo):
     assert ("claim/EPIC_001_THY/B-NEW", "supersedes", "claim/EPIC_001_THY/B-OLD") in rels
     assert ("claim/EPIC_001_THY/B-NEW", "derives_from", "card/EPIC_001_THY/S2-L1") in rels
     assert ("card/EPIC_001_THY/S2-V3", "supersedes", "card/EPIC_001_THY/S2-V2") in rels
+
+
+# ---------------------------------------------------------------------------
+# Dashboard: the Reasoning tab exists only when the module is on
+# ---------------------------------------------------------------------------
+
+
+def test_code_only_site_has_no_reasoning_section(tmp_path):
+    repo = _repo(tmp_path, "code_only_site")
+    _new(repo, "S2-A", "S2", "Plain card")
+    _run(repo, "eos/epic.py", "site", "build", "--out", ".eos-site")
+    snap = json.loads((repo / ".eos-site" / "snapshot.json").read_text(encoding="utf-8"))
+    assert "reasoning" not in snap
+    html = (repo / ".eos-site" / "index.html").read_text(encoding="utf-8")
+    # The static page has no Reasoning tab; app.js injects it only when SNAP.reasoning exists.
+    assert 'id="tab-reasoning"' not in html
+    app = (repo / "eos" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    assert "function syncReasoningTab" in app and "SNAP.reasoning" in app
+
+
+def test_theory_site_snapshot_has_reasoning_section(theory_repo):
+    _new(theory_repo, "S2-CX2", "S2", "Counterexample")
+    _add_key(theory_repo, "S2-CX2", "refutes: [S2-L1]")
+    _run(theory_repo, "eos/epic.py", "site", "build", "--out", ".eos-site")
+    snap = json.loads((theory_repo / ".eos-site" / "snapshot.json").read_text(encoding="utf-8"))
+    r = snap["reasoning"]
+    assert r["counts"]["refuted"] == 1
+    assert r["counts"]["live_heads"] == 1 and r["counts"]["errors"] == 0
+    head = r["heads"][0]
+    assert head["head"] == "card/EPIC_001_THY/S2-V3"
+    states = {n["key"]: n["state"] for n in r["nodes"]}
+    assert states["card/EPIC_001_THY/S2-L1"] == "refuted"
+    assert states["card/EPIC_001_THY/S2-L2"] == "undermined"
+    assert states["card/EPIC_001_THY/S2-V1"] == "superseded"

@@ -35,7 +35,9 @@ also appended to `AGENTS.eos.example.md`. The installer never edits `AGENTS.md`.
 module listed in the config. A module may define `CARD_KEYS` (extra card
 front-matter list keys it allows), `validate(epic, cards, report)` (called at the
 end of `epic.py validate`/`checkpoint`), and `card_kg_edges` / `claim_kg_edges`
-(knowledge-graph edges for the dashboard). A module listed in the config but not
+(knowledge-graph edges for the dashboard), and `site_snapshot(repo_root)` (a
+`reasoning` section in the site snapshot; the dashboard shows a Reasoning tab only
+when that section is present). A module listed in the config but not
 installed is a validation error that names the install command.
 
 ## Adding a module to EOS

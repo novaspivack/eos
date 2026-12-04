@@ -93,6 +93,11 @@ plus code, not for code-only repositories.
   refuted) and `stale_premise` (a premise upstream has a newer version) are computed on each query as review
   signals. Nothing propagates a proof or a refutation automatically.
 
+**Dashboard.** With the module on, the dashboard gains a **Reasoning** tab: supersession chains (LIVE or DEAD),
+a chain explorer showing what an item rests on and what rests on it, and a needs-review list of refuted,
+contested, undermined and stale-premise items. Knowledge-graph edges are coloured by relation. In a repository
+without the module the tab does not exist.
+
 **Install**
 
 ```sh

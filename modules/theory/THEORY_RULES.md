@@ -252,6 +252,12 @@ work it bears on.
   Every command takes `--format json`; `--epic` limits `heads`/`contested`/`validate`
   to one epic while all epics are loaded to resolve links.
 
+- **Dashboard:** with the module on, `epic.py site build` adds a **Reasoning** tab:
+  counts, relation errors, a chain explorer (premises, conclusions, latest version),
+  supersession chains marked LIVE or DEAD, and a needs-review list (refuted,
+  contested, undermined, stale premise). The Knowledge Graph colours relation edges.
+  Without the module the tab does not exist.
+
 Before relying on a prior result, look up its claim and read the bound section.
 A missing claim means the result is unknown, not cleared.
 

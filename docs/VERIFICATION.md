@@ -102,8 +102,8 @@ Verified 2026-12-02 on macOS with Python 3.12.16, PyYAML, and pytest 9.2.0:
 
 Verified 2026-12-03 on macOS with Python 3.12 and pytest 9:
 
-- **Full test suite:** `201 passed, 1 skipped`, including `tests/test_theory_module.py`
-  (7 tests, each against a real `scripts/install.py` installation in a temporary Git repo):
+- **Full test suite:** `203 passed, 1 skipped`, including `tests/test_theory_module.py`
+  (9 tests, each against a real `scripts/install.py` installation in a temporary Git repo):
   a code-only install has no `eos/modules/`, no `modules:` config key, agent instruction
   files byte-identical to the shipped core files and free of theory vocabulary, and
   rejects a relation key on a card as an unknown front-matter key exactly as before;
@@ -115,7 +115,10 @@ Verified 2026-12-03 on macOS with Python 3.12 and pytest 9:
   `undermined`, not refuted); validation rejects supersession forks, supersession cycles,
   circular support, dangling and unknown-epic references; claim relations, the
   superseded-but-established verdict warning, and knowledge-graph edges for card and
-  claim relations.
+  claim relations; a code-only site build has no `reasoning` snapshot section and no
+  Reasoning tab, while a theory site build carries heads, counts and derived states
+  (refuted, undermined, superseded) for the tab. The tab was also checked by screenshot
+  in a throwaway install.
 - **Reference example strict validation:** `framework/epic.py validate --strict --epic
   examples/EPIC_001_DEM` passed.
 - **Not tested:** very large repositories (`relations.py` loads every epic under the repo

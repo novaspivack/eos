@@ -17,6 +17,11 @@ the module off the core never imports it and behaves as before; the core gains
 only a generic module hook (`eos_config.module_hooks`) and one neutral line in
 `EOS_AGENT_RULES.md`.
 
+With the module on, the dashboard adds a Reasoning tab (supersession chains, chain
+explorer, needs-review list, relation errors) and colours relation edges in the
+Knowledge Graph; the tab is injected only when the snapshot has a `reasoning`
+section, so code-only dashboards are unchanged.
+
 ## 0.4.1 — 2026-12-02
 
 Adds atomic cross-IDE card coordination (`epic.py claim` / `epic.py release` using

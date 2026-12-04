@@ -1578,7 +1578,7 @@ def collect_repo_snapshot(
     ).encode("utf-8")
     snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
 
-    return {
+    snapshot_out = {
         "schema_version": 1,
         "meta": {
             "repo_id": cfg.get("repo_id") or root.name,
@@ -1611,6 +1611,14 @@ def collect_repo_snapshot(
             "parse_errors": parse_errors,
         },
     }
+    # Optional modules may add a section (the theory module adds "reasoning"); absent when no module is enabled.
+    for _hooks in _module_hooks_or_empty():
+        if hasattr(_hooks, "site_snapshot"):
+            try:
+                snapshot_out["reasoning"] = _hooks.site_snapshot(root)
+            except Exception as exc:  # noqa: BLE001 — keep the dashboard building; validate reports the cause
+                parse_errors.append(f"reasoning view: {exc}")
+    return snapshot_out
 
 
 def scan_repo_stale_evidence(

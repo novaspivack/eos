@@ -245,6 +245,46 @@ class Graph:
         }
 
 
+def snapshot(g: "Graph") -> dict[str, Any]:
+    """Data for the dashboard's Reasoning view: linked items with derived states, edges, chains and problems."""
+    involved = sorted({e.src for e in g.edges} | {e.dst for e in g.edges})
+    nodes = []
+    for k in involved:
+        n = g.nodes[k]
+        st = g.state(k)
+        nodes.append({"key": k, "kind": n.kind, "epic": n.epic, "id": n.id, "title": n.title, "status": n.status,
+                      "verdict": n.verdict, "state": st["state"], "flags": st["flags"]})
+    heads = []
+    for row in g.heads():
+        order, todo, seen = [], [row["head"]], set()
+        while todo:  # every older version, newest first (breadth-first back along supersedes)
+            x = todo.pop(0)
+            if x in seen:
+                continue
+            seen.add(x)
+            order.append(x)
+            todo.extend(g.supersedes.get(x, ()))
+        heads.append({**row, "versions": order})
+    errors, warnings = check(g)
+    con = g.contested()
+    return {
+        "relations": list(RELATIONS),
+        "nodes": nodes,
+        "edges": [{"from": e.src, "rel": e.rel, "to": e.dst} for e in g.edges],
+        "heads": heads,
+        "contested": con,
+        "errors": errors,
+        "warnings": warnings,
+        "counts": {
+            "links": len(g.edges),
+            "live_heads": sum(1 for h in heads if h["live"]),
+            "dead_heads": sum(1 for h in heads if not h["live"]),
+            **{k: len(v) for k, v in con.items()},
+            "errors": len(errors),
+        },
+    }
+
+
 def _add(lst: list[str], x: str) -> None:
     if x not in lst:
         lst.append(x)
