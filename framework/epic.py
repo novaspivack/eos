@@ -1616,7 +1616,9 @@ def spec_coverage(epic: Epic, cards: dict[str, Card]) -> tuple[list[dict[str, An
                 cites.setdefault(path.resolve(), []).append((c.id, sec))
     docs = {p.resolve() for p in epic.root.glob("SPEC_*.md")} | set(cites)
     rows: list[dict[str, Any]] = []
-    for path in sorted(docs, key=lambda p: natural_key(p.name)):
+    # Tie-break on the full path: many cards' specs can share a file name (e.g. PREREGISTRATION.md in
+    # several folders), and a set's iteration order depends on the hash seed.
+    for path in sorted(docs, key=lambda p: (natural_key(p.name), str(p))):
         work_idx, headings, errs = spec_work_sections(path)
         errors.extend(errs)
         cited = cites.get(path, [])

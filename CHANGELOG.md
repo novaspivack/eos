@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 — 2026-12-04
+
+Fixes nondeterministic row order in the spec-coverage table of `generated/LEDGER.md`.
+`spec_coverage` sorted spec documents by file name alone, so specs that share a name
+in different folders (for example several rounds' `PREREGISTRATION.md`) came out in
+an order set by Python's hash seed; a `render` and a `validate --strict` in
+different processes could then disagree ("LEDGER.md is stale"). Ties now break on
+the full path. New test: `test_spec_coverage_order_is_deterministic_for_shared_file_names`
+(renders under eight hash seeds and requires identical output).
+
 ## 0.5.0 — 2026-12-03
 
 Adds the optional `theory` module (`modules/theory/`), off by default. Installed

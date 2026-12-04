@@ -186,6 +186,31 @@ def test_spec_coverage_marks_and_front_matter(tmp_path: Path) -> None:
     assert not errors_matching(eos.validate(epic), "spec coverage")
 
 
+def test_spec_coverage_order_is_deterministic_for_shared_file_names(tmp_path: Path) -> None:
+    """Specs that share a file name in different folders sort by full path, whatever the hash seed."""
+    epic = make_epic(tmp_path)
+    for i, folder in enumerate(["round_c", "round_a", "round_b", "round_e", "round_d"]):
+        (epic.root / folder).mkdir()
+        (epic.root / folder / "PREREGISTRATION.md").write_text(f"# {folder}\n\n## 1. Question\n", encoding="utf-8")
+        eos.new_card(epic, f"S1-{i + 1:02d}", folder, "S1", spec=[f"{folder}/PREREGISTRATION.md"])
+    cards, _ = eos.load_cards(epic)
+    rows, _ = eos.spec_coverage(epic, cards)
+    shared = [str(r["path"]) for r in rows if r["path"].name == "PREREGISTRATION.md"]
+    assert len(shared) == 5 and shared == sorted(shared)
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import epic as eos; e = eos.load_epic(sys.argv[2]); "
+        "c, _ = eos.load_cards(e); print([str(r['path']) for r in eos.spec_coverage(e, c)[0]]); "
+        "print(eos.render_all(e)['LEDGER.md'])"
+    )
+    outs = set()
+    for seed in ("0", "1", "2", "3", "4", "5", "6", "7"):
+        env = {**__import__("os").environ, "PYTHONHASHSEED": seed}
+        res = subprocess.run([sys.executable, "-c", script, str(REPO_ROOT), str(epic.root)],
+                             capture_output=True, text=True, env=env, check=True)
+        outs.add(res.stdout)
+    assert len(outs) == 1
+
+
 def test_done_card_with_open_dependency_needs_a_note(tmp_path: Path) -> None:
     epic = make_epic(tmp_path)
     eos.new_card(epic, "S1-01", "A", "S1")
