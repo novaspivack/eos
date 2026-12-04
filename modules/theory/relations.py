@@ -14,6 +14,15 @@ A reference is ``[EPIC_ID/][card:|claim:|decision:]ID``. Without a kind prefix i
 names an item of the same kind as the one holding the field (a ``D-YYYYMMDD-NN``
 ID is always a decision); without an epic prefix it names an item in the same epic.
 
+A verdict describes the claim that carries it; a relation describes what that item
+does to another one. The item that holds the link never takes the verdict of its
+target: a refuting claim is ``established`` (or ``conditional``) and its target is
+``refuted``; a superseding claim keeps its own verdict and its target is
+``superseded``; ``supports``, ``derives_from`` and ``contradicts`` change no verdict
+(a claim derived from an open or conditional premise is at most ``conditional``).
+A new version does not inherit the old one's links. A claim whose title states a
+dead idea stays ``refuted``; the card or claim that killed it holds the ``refutes`` link.
+
 Derived states are computed, never stored, and are never scientific verdicts:
 ``refuted`` > ``superseded`` > ``contested`` > ``undermined`` > ``stale_premise`` > ``live``.
 They are review signals. Nothing here propagates a proof or a refutation automatically.
@@ -89,6 +98,7 @@ class Graph:
         self.supersedes: dict[str, list[str]] = defaultdict(list)
         self.premises: dict[str, list[str]] = defaultdict(list)  # conclusion -> premises
         self.conclusions: dict[str, list[str]] = defaultdict(list)  # premise -> conclusions
+        self.derived_from: dict[str, list[str]] = defaultdict(list)  # conclusion -> premises named by derives_from
         self.refuted_by: dict[str, list[str]] = defaultdict(list)
         self.refutes: dict[str, list[str]] = defaultdict(list)
         self.contra: dict[str, set[str]] = defaultdict(set)
@@ -102,6 +112,7 @@ class Graph:
             elif e.rel == "derives_from":
                 _add(self.premises[e.src], e.dst)
                 _add(self.conclusions[e.dst], e.src)
+                _add(self.derived_from[e.src], e.dst)
             elif e.rel == "refutes":
                 _add(self.refuted_by[e.dst], e.src)
                 _add(self.refutes[e.src], e.dst)
@@ -116,6 +127,20 @@ class Graph:
             return True
         # A refutation counts unless the refuting item itself carries a refuted verdict.
         return any(self.nodes.get(r) is None or self.nodes[r].verdict != "refuted" for r in self.refuted_by.get(key, ()))
+
+    def counted_refuters(self, key: str) -> list[str]:
+        """Refuters of ``key`` that count: every refuter except a claim whose own verdict is ``refuted``."""
+        return [r for r in self.refuted_by.get(key, ()) if self.nodes.get(r) is None or self.nodes[r].verdict != "refuted"]
+
+    def refutation(self, key: str) -> dict[str, Any]:
+        """Who refutes ``key``: ``by`` lists the refuters that count, ``ignored`` those marked ``refuted`` themselves."""
+        counted = self.counted_refuters(key)
+        out: dict[str, Any] = {"by": counted,
+                               "verdict": bool(self.nodes.get(key) and self.nodes[key].verdict == "refuted")}
+        ignored = [r for r in self.refuted_by.get(key, ()) if r not in counted]
+        if ignored:
+            out["ignored"] = ignored
+        return out
 
     def is_superseded(self, key: str) -> bool:
         n = self.nodes.get(key)
@@ -135,13 +160,13 @@ class Graph:
     def state(self, key: str) -> dict[str, Any]:
         flags: dict[str, Any] = {}
         if self.is_refuted(key):
-            flags["refuted"] = {"by": list(self.refuted_by.get(key, ())),
-                                "verdict": (self.nodes[key].verdict == "refuted") if key in self.nodes else False}
+            flags["refuted"] = self.refutation(key)
         if self.is_superseded(key):
             lat = self.latest(key)
             flags["superseded"] = {"by": list(self.superseded_by.get(key, ())), "head": lat["head"], "walk": lat["status"]}
+        # A contradiction is live only while neither side is refuted or superseded (the same test as validate).
         live_contra = sorted(o for o in self.contra.get(key, ()) if not self.is_refuted(o) and not self.is_superseded(o))
-        if live_contra:
+        if live_contra and "refuted" not in flags and "superseded" not in flags:
             flags["contested"] = {"with": live_contra}
         ups = self.upstream(key)
         bad = [u for u in ups if self.is_refuted(u)]
@@ -203,10 +228,9 @@ class Graph:
             }
         involved = [key] + [n["key"] for side in ("upstream", "downstream") if side in out for n in out[side]["nodes"]]
         out["seed_state"] = self.state(key)
-        out["refutations"] = [{"key": k, "by": list(self.refuted_by.get(k, ())),
-                               "verdict": bool(self.nodes.get(k) and self.nodes[k].verdict == "refuted")}
-                              for k in involved if self.is_refuted(k)]
-        out["contested"] = [{"key": k, "with": sorted(self.contra[k])} for k in involved if self.contra.get(k)]
+        out["refutations"] = [{"key": k, **self.refutation(k)} for k in involved if self.is_refuted(k)]
+        out["contested"] = [{"key": k, "with": st["flags"]["contested"]["with"]}
+                            for k, st in ((k, self.state(k)) for k in involved) if "contested" in st["flags"]]
         out["superseded"] = [{"key": k, "head": self.latest(k)["head"]} for k in involved if self.is_superseded(k)]
         return out
 
@@ -432,12 +456,104 @@ def _cycles(adj: dict[str, list[str]]) -> list[list[str]]:
     return found
 
 
+def _epic_meta(root: Path) -> dict[str, Any]:
+    path = root / "_eos" / "EPIC.md"
+    try:
+        fm, _body, _n = epic_mod.split_front_matter(path.read_text(encoding="utf-8"))
+        meta = epic_mod.yaml.safe_load(fm) if fm else None
+    except (OSError, ValueError, epic_mod.yaml.YAMLError):  # the core validator reports an unreadable EPIC.md
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def check_epics(epics: dict[str, Path]) -> list[str]:
+    """Warnings where two epics of this repository disagree about which supersedes which.
+
+    The same rule as for claims: the epic that holds ``supersedes`` keeps its own status, and the epic it
+    replaces carries ``status: superseded`` and names it in ``superseded_by``. An entry may name an epic by
+    its EOS name, its folder name or its ``id``. Entries that name no epic of this repository (an older plan,
+    an epic kept elsewhere) are not checked, and an epic whose EPIC.md cannot be read is left to the core
+    validator.
+    """
+    meta = {name: m for name, m in ((name, _epic_meta(root)) for name, root in epics.items()) if m}
+    alias: dict[str, set[str]] = defaultdict(set)
+    for name in meta:
+        for a in (name, epics[name].name, meta[name].get("id")):
+            if isinstance(a, str) and a.strip():
+                alias[a.strip()].add(name)
+
+    def entries(name: str, key: str) -> list[str]:
+        """Epics of this repository named in ``key`` (an entry that fits two epics is left out)."""
+        raw = meta[name].get(key)
+        out: list[str] = []
+        for x in raw if isinstance(raw, list) else ():
+            hit = alias.get(x.strip(), ()) if isinstance(x, str) else ()
+            if len(hit) == 1:
+                _add(out, next(iter(hit)))
+        return out
+
+    def names(name: str, key: str) -> list[str]:
+        return [x for x in entries(name, key) if x != name]
+
+    successors: dict[str, list[str]] = defaultdict(list)
+    for b in sorted(meta):
+        for a in names(b, "supersedes"):
+            successors[a].append(b)
+
+    warns: list[str] = []
+    for b in sorted(meta):
+        for key in ("supersedes", "superseded_by"):
+            if b in entries(b, key):
+                warns.append(f"epic/{b}/EPIC.md: lists itself in {key}; remove the entry")
+        for a in names(b, "supersedes"):
+            if a in names(b, "superseded_by"):
+                warns.append(f"epic/{b}/EPIC.md: lists {a} in both supersedes and superseded_by; an epic names the "
+                             "epic it replaces in supersedes and the epic that replaces it in superseded_by")
+                continue
+            status = meta[a].get("status")
+            wrong, fix = [], []
+            if status != "superseded":
+                wrong.append(f"its status is {status}")
+                fix.append("set status superseded")
+            if b not in names(a, "superseded_by"):
+                wrong.append(f"its superseded_by does not name {b}")
+                fix.append(f"add {b} to superseded_by")
+            if wrong:
+                warns.append(f"epic/{a}/EPIC.md: epic {b} supersedes this epic, but {' and '.join(wrong)}; "
+                             f"{' and '.join(fix)} (or remove {a} from supersedes in epic/{b}/EPIC.md)")
+        for c in names(b, "superseded_by"):
+            if c not in names(b, "supersedes") and b not in names(c, "supersedes"):
+                warns.append(f"epic/{b}/EPIC.md: superseded_by {c}, but epic/{c}/EPIC.md does not list {b} in "
+                             "supersedes; record the link on the newer epic, or remove it here")
+        if len(successors.get(b, ())) > 1:
+            warns.append(f"epic/{b}/EPIC.md: superseded by {len(successors[b])} epics ("
+                         + ", ".join(f"epic/{c}/EPIC.md" for c in successors[b])
+                         + "): one epic replaces another; make one of them supersede the other")
+        raw_by = meta[b].get("superseded_by")
+        if (meta[b].get("status") == "superseded" and names(b, "supersedes") and not successors.get(b)
+                and not names(b, "superseded_by") and not (isinstance(raw_by, list) and raw_by)):
+            warns.append(f"epic/{b}/EPIC.md: status superseded but it supersedes {', '.join(names(b, 'supersedes'))} "
+                         "and nothing supersedes it; the newer epic keeps its own status, and superseded is the "
+                         "status of the epic it replaces")
+    return warns
+
+
+def _dead_premises(g: "Graph", key: str) -> tuple[list[str], list[str]]:
+    """Refuted premises that undercut ``key``: its refuted ``derives_from`` premises, and every premise when all are refuted.
+
+    A refuted supporter beside a live premise does not undercut the item (the derived state ``undermined`` still shows it).
+    """
+    prem = list(g.premises.get(key, ()))
+    dead = [p for p in prem if g.is_refuted(p)]
+    return [p for p in dead if p in g.derived_from.get(key, ())], (dead if prem and len(dead) == len(prem) else [])
+
+
 def check(g: Graph) -> tuple[list[str], list[str]]:
     errors = list(g.errors)
     warnings = list(g.warnings)
     # Supersession: same kind, no cycles, one live head per chain (no forks).
     for e in g.edges:
-        if e.rel == "supersedes" and g.nodes[e.src].kind != g.nodes[e.dst].kind:
+        if e.rel == "supersedes" and e.src in g.nodes and e.dst in g.nodes and g.nodes[e.src].kind != g.nodes[e.dst].kind:
             errors.append(f"{e.src}: supersedes {e.dst}: an item can only supersede an item of the same kind")
     for cyc in _cycles(g.supersedes):
         errors.append("supersession cycle: " + " -> ".join(cyc))
@@ -455,27 +571,86 @@ def check(g: Graph) -> tuple[list[str], list[str]]:
     # Coherence with verdicts and card status (review signals).
     for k, n in sorted(g.nodes.items()):
         has_succ = bool(g.superseded_by.get(k))
+        live_refuters = g.counted_refuters(k)
         if n.kind == "claim":
+            # The claim that holds a link keeps the verdict of its own content; the passive verdict goes on the target.
             if n.verdict == "superseded" and not has_succ:
-                warnings.append(f"{k}: verdict superseded but no item records that it supersedes this claim")
+                if g.supersedes.get(k):
+                    warnings.append(f"{k}: verdict superseded but it supersedes {', '.join(g.supersedes[k])} and nothing "
+                                    "supersedes it; the newer claim keeps its own verdict (established, conditional or "
+                                    "open), and superseded is the verdict of the claim it replaces")
+                else:
+                    warnings.append(f"{k}: verdict superseded but no item records that it supersedes this claim")
             if has_succ and n.verdict in ("established", "conditional", "open"):
                 warnings.append(f"{k}: superseded by {', '.join(g.superseded_by[k])} but verdict is {n.verdict}; set superseded (refuted stays refuted)")
-            live_refuters = [r for r in g.refuted_by.get(k, ()) if g.nodes[r].verdict != "refuted"]
             if live_refuters and n.verdict in ("established", "conditional"):
                 warnings.append(f"{k}: verdict {n.verdict} but refuted by {', '.join(live_refuters)}; review both")
-            if n.verdict == "refuted" and g.refutes.get(k):
-                warnings.append(f"{k}: verdict refuted but it refutes {', '.join(g.refutes[k])}; a refuting claim is "
-                                "established (or conditional), and a refuter marked refuted is ignored")
+            if n.verdict == "refuted" and not live_refuters:
+                ignored = g.refuted_by.get(k)
+                none = (f"its only refuter(s) {', '.join(ignored)} are marked refuted and do not count" if ignored
+                        else "nothing refutes it")
+                if g.refutes.get(k):
+                    # A disproof that was itself disproved (a refuter that counts exists) is a correct record: no warning.
+                    warnings.append(f"{k}: verdict refuted but it refutes {', '.join(g.refutes[k])} and {none}; a "
+                                    "refuting claim is established (or conditional), and a refuter marked refuted is ignored")
+                else:
+                    warnings.append(f"{k}: verdict refuted but "
+                                    + (none if ignored else "no item records that it refutes this claim")
+                                    + "; name the disproof with a refutes link, on the card that did the work or on "
+                                    "the claim that states the disproof (if this claim is itself the record of a "
+                                    "disproof, its verdict is established or conditional and its title should say so)")
+            if n.verdict == "open" and g.refutes.get(k):
+                warnings.append(f"{k}: verdict open but it refutes {', '.join(g.refutes[k])}; a claim that refutes is "
+                                "established (or conditional). Until the disproof is settled, record contradicts instead")
+            if n.verdict in ("established", "conditional"):
+                dead_derived, all_dead = _dead_premises(g, k)
+                if dead_derived:
+                    warnings.append(f"{k}: verdict {n.verdict} but it derives_from {', '.join(dead_derived)}, which is "
+                                    "refuted; review")
+                elif all_dead:
+                    warnings.append(f"{k}: verdict {n.verdict} but every premise it has ({', '.join(all_dead)}) is "
+                                    "refuted; review (support from a refuted item does not count)")
+            if n.verdict == "established":
+                weak = [f"{p} ({g.nodes[p].verdict})" for p in g.derived_from.get(k, ())
+                        if p in g.nodes and g.nodes[p].kind == "claim" and g.nodes[p].verdict in ("open", "conditional")]
+                if weak:
+                    warnings.append(f"{k}: verdict established but it derives_from {', '.join(weak)}; a claim that "
+                                    "rests on an open or conditional premise is conditional")
+        if live_refuters and k not in {x for r in live_refuters for x in g.refuted_by.get(r, ())}:
+            # (mutual refutation is reported below)
+            dead = [r for r in live_refuters if g.is_refuted(r)]
+            stale = [r for r in live_refuters if r not in dead and g.is_superseded(r)]
+            if len(dead) + len(stale) == len(live_refuters):  # no refuter is both unrefuted and the latest version
+                heads = sorted({h for h in (g.latest(r)["head"] for r in stale)
+                                if h and h not in stale and h not in g.refuted_by.get(k, ())})
+                restate = ("a new version does not inherit links: restate the refutation on the latest version"
+                           f"{' (' + ', '.join(heads) + ')' if heads else ''} if it still holds, or remove the link")
+                review = ("review whether it still stands refuted (if it does, record the refutation on a live "
+                          "item; if not, remove the link)")
+                if not stale:
+                    warnings.append(f"{k}: refuted only by {', '.join(dead)}, each of which is itself refuted; {review}")
+                elif not dead:
+                    warnings.append(f"{k}: refuted only by superseded item(s) {', '.join(stale)}; {restate}")
+                else:
+                    warnings.append(f"{k}: refuted only by items that are themselves refuted ({', '.join(dead)}) or "
+                                    f"superseded ({', '.join(stale)}); {review}" + (f"; {restate}" if heads else ""))
         if n.kind == "card" and has_succ and n.status in epic_mod.OPEN_STATUSES and n.status != "deferred":
             warnings.append(f"{k}: superseded by {', '.join(g.superseded_by[k])} but still {n.status}; close it")
-        mutual = [r for r in g.refuted_by.get(k, ()) if k in g.refuted_by.get(r, ())]
-        if mutual and k < mutual[0]:
-            warnings.append(f"{k} and {mutual[0]} refute each other; settle which stands")
+        marked = n.verdict == "refuted"
+        mutual = [r for r in g.refuted_by.get(k, ()) if k in g.refuted_by.get(r, ())
+                  and marked == bool(g.nodes.get(r) and g.nodes[r].verdict == "refuted")]
+        for r in mutual:
+            if k < r:
+                warnings.append(f"{k} and {r} refute each other; settle which stands (give the claim that fell "
+                                "the verdict refuted, or remove its link)")
     for row in g.heads():
+        head = row["head"]
         if row["state"] == "refuted":
-            warnings.append(f"supersession chain ends in a refuted item {row['head']}: no live version")
-        elif "undermined" in row["flags"]:
-            warnings.append(f"live head {row['head']} rests on refuted premise(s) {', '.join(row['flags']['undermined']['refuted_premises'])}; review")
+            warnings.append(f"supersession chain ends in a refuted item {head}: no live version")
+        elif head in g.nodes and g.nodes[head].kind != "claim":  # a claim's premises are checked with its verdict above
+            dead_derived, all_dead = _dead_premises(g, head)
+            if dead_derived or all_dead:
+                warnings.append(f"live head {head} rests on refuted premise(s) {', '.join(dead_derived or all_dead)}; review")
     seen_pairs = set()
     for k, others in sorted(g.contra.items()):
         for o in sorted(others):
@@ -485,6 +660,7 @@ def check(g: Graph) -> tuple[list[str], list[str]]:
             seen_pairs.add(pair)
             if all(not g.is_refuted(x) and not g.is_superseded(x) for x in pair):
                 warnings.append(f"contested: {pair[0]} contradicts {pair[1]} and neither is refuted or superseded")
+    warnings.extend(check_epics(g.epics))
     return errors, warnings
 
 
@@ -665,7 +841,8 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"    {'  ' * (n['depth'] - 1)}{_label(g, n['key'])} [{n['state']}]")
                     print(f"    end points: {', '.join(out[side]['ends']) or '(none)'}")
                 for r in out["refutations"]:
-                    print(f"  REFUTED on the chain: {r['key']} by {', '.join(r['by']) or '(own verdict)'}")
+                    print(f"  REFUTED on the chain: {r['key']} by {', '.join(r['by']) or '(own verdict)'}"
+                          + (f" (ignored, marked refuted: {', '.join(r['ignored'])})" if r.get("ignored") else ""))
                 for r in out["contested"]:
                     print(f"  CONTESTED on the chain: {r['key']} with {', '.join(r['with'])}")
                 for r in out["superseded"]:

@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.5.3 — 2026-12-04
+
+Theory module: the rule that 0.5.2 fixed for refutations now holds, and is checked, for
+every relation. A verdict describes the claim that carries it; a relation describes
+what that claim does to another item; the claim that holds a link never takes the
+verdict of its target.
+
+- `THEORY_RULES.md` §2 states the rule with a table for all five relations: a refuting
+  claim is `established` or `conditional` and its target `refuted`; a superseding claim
+  keeps its own verdict and its target is `superseded`; `supports`, `derives_from` and
+  `contradicts` move no verdict, and a claim derived from an `open` or `conditional`
+  premise is at most `conditional`. A new version does not inherit the old one's links
+  (§4). The §7 worked example still told users to give the refuting claim the verdict
+  `refuted`; it now says `established` with a `refutes` link.
+- Dead ends and failed tests (§2): a claim whose title states the killed idea stays
+  `refuted`, and the card that did the work (or a separate disproof claim) holds the
+  `refutes` link to it. Only a claim whose title states the negative result is the
+  disproof, and so `established`.
+- `relations.py validate` gains warnings:
+  - a claim with verdict `superseded` that supersedes something while nothing supersedes
+    it (the newer claim was given the old one's verdict; before, only a generic "no
+    superseder" message);
+  - a claim with verdict `refuted` that no counted item refutes (the usual shape of a
+    disproof that was itself labelled `refuted` and carries no link, which the 0.5.2
+    warning could not see);
+  - an item whose every refuter is itself refuted or superseded (cards have no verdict,
+    so a refuted refuter card could not be discounted; a superseded refuter is covered
+    when its latest version restates the refutation);
+  - an `open` claim that refutes something (a claim that refutes is settled; until it
+    is, the link to record is `contradicts`);
+  - an `established` or `conditional` claim that `derives_from` a refuted item, or whose
+    premises are all refuted;
+  - an `established` claim that `derives_from` an `open` or `conditional` claim;
+  - two epics whose `supersedes` and `superseded_by` fields disagree (the same mistake
+    one level up: the epic that supersedes keeps its own status), an epic marked
+    `superseded` that supersedes another while nothing supersedes it, an epic replaced
+    by two epics, and an epic that names itself.
+
+  All are warnings: review signals, as before. No derived state is propagated. A
+  warning about labels is settled by correcting a record; a warning about a real
+  conflict is settled by settling the question.
+- Changed from 0.5.2: "verdict refuted but it refutes X" is raised only when nothing
+  counted refutes that claim. A disproof that was itself disproved is a correct record
+  (its refutations are ignored) and is no longer flagged. Mutual refutation is reported
+  only until exactly one side carries the verdict `refuted`, and every unsettled pair
+  is reported (before, only the first). "live head rests on refuted premise" used to
+  fire for any refuted item upstream; it now uses the same test as claims (a refuted
+  `derives_from` premise, or every premise refuted) and applies to cards and decisions,
+  since a claim is already checked with its verdict.
+- Bug fix: a contradiction is settled once one side is refuted or superseded, but the
+  refuted or superseded side was still flagged `contested` (in `contested`, the
+  dashboard's needs-review list and counts), and `chain` printed "CONTESTED on the
+  chain" for every `contradicts` link, settled or not. Both now use the test `validate`
+  uses: neither side refuted or superseded.
+- The `refuted` state and `chain` list under `by` only the refuters that count; refuters
+  marked `refuted` themselves are listed under `ignored`.
+- Dashboard: the Reasoning tab now shows relation warnings as well as errors.
+- Tests: 10 new tests in `tests/test_theory_module.py` (two on a real installation, eight
+  on hand-built graphs), including the cases two passes of independent review found.
+
+Repositories that recorded dead ends or failed tests as claims with verdict `refuted`
+and no link will see "no item records that it refutes this claim" for each. Where the
+claim's title states the dead idea, keep `refuted` and add a `refutes` link on the card
+that killed it (`relations.py relate <card> refutes claim:<ID> ...`). Where the title
+states the negative result, set the claim to `established` (or `conditional`).
+
 ## 0.5.2 — 2026-12-04
 
 Theory module: removes a contradiction in `THEORY_RULES.md` about the verdict of a

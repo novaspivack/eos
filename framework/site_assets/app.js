@@ -1137,6 +1137,7 @@
       .join("");
 
     const problems = (R.errors || []).map((e) => `<div class="pill pill-danger" style="display:block;margin:2px 0;white-space:normal">${esc(e)}</div>`).join("");
+    const cautions = (R.warnings || []).map((w) => `<div class="pill pill-held" style="display:block;margin:2px 0;white-space:normal">${esc(w)}</div>`).join("");
 
     const headRows = (R.heads || [])
       .filter((h) => h.versions.some(hit))
@@ -1155,7 +1156,7 @@
       }</div>`;
     const keys = (xs) => (xs || []).map((k) => esc(k.split("/").slice(2).join("/"))).join(", ");
     const review =
-      section("Refuted", con.refuted || [], (r) => (r.by && r.by.length ? "by " + keys(r.by) : "verdict refuted")) +
+      section("Refuted", con.refuted || [], (r) => (r.by && r.by.length ? "by " + keys(r.by) : "verdict refuted") + (r.ignored && r.ignored.length ? " (ignored, marked refuted: " + keys(r.ignored) + ")" : "")) +
       section("Contested", con.contested || [], (r) => "contradicts " + keys(r.with)) +
       section("Undermined", con.undermined || [], (r) => "refuted premise " + keys(r.refuted_premises)) +
       section("Stale premise", con.stale_premise || [], (r) => "superseded premise " + keys(r.superseded_premises));
@@ -1212,6 +1213,7 @@
       </div></div>
       <div class="kpi-grid" style="grid-template-columns:repeat(8,minmax(0,1fr));margin:12px 0">${kpis}</div>
       ${problems ? `<div class="panel" style="margin-bottom:12px"><strong>Relation errors</strong>${problems}</div>` : ""}
+      ${cautions ? `<div class="panel" style="margin-bottom:12px"><strong>Relation warnings (${(R.warnings || []).length})</strong><div style="font-size:12px;color:var(--text-secondary)">A verdict that disagrees with a link. Correct the record or review it.</div>${cautions}</div>` : ""}
       <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px">
         <div>
           <div class="panel" style="margin-bottom:12px"><h3 style="margin:0 0 6px;font-size:15px">Chain explorer</h3>${explorer}</div>

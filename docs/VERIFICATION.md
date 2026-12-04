@@ -98,6 +98,66 @@ Verified 2026-12-02 on macOS with Python 3.12.16, PyYAML, and pytest 9.2.0:
   while retaining `session_id` for post-run transcript inspection, secret-redacted
   `GET /api/transcript?uid=...`, and strict path-traversal rejection on malformed `session_id`.
 
+## v0.5.3 theory module: verdicts and links for every relation
+
+Verified 2026-12-04 on macOS with Python 3.10.8:
+
+- **Full test suite:** `214 passed, 1 skipped`, including `tests/test_theory_module.py`
+  (19 tests, 10 of them new). Two new tests run on a real installation: a superseding
+  claim labelled correctly and labelled `superseded`; a `refuted` claim with no refuter,
+  with a live refuter, and with only a refuter that is itself marked `refuted`; an item
+  refuted only by a refuted item (claims and cards) or only by a superseded item whose
+  head does or does not restate the refutation; an `established` claim derived from an
+  `open` premise, the same claim marked `conditional`, and weaker evidence attached with
+  `supports` (no warning); a claim derived from a refuted premise (`undermined`), and a
+  supporter of a refuted claim (stays `live`); a contradiction that is live on both
+  sides, then settled by refuting one side. Eight run on hand-built graphs: a disproof
+  that was itself disproved (no warning; the `by` and `ignored` lists); mutual refutation
+  settled and unsettled; refuters that are refuted, superseded or both, with a live one
+  beside them and without; supporters that are all refuted or only partly; a premise
+  missing from the graph; a contradiction settled by supersession; an `open` claim
+  that refutes; two unsettled mutual refutations on one claim; a claim, and a card,
+  that is the latest version with one refuted supporter; epics whose supersession
+  fields agree and disagree (each half of the label, the newer epic marked
+  `superseded`, an epic replaced by two, an epic that names itself, an entry by folder
+  name, an EPIC.md that cannot be decoded, and the same check reached through
+  `validate`).
+- **Reference example strict validation:** `framework/epic.py validate --strict --epic
+  examples/EPIC_001_DEM` passed (1 warning, the short demo log file, as before).
+- **Probe of all five relations** (18 hand-built graphs, each relation with correct and
+  wrong labels, run before and after the change): the primary derived states for
+  correctly labelled items were already right for every relation and are unchanged.
+- **Independent review** of the first version of this change, by a separate agent that
+  did not write it: old and new module compared on 80,000 random graphs (no difference
+  outside the intended ones, no crash, every 0.5.2 warning still raised; `contested` and
+  `validate` named the same items in every graph), 46 hand cases and 17 mutations of
+  the new code. It found two major problems, both fixed here: the first dead-end rule
+  told users to relabel a claim that names a dead idea as `established`; and the 0.5.2
+  warning "verdict refuted but it refutes" fired on a disproof that had itself been
+  correctly disproved. Its smaller findings are fixed too (mixed refuted and superseded
+  refuters, a missing-premise crash, ignored refuters shown as the cause, warnings not
+  shown on the dashboard, epic-level supersession, tests for the missed mutations).
+- **Second review pass** of the fixed version, by the same reviewer: no major problem.
+  The same 80,000 random graphs showed no crash and no difference outside the intended
+  ones; the tests caught 19 of 23 mutations. Its five minor findings are fixed here: an
+  `open` claim that refutes was counted with no warning; "live head rests on refuted
+  premise" still fired for one refuted supporter beside a live one; the epic check
+  missed an epic replaced by two, an epic naming itself and entries by folder name; a
+  non-UTF-8 EPIC.md crashed the check; and four mutations were not caught (tests added).
+  Its smaller points are fixed as well (every unsettled mutual pair is reported; no
+  advice to restate a refutation the latest version already holds; clearer epic
+  messages; no crash on an edge whose end is missing).
+- **After the second pass** the fixes above were not reviewed again by the reviewer. The
+  author reran the reviewer's comparison on the same 80,000 graphs: no crash, the same
+  errors, and every warning that differs from the reviewed version falls in one of the
+  changes just listed (new "verdict open but it refutes"; "every premise it has"
+  reworded; the narrowed live-head warning).
+- **Not changed, by design:** derived states still follow the stored verdict, so a newer
+  claim wrongly marked `superseded` is still reported as superseded (now with a warning
+  that says why); nothing reinstates an item automatically when its refuter is refuted.
+- **Not tested:** the Reasoning tab in a browser after this change (`node --check`
+  passes on `app.js`; the warnings come from the same `check` function the tests cover).
+
 ## v0.5.0 optional `theory` module verification
 
 Verified 2026-12-03 on macOS with Python 3.12 and pytest 9:

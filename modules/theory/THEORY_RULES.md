@@ -43,7 +43,7 @@ Placeholders below: `PY` is the repo's Python (`<PYTHON_BIN>`), `EOS` is
 | **Note** (reading, derivation sketch, literature summary) | standing card; long text in the round folder or a `knowledge/` file the card links | `NOT`; tag `note` plus topic tags | `PY EOS/epic.py new NOT-<slug> --epic EPIC --title "..." --stage NOT --tags note <topic> --related <IDs>` |
 | **Derivation or proof** | the argument in a Markdown section of an evidence file; a work card owns it; a claim binds the section | `S<n>`; tag `proof` or `derivation` | write the section, then add the claim (§2) |
 | **Refutation or counterexample** | the same as a proof: the refuting claim's verdict is `established` (or `conditional`), never `refuted`, plus a `refutes` link to what it refutes (§4); the refuted item, if it has a claim, gets verdict `refuted`; the hypothesis card is closed (§3) | tag `refutation` | write the section, add the claim, `REL relate <card> refutes <target> ...` |
-| **New version of a result, model, card or decision** | a new item with a `supersedes` link to the old one (§4); never edit the old one into the new | — | `REL relate <new card> supersedes <old card> --epic EPIC --note "..."` |
+| **New version of a result, model, card or decision** | a new item with a `supersedes` link to the old one (§4); never edit the old one into the new. A new claim keeps its own verdict (`established`, `conditional` or `open`); the old claim's verdict becomes `superseded` | — | `REL relate <new card> supersedes <old card> --epic EPIC --note "..."` |
 | **Decision** (owner ruling, accepted assumption, choice of method) | `EPIC/_eos/DECISIONS.md`, append-only, `D-YYYYMMDD-NN`; cards that rely on it list it in `decisions:` | — | append the entry; add its ID with `--decisions` |
 | **Finding** (result, dead end, lead, prediction, method, datum) | a claim in `EPIC/_eos/audit/claims.yaml` bound to its source section; optional prose in `knowledge/` | — | §2 |
 | **Line of research too large for one epic** | a new epic, listed in `EOS_HOME.md`; cards link across epics with `--related EPIC_ID/<card>` | — | `PY EOS/epic.py init --epic specs/EPIC_00N_XXX --id EPIC_00N_XXX --title "..."` |
@@ -97,16 +97,48 @@ Verdicts:
 - `conditional` — holds only under hypotheses that are still open; name them in
   `summary` and `remaining`.
 - `open` — stated, not settled.
-- `refuted` — the claim itself has been disproved: something established refutes
-  it. Its bound section states the disproved claim; the disproof lives in the
-  refuting claim.
+- `refuted` — the claim itself has been disproved: an item that counts refutes
+  it. Every refuter counts except a claim whose own verdict is `refuted`; a
+  refuting claim is `established` or `conditional`, and one still marked `open`
+  is flagged. Its
+  bound section states the disproved claim, and may also record how it died; the
+  disproof is named by a `refutes` link to it, on the claim that states the
+  disproof or on the card that did the work.
+- `superseded` — replaced by a later claim, which carries a `supersedes` link to
+  it; name the later claim in `remaining`.
 
-A refutation is a result, so the claim that carries the counterexample or
-disproof is `established` (or `conditional`, if the disproof rests on open
-hypotheses), with a `refutes` link to the disproved item. Never mark the refuting
-claim `refuted`: the relation tools ignore a refuter whose own verdict is
-`refuted` (§4), so its refutation would not count.
-- `superseded` — replaced by a later claim; name it in `remaining`.
+**A verdict describes the claim that carries it. A relation describes what that
+claim does to another item.** The claim that holds a link never takes the
+verdict of its target:
+
+| Link | The claim that holds the link | The target |
+| :--- | :--- | :--- |
+| `refutes` | `established`, or `conditional` if the disproof rests on open hypotheses. A refutation is a result | `refuted` |
+| `supersedes` | its own verdict: `established`, `conditional` or `open` | `superseded` (a refuted target stays `refuted`) |
+| `supports` | its own verdict | its own verdict. If the supporter is refuted later, the tools flag the target `undermined`; review it |
+| `derives_from` | at most as strong as its premises: `conditional` while a premise is `open` or `conditional` | its own verdict |
+| `contradicts` | its own verdict | its own verdict. Both stand until one is refuted or superseded |
+
+Never mark the refuting claim `refuted`: the relation tools ignore a refuter
+whose own verdict is `refuted` (§4), so its refutation would not count. Never
+mark the newer claim `superseded`: the tools would then report the latest
+version as replaced and flag everything derived from it as resting on a stale
+premise. `validate` warns about each of these mislabels (§4).
+
+**Dead ends and failed tests.** Decide by what the claim's title states,
+because lookups and briefs print the title beside the verdict.
+
+- The title states the idea that was killed ("X follows from Y"). The claim is
+  that idea: its verdict is `refuted`. Name the disproof with a `refutes` link
+  to it, on the card that did the work (`REL relate <card> refutes claim:<ID>
+  --epic EPIC --note "..."`; a card's refutation always counts) or on a separate
+  claim that states the disproof. Do not relabel such a claim `established`:
+  "X follows from Y: established" reads as safe to reuse.
+- The title states the negative result ("X does not follow from Y"). The claim
+  is the disproof: its verdict is `established` (or `conditional`), with a
+  `refutes` link to the idea where that idea has an item of its own.
+
+If you change a claim from one kind to the other, reword its title to match.
 
 Compute a section hash from the repo root:
 
@@ -162,9 +194,9 @@ needed, and the tools rebuild the graph from the files on every call.
 
 | Relation | Meaning: `A rel B` | Rules |
 | :--- | :--- | :--- |
-| `supersedes` | A is the newer version of B | same kind on both sides; no cycles; **one live head per chain**: an item may be superseded by at most one item (a fork is an error: make one supersede the other, or record that they contradict) |
+| `supersedes` | A is the newer version of B | same kind on both sides; no cycles; **one live head per chain**: an item may be superseded by at most one item (a fork is an error: make one supersede the other, or record that they contradict). A new version does not inherit the old one's links: restate on A each link that still holds |
 | `supports` | A is evidence or an argument for B | no circular support |
-| `derives_from` | A was derived from B (B is a premise of A; equivalent to `B supports A`) | no circular derivation |
+| `derives_from` | A was derived from B (B is a premise of A). For the derived states this is the same as `B supports A`; only `derives_from` caps A's verdict (§2) | no circular derivation |
 | `refutes` | A is a counterexample or disproof of B | A may not also support B |
 | `contradicts` | A and B cannot both hold (symmetric; write it once) | A may not also support B |
 
@@ -186,7 +218,7 @@ in the card's History or the claim's `summary`.
 | :--- | :--- |
 | `refuted` | its claim verdict is `refuted`, or something refutes it (a refuter whose own verdict is `refuted` does not count) |
 | `superseded` | a newer version exists; `latest` names the head |
-| `contested` | it contradicts an item that is neither refuted nor superseded |
+| `contested` | it is neither refuted nor superseded, and it contradicts an item that is neither (a contradiction is settled once one side is refuted or superseded) |
 | `undermined` | a premise somewhere upstream is refuted |
 | `stale_premise` | a premise somewhere upstream has a newer version |
 | `live` | none of the above |
@@ -200,12 +232,49 @@ that `chain` lists.
 also report (errors): dangling or malformed references, self-links,
 cross-kind supersession, supersession cycles, forks (two items superseding one),
 circular support/derivation, and an item that both supports and refutes or
-contradicts the same target. Warnings: a claim superseded by a link whose verdict
-is still `established`/`conditional`/`open`; a claim with verdict `superseded`
-and no superseder; an `established`/`conditional` claim refuted by a live item;
-a superseded card still open; a supersession chain whose head is refuted; a live
-head with a refuted premise; mutual refutation; and every contradiction between
-two live items.
+contradicts the same target. Warnings:
+
+- a claim superseded by a link whose verdict is still
+  `established`/`conditional`/`open`;
+- a claim with verdict `superseded` and no superseder, with its own message when
+  that claim supersedes something (the newer claim was given the old one's
+  verdict);
+- an `established`/`conditional` claim refuted by an item that counts;
+- a claim with verdict `refuted` that no counted item refutes, with its own
+  message when that claim refutes something (the disproof was given its
+  target's verdict). A disproof that was itself disproved by an item that counts
+  is a correct record and is not flagged: its own refutations are ignored;
+- an `open` claim that refutes something (a claim that refutes is settled; until
+  it is, the link to record is `contradicts`);
+- an item whose every refuter is itself refuted or superseded. A superseded
+  refuter is covered when its latest version restates the refutation and counts;
+- an `established`/`conditional` claim that `derives_from` a refuted item, or
+  whose premises (everything it derives from or is supported by) are all
+  refuted. A refuted supporter beside a live premise is not flagged; the
+  derived state `undermined` still shows it;
+- an `established` claim that `derives_from` an `open` or `conditional` claim;
+- a superseded card still open; a supersession chain whose head is refuted; a
+  card or decision that is the latest version and fails the same premise test
+  (a claim that is the latest version is covered by the line above);
+- each mutual refutation that is not settled (it is settled once exactly one of
+  the two claims carries the verdict `refuted`);
+- every contradiction between two live items;
+- two epics of the repository whose `supersedes` and `superseded_by` fields
+  disagree. The rule is the same: the epic that supersedes keeps its own
+  status, and the epic it replaces has `status: superseded` and names it in
+  `superseded_by`. Also flagged: an epic marked `superseded` that supersedes
+  another while nothing supersedes it, an epic replaced by two epics, and an
+  epic that names itself. An entry may name an epic by its EOS name, its folder
+  name or its `id`; an entry that names no epic of the repository is not
+  checked.
+
+A warning about labels is settled by correcting a record: change the verdict,
+add the missing link, restate a link on the latest version, or remove a link
+that no longer holds (with a History note that says why). A warning about a
+real conflict (two live items that contradict each other, an `established`
+claim that a counted item refutes) is settled by settling the question, then
+recording the outcome. The `refuted` state lists the
+refuters that count under `by` and the ones marked `refuted` under `ignored`.
 
 ### Links make the graphs
 
@@ -266,7 +335,7 @@ work it bears on.
   to one epic while all epics are loaded to resolve links.
 
 - **Dashboard:** with the module on, `epic.py site build` adds a **Reasoning** tab:
-  counts, relation errors, a chain explorer (premises, conclusions, latest version),
+  counts, relation errors and warnings, a chain explorer (premises, conclusions, latest version),
   supersession chains marked LIVE or DEAD, and a needs-review list (refuted,
   contested, undermined, stale premise). The Knowledge Graph colours relation edges.
   Without the module the tab does not exist.
@@ -305,13 +374,14 @@ PY eos/epic.py status S2-T1 blocked --epic $E --awaiting owner \
   --question "Accept assumption A for the test?" --note "needs a ruling"
 # owner answers -> append D-YYYYMMDD-01 to DECISIONS.md, then:
 PY eos/epic.py status S2-T1 in_progress --epic $E --clear-awaiting --note "A accepted (D-YYYYMMDD-01)"
-# write '## Refutation of H1' in $E/evidence/round1.md, add claim H1-REF (verdict refuted,
-# owners [S2-T1]) with the section's sha256, then:
+# write '## Refutation of H1' in $E/evidence/round1.md, add claim H1-REF (verdict established,
+# refutes [card:IDE-H1], owners [S2-T1]) with the section's sha256, then:
 PY eos/audit_state.py validate --epic $E
 PY eos/epic.py status S2-T1 done --epic $E --note "H1 refuted: H1-REF"
 PY eos/epic.py status IDE-H1 done --epic $E --note "settled by S2-T1: refuted (H1-REF)"
 PY eos/epic.py checkpoint --epic $E
-PY eos/audit_state.py lookup --epic $E --verdict refuted --format text
+PY eos/modules/theory/relations.py show IDE-H1 --epic $E    # state: refuted, by claim H1-REF
+PY eos/modules/theory/relations.py contested --epic $E      # every refuted, contested or undermined item
 
 # reasoning links: L2 derives from L1, L2 supports T1, a counterexample refutes L1
 # (cards S2-L1, S2-L2, S2-CX, S2-V1, S2-V2 created with epic.py new as above)

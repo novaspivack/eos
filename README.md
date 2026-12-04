@@ -87,8 +87,11 @@ plus code, not for code-only repositories.
   `contradicts` (symmetric). They appear as edges in the Knowledge Graph.
 - **Validation** inside `epic.py validate` / `checkpoint`: errors for dangling or malformed links, supersession
   cycles, forks (two items superseding one, so no single live head), circular support or derivation, and an item
-  that both supports and refutes the same target; warnings when a claim's verdict disagrees with its links, a
-  supersession chain ends in a refuted item, or two live items contradict each other.
+  that both supports and refutes the same target; warnings when a claim's verdict disagrees with its links (the
+  claim that holds a link keeps its own verdict: a refuting claim is `established`, a superseding claim is not
+  `superseded`, a claim derived from an open premise is at most `conditional`), an item's only refuters are
+  themselves refuted or superseded, a supersession chain ends in a refuted item, two live items contradict each
+  other, or two epics disagree about which supersedes which.
 - **Derived states, never verdicts:** `refuted`, `superseded`, `contested`, `undermined` (a premise upstream is
   refuted) and `stale_premise` (a premise upstream has a newer version) are computed on each query as review
   signals. Nothing propagates a proof or a refutation automatically.
