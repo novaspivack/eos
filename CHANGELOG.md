@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 — 2026-12-04
+
+Theory module: removes a contradiction in `THEORY_RULES.md` about the verdict of a
+refutation. §1 and §2 told users to give the claim that carries a counterexample or
+disproof the verdict `refuted`, while §4 (and `relations.py`) ignore any refuter
+whose own verdict is `refuted`, so a refutation recorded as instructed did not
+count. The rules now say: the refuting claim is `established` (or `conditional`)
+with a `refutes` link; `refuted` is the verdict of the item that was disproved. The
+§2 example, the verdict definitions and the hypothesis lifecycle (§3) are updated
+to match. `relations.py validate` now warns when a claim marked `refuted` itself
+refutes something. The test `test_claims_relations_verdict_dominance_and_knowledge_graph`
+covers the warning.
+
 ## 0.5.1 — 2026-12-04
 
 Fixes nondeterministic row order in the spec-coverage table of `generated/LEDGER.md`.

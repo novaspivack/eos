@@ -463,6 +463,9 @@ def check(g: Graph) -> tuple[list[str], list[str]]:
             live_refuters = [r for r in g.refuted_by.get(k, ()) if g.nodes[r].verdict != "refuted"]
             if live_refuters and n.verdict in ("established", "conditional"):
                 warnings.append(f"{k}: verdict {n.verdict} but refuted by {', '.join(live_refuters)}; review both")
+            if n.verdict == "refuted" and g.refutes.get(k):
+                warnings.append(f"{k}: verdict refuted but it refutes {', '.join(g.refutes[k])}; a refuting claim is "
+                                "established (or conditional), and a refuter marked refuted is ignored")
         if n.kind == "card" and has_succ and n.status in epic_mod.OPEN_STATUSES and n.status != "deferred":
             warnings.append(f"{k}: superseded by {', '.join(g.superseded_by[k])} but still {n.status}; close it")
         mutual = [r for r in g.refuted_by.get(k, ()) if k in g.refuted_by.get(r, ())]

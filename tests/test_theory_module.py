@@ -255,6 +255,22 @@ def test_claims_relations_verdict_dominance_and_knowledge_graph(theory_repo):
     assert ("claim/EPIC_001_THY/B-NEW", "derives_from", "card/EPIC_001_THY/S2-L1") in rels
     assert ("card/EPIC_001_THY/S2-V3", "supersedes", "card/EPIC_001_THY/S2-V2") in rels
 
+    # A refuting claim is established; one marked refuted is ignored as a refuter and flagged.
+    (reg / "claims.yaml").write_text(
+        "schema_version: 1\nupdated: '2026-12-03'\nclaims:\n"
+        + claim("B-OLD", "refuted", h_old, "Old bound")
+        + claim("B-NEW", "refuted", h_new, "New bound", "  refutes: [B-OLD]\n"),
+        encoding="utf-8")
+    res = _validate(theory_repo)
+    assert "claim/EPIC_001_THY/B-NEW: verdict refuted but it refutes claim/EPIC_001_THY/B-OLD" in res.stdout
+    (reg / "claims.yaml").write_text(
+        "schema_version: 1\nupdated: '2026-12-03'\nclaims:\n"
+        + claim("B-OLD", "refuted", h_old, "Old bound")
+        + claim("B-NEW", "established", h_new, "New bound", "  refutes: [B-OLD]\n"),
+        encoding="utf-8")
+    res = _validate(theory_repo)
+    assert "verdict refuted but it refutes" not in res.stdout
+
 
 # ---------------------------------------------------------------------------
 # Dashboard: the Reasoning tab exists only when the module is on

@@ -42,7 +42,7 @@ Placeholders below: `PY` is the repo's Python (`<PYTHON_BIN>`), `EOS` is
 | **Open question for a person** (needs a ruling) | the same section, plus the card set to `blocked`, awaiting that person; `STATE.md` lists it | — | `PY EOS/epic.py status <ID> blocked --epic EPIC --awaiting owner --question "..." --note "..."` |
 | **Note** (reading, derivation sketch, literature summary) | standing card; long text in the round folder or a `knowledge/` file the card links | `NOT`; tag `note` plus topic tags | `PY EOS/epic.py new NOT-<slug> --epic EPIC --title "..." --stage NOT --tags note <topic> --related <IDs>` |
 | **Derivation or proof** | the argument in a Markdown section of an evidence file; a work card owns it; a claim binds the section | `S<n>`; tag `proof` or `derivation` | write the section, then add the claim (§2) |
-| **Refutation or counterexample** | the same as a proof, with claim verdict `refuted`, plus a `refutes` link to what it refutes (§4); the hypothesis card is closed (§3) | tag `refutation` | write the section, add the claim, `REL relate <card> refutes <target> ...` |
+| **Refutation or counterexample** | the same as a proof: the refuting claim's verdict is `established` (or `conditional`), never `refuted`, plus a `refutes` link to what it refutes (§4); the refuted item, if it has a claim, gets verdict `refuted`; the hypothesis card is closed (§3) | tag `refutation` | write the section, add the claim, `REL relate <card> refutes <target> ...` |
 | **New version of a result, model, card or decision** | a new item with a `supersedes` link to the old one (§4); never edit the old one into the new | — | `REL relate <new card> supersedes <old card> --epic EPIC --note "..."` |
 | **Decision** (owner ruling, accepted assumption, choice of method) | `EPIC/_eos/DECISIONS.md`, append-only, `D-YYYYMMDD-NN`; cards that rely on it list it in `decisions:` | — | append the entry; add its ID with `--decisions` |
 | **Finding** (result, dead end, lead, prediction, method, datum) | a claim in `EPIC/_eos/audit/claims.yaml` bound to its source section; optional prose in `knowledge/` | — | §2 |
@@ -74,10 +74,11 @@ that carry the argument, bound by SHA-256:
 ```yaml
 - id: H1-REF
   title: X does not follow from Y
-  aliases: [H1]
-  verdict: refuted          # established | conditional | open | refuted | superseded
+  aliases: []
+  verdict: established      # established | conditional | open | refuted | superseded
   resolution: answered      # answered | partial | open
   summary: A counterexample at n=3 refutes the hypothesis that X follows from Y.
+  refutes: [H1]             # the hypothesis's claim, whose verdict becomes refuted
   reuse: Do not assume X from Y. The counterexample holds under assumptions A and B only.
   remaining: Whether a weaker form of X follows from Y is open.
   owners: [S2-T1]           # cards that must exist in this epic
@@ -96,7 +97,15 @@ Verdicts:
 - `conditional` — holds only under hypotheses that are still open; name them in
   `summary` and `remaining`.
 - `open` — stated, not settled.
-- `refuted` — the bound section carries a counterexample or disproof.
+- `refuted` — the claim itself has been disproved: something established refutes
+  it. Its bound section states the disproved claim; the disproof lives in the
+  refuting claim.
+
+A refutation is a result, so the claim that carries the counterexample or
+disproof is `established` (or `conditional`, if the disproof rests on open
+hypotheses), with a `refutes` link to the disproved item. Never mark the refuting
+claim `refuted`: the relation tools ignore a refuter whose own verdict is
+`refuted` (§4), so its refutation would not count.
 - `superseded` — replaced by a later claim; name it in `remaining`.
 
 Compute a section hash from the repo root:
@@ -131,8 +140,12 @@ Rules:
      (`moved` is refused inside one epic.)
    - *Another epic* (for example a repo-wide ideas backlog):
      `PY EOS/epic.py status IDE-<id> moved --epic BACKLOG_EPIC --moved-to TARGET_EPIC/<card> --note "..."`.
-3. **Settle it** by adding a claim owned by the test card, with verdict
-   `established`, `conditional` or `refuted`.
+3. **Settle it** by adding a claim owned by the test card. If the test
+   confirms the hypothesis, the claim states it with verdict `established` or
+   `conditional`. If the test disproves it, the claim states the disproof with
+   verdict `established` (or `conditional`) and a `refutes` link to the
+   hypothesis card or its claim; a hypothesis claim, if there is one, gets
+   verdict `refuted`.
 4. **Close the card**: `done` for a settled hypothesis either way, with the claim
    ID in its `## Remaining` or History note; `dropped` only when it was abandoned
    without a verdict. Never delete a hypothesis card, a refuted one included:
