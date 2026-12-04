@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 — 2026-12-03
+
+Adds the optional `theory` module (`modules/theory/`), off by default. Installed
+with `scripts/install.py --with-module theory` (fresh or `--upgrade`), which copies
+its rules and tools to `eos/modules/theory/` and adds `modules: [theory]` to the repo
+config together; a plain `--upgrade` refreshes installed modules and enables none.
+The module gives theory items (hypotheses, open questions, notes, proofs,
+refutations, findings) their homes, adds the relations `supersedes`, `supports`,
+`derives_from`, `refutes` and `contradicts` on cards and claims (decisions keep
+their `supersedes` field), validates them (dangling links, cycles, forks with no
+single live head, circular support, support-and-refute conflicts, verdict
+coherence warnings), emits them as knowledge-graph edges, and provides
+`relations.py latest | chain | heads | contested | show | relate | validate`. With
+the module off the core never imports it and behaves as before; the core gains
+only a generic module hook (`eos_config.module_hooks`) and one neutral line in
+`EOS_AGENT_RULES.md`.
+
 ## 0.4.1 — 2026-12-02
 
 Adds atomic cross-IDE card coordination (`epic.py claim` / `epic.py release` using

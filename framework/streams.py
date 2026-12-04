@@ -21,6 +21,15 @@ from typing import Any
 
 import yaml
 
+
+def _module_hooks_or_empty() -> list[Any]:
+    """Hooks of optional modules enabled in the repo config; [] when none is enabled or the config is unreadable."""
+    try:
+        import eos_config as _cfg
+        return _cfg.module_hooks()
+    except Exception:  # noqa: BLE001 — the dashboard must still build; `validate` reports module problems
+        return []
+
 import eos_config
 
 try:
@@ -842,6 +851,9 @@ def collect_repo_snapshot(
                         kg_edges.append({"from": claim_node_id, "to": f"card/{ep.name}/{owner_cid}", "rel": "owned_by"})
                     for dep_claim in claim.get("depends_on") or []:
                         kg_edges.append({"from": claim_node_id, "to": f"claim/{ep.name}/{dep_claim}", "rel": "depends_on"})
+                    for _hooks in _module_hooks_or_empty():
+                        if hasattr(_hooks, "claim_kg_edges"):
+                            kg_edges.extend(_hooks.claim_kg_edges(ep.name, claim))
             except Exception as exc:
                 parse_errors.append(f"{ep.name} audit: {exc}")
 
@@ -1029,6 +1041,10 @@ def collect_repo_snapshot(
                             "cross_epic": r_ep != ep.name,
                         })
                         kg_edges.append({"from": f"card/{uid}", "to": f"card/{r_uid}", "rel": "related"})
+
+            for _hooks in _module_hooks_or_empty():
+                if hasattr(_hooks, "card_kg_edges"):
+                    kg_edges.extend(_hooks.card_kg_edges(ep.name, card.id, card.meta))
 
             card_decisions = card.lst("decisions")
             for did in card_decisions:

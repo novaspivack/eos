@@ -219,6 +219,7 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 - [instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) — Recommended spec-first discipline, formal verification & fuzzing toolchain, MIT Axiomatic Design, and 3-layer agent rule architecture
 - [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) — 3-phase prompt for adopting EOS in an existing repo
 - [docs/INSTALLATION.md](docs/INSTALLATION.md) — Fresh install, `--with-starter`, rule wiring, and safe `--upgrade`
+- [modules/README.md](modules/README.md) — Optional modules (off by default); `theory` is for repositories that do theoretical reasoning, not code-only repositories
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation

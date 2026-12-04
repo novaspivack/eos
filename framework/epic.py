@@ -1027,7 +1027,11 @@ def validate_card_schema(card: Card) -> list[str]:
             errs.append(f"{name}: 'severity' {meta['severity']!r} must be one of {', '.join(SEVERITIES)} or null")
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
-    unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS))
+    module_keys = _module_card_keys()
+    for k in module_keys:
+        if k in meta and not (isinstance(meta[k], list) and all(isinstance(x, str) and x.strip() for x in meta[k])):
+            errs.append(f"{name}: '{k}' must be a list of non-empty strings (use [] for none)")
+    unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS) - set(module_keys))
     if unknown:
         errs.append(f"{name}: unknown front-matter keys {unknown} (allowed: {', '.join(FRONT_MATTER_ORDER)})")
     body_heads = {h.text.strip().lower() for h in parse_headings(card.body) if h.level == 2}
@@ -1035,6 +1039,27 @@ def validate_card_schema(card: Card) -> list[str]:
         if sec.lower() not in body_heads:
             errs.append(f"{name}: body is missing the '## {sec}' section")
     return errs
+
+
+def _module_card_keys() -> tuple[str, ...]:
+    """Card keys allowed by enabled optional modules; () when none is enabled (core behaviour unchanged)."""
+    try:
+        return eos_config.module_card_keys()
+    except eos_config.EosConfigError:
+        return ()  # reported once by _run_module_validators
+
+
+def _run_module_validators(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
+    """Run the validators of optional modules enabled in the repo config (none by default)."""
+    try:
+        hooks = eos_config.module_hooks()
+    except eos_config.EosConfigError as exc:
+        rep.errors.append(str(exc))
+        return
+    for mod in hooks:
+        run = getattr(mod, "validate", None)
+        if run is not None:
+            run(epic, cards, rep)
 
 
 def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
@@ -1150,6 +1175,7 @@ def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now
     rep.warnings.extend(check_worktree_hygiene(epic, cards))
 
     _run_validate_plugins(epic, cards, rep)
+    _run_module_validators(epic, cards, rep)
 
     try:
         expected = render_all(epic, cards)

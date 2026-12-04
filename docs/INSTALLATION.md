@@ -103,6 +103,26 @@ The installer deliberately offers no uninstall flag. Removing the tool must not 
 `_eos/` records or evidence. Public licensing and package-registry publication are
 separate decisions.
 
+## Optional modules
+
+Optional modules are off by default and are not copied by a plain install or
+upgrade. Install one only when the repository needs it; see
+[modules/README.md](../modules/README.md).
+
+- **`theory`:** for repositories that do theoretical reasoning, alone or with
+  code. Not for code-only repositories.
+
+```sh
+python scripts/install.py --destination /path/to/project --with-module theory            # fresh
+python scripts/install.py --destination /path/to/project --upgrade --with-module theory  # existing
+```
+
+`--with-module` copies the module's rules and tools to `eos/modules/<name>/`,
+adds `<name>` to the `modules:` line of `eos/eos_repo_config.yaml` (the only
+config line it touches), and prints the pointer line to add to the repo's agent
+instructions. Later plain `--upgrade` runs refresh installed modules. With no
+`modules:` entry the core never imports a module and validates exactly as before.
+
 ## Optional worktree examples
 
 The [worktree walkthrough](../examples/worktrees/README.md) is a separate Git 2.36+

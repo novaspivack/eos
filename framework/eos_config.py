@@ -251,3 +251,67 @@ def load_streams_config(
         "site": site_cfg,
         "auto_discover": auto_discover,
     }
+
+
+# ---------------------------------------------------------------------------
+# Optional modules (opt-in; see modules/README.md in the EOS source)
+# ---------------------------------------------------------------------------
+
+#: Optional modules EOS knows about. A module is active only when the repo config lists it under ``modules:``
+#: (for example ``modules: [theory]``); otherwise nothing from it is imported and core behaviour is unchanged.
+KNOWN_MODULES = ("theory",)
+
+
+def enabled_modules() -> list[str]:
+    """Module names listed under ``modules:`` in the repo config (a list, or a mapping of name -> true)."""
+    raw = load_config().get("modules")
+    if not raw:
+        return []
+    if isinstance(raw, dict):
+        return [str(k) for k, v in raw.items() if v]
+    if isinstance(raw, (list, tuple)):
+        return [str(x) for x in raw if x]
+    raise EosConfigError("repo config 'modules' must be a list of module names, e.g. modules: [theory]")
+
+
+def module_dir(name: str) -> Path | None:
+    """Folder of an installed optional module: ``<eos>/modules/<name>`` (installed copy) or ``<source>/modules/<name>``."""
+    here = Path(__file__).resolve().parent
+    for base in (here / "modules", here.parent / "modules"):
+        if (base / name / "hooks.py").is_file():
+            return base / name
+    return None
+
+
+_MODULE_HOOKS: dict[str, Any] = {}
+
+
+def module_hooks() -> list[Any]:
+    """Imported ``hooks`` of every enabled module; raises EosConfigError for an unknown or uninstalled module."""
+    out = []
+    for name in enabled_modules():
+        if name not in KNOWN_MODULES:
+            raise EosConfigError(f"repo config lists unknown module {name!r} (known: {', '.join(KNOWN_MODULES)})")
+        if name not in _MODULE_HOOKS:
+            folder = module_dir(name)
+            if folder is None:
+                raise EosConfigError(
+                    f"module {name!r} is enabled in the repo config but not installed; run "
+                    f"scripts/install.py --destination <repo> --upgrade --with-module {name}")
+            import importlib.util
+            import sys as _sys
+            spec = importlib.util.spec_from_file_location(f"eos_module_{name}_hooks", folder / "hooks.py")
+            mod = importlib.util.module_from_spec(spec)
+            _sys.modules[spec.name] = mod
+            spec.loader.exec_module(mod)  # type: ignore[union-attr]
+            _MODULE_HOOKS[name] = mod
+        out.append(_MODULE_HOOKS[name])
+    return out
+
+
+def module_card_keys() -> tuple[str, ...]:
+    """Extra card front-matter keys that enabled modules allow (empty when no module is enabled)."""
+    keys: list[str] = []
+    for mod in module_hooks():
+        keys.extend(getattr(mod, "CARD_KEYS", ()))
+    return tuple(keys)
