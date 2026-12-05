@@ -46,3 +46,16 @@ Open questions for a person are not entries here: put them on the card they bloc
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** Chat decision 2026-12-05 16:08 ET (Crucible C03).
+
+## D-20261205-03 — Keep EOS repo `specs/` tracked and public with CI secret/hygiene guard
+
+- **date/time (ET):** 2026-12-05 16:27
+- **by:** Project Owner
+- **decision:** Keep `specs/` in `novaspivack/eos` tracked and public as a live dogfooding showcase (never copied by `scripts/install.py` into consumer repos), protected by an automated secret/credential and private-leak check in `scripts/check_eos_invariants.py`. Any personal or confidential scratch notes must remain strictly in gitignored local files.
+- **verbatim:** Decision approved.
+- **rationale:** Audited 100% clean of confidential references; public roadmap dogfooding demonstrates EOS in production while an automated CI hygiene check prevents accidental leaks in future cards.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat decision 2026-12-05 16:27 ET.
