@@ -1,0 +1,60 @@
+# 004_000_UXG — Dashboard Human Inbox Rail, Chronology Timeline, Screenshot/JSON Export, Governance UI & Open-Source Polish
+
+> **Scope & Authority:** Governing design specification for `EPIC_004_UXG` (synthesized from Crucible `C03` + `C01`/`C02`). Builds on `EPIC_002_SEC` and `EPIC_003_SYN`. Live status lives exclusively in `_eos/STATE.md`, `_eos/generated/DAG.md`, and `_eos/work/S*.md`.
+
+---
+
+## 1. Wave 1 — Board Priority Rail & Multi-User Governance UI (`S1-01`, `S1-02`)
+
+### `S1-01` — Asymmetric 2-Column Board Workspace: Human Attention Inbox & Moderation Rail
+- Evolve `.board-section-grid` to `minmax(0, 1.35fr) minmax(0, 1fr)` on desktop (`>=1120px`), stacking with the **Human Control Rail FIRST** on narrow screens (`<1120px`):
+  1. **Direct to You / Human Attention Panel (top of right rail, amber/crimson border when unread > 0):**
+     - Collects messages addressed to `@owner`, `@leader`, `@humans`, `@<current_handle>` (or `previous_handles`), any reply in a human thread, agent pause check-ins posted after `control.paused_at`, and `needs_human` / `escalation` messages.
+     - Tracks read state via `.eos-board/cursors.json` (`human:<handle>`) + `POST /api/board/ack`, exposing `unread_human_count` in `collect_board_snapshot()` and surfacing a distinct amber unread dot on the `Board & Presence` tab pill visible from every tab.
+     - Each item offers 1-click **Reply** (prefills Compose directly below) and **Ack / Mark Read**; collapses to a single compact status line when `0` unread/active items exist.
+  2. **Moderation Queue Panel (right rail, visible only when `pending_moderation` exists):**
+     - Leader sees **Approve & Send**, **Edit & Approve**, and **Reject (with note)** (`POST /api/board/moderate`); contributors see their own pending/rejected submissions.
+  3. **Compose Panel & Active Reservations** below in the right rail, with an inline paused-mode banner reminding the user that messages posted during Pause request check-ins only and will NOT resume swarms.
+  4. **Main Cross-Session Agent Stream (left column):** Retains complete chronological history with a `Human / Escalations` filter chip and optional `Agent-only` toggle.
+
+### `S1-02` — Identity & Governance Modal (`@handle ★ Leader`)
+- Replace hardcoded `"owner"` actor strings across `app.js` and `eos_site.py` with the resolved local handle (`~/.eos/settings.json` / `.eos-local/identity.json`).
+- Add `@<handle> ★ Leader` (or `@<handle> · Member`) pill in the Board control bar opening the **Identity & Governance** modal:
+  - Collision-checked handle input with live availability check (`POST /api/board/identity`, atomic `board_lock`, `409 handle_conflict` on race, preserves `previous_handles`).
+  - Team table (`Handle`, `Display Name`, `Role`, `Host`, `Last Seen`) with Leader controls (Authorize/Revoke, Transfer Leadership confirmation).
+  - 3-option Messaging Policy radio cards (`all_authorized`, `moderated`, `leader_only`).
+  - Compact read-only **Local Device Capacity** summary (from `eos_device.py`).
+
+---
+
+## 2. Wave 2 — Unified Chronology Timeline & Zero-CDN Screenshot / Export (`S2-01`, `S2-02`)
+
+### `S2-01` — `ET`→`UTC` Normalization & `#tab-chronology` Timeline Tab
+- In `framework/streams.py`, parse card `## History` lines, append-only Decisions (adding `"by": dec.fields.get("by", "")`), Owner Inbox entries (queued + acked), and epic checkpoints, normalizing `America/New_York` (`ET`) timestamps via `ZoneInfo` into ISO-8601 `ts_utc` (`chronology_static`) with zero on-disk schema changes.
+- In `app.js`, merge `SNAP.chronology_static` live with `SNAP.board` events (`messages`, `control` pauses/resumes deduplicated against auto-broadcasts, `archives` as collapsible milestones, `recently_completed`, `reservations`) so 3s `refreshBoardLive()` keeps Chronology live automatically.
+- Render **`Chronology`** tab (`#tab-chronology`, between `Decisions & Audit` and `Board & Presence`): day-grouped vertical rail, semantic color dots, type filter chips (`All`, `Cards & Claims`, `Decisions`, `Owner Inbox`, `Board`, `Pause / Resume`, `Checkpoints & Archives`), Epic/Actor/Date-window filters, search, pagination (`150` + Show More), and 1-click **Export JSON** & **Export Markdown**.
+
+### `S2-02` — Zero-CDN 1-Click Screenshot Copy & Uniform Export Menu Across All Tabs
+- **Vector Graph Capture (DAG & Knowledge Graph — 100% reliable PNG + SVG):**
+  - Deep-clone `<svg>`, resolve all CSS custom properties (`var(--*)`) and `color-mix(...)` from `getComputedStyle(document.documentElement)` into an embedded `<defs><style>` + solid theme backdrop `<rect>`, offer **Copy View PNG** & **Copy Full Graph PNG** (DAG), rasterize at `2×` Retina (clamped `<= 4096px` / `<= 16M px`), call `navigator.clipboard.write([new ClipboardItem({"image/png": blobPromise})])` synchronously inside the click gesture (Safari-safe!), and fall back cleanly to `.png` download if clipboard is blocked (`file://`).
+- **HTML Tabs Capture (Progressive Zero-Broken-Image Fallback):**
+  - Layer A: Clone active tab panel with flattened active-theme CSS tokens + live input values inside `<svg><foreignObject>` → `2×` Canvas → Clipboard/PNG (Chrome/Edge/Firefox).
+  - Layer B: If `<foreignObject>` taints canvas (Safari/WebKit), never copy a blank image — automatically offer clean `@media print` PDF/Print OR lossless standalone single-tab `.html` download with honest toast feedback.
+- **Uniform `Export ▾` Menu on Every Tab (+ `⌘K` Command Palette actions):**
+  - Pure `buildTabExportPayload(tabName)` returning `{schema_version, exported_at, repo_id, tab, active_filters, data}` for **Copy Screenshot (PNG)**, **Download SVG** (graphs), **Export Tab JSON**, **Export Tab Markdown**, and **Full Snapshot JSON**.
+
+---
+
+## 3. Wave 3 — Fork-Safe Upgrade Guard, Community PR Readiness & `v0.7.0` Polish (`S3-01`, `S3-02`)
+
+### `S3-01` — Fork-Safe `EOS_MANIFEST.json` & Opt-In `epic.py upgrade-check`
+- **Hard Rule:** EOS **NEVER** auto-pulls or auto-overwrites `eos/` silently (prevents supply-chain risk, mid-swarm breakage, and overwriting custom user forks).
+- `scripts/install.py` writes `eos/EOS_MANIFEST.json` (`eos_version`, `installed_at`, `upstream_repo`, `file_sha256`).
+- On `--upgrade`, hash existing `eos/` files against `EOS_MANIFEST.json`: refuse loudly if any shipped file was locally modified (listing exact customized files) or if any card in the repo is actively `in_progress`, unless `--force` is explicitly passed.
+- Add strictly opt-in read-only `epic.py upgrade-check` (`updates.check_enabled: false` default) that compares `EOS_VERSION` against latest upstream tag and prints a non-mutating upgrade command.
+
+### `S3-02` — Safe Community PR Infrastructure, Multi-Agent Credits & `v0.7.0` Release Sync
+- Add `.github/workflows/ci.yml` (`on: [push, pull_request]` ONLY — never `pull_request_target`, `permissions: { contents: read }`, SHA-pinned actions, `fetch-depth: 0`, Python `3.10–3.13` Linux + `3.12` macOS, offline `pytest`, AST zero-dep/dangerous-API/Unicode-tag security ratchets, `validate --strict`, `stale --strict`, and `site build` smoke test).
+- Add `.github/CODEOWNERS`, `CONTRIBUTING.md` (reflecting Nova's chosen CLA vs. AGPL-3.0+DCO decision and uniform commit attribution convention), `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`, and `SECURITY.md`.
+- Add **"Credits & Multi-Agent Provenance"** in `README.md` (crediting Nova Spivack and listing **Antigravity** first as primary builder alongside **Claude Code**, **Codex**, and **Grok Build (formerly Cursor)**) + CI/license badges.
+- Synchronize `framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `CHANGELOG.md`, `examples/showcase-demo/eos/demo_board.json`, and capture visually verified Dark + Light + Mobile (`390×844`) screenshots (keeping `docs/images/eos-cover.png` untouched).

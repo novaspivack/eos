@@ -1,11 +1,21 @@
-# EOS Home — Epic Operating System Source Repository
+# EOS Home
 
-> This repo dogfoods EOS inside `specs/`. Running `scripts/install.py` copies only `framework/` and `instructions/`, so these roadmap cards never leak into target repositories.
+Short project handoff for humans and AI agents working on the `novaspivack/eos` repository.
 
-## Active Epic
+## Active Roadmap Epics (v0.7 Series — Crucible-Validated)
 
-- **Active Epic:** `specs/EPIC_001_EOS` — EOS Core Roadmap & Open-Source Release Prep
-- **Deferred Ideas:** `specs/DEFERRED/EPIC_002_IDE`
-- **Watchlist:** `specs/WATCHLIST.md`
-- **Next Authorized Action:** Finish `S2-03` (README, screenshots, GNU AGPLv3 license) and review `S3-01` before publishing.
-- **Launch Live Dashboard:** `python framework/epic.py site serve --writable --port 8765`
+1. **`specs/EPIC_002_SEC`** — *Metaswarm Security Hardening, Multi-User Trust & Device Capacity Guardrails* (7 cards: `S1-01..S1-02`, `S2-01..S2-03`, `S3-01..S3-02`) — **Execute first** (P0 security + zero-nested-lock foundation).
+2. **`specs/EPIC_003_SYN`** — *Live Kanban Queue-Sync, Pause-Mode Check-Ins & Multi-User Directive Resolution* (4 cards: `S1-01..S1-02`, `S2-01..S2-02`) — **Execute second** (depends on `EPIC_002_SEC/S1-02`).
+3. **`specs/EPIC_004_UXG`** — *Dashboard Human Inbox Rail, Chronology Timeline, Screenshot/JSON Export, Governance UI & Open-Source Polish* (6 cards: `S1-01..S1-02`, `S2-01..S2-02`, `S3-01..S3-02`) — **Execute third** (final `v0.7.0` release & CI/PR polish).
+
+## Completed Baseline Epic
+
+- **`specs/EPIC_001_EOS`** — Core EOS v0.1 → v0.6.2 (12/14 done; 2 optional future docs cards remaining).
+
+## Local Dashboard & Validation
+
+```bash
+python3 framework/epic.py site serve --writable --port 8765
+python3 -m pytest -q
+python3 framework/epic.py stale --strict
+```
