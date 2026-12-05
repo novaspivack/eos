@@ -14,7 +14,9 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "framework"))
+import eos_config
 import eos_device
+import epic as epic_mod
 
 
 def _fake_completed(stdout: str = "", returncode: int = 0) -> SimpleNamespace:
@@ -415,4 +417,356 @@ def test_real_detection_corrupt_cache_and_iso_ttl(monkeypatch, tmp_path):
     )
     assert not ok
     assert len(reasons) == 6
+
+
+# ---------------------------------------------------------------------------
+# Integration tests: framework/epic.py wiring (S2-03 Part 2)
+# ---------------------------------------------------------------------------
+
+
+def _init_epic_for_device_tests(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str = "dev_repo",
+) -> tuple[Path, Path, epic_mod.Epic]:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    epic_mod.clear_path_caches()
+
+    repo = tmp_path / name
+    repo.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Device Tester"], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "device@example.com"], check=True, capture_output=True, text=True)
+
+    ep_dir = repo / "specs" / "EPIC_001_DEV"
+    epic_mod.init_epic(ep_dir, "EPIC_001_DEV", "Device Capacity Integration Epic", light=True, scope="Device test scope")
+    ep = epic_mod.load_epic(ep_dir)
+    return home, repo, ep
+
+
+def _write_card_with_resources(
+    ep: epic_mod.Epic,
+    card_id: str,
+    title: str,
+    resources_yaml: str | None = None,
+) -> Path:
+    epic_mod.new_card(ep, card_id, title, "S1", scope="Test scope.")
+    card_path = ep.work / f"{card_id}.md"
+    if resources_yaml is not None:
+        text = card_path.read_text(encoding="utf-8")
+        head, sep, rest = text.partition("\n---\n")
+        assert sep == "\n---\n"
+        card_path.write_text(f"{head}\n{resources_yaml.rstrip()}\n---\n{rest}", encoding="utf-8")
+    return card_path
+
+
+def test_epic_validate_resources_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _home, repo, ep = _init_epic_for_device_tests(tmp_path, monkeypatch, "val_repo")
+    _write_card_with_resources(
+        ep,
+        "S1-01",
+        "Valid resources card",
+        (
+            "resources:\n"
+            "  tier: heavy\n"
+            "  min_ram_gb: 16\n"
+            "  min_disk_gb: 10.5\n"
+            "  min_cpu_cores: 4\n"
+            "  gpu_required: false\n"
+            "  min_vram_gb: 0\n"
+            "  docker_required: true\n"
+            "  estimated_minutes: 30"
+        ),
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True, text=True)
+
+    capsys.readouterr()
+    assert epic_mod.main(["validate", "--epic", str(ep.root)]) == 0
+    out = capsys.readouterr().out
+    assert "OK:" in out
+
+    # Malformed resources: invalid tier, unknown key, negative number, wrong types
+    _write_card_with_resources(
+        ep,
+        "S1-02",
+        "Invalid tier and unknown key",
+        "resources:\n  tier: ultra\n  bogus_key: 1\n  min_ram_gb: -4\n  gpu_required: \"yes\"",
+    )
+    _write_card_with_resources(
+        ep,
+        "S1-03",
+        "Wrong top-level resources type",
+        "resources: heavy",
+    )
+
+    capsys.readouterr()
+    assert epic_mod.main(["validate", "--epic", str(ep.root)]) == 1
+    err_out = capsys.readouterr().out
+    assert "S1-02.md" in err_out
+    assert "resources.tier" in err_out
+    assert "unknown key(s)" in err_out
+    assert "min_ram_gb" in err_out
+    assert "gpu_required" in err_out
+    assert "S1-03.md" in err_out
+    assert "resources must be a mapping" in err_out
+
+
+def test_epic_cli_device_detect_and_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home, repo, _ep = _init_epic_for_device_tests(tmp_path, monkeypatch, "cli_dev_repo")
+    subprocess_calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        subprocess_calls.append(list(cmd))
+        if cmd == ["docker", "info"]:
+            return _fake_completed("Server Version: 26.0\n", 0)
+        if cmd[:2] == ["sysctl", "-n"] and cmd[2] == "hw.memsize":
+            return _fake_completed(str(32 * (1024 ** 3)) + "\n", 0)
+        if cmd[0] == "nvidia-smi":
+            return _fake_completed("NVIDIA A10, 24576\n", 0)
+        return _fake_completed("", 1)
+
+    monkeypatch.setattr(eos_device.subprocess, "run", fake_run)
+
+    # 1. device detect (text)
+    capsys.readouterr()
+    assert epic_mod.main(["device", "detect", "--repo", str(repo)]) == 0
+    text_out = capsys.readouterr().out
+    assert "Device Capacity Profile" in text_out
+    assert "Saved device profile to" in text_out
+    gpath = home / ".eos" / "device_profile.json"
+    assert gpath.is_file()
+    if os.name != "nt":
+        assert stat.S_IMODE(gpath.stat().st_mode) == 0o600
+    assert any(c == ["docker", "info"] for c in subprocess_calls)
+
+    # 2. device detect --json
+    capsys.readouterr()
+    assert epic_mod.main(["device", "detect", "--repo", str(repo), "--json"]) == 0
+    detect_json = json.loads(capsys.readouterr().out)
+    assert detect_json["docker_available"] is True
+    assert detect_json["max_tier"] == "unrestricted"
+    assert detect_json["cpu_cores"] >= 1
+
+    # 3. Per-repo override + device show (never invokes docker)
+    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
+    (repo / ".eos-local" / "device_profile.json").write_text(
+        json.dumps({"max_tier": "standard", "ram_gb": 16.0}),
+        encoding="utf-8",
+    )
+    subprocess_calls.clear()
+
+    capsys.readouterr()
+    assert epic_mod.main(["device", "show", "--repo", str(repo)]) == 0
+    show_text = capsys.readouterr().out
+    assert "max_tier:     standard" in show_text
+    assert "local override active" in show_text
+    assert all("docker" not in c for c in subprocess_calls)
+
+    capsys.readouterr()
+    assert epic_mod.main(["device", "show", "--repo", str(repo), "--json"]) == 0
+    show_json = json.loads(capsys.readouterr().out)
+    assert show_json["max_tier"] == "standard"
+    assert show_json["ram_gb"] == 16.0
+    assert all("docker" not in c for c in subprocess_calls)
+
+
+def test_epic_ready_warning_and_fit_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _home, repo, ep = _init_epic_for_device_tests(tmp_path, monkeypatch, "ready_repo")
+
+    # Fast-path check: when no todo card has resources:, ready does not touch device_profile.json
+    _write_card_with_resources(ep, "S1-01", "Plain solo card")
+    load_calls: list[bool] = []
+    orig_load = eos_device.load_effective_device_profile
+
+    def spy_load(repo_root=None, *, allow_detect=False, ttl_seconds=eos_device.DEFAULT_TTL_SECONDS):
+        load_calls.append(allow_detect)
+        return orig_load(repo_root, allow_detect=allow_detect, ttl_seconds=ttl_seconds)
+
+    monkeypatch.setattr(eos_device, "load_effective_device_profile", spy_load)
+    capsys.readouterr()
+    assert epic_mod.main(["ready", "--epic", str(ep.root)]) == 0
+    plain_out = capsys.readouterr().out
+    assert "S1-01\t[- / -]\tPlain solo card" in plain_out
+    assert "exceeds local capacity" not in plain_out
+    assert load_calls == []
+
+    # Save constrained global profile
+    eos_device.save_device_profile(
+        {
+            "cpu_cores": 4,
+            "ram_gb": 16.0,
+            "disk_free_gb": 50.0,
+            "gpu": {"available": False, "name": None, "vram_gb": None},
+            "docker_available": False,
+            "max_tier": "standard",
+            "detected_epoch": time.time(),
+        }
+    )
+
+    _write_card_with_resources(ep, "S1-02", "Fits light card", "resources:\n  tier: light\n  min_ram_gb: 8")
+    _write_card_with_resources(ep, "S1-03", "Exceeds GPU card", "resources:\n  tier: heavy\n  min_ram_gb: 64\n  gpu_required: true")
+    _write_card_with_resources(ep, "S1-04", "Exceeds Docker card", "resources:\n  docker_required: true")
+
+    # Without --fit-local: all 4 cards appear, exceeding cards get warning annotation, profile loaded once with allow_detect=False
+    load_calls.clear()
+    capsys.readouterr()
+    assert epic_mod.main(["ready", "--epic", str(ep.root)]) == 0
+    out_all = capsys.readouterr().out
+    assert load_calls == [False]
+    lines_by_id = {ln.split("\t", 1)[0]: ln for ln in out_all.splitlines() if ln.startswith("S1-")}
+    assert set(lines_by_id) == {"S1-01", "S1-02", "S1-03", "S1-04"}
+    assert "exceeds local capacity" not in lines_by_id["S1-01"]
+    assert "exceeds local capacity" not in lines_by_id["S1-02"]
+    assert "[exceeds local capacity:" in lines_by_id["S1-03"]
+    assert "[exceeds local capacity:" in lines_by_id["S1-04"]
+
+    # JSON output includes fits_local and capacity_warnings
+    load_calls.clear()
+    capsys.readouterr()
+    assert epic_mod.main(["ready", "--epic", str(ep.root), "--json"]) == 0
+    ready_json = json.loads(capsys.readouterr().out)
+    assert ready_json["count"] == 4
+    by_id = {row["id"]: row for row in ready_json["cards"]}
+    assert by_id["S1-01"]["fits_local"] is True and by_id["S1-01"]["capacity_warnings"] == []
+    assert by_id["S1-03"]["fits_local"] is False and by_id["S1-03"]["capacity_warnings"]
+
+    # With --fit-local: only S1-01 and S1-02 remain; profile loaded once with allow_detect=False
+    load_calls.clear()
+    capsys.readouterr()
+    assert epic_mod.main(["ready", "--epic", str(ep.root), "--fit-local"]) == 0
+    out_fit = capsys.readouterr().out
+    assert load_calls == [False]
+    assert "S1-01" in out_fit and "S1-02" in out_fit
+    assert "S1-03" not in out_fit and "S1-04" not in out_fit
+
+    # Python API ready_cards(..., fit_local=True)
+    cards, _ = epic_mod.load_cards(ep)
+    fit_ids = [c.id for c in epic_mod.ready_cards(cards, fit_local=True, repo_root=repo)]
+    assert fit_ids == ["S1-01", "S1-02"]
+
+
+def test_claim_card_fast_path_no_resources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _home, _repo, ep = _init_epic_for_device_tests(tmp_path, monkeypatch, "claim_fast_repo")
+    _write_card_with_resources(ep, "S1-01", "Standard card without resources")
+    _write_card_with_resources(ep, "S1-02", "Card with empty resources mapping", "resources: {}")
+
+    def forbid_load(*args, **kwargs):
+        raise AssertionError("load_effective_device_profile must NOT be called when card has no resources:")
+
+    monkeypatch.setattr(eos_device, "load_effective_device_profile", forbid_load)
+
+    epic_mod.claim_card(ep, "S1-01", agent="worker-fast-1")
+    epic_mod.claim_card(ep, "S1-02", agent="worker-fast-2")
+    assert epic_mod.parse_card(ep.work / "S1-01.md").status == "in_progress"
+    assert epic_mod.parse_card(ep.work / "S1-02.md").status == "in_progress"
+
+
+def test_claim_card_capacity_guard_lock_order_and_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import contextlib
+
+    _home, repo, ep = _init_epic_for_device_tests(tmp_path, monkeypatch, "claim_guard_repo")
+    eos_device.save_device_profile(
+        {
+            "cpu_cores": 8,
+            "ram_gb": 16.0,
+            "disk_free_gb": 100.0,
+            "gpu": {"available": False, "name": None, "vram_gb": None},
+            "docker_available": True,
+            "max_tier": "unrestricted",
+            "detected_epoch": time.time(),
+        }
+    )
+
+    _write_card_with_resources(
+        ep,
+        "S1-01",
+        "Heavy GPU training card",
+        "resources:\n  tier: gpu\n  min_ram_gb: 512\n  gpu_required: true",
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True, text=True)
+
+    # Track epic_lock state to verify load_effective_device_profile ALWAYS runs outside epic_lock
+    epic_lock_held = False
+    orig_epic_lock = epic_mod.epic_lock
+    orig_load = eos_device.load_effective_device_profile
+    observed_calls: list[tuple[bool, bool]] = []
+
+    @contextlib.contextmanager
+    def tracked_epic_lock(e: epic_mod.Epic):
+        nonlocal epic_lock_held
+        epic_lock_held = True
+        try:
+            with orig_epic_lock(e):
+                yield
+        finally:
+            epic_lock_held = False
+
+    def spy_load(repo_root=None, *, allow_detect=False, ttl_seconds=eos_device.DEFAULT_TTL_SECONDS):
+        observed_calls.append((epic_lock_held, allow_detect))
+        assert not epic_lock_held, "load_effective_device_profile must NEVER run inside epic_lock!"
+        assert allow_detect is False
+        return orig_load(repo_root, allow_detect=allow_detect, ttl_seconds=ttl_seconds)
+
+    monkeypatch.setattr(epic_mod, "epic_lock", tracked_epic_lock)
+    monkeypatch.setattr(eos_device, "load_effective_device_profile", spy_load)
+
+    # 1. Python API refuses with CapacityExceededError and leaves card untouched
+    with pytest.raises(eos_device.CapacityExceededError) as exc_info:
+        epic_mod.claim_card(ep, "S1-01", agent="worker-1")
+    assert exc_info.value.card_id == "S1-01"
+    assert "--override-capacity" in str(exc_info.value)
+    assert observed_calls == [(False, False)]
+    c_before = epic_mod.parse_card(ep.work / "S1-01.md")
+    assert c_before.status == "todo" and c_before.opt("agent") is None
+
+    # 2. CLI refuses cleanly (exit 1, clear --override-capacity hint on stderr)
+    capsys.readouterr()
+    rc = epic_mod.main(["claim", "S1-01", "--epic", str(ep.root), "--agent", "worker-1"])
+    assert rc == 1
+    cli_err = capsys.readouterr().err
+    assert "ERROR:" in cli_err
+    assert "--override-capacity" in cli_err
+
+    # 3. CLI with --override-capacity succeeds, logs override in ## History, and preserves valid YAML
+    capsys.readouterr()
+    rc_ok = epic_mod.main(
+        [
+            "claim",
+            "S1-01",
+            "--epic",
+            str(ep.root),
+            "--agent",
+            "worker-1",
+            "--override-capacity",
+            "--note",
+            "Running on remote A100 node",
+        ]
+    )
+    assert rc_ok == 0
+    c_after = epic_mod.parse_card(ep.work / "S1-01.md")
+    assert c_after.status == "in_progress"
+    assert c_after.opt("agent") == "worker-1"
+    assert c_after.resources == {"tier": "gpu", "min_ram_gb": 512, "gpu_required": True}
+    history_sec = epic_mod.section_text(c_after.body, "History") or ""
+    assert "Running on remote A100 node" in history_sec
+    assert "[capacity override:" in history_sec
+
+    rep = epic_mod.validate(ep)
+    assert rep.ok, rep.errors
+
 

@@ -75,6 +75,7 @@ import yaml
 
 from _atomic import atomic_write_text
 import eos_config
+import eos_device
 from eos_version import EOS_VERSION
 
 ET = ZoneInfo("America/New_York")
@@ -110,7 +111,7 @@ OPTIONAL_KEYS = (
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
-    "papers", "change_status", "audit_papers", "paper_status",
+    "papers", "change_status", "audit_papers", "paper_status", "resources",
 )
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
@@ -127,7 +128,7 @@ FRONT_MATTER_ORDER = (
     "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
-    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "updated",
+    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "updated", "resources",
 )
 
 PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not restate the design.>"
@@ -526,6 +527,15 @@ class Card:
     def is_open(self) -> bool:
         return self.status in OPEN_STATUSES
 
+    @property
+    def resources(self) -> Any:
+        return self.meta.get("resources")
+
+
+def _has_resources(resources: Any) -> bool:
+    """Return True when a card declares a non-empty ``resources:`` constraint."""
+    return resources is not None and resources != {}
+
 
 def parse_card(path: Path) -> Card:
     text = path.read_text(encoding="utf-8")
@@ -858,10 +868,19 @@ def is_card_held(card: Card) -> bool:
     return card.meta.get("hold") is True
 
 
-def ready_cards(cards: dict[str, Card], lane: str | None = None, stream: str | None = None,
-                follow: dict[str, str | None] | None = None) -> list[Card]:
+def ready_cards(
+    cards: dict[str, Card],
+    lane: str | None = None,
+    stream: str | None = None,
+    follow: dict[str, str | None] | None = None,
+    *,
+    fit_local: bool = False,
+    device_profile: dict[str, Any] | None = None,
+    repo_root: Path | None = None,
+) -> list[Card]:
     """Todo cards whose dependencies are all done and not held; sorted by priority (lower first) then card order."""
     out = []
+    loaded_profile = device_profile
     for idx, c in enumerate(cards.values()):
         if c.status != "todo" or is_ledger_card(c) or is_card_held(c):
             continue
@@ -871,6 +890,14 @@ def ready_cards(cards: dict[str, Card], lane: str | None = None, stream: str | N
             continue
         if stream is not None and (c.opt("stream") or "") != stream:
             continue
+        if fit_local and _has_resources(c.resources):
+            if loaded_profile is None:
+                loaded_profile = eos_device.load_effective_device_profile(
+                    repo_root, allow_detect=False
+                )
+            fits, _reasons = eos_device.check_card_capacity(c.resources, loaded_profile)
+            if not fits:
+                continue
         prio = card_priority(c)
         sort_key = (0, prio, idx) if prio is not None else (1, 0, idx)
         out.append((sort_key, c))
@@ -1050,6 +1077,9 @@ def validate_card_schema(card: Card) -> list[str]:
             errs.append(f"{name}: 'severity' {meta['severity']!r} must be one of {', '.join(SEVERITIES)} or null")
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
+    if "resources" in meta and meta["resources"] is not None:
+        for rerr in eos_device.validate_card_resources(meta["resources"]):
+            errs.append(f"{name}: {rerr}")
     module_keys = _module_card_keys()
     for k in module_keys:
         if k in meta and not (isinstance(meta[k], list) and all(isinstance(x, str) and x.strip() for x in meta[k])):
@@ -2577,13 +2607,16 @@ def claim_card(
     owns_paths: list[str] | None = None,
     strict_paths: bool = False,
     allow_overlap: bool = False,
+    override_capacity: bool = False,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
     - Automatically resolves linked ``git worktree`` invocations onto the primary checkout's shared
       ``_eos/`` via ``git rev-parse --git-common-dir`` so claims remain globally visible.
-    - Refuses with ``CardClaimedError`` if another agent/IDE already holds the card, and refuses
-      with ``EosError`` if the card is on owner hold or already closed (``done``/``moved``/``dropped``).
+    - Refuses with ``CardClaimedError`` if another agent/IDE already holds the card,
+      ``CapacityExceededError`` if the card's ``resources:`` exceed local device capacity
+      (unless ``override_capacity=True``), and ``EosError`` if the card is on owner hold or
+      already closed (``done``/``moved``/``dropped``).
     - Zero-nested-lock invariant: ``epic_lock`` is completely released before acquiring ``board_lock``
       in ``eos_board.record_presence()``, which linearizably re-checks pause state and path
       reservations and rolls back the card claim under a fresh ``epic_lock`` if a race is lost.
@@ -2591,6 +2624,8 @@ def claim_card(
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise EosError("--agent is required when claiming a card")
+    if not note.strip():
+        raise EosError("--note must not be empty")
     import eos_board as _eos_board
 
     target_epic = resolve_shared_epic_for_claim(epic)
@@ -2603,128 +2638,169 @@ def claim_card(
     enforce_across_worktrees = bool(strict_paths or eos_config.strict_path_locks())
     pre_claim_text: str | None = None
 
-    with epic_lock(target_epic):
-        path = target_epic.work / f"{card_id}.md"
-        if not path.exists():
-            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
-        card = parse_card(path)
-        if card.error:
-            raise EosError(f"{path.name}: {card.error}")
-        if card.status in ("done", "moved", "dropped"):
-            raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
-        if is_card_held(card):
-            reason = card.opt("hold_reason")
-            suffix = f" ({reason})" if reason else ""
-            raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
-        if is_card_claimed(card):
-            holder = claimed_by(card) or "another agent"
-            if holder != clean_agent:
-                raise CardClaimedError(
-                    card_id,
-                    holder,
-                    f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
-                )
-            was_already_claimed = True
-        else:
-            # Fast unlocked pre-check while emergency Metaswarm pause is active
-            # (an active holder expanding owns_paths on its own already-claimed card is allowed so it can finish cleanly).
-            try:
-                _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
-            except _eos_board.BoardPausedError as exc:
-                raise EosError(str(exc)) from exc
-        effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
-        effective_wt = worktree or card.opt("worktree")
-        card_branch = card.opt("branch")
-        if not effective_wt and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
-            effective_wt = str(epic.repo_root.resolve())
-        same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
-        if effective_owns:
-            all_cards, _ = load_cards(target_epic)
-            for other_id, other in sorted(all_cards.items()):
-                if other_id == card_id or other.error or not is_card_claimed(other):
-                    continue
-                other_holder = claimed_by(other) or "another agent"
-                if other_holder == clean_agent:
-                    continue
-                other_owns = _normalize_owned_paths(other.lst("owns_paths"))
-                if not other_owns:
-                    continue
-                overlaps = _find_path_overlaps(effective_owns, other_owns)
-                if not overlaps:
-                    continue
-                overlap_desc = ", ".join(
-                    a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
-                )
-                same_tree = _same_working_tree(effective_wt, other.opt("worktree"), target_epic.repo_root)
-                if same_tree and not allow_overlap:
-                    raise CardClaimedError(
-                        card_id,
-                        other_holder,
-                        f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
-                        f"on the same working tree: {overlap_desc}. Use an isolated `git worktree` (--worktree / --branch), "
-                        f"wait for {other_id} to release, or pass --allow-overlap explicitly.",
-                    )
-                if not same_tree and enforce_across_worktrees and not allow_overlap:
-                    raise CardClaimedError(
-                        card_id,
-                        other_holder,
-                        f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
-                        f"under strict_path_locks: {overlap_desc}. Wait for {other_id} to release or pass --allow-overlap.",
-                    )
-                print(
-                    f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
-                    f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
-                    file=sys.stderr,
-                )
-            # Fast unlocked pre-check against active path reservations in .eos-board/reservations.json
-            res_hits = _eos_board.find_conflicting_path_reservations(
-                board_root,
-                effective_owns,
-                exclude_agent=clean_agent,
+    # Fast path: only load device_profile.json (and always OUTSIDE epic_lock) when the card declares resources:.
+    card_path = target_epic.work / f"{card_id}.md"
+    device_profile: dict[str, Any] | None = None
+    if card_path.is_file():
+        pre_card = parse_card(card_path)
+        if not pre_card.error and _has_resources(pre_card.resources):
+            device_profile = eos_device.load_effective_device_profile(
+                board_root, allow_detect=False
             )
-            if res_hits:
-                first_res = res_hits[0][1]
-                res_holder = str(first_res.get("agent") or "another agent")
-                res_desc = ", ".join(
-                    p if p == str(r.get("resource") or "") else f"{p} <-> {r.get('resource')}"
-                    for p, r in res_hits[:5]
-                )
-                if same_primary and not allow_overlap:
+
+    updated_path: Path | None = None
+    for _attempt in range(2):
+        need_profile_reload = False
+        with epic_lock(target_epic):
+            path = target_epic.work / f"{card_id}.md"
+            if not path.exists():
+                raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+            card = parse_card(path)
+            if card.error:
+                raise EosError(f"{path.name}: {card.error}")
+            if card.status in ("done", "moved", "dropped"):
+                raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
+            if is_card_held(card):
+                reason = card.opt("hold_reason")
+                suffix = f" ({reason})" if reason else ""
+                raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
+            if is_card_claimed(card):
+                holder = claimed_by(card) or "another agent"
+                if holder != clean_agent:
                     raise CardClaimedError(
                         card_id,
-                        res_holder,
-                        f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
-                        f"(held by {res_holder}, expires {first_res.get('expires_at')}): {res_desc}. "
-                        f"Use an isolated `git worktree` (--worktree / --branch), wait for the reservation to release/expire, "
-                        f"or pass --allow-overlap explicitly.",
+                        holder,
+                        f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
                     )
-                if not same_primary and enforce_across_worktrees and not allow_overlap:
-                    raise CardClaimedError(
-                        card_id,
-                        res_holder,
-                        f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
-                        f"(held by {res_holder}) under strict_path_locks: {res_desc}. "
-                        f"Wait for release/expiry or pass --allow-overlap.",
+                was_already_claimed = True
+            else:
+                # Fast unlocked pre-check while emergency Metaswarm pause is active
+                # (an active holder expanding owns_paths on its own already-claimed card is allowed so it can finish cleanly).
+                try:
+                    _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
+                except _eos_board.BoardPausedError as exc:
+                    raise EosError(str(exc)) from exc
+
+            effective_note = note
+            if _has_resources(card.resources):
+                if device_profile is None:
+                    need_profile_reload = True
+                else:
+                    fits, cap_reasons = eos_device.check_card_capacity(
+                        card.resources, device_profile
                     )
-                print(
-                    f"WARN: {card_id} owns_paths overlaps active path reservation {first_res.get('key')} ({res_holder}): {res_desc} "
-                    f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
-                    file=sys.stderr,
+                    if not fits:
+                        if not override_capacity:
+                            raise eos_device.CapacityExceededError(
+                                card_id,
+                                cap_reasons,
+                                required=card.resources if isinstance(card.resources, dict) else None,
+                                profile=device_profile,
+                            )
+                        effective_note = (
+                            f"{note.strip()} [capacity override: {'; '.join(cap_reasons)}]"
+                        )
+
+            if not need_profile_reload:
+                effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
+                effective_wt = worktree or card.opt("worktree")
+                card_branch = card.opt("branch")
+                if not effective_wt and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
+                    effective_wt = str(epic.repo_root.resolve())
+                same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
+                if effective_owns:
+                    all_cards, _ = load_cards(target_epic)
+                    for other_id, other in sorted(all_cards.items()):
+                        if other_id == card_id or other.error or not is_card_claimed(other):
+                            continue
+                        other_holder = claimed_by(other) or "another agent"
+                        if other_holder == clean_agent:
+                            continue
+                        other_owns = _normalize_owned_paths(other.lst("owns_paths"))
+                        if not other_owns:
+                            continue
+                        overlaps = _find_path_overlaps(effective_owns, other_owns)
+                        if not overlaps:
+                            continue
+                        overlap_desc = ", ".join(
+                            a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
+                        )
+                        same_tree = _same_working_tree(effective_wt, other.opt("worktree"), target_epic.repo_root)
+                        if same_tree and not allow_overlap:
+                            raise CardClaimedError(
+                                card_id,
+                                other_holder,
+                                f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
+                                f"on the same working tree: {overlap_desc}. Use an isolated `git worktree` (--worktree / --branch), "
+                                f"wait for {other_id} to release, or pass --allow-overlap explicitly.",
+                            )
+                        if not same_tree and enforce_across_worktrees and not allow_overlap:
+                            raise CardClaimedError(
+                                card_id,
+                                other_holder,
+                                f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
+                                f"under strict_path_locks: {overlap_desc}. Wait for {other_id} to release or pass --allow-overlap.",
+                            )
+                        print(
+                            f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
+                            f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
+                            file=sys.stderr,
+                        )
+                    # Fast unlocked pre-check against active path reservations in .eos-board/reservations.json
+                    res_hits = _eos_board.find_conflicting_path_reservations(
+                        board_root,
+                        effective_owns,
+                        exclude_agent=clean_agent,
+                    )
+                    if res_hits:
+                        first_res = res_hits[0][1]
+                        res_holder = str(first_res.get("agent") or "another agent")
+                        res_desc = ", ".join(
+                            p if p == str(r.get("resource") or "") else f"{p} <-> {r.get('resource')}"
+                            for p, r in res_hits[:5]
+                        )
+                        if same_primary and not allow_overlap:
+                            raise CardClaimedError(
+                                card_id,
+                                res_holder,
+                                f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
+                                f"(held by {res_holder}, expires {first_res.get('expires_at')}): {res_desc}. "
+                                f"Use an isolated `git worktree` (--worktree / --branch), wait for the reservation to release/expire, "
+                                f"or pass --allow-overlap explicitly.",
+                            )
+                        if not same_primary and enforce_across_worktrees and not allow_overlap:
+                            raise CardClaimedError(
+                                card_id,
+                                res_holder,
+                                f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
+                                f"(held by {res_holder}) under strict_path_locks: {res_desc}. "
+                                f"Wait for release/expiry or pass --allow-overlap.",
+                            )
+                        print(
+                            f"WARN: {card_id} owns_paths overlaps active path reservation {first_res.get('key')} ({res_holder}): {res_desc} "
+                            f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
+                            file=sys.stderr,
+                        )
+                pre_claim_text = path.read_text(encoding="utf-8")
+                updated_path = _set_status_unlocked(
+                    target_epic,
+                    card_id,
+                    "in_progress",
+                    effective_note,
+                    agent=clean_agent,
+                    worktree=worktree,
+                    branch=branch,
+                    session_tool=session_tool,
+                    session_id=session_id,
+                    chat_title=chat_title,
+                    owns_paths=effective_owns if owns_paths else None,
                 )
-        pre_claim_text = path.read_text(encoding="utf-8")
-        updated_path = _set_status_unlocked(
-            target_epic,
-            card_id,
-            "in_progress",
-            note,
-            agent=clean_agent,
-            worktree=worktree,
-            branch=branch,
-            session_tool=session_tool,
-            session_id=session_id,
-            chat_title=chat_title,
-            owns_paths=effective_owns if owns_paths else None,
-        )
+                break
+        if need_profile_reload:
+            device_profile = eos_device.load_effective_device_profile(
+                board_root, allow_detect=False
+            )
+    assert updated_path is not None
 
     # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
     verify_reservations = bool(effective_owns and not allow_overlap and (same_primary or enforce_across_worktrees))
@@ -4327,6 +4403,16 @@ def _print_report(rep: Report, ok_msg: str) -> int:
     return 1
 
 
+def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
+    script_dir = Path(__file__).resolve().parent
+    script_repo = find_repo_root(script_dir)
+    if repo_arg is not None:
+        return repo_arg.expanduser().resolve()
+    if script_dir.name != "framework" and script_repo is not None:
+        return script_repo
+    return find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
@@ -4429,6 +4515,8 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("ready", parents=[common], help="list todo cards whose dependencies are all done")
     r.add_argument("--lane")
     r.add_argument("--stream")
+    r.add_argument("--fit-local", action="store_true", help="exclude cards whose resources: exceed local device capacity")
+    r.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     cl = sub.add_parser("claim", parents=[common], help="atomically claim an unclaimed card across concurrent IDEs/agents (CAS under flock)")
     cl.add_argument("id")
@@ -4439,6 +4527,7 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this claim owns (hard-refuses overlaps on shared checkout)")
     cl.add_argument("--strict-paths", action="store_true", help="refuse overlapping owns_paths even across separate git worktrees")
     cl.add_argument("--allow-overlap", action="store_true", help="explicitly allow claiming despite overlapping owns_paths")
+    cl.add_argument("--override-capacity", action="store_true", help="allow claiming even when card resources: exceed local device capacity")
     cl.add_argument("--session-tool", help="override auto-detected AI tool (antigravity, cursor, claude-code, codex)")
     cl.add_argument("--session-id", help="override auto-detected conversation/session ID")
     cl.add_argument("--chat-title", help="optional human-readable chat/session title")
@@ -4633,6 +4722,15 @@ def build_parser() -> argparse.ArgumentParser:
     si_serve.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
     si_serve.add_argument("--writable", action="store_true", help="opt-in: enable CSRF-protected human control-plane actions & chat proposals (never mutates claimed cards)")
     si_serve.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
+
+    dev = sub.add_parser("device", help="detect or show local device capacity profile (~/.eos/device_profile.json)")
+    dev_sub = dev.add_subparsers(dest="device_cmd", required=True)
+    dev_detect = dev_sub.add_parser("detect", help="detect local CPU, RAM, disk, GPU, and Docker capacity and save ~/.eos/device_profile.json")
+    dev_detect.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dev_detect.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    dev_show = dev_sub.add_parser("show", help="show effective local device capacity profile without probing Docker")
+    dev_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dev_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     return p
 
 
@@ -4645,6 +4743,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
             return 0
+        if args.cmd == "device":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.device_cmd == "detect":
+                profile = eos_device.detect_device_profile(repo_root, check_docker=True)
+                saved_path = eos_device.save_device_profile(profile)
+                if args.as_json:
+                    print(json.dumps(profile, indent=2))
+                else:
+                    print(eos_device.format_device_profile(profile))
+                    print(f"Saved device profile to {saved_path}")
+                return 0
+            if args.device_cmd == "show":
+                profile = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+                if args.as_json:
+                    print(json.dumps(profile, indent=2))
+                else:
+                    print(eos_device.format_device_profile(profile))
+                    local_override = eos_device.local_profile_path(repo_root)
+                    if local_override.is_file():
+                        print(f"(local override active: {local_override})")
+                return 0
+            return 2
         if args.cmd == "stale":
             import streams as _streams_mod
 
@@ -5104,6 +5224,7 @@ def main(argv: list[str] | None = None) -> int:
                 owns_paths=args.owns_paths or None,
                 strict_paths=args.strict_paths,
                 allow_overlap=args.allow_overlap,
+                override_capacity=args.override_capacity,
             )
             print(f"claimed {args.id} for {args.agent} ({epic.display(path)})")
             # Auto-quiet peer surfacing: prints ONLY when >=2 sessions are active or direct unread messages exist
@@ -5157,29 +5278,77 @@ def main(argv: list[str] | None = None) -> int:
                 print("(no agent recorded on this card)")
             return 0
         if args.cmd == "ready":
-            try:
-                import eos_board as _eos_board
+            if not args.as_json:
+                try:
+                    import eos_board as _eos_board
 
-                ttl = int(eos_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
-                summary = _eos_board.active_peer_summary(epic.repo_root or epic.root, ttl_seconds=ttl)
-                for bline in _eos_board.format_peer_banner(summary):
-                    print(bline)
-            except Exception:  # noqa: BLE001
-                pass
-            pending_ib = [e for e in load_owner_inbox(epic) if e["status"] == "pending"]
-            if pending_ib:
-                print(f"PENDING OWNER INBOX ({len(pending_ib)}):")
-                for entry in pending_ib:
-                    target = f"[{entry['card']}] " if entry.get("card") else ""
-                    print(f"  {entry['id']}\t({entry['kind']})\t{target}{entry['message']}")
+                    ttl = int(eos_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
+                    summary = _eos_board.active_peer_summary(epic.repo_root or epic.root, ttl_seconds=ttl)
+                    for bline in _eos_board.format_peer_banner(summary):
+                        print(bline)
+                except Exception:  # noqa: BLE001
+                    pass
+                pending_ib = [e for e in load_owner_inbox(epic) if e["status"] == "pending"]
+                if pending_ib:
+                    print(f"PENDING OWNER INBOX ({len(pending_ib)}):")
+                    for entry in pending_ib:
+                        target = f"[{entry['card']}] " if entry.get("card") else ""
+                        print(f"  {entry['id']}\t({entry['kind']})\t{target}{entry['message']}")
             cards, _ = load_cards(epic)
             valid_cards = {k: c for k, c in cards.items() if not c.error}
-            rc = ready_cards(valid_cards, args.lane, args.stream, moved_follow(epic, valid_cards))
+            repo_root = epic.repo_root or epic.root
+            needs_profile = any(
+                _has_resources(c.resources)
+                for c in valid_cards.values()
+                if c.status == "todo" and not is_ledger_card(c) and not is_card_held(c)
+            )
+            profile = (
+                eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+                if needs_profile
+                else None
+            )
+            rc = ready_cards(
+                valid_cards,
+                args.lane,
+                args.stream,
+                moved_follow(epic, valid_cards),
+                fit_local=args.fit_local,
+                device_profile=profile,
+                repo_root=repo_root,
+            )
+            rows: list[tuple[Card, bool, list[str]]] = []
             for c in rc:
+                if _has_resources(c.resources) and profile is not None and not args.fit_local:
+                    fits, reasons = eos_device.check_card_capacity(c.resources, profile)
+                else:
+                    fits, reasons = True, []
+                rows.append((c, fits, reasons))
+            if args.as_json:
+                payload = {
+                    "count": len(rows),
+                    "fit_local": bool(args.fit_local),
+                    "cards": [
+                        {
+                            "id": c.id,
+                            "title": c.title,
+                            "lane": c.opt("lane"),
+                            "stream": c.opt("stream"),
+                            "priority": card_priority(c),
+                            "resources": c.resources,
+                            "fits_local": fits,
+                            "capacity_warnings": reasons,
+                        }
+                        for c, fits, reasons in rows
+                    ],
+                }
+                print(json.dumps(payload, indent=2))
+                return 0
+            for c, fits, reasons in rows:
                 prio = card_priority(c)
                 ptag = f" [P{prio}]" if prio is not None else ""
-                print(f"{c.id}\t[{c.opt('lane') or '-'} / {c.opt('stream') or '-'}]{ptag}\t{c.title}")
-            if not rc:
+                cap_tag = f" [exceeds local capacity: {'; '.join(reasons)}]" if not fits else ""
+                print(f"{c.id}\t[{c.opt('lane') or '-'} / {c.opt('stream') or '-'}]{ptag}\t{c.title}{cap_tag}")
+            if not rows:
                 print("(no ready cards)")
             return 0
         if args.cmd == "inbox":
@@ -5247,7 +5416,7 @@ def main(argv: list[str] | None = None) -> int:
             for w in reason_diversity_warnings(read_reasons(epic.migration / "FACT_EXPLAINED.csv"), "migration/FACT_EXPLAINED.csv"):
                 print(f"WARN: {w}")
             return 1 if n_missing else 0
-    except (EosError, eos_config.EosConfigError) as exc:
+    except (EosError, eos_config.EosConfigError, eos_device.CapacityExceededError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     return 2

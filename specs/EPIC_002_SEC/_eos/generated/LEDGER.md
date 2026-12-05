@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S2 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **3** | **0** | **2** | **0** | **0** | **0** | **7** |
+| S2 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 3 |
+| S3 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **4** | **0** | **3** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 002_000_SEC_MASTER_ORCHESTRATION | 002_000_SEC_MASTER_ORCHESTRATION: 2 of 7 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S3-01, S3-02 |
+| 002_000_SEC_MASTER_ORCHESTRATION | 002_000_SEC_MASTER_ORCHESTRATION: 3 of 7 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S3-01, S3-02 |
 
 ## Cards
 
@@ -34,11 +34,11 @@
 |---|---|---|---|---|---|---|---|
 | [S2-01](../work/S2-01.md) | Add ANSI/bidi/tag-char sanitizer, local trust_tier & untrusted_peer_content fencing across CLI and Chat | in_progress | — | — | — | — | S1-01, S1-02 |
 | [S2-02](../work/S2-02.md) | Enforce Local Execution Sovereignty: SHA-256 card consent gate & local-vs-shared Owner Inbox | in_progress | — | — | — | — | S2-01 |
-| [S2-03](../work/S2-03.md) | Add stdlib Device Capacity Profile (.eos-local/device_profile.json) & card resources pre-claim guard | in_progress | — | — | — | — | S1-02 |
+| [S2-03](../work/S2-03.md) | Add stdlib Device Capacity Profile (.eos-local/device_profile.json) & card resources pre-claim guard | done | — | — | — | — | S1-02 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Implement multi-user team governance, unique collision-checked handles & messaging policies | todo | — | — | — | — | S2-01, S2-02 |
-| [S3-02](../work/S3-02.md) | Implement per-user orphan board refs (refs/eos/board/u/<handle>), causal control lattice & Git SSH signing | todo | — | — | — | — | S3-01 |
+| [S3-01](../work/S3-01.md) | Implement multi-user team governance, unique collision-checked handles & messaging policies | in_progress | — | — | — | — | S2-01, S2-02 |
+| [S3-02](../work/S3-02.md) | Implement per-user orphan board refs (refs/eos/board/u/<handle>), causal control lattice & Git SSH signing | in_progress | — | — | — | — | S3-01 |

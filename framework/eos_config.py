@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -408,3 +410,535 @@ def load_local_policy(repo_root: Path | str | None = None) -> dict[str, Any]:
             else:
                 merged[k] = v
     return merged
+
+
+# ---------------------------------------------------------------------------
+# Multi-user team governance, identity resolution, and messaging policy
+# ---------------------------------------------------------------------------
+
+HANDLE_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+RESERVED_HANDLES = frozenset({"owner", "all", "everyone", "leader", "humans", "system", "admin"})
+VALID_TEAM_MODES = ("solo", "multi_user")
+VALID_MESSAGING_POLICIES = ("all_authorized", "moderated", "leader_only")
+VALID_TEAM_ROLES = ("leader", "member", "contributor", "observer")
+ROLE_AUTHORITY_RANK = {
+    "leader": 3,
+    "member": 2,
+    "contributor": 1,
+    "observer": 0,
+    "unknown": -1,
+}
+DEFAULT_PROTECTED_PATHS = (
+    "eos/**",
+    ".github/**",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".cursor/rules/**",
+)
+
+MESSAGING_POLICY_MATRIX: dict[tuple[str, str, bool], str] = {
+    ("leader", "all_authorized", True): "approved",
+    ("leader", "all_authorized", False): "approved",
+    ("leader", "moderated", True): "approved",
+    ("leader", "moderated", False): "approved",
+    ("leader", "leader_only", True): "approved",
+    ("leader", "leader_only", False): "approved",
+    ("member", "all_authorized", True): "approved",
+    ("member", "all_authorized", False): "approved",
+    ("member", "moderated", True): "pending_moderation",
+    ("member", "moderated", False): "pending_moderation",
+    ("member", "leader_only", True): "denied",
+    ("member", "leader_only", False): "pending_moderation",
+    ("contributor", "all_authorized", True): "approved",
+    ("contributor", "all_authorized", False): "approved",
+    ("contributor", "moderated", True): "pending_moderation",
+    ("contributor", "moderated", False): "pending_moderation",
+    ("contributor", "leader_only", True): "denied",
+    ("contributor", "leader_only", False): "pending_moderation",
+    ("observer", "all_authorized", True): "denied",
+    ("observer", "all_authorized", False): "denied",
+    ("observer", "moderated", True): "denied",
+    ("observer", "moderated", False): "denied",
+    ("observer", "leader_only", True): "denied",
+    ("observer", "leader_only", False): "denied",
+}
+
+
+def validate_handle(handle: str) -> str:
+    """Validate and trim a team member handle, rejecting invalid syntax or reserved tokens."""
+    if not isinstance(handle, str):
+        raise ValueError("Handle must be a string")
+    clean = handle.strip()
+    if not HANDLE_RE.fullmatch(clean):
+        raise ValueError(
+            f"Invalid handle {clean!r}: must match {HANDLE_RE.pattern}"
+        )
+    if clean in RESERVED_HANDLES:
+        raise ValueError(f"Handle {clean!r} is reserved")
+    return clean
+
+
+def _normalize_str_list(raw: Any, *, lowercase: bool = False) -> list[str]:
+    """Normalize a string or sequence of strings into a deduplicated list."""
+    if raw is None:
+        return []
+    items = [raw] if isinstance(raw, str) else list(raw) if isinstance(raw, (list, tuple)) else []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        clean = str(item or "").strip()
+        if lowercase:
+            clean = clean.lower()
+        if clean and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+    return out
+
+
+def _default_solo_team_config() -> dict[str, Any]:
+    return {
+        "mode": "solo",
+        "leader": "",
+        "messaging_policy": "all_authorized",
+        "require_signed_board": False,
+        "allowed_signers_file": "eos/allowed_signers",
+        "members": [],
+    }
+
+
+def _normalize_member_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    handle = str(entry.get("handle") or "").strip()
+    uid_raw = entry.get("uid")
+    if "uid" in entry and uid_raw is not None:
+        uid = str(uid_raw).strip()
+    else:
+        uid = handle
+    role_raw = entry.get("role")
+    role = str(role_raw).strip() if role_raw is not None else "member"
+    display_name = str(entry.get("display_name") or entry.get("name") or handle).strip()
+    return {
+        "uid": uid,
+        "handle": handle,
+        "aliases": _normalize_str_list(entry.get("aliases")),
+        "role": role,
+        "git_emails": _normalize_str_list(entry.get("git_emails"), lowercase=True),
+        "display_name": display_name,
+    }
+
+
+def load_team_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Parse and normalize optional ``team:`` governance settings, defaulting cleanly to solo mode."""
+    if not isinstance(cfg, dict):
+        return _default_solo_team_config()
+    raw_team = cfg.get("team")
+    if not isinstance(raw_team, dict) or not raw_team:
+        return _default_solo_team_config()
+
+    mode = str(raw_team.get("mode") or "solo").strip()
+    leader = str(raw_team.get("leader") or "").strip()
+    messaging_policy = str(raw_team.get("messaging_policy") or "all_authorized").strip()
+    require_signed_board = bool(raw_team.get("require_signed_board", False))
+    allowed_signers_file = (
+        str(raw_team.get("allowed_signers_file") or "eos/allowed_signers").strip()
+        or "eos/allowed_signers"
+    )
+
+    raw_members = raw_team.get("members")
+    members: list[dict[str, Any]] = []
+    if isinstance(raw_members, list):
+        for entry in raw_members:
+            if isinstance(entry, dict):
+                members.append(_normalize_member_entry(entry))
+
+    return {
+        "mode": mode,
+        "leader": leader,
+        "messaging_policy": messaging_policy,
+        "require_signed_board": require_signed_board,
+        "allowed_signers_file": allowed_signers_file,
+        "members": members,
+    }
+
+
+def validate_team_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``team:`` block and return a list of human-readable error strings."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw_team = cfg.get("team")
+    if raw_team is None or raw_team == {}:
+        return []
+    if not isinstance(raw_team, dict):
+        return ["team must be a mapping"]
+
+    errors: list[str] = []
+    mode = str(raw_team.get("mode") or "solo").strip()
+    if mode not in VALID_TEAM_MODES:
+        errors.append(
+            f"team.mode {mode!r} is invalid (expected one of {', '.join(VALID_TEAM_MODES)})"
+        )
+
+    messaging_policy = str(raw_team.get("messaging_policy") or "all_authorized").strip()
+    if messaging_policy not in VALID_MESSAGING_POLICIES:
+        errors.append(
+            f"team.messaging_policy {messaging_policy!r} is invalid "
+            f"(expected one of {', '.join(VALID_MESSAGING_POLICIES)})"
+        )
+
+    raw_members = raw_team.get("members")
+    if raw_members is not None and not isinstance(raw_members, list):
+        errors.append("team.members must be a list")
+        raw_members = []
+
+    seen_uids: set[str] = set()
+    seen_tokens: dict[str, str] = {}
+    member_identities: set[str] = set()
+
+    for idx, entry in enumerate(raw_members or []):
+        if not isinstance(entry, dict):
+            errors.append(f"team.members[{idx}] must be a mapping")
+            continue
+
+        norm = _normalize_member_entry(entry)
+        handle = norm["handle"]
+        uid = norm["uid"]
+        role = norm["role"]
+
+        try:
+            valid_handle = validate_handle(handle)
+        except ValueError as exc:
+            errors.append(f"team.members[{idx}]: {exc}")
+        else:
+            if valid_handle in seen_tokens:
+                errors.append(
+                    f"team.members[{idx}]: handle {valid_handle!r} collides with {seen_tokens[valid_handle]}"
+                )
+            else:
+                seen_tokens[valid_handle] = f"member[{idx}] handle"
+            member_identities.add(valid_handle)
+
+        if not uid:
+            errors.append(f"team.members[{idx}]: missing non-empty uid")
+        elif uid in seen_uids:
+            errors.append(f"team.members[{idx}]: duplicate uid {uid!r}")
+        else:
+            seen_uids.add(uid)
+            member_identities.add(uid)
+
+        raw_aliases = entry.get("aliases")
+        if raw_aliases is not None and not isinstance(raw_aliases, (list, tuple)):
+            errors.append(f"team.members[{idx}]: aliases must be a list")
+        else:
+            for raw_alias in raw_aliases or []:
+                if not isinstance(raw_alias, str):
+                    errors.append(f"team.members[{idx}] alias: must be a string")
+                    continue
+                try:
+                    valid_alias = validate_handle(raw_alias)
+                except ValueError as exc:
+                    errors.append(f"team.members[{idx}] alias: {exc}")
+                    continue
+                if valid_alias in seen_tokens:
+                    errors.append(
+                        f"team.members[{idx}]: alias {valid_alias!r} collides with {seen_tokens[valid_alias]}"
+                    )
+                else:
+                    seen_tokens[valid_alias] = f"member[{idx}] alias"
+
+        if role not in VALID_TEAM_ROLES:
+            errors.append(
+                f"team.members[{idx}]: invalid role {role!r} "
+                f"(expected one of {', '.join(VALID_TEAM_ROLES)})"
+            )
+
+    leader = str(raw_team.get("leader") or "").strip()
+    if mode == "multi_user":
+        if not leader:
+            errors.append("team.leader is required in multi_user mode")
+        elif leader not in member_identities:
+            errors.append(
+                f"team.leader {leader!r} must match an existing member handle or uid"
+            )
+
+    return errors
+
+
+def is_multi_user_mode(cfg: dict[str, Any] | None) -> bool:
+    """Return True iff the effective team configuration enables ``multi_user`` mode."""
+    return load_team_config(cfg)["mode"] == "multi_user"
+
+
+def _coerce_team_cfg(team_cfg: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(team_cfg, dict):
+        return _default_solo_team_config()
+    if "members" in team_cfg:
+        return team_cfg
+    if "team" in team_cfg:
+        return load_team_config(team_cfg)
+    return team_cfg
+
+
+def find_team_member(
+    team_cfg: dict[str, Any],
+    *,
+    handle: str = "",
+    uid: str = "",
+    email: str = "",
+) -> dict[str, Any] | None:
+    """Find a normalized team member by ``uid``, ``handle``, ``aliases``, or ``git_emails`` (case-insensitive)."""
+    resolved = _coerce_team_cfg(team_cfg)
+    members = resolved.get("members") or []
+    if not isinstance(members, list):
+        return None
+
+    q_uid = str(uid or "").strip().lower()
+    q_handle = str(handle or "").strip().lower()
+    q_email = str(email or "").strip().lower()
+
+    if q_uid:
+        for member in members:
+            if isinstance(member, dict) and str(member.get("uid") or "").strip().lower() == q_uid:
+                return dict(member)
+
+    if q_handle:
+        for member in members:
+            if isinstance(member, dict) and str(member.get("handle") or "").strip().lower() == q_handle:
+                return dict(member)
+        for member in members:
+            if not isinstance(member, dict):
+                continue
+            aliases = [str(a or "").strip().lower() for a in (member.get("aliases") or [])]
+            if q_handle in aliases:
+                return dict(member)
+
+    if q_email:
+        for member in members:
+            if not isinstance(member, dict):
+                continue
+            emails = [str(e or "").strip().lower() for e in (member.get("git_emails") or [])]
+            if q_email in emails:
+                return dict(member)
+
+    return None
+
+
+def member_authority_rank(
+    team_cfg: dict[str, Any],
+    *,
+    handle: str = "",
+    uid: str = "",
+) -> int:
+    """Return numeric authority rank for a member (3 in solo mode; -1 when unknown in multi_user)."""
+    resolved = _coerce_team_cfg(team_cfg)
+    if str(resolved.get("mode") or "solo").strip() != "multi_user":
+        return ROLE_AUTHORITY_RANK["leader"]
+    member = find_team_member(resolved, handle=handle, uid=uid)
+    if member is None:
+        return ROLE_AUTHORITY_RANK["unknown"]
+    role = str(member.get("role") or "unknown").strip().lower()
+    return ROLE_AUTHORITY_RANK.get(role, ROLE_AUTHORITY_RANK["unknown"])
+
+
+def _sanitize_handle_fallback(raw: str) -> str:
+    clean = re.sub(r"[^a-z0-9_-]+", "-", str(raw or "").strip().lower()).strip("-_")
+    if not clean or not clean[0].isalpha():
+        clean = f"u-{clean}" if clean else "owner"
+    if len(clean) < 2:
+        clean = f"{clean}0"
+    clean = clean[:32]
+    if clean in RESERVED_HANDLES:
+        clean = f"u-{clean}"[:32]
+    return clean
+
+
+def _read_optional_json_dict(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _read_git_email(repo_root: Path) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "config", "--get", "user.email"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if proc.returncode == 0:
+            return proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def _read_os_user() -> str:
+    try:
+        return getpass.getuser() or os.environ.get("USER") or ""
+    except Exception:  # noqa: BLE001
+        return os.environ.get("USER") or ""
+
+
+def resolve_local_identity(repo_root: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve local actor identity without mutating git config.
+
+    Precedence:
+    1. ``<repo_root>/.eos-local/identity.json``
+    2. ``~/.eos/settings.json`` (top-level or nested ``identity`` object)
+    3. Matching ``team.members`` by ``git config user.email`` / OS user
+    4. Solo fallback (``handle="owner"``) or fail-closed unmatched multi-user fallback.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    effective_cfg = cfg
+    if effective_cfg is None:
+        repo_cfg_path = root / "eos" / "eos_repo_config.yaml"
+        if repo_cfg_path.is_file():
+            try:
+                loaded = yaml_safe_load(repo_cfg_path.read_text(encoding="utf-8"))
+                effective_cfg = loaded if isinstance(loaded, dict) else {}
+            except (OSError, yaml.YAMLError):
+                effective_cfg = {}
+        else:
+            effective_cfg = {}
+
+    team_cfg = load_team_config(effective_cfg)
+    multi_user = team_cfg["mode"] == "multi_user"
+
+    def _from_record(record: dict[str, Any], *, source: str) -> dict[str, Any] | None:
+        raw_uid = str(record.get("uid") or "").strip()
+        raw_handle = str(record.get("handle") or record.get("user_handle") or "").strip()
+        raw_display = str(record.get("display_name") or record.get("name") or "").strip()
+        raw_email = str(record.get("email") or "").strip()
+        raw_role = str(record.get("role") or "").strip()
+        if not (raw_uid or raw_handle or raw_display or raw_email):
+            return None
+
+        member = (
+            find_team_member(team_cfg, uid=raw_uid, handle=raw_handle, email=raw_email)
+            if team_cfg["members"]
+            else None
+        )
+        if member is not None:
+            return {
+                "uid": member["uid"],
+                "handle": member["handle"],
+                "display_name": raw_display or member["display_name"] or member["handle"],
+                "role": member["role"],
+                "source": source,
+            }
+
+        handle = raw_handle or _sanitize_handle_fallback(raw_uid or raw_display or "owner")
+        uid = raw_uid or handle
+        display_name = raw_display or handle
+        # In multi_user mode an identity absent from team.members cannot self-assign authority.
+        role = "unknown" if multi_user else (raw_role if raw_role in VALID_TEAM_ROLES else "leader")
+        return {
+            "uid": uid,
+            "handle": handle,
+            "display_name": display_name,
+            "role": role,
+            "source": source,
+        }
+
+    local_identity_data = _read_optional_json_dict(root / ".eos-local" / "identity.json")
+    if local_identity_data:
+        resolved = _from_record(local_identity_data, source=".eos-local/identity.json")
+        if resolved is not None:
+            return resolved
+
+    settings_override = os.environ.get("EOS_GLOBAL_SETTINGS_PATH", "").strip()
+    global_settings_path = (
+        Path(settings_override).expanduser().resolve()
+        if settings_override
+        else (Path.home() / ".eos" / "settings.json").resolve()
+    )
+    global_data = _read_optional_json_dict(global_settings_path)
+    if global_data:
+        nested = global_data.get("identity")
+        candidate = nested if isinstance(nested, dict) and nested else global_data
+        resolved = _from_record(candidate, source="~/.eos/settings.json")
+        if resolved is not None:
+            return resolved
+
+    git_email = _read_git_email(root)
+    os_user = _read_os_user()
+    if team_cfg["members"]:
+        if git_email:
+            member = find_team_member(team_cfg, email=git_email)
+            if member is not None:
+                return {
+                    "uid": member["uid"],
+                    "handle": member["handle"],
+                    "display_name": member["display_name"] or member["handle"],
+                    "role": member["role"],
+                    "source": "git_config",
+                }
+        if os_user:
+            member = find_team_member(team_cfg, handle=os_user) or find_team_member(
+                team_cfg, handle=_sanitize_handle_fallback(os_user)
+            )
+            if member is not None:
+                return {
+                    "uid": member["uid"],
+                    "handle": member["handle"],
+                    "display_name": member["display_name"] or member["handle"],
+                    "role": member["role"],
+                    "source": "os_user",
+                }
+
+    if not multi_user:
+        return {
+            "uid": "owner",
+            "handle": "owner",
+            "display_name": "Owner",
+            "role": "leader",
+            "source": "solo_fallback",
+        }
+
+    fallback_handle = _sanitize_handle_fallback(os_user or "anonymous")
+    return {
+        "uid": "",
+        "handle": fallback_handle,
+        "display_name": os_user or fallback_handle,
+        "role": "unknown",
+        "source": "unmatched",
+    }
+
+
+def get_protected_paths(cfg: dict[str, Any] | None) -> tuple[str, ...]:
+    """Return configured ``security.protected_paths`` globs, falling back to ``DEFAULT_PROTECTED_PATHS``."""
+    if not isinstance(cfg, dict):
+        return DEFAULT_PROTECTED_PATHS
+    sec = cfg.get("security")
+    if not isinstance(sec, dict):
+        return DEFAULT_PROTECTED_PATHS
+    raw = sec.get("protected_paths")
+    cleaned = _normalize_str_list(raw)
+    return tuple(cleaned) if cleaned else DEFAULT_PROTECTED_PATHS
+
+
+def evaluate_messaging_policy(role: str, policy: str, *, is_broadcast: bool = True) -> str:
+    """Pure finite decision matrix for messaging authorization.
+
+    Returns one of ``"approved"``, ``"pending_moderation"``, or ``"denied"``.
+    Fail-closed on unknown roles or unknown policies.
+    """
+    role_norm = str(role or "").strip().lower()
+    policy_norm = str(policy or "").strip().lower()
+    return MESSAGING_POLICY_MATRIX.get((role_norm, policy_norm, bool(is_broadcast)), "denied")
+
+
+def can_approve_moderation(role: str) -> bool:
+    """Return True iff ``role`` has authority to approve or reject moderated messages."""
+    return str(role or "").strip().lower() == "leader"
+
+
+def can_override_pause(role: str) -> bool:
+    """Return True iff ``role`` has authority to override or lift a global pause."""
+    return str(role or "").strip().lower() == "leader"

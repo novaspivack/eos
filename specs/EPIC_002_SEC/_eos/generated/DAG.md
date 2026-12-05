@@ -10,7 +10,8 @@ _None._
 
 - [S2-01](../work/S2-01.md) — Add ANSI/bidi/tag-char sanitizer, local trust_tier & untrusted_peer_content fencing across CLI and Chat
 - [S2-02](../work/S2-02.md) — Enforce Local Execution Sovereignty: SHA-256 card consent gate & local-vs-shared Owner Inbox
-- [S2-03](../work/S2-03.md) — Add stdlib Device Capacity Profile (.eos-local/device_profile.json) & card resources pre-claim guard
+- [S3-01](../work/S3-01.md) — Implement multi-user team governance, unique collision-checked handles & messaging policies
+- [S3-02](../work/S3-02.md) — Implement per-user orphan board refs (refs/eos/board/u/<handle>), causal control lattice & Git SSH signing
 
 ## Blocked
 
@@ -22,7 +23,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-4 cards: S2-01 (in_progress) → S2-02 (in_progress) → S3-01 (todo) → S3-02 (todo)
+4 cards: S2-01 (in_progress) → S2-02 (in_progress) → S3-01 (in_progress) → S3-02 (in_progress)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -35,11 +36,10 @@ graph TD
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Add ANSI/bidi/tag-char sanitizer, local trust_tier & untrus…"]:::in_progress
     S2_02["S2-02 · Enforce Local Execution Sovereignty: SHA-256 card consent g…"]:::in_progress
-    S2_03["S2-03 · Add stdlib Device Capacity Profile (.eos-local/device_profi…"]:::in_progress
   end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Implement multi-user team governance, unique collision-chec…"]:::todo
-    S3_02["S3-02 · Implement per-user orphan board refs (refs/eos/board/u/<han…"]:::todo
+    S3_01["S3-01 · Implement multi-user team governance, unique collision-chec…"]:::in_progress
+    S3_02["S3-02 · Implement per-user orphan board refs (refs/eos/board/u/<han…"]:::in_progress
   end
   S2_01 --> S2_02
   S2_01 --> S3_01
