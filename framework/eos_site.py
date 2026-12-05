@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import http.server
+import inspect
 import json
 import secrets
 import socketserver
@@ -116,6 +117,8 @@ def render_site_html(
         "writable": bool(writable and live_api_url),
         "csrf_token": csrf_token if live_api_url else None,
         "action_api": "/api/action" if (writable and live_api_url) else None,
+        "card_reorder_api": "/api/card/reorder" if (writable and live_api_url) else None,
+        "card_quick_add_api": "/api/card/quick-add" if (writable and live_api_url) else None,
         "chat_api": "/api/chat" if live_api_url else None,
         "chat_state_api": "/api/chat/state" if live_api_url else None,
         "chat_search_api": "/api/chat/search" if live_api_url else None,
@@ -235,6 +238,139 @@ def create_live_server(
             cache["ts"] = 0.0
             cache["snapshot"] = None
 
+    def _enrich_board_payload(payload: dict[str, Any]) -> dict[str, Any]:
+        enriched = dict(payload)
+        control = enriched.get("control") if isinstance(enriched.get("control"), dict) else {}
+        if "checkins" not in enriched:
+            raw_checkins = control.get("checkins")
+            if raw_checkins is None and board_seed_file is None:
+                try:
+                    ctrl_path = eos_board.board_dir(repo_root) / "control.json"
+                    if ctrl_path.is_file():
+                        ctrl_disk = json.loads(ctrl_path.read_text(encoding="utf-8", errors="replace"))
+                        if isinstance(ctrl_disk, dict) and isinstance(ctrl_disk.get("checkins"), dict):
+                            raw_checkins = ctrl_disk["checkins"]
+                except Exception:
+                    raw_checkins = None
+            enriched["checkins"] = dict(raw_checkins) if isinstance(raw_checkins, dict) else {}
+        if "invites_count" not in enriched:
+            inv_count = 0
+            raw_inv = enriched.get("invites")
+            if isinstance(raw_inv, list):
+                inv_count = sum(1 for it in raw_inv if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+            elif isinstance(raw_inv, dict):
+                inv_count = sum(1 for it in raw_inv.values() if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+            elif callable(getattr(eos_board, "list_invites", None)):
+                try:
+                    inv_items = eos_board.list_invites(repo_root, status="pending")
+                    inv_count = len(inv_items)
+                except TypeError:
+                    try:
+                        inv_items = eos_board.list_invites(repo_root)
+                        inv_count = sum(1 for it in inv_items if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+                    except Exception:
+                        inv_count = 0
+                except Exception:
+                    inv_count = 0
+            else:
+                try:
+                    inv_path = eos_board.board_dir(repo_root) / "invites.json"
+                    if inv_path.is_file():
+                        inv_raw = json.loads(inv_path.read_text(encoding="utf-8", errors="replace"))
+                        raw_list = inv_raw.get("invites") if isinstance(inv_raw, dict) else inv_raw
+                        if isinstance(raw_list, dict):
+                            inv_count = sum(1 for it in raw_list.values() if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+                        elif isinstance(raw_list, list):
+                            inv_count = sum(1 for it in raw_list if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+                except Exception:
+                    inv_count = 0
+            enriched["invites_count"] = inv_count
+        if "moderation_queue_count" not in enriched:
+            mod_count = 0
+            raw_mod = enriched.get("moderation_queue")
+            if isinstance(raw_mod, list):
+                mod_count = len(raw_mod)
+            elif callable(getattr(eos_board, "list_moderation_queue", None)):
+                try:
+                    mod_count = len(eos_board.list_moderation_queue(repo_root, status="pending_moderation"))
+                except Exception:
+                    mod_count = 0
+            enriched["moderation_queue_count"] = mod_count
+        return enriched
+
+    def _collect_enriched_board() -> dict[str, Any]:
+        payload = eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)
+        return _enrich_board_payload(payload)
+
+    def _invoke_control_endpoint(
+        handler: Any,
+        fn_name: str,
+        candidate_kwargs: dict[str, Any],
+        fallback_action: str,
+        fallback_payload: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Invoke a standalone ``eos_control`` helper if present, else ``execute_action``, handling errors."""
+        fn = getattr(eos_control, fn_name, None)
+        try:
+            snap = _get_snapshot(force=True)
+            if callable(fn):
+                sig = inspect.signature(fn)
+                params = sig.parameters
+                has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+                call_kw = dict(candidate_kwargs)
+                if has_varkw or "repo_root" in params:
+                    call_kw["repo_root"] = repo_root
+                if "epic_mod" in params or has_varkw:
+                    call_kw["epic_mod"] = epic_mod
+                if "snapshot" in params:
+                    call_kw["snapshot"] = snap
+                if not has_varkw:
+                    call_kw = {k: v for k, v in call_kw.items() if k in params}
+                if any(p.kind == inspect.Parameter.POSITIONAL_ONLY for p in params.values()) or (
+                    "repo_root" not in params and not has_varkw
+                ):
+                    result = fn(repo_root, **{k: v for k, v in call_kw.items() if k != "repo_root"})
+                else:
+                    result = fn(**call_kw)
+            else:
+                result = eos_control.execute_action(
+                    repo_root,
+                    snap,
+                    fallback_action,
+                    fallback_payload,
+                    epic_mod=epic_mod,
+                )
+        except eos_control.ControlError as exc:
+            handler._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+            return None
+        except epic_mod.CardClaimedError as exc:
+            handler._send_json(
+                409,
+                {
+                    "error": "card_claimed_by_agent",
+                    "message": str(exc),
+                    "card_id": exc.card_id,
+                    "claimed_by": exc.agent,
+                },
+            )
+            return None
+        except epic_mod.EosError as exc:
+            handler._send_json(400, {"error": "eos_error", "message": str(exc)})
+            return None
+        _invalidate_cache()
+        fresh = _get_snapshot(force=True)
+        handler._send_json(200, {"ok": True, "result": result, "snapshot": fresh})
+        return result
+
+    def _call_with_accepted_kwargs(fn: Any, candidate_kwargs: dict[str, Any]) -> Any:
+        sig = inspect.signature(fn)
+        params = sig.parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if has_varkw:
+            return fn(**candidate_kwargs)
+        filtered = {k: v for k, v in candidate_kwargs.items() if k in params}
+        return fn(**filtered)
+
     class _Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # pragma: no cover
             return
@@ -322,7 +458,7 @@ def create_live_server(
                 self._send_json(200, snap, head_only=head_only)
                 return
             if parsed.path == "/api/board":
-                payload = eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)
+                payload = _collect_enriched_board()
                 self._send_json(200, payload, head_only=head_only)
                 return
             if parsed.path == "/api/board/search":
@@ -509,27 +645,35 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
+                post_kwargs: dict[str, Any] = {
+                    "from_agent": str(body.get("from_agent") or "owner").strip() or "owner",
+                    "to": str(body.get("to") or "@all").strip() or "@all",
+                    "message": str(body.get("message") or ""),
+                    "kind": str(body.get("kind") or "note"),
+                    "reply_to": str(body.get("reply_to") or "").strip() or None,
+                    "thread_id": str(body.get("thread_id") or "").strip() or None,
+                    "role": str(body.get("role") or "").strip() or None,
+                    "tool": "dashboard",
+                    "epic": str(body.get("epic") or "").strip() or None,
+                    "card": str(body.get("card") or "").strip() or None,
+                    "sender_type": str(body.get("sender_type") or "human_owner").strip() or "human_owner",
+                }
+                if body.get("priority") not in (None, ""):
+                    post_kwargs["priority"] = str(body.get("priority")).strip()
                 try:
-                    entry = eos_board.post_message(
-                        repo_root,
-                        from_agent=str(body.get("from_agent") or "owner").strip() or "owner",
-                        to=str(body.get("to") or "@all").strip() or "@all",
-                        message=str(body.get("message") or ""),
-                        kind=str(body.get("kind") or "note"),
-                        reply_to=str(body.get("reply_to") or "").strip() or None,
-                        thread_id=str(body.get("thread_id") or "").strip() or None,
-                        role=str(body.get("role") or "").strip() or None,
-                        tool="dashboard",
-                        epic=str(body.get("epic") or "").strip() or None,
-                        card=str(body.get("card") or "").strip() or None,
-                    )
+                    post_sig = inspect.signature(eos_board.post_message)
+                    post_params = post_sig.parameters
+                    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in post_params.values())
+                    if not has_varkw:
+                        post_kwargs = {k: v for k, v in post_kwargs.items() if k in post_params}
+                    entry = eos_board.post_message(repo_root, **post_kwargs)
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_board_message", "message": str(exc)})
                     return
                 _invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, "entry": entry, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                    {"ok": True, "entry": entry, "board": _collect_enriched_board()},
                 )
                 return
 
@@ -554,7 +698,7 @@ def create_live_server(
                 _invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, **res, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                    {"ok": True, **res, "board": _collect_enriched_board()},
                 )
                 return
 
@@ -575,7 +719,7 @@ def create_live_server(
                 _invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, **res, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                    {"ok": True, **res, "board": _collect_enriched_board()},
                 )
                 return
 
@@ -591,17 +735,96 @@ def create_live_server(
                 if not body.get("confirm"):
                     self._send_json(400, {"error": "confirmation_required", "message": "Archiving requires explicit confirmation (`confirm: true`)."})
                     return
-                res = eos_board.archive_board(
-                    repo_root,
-                    reason=str(body.get("reason") or "Archived from EOS Dashboard"),
-                    archived_by=str(body.get("archived_by") or "owner").strip() or "owner",
-                    epic=str(body.get("epic") or "").strip() or None,
-                    clear_released_presence=bool(body.get("clear_released_presence", True)),
-                )
+                try:
+                    res = _call_with_accepted_kwargs(
+                        eos_board.archive_board,
+                        {
+                            "repo_root": repo_root,
+                            "reason": str(body.get("reason") or "Archived from EOS Dashboard"),
+                            "archived_by": str(body.get("archived_by") or "owner").strip() or "owner",
+                            "epic": str(body.get("epic") or "").strip() or None,
+                            "clear_released_presence": bool(body.get("clear_released_presence", True)),
+                            "force": bool(body.get("force", False)),
+                        },
+                    )
+                except eos_board.BoardPolicyError as exc:
+                    self._send_json(409, {"error": "archive_blocked", "message": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_archive", "message": str(exc)})
+                    return
                 _invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, **res, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                    {"ok": True, **res, "board": _collect_enriched_board()},
+                )
+                return
+
+            if parsed.path == "/api/card/reorder":
+                if not writable:
+                    self._send_json(
+                        405,
+                        {
+                            "error": "read_only_server",
+                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to reorder cards.",
+                        },
+                    )
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                epic_id = str(body.get("epic_id") or "").strip()
+                ordered_card_ids = body.get("ordered_card_ids")
+                dragged_card_id = str(body.get("dragged_card_id") or "").strip() or None
+                expected_queue_rev = str(body.get("expected_queue_rev") or "").strip() or None
+                _invoke_control_endpoint(
+                    self,
+                    "reorder_cards",
+                    {
+                        "epic_id": epic_id,
+                        "ordered_card_ids": ordered_card_ids,
+                        "dragged_card_id": dragged_card_id,
+                        "expected_queue_rev": expected_queue_rev,
+                    },
+                    "reorder_cards",
+                    body,
+                )
+                return
+
+            if parsed.path == "/api/card/quick-add":
+                if not writable:
+                    self._send_json(
+                        405,
+                        {
+                            "error": "read_only_server",
+                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to add cards.",
+                        },
+                    )
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                payload = dict(body)
+                if "priority" in body:
+                    payload["priority"] = body.get("priority")
+                if "insert_position" in body:
+                    payload["insert_position"] = body.get("insert_position")
+                qc_fn = getattr(eos_control, "quick_capture_card", None)
+                qc_kwargs: dict[str, Any]
+                if callable(qc_fn) and "payload" in inspect.signature(qc_fn).parameters:
+                    qc_kwargs = {"payload": payload}
+                else:
+                    qc_kwargs = dict(payload)
+                _invoke_control_endpoint(
+                    self,
+                    "quick_capture_card",
+                    qc_kwargs,
+                    "quick_capture_card",
+                    payload,
                 )
                 return
 

@@ -8,9 +8,9 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| **Total** | **6** | **0** | **0** | **0** | **0** | **0** | **0** | **6** |
+| S1 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S2 | 3 | 1 | 0 | 0 | 0 | 0 | 0 | 4 |
+| **Total** | **3** | **3** | **0** | **0** | **0** | **0** | **0** | **6** |
 
 ## Spec coverage
 
@@ -24,14 +24,14 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Make Kanban reorder single-lock atomic, fix filtered-column drag & add insert-at-top priority on Quick Add | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Add deterministic queue_rev, coalesced queue-change alerts & fail-closed claim precedence gate | todo | — | — | — | — | S1-01 |
+| [S1-01](../work/S1-01.md) | Make Kanban reorder single-lock atomic, fix filtered-column drag & add insert-at-top priority on Quick Add | in_progress | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Add deterministic queue_rev, coalesced queue-change alerts & fail-closed claim precedence gate | in_progress | — | — | — | — | S1-01 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Fix solo-swarm owner-message blind spot, upgrade control.json v2 check-ins & add epic.py board watch | todo | — | — | — | — | S1-02 |
+| [S2-01](../work/S2-01.md) | Fix solo-swarm owner-message blind spot, upgrade control.json v2 check-ins & add epic.py board watch | in_progress | — | — | — | — | S1-02 |
 | [S2-02](../work/S2-02.md) | Implement multi-user directive conflict_held resolution (inbox approve/resolve) & concurrency stress tests | todo | — | — | — | — | S2-01 |
 | [S2-03](../work/S2-03.md) | Crash/zombie-lock recovery (epic.py reclaim & claim_epoch), cross-epic owns_paths, renumber, archive guards & fast checkpoint | todo | — | — | — | — | S2-02 |
 | [S2-04](../work/S2-04.md) | Implement serverless 10-min expiring Metaswarm invites, GitHub identity & Leader kick/revoke | todo | — | — | — | — | S2-03 |

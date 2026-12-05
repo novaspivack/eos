@@ -4,15 +4,13 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Make Kanban reorder single-lock atomic, fix filtered-column drag & add insert-at-top priority on Quick Add
+_None._
 
 ## In progress
 
-_None._
+- [S1-01](../work/S1-01.md) — Make Kanban reorder single-lock atomic, fix filtered-column drag & add insert-at-top priority on Quick Add
+- [S1-02](../work/S1-02.md) — Add deterministic queue_rev, coalesced queue-change alerts & fail-closed claim precedence gate
+- [S2-01](../work/S2-01.md) — Fix solo-swarm owner-message blind spot, upgrade control.json v2 check-ins & add epic.py board watch
 
 ## Blocked
 
@@ -24,7 +22,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-6 cards: S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo)
+6 cards: S1-01 (in_progress) → S1-02 (in_progress) → S2-01 (in_progress) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -35,11 +33,11 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_01["S1-01 · Make Kanban reorder single-lock atomic, fix filtered-column…"]:::todo
-    S1_02["S1-02 · Add deterministic queue_rev, coalesced queue-change alerts…"]:::todo
+    S1_01["S1-01 · Make Kanban reorder single-lock atomic, fix filtered-column…"]:::in_progress
+    S1_02["S1-02 · Add deterministic queue_rev, coalesced queue-change alerts…"]:::in_progress
   end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Fix solo-swarm owner-message blind spot, upgrade control.js…"]:::todo
+    S2_01["S2-01 · Fix solo-swarm owner-message blind spot, upgrade control.js…"]:::in_progress
     S2_02["S2-02 · Implement multi-user directive conflict_held resolution (in…"]:::todo
     S2_03["S2-03 · Crash/zombie-lock recovery (epic.py reclaim & claim_epoch),…"]:::todo
     S2_04["S2-04 · Implement serverless 10-min expiring Metaswarm invites, Git…"]:::todo

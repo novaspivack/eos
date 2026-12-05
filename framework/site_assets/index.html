@@ -98,6 +98,16 @@
     <div class="inspector-body" id="inspectorBody"></div>
   </dialog>
 
+  <template id="qaInsertPositionTemplate">
+    <label id="qaInsertPosRow">
+      <div class="meta-cell-label" style="margin-bottom:4px">Insert Position</div>
+      <select name="insert_position" id="qaInsertPosSel">
+        <option value="bottom" selected>Bottom (default)</option>
+        <option value="top">Top of queue</option>
+      </select>
+    </label>
+  </template>
+
   <aside id="chatDrawer" class="chat-drawer" aria-label="EOS Agentic Assistant" hidden>
     <div class="chat-header">
       <div style="min-width:0">

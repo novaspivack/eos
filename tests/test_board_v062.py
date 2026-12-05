@@ -364,8 +364,12 @@ def test_dashboard_snapshot_hash_api_routes_and_board_aware_chat(tmp_path: Path)
         st, err_arc = _http_json(f"{base}/api/board/archive", method="POST", body={"reason": "test"}, csrf=csrf)
         assert st == 400 and err_arc["error"] == "confirmation_required"
 
-        # Archive with confirm -> 200
-        st, ok_arc = _http_json(f"{base}/api/board/archive", method="POST", body={"confirm": True, "reason": "Clean reset"}, csrf=csrf)
+        # Archive while paused without force -> 409 archive_blocked (S2-03 archive safety guard)
+        st, blk_arc = _http_json(f"{base}/api/board/archive", method="POST", body={"confirm": True, "reason": "Clean reset"}, csrf=csrf)
+        assert st == 409 and blk_arc["error"] == "archive_blocked"
+
+        # Archive with confirm + force while paused -> 200
+        st, ok_arc = _http_json(f"{base}/api/board/archive", method="POST", body={"confirm": True, "force": True, "reason": "Clean reset"}, csrf=csrf)
         assert st == 200 and ok_arc["ok"] is True
     finally:
         srv.shutdown()

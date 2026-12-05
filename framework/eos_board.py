@@ -22,6 +22,7 @@ Phase 2 (Cross-device / multi-user sync):
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import fnmatch
 import functools
@@ -34,6 +35,8 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -66,6 +69,17 @@ VALID_MESSAGE_KINDS = (
     "proposal",
     "debug",
     "reservation",
+    "directive",
+    "checkin",
+    "escalation",
+)
+VALID_SENDER_TYPES = ("human_owner", "human_collaborator", "agent")
+VALID_MESSAGE_PRIORITIES = ("critical", "high", "normal")
+VALID_PRESENCE_STATUSES = ("active", "paused", "released", "offline")
+PAUSE_ALLOWED_MESSAGE_KINDS = frozenset({"checkin", "answer", "question", "escalation"})
+VALID_INVITE_ROLES = ("member", "contributor", "observer")
+PAUSE_STILL_ACTIVE_REMINDER_FMT = (
+    "⏸ PAUSE STILL ACTIVE (epoch {epoch}). Reply/check-in only — DO NOT resume work until explicit Resume."
 )
 VALID_PRESENCE_ROLES = ("coordinator", "worker", "standalone", "program-lead")
 
@@ -119,6 +133,10 @@ class BoardPausedError(ValueError):
 
 class HandleConflictError(RuntimeError):
     """Raised when registering or renaming a user handle collides with an existing handle or alias."""
+
+
+class InviteError(RuntimeError):
+    """Raised when creating, validating, or redeeming a Metaswarm invite fails."""
 
 
 def _utc_now() -> datetime:
@@ -286,47 +304,115 @@ def _static_prefix(pattern: str) -> str:
     return "/".join(parts)
 
 
-def paths_overlap(a: str, b: str) -> bool:
+def _segment_prefix_suffix(seg: str) -> tuple[str, str]:
+    """Extract literal prefix before the first glob wildcard and literal suffix after the last wildcard."""
+    first_idx = len(seg)
+    for ch in _GLOB_CHARS:
+        pos = seg.find(ch)
+        if pos != -1 and pos < first_idx:
+            first_idx = pos
+    last_idx = -1
+    for ch in ("*", "?", "[", "]"):
+        pos = seg.rfind(ch)
+        if pos > last_idx:
+            last_idx = pos
+    prefix = seg[:first_idx]
+    suffix = seg[last_idx + 1 :] if last_idx != -1 else seg
+    return prefix, suffix
+
+
+def _segments_overlap(seg_a: str, seg_b: str) -> bool:
+    """Return True if two single-segment filename/dir globs can match a common string."""
+    if seg_a == seg_b or seg_a == "*" or seg_b == "*":
+        return True
+    a_glob, b_glob = _has_glob(seg_a), _has_glob(seg_b)
+    if not a_glob and not b_glob:
+        return False
+    if not a_glob:
+        return fnmatch.fnmatchcase(seg_a, seg_b)
+    if not b_glob:
+        return fnmatch.fnmatchcase(seg_b, seg_a)
+    if fnmatch.fnmatchcase(seg_b, seg_a) or fnmatch.fnmatchcase(seg_a, seg_b):
+        return True
+    pre_a, suf_a = _segment_prefix_suffix(seg_a)
+    pre_b, suf_b = _segment_prefix_suffix(seg_b)
+    if not (pre_a.startswith(pre_b) or pre_b.startswith(pre_a)):
+        return False
+    if not (suf_a.endswith(suf_b) or suf_b.endswith(suf_a)):
+        return False
+    return True
+
+
+def _glob_segments_overlap(segs_a: list[str], segs_b: list[str]) -> bool:
+    """DP segment-level overlap check supporting ``**`` multi-segment wildcards."""
+    n, m = len(segs_a), len(segs_b)
+    memo: dict[tuple[int, int], bool] = {}
+
+    def _dp(i: int, j: int) -> bool:
+        key = (i, j)
+        if key in memo:
+            return memo[key]
+        if i == n and j == m:
+            res = True
+        elif i < n and segs_a[i] == "**":
+            res = _dp(i + 1, j) or (j < m and _dp(i, j + 1))
+        elif j < m and segs_b[j] == "**":
+            res = _dp(i, j + 1) or (i < n and _dp(i + 1, j))
+        elif i == n or j == m:
+            res = False
+        else:
+            res = _segments_overlap(segs_a[i], segs_b[j]) and _dp(i + 1, j + 1)
+        memo[key] = res
+        return res
+
+    return _dp(0, 0)
+
+
+def paths_overlap(a: str, b: str, *, case_insensitive: bool | None = None) -> bool:
     """Return True if two repo-relative paths, directories, or globs may match the same file."""
+    ci = (sys.platform == "darwin") if case_insensitive is None else bool(case_insensitive)
     pa, pb = normalize_owned_path(a), normalize_owned_path(b)
     if not pa or not pb:
         return False
+    if ci:
+        pa, pb = pa.lower(), pb.lower()
     if pa == pb or pa in (".", "*", "**") or pb in (".", "*", "**"):
         return True
     a_tree = pa[:-3] if pa.endswith("/**") else (pa if not _has_glob(pa) else None)
     b_tree = pb[:-3] if pb.endswith("/**") else (pb if not _has_glob(pb) else None)
-    if a_tree and (pb == a_tree or pb.startswith(a_tree + "/")):
+    if a_tree is not None and (not a_tree or pb == a_tree or pb.startswith(a_tree + "/")):
         return True
-    if b_tree and (pa == b_tree or pa.startswith(b_tree + "/")):
+    if b_tree is not None and (not b_tree or pa == b_tree or pa.startswith(b_tree + "/")):
         return True
     if fnmatch.fnmatchcase(pb, pa) or fnmatch.fnmatchcase(pa, pb):
         return True
-    if _has_glob(pa) and _has_glob(pb):
-        sa, sb = _static_prefix(pa), _static_prefix(pb)
-        if sa == sb:
-            a_dir, _, a_base = pa.rpartition("/")
-            b_dir, _, b_base = pb.rpartition("/")
-            if a_dir == b_dir and (
-                "**" in pa
-                or "**" in pb
-                or fnmatch.fnmatchcase(b_base, a_base)
-                or fnmatch.fnmatchcase(a_base, b_base)
-                or (a_base.startswith("*") and b_base.endswith("*"))
-                or (b_base.startswith("*") and a_base.endswith("*"))
-            ):
-                return True
-        if "**" in pa and (not sa or sb == sa or sb.startswith(sa + "/")):
+
+    segs_a = pa.split("/")
+    segs_b = pb.split("/")
+    if _glob_segments_overlap(segs_a, segs_b):
+        return True
+
+    # Concrete directory-like paths (no glob and no file-extension dot in basename) can own subpaths
+    # matched by multi-segment globs in earlier segments (e.g. "src/sub" vs "src/*/foo.py").
+    if not _has_glob(pa) and "." not in segs_a[-1] and len(segs_a) < len(segs_b):
+        if _glob_segments_overlap(segs_a + ["**"], segs_b):
             return True
-        if "**" in pb and (not sb or sa == sb or sa.startswith(sb + "/")):
+    if not _has_glob(pb) and "." not in segs_b[-1] and len(segs_b) < len(segs_a):
+        if _glob_segments_overlap(segs_a, segs_b + ["**"]):
             return True
     return False
 
 
-def find_path_overlaps(paths_a: list[str], paths_b: list[str]) -> list[tuple[str, str]]:
+def find_path_overlaps(
+    paths_a: list[str],
+    paths_b: list[str],
+    *,
+    case_insensitive: bool | None = None,
+) -> list[tuple[str, str]]:
     hits: list[tuple[str, str]] = []
     for a in paths_a:
         for b in paths_b:
-            if paths_overlap(a, b):
+            if paths_overlap(a, b, case_insensitive=case_insensitive):
                 hits.append((a, b))
     return hits
 
@@ -429,6 +515,14 @@ def _archive_dir(bdir: Path) -> Path:
 
 def _archive_index_path(bdir: Path) -> Path:
     return _archive_dir(bdir) / "index.json"
+
+
+def _queue_revs_path(bdir: Path) -> Path:
+    return bdir / "queue_revs.json"
+
+
+def _invites_path(bdir: Path) -> Path:
+    return bdir / "invites.json"
 
 
 @contextlib.contextmanager
@@ -598,7 +692,7 @@ def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
 
 def _default_control_state() -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "control_id": "",
         "pause_epoch": 0,
         "supersedes_control_id": "",
@@ -608,10 +702,14 @@ def _default_control_state() -> dict[str, Any]:
         "verified_sig": False,
         "reason": "",
         "paused_by": "",
+        "paused_by_role": "",
         "paused_at": None,
         "resumed_by": "",
         "resumed_at": None,
         "resume_message": "",
+        "last_owner_prompt_id": "",
+        "checkins": {},
+        "revoked_members": [],
         "updated_at": None,
     }
 
@@ -626,10 +724,91 @@ def _fail_closed_control_state(reason: str) -> dict[str, Any]:
         "corrupted": True,
         "reason": reason,
         "paused_by": "system",
+        "paused_by_role": "system",
         "paused_at": now_str,
         "updated_at": now_str,
     })
     return state
+
+
+def _coerce_control_dict(data: dict[str, Any]) -> dict[str, Any]:
+    out = _default_control_state()
+    out.update({k: data[k] for k in out if k in data})
+    out["schema_version"] = max(2, int(out.get("schema_version") or 2))
+    out["paused"] = bool(out.get("paused"))
+    out["corrupted"] = bool(out.get("corrupted"))
+    out["verified_sig"] = bool(out.get("verified_sig"))
+    try:
+        out["pause_epoch"] = int(out.get("pause_epoch") or 0)
+    except (TypeError, ValueError):
+        out["pause_epoch"] = 0
+    try:
+        out["authority_rank"] = int(out.get("authority_rank") or 0)
+    except (TypeError, ValueError):
+        out["authority_rank"] = 0
+    out["paused_by_role"] = str(out.get("paused_by_role") or "")
+    out["last_owner_prompt_id"] = str(out.get("last_owner_prompt_id") or "")
+    raw_checkins = out.get("checkins")
+    out["checkins"] = (
+        {str(k): dict(v) for k, v in raw_checkins.items() if isinstance(v, dict)}
+        if isinstance(raw_checkins, dict)
+        else {}
+    )
+    raw_revoked = out.get("revoked_members")
+    out["revoked_members"] = (
+        [dict(r) for r in raw_revoked if isinstance(r, dict)]
+        if isinstance(raw_revoked, list)
+        else []
+    )
+    return out
+
+
+def _load_control_readonly(path: Path) -> dict[str, Any]:
+    """Read control.json without mutating disk (safe for lock-free watch_board polling)."""
+    base = _default_control_state()
+    if not path.is_file():
+        return base
+    try:
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return _fail_closed_control_state(f"Unreadable control.json ({exc}); fail-closed pause active")
+    if not raw_text.strip():
+        return base
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        return _fail_closed_control_state(
+            f"Corrupt control.json ({exc}); fail-closed pause active"
+        )
+    if not isinstance(data, dict):
+        return _fail_closed_control_state(
+            f"Non-object control.json ({type(data).__name__}); fail-closed pause active"
+        )
+    return _coerce_control_dict(data)
+
+
+def _read_messages_readonly(path: Path) -> list[dict[str, Any]]:
+    """Read messages.jsonl without mutating disk (safe for lock-free watch_board polling)."""
+    if not path.is_file():
+        return []
+    try:
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    if not raw_text.strip():
+        return []
+    out: list[dict[str, Any]] = []
+    for line in raw_text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and obj.get("id"):
+            out.append(obj)
+    return out
 
 
 def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
@@ -659,43 +838,78 @@ def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
         )
         _save_control_unlocked(bdir, fail_closed)
         return fail_closed
-    out = dict(base)
-    out.update({k: data[k] for k in base if k in data})
-    out["paused"] = bool(out.get("paused"))
-    out["corrupted"] = bool(out.get("corrupted"))
-    out["verified_sig"] = bool(out.get("verified_sig"))
-    return out
+    return _coerce_control_dict(data)
 
 
 def _save_control_unlocked(bdir: Path, control: dict[str, Any]) -> None:
-    payload = _default_control_state()
-    payload.update({k: control[k] for k in payload if k in control})
-    payload["paused"] = bool(payload.get("paused"))
-    payload["corrupted"] = bool(payload.get("corrupted"))
-    payload["verified_sig"] = bool(payload.get("verified_sig"))
+    payload = _coerce_control_dict(control)
     atomic_write_json(_control_path(bdir), payload, indent=2, ensure_ascii=False)
 
 
-def _load_archive_index_unlocked(bdir: Path) -> list[dict[str, Any]]:
+def _load_archive_index_raw_unlocked(bdir: Path) -> dict[str, Any]:
     path = _archive_index_path(bdir)
     if not path.is_file():
-        return []
+        return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return []
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _load_archive_index_unlocked(bdir: Path) -> list[dict[str, Any]]:
+    data = _load_archive_index_raw_unlocked(bdir)
     raw = data.get("archives") if isinstance(data, dict) else None
     if not isinstance(raw, list):
         return []
     return [dict(item) for item in raw if isinstance(item, dict) and item.get("id")]
 
 
-def _save_archive_index_unlocked(bdir: Path, archives: list[dict[str, Any]]) -> None:
+def _max_ts_str(a: str | None, b: str | None) -> str:
+    sa = str(a or "").strip()
+    sb = str(b or "").strip()
+    if not sa:
+        return sb
+    if not sb:
+        return sa
+    da, db = _parse_iso(sa), _parse_iso(sb)
+    if da is not None and db is not None:
+        return sb if db >= da else sa
+    return sb if sb >= sa else sa
+
+
+def _load_archive_watermark_unlocked(bdir: Path) -> str:
+    data = _load_archive_index_raw_unlocked(bdir)
+    wm = str(data.get("archive_watermark_ts") or "").strip()
+    return wm
+
+
+def get_archive_watermark(repo_root: Path | str) -> str:
+    """Return the monotonic ``archive_watermark_ts`` persisted in ``.eos-board/archive/index.json``."""
+    root = resolve_primary_repo_root(repo_root)
+    return _load_archive_watermark_unlocked(board_dir(root))
+
+
+def _save_archive_index_unlocked(
+    bdir: Path,
+    archives: list[dict[str, Any]],
+    *,
+    archive_watermark_ts: str | None = None,
+) -> None:
     adir = _archive_dir(bdir)
     adir.mkdir(parents=True, exist_ok=True)
+    existing_wm = _load_archive_watermark_unlocked(bdir)
+    eff_wm = _max_ts_str(existing_wm, archive_watermark_ts)
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "updated_at": _utc_iso(),
+        "archives": archives,
+    }
+    if eff_wm:
+        payload["archive_watermark_ts"] = eff_wm
     atomic_write_json(
         _archive_index_path(bdir),
-        {"schema_version": 1, "updated_at": _utc_iso(), "archives": archives},
+        payload,
         indent=2,
         ensure_ascii=False,
     )
@@ -768,7 +982,10 @@ def _write_archive_chunk_unlocked(
         "preview": preview,
     }
     index.append(meta)
-    _save_archive_index_unlocked(bdir, index)
+    chunk_max_ts = ""
+    for m in chunk:
+        chunk_max_ts = _max_ts_str(chunk_max_ts, str(m.get("ts") or ""))
+    _save_archive_index_unlocked(bdir, index, archive_watermark_ts=chunk_max_ts or None)
     return meta
 
 
@@ -1537,7 +1754,7 @@ def list_presence(
     for rec in sessions.values():
         seen = _parse_iso(rec.get("last_seen"))
         is_fresh = seen is not None and seen >= cutoff
-        is_active = rec.get("status") == "active" and is_fresh
+        is_active = rec.get("status") in ("active", "paused") and is_fresh
         if include_inactive or is_active:
             enriched = dict(rec)
             enriched.setdefault("role", "standalone")
@@ -1628,6 +1845,113 @@ def _resolve_actor_identity_for_write(
     )
 
 
+def _load_queue_revs_unlocked(bdir: Path, *, quarantine: bool = True) -> dict[str, int]:
+    path = _queue_revs_path(bdir)
+    if not path.is_file():
+        return {}
+    try:
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    if not raw_text.strip():
+        return {}
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        if quarantine:
+            _quarantine_corrupt_file(path)
+        return {}
+    raw_epics = data.get("epics") if isinstance(data, dict) else None
+    if not isinstance(raw_epics, dict):
+        if quarantine:
+            _quarantine_corrupt_file(path)
+        return {}
+    out: dict[str, int] = {}
+    for k, v in raw_epics.items():
+        clean_k = str(k or "").strip()
+        if not clean_k or isinstance(v, bool):
+            continue
+        try:
+            out[clean_k] = max(0, int(v))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def read_queue_seq(repo_root: Path | str, epic_id: str) -> int:
+    """Lock-free read of monotonic queue sequence for ``epic_id`` from ``.eos-board/queue_revs.json``.
+
+    Never acquires ``board_lock`` so ``epic.py`` can safely read it inside ``epic_lock`` with zero nested locks.
+    """
+    clean_epic = str(epic_id or "").strip()
+    if not clean_epic:
+        raise ValueError("epic_id is required")
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    epics = _load_queue_revs_unlocked(bdir, quarantine=False)
+    return int(epics.get(clean_epic, 0))
+
+
+def bump_queue_seq(repo_root: Path | str, epic_id: str) -> int:
+    """Increment and atomically persist monotonic per-epic sequence in ``.eos-board/queue_revs.json``."""
+    clean_epic = str(epic_id or "").strip()
+    if not clean_epic:
+        raise ValueError("epic_id is required")
+    root = resolve_primary_repo_root(repo_root)
+    with board_lock(root) as bdir:
+        epics = _load_queue_revs_unlocked(bdir, quarantine=True)
+        new_seq = int(epics.get(clean_epic, 0)) + 1
+        epics[clean_epic] = new_seq
+        atomic_write_json(
+            _queue_revs_path(bdir),
+            {"schema_version": 1, "updated_at": _utc_iso(), "epics": epics},
+            indent=2,
+            ensure_ascii=False,
+        )
+        return new_seq
+
+
+def post_queue_change_directive(
+    repo_root: Path | str,
+    *,
+    epic_id: str,
+    summary: str,
+    queue_rev: str,
+    by_handle: str = "owner",
+    card_id: str | None = None,
+    kind: str = "directive",
+) -> dict[str, Any]:
+    """Post a high-priority owner queue-change directive to the board."""
+    clean_epic = str(epic_id or "").strip()
+    if not clean_epic:
+        raise ValueError("epic_id is required")
+    clean_summary = str(summary or "").strip()
+    if not clean_summary:
+        raise ValueError("summary is required")
+    clean_rev = str(queue_rev or "").strip()
+    clean_by = str(by_handle or "owner").strip() or "owner"
+    msg_text = (
+        f"[{clean_rev}] {clean_summary}"
+        if clean_rev and clean_rev not in clean_summary
+        else clean_summary
+    )
+    return post_message(
+        repo_root,
+        from_agent=clean_by,
+        to="@all",
+        kind=kind,
+        epic=clean_epic,
+        card=card_id,
+        message=msg_text,
+        tool="dashboard" if clean_by.lower() == "owner" else "cli",
+        user=None if clean_by.lower() == "owner" else clean_by,
+        sender_type="human_owner",
+        priority="high",
+        queue_rev=clean_rev or None,
+        update_presence=False,
+    )
+
+
 def post_message(
     repo_root: Path | str,
     *,
@@ -1649,8 +1973,16 @@ def post_message(
     presence_status: str | None = None,
     update_presence: bool = True,
     transport: BoardTransport | None = None,
+    sender_type: str | None = None,
+    priority: str | None = None,
+    pause_epoch: int | None = None,
+    requires_checkin: bool | None = None,
+    approval_state: str | None = None,
+    checkin_state: str | None = None,
+    queue_rev: str | None = None,
+    _from_pause_control: bool = False,
 ) -> dict[str, Any]:
-    """Append a cross-session message atomically (enforcing messaging policy & moderation queue)."""
+    """Append a cross-session message atomically (enforcing messaging policy, pause check-ins, & moderation)."""
     clean_from = str(from_agent or "").strip()
     clean_msg = _truncate_utf8(str(message or "").strip(), MAX_MESSAGE_BYTES)
     if not clean_from:
@@ -1664,6 +1996,19 @@ def post_message(
     clean_to = str(to or "@all").strip() or "@all"
     clean_reply = (reply_to or "").strip() or None
     clean_thread = (thread_id or "").strip() or None
+
+    eff_sender_type: str | None = None
+    if sender_type is not None and str(sender_type).strip():
+        eff_sender_type = str(sender_type).strip().lower()
+        if eff_sender_type not in VALID_SENDER_TYPES:
+            raise ValueError(f"sender_type must be one of {', '.join(VALID_SENDER_TYPES)}")
+
+    eff_priority: str | None = None
+    if priority is not None and str(priority).strip():
+        eff_priority = str(priority).strip().lower()
+        if eff_priority not in VALID_MESSAGE_PRIORITIES:
+            raise ValueError(f"priority must be one of {', '.join(VALID_MESSAGE_PRIORITIES)}")
+
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
     eff_sid = (session_id or "").strip() or None
@@ -1672,12 +2017,45 @@ def post_message(
 
     # Do not register human Dashboard posters as active agent sessions, and never
     # accidentally re-activate an already-released agent posting a final handoff note.
-    is_human_dashboard = (str(tool or "").strip().lower() == "dashboard") or (clean_from.lower() == "owner")
+    is_human_dashboard = (str(tool or "").strip().lower() == "dashboard") or (
+        clean_from.lower() in ("owner", "leader")
+    )
     presence_record: dict[str, Any] | None = None
     with board_lock(root) as bdir:
         eff_user, eff_uid, team_role, team_cfg = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=uid, fallback_agent=clean_from
         )
+        if eff_sender_type is None:
+            if is_human_dashboard:
+                if team_cfg["mode"] == "multi_user" and not _is_leader(root, user=eff_user, agent=clean_from):
+                    eff_sender_type = "human_collaborator"
+                else:
+                    eff_sender_type = "human_owner"
+            else:
+                eff_sender_type = "agent"
+
+        is_human_sender = (eff_sender_type in ("human_owner", "human_collaborator")) or (
+            clean_from.lower() in ("owner", "leader")
+        )
+        ctrl = _load_control_unlocked(bdir)
+        is_paused = bool(ctrl.get("paused"))
+        cur_pause_epoch = int(ctrl.get("pause_epoch") or 0)
+
+        if eff_priority is None:
+            eff_priority = "high" if norm_kind in ("directive", "escalation") else "normal"
+        eff_pause_epoch = int(pause_epoch) if pause_epoch is not None else cur_pause_epoch
+        eff_requires_checkin = bool(requires_checkin) if requires_checkin is not None else False
+
+        if is_paused:
+            if is_human_sender:
+                if not _from_pause_control:
+                    if eff_priority != "critical":
+                        eff_priority = "high"
+                    eff_pause_epoch = cur_pause_epoch
+                    eff_requires_checkin = True
+            elif norm_kind not in PAUSE_ALLOWED_MESSAGE_KINDS:
+                _raise_if_paused(ctrl, action=f"post {norm_kind!r} message (allowed while paused: checkin, answer, question, escalation)")
+
         decision = "approved"
         if team_cfg["mode"] == "multi_user":
             policy = str(team_cfg.get("messaging_policy") or "all_authorized").strip().lower()
@@ -1700,9 +2078,11 @@ def post_message(
         if not eff_thread:
             eff_thread = msg_id
 
+        eff_approval = str(approval_state).strip() if approval_state else decision
+        now_str = _utc_iso(now)
         entry: dict[str, Any] = {
             "id": msg_id,
-            "ts": _utc_iso(now),
+            "ts": now_str,
             "from_agent": clean_from,
             "from_tool": (tool or "").strip() or None,
             "from_user": eff_user,
@@ -1715,7 +2095,14 @@ def post_message(
             "reply_to": clean_reply,
             "thread_id": eff_thread,
             "message": clean_msg,
+            "sender_type": eff_sender_type,
+            "priority": eff_priority,
+            "pause_epoch": eff_pause_epoch,
+            "requires_checkin": eff_requires_checkin,
+            "approval_state": eff_approval,
         }
+        if queue_rev is not None and str(queue_rev).strip():
+            entry["queue_rev"] = str(queue_rev).strip()
         if eff_uid:
             entry["from_uid"] = eff_uid
 
@@ -1733,7 +2120,7 @@ def post_message(
             _save_moderation_unlocked(bdir, mod_data)
             return dict(mod_item)
 
-        if team_cfg["mode"] == "multi_user":
+        if team_cfg["mode"] == "multi_user" and not approval_state:
             entry["approval_state"] = "approved"
             if team_role == "leader":
                 entry["approved_by"] = eff_user
@@ -1741,7 +2128,39 @@ def post_message(
         messages.append(entry)
         _save_messages_unlocked(bdir, messages)
 
-        if update_presence and not is_human_dashboard:
+        ctrl_dirty = False
+        if is_paused and is_human_sender and not _from_pause_control:
+            ctrl["last_owner_prompt_id"] = msg_id
+            ctrl["paused"] = True
+            ctrl["updated_at"] = now_str
+            ctrl_dirty = True
+
+        if norm_kind == "checkin":
+            user_tok = eff_user or _current_user(root) or "owner"
+            sess_key = _session_key(clean_from, eff_host, eff_sid, user_handle=eff_user)
+            alias_key = f"{user_tok}/{clean_from}"
+            replied_id = clean_reply or str(ctrl.get("last_owner_prompt_id") or "")
+            checkin_rec = {
+                "agent": clean_from,
+                "user_handle": user_tok,
+                "pause_epoch": eff_pause_epoch,
+                "replied_to_msg_id": replied_id,
+                "state": str(checkin_state or ("paused" if is_paused else "active")).strip(),
+                "card": card,
+                "summary": clean_msg[:280],
+                "updated_at": now_str,
+            }
+            checkins = dict(ctrl.get("checkins") or {}) if isinstance(ctrl.get("checkins"), dict) else {}
+            checkins[sess_key] = checkin_rec
+            checkins[alias_key] = dict(checkin_rec)
+            ctrl["checkins"] = checkins
+            ctrl["updated_at"] = now_str
+            ctrl_dirty = True
+
+        if ctrl_dirty:
+            _save_control_unlocked(bdir, ctrl)
+
+        if update_presence and not is_human_dashboard and eff_sender_type == "agent":
             sessions = _load_presence_unlocked(bdir)
             existing_status = ""
             for rec in sessions.values():
@@ -1753,10 +2172,12 @@ def post_message(
             if not eff_status:
                 if existing_status == "released" and norm_kind in ("handoff", "note"):
                     eff_status = "released"
+                elif is_paused:
+                    eff_status = "paused"
                 else:
                     eff_status = "active"
-            if eff_status not in ("active", "released", "offline"):
-                eff_status = "active"
+            if eff_status not in VALID_PRESENCE_STATUSES:
+                eff_status = "paused" if is_paused else "active"
             presence_record = _upsert_presence_unlocked(
                 bdir,
                 clean_agent=clean_from,
@@ -1768,8 +2189,8 @@ def post_message(
                 eff_uid=eff_uid,
                 eff_host=eff_host,
                 epic=epic,
-                card=card if eff_status == "active" else None,
-                owns_paths=(paths if paths else None) if eff_status == "active" else [],
+                card=card if eff_status in ("active", "paused") else None,
+                owns_paths=(paths if paths else None) if eff_status in ("active", "paused") else [],
                 note=clean_msg[:180] if eff_status == "released" else None,
             )
 
@@ -2211,6 +2632,41 @@ def search_messages(
     return hits
 
 
+def _has_unread_escalations(
+    messages: list[dict[str, Any]],
+    cursors: dict[str, dict[str, str]],
+    *,
+    leader_handle: str | None = None,
+) -> bool:
+    for idx, msg in enumerate(messages):
+        if str(msg.get("kind") or "").lower() != "escalation":
+            continue
+        to_raw = str(msg.get("to") or "@all").strip().lstrip("@").lower()
+        sender_agent = str(msg.get("from_agent") or "").strip().lower()
+        sender_user = str(msg.get("from_user") or "").strip().lower()
+        read_by_target = False
+        for ckey, cur in cursors.items():
+            ck = str(ckey or "").strip().lower()
+            if to_raw not in ("", "all", "*", "everyone", "team"):
+                allowed_targets = {to_raw}
+                if to_raw == "owner" and leader_handle:
+                    allowed_targets.add(leader_handle.strip().lower())
+                if ck not in allowed_targets:
+                    continue
+            else:
+                if ck and ck in (sender_agent, sender_user):
+                    continue
+            c_id = cur.get("last_read_id")
+            c_ts = cur.get("last_read_ts")
+            c_idx = next((i for i, m in enumerate(messages) if m.get("id") == c_id), None) if c_id else None
+            if _is_msg_before_cursor(msg, idx, cursor_ts=c_ts, cursor_id=c_id, cursor_idx=c_idx):
+                read_by_target = True
+                break
+        if not read_by_target:
+            return True
+    return False
+
+
 def archive_board(
     repo_root: Path | str,
     *,
@@ -2218,16 +2674,44 @@ def archive_board(
     archived_by: str = "owner",
     epic: str | None = None,
     clear_released_presence: bool = True,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Non-destructively archive active board messages into ``.eos-board/archive/<epic>/`` and clear the live stream.
 
-    Never deletes active sessions or active reservations. When ``clear_released_presence`` is True,
-    clears stale ``released`` / ``offline`` presence entries so the fresh board starts clean.
+    Refuses with ``BoardPolicyError`` when ``control.paused`` is True, unread escalations exist, or
+    ``pending_moderation`` items exist unless ``force=True``. Never deletes active sessions or active
+    reservations. When ``clear_released_presence`` is True, clears stale ``released`` / ``offline``
+    presence entries so the fresh board starts clean.
     """
     root = resolve_primary_repo_root(repo_root)
     now = _utc_now()
     with board_lock(root) as bdir:
         messages = _load_messages_unlocked(bdir)
+        if not force:
+            ctrl = _load_control_unlocked(bdir)
+            if ctrl.get("paused"):
+                raise BoardPolicyError(
+                    "Cannot archive board while emergency pause is active (resume first or pass force=True)."
+                )
+            mod_data = _load_moderation_unlocked(bdir)
+            pending_mod = [
+                it
+                for it in (mod_data.get("items") or {}).values()
+                if isinstance(it, dict)
+                and str(it.get("approval_state") or "").strip().lower() == "pending_moderation"
+            ]
+            if pending_mod:
+                raise BoardPolicyError(
+                    f"Cannot archive board while {len(pending_mod)} pending_moderation item(s) exist "
+                    "(resolve moderation queue or pass force=True)."
+                )
+            cursors = _load_cursors_unlocked(bdir)
+            if _has_unread_escalations(messages, cursors, leader_handle=_configured_leader(root)):
+                raise BoardPolicyError(
+                    "Cannot archive board while unread escalation message(s) exist "
+                    "(acknowledge/read escalations or pass force=True)."
+                )
+
         archive_meta: dict[str, Any] | None = None
         if messages:
             archive_meta = _write_archive_chunk_unlocked(
@@ -2254,7 +2738,7 @@ def archive_board(
                 sessions = kept
 
         active_res = [r for r in _load_reservations_unlocked(bdir).values() if _is_reservation_active(r, now)]
-        active_sess = [r for r in sessions.values() if r.get("status") == "active"]
+        active_sess = [r for r in sessions.values() if r.get("status") in ("active", "paused")]
         return {
             "ok": True,
             "archive": archive_meta,
@@ -2304,11 +2788,13 @@ def format_pause_banner(control: dict[str, Any] | None) -> list[str]:
     who = str(control.get("paused_by") or "owner").upper()
     reason = str(control.get("reason") or "Hold for further instructions").strip()
     ts = str(control.get("paused_at") or "").strip()
+    epoch = int(control.get("pause_epoch") or 0)
     when = f" ({ts})" if ts else ""
+    ep_txt = f" [epoch {epoch}]" if epoch > 0 else ""
     return [
-        f"⏸ METASWARM PAUSED BY {who}{when}: {reason}",
+        f"⏸ METASWARM PAUSED BY {who}{ep_txt}{when}: {reason}",
         "  Action required: finish your current atomic step cleanly, do NOT claim new cards or reservations,",
-        "  post a brief status check-in (`epic.py board post`), and hold until `epic.py board resume`.",
+        "  post a brief status check-in (`epic.py board post --kind checkin`), and hold until `epic.py board resume`.",
     ]
 
 
@@ -2370,12 +2856,18 @@ def pause_board(
             "corrupted": False,
             "reason": clean_msg,
             "paused_by": actor_handle,
+            "paused_by_role": actor_role,
             "paused_at": now_str,
             "updated_at": now_str,
         })
         _save_control_unlocked(bdir, ctrl)
     entry: dict[str, Any] | None = None
     if post_broadcast:
+        bcast_sender_type = (
+            "human_owner"
+            if (team_cfg["mode"] != "multi_user" or actor_role == "leader")
+            else "human_collaborator"
+        )
         try:
             entry = post_message(
                 root,
@@ -2385,6 +2877,11 @@ def pause_board(
                 kind="warning",
                 message=f"⏸ PAUSE REQUESTED BY {actor_handle.upper()}: {clean_msg} — finish your current atomic step cleanly and hold for further instructions.",
                 tool="dashboard" if str(by or "").strip().lower() == "owner" else "cli",
+                sender_type=bcast_sender_type,
+                priority="high",
+                pause_epoch=new_epoch,
+                requires_checkin=False,
+                _from_pause_control=True,
                 update_presence=False,
                 transport=transport,
             )
@@ -3007,6 +3504,76 @@ def find_conflicting_path_reservations(
 # ---------------------------------------------------------------------------
 
 
+def _is_priority_owner_message(msg: dict[str, Any]) -> bool:
+    stype = str(msg.get("sender_type") or "").strip().lower()
+    prio = str(msg.get("priority") or "").strip().lower()
+    return stype in ("human_owner", "human_collaborator") or prio in ("critical", "high")
+
+
+def _unacked_priority_directives_unlocked(
+    root: Path,
+    bdir: Path,
+    active: list[dict[str, Any]],
+    *,
+    local_handle: str | None = None,
+) -> list[dict[str, Any]]:
+    if not _messages_path(bdir).is_file():
+        return []
+    raw_msgs = _load_messages_unlocked(bdir)
+    if not raw_msgs:
+        return []
+    cursors = _load_cursors_unlocked(bdir)
+    _, team_cfg, eff_local, protected_paths = _resolve_read_security_ctx(root, local_handle=local_handle)
+
+    def _cursor_covers(cur: dict[str, str], msg: dict[str, Any], idx: int) -> bool:
+        c_id = cur.get("last_read_id")
+        c_ts = cur.get("last_read_ts")
+        c_idx = next((i for i, item in enumerate(raw_msgs) if item.get("id") == c_id), None) if c_id else None
+        return _is_msg_before_cursor(msg, idx, cursor_ts=c_ts, cursor_id=c_id, cursor_idx=c_idx)
+
+    latest_cur: dict[str, str] | None = None
+    if not active and cursors:
+        def _cur_rank(cur: dict[str, str]) -> tuple[int, str, str]:
+            cid = str(cur.get("last_read_id") or "")
+            cidx = next((i for i, item in enumerate(raw_msgs) if item.get("id") == cid), -1) if cid else -1
+            return (cidx, str(cur.get("last_read_ts") or ""), cid)
+
+        latest_cur = max(cursors.values(), key=_cur_rank)
+
+    out: list[dict[str, Any]] = []
+    for idx, msg in enumerate(raw_msgs):
+        if not _is_priority_owner_message(msg):
+            continue
+        is_unacked = False
+        if not cursors:
+            is_unacked = True
+        elif active:
+            for sess in active:
+                cand_keys = [
+                    str(sess.get("uid") or "").strip(),
+                    str(sess.get("agent") or "").strip(),
+                    str(sess.get("user") or "").strip(),
+                ]
+                sess_cur = next((cursors[k] for k in cand_keys if k and k in cursors), None)
+                if sess_cur is None or not _cursor_covers(sess_cur, msg, idx):
+                    is_unacked = True
+                    break
+        elif latest_cur is not None:
+            is_unacked = not _cursor_covers(latest_cur, msg, idx)
+
+        if is_unacked:
+            out.append(
+                _enrich_message_for_read(
+                    msg,
+                    team_cfg=team_cfg,
+                    local_handle=eff_local,
+                    protected_paths=protected_paths,
+                    fence=True,
+                )
+            )
+    return out
+
+
 def active_peer_summary(
     repo_root: Path | str,
     *,
@@ -3016,36 +3583,53 @@ def active_peer_summary(
     uid: str | None = None,
     local_handle: str | None = None,
 ) -> dict[str, Any]:
-    """Compute auto-quiet peer summary.
+    """Compute peer summary, always surfacing unacked human/priority directives even when solo.
 
-    ``should_surface`` is True ONLY when ``>= 2`` distinct active sessions exist (or when
-    another peer besides ``for_agent`` is active, or direct unread messages exist for
-    ``for_agent``). Solo runs remain completely quiet.
+    ``should_surface`` is True when a pause is active, unacked human/priority directives exist,
+    ``>= 2`` distinct active sessions exist, another peer besides ``for_agent`` is active, or
+    direct unread messages exist for ``for_agent``.
     """
     root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
     active = list_presence(root, ttl_seconds=ttl_seconds, include_inactive=False)
     control = get_control_state(root)
     clean_for = (for_agent or "").strip() or None
     peers = [r for r in active if not clean_for or r.get("agent") != clean_for]
-    unread = (
-        read_messages(
+    if clean_for:
+        all_unread = read_messages(
             root,
             for_agent=clean_for,
             unread_only=True,
-            limit=10,
+            limit=MAX_BOARD_MESSAGES,
             user=user,
             uid=uid,
             local_handle=local_handle,
             fence=True,
         )
-        if clean_for
-        else []
-    )
-    if not clean_for and len(active) >= 2:
-        unread = read_messages(root, limit=5, local_handle=local_handle, fence=True)
+        priority_directives = [m for m in all_unread if _is_priority_owner_message(m)]
+        if len(all_unread) <= 10:
+            unread = all_unread
+        else:
+            tail = all_unread[-10:]
+            tail_ids = {str(m.get("id") or "") for m in tail}
+            unread = [m for m in priority_directives if str(m.get("id") or "") not in tail_ids] + tail
+    else:
+        priority_directives = _unacked_priority_directives_unlocked(
+            root, bdir, active, local_handle=local_handle
+        )
+        if len(active) >= 2:
+            base_unread = read_messages(root, limit=5, local_handle=local_handle, fence=True)
+            seen_ids = {str(m.get("id") or "") for m in priority_directives if m.get("id")}
+            unread = list(priority_directives) + [
+                m for m in base_unread if str(m.get("id") or "") not in seen_ids
+            ]
+        else:
+            unread = list(priority_directives)
+
     distinct_agents = {str(r.get("agent") or r.get("key")) for r in active}
     should_surface = (
         bool(control.get("paused"))
+        or bool(priority_directives)
         or (len(distinct_agents) >= 2)
         or (bool(clean_for) and (bool(peers) or bool(unread)))
     )
@@ -3054,10 +3638,59 @@ def active_peer_summary(
         "active_count": len(active),
         "active": active,
         "peers": peers,
+        "priority_directives": priority_directives,
         "unread": unread,
         "control": control,
         "should_surface": should_surface,
     }
+
+
+def _format_banner_message_lines(
+    m: dict[str, Any],
+    *,
+    team_cfg: dict[str, Any] | None,
+    eff_local: str,
+    protected_paths: tuple[str, ...],
+) -> list[str]:
+    out: list[str] = []
+    rep = f" reply:{m.get('reply_to')}" if m.get("reply_to") else ""
+    raw_msg = str(m.get("raw_message") if "raw_message" in m else m.get("message") or "")
+    author = str(m.get("from_user") or m.get("user") or m.get("from_agent") or "").strip()
+    if team_cfg is not None:
+        tier = eos_security.compute_trust_tier(
+            author or None,
+            eff_local or None,
+            team_cfg,
+            verified_sig=bool(m.get("verified_sig", False)),
+        )
+    elif m.get("trust_tier") in ("verified_peer", "unverified_peer"):
+        tier = str(m["trust_tier"])
+    else:
+        tier = "local_self"
+    if tier != "local_self":
+        body = eos_security.fence_untrusted(
+            raw_msg,
+            kind="peer_content",
+            author=author,
+            trust_tier=tier,
+        )
+        msg_paths = m.get("paths") if isinstance(m.get("paths"), list) else None
+        warnings = eos_security.scan_suspicious_content(
+            raw_msg,
+            paths=[str(p) for p in msg_paths] if msg_paths else None,
+            protected_paths=protected_paths,
+        )
+    else:
+        body = raw_msg
+        warnings = []
+    prio = str(m.get("priority") or "").strip().lower()
+    prio_tag = f" {prio.upper()}" if prio in ("critical", "high") else ""
+    out.append(
+        f"  - [{m.get('id')} {m.get('ts')} {m.get('kind', 'note')}{prio_tag}{rep}] {m.get('from_agent')} -> {m.get('to')}: {body}"
+    )
+    for w in warnings:
+        out.append(f"    ! SECURITY WARNING: {w}")
+    return out
 
 
 def format_peer_banner(
@@ -3066,7 +3699,7 @@ def format_peer_banner(
     repo_root: Path | str | None = None,
     local_handle: str | None = None,
 ) -> list[str]:
-    """Format a compact CLI banner for emergency pauses, active peer sessions, and fenced unread messages."""
+    """Format a compact CLI banner for pauses, owner priority directives, active peers, and unread messages."""
     if not summary.get("should_surface"):
         return []
     eff_root_raw = repo_root or summary.get("repo_root")
@@ -3086,59 +3719,220 @@ def format_peer_banner(
 
     lines: list[str] = []
     lines.extend(format_pause_banner(summary.get("control")))
+
+    unread = summary.get("unread") or []
+    raw_priority = summary.get("priority_directives")
+    if raw_priority is None:
+        priority_msgs = [m for m in unread if _is_priority_owner_message(m)]
+    else:
+        priority_msgs = list(raw_priority)
+    priority_ids = {str(m.get("id") or "") for m in priority_msgs if m.get("id")}
+    if priority_msgs:
+        lines.append(f"📣 OWNER PRIORITY DIRECTIVES ({len(priority_msgs)}):")
+        for m in priority_msgs:
+            lines.extend(
+                _format_banner_message_lines(
+                    m,
+                    team_cfg=team_cfg,
+                    eff_local=eff_local,
+                    protected_paths=protected_paths,
+                )
+            )
+
     active = summary.get("active") or []
     if active:
         lines.append(f"ACTIVE CROSS-SESSION PRESENCE ({len(active)}):")
         for r in active:
             role = r.get("role")
             rtxt = f"[{role}] " if role and role != "standalone" else ""
-            who = f"{rtxt}{r.get('agent')} ({r.get('tool') or 'cli'} · {r.get('user')}@{r.get('host')})"
+            st = str(r.get("status") or "active").strip().lower()
+            st_txt = " [paused]" if st == "paused" else ""
+            who = f"{rtxt}{r.get('agent')} ({r.get('tool') or 'cli'} · {r.get('user')}@{r.get('host')}){st_txt}"
             where = f"on {r.get('card')}" if r.get("card") else "idle"
             paths = r.get("owns_paths") or []
             ptxt = f" [{', '.join(paths[:3])}]" if paths else ""
             age = r.get("age_seconds")
             atxt = f" · seen {age}s ago" if isinstance(age, int) else ""
             lines.append(f"  - {who} {where}{ptxt}{atxt}")
-    unread = summary.get("unread") or []
-    if unread:
-        lines.append(f"CROSS-SESSION BOARD MESSAGES ({len(unread)}):")
-        for m in unread:
-            rep = f" reply:{m.get('reply_to')}" if m.get("reply_to") else ""
-            raw_msg = str(m.get("raw_message") if "raw_message" in m else m.get("message") or "")
-            author = str(m.get("from_user") or m.get("user") or m.get("from_agent") or "").strip()
-            if team_cfg is not None:
-                tier = eos_security.compute_trust_tier(
-                    author or None,
-                    eff_local or None,
-                    team_cfg,
-                    verified_sig=bool(m.get("verified_sig", False)),
-                )
-            elif m.get("trust_tier") in ("verified_peer", "unverified_peer"):
-                tier = str(m["trust_tier"])
-            else:
-                tier = "local_self"
-            if tier != "local_self":
-                body = eos_security.fence_untrusted(
-                    raw_msg,
-                    kind="peer_content",
-                    author=author,
-                    trust_tier=tier,
-                )
-                msg_paths = m.get("paths") if isinstance(m.get("paths"), list) else None
-                warnings = eos_security.scan_suspicious_content(
-                    raw_msg,
-                    paths=[str(p) for p in msg_paths] if msg_paths else None,
+
+    normal_unread = [m for m in unread if str(m.get("id") or "") not in priority_ids]
+    if normal_unread:
+        lines.append(f"CROSS-SESSION BOARD MESSAGES ({len(normal_unread)}):")
+        for m in normal_unread:
+            lines.extend(
+                _format_banner_message_lines(
+                    m,
+                    team_cfg=team_cfg,
+                    eff_local=eff_local,
                     protected_paths=protected_paths,
                 )
-            else:
-                body = raw_msg
-                warnings = []
-            lines.append(
-                f"  - [{m.get('id')} {m.get('ts')} {m.get('kind', 'note')}{rep}] {m.get('from_agent')} -> {m.get('to')}: {body}"
             )
-            for w in warnings:
-                lines.append(f"    ! SECURITY WARNING: {w}")
     return lines
+
+
+def _file_stat_sig(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _is_human_pause_prompt(msg: dict[str, Any]) -> bool:
+    if bool(msg.get("requires_checkin")):
+        return True
+    stype = str(msg.get("sender_type") or "").strip().lower()
+    if stype in ("human_owner", "human_collaborator"):
+        if msg.get("kind") == "warning" and str(msg.get("message") or "").startswith("⏸ PAUSE REQUESTED BY "):
+            return False
+        return True
+    return False
+
+
+def watch_board(
+    repo_root: Path | str,
+    *,
+    agent: str,
+    timeout_seconds: float = 30.0,
+    poll_interval: float = 2.0,
+    since_msg_id: str | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Stat-gated reactive pause loop (zero subprocesses inside polling loop).
+
+    Exit codes:
+    - ``0`` (``RESUMED``): ``control.paused`` flipped to ``False``.
+    - ``10`` (``OWNER_PROMPT_WHILE_PAUSED``): a new human prompt arrived while still paused.
+    - ``11`` (``STILL_PAUSED_TIMEOUT``): ``timeout_seconds`` elapsed while still paused.
+    """
+    clean_agent = str(agent or "").strip()
+    if not clean_agent:
+        raise ValueError("agent is required for watch_board")
+    eff_timeout = max(0.0, float(timeout_seconds))
+    eff_poll = max(0.01, float(poll_interval))
+
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    ctrl_path = _control_path(bdir)
+    msgs_path = _messages_path(bdir)
+
+    last_ctrl_sig: tuple[int, int, int] | None = None
+    last_msgs_sig: tuple[int, int, int] | None = None
+    ctrl = _load_control_readonly(ctrl_path)
+    messages = _read_messages_readonly(msgs_path)
+    last_ctrl_sig = _file_stat_sig(ctrl_path)
+    last_msgs_sig = _file_stat_sig(msgs_path)
+
+    def _find_agent_checkin_msg_id(control_state: dict[str, Any]) -> str:
+        checkins = control_state.get("checkins")
+        if not isinstance(checkins, dict):
+            return ""
+        cur_epoch = int(control_state.get("pause_epoch") or 0)
+        candidates: list[dict[str, Any]] = []
+        for rec in checkins.values():
+            if not isinstance(rec, dict):
+                continue
+            if str(rec.get("agent") or "").strip() != clean_agent:
+                continue
+            if int(rec.get("pause_epoch") or 0) != cur_epoch:
+                continue
+            candidates.append(rec)
+        if not candidates:
+            return ""
+        latest = max(candidates, key=lambda r: str(r.get("updated_at") or ""))
+        return str(latest.get("replied_to_msg_id") or "").strip()
+
+    def _evaluate(control_state: dict[str, Any], msgs: list[dict[str, Any]]) -> tuple[int, dict[str, Any]] | None:
+        cur_epoch = int(control_state.get("pause_epoch") or 0)
+        if not control_state.get("paused"):
+            return (
+                0,
+                {
+                    "event": "RESUMED",
+                    "paused": False,
+                    "pause_epoch": cur_epoch,
+                    "resume_message": str(control_state.get("resume_message") or ""),
+                    "control": control_state,
+                },
+            )
+
+        explicit_since = str(since_msg_id or "").strip()
+        checkin_since = _find_agent_checkin_msg_id(control_state)
+        since_idx: int | None = None
+        for cand_id in (explicit_since, checkin_since):
+            if not cand_id:
+                continue
+            idx = next((i for i, m in enumerate(msgs) if m.get("id") == cand_id), None)
+            if idx is not None and (since_idx is None or idx > since_idx):
+                since_idx = idx
+
+        paused_at = str(control_state.get("paused_at") or "").strip()
+        matching_prompt: dict[str, Any] | None = None
+        for idx, m in enumerate(msgs):
+            if not _is_human_pause_prompt(m):
+                continue
+            if since_idx is not None:
+                if idx <= since_idx:
+                    continue
+            else:
+                m_epoch = m.get("pause_epoch")
+                if m_epoch is not None and int(m_epoch or 0) != cur_epoch:
+                    continue
+                if paused_at and str(m.get("ts") or "") < paused_at:
+                    continue
+            matching_prompt = m
+
+        if matching_prompt is not None:
+            return (
+                10,
+                {
+                    "event": "OWNER_PROMPT_WHILE_PAUSED",
+                    "paused": True,
+                    "pause_epoch": cur_epoch,
+                    "prompt_message": matching_prompt,
+                    "last_owner_prompt_id": str(
+                        matching_prompt.get("id") or control_state.get("last_owner_prompt_id") or ""
+                    ),
+                    "reminder": PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=cur_epoch),
+                    "control": control_state,
+                },
+            )
+        return None
+
+    res = _evaluate(ctrl, messages)
+    if res is not None:
+        return res
+
+    deadline = time.monotonic() + eff_timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(eff_poll, remaining))
+        cur_ctrl_sig = _file_stat_sig(ctrl_path)
+        cur_msgs_sig = _file_stat_sig(msgs_path)
+        if cur_ctrl_sig == last_ctrl_sig and cur_msgs_sig == last_msgs_sig:
+            continue
+        if cur_ctrl_sig != last_ctrl_sig:
+            ctrl = _load_control_readonly(ctrl_path)
+            last_ctrl_sig = cur_ctrl_sig
+        if cur_msgs_sig != last_msgs_sig:
+            messages = _read_messages_readonly(msgs_path)
+            last_msgs_sig = cur_msgs_sig
+        res = _evaluate(ctrl, messages)
+        if res is not None:
+            return res
+
+    cur_epoch = int(ctrl.get("pause_epoch") or 0)
+    return (
+        11,
+        {
+            "event": "STILL_PAUSED_TIMEOUT",
+            "paused": True,
+            "pause_epoch": cur_epoch,
+            "reminder": PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=cur_epoch),
+            "control": ctrl,
+        },
+    )
 
 
 def _compute_board_hash(
@@ -3370,10 +4164,88 @@ def _read_git_ref_board(
     return sessions, messages, reservations, control
 
 
+def _merge_revoked_lists(
+    a_list: list[dict[str, Any]],
+    b_list: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in [*a_list, *b_list]:
+        if not isinstance(item, dict):
+            continue
+        h = str(item.get("handle") or "").strip().lower()
+        u = str(item.get("uid") or "").strip().lower()
+        if not h and not u:
+            continue
+        key = (h, u)
+        cur = by_key.get(key)
+        if cur is None or str(item.get("revoked_at") or "") > str(cur.get("revoked_at") or ""):
+            by_key[key] = dict(item)
+    return [by_key[k] for k in sorted(by_key)]
+
+
+def _merge_checkins_dicts(
+    a_map: dict[str, dict[str, Any]],
+    b_map: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    for src in (a_map, b_map):
+        for k, rec in src.items():
+            if not isinstance(rec, dict):
+                continue
+            cur = merged.get(k)
+            rec_key = (
+                int(rec.get("pause_epoch") or 0),
+                str(rec.get("updated_at") or ""),
+                json.dumps(rec, sort_keys=True, ensure_ascii=False, default=str),
+            )
+            if cur is None:
+                merged[k] = dict(rec)
+            else:
+                cur_key = (
+                    int(cur.get("pause_epoch") or 0),
+                    str(cur.get("updated_at") or ""),
+                    json.dumps(cur, sort_keys=True, ensure_ascii=False, default=str),
+                )
+                if rec_key > cur_key:
+                    merged[k] = dict(rec)
+    return merged
+
+
+def _revoked_tokens_from_control(control: dict[str, Any] | None) -> set[str]:
+    if not isinstance(control, dict):
+        return set()
+    tokens: set[str] = set()
+    for item in control.get("revoked_members") or []:
+        if not isinstance(item, dict):
+            continue
+        for key in ("uid", "handle"):
+            val = str(item.get(key) or "").strip().lower()
+            if val:
+                tokens.add(val)
+    return tokens
+
+
+def _is_record_from_revoked(
+    rec: dict[str, Any],
+    revoked_tokens: set[str],
+    *,
+    user_keys: tuple[str, ...] = ("user", "from_user"),
+    uid_keys: tuple[str, ...] = ("uid", "from_uid"),
+) -> bool:
+    if not revoked_tokens or not isinstance(rec, dict):
+        return False
+    for k in (*uid_keys, *user_keys):
+        val = str(rec.get(k) or "").strip().lower()
+        if val and val in revoked_tokens:
+            return True
+    return False
+
+
 def _normalize_control_for_lattice(raw: dict[str, Any] | None) -> dict[str, Any]:
     base = _default_control_state()
     if isinstance(raw, dict):
         base.update(raw)
+    base["schema_version"] = max(2, int(base.get("schema_version") or 2))
     base["paused"] = bool(base.get("paused"))
     base["corrupted"] = bool(base.get("corrupted"))
     base["verified_sig"] = bool(base.get("verified_sig"))
@@ -3387,6 +4259,19 @@ def _normalize_control_for_lattice(raw: dict[str, Any] | None) -> dict[str, Any]
         base["authority_rank"] = 0
     base["control_id"] = str(base.get("control_id") or "").strip()
     base["supersedes_control_id"] = str(base.get("supersedes_control_id") or "").strip()
+    base["paused_by_role"] = str(base.get("paused_by_role") or "").strip()
+    base["last_owner_prompt_id"] = str(base.get("last_owner_prompt_id") or "").strip()
+    raw_checkins = base.get("checkins")
+    base["checkins"] = (
+        {str(k): dict(v) for k, v in raw_checkins.items() if isinstance(v, dict)}
+        if isinstance(raw_checkins, dict)
+        else {}
+    )
+    raw_revoked = base.get("revoked_members")
+    base["revoked_members"] = _merge_revoked_lists(
+        [r for r in raw_revoked if isinstance(r, dict)] if isinstance(raw_revoked, list) else [],
+        [],
+    )
     return base
 
 
@@ -3415,30 +4300,36 @@ def merge_control_states(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]
     na = _normalize_control_for_lattice(a)
     nb = _normalize_control_for_lattice(b)
 
+    def _finish(winner: dict[str, Any]) -> dict[str, Any]:
+        out = dict(winner)
+        out["revoked_members"] = _merge_revoked_lists(na["revoked_members"], nb["revoked_members"])
+        out["checkins"] = _merge_checkins_dicts(na["checkins"], nb["checkins"])
+        return out
+
     a_corrupt = na["corrupted"] and na["paused"]
     b_corrupt = nb["corrupted"] and nb["paused"]
     if a_corrupt != b_corrupt:
-        return na if a_corrupt else nb
+        return _finish(na if a_corrupt else nb)
     if a_corrupt and b_corrupt:
-        return na if _control_tiebreak_key(na) >= _control_tiebreak_key(nb) else nb
+        return _finish(na if _control_tiebreak_key(na) >= _control_tiebreak_key(nb) else nb)
 
     if na["pause_epoch"] != nb["pause_epoch"]:
-        return na if na["pause_epoch"] > nb["pause_epoch"] else nb
+        return _finish(na if na["pause_epoch"] > nb["pause_epoch"] else nb)
 
     a_sup_b = bool(na["supersedes_control_id"] and nb["control_id"] and na["supersedes_control_id"] == nb["control_id"])
     b_sup_a = bool(nb["supersedes_control_id"] and na["control_id"] and nb["supersedes_control_id"] == na["control_id"])
     if a_sup_b and not b_sup_a:
-        return na
+        return _finish(na)
     if b_sup_a and not a_sup_b:
-        return nb
+        return _finish(nb)
 
     if na["authority_rank"] != nb["authority_rank"]:
-        return na if na["authority_rank"] > nb["authority_rank"] else nb
+        return _finish(na if na["authority_rank"] > nb["authority_rank"] else nb)
 
     if na["paused"] != nb["paused"]:
-        return na if na["paused"] else nb
+        return _finish(na if na["paused"] else nb)
 
-    return na if _control_tiebreak_key(na) >= _control_tiebreak_key(nb) else nb
+    return _finish(na if _control_tiebreak_key(na) >= _control_tiebreak_key(nb) else nb)
 
 
 def _has_causal_control_fields(ctrl: dict[str, Any] | None) -> bool:
@@ -3456,14 +4347,16 @@ def _has_causal_control_fields(ctrl: dict[str, Any] | None) -> bool:
 
 
 def _sanitize_remote_control(remote: dict[str, Any], now: datetime) -> dict[str, Any]:
-    out = _default_control_state()
-    out.update({k: remote[k] for k in out if k in remote})
-    out["paused"] = bool(out.get("paused"))
-    out["corrupted"] = bool(out.get("corrupted"))
-    out["verified_sig"] = bool(out.get("verified_sig"))
+    out = _coerce_control_dict(remote)
     for ts_key in ("updated_at", "paused_at", "resumed_at"):
         if out.get(ts_key):
             out[ts_key] = _clamp_remote_ts(out.get(ts_key), now)
+    for ck_rec in out["checkins"].values():
+        if ck_rec.get("updated_at"):
+            ck_rec["updated_at"] = _clamp_remote_ts(ck_rec.get("updated_at"), now)
+    for rv_rec in out["revoked_members"]:
+        if rv_rec.get("revoked_at"):
+            rv_rec["revoked_at"] = _clamp_remote_ts(rv_rec.get("revoked_at"), now)
     return _normalize_control_for_lattice(out)
 
 
@@ -3552,13 +4445,30 @@ def _merge_messages(
     trusted_control: bool = False,
     pending_moderation_out: list[dict[str, Any]] | None = None,
     quarantined_out: list[dict[str, Any]] | None = None,
+    archive_watermark_ts: str | None = None,
+    control: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     ref_now = now or _utc_now()
     eff_cfg = cfg if cfg is not None else (_load_repo_cfg(repo_root) if repo_root is not None else {})
     team_cfg = eos_config.load_team_config(eff_cfg)
     multi_user = team_cfg["mode"] == "multi_user"
     policy = str(team_cfg.get("messaging_policy") or "all_authorized").strip().lower()
-    users_reg = _load_user_registry_unlocked(board_dir(repo_root)) if (multi_user and repo_root is not None) else None
+    bdir = board_dir(repo_root) if repo_root is not None else None
+    users_reg = _load_user_registry_unlocked(bdir) if (multi_user and bdir is not None) else None
+
+    eff_watermark = (
+        str(archive_watermark_ts or "").strip()
+        if archive_watermark_ts is not None
+        else (_load_archive_watermark_unlocked(bdir) if bdir is not None else "")
+    )
+    wm_dt = _parse_iso(eff_watermark) if eff_watermark else None
+
+    eff_control = (
+        control
+        if control is not None
+        else (_load_control_unlocked(bdir) if bdir is not None else {})
+    )
+    revoked_tokens = _revoked_tokens_from_control(eff_control)
 
     by_id: dict[str, dict[str, Any]] = {}
     for m in local:
@@ -3573,6 +4483,23 @@ def _merge_messages(
         if not mid or mid in by_id:
             continue
         san = _sanitize_remote_message(m, ref_now)
+        if eff_watermark:
+            m_ts = str(san.get("ts") or "")
+            m_dt = _parse_iso(m_ts)
+            if (wm_dt is not None and m_dt is not None and m_dt <= wm_dt) or (
+                (wm_dt is None or m_dt is None) and m_ts and m_ts <= eff_watermark
+            ):
+                continue
+        if revoked_tokens and _is_record_from_revoked(
+            san, revoked_tokens, user_keys=("from_user", "user", "from_agent"), uid_keys=("from_uid",)
+        ):
+            if quarantined_out is not None:
+                quarantined_out.append({
+                    "kind": "revoked_member_message",
+                    "reason": "Message sender is revoked in control.revoked_members",
+                    "record": san,
+                })
+            continue
         if multi_user:
             sender_role = _resolve_sender_role_for_ingest(san, team_cfg, users_reg)
             is_leader_approved_receipt = bool(
@@ -3653,9 +4580,17 @@ def _merge_reservations(
     *,
     now: datetime | None = None,
     repo_root: Path | None = None,
+    control: dict[str, Any] | None = None,
+    quarantined_out: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Merge local and remote reservations, surfacing any offline duplicate or overlapping conflicts."""
     ref_now = now or _utc_now()
+    eff_control = (
+        control
+        if control is not None
+        else (_load_control_unlocked(board_dir(repo_root)) if repo_root is not None else {})
+    )
+    revoked_tokens = _revoked_tokens_from_control(eff_control)
     merged = dict(local)
     conflicts: list[dict[str, Any]] = []
     seen_conflict_keys: set[tuple[str, str]] = set()
@@ -3672,6 +4607,16 @@ def _merge_reservations(
         if not isinstance(raw_r_rec, dict):
             continue
         r_rec = _sanitize_remote_reservation(raw_r_rec, ref_now)
+        if revoked_tokens and _is_record_from_revoked(
+            r_rec, revoked_tokens, user_keys=("user", "agent"), uid_keys=("uid",)
+        ):
+            if quarantined_out is not None:
+                quarantined_out.append({
+                    "kind": "revoked_member_reservation",
+                    "reason": "Reservation holder is revoked in control.revoked_members",
+                    "record": r_rec,
+                })
+            continue
         # Reject non-leader wildcard-all path reservations on ingest
         if r_rec.get("kind") == "path" and _is_wildcard_all_path(str(r_rec.get("resource") or "")):
             if not _is_leader(repo_root, user=r_rec.get("user"), agent=r_rec.get("agent")):
@@ -4102,6 +5047,28 @@ def _git_commit_gpgsign_enabled(root: Path) -> bool:
         return False
 
 
+def _decode_invites_blob(raw_bytes: bytes | None) -> dict[str, dict[str, Any]]:
+    if raw_bytes is None:
+        return {}
+    try:
+        loaded = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return {}
+    raw_inv = loaded.get("invites") if isinstance(loaded, dict) else None
+    if not isinstance(raw_inv, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for k, v in raw_inv.items():
+        if isinstance(v, dict):
+            item = dict(v)
+            # Never ingest any unexpected plaintext token/nonce field from remote blobs
+            item.pop("token", None)
+            item.pop("invite_uri", None)
+            item.pop("nonce", None)
+            out[str(k)] = item
+    return out
+
+
 def _sync_per_user_refs(
     root: Path,
     *,
@@ -4312,7 +5279,7 @@ def _sync_per_user_refs(
             blobs_by_ref, oversized_refs = _read_refs_batch(
                 root,
                 refs_to_read,
-                ["presence.json", "messages.jsonl", "reservations.json", "control.json", "moderation.json"],
+                ["presence.json", "messages.jsonl", "reservations.json", "control.json", "moderation.json", "invites.json"],
             )
             for oref in sorted(oversized_refs):
                 attempt_quarantine.append({
@@ -4321,6 +5288,7 @@ def _sync_per_user_refs(
                     "oid": remote_user_oids.get(oref, ""),
                     "reason": f"Blob on {oref} exceeds MAX_SYNC_BLOB_BYTES ({MAX_SYNC_BLOB_BYTES})",
                 })
+            decoded_invites_by_ref: dict[str, dict[str, dict[str, Any]]] = {}
             for logical_ref, oid in refs_to_read:
                 if logical_ref in oversized_refs:
                     continue
@@ -4328,6 +5296,7 @@ def _sync_per_user_refs(
                 r_blobs = blobs_by_ref.get(logical_ref, {})
                 sess, msgs, ress, ctrl, mods = _decode_ref_blobs(logical_ref, r_blobs, sig_verified=sig_ok)
                 decoded_refs[logical_ref] = (sess, msgs, ress, ctrl, mods, sig_ok, signer_p)
+                decoded_invites_by_ref[logical_ref] = _decode_invites_blob(r_blobs.get("invites.json"))
                 attempt_verified_updates[logical_ref] = {
                     "oid": oid,
                     "allowed_signers_sha256": allowed_sha,
@@ -4345,6 +5314,8 @@ def _sync_per_user_refs(
             local_control = _load_control_unlocked(bdir)
             local_mod = _load_moderation_unlocked(bdir)
             mod_items = dict(local_mod["items"])
+            local_invites_data = _load_invites_unlocked(bdir)
+            invites_map = dict(local_invites_data["invites"])
             users_reg = _load_user_registry_unlocked(bdir)
             verified_refs_data = _load_verified_refs_unlocked(bdir)
             verified_refs_map = dict(verified_refs_data["refs"])
@@ -4362,6 +5333,7 @@ def _sync_per_user_refs(
                         cfg=cfg,
                         pending_moderation_out=pending_t,
                         quarantined_out=quar_t,
+                        control=local_control,
                     )
                     for p_item in pending_t:
                         pid = str(p_item.get("id") or "")
@@ -4369,10 +5341,99 @@ def _sync_per_user_refs(
                             mod_items[pid] = p_item
                     attempt_quarantine.extend(quar_t)
 
-            for logical_ref, (r_sess, r_msgs, r_res, r_ctrl, r_mods, sig_ok, _signer) in decoded_refs.items():
-                if logical_ref.startswith(USER_REFS_PREFIX):
+            # Process CONTROL_GIT_REF before USER_REFS_PREFIX so revocations & invites apply immediately
+            ordered_decoded = sorted(
+                decoded_refs.items(),
+                key=lambda kv: (
+                    0 if kv[0] == CONTROL_GIT_REF else (1 if kv[0].startswith(USER_REFS_PREFIX) else 2),
+                    kv[0],
+                ),
+            )
+            for logical_ref, (r_sess, r_msgs, r_res, r_ctrl, r_mods, sig_ok, _signer) in ordered_decoded:
+                r_invites = decoded_invites_by_ref.get(logical_ref, {})
+                if logical_ref == CONTROL_GIT_REF:
+                    if r_ctrl is not None:
+                        ctrl_actor = str(r_ctrl.get("paused_by") if r_ctrl.get("paused") else r_ctrl.get("resumed_by") or "").strip()
+                        if not ctrl_actor and r_ctrl.get("revoked_members"):
+                            last_rv = r_ctrl["revoked_members"][-1]
+                            if isinstance(last_rv, dict):
+                                ctrl_actor = str(last_rv.get("revoked_by") or "").strip()
+                        if team_cfg["mode"] == "multi_user":
+                            # Derive authority_rank locally from team_cfg; never trust remote rank
+                            local_rank = eos_config.member_authority_rank(team_cfg, handle=ctrl_actor)
+                            if not _is_leader(root, user=ctrl_actor) and not sig_ok:
+                                attempt_quarantine.append({
+                                    "kind": "non_leader_control_state",
+                                    "ref": logical_ref,
+                                    "record": r_ctrl,
+                                })
+                                r_ctrl = None
+                            else:
+                                r_ctrl = dict(r_ctrl)
+                                r_ctrl["authority_rank"] = local_rank
+                        if r_ctrl is not None:
+                            if ignore_remote_pause and r_ctrl.get("paused") and not local_control.get("paused"):
+                                pass
+                            else:
+                                local_control = _merge_control(local_control, r_ctrl)
+
+                    # Merge Leader-authoritative invites from refs/eos/control
+                    for inv_id, inv_rec in r_invites.items():
+                        inv_st = str(inv_rec.get("status") or "").strip().lower()
+                        issuer = str(inv_rec.get("issued_by") or "").strip()
+                        if team_cfg["mode"] == "multi_user" and not _is_leader(root, user=issuer) and not sig_ok:
+                            continue
+                        cur_inv = invites_map.get(inv_id)
+                        if cur_inv is None:
+                            invites_map[inv_id] = dict(inv_rec)
+                        else:
+                            cur_st = str(cur_inv.get("status") or "").strip().lower()
+                            if inv_st in ("accepted", "revoked", "expired"):
+                                invites_map[inv_id] = dict(inv_rec)
+                            elif cur_st == "pending" and inv_st == "join_requested":
+                                invites_map[inv_id] = dict(inv_rec)
+
+                    # Process leader moderation receipts from refs/eos/control
+                    for mk, mitem in r_mods.items():
+                        st = str(mitem.get("approval_state") or "").strip().lower()
+                        decider = str(mitem.get("approved_by") if st == "approved" else mitem.get("rejected_by") or "").strip()
+                        if team_cfg["mode"] == "multi_user" and not _is_leader(root, user=decider) and not sig_ok:
+                            attempt_quarantine.append({
+                                "kind": "non_leader_moderation_receipt",
+                                "ref": logical_ref,
+                                "record": mitem,
+                            })
+                            continue
+                        if st in ("approved", "rejected"):
+                            mod_items[mk] = dict(mitem)
+                            if st == "approved":
+                                live_msg = {
+                                    k: v
+                                    for k, v in mitem.items()
+                                    if k not in ("item_id", "rejected_by", "rejected_at", "rejection_reason")
+                                }
+                                live_msg["id"] = str(live_msg.get("id") or mk)
+                                local_messages = _merge_messages(
+                                    local_messages,
+                                    [live_msg],
+                                    repo_root=root,
+                                    cfg=cfg,
+                                    trusted_control=True,
+                                    control=local_control,
+                                )
+
+                elif logical_ref.startswith(USER_REFS_PREFIX):
                     shard_handle = logical_ref[len(USER_REFS_PREFIX):]
                     allowed_ids = _allowed_identities_for_handle(shard_handle, team_cfg, users_reg)
+                    revoked_tokens = _revoked_tokens_from_control(local_control)
+                    if revoked_tokens and (shard_handle.lower() in revoked_tokens or bool(allowed_ids & revoked_tokens)):
+                        attempt_quarantine.append({
+                            "kind": "revoked_member_shard",
+                            "ref": logical_ref,
+                            "expected_handle": shard_handle,
+                            "reason": "Member is revoked in control.revoked_members",
+                        })
+                        continue
 
                     # Assert every record in refs/eos/users/<handle> belongs to <handle>
                     clean_sess: dict[str, dict[str, Any]] = {}
@@ -4436,6 +5497,7 @@ def _sync_per_user_refs(
                         trusted_control=False,
                         pending_moderation_out=pending_u,
                         quarantined_out=quar_u,
+                        control=local_control,
                     )
                     for p_item in pending_u:
                         pid = str(p_item.get("id") or "")
@@ -4462,60 +5524,37 @@ def _sync_per_user_refs(
                                 "record": mitem,
                             })
 
-                    local_reservations, conflicts = _merge_reservations(local_reservations, clean_res, repo_root=root)
+                    # Merge join_requested invite receipts from user shard only for known pending invites
+                    for inv_id, inv_rec in r_invites.items():
+                        if str(inv_rec.get("status") or "").strip().lower() != "join_requested":
+                            continue
+                        cur_inv = invites_map.get(inv_id)
+                        if cur_inv is None or str(cur_inv.get("status") or "").strip().lower() != "pending":
+                            continue
+                        if str(inv_rec.get("token_hash") or "") != str(cur_inv.get("token_hash") or ""):
+                            continue
+                        updated_inv = dict(cur_inv)
+                        updated_inv["status"] = "join_requested"
+                        if inv_rec.get("ssh_pub_key"):
+                            updated_inv["ssh_pub_key"] = str(inv_rec["ssh_pub_key"])
+                        if inv_rec.get("redeemed_at"):
+                            updated_inv["redeemed_at"] = str(inv_rec["redeemed_at"])
+                        if inv_rec.get("redeemed_handle"):
+                            updated_inv["redeemed_handle"] = str(inv_rec["redeemed_handle"])
+                        invites_map[inv_id] = updated_inv
+
+                    quar_res_u: list[dict[str, Any]] = []
+                    local_reservations, conflicts = _merge_reservations(
+                        local_reservations,
+                        clean_res,
+                        repo_root=root,
+                        control=local_control,
+                        quarantined_out=quar_res_u,
+                    )
+                    attempt_quarantine.extend(quar_res_u)
                     for c in conflicts:
                         if c not in all_conflicts:
                             all_conflicts.append(c)
-
-                elif logical_ref == CONTROL_GIT_REF:
-                    if r_ctrl is not None:
-                        ctrl_actor = str(r_ctrl.get("paused_by") if r_ctrl.get("paused") else r_ctrl.get("resumed_by") or "").strip()
-                        if team_cfg["mode"] == "multi_user":
-                            # Derive authority_rank locally from team_cfg; never trust remote rank
-                            local_rank = eos_config.member_authority_rank(team_cfg, handle=ctrl_actor)
-                            if not _is_leader(root, user=ctrl_actor) and not sig_ok:
-                                attempt_quarantine.append({
-                                    "kind": "non_leader_control_state",
-                                    "ref": logical_ref,
-                                    "record": r_ctrl,
-                                })
-                                r_ctrl = None
-                            else:
-                                r_ctrl = dict(r_ctrl)
-                                r_ctrl["authority_rank"] = local_rank
-                        if r_ctrl is not None:
-                            if ignore_remote_pause and r_ctrl.get("paused") and not local_control.get("paused"):
-                                pass
-                            else:
-                                local_control = _merge_control(local_control, r_ctrl)
-
-                    # Process leader moderation receipts from refs/eos/control
-                    for mk, mitem in r_mods.items():
-                        st = str(mitem.get("approval_state") or "").strip().lower()
-                        decider = str(mitem.get("approved_by") if st == "approved" else mitem.get("rejected_by") or "").strip()
-                        if team_cfg["mode"] == "multi_user" and not _is_leader(root, user=decider) and not sig_ok:
-                            attempt_quarantine.append({
-                                "kind": "non_leader_moderation_receipt",
-                                "ref": logical_ref,
-                                "record": mitem,
-                            })
-                            continue
-                        if st in ("approved", "rejected"):
-                            mod_items[mk] = dict(mitem)
-                            if st == "approved":
-                                live_msg = {
-                                    k: v
-                                    for k, v in mitem.items()
-                                    if k not in ("item_id", "rejected_by", "rejected_at", "rejection_reason")
-                                }
-                                live_msg["id"] = str(live_msg.get("id") or mk)
-                                local_messages = _merge_messages(
-                                    local_messages,
-                                    [live_msg],
-                                    repo_root=root,
-                                    cfg=cfg,
-                                    trusted_control=True,
-                                )
 
                 elif logical_ref == DEFAULT_GIT_BOARD_REF:
                     # Legacy single ref (only ingested here when not rejected by signing)
@@ -4530,13 +5569,22 @@ def _sync_per_user_refs(
                         trusted_control=False,
                         pending_moderation_out=pending_l,
                         quarantined_out=quar_l,
+                        control=local_control,
                     )
                     for p_item in pending_l:
                         pid = str(p_item.get("id") or "")
                         if pid and pid not in mod_items:
                             mod_items[pid] = p_item
                     attempt_quarantine.extend(quar_l)
-                    local_reservations, conflicts = _merge_reservations(local_reservations, r_res, repo_root=root)
+                    quar_res_l: list[dict[str, Any]] = []
+                    local_reservations, conflicts = _merge_reservations(
+                        local_reservations,
+                        r_res,
+                        repo_root=root,
+                        control=local_control,
+                        quarantined_out=quar_res_l,
+                    )
+                    attempt_quarantine.extend(quar_res_l)
                     for c in conflicts:
                         if c not in all_conflicts:
                             all_conflicts.append(c)
@@ -4551,6 +5599,8 @@ def _sync_per_user_refs(
                 _save_verified_refs_unlocked(bdir, verified_refs_data)
                 final_verified_refs = dict(verified_refs_map)
 
+            local_invites_data["invites"] = invites_map
+            _save_invites_unlocked(bdir, local_invites_data)
             local_mod["items"] = mod_items
             _save_moderation_unlocked(bdir, local_mod)
             _save_presence_unlocked(bdir, local_sessions)
@@ -4598,6 +5648,23 @@ def _sync_per_user_refs(
                     + "\n"
                 ).encode("utf-8")
 
+                own_join_invites = {
+                    k: v
+                    for k, v in invites_map.items()
+                    if v.get("status") == "join_requested"
+                    and (
+                        str(v.get("redeemed_handle") or v.get("handle") or "").strip().lower() in own_tokens
+                    )
+                }
+                user_extra_blobs: dict[str, bytes] = {}
+                if own_pending_mod:
+                    user_extra_blobs["moderation.json"] = own_mod_bytes
+                if own_join_invites:
+                    user_extra_blobs["invites.json"] = (
+                        json.dumps({"schema_version": 1, "updated_at": _utc_iso(), "invites": own_join_invites}, indent=2, ensure_ascii=False)
+                        + "\n"
+                    ).encode("utf-8")
+
                 user_parent = remote_user_oids.get(local_user_ref)
                 if user_parent is None:
                     cur_u = _git_plumbing(root, ["rev-parse", "--verify", local_user_ref])
@@ -4614,7 +5681,7 @@ def _sync_per_user_refs(
                     parent_sha=user_parent,
                     sign_commit=sign_commits,
                     require_signed=require_signed,
-                    extra_blobs={"moderation.json": own_mod_bytes} if own_pending_mod else None,
+                    extra_blobs=user_extra_blobs or None,
                     include_control=False,
                 )
                 to_push.append(local_user_ref)
@@ -4625,6 +5692,10 @@ def _sync_per_user_refs(
                     }
                     ctrl_mod_bytes = (
                         json.dumps({"schema_version": 1, "updated_at": _utc_iso(), "items": leader_receipts}, indent=2, ensure_ascii=False)
+                        + "\n"
+                    ).encode("utf-8")
+                    ctrl_invites_bytes = (
+                        json.dumps({"schema_version": 1, "updated_at": _utc_iso(), "invites": invites_map}, indent=2, ensure_ascii=False)
                         + "\n"
                     ).encode("utf-8")
                     ctrl_parent = remote_user_oids.get(CONTROL_GIT_REF)
@@ -4642,7 +5713,7 @@ def _sync_per_user_refs(
                         parent_sha=ctrl_parent,
                         sign_commit=sign_commits,
                         require_signed=require_signed,
-                        extra_blobs={"moderation.json": ctrl_mod_bytes},
+                        extra_blobs={"moderation.json": ctrl_mod_bytes, "invites.json": ctrl_invites_bytes},
                         include_control=True,
                     )
                     to_push.append(CONTROL_GIT_REF)
@@ -4791,6 +5862,8 @@ def sync_git_ref(
                             remote_sha = None
                     if remote_sha is not None:
                         r_sessions, r_messages, r_reservations, r_control = _read_git_ref_board(root, remote_tracking)
+                        if r_control is not None:
+                            r_control["verified_sig"] = bool(sig_ok)
                         for rm in r_messages:
                             rm.pop("trust_tier", None)
                             rm["verified_sig"] = bool(sig_ok)
@@ -4809,14 +5882,23 @@ def sync_git_ref(
                     local_messages = _merge_messages(local_messages, t_messages, repo_root=root, cfg=cfg)
 
             if remote_sha is not None and r_control is not None:
+                local_control = _merge_control(local_control, r_control)
                 local_sessions = _merge_presence(local_sessions, r_sessions)
-                local_messages = _merge_messages(local_messages, r_messages, repo_root=root, cfg=cfg)
+                local_messages = _merge_messages(
+                    local_messages,
+                    r_messages,
+                    repo_root=root,
+                    cfg=cfg,
+                    quarantined_out=all_quarantined,
+                    control=local_control,
+                )
                 local_reservations, conflicts = _merge_reservations(
                     local_reservations,
                     r_reservations,
                     repo_root=root,
+                    control=local_control,
+                    quarantined_out=all_quarantined,
                 )
-                local_control = _merge_control(local_control, r_control)
                 for c in conflicts:
                     if c not in all_conflicts:
                         all_conflicts.append(c)
@@ -4883,4 +5965,584 @@ def sync_git_ref(
         "reservation_conflicts": all_conflicts,
         "quarantined_count": len(all_quarantined),
         "quarantined": all_quarantined,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Serverless 10-Minute Expiring Metaswarm Invites & Leader Kick/Revoke (S2-04)
+# ---------------------------------------------------------------------------
+
+
+def _load_invites_unlocked(bdir: Path) -> dict[str, Any]:
+    path = _invites_path(bdir)
+    empty: dict[str, Any] = {"schema_version": 1, "updated_at": None, "invites": {}}
+    if not path.is_file():
+        return empty
+    try:
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return empty
+    if not raw_text.strip():
+        return empty
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        _quarantine_corrupt_file(path)
+        return empty
+    if not isinstance(data, dict):
+        _quarantine_corrupt_file(path)
+        return empty
+    raw_inv = data.get("invites")
+    if isinstance(raw_inv, dict):
+        invites = {str(k): dict(v) for k, v in raw_inv.items() if isinstance(v, dict)}
+    elif isinstance(raw_inv, list):
+        invites = {
+            str(v.get("invite_id") or f"INV-{i}"): dict(v)
+            for i, v in enumerate(raw_inv)
+            if isinstance(v, dict)
+        }
+    else:
+        _quarantine_corrupt_file(path)
+        return empty
+    return {
+        "schema_version": int(data.get("schema_version") or 1),
+        "updated_at": data.get("updated_at"),
+        "invites": invites,
+    }
+
+
+def _save_invites_unlocked(bdir: Path, data: dict[str, Any]) -> None:
+    raw_invites = data.get("invites") if isinstance(data.get("invites"), dict) else {}
+    sanitized: dict[str, dict[str, Any]] = {}
+    for k, v in raw_invites.items():
+        if not isinstance(v, dict):
+            continue
+        item = dict(v)
+        # Never persist plaintext tokens or nonces to disk/Git
+        item.pop("token", None)
+        item.pop("invite_uri", None)
+        item.pop("nonce", None)
+        sanitized[str(k)] = item
+    payload = {
+        "schema_version": int(data.get("schema_version") or 1),
+        "updated_at": _utc_iso(),
+        "invites": sanitized,
+    }
+    atomic_write_json(_invites_path(bdir), payload, indent=2, ensure_ascii=False)
+
+
+def _require_team_leader_actor(
+    root: Path,
+    by_handle: str | None,
+    *,
+    action: str = "manage team",
+) -> tuple[str, str, int, dict[str, Any], dict[str, Any]]:
+    cfg = _load_repo_cfg(root)
+    team_cfg = eos_config.load_team_config(cfg)
+    if by_handle is not None and str(by_handle).strip():
+        actor_handle, actor_role, actor_rank, team_cfg = _resolve_control_actor(root, by_handle)
+    elif team_cfg["mode"] == "multi_user":
+        ident = eos_config.resolve_local_identity(root, cfg)
+        actor_handle = str(ident.get("handle") or "").strip()
+        actor_role = str(ident.get("role") or "unknown").strip().lower()
+        actor_uid = str(ident.get("uid") or "").strip()
+        actor_rank = eos_config.member_authority_rank(team_cfg, handle=actor_handle, uid=actor_uid)
+    else:
+        actor_handle = "owner"
+        actor_role = "leader"
+        actor_rank = eos_config.ROLE_AUTHORITY_RANK["leader"]
+
+    if team_cfg["mode"] == "multi_user" and not eos_config.can_manage_team(actor_role):
+        raise BoardPolicyError(
+            f"Only team leader may {action} (got {actor_handle or '?'!r}, role={actor_role!r})"
+        )
+    return actor_handle, actor_role, actor_rank, team_cfg, cfg
+
+
+def _validate_ssh_pub_key(raw_key: str) -> str:
+    clean = str(raw_key or "").strip()
+    if not clean:
+        return ""
+    if "\n" in clean or "\r" in clean:
+        raise InviteError("ssh_pub_key must be a single line")
+    parts = clean.split()
+    if len(parts) < 2 or not (
+        parts[0].startswith("ssh-")
+        or parts[0].startswith("sk-ssh-")
+        or parts[0].startswith("ecdsa-sha2-")
+    ):
+        raise InviteError("Invalid ssh_pub_key format (expected e.g. 'ssh-ed25519 AAAA...')")
+    return clean
+
+
+def _github_access_settings_url(root: Path) -> str:
+    proc = _git_plumbing(root, ["remote", "get-url", "origin"])
+    if proc.returncode != 0:
+        return ""
+    remote_url = proc.stdout.decode("utf-8", errors="replace").strip()
+    m = re.search(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?$", remote_url, re.IGNORECASE)
+    if not m:
+        return ""
+    owner, repo_name = m.group(1), m.group(2)
+    return f"https://github.com/{owner}/{repo_name}/settings/access"
+
+
+def create_invite(
+    repo_root: Path | str,
+    *,
+    github_username: str,
+    role: str = "member",
+    handle: str | None = None,
+    ttl_seconds: int = 600,
+    by_handle: str | None = None,
+) -> dict[str, Any]:
+    """Create a single-use, expiring serverless invite (storing ONLY SHA-256 ``token_hash`` on disk/Git)."""
+    clean_gh = str(github_username or "").strip().lstrip("@")
+    if not clean_gh or any(ch.isspace() for ch in clean_gh):
+        raise ValueError("github_username must be a non-empty GitHub handle without whitespace")
+    clean_role = str(role or "member").strip().lower()
+    if clean_role not in VALID_INVITE_ROLES:
+        raise ValueError(f"role must be one of {', '.join(VALID_INVITE_ROLES)} (got {role!r})")
+    eff_handle = (
+        eos_config.validate_handle(handle)
+        if (handle is not None and str(handle).strip())
+        else eos_config._sanitize_handle_fallback(clean_gh)
+    )
+    eff_ttl = min(max(60, int(ttl_seconds)), 86400)
+
+    root = resolve_primary_repo_root(repo_root)
+    actor_handle, _, _, _, _ = _require_team_leader_actor(root, by_handle, action="create invites")
+
+    now = _utc_now()
+    expires = now + timedelta(seconds=eff_ttl)
+    issued_at_str = _utc_iso(now)
+    expires_at_str = _utc_iso(expires)
+    invite_id = f"INV-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+    nonce = secrets.token_urlsafe(24)
+
+    payload_obj = {
+        "v": 1,
+        "id": invite_id,
+        "gh": clean_gh,
+        "h": eff_handle,
+        "r": clean_role,
+        "exp": expires_at_str,
+        "n": nonce,
+    }
+    raw_json = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64_token = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
+    invite_uri = f"eos-invite://v1/{b64_token}"
+    token_hash = hashlib.sha256(invite_uri.encode("utf-8")).hexdigest()
+
+    record: dict[str, Any] = {
+        "invite_id": invite_id,
+        "token_hash": token_hash,
+        "github_username": clean_gh,
+        "handle": eff_handle,
+        "role": clean_role,
+        "issued_by": actor_handle,
+        "issued_at": issued_at_str,
+        "expires_at": expires_at_str,
+        "ttl_seconds": eff_ttl,
+        "status": "pending",
+    }
+    with board_lock(root) as bdir:
+        data = _load_invites_unlocked(bdir)
+        data["invites"][invite_id] = record
+        _save_invites_unlocked(bdir, data)
+
+    return {
+        "invite_id": invite_id,
+        "token": invite_uri,
+        "invite_uri": invite_uri,
+        "cli_command": f"python3 eos/epic.py team join {invite_uri}",
+        "github_username": clean_gh,
+        "handle": eff_handle,
+        "role": clean_role,
+        "issued_by": actor_handle,
+        "issued_at": issued_at_str,
+        "expires_at": expires_at_str,
+        "ttl_seconds": eff_ttl,
+        "status": "pending",
+    }
+
+
+def list_invites(
+    repo_root: Path | str,
+    *,
+    include_expired: bool = False,
+) -> list[dict[str, Any]]:
+    """List board invites sorted newest-first, filtering out expired pending invites by default."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    data = _load_invites_unlocked(bdir)
+    now = _utc_now()
+    out: list[dict[str, Any]] = []
+    for inv_id, rec in (data.get("invites") or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        item = dict(rec)
+        item.setdefault("invite_id", inv_id)
+        exp_dt = _parse_iso(item.get("expires_at"))
+        is_expired = exp_dt is None or now > exp_dt
+        st = str(item.get("status") or "pending").strip().lower()
+        item["is_expired"] = is_expired
+        item["remaining_seconds"] = max(0, int((exp_dt - now).total_seconds())) if (exp_dt and not is_expired) else 0
+        if not include_expired and (st == "expired" or (st == "pending" and is_expired)):
+            continue
+        out.append(item)
+    out.sort(key=lambda r: (str(r.get("issued_at") or ""), str(r.get("invite_id") or "")), reverse=True)
+    return out
+
+
+def _decode_invite_token(raw_token: str) -> tuple[str, dict[str, Any]]:
+    clean = str(raw_token or "").strip()
+    if not clean:
+        raise InviteError("Invite token is required")
+    if clean.startswith("eos-invite://v1/"):
+        b64_part = clean[len("eos-invite://v1/"):]
+    elif "://" in clean:
+        raise InviteError(f"Unsupported invite token URI: {clean!r}")
+    else:
+        b64_part = clean
+    if not b64_part or any(ch.isspace() for ch in b64_part):
+        raise InviteError("Malformed invite token")
+    padded = b64_part + ("=" * ((4 - len(b64_part) % 4) % 4))
+    try:
+        decoded_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
+        payload = json.loads(decoded_bytes.decode("utf-8"))
+    except Exception as exc:
+        raise InviteError(f"Malformed invite token: {exc}") from exc
+    if not isinstance(payload, dict) or not payload.get("id") or not payload.get("n"):
+        raise InviteError("Malformed invite token payload")
+    canonical_uri = f"eos-invite://v1/{b64_part}"
+    return canonical_uri, payload
+
+
+def redeem_invite(
+    repo_root: Path | str,
+    token: str,
+    *,
+    handle: str | None = None,
+    ssh_pub_key: str | None = None,
+    github_username: str | None = None,
+) -> dict[str, Any]:
+    """Redeem an ``eos-invite://v1/...`` token, write ``.eos-local/identity.json`` (0600), and record join request."""
+    canonical_uri, payload = _decode_invite_token(token)
+    now = _utc_now()
+    token_exp = _parse_iso(payload.get("exp"))
+    if token_exp is None or now > token_exp:
+        raise InviteError("Invite token has expired")
+
+    token_hash = hashlib.sha256(canonical_uri.encode("utf-8")).hexdigest()
+    invite_id = str(payload.get("id") or "").strip()
+    clean_ssh = _validate_ssh_pub_key(ssh_pub_key or "")
+    clean_gh_override = str(github_username or "").strip().lstrip("@")
+
+    root = resolve_primary_repo_root(repo_root)
+    with board_lock(root) as bdir:
+        data = _load_invites_unlocked(bdir)
+        invites = data["invites"]
+        if invite_id not in invites:
+            raise InviteError(f"Unknown invite {invite_id!r} (sync refs/eos/control first)")
+        inv = dict(invites[invite_id])
+        stored_hash = str(inv.get("token_hash") or "")
+        if not stored_hash or not secrets.compare_digest(stored_hash, token_hash):
+            raise InviteError(f"Invite token hash mismatch for {invite_id!r}")
+
+        status = str(inv.get("status") or "pending").strip().lower()
+        if status != "pending":
+            raise InviteError(f"Invite {invite_id!r} is not pending (status={status!r})")
+
+        stored_exp = _parse_iso(inv.get("expires_at"))
+        if stored_exp is None or now > stored_exp:
+            inv["status"] = "expired"
+            invites[invite_id] = inv
+            _save_invites_unlocked(bdir, data)
+            raise InviteError(f"Invite {invite_id!r} has expired")
+
+        if clean_gh_override and clean_gh_override.lower() != str(inv.get("github_username") or "").strip().lower():
+            raise InviteError(
+                f"GitHub username {clean_gh_override!r} does not match invite target {inv.get('github_username')!r}"
+            )
+
+        eff_handle = (
+            eos_config.validate_handle(handle)
+            if (handle is not None and str(handle).strip())
+            else str(inv.get("handle") or "").strip()
+        )
+        now_str = _utc_iso(now)
+        inv["status"] = "join_requested"
+        inv["redeemed_at"] = now_str
+        inv["redeemed_handle"] = eff_handle
+        if clean_ssh:
+            inv["ssh_pub_key"] = clean_ssh
+        invites[invite_id] = inv
+        _save_invites_unlocked(bdir, data)
+
+    identity_path = root / ".eos-local" / "identity.json"
+    identity_payload = {
+        "uid": eff_handle,
+        "handle": eff_handle,
+        "github_username": inv.get("github_username") or "",
+        "role": inv.get("role") or "member",
+        "invite_id": invite_id,
+        "joined_at": _utc_iso(now),
+    }
+    atomic_write_json(identity_path, identity_payload, indent=2, ensure_ascii=False, mode=0o600)
+
+    out = dict(inv)
+    out["identity_path"] = str(identity_path)
+    return out
+
+
+def accept_invite_join(
+    repo_root: Path | str,
+    invite_id: str,
+    *,
+    by_handle: str | None = None,
+) -> dict[str, Any]:
+    """Leader-only acceptance of a redeemed invite: marks ``accepted``, registers handle, and updates ``allowed_signers``."""
+    clean_id = str(invite_id or "").strip()
+    if not clean_id:
+        raise ValueError("invite_id is required")
+    root = resolve_primary_repo_root(repo_root)
+    actor_handle, _, _, team_cfg, _ = _require_team_leader_actor(root, by_handle, action="accept invite joins")
+
+    now = _utc_now()
+    now_str = _utc_iso(now)
+    with board_lock(root) as bdir:
+        data = _load_invites_unlocked(bdir)
+        invites = data["invites"]
+        if clean_id not in invites:
+            raise InviteError(f"Unknown invite_id {clean_id!r}")
+        inv = dict(invites[clean_id])
+        status = str(inv.get("status") or "").strip().lower()
+        if status == "accepted":
+            raise InviteError(f"Invite {clean_id!r} was already accepted (single-use)")
+        if status in ("revoked", "expired"):
+            raise InviteError(f"Invite {clean_id!r} cannot be accepted (status={status!r})")
+        if status == "pending":
+            exp_dt = _parse_iso(inv.get("expires_at"))
+            if exp_dt is None or now > exp_dt:
+                inv["status"] = "expired"
+                invites[clean_id] = inv
+                _save_invites_unlocked(bdir, data)
+                raise InviteError(f"Invite {clean_id!r} has expired")
+
+        eff_handle = eos_config.validate_handle(str(inv.get("redeemed_handle") or inv.get("handle") or ""))
+        eff_uid = eff_handle
+        inv["status"] = "accepted"
+        inv["accepted_by"] = actor_handle
+        inv["accepted_at"] = now_str
+        invites[clean_id] = inv
+        _save_invites_unlocked(bdir, data)
+
+        reg = _load_user_registry_unlocked(bdir)
+        users = reg["users"]
+        if eff_uid not in users:
+            _check_handle_collisions(eff_handle, self_uid=eff_uid, reg_users=users, team_cfg=team_cfg)
+            users[eff_uid] = {
+                "uid": eff_uid,
+                "handle": eff_handle,
+                "display_name": eff_handle,
+                "role": str(inv.get("role") or "member"),
+                "github_username": str(inv.get("github_username") or ""),
+                "aliases": [],
+                "previous_handles": [],
+                "created_at": now_str,
+                "updated_at": now_str,
+            }
+            _save_user_registry_unlocked(bdir, reg)
+
+        ssh_pub = str(inv.get("ssh_pub_key") or "").strip()
+        allowed_updated = False
+        if ssh_pub:
+            signers_path = _resolve_allowed_signers_path(root, team_cfg)
+            if signers_path is not None:
+                existing_lines = (
+                    signers_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                    if signers_path.is_file()
+                    else []
+                )
+                new_line = f"{eff_uid} {ssh_pub}"
+                if new_line not in existing_lines:
+                    updated_lines = [*existing_lines, new_line]
+                    atomic_write_text(
+                        signers_path,
+                        "\n".join(ln for ln in updated_lines if ln.strip()) + "\n",
+                        encoding="utf-8",
+                    )
+                    allowed_updated = True
+                _save_verified_refs_unlocked(bdir, {"schema_version": 1, "refs": {}})
+
+    return {
+        "accepted": True,
+        "invite_id": clean_id,
+        "handle": eff_handle,
+        "uid": eff_uid,
+        "role": inv.get("role"),
+        "allowed_signers_updated": allowed_updated,
+        "invite": dict(inv),
+    }
+
+
+def revoke_member(
+    repo_root: Path | str,
+    target_handle: str,
+    *,
+    by_handle: str | None = None,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Leader-only kick/revoke: updates ``control.revoked_members``, strips ``allowed_signers``, drops reservations, and warns board."""
+    clean_target = str(target_handle or "").strip()
+    if not clean_target:
+        raise ValueError("target_handle is required")
+    root = resolve_primary_repo_root(repo_root)
+    actor_handle, _, actor_rank, team_cfg, _ = _require_team_leader_actor(root, by_handle, action="revoke members")
+
+    now = _utc_now()
+    now_str = _utc_iso(now)
+    ctrl_id = f"CTRL-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}"
+    clean_reason = str(reason or "").strip()
+
+    with board_lock(root) as bdir:
+        reg = _load_user_registry_unlocked(bdir)
+        team_member = eos_config.find_team_member(team_cfg, handle=clean_target) or eos_config.find_team_member(
+            team_cfg, uid=clean_target
+        )
+        reg_member = _find_registry_user(reg, handle=clean_target) or _find_registry_user(reg, uid=clean_target)
+
+        eff_target_handle = str(
+            (team_member or {}).get("handle") or (reg_member or {}).get("handle") or clean_target
+        ).strip()
+        target_uid = str(
+            (team_member or {}).get("uid") or (reg_member or {}).get("uid") or eff_target_handle
+        ).strip()
+        target_tokens = {clean_target.lower(), eff_target_handle.lower(), target_uid.lower()}
+        for src in (team_member, reg_member):
+            if isinstance(src, dict):
+                for val in (*(src.get("aliases") or []), *(src.get("previous_handles") or [])):
+                    s = str(val or "").strip().lower()
+                    if s:
+                        target_tokens.add(s)
+        target_tokens.discard("")
+
+        ctrl = _load_control_unlocked(bdir)
+        new_epoch = int(ctrl.get("pause_epoch") or 0) + 1
+        prev_id = str(ctrl.get("control_id") or "")
+        rev_entry = {
+            "uid": target_uid,
+            "handle": eff_target_handle,
+            "revoked_at": now_str,
+            "revoked_by": actor_handle,
+            "reason": clean_reason,
+        }
+        existing_rev = [
+            r
+            for r in (ctrl.get("revoked_members") or [])
+            if isinstance(r, dict)
+            and str(r.get("handle") or "").strip().lower() not in target_tokens
+            and str(r.get("uid") or "").strip().lower() not in target_tokens
+        ]
+        existing_rev.append(rev_entry)
+        ctrl.update({
+            "control_id": ctrl_id,
+            "pause_epoch": new_epoch,
+            "supersedes_control_id": prev_id,
+            "authority_rank": actor_rank,
+            "revoked_members": existing_rev,
+            "updated_at": now_str,
+        })
+        _save_control_unlocked(bdir, ctrl)
+
+        # Revoke any open invites for this handle/uid
+        inv_data = _load_invites_unlocked(bdir)
+        inv_dirty = False
+        for inv_id, inv_rec in inv_data["invites"].items():
+            ih = str(inv_rec.get("handle") or "").strip().lower()
+            irh = str(inv_rec.get("redeemed_handle") or "").strip().lower()
+            ist = str(inv_rec.get("status") or "").strip().lower()
+            if ist in ("pending", "join_requested") and (ih in target_tokens or irh in target_tokens):
+                inv_rec["status"] = "revoked"
+                inv_rec["revoked_by"] = actor_handle
+                inv_rec["revoked_at"] = now_str
+                inv_dirty = True
+        if inv_dirty:
+            _save_invites_unlocked(bdir, inv_data)
+
+        # Strip target key lines from allowed_signers and bust verified_refs cache
+        signers_path = _resolve_allowed_signers_path(root, team_cfg)
+        if signers_path is not None and signers_path.is_file():
+            kept_lines: list[str] = []
+            removed_signer = False
+            for line in signers_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#"):
+                    principal_tok = stripped.split(None, 1)[0].strip().lower()
+                    if principal_tok in target_tokens:
+                        removed_signer = True
+                        continue
+                kept_lines.append(line)
+            if removed_signer:
+                text_out = ("\n".join(kept_lines) + "\n") if kept_lines else ""
+                atomic_write_text(signers_path, text_out, encoding="utf-8")
+        _save_verified_refs_unlocked(bdir, {"schema_version": 1, "refs": {}})
+
+        # Remove active reservations held by the revoked member
+        reservations = _load_reservations_unlocked(bdir)
+        removed_res = 0
+        for rk in list(reservations):
+            rec = reservations[rk]
+            ru = str(rec.get("user") or "").strip().lower()
+            ruid = str(rec.get("uid") or "").strip().lower()
+            ragent = str(rec.get("agent") or "").strip().lower()
+            if (ru and ru in target_tokens) or (ruid and ruid in target_tokens) or (ragent and ragent in target_tokens):
+                reservations.pop(rk)
+                removed_res += 1
+        if removed_res:
+            _save_reservations_unlocked(bdir, reservations)
+
+        # Mark presence sessions offline for revoked member
+        sessions = _load_presence_unlocked(bdir)
+        pres_dirty = False
+        for sk, srec in sessions.items():
+            su = str(srec.get("user") or "").strip().lower()
+            suid = str(srec.get("uid") or "").strip().lower()
+            sagent = str(srec.get("agent") or "").strip().lower()
+            if (su and su in target_tokens) or (suid and suid in target_tokens) or (sagent and sagent in target_tokens):
+                if srec.get("status") in ("active", "paused"):
+                    srec["status"] = "offline"
+                    srec["card"] = None
+                    srec["owns_paths"] = []
+                    srec["released_at"] = now_str
+                    pres_dirty = True
+        if pres_dirty:
+            _save_presence_unlocked(bdir, sessions)
+
+    reason_suffix = f" ({clean_reason})" if clean_reason else ""
+    try:
+        post_message(
+            root,
+            from_agent=actor_handle,
+            user=actor_handle if team_cfg["mode"] == "multi_user" else None,
+            to="@all",
+            kind="warning",
+            message=f"REVOKED MEMBER {eff_target_handle}{reason_suffix}: removed {removed_res} reservation(s) and invalidated signing access.",
+            tool="cli",
+            sender_type="human_owner",
+            priority="high",
+            update_presence=False,
+        )
+    except BoardPolicyError:
+        pass
+
+    return {
+        "revoked": True,
+        "uid": target_uid,
+        "handle": eff_target_handle,
+        "removed_reservations": removed_res,
+        "control_id": ctrl_id,
+        "pause_epoch": new_epoch,
+        "github_access_url": _github_access_settings_url(root),
     }

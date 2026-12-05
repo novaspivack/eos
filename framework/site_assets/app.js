@@ -79,6 +79,7 @@
     boardArchiveData: null,
     boardSearchQuery: "",
     boardSearchHits: null,
+    epicQueueRevs: {},
     autoRefresh: (() => {
       try {
         return localStorage.getItem("eos-auto-refresh") !== "0";
@@ -327,17 +328,32 @@
     return out.join("\n");
   }
 
-  function showToast(message, kind) {
+  function showToast(message, kind, opts) {
     const stack = document.getElementById("toastStack");
     if (!stack) return;
+    const options = opts && typeof opts === "object" ? opts : {};
     const node = document.createElement("div");
     node.className = `toast toast-${kind || "ok"}`;
-    node.innerHTML = `<span>${esc(message)}</span><button type="button" class="btn btn-sm" aria-label="Dismiss">×</button>`;
-    node.querySelector("button").addEventListener("click", () => node.remove());
+    const actionHtml = options.actionLabel
+      ? `<button type="button" class="btn btn-sm btn-primary toast-action-btn">${esc(options.actionLabel)}</button>`
+      : "";
+    node.innerHTML = `<span style="flex:1">${esc(message)}</span><span style="display:flex;gap:6px;align-items:center;flex-shrink:0">${actionHtml}<button type="button" class="btn btn-sm toast-close-btn" aria-label="Dismiss">×</button></span>`;
+    const actionBtn = node.querySelector(".toast-action-btn");
+    if (actionBtn && typeof options.onAction === "function") {
+      actionBtn.addEventListener("click", async () => {
+        actionBtn.disabled = true;
+        try {
+          await options.onAction();
+        } finally {
+          if (node.parentNode) node.remove();
+        }
+      });
+    }
+    node.querySelector(".toast-close-btn").addEventListener("click", () => node.remove());
     stack.appendChild(node);
     setTimeout(() => {
       if (node.parentNode) node.remove();
-    }, 5500);
+    }, options.actionLabel ? 10000 : 5500);
   }
 
   function statusLabel(st) {
@@ -461,7 +477,259 @@
     });
   }
 
-  // --- API Helpers ---
+  // --- Queue Comparator & API Helpers ---
+  const QUEUE_STAGES = [
+    "S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND",
+    "BUG", "PAP", "CRM", "IDE", "WCH", "NOT",
+  ];
+
+  function naturalKeyParts(s) {
+    return String(s || "")
+      .split(/(\d+)/)
+      .map((tok) => (/^\d+$/.test(tok) ? parseInt(tok, 10) : tok.toLowerCase()));
+  }
+
+  function compareNaturalKey(a, b) {
+    const pa = naturalKeyParts(a);
+    const pb = naturalKeyParts(b);
+    const n = Math.min(pa.length, pb.length);
+    for (let i = 0; i < n; i++) {
+      const xa = pa[i];
+      const xb = pb[i];
+      if (xa === xb) continue;
+      if (typeof xa === "number" && typeof xb === "number") return xa - xb;
+      if (typeof xa === "string" && typeof xb === "string") return xa < xb ? -1 : 1;
+      return String(xa) < String(xb) ? -1 : 1;
+    }
+    return pa.length - pb.length;
+  }
+
+  function _parseCardPriority(card) {
+    const raw = card && card.priority;
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    if (typeof raw === "string" && /^-?\d+$/.test(raw.trim())) return parseInt(raw.trim(), 10);
+    return null;
+  }
+
+  function cardQueueSortKey(card) {
+    const prio = _parseCardPriority(card);
+    const prioOrInf = prio !== null ? prio : Infinity;
+    const kind = String((card && (card.kind || card.card_kind)) || "").trim().toLowerCase();
+    const stage = String((card && card.stage) || "").trim().toUpperCase();
+    const sev = String((card && card.severity) || "").trim().toUpperCase();
+    const cardId = String((card && card.id) || "");
+    const tags = Array.isArray(card && card.tags) ? card.tags : [];
+    const isBug =
+      Boolean(card && card.is_bug) ||
+      kind === "bug" ||
+      stage === "BUG" ||
+      cardId.toUpperCase().startsWith("BUG-") ||
+      tags.some((t) => String(t).trim().toLowerCase() === "bug");
+    let effSev = sev;
+    if (!effSev && isBug) {
+      for (const t of tags) {
+        const tu = String(t).trim().toUpperCase();
+        if (["P0", "P1", "P2", "P3"].includes(tu)) {
+          effSev = tu;
+          break;
+        }
+      }
+    }
+    const p0Rank = isBug && effSev === "P0" ? 0 : 1;
+    const st = QUEUE_STAGES.includes(stage) ? stage : cardId.split("-", 1)[0];
+    const stageRank = QUEUE_STAGES.includes(st) ? QUEUE_STAGES.indexOf(st) : QUEUE_STAGES.length;
+    return [prioOrInf, p0Rank, stageRank, cardId];
+  }
+
+  function compareQueueCards(a, b) {
+    const ka = cardQueueSortKey(a);
+    const kb = cardQueueSortKey(b);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] !== kb[1]) return ka[1] - kb[1];
+    if (ka[2] !== kb[2]) return ka[2] - kb[2];
+    const idCmp = compareNaturalKey(ka[3], kb[3]);
+    if (idCmp !== 0) return idCmp;
+    return compareNaturalKey((a && a.epic_id) || "", (b && b.epic_id) || "");
+  }
+
+  function findPriorityTies(items) {
+    const buckets = new Map();
+    for (const it of items || []) {
+      if (!it || it.item_kind !== "card" || it.status !== "todo") continue;
+      const prio = _parseCardPriority(it);
+      if (prio === null) continue;
+      const key = `${it.epic_id || ""}|${prio}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(it.uid || `${it.epic_id || ""}/${it.id || ""}`);
+    }
+    const tied = new Set();
+    for (const uids of buckets.values()) {
+      if (uids.length >= 2) {
+        for (const uid of uids) tied.add(uid);
+      }
+    }
+    return tied;
+  }
+
+  function getExpectedQueueRev(epicId) {
+    if (!epicId) return null;
+    if (state.epicQueueRevs && state.epicQueueRevs[epicId]) {
+      return state.epicQueueRevs[epicId];
+    }
+    const ep = (SNAP.epics || []).find((e) => e.id === epicId);
+    if (ep && ep.queue_rev) return ep.queue_rev;
+    if (SNAP.board && SNAP.board.queue_revs && SNAP.board.queue_revs[epicId]) {
+      return SNAP.board.queue_revs[epicId];
+    }
+    return null;
+  }
+
+  function syncQueueRevsFromSnapshot(snap) {
+    if (!snap || !Array.isArray(snap.epics)) return;
+    if (!state.epicQueueRevs) state.epicQueueRevs = {};
+    for (const ep of snap.epics) {
+      if (ep && ep.id && ep.queue_rev) {
+        state.epicQueueRevs[ep.id] = ep.queue_rev;
+      }
+    }
+  }
+
+  function handleBlockedByOpenDeps(epicId, blockedDeps) {
+    if (!Array.isArray(blockedDeps) || !blockedDeps.length) return;
+    const first = blockedDeps[0];
+    const depIds = Array.from(new Set(blockedDeps.map((d) => d.dep_id).filter(Boolean)));
+    const label = depIds.length === 1 ? `Elevate ${depIds[0]} too` : `Elevate ${depIds.length} prereqs too`;
+    const detail =
+      blockedDeps.length === 1
+        ? `${first.card_id} depends on open ${first.dep_id}${first.dep_title ? ` (${first.dep_title})` : ""} placed below it.`
+        : `${first.card_id} has ${blockedDeps.length} open prerequisite(s) placed below it (${depIds.join(", ")}).`;
+    showToast(detail, "warn", {
+      actionLabel: label,
+      onAction: async () => {
+        const epicTodos = sortKanbanItems(
+          (SNAP.items || []).filter(
+            (it) =>
+              it.item_kind === "card" &&
+              it.epic_id === epicId &&
+              !it.claimed &&
+              ["todo", "deferred", "blocked"].includes(it.status)
+          )
+        ).map((it) => it.id);
+        let nextOrder = epicTodos.filter((id) => !depIds.includes(id));
+        const anchorIdx = nextOrder.indexOf(first.card_id);
+        if (anchorIdx !== -1) {
+          nextOrder.splice(anchorIdx, 0, ...depIds);
+        } else {
+          nextOrder = [...depIds, ...nextOrder];
+        }
+        await reorderCardsRequest({
+          epic_id: epicId,
+          dragged_card_id: depIds[0],
+          ordered_card_ids: nextOrder,
+          expected_queue_rev: getExpectedQueueRev(epicId),
+        });
+      },
+    });
+  }
+
+  async function _applyControlResponse(data, epicIdFallback) {
+    const result = data && data.result ? data.result : data;
+    const targetEpic = (result && result.epic_id) || epicIdFallback;
+    if (data && data.snapshot) {
+      SNAP = data.snapshot;
+      syncQueueRevsFromSnapshot(SNAP);
+      updateHeader();
+      renderActiveTab();
+    } else if (LIVE_API) {
+      await refreshSnapshot(true);
+    }
+    if (result && result.queue_rev && targetEpic) {
+      state.epicQueueRevs[targetEpic] = result.queue_rev;
+    }
+    showToast((result && result.message) || "Updated EOS state.", "ok");
+    if (result && Array.isArray(result.overlap_warnings) && result.overlap_warnings.length) {
+      showToast(result.overlap_warnings.join(" "), "warn");
+    }
+    if (result && Array.isArray(result.blocked_by_open_deps) && result.blocked_by_open_deps.length && targetEpic) {
+      handleBlockedByOpenDeps(targetEpic, result.blocked_by_open_deps);
+    }
+    return result || { ok: true };
+  }
+
+  async function reorderCardsRequest(payload) {
+    if (!RUNTIME.writable) {
+      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to apply changes.", "warn");
+      return null;
+    }
+    const endpoint = RUNTIME.reorder_api || "/api/card/reorder";
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-EOS-CSRF": RUNTIME.csrf_token || "",
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 404 && RUNTIME.action_api) {
+        return await executeControlAction("reorder_cards", payload);
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 409 && data.error === "queue_rev_conflict") {
+          showToast(data.message || "Queue order changed concurrently — refreshed live board.", "warn");
+          if (data.snapshot) {
+            SNAP = data.snapshot;
+            syncQueueRevsFromSnapshot(SNAP);
+            updateHeader();
+            renderActiveTab();
+          } else {
+            await refreshSnapshot(true);
+          }
+        } else if (res.status === 409 && data.error === "card_claimed_by_agent") {
+          showToast(data.message || "Card is claimed by an active agent and cannot be modified mid-flight.", "warn");
+        } else {
+          showToast(data.message || data.error || "Reorder failed.", "error");
+        }
+        return null;
+      }
+      return await _applyControlResponse(data, payload && payload.epic_id);
+    } catch (err) {
+      showToast("Failed to reach local EOS server.", "error");
+      return null;
+    }
+  }
+
+  async function quickAddCardRequest(payload) {
+    if (!RUNTIME.writable) {
+      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to apply changes.", "warn");
+      return null;
+    }
+    const endpoint = RUNTIME.quick_add_api || "/api/card/quick-add";
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-EOS-CSRF": RUNTIME.csrf_token || "",
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 404 && RUNTIME.action_api) {
+        return await executeControlAction("quick_capture_card", payload);
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || data.error || "Quick Add failed.", "error");
+        return null;
+      }
+      return await _applyControlResponse(data, payload && payload.epic_id);
+    } catch (err) {
+      showToast("Failed to reach local EOS server.", "error");
+      return null;
+    }
+  }
+
   async function executeControlAction(action, payload) {
     if (!RUNTIME.writable || !RUNTIME.action_api) {
       showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to apply changes.", "warn");
@@ -478,20 +746,24 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        if (res.status === 409 && data.error === "card_claimed_by_agent") {
+        if (res.status === 409 && data.error === "queue_rev_conflict") {
+          showToast(data.message || "Queue order changed concurrently — refreshed live board.", "warn");
+          if (data.snapshot) {
+            SNAP = data.snapshot;
+            syncQueueRevsFromSnapshot(SNAP);
+            updateHeader();
+            renderActiveTab();
+          } else {
+            await refreshSnapshot(true);
+          }
+        } else if (res.status === 409 && data.error === "card_claimed_by_agent") {
           showToast(data.message || "Card is claimed by an active agent and cannot be modified mid-flight.", "warn");
         } else {
           showToast(data.message || data.error || "Action failed.", "error");
         }
         return null;
       }
-      if (data.snapshot) {
-        SNAP = data.snapshot;
-        updateHeader();
-        renderActiveTab();
-      }
-      showToast((data.result && data.result.message) || "Updated EOS state.", "ok");
-      return data.result || { ok: true };
+      return await _applyControlResponse(data, payload && payload.epic_id);
     } catch (err) {
       showToast("Failed to reach local EOS server.", "error");
       return null;
@@ -911,6 +1183,16 @@
     const defaultKind = options.defaultKind || "bug";
     const defaultEpicId = options.epicId || (defaultKind === "idea" ? (ideasEpic && ideasEpic.id) : (activeEpic && activeEpic.id)) || "";
     const relatedCardUid = options.relatedUid || "";
+    const insertPosTpl = _HAS_DOCUMENT ? document.getElementById("qaInsertPositionTemplate") : null;
+    const insertPosRowHtml = insertPosTpl
+      ? insertPosTpl.innerHTML
+      : `<label id="qaInsertPosRow">
+          <div class="meta-cell-label" style="margin-bottom:4px">Insert Position</div>
+          <select name="insert_position" id="qaInsertPosSel">
+            <option value="bottom" selected>Bottom (default)</option>
+            <option value="top">Top of queue</option>
+          </select>
+        </label>`;
     const bodyHtml = `
       <form class="inline-form" id="quickAddForm">
         <label>
@@ -931,13 +1213,14 @@
         </label>
         <label id="qaSeverityRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Bug Severity</div>
-          <select name="severity">
+          <select name="severity" id="qaSeveritySel">
             <option value="P0">P0 — Blocker / Broken Core Flow</option>
             <option value="P1" selected>P1 — High Impact Bug</option>
             <option value="P2">P2 — Medium / Edge Case</option>
             <option value="P3">P3 — Low / Polish</option>
           </select>
         </label>
+        ${insertPosRowHtml}
         <label id="qaTitleRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Title / Item Name</div>
           <input name="title" type="text" required autofocus placeholder="${defaultKind === "bug" ? "Short symptom summary…" : "Concise title or tool name…"}">
@@ -966,17 +1249,46 @@
     });
     const kindSel = document.getElementById("qaKindSel");
     const epicSel = document.getElementById("qaEpicSel");
+    const sevSel = document.getElementById("qaSeveritySel");
+    const insertPosRow = document.getElementById("qaInsertPosRow");
+    const insertPosSel = document.getElementById("qaInsertPosSel");
+    let userTouchedInsertPos = false;
+    const syncInsertPosForSeverity = () => {
+      if (!insertPosSel || userTouchedInsertPos) return;
+      if (kindSel.value === "bug" && sevSel && sevSel.value === "P0") {
+        insertPosSel.value = "top";
+      } else {
+        insertPosSel.value = "bottom";
+      }
+    };
     const syncFields = () => {
       const k = kindSel.value;
       document.getElementById("qaEpicRow").hidden = k === "watchlist";
       document.getElementById("qaSeverityRow").hidden = k !== "bug";
+      if (insertPosRow) insertPosRow.hidden = k !== "bug" && k !== "card";
       document.getElementById("qaUrlRow").hidden = k !== "watchlist";
       document.getElementById("qaTagsRow").hidden = k === "inbox" || k === "watchlist";
       if (!options.epicId) {
         if (k === "idea" && ideasEpic) epicSel.value = ideasEpic.id;
         else if ((k === "bug" || k === "card") && activeEpic) epicSel.value = activeEpic.id;
       }
+      syncInsertPosForSeverity();
     };
+    if (insertPosSel) {
+      insertPosSel.addEventListener("change", () => {
+        userTouchedInsertPos = true;
+      });
+    }
+    if (sevSel) {
+      sevSel.addEventListener("change", () => {
+        if (sevSel.value === "P0" && insertPosSel) {
+          insertPosSel.value = "top";
+          userTouchedInsertPos = false;
+        } else {
+          syncInsertPosForSeverity();
+        }
+      });
+    }
     kindSel.addEventListener("change", syncFields);
     syncFields();
 
@@ -984,33 +1296,37 @@
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const kind = fd.get("kind");
+      const insertPos = String(fd.get("insert_position") || "bottom");
       let ok = null;
       if (kind === "bug") {
-        ok = await executeControlAction("quick_capture_card", {
+        ok = await quickAddCardRequest({
           epic_id: fd.get("epic_id"),
           title: fd.get("title"),
           kind: "bug",
           severity: fd.get("severity") || "P1",
           stage: "BUG",
           status: "todo",
+          insert_position: insertPos,
           scope: fd.get("details") || fd.get("title"),
           tags: fd.get("tags") || "bug",
           related: relatedCardUid ? [relatedCardUid] : [],
         });
       } else if (kind === "idea") {
-        ok = await executeControlAction("quick_capture_card", {
+        ok = await quickAddCardRequest({
           epic_id: fd.get("epic_id"),
           title: fd.get("title"),
           stage: "IDE",
           status: "deferred",
+          insert_position: "bottom",
           scope: fd.get("details") || fd.get("title"),
           tags: fd.get("tags") || "idea,deferred",
         });
       } else if (kind === "card") {
-        ok = await executeControlAction("quick_capture_card", {
+        ok = await quickAddCardRequest({
           epic_id: fd.get("epic_id"),
           title: fd.get("title"),
           status: "todo",
+          insert_position: insertPos,
           scope: fd.get("details") || fd.get("title"),
           tags: fd.get("tags") || "",
         });
@@ -2249,12 +2565,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       .sort((a, b) => compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }));
     const readyItems = items
       .filter((i) => i.item_kind === "card" && i.effective_status === "ready")
-      .sort((a, b) => {
-        const ap = a.priority != null ? a.priority : 999999;
-        const bp = b.priority != null ? b.priority : 999999;
-        if (ap !== bp) return ap - bp;
-        return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id });
-      });
+      .sort(compareQueueCards);
     const awaiting = (SNAP.audit && SNAP.audit.awaiting_owner) || [];
     const overdue = (SNAP.audit && SNAP.audit.overdue_ledger) || [];
     const pendingInbox = (SNAP.owner_inbox || []).filter((e) => e.status === "pending");
@@ -2639,7 +2950,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   // --- Tab 2: Kanban ---
-  function renderKanbanCard(it) {
+  function renderKanbanCard(it, priorityTieSet) {
     const tags = (it.tags || []).slice(0, 3);
     const crmMeta = [it.org, it.contact, it.pipeline_stage, it.next_due ? `Due ${it.next_due}` : ""].filter(Boolean);
     const cardClasses = ["k-card"];
@@ -2647,6 +2958,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     else if (it.hold) cardClasses.push("is-held");
     if (it.is_bug) cardClasses.push("is-bug");
     const canDrag = RUNTIME.writable && it.item_kind === "card" && (it.claimed || ["todo", "deferred", "blocked"].includes(it.status));
+    const cardUid = it.uid || `${it.epic_id || ""}/${it.id || ""}`;
+    const hasPriorityTie = Boolean(priorityTieSet && priorityTieSet.has(cardUid));
 
     return `<button type="button" class="${cardClasses.join(" ")}"
       data-open-item="${esc(it.uid)}"
@@ -2661,6 +2974,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <span class="pill pill-mono">${esc(it.id)}</span>
           ${bugBadgesHtml(it)}
           ${it.priority != null ? `<span class="pill pill-prio">P${esc(it.priority)}</span>` : ""}
+          ${hasPriorityTie ? `<span class="pill pill-held" data-priority-tie="1" title="Priority tie: another open todo card in ${esc(it.epic_id)} also shares P${esc(it.priority)}">⚠ Tie P${esc(it.priority)}</span>` : ""}
         </span>
         ${
           it.claimed
@@ -2684,32 +2998,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   function sortKanbanItems(list) {
-    const statusRank = {
-      claimed: 0,
-      in_progress: 1,
-      blocked: 2,
-      ready: 3,
-      held: 4,
-      waiting_deps: 5,
-      deferred: 6,
-      active: 7,
-      done: 8,
-      moved: 9,
-      dropped: 10,
-    };
-    return list.slice().sort((a, b) => {
-      if (Boolean(a.claimed) !== Boolean(b.claimed)) return a.claimed ? -1 : 1;
-      const ap = a.priority != null ? a.priority : 999999;
-      const bp = b.priority != null ? b.priority : 999999;
-      if (ap !== bp) return ap - bp;
-      const ra = statusRank[a.effective_status] != null ? statusRank[a.effective_status] : 9;
-      const rb = statusRank[b.effective_status] != null ? statusRank[b.effective_status] : 9;
-      if (ra !== rb) return ra - rb;
-      const sa = severityRank(a);
-      const sb = severityRank(b);
-      if (sa !== sb) return sa - sb;
-      return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id });
-    });
+    return (list || []).slice().sort(compareQueueCards);
   }
 
   function bindKanbanDrag(container) {
@@ -2772,10 +3061,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (fromIdx === -1 || toIdx === -1) return;
         ids.splice(fromIdx, 1);
         ids.splice(toIdx, 0, fromId);
-        await executeControlAction("reorder_cards", {
+        await reorderCardsRequest({
           epic_id: draggedEpic,
           dragged_card_id: fromId,
           ordered_card_ids: ids,
+          expected_queue_rev: getExpectedQueueRev(draggedEpic),
         });
       });
     });
@@ -2786,6 +3076,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const streams = SNAP.streams || [];
     const epics = getSortedEpics(SNAP.epics || [], "newest");
     const allItems = SNAP.items || [];
+    const priorityTieSet = findPriorityTies(allItems);
     const allTags = Array.from(new Set(allItems.flatMap((i) => i.tags || []))).sort();
 
     const baseFiltered = allItems.filter((it) => {
@@ -2904,7 +3195,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               <span class="pill">${col.items.length}</span>
             </div>
             <div class="kanban-col-body">
-              ${col.items.length ? col.items.map(renderKanbanCard).join("") : '<div class="empty-state">No matching items.</div>'}
+              ${col.items.length ? col.items.map((it) => renderKanbanCard(it, priorityTieSet)).join("") : '<div class="empty-state">No matching items.</div>'}
             </div>
           </div>`
                 )
@@ -5038,6 +5329,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const nextBoardHash = next.board && next.board.board_hash;
       if (force || prevHash !== nextHash || prevBoardHash !== nextBoardHash) {
         SNAP = next;
+        syncQueueRevsFromSnapshot(SNAP);
         updateHeader();
         renderActiveTab();
       }
@@ -5294,6 +5586,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       sendChatMessage(val);
     });
 
+    syncQueueRevsFromSnapshot(SNAP);
     updateHeader();
     const hashTab = (window.location.hash || "").replace(/^#/, "");
     setTab(hashTab || "overview", false);
@@ -5320,6 +5613,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       safeUrl,
       inlineMd,
       renderMarkdown,
+      cardQueueSortKey,
+      compareQueueCards,
+      sortKanbanItems,
+      findPriorityTies,
     };
   }
 

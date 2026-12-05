@@ -28,6 +28,18 @@
 - **Multi-Tab Race & Crash Hygiene (`D01` §4D):**
   - Track `state.isDragging` (suppress `refreshSnapshot()` during active Kanban drags), add monotonic `fetchSeq` guard incremented on every `POST` so slow in-flight `GET`s never overwrite newer mutations, show a 1-click **"Server restarted — Reload"** banner on `403 invalid_csrf` / changed `server_boot_id`, and wrap `ChatArchive` mutations (`eos_chat_store.py`) in an advisory `flock` on `.eos-chat/.chat.lock`.
 
+### `S1-03` — Universal Card Actions (Edit, Message @agent / Discuss on Board & Persistent Comments) Across Every View
+1. **Universal availability on EVERY card across the Dashboard:**
+   - Render the unified card action bar (**Edit Card** [unclaimed], **💬 Message @<agent>** [claimed] / **💬 Discuss on Board** [any card], and **📝 Comment** [any card]) in the shared **Card Detail Drawer** (reachable from Overview, Kanban, Epics & Specs, Dependency Graph, Knowledge Graph, Chronology, Search, and `⌘K`) AND as **hover-reveal (`:hover` / `:focus-within`)** quick-action icons on Kanban cards so resting cards stay clean and clutter-free while actions appear instantly on hover!
+2. **Edit Unclaimed Cards (`POST /api/card/edit` -> `eos_control.edit_card()`):**
+   - For any unclaimed card (`!claimed`), lets the human edit `title`, `scope` body, `priority`, `stage`, `tags`, `depends_on`, `owns_paths`, and `hold`/`hold_reason` — writing atomically to `_eos/work/<ID>.md` under `epic_lock` (bi-directionally reflected in EOS Markdown & live refresh across all views!), refusing claimed cards with `HTTP 409 card_claimed_by_agent`, logging the edit to `## History`, bumping `queue_rev`, and posting a `kind="directive"` board alert so active agents see the change immediately.
+3. **1-Click "Message @<agent>" & "Discuss on Board" on Every Card:**
+   - On **claimed** cards (`in_progress` / active `agent:`), replace Edit with a prominent **`💬 Message @<agent>`** button that opens a quick inline composer targeting `to: @<claimed_agent>`, `card: <CARD_ID>`, `epic: <EPIC_ID>`, `sender_type: "human_owner"`, `priority: "high"` (posting directly to `.eos-board/messages.jsonl` so the working agent receives it in its priority directive banner and can reply in-thread without breaking the card lock!).
+   - On **any** card (claimed or unclaimed), offer **`💬 Discuss on Board`** (pre-tagged with `card` + `epic`) and display linked board messages for that card inside the Card Detail Drawer.
+4. **First-Class Persistent Card Comments (`## Comments` + `epic.py comment` + `POST /api/card/comment`):**
+   - Both humans (from any card via the Card Detail Drawer / quick action) and agents (`epic.py comment <ID> --by <agent> --message "..." --epic <EPIC_DIR>`) can append structured timestamped comments (`- YYYY-MM-DD HH:MM ET (@author): ...`) directly onto **any** card (including `todo` or `in_progress` cards, append-only under `epic_lock`, e.g., cross-card integration handoff notes!).
+   - Surface `## Comments` in `streams.py` card snapshots, the shared Card Detail Drawer (with an inline Add Comment box and comment count badge on cards), `epic.py brief`, and `epic.py claim` output (fencing peer comments in `multi_user` mode via `eos_security.fence_untrusted`).
+
 ---
 
 ## 2. Wave 2 — Unified Chronology Timeline & Zero-CDN Screenshot / Export (`S2-01`, `S2-02`)

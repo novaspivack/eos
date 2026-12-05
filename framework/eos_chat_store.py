@@ -20,15 +20,22 @@ Design goals:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    _fcntl = None
 
 from _atomic import atomic_write_text
 
@@ -168,12 +175,64 @@ def _global_settings_path() -> Path:
     return (Path.home() / ".eos" / "settings.json").resolve()
 
 
+def _resolve_chat_repo_root(repo_root: Path | str) -> Path:
+    """Resolve the primary Git checkout root via ``eos_board`` with safe non-Git fallback."""
+    resolved = Path(repo_root).expanduser().resolve()
+    try:
+        import eos_board
+
+        return eos_board.resolve_primary_repo_root(resolved)
+    except Exception:
+        return resolved
+
+
 def _repo_chat_dir(repo_root: Path | str) -> Path:
-    return Path(repo_root).expanduser().resolve() / ".eos-chat"
+    return _resolve_chat_repo_root(repo_root) / ".eos-chat"
 
 
 def _repo_settings_path(repo_root: Path | str) -> Path:
     return _repo_chat_dir(repo_root) / "settings.json"
+
+
+_CHAT_LOCK_GUARD = threading.Lock()
+_CHAT_THREAD_LOCKS: dict[Path, threading.RLock] = {}
+_CHAT_THREAD_STATE = threading.local()
+
+
+@contextlib.contextmanager
+def _chat_lock_dir(chat_dir: Path) -> Iterator[Path]:
+    """Acquire advisory POSIX ``flock`` on ``<chat_dir>/.chat.lock`` (re-entrant per thread)."""
+    resolved_dir = chat_dir.expanduser().resolve()
+    resolved_dir.mkdir(parents=True, exist_ok=True)
+    held: set[Path] | None = getattr(_CHAT_THREAD_STATE, "held_dirs", None)
+    if held is None:
+        held = set()
+        _CHAT_THREAD_STATE.held_dirs = held
+    if resolved_dir in held:
+        yield resolved_dir
+        return
+    with _CHAT_LOCK_GUARD:
+        rlock = _CHAT_THREAD_LOCKS.get(resolved_dir)
+        if rlock is None:
+            rlock = threading.RLock()
+            _CHAT_THREAD_LOCKS[resolved_dir] = rlock
+    lock_file = resolved_dir / ".chat.lock"
+    with rlock:
+        with lock_file.open("a+", encoding="utf-8") as fh:
+            if _fcntl is not None:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+            held.add(resolved_dir)
+            try:
+                yield resolved_dir
+            finally:
+                held.discard(resolved_dir)
+                if _fcntl is not None:
+                    _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+
+
+def chat_lock(repo_root: Path | str) -> contextlib.AbstractContextManager[Path]:
+    """Acquire advisory POSIX ``flock`` on ``<primary-repo>/.eos-chat/.chat.lock``."""
+    return _chat_lock_dir(_repo_chat_dir(repo_root))
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
@@ -300,11 +359,13 @@ def save_settings(repo_root: Path | str, payload: dict[str, Any], *, scope: str 
     clean = _sanitize_settings(payload)
     target_scope = str(scope or "global").strip().lower()
     if target_scope == "repo":
-        _write_secure_json(_repo_settings_path(repo_root), clean)
+        with chat_lock(repo_root):
+            _write_secure_json(_repo_settings_path(repo_root), clean)
     elif target_scope == "clear_repo":
-        rp = _repo_settings_path(repo_root)
-        if rp.is_file():
-            rp.write_text("{}\n", encoding="utf-8")
+        with chat_lock(repo_root):
+            rp = _repo_settings_path(repo_root)
+            if rp.is_file():
+                atomic_write_text(rp, "{}\n", encoding="utf-8")
     else:
         _write_secure_json(_global_settings_path(), clean)
     return load_settings(repo_root)
@@ -347,10 +408,14 @@ class ChatArchive:
     """Durable, rolling, searchable phased chat store for one EOS repository."""
 
     def __init__(self, repo_root: Path | str) -> None:
-        self.repo_root = Path(repo_root).expanduser().resolve()
-        self.root = _repo_chat_dir(self.repo_root)
+        self.repo_root = _resolve_chat_repo_root(repo_root)
+        self.root = self.repo_root / ".eos-chat"
         self.sessions_dir = self.root / "sessions"
         self.index_path = self.root / "index.json"
+
+    def lock(self) -> contextlib.AbstractContextManager[Path]:
+        """Acquire advisory POSIX ``flock`` on ``<chat_dir>/.chat.lock``."""
+        return _chat_lock_dir(self.root)
 
     def _ensure_dirs(self) -> None:
         self.sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -385,8 +450,9 @@ class ChatArchive:
         return {"active_phase": active, "phases": phases}
 
     def _save_index(self, idx: dict[str, Any]) -> None:
-        self._ensure_dirs()
-        atomic_write_text(self.index_path, json.dumps(idx, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        with self.lock():
+            self._ensure_dirs()
+            atomic_write_text(self.index_path, json.dumps(idx, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def read_phase_messages(self, phase_id: str) -> list[dict[str, Any]]:
         path = self._phase_jsonl_path(phase_id)
@@ -467,77 +533,83 @@ class ChatArchive:
         summarizer: Any = None,
     ) -> dict[str, Any]:
         """Append a user+assistant exchange to the active phase; auto-roll if context budget is reached."""
-        self._ensure_dirs()
-        idx = self._load_index()
-        active_id = idx["active_phase"]
-        phase_meta = next(p for p in idx["phases"] if p["id"] == active_id)
-        now = _utc_now()
+        with self.lock():
+            self._ensure_dirs()
+            idx = self._load_index()
+            active_id = idx["active_phase"]
+            phase_meta = next(p for p in idx["phases"] if p["id"] == active_id)
+            now = _utc_now()
 
-        msgs = self.read_phase_messages(active_id)
-        next_seq = len(msgs) + 1
-        user_rec = {
-            "id": f"{active_id}-m{next_seq:03d}",
-            "ts": now,
-            "role": "user",
-            "text": user_text,
-        }
-        asst_rec = {
-            "id": f"{active_id}-m{next_seq + 1:03d}",
-            "ts": now,
-            "role": "assistant",
-            "text": assistant_text,
-            "provider": provider,
-            "proposals": proposals or [],
-            "fallback_reason": fallback_reason,
-        }
-        msgs.extend([user_rec, asst_rec])
+            msgs = self.read_phase_messages(active_id)
+            next_seq = len(msgs) + 1
+            user_rec = {
+                "id": f"{active_id}-m{next_seq:03d}",
+                "ts": now,
+                "role": "user",
+                "text": user_text,
+            }
+            asst_rec = {
+                "id": f"{active_id}-m{next_seq + 1:03d}",
+                "ts": now,
+                "role": "assistant",
+                "text": assistant_text,
+                "provider": provider,
+                "proposals": proposals or [],
+                "fallback_reason": fallback_reason,
+            }
+            msgs.extend([user_rec, asst_rec])
 
-        path = self._phase_jsonl_path(active_id)
-        serialized = "\n".join(json.dumps(m, ensure_ascii=False) for m in msgs) + "\n"
-        atomic_write_text(path, serialized, encoding="utf-8")
+            path = self._phase_jsonl_path(active_id)
+            serialized = "\n".join(json.dumps(m, ensure_ascii=False) for m in msgs) + "\n"
+            atomic_write_text(path, serialized, encoding="utf-8")
 
-        # Update phase stats
-        msg_tokens = sum(estimate_tokens(str(m.get("text") or "")) for m in msgs)
-        phase_meta["turn_count"] = len([m for m in msgs if m.get("role") == "user"])
-        phase_meta["estimated_tokens"] = msg_tokens
-        if phase_meta["turn_count"] == 1:
-            short_title = " ".join(user_text.split())[:52]
-            if short_title:
-                phase_meta["title"] = short_title
-        self._save_index(idx)
+            # Update phase stats
+            msg_tokens = sum(estimate_tokens(str(m.get("text") or "")) for m in msgs)
+            phase_meta["turn_count"] = len([m for m in msgs if m.get("role") == "user"])
+            phase_meta["estimated_tokens"] = msg_tokens
+            if phase_meta["turn_count"] == 1:
+                short_title = " ".join(user_text.split())[:52]
+                if short_title:
+                    phase_meta["title"] = short_title
+            self._save_index(idx)
 
-        # Check auto-rollover threshold (including baseline snapshot tokens)
-        rollover_limit = int(budget_tokens * rollover_ratio)
-        effective_tokens = msg_tokens + BASELINE_CONTEXT_TOKENS
-        rolled_over = False
-        new_phase_id = active_id
-        previous_phase_id = None
-        handoff_summary = ""
+            # Check auto-rollover threshold (including baseline snapshot tokens)
+            rollover_limit = int(budget_tokens * rollover_ratio)
+            effective_tokens = msg_tokens + BASELINE_CONTEXT_TOKENS
+            rolled_over = False
+            new_phase_id = active_id
+            previous_phase_id = None
+            handoff_summary = ""
 
-        if effective_tokens >= rollover_limit and phase_meta["turn_count"] >= 3:
-            res = self.start_new_phase(
-                reason=f"Auto-rolled at ~{effective_tokens:,} / {budget_tokens:,} tokens to prevent context rot",
-                summarizer=summarizer,
-            )
-            rolled_over = True
-            previous_phase_id = res["previous_phase"]
-            new_phase_id = res["active_phase"]
-            handoff_summary = res["summary"]
+            if effective_tokens >= rollover_limit and phase_meta["turn_count"] >= 3:
+                res = self._start_new_phase_unlocked(
+                    reason=f"Auto-rolled at ~{effective_tokens:,} / {budget_tokens:,} tokens to prevent context rot",
+                    summarizer=summarizer,
+                )
+                rolled_over = True
+                previous_phase_id = res["previous_phase"]
+                new_phase_id = res["active_phase"]
+                handoff_summary = res["summary"]
 
-        return {
-            "phase_id": active_id,
-            "active_phase": new_phase_id,
-            "rolled_over": rolled_over,
-            "previous_phase": previous_phase_id,
-            "handoff_summary": handoff_summary,
-            "message_tokens": msg_tokens,
-            "effective_tokens": effective_tokens,
-            "budget_tokens": budget_tokens,
-            "rollover_at_tokens": rollover_limit,
-        }
+            return {
+                "phase_id": active_id,
+                "active_phase": new_phase_id,
+                "rolled_over": rolled_over,
+                "previous_phase": previous_phase_id,
+                "handoff_summary": handoff_summary,
+                "message_tokens": msg_tokens,
+                "effective_tokens": effective_tokens,
+                "budget_tokens": budget_tokens,
+                "rollover_at_tokens": rollover_limit,
+            }
 
     def start_new_phase(self, *, reason: str = "Started fresh phase", summarizer: Any = None) -> dict[str, Any]:
         """Seal the active phase with a compact summary and open phase-(N+1)."""
+        with self.lock():
+            return self._start_new_phase_unlocked(reason=reason, summarizer=summarizer)
+
+    def _start_new_phase_unlocked(self, *, reason: str = "Started fresh phase", summarizer: Any = None) -> dict[str, Any]:
+        """Seal the active phase and open phase-(N+1); caller must hold ``self.lock()``."""
         self._ensure_dirs()
         idx = self._load_index()
         old_id = idx["active_phase"]

@@ -444,6 +444,28 @@ def _is_gitignored(repo_root: Path, rel_path: str) -> bool:
         return False
 
 
+def _batch_gitignored(repo_root: Path, rel_paths: list[str]) -> set[str]:
+    """Return the subset of ``rel_paths`` matched by ``.gitignore`` in a single git invocation."""
+    import subprocess
+
+    unique = list(dict.fromkeys(p for p in rel_paths if p))
+    if not unique:
+        return set()
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(repo_root), "check-ignore", "--stdin", "-z"],
+            input=b"\0".join(p.encode("utf-8") for p in unique) + b"\0",
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if res.returncode not in (0, 1):
+            return set()
+        return {tok.decode("utf-8", errors="replace") for tok in res.stdout.split(b"\0") if tok}
+    except Exception:
+        return set()
+
+
 def _check_card_evidence(
     epic_mod: Any,
     epic_obj: Any,
@@ -451,6 +473,7 @@ def _check_card_evidence(
     *,
     tracked_only: bool = False,
     repo_root: Path | None = None,
+    ignored_paths: set[str] | None = None,
 ) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     for ref in card.lst("evidence"):
@@ -475,15 +498,22 @@ def _check_card_evidence(
             if not cand_path.exists():
                 reasons.append(f"missing evidence path: {candidate}")
             continue
-        checks = (
+        checks = [
             epic_obj.root / candidate,
             epic_obj.root / "specs" / candidate,
             epic_obj.root / "evidence" / candidate,
-            epic_obj.resolve_stored(candidate),
-        )
-        if not any(p.exists() for p in checks):
-            if tracked_only and repo_root is not None and _is_gitignored(repo_root, candidate):
-                continue
+        ]
+        if repo_root is not None:
+            checks.append(repo_root / candidate)
+        else:
+            checks.append(epic_obj.resolve_stored(candidate))
+        if not any(p.exists() for p in checks) and (repo_root is None or not epic_obj.resolve_stored(candidate).exists()):
+            if tracked_only and repo_root is not None:
+                if ignored_paths is not None:
+                    if candidate in ignored_paths:
+                        continue
+                elif _is_gitignored(repo_root, candidate):
+                    continue
             hint = ""
             if candidate.endswith(".py"):
                 pkg_init = candidate[:-3] + "/__init__.py"
@@ -647,6 +677,33 @@ def _load_knowledge_index(
     return nodes, edges, stale, errors
 
 
+def _resolve_configured_streams(
+    root: Path,
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Load streams config and merge auto-discovered streams when enabled."""
+    cfg = eos_config.load_streams_config(
+        base_config_path=config_path,
+        extra_config_path=extra_streams_path,
+        repo_root=root,
+    )
+    configured_streams: list[dict[str, Any]] = list(cfg.get("streams") or [])
+    auto_discover = cfg.get("auto_discover")
+    has_primary = bool(cfg.get("has_primary_streams", bool(configured_streams)))
+    if auto_discover is True or (auto_discover is not False and not has_primary):
+        discovered = _auto_discover_streams(root)
+        existing_paths = {str(s.get("path") or "").strip("/") for s in configured_streams if s.get("path")}
+        existing_ids = {str(s.get("id") or "").strip() for s in configured_streams}
+        for ds in discovered:
+            dpath = str(ds.get("path") or "").strip("/")
+            if ds["id"] in existing_ids or (dpath and dpath in existing_paths):
+                continue
+            configured_streams.append(ds)
+    return cfg, configured_streams
+
+
 def collect_repo_snapshot(
     repo_root: Path | str,
     *,
@@ -663,10 +720,10 @@ def collect_repo_snapshot(
 
     root = Path(repo_root).expanduser().resolve()
     today_date = today or date.today()
-    cfg = eos_config.load_streams_config(
-        base_config_path=config_path,
-        extra_config_path=extra_streams_path,
-        repo_root=root,
+    cfg, configured_streams = _resolve_configured_streams(
+        root,
+        config_path=config_path,
+        extra_streams_path=extra_streams_path,
     )
     import eos_security as _eos_security
 
@@ -674,19 +731,6 @@ def collect_repo_snapshot(
     team_cfg = eos_config.load_team_config(repo_full_cfg)
     local_identity = eos_config.resolve_local_identity(root, repo_full_cfg)
     local_handle = str(local_identity.get("handle") or "").strip()
-
-    configured_streams: list[dict[str, Any]] = list(cfg.get("streams") or [])
-    auto_discover = cfg.get("auto_discover")
-    has_primary = bool(cfg.get("has_primary_streams", bool(configured_streams)))
-    if auto_discover is True or (auto_discover is not False and not has_primary):
-        discovered = _auto_discover_streams(root)
-        existing_paths = {str(s.get("path") or "").strip("/") for s in configured_streams if s.get("path")}
-        existing_ids = {str(s.get("id") or "").strip() for s in configured_streams}
-        for ds in discovered:
-            dpath = str(ds.get("path") or "").strip("/")
-            if ds["id"] in existing_ids or (dpath and dpath in existing_paths):
-                continue
-            configured_streams.append(ds)
 
     streams_out: list[dict[str, Any]] = []
     epics_out: list[dict[str, Any]] = []
@@ -1681,13 +1725,151 @@ def scan_repo_stale_evidence(
     tracked_only: bool = False,
     epic_mod: Any = None,
 ) -> list[dict[str, Any]]:
-    """Fast repo-wide cross-epic scan returning all stale evidence & claim entries."""
-    snap = collect_repo_snapshot(
-        repo_root,
+    """Fast repo-wide cross-epic scan returning all stale evidence & claim entries.
+
+    Reads only each epic's ``_eos/work/*.md`` card ``evidence:`` fields and optional
+    ``_eos/audit/`` claims, skipping specs, decisions, Knowledge Graph, DAG, owner
+    inbox, and board snapshots.
+    """
+    if epic_mod is None:
+        import epic as epic_mod
+
+    root = Path(repo_root).expanduser().resolve()
+    _cfg, configured_streams = _resolve_configured_streams(
+        root,
         config_path=config_path,
         extra_streams_path=extra_streams_path,
-        exclude_private=exclude_private,
-        tracked_only=tracked_only,
-        epic_mod=epic_mod,
     )
-    return list((snap.get("audit") or {}).get("stale_evidence") or [])
+
+    claimed_epic_dirs: set[Path] = {
+        (root / str(s.get("path"))).resolve()
+        for s in configured_streams
+        if s.get("kind") == "epic_stream" and s.get("path")
+    }
+    seen_epic_dirs: set[Path] = set()
+    epic_targets: list[tuple[str, Path]] = []
+
+    for raw_stream in configured_streams:
+        if exclude_private and bool(raw_stream.get("private", False)):
+            continue
+        title = str(raw_stream.get("title") or raw_stream.get("id") or "Stream")
+        sid = str(raw_stream.get("id") or _slugify(title))
+        kind = str(raw_stream.get("kind") or "epics_dir")
+        rel_path_str = str(raw_stream.get("path") or "")
+
+        if kind == "epics_list":
+            for ep_rel in raw_stream.get("paths") or []:
+                ep_dir = (root / str(ep_rel)).resolve()
+                if ep_dir.is_dir() and ep_dir not in seen_epic_dirs:
+                    seen_epic_dirs.add(ep_dir)
+                    epic_targets.append((sid, ep_dir))
+        elif kind == "epics_dir":
+            base_paths = raw_stream.get("paths") or ([rel_path_str] if rel_path_str else [])
+            for bp in base_paths:
+                target = (root / str(bp)).resolve()
+                if not target.is_dir():
+                    continue
+                for ep_dir in _discover_epic_dirs(target, max_depth=int(raw_stream.get("max_depth", 4))):
+                    resolved = ep_dir.resolve()
+                    if resolved in claimed_epic_dirs or resolved in seen_epic_dirs:
+                        continue
+                    seen_epic_dirs.add(resolved)
+                    epic_targets.append((sid, resolved))
+        elif kind == "epic_stream":
+            target = (root / rel_path_str).resolve() if rel_path_str else root
+            if (target / "_eos" / "EPIC.md").is_file() and target not in seen_epic_dirs:
+                seen_epic_dirs.add(target)
+                epic_targets.append((sid, target))
+
+    # First pass checks card evidence without spawning per-file git subprocesses.
+    # If tracked_only=True, batch any missing relative candidates through a single git check-ignore --stdin,
+    # preserving exact epic-by-epic claim/card ordering.
+    stale_evidence_out: list[dict[str, Any]] = []
+    ordered_entries: list[tuple[str, Any]] = []
+    missing_rel_candidates: list[str] = []
+
+    for stream_id, ep_dir in epic_targets:
+        try:
+            ep = epic_mod.load_epic(ep_dir)
+        except Exception:
+            continue
+
+        cards, _card_errs = epic_mod.load_cards(ep)
+        valid_cards = {cid: c for cid, c in cards.items() if not c.error}
+
+        audit_dir = ep.eos / "audit"
+        has_audit_registry = (audit_dir / "claims.yaml").is_file() or (audit_dir / "AUTHORITY.json").is_file()
+        if _audit_state is not None and has_audit_registry:
+            try:
+                claims_eval = _audit_state.evaluate_epic(ep.root, cards=valid_cards)
+                for claim in claims_eval:
+                    cid_str = str(claim.get("id") or "")
+                    c_stale = str(claim.get("binding_status") or "") == "NEEDS_REVIEW"
+                    c_problems = list(claim.get("binding_problems") or claim.get("problems") or [])
+                    if c_stale:
+                        entry = {
+                            "uid": f"{ep.name}/claim/{cid_str}",
+                            "kind": "claim",
+                            "epic_id": ep.name,
+                            "stream_id": stream_id,
+                            "title": str(claim.get("title") or cid_str),
+                            "reasons": c_problems or ["stale claim hash"],
+                            "rel_path": _rel_display(audit_dir, root),
+                        }
+                        if tracked_only:
+                            ordered_entries.append(("claim", entry))
+                        else:
+                            stale_evidence_out.append(entry)
+            except Exception:
+                pass
+
+        for cid, card in valid_cards.items():
+            if not card.lst("evidence"):
+                continue
+            if not tracked_only:
+                is_stale, stale_reasons = _check_card_evidence(
+                    epic_mod, ep, card, tracked_only=False, repo_root=root
+                )
+                if is_stale:
+                    stale_evidence_out.append({
+                        "uid": f"{ep.name}/{cid}",
+                        "kind": "card",
+                        "epic_id": ep.name,
+                        "stream_id": stream_id,
+                        "title": card.title,
+                        "reasons": stale_reasons,
+                        "rel_path": _rel_display(card.path, root),
+                    })
+            else:
+                is_stale_raw, stale_reasons_raw = _check_card_evidence(
+                    epic_mod, ep, card, tracked_only=True, repo_root=root, ignored_paths=set()
+                )
+                if is_stale_raw:
+                    for reason in stale_reasons_raw:
+                        if reason.startswith("missing evidence path: "):
+                            cand = reason[len("missing evidence path: "):].split(" (package split?", 1)[0]
+                            missing_rel_candidates.append(cand)
+                    ordered_entries.append(("card", (stream_id, ep, card)))
+
+    if tracked_only:
+        ignored = _batch_gitignored(root, missing_rel_candidates) if missing_rel_candidates else set()
+        for kind_tag, payload in ordered_entries:
+            if kind_tag == "claim":
+                stale_evidence_out.append(payload)
+            else:
+                stream_id, ep, card = payload
+                is_stale, stale_reasons = _check_card_evidence(
+                    epic_mod, ep, card, tracked_only=True, repo_root=root, ignored_paths=ignored
+                )
+                if is_stale:
+                    stale_evidence_out.append({
+                        "uid": f"{ep.name}/{card.id}",
+                        "kind": "card",
+                        "epic_id": ep.name,
+                        "stream_id": stream_id,
+                        "title": card.title,
+                        "reasons": stale_reasons,
+                        "rel_path": _rel_display(card.path, root),
+                    })
+
+    return stale_evidence_out

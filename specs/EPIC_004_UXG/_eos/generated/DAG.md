@@ -39,6 +39,7 @@ graph TD
   subgraph stage_S1 [S1]
     S1_01["S1-01 · Build Board & Presence Right Control Rail: Human Attention…"]:::todo
     S1_02["S1-02 · Build Identity & Governance modal (unique handle rename, Le…"]:::todo
+    S1_03["S1-03 · Add Kanban card edit, 1-click Message @agent / Discuss on B…"]:::todo
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Add ET->UTC timeline normalization & unified Chronology Act…"]:::todo
@@ -49,6 +50,7 @@ graph TD
     S3_02["S3-02 · Ship GitHub Actions CI, CONTRIBUTING/PR/Issue templates, SE…"]:::todo
   end
   S1_01 --> S1_02
+  S1_01 --> S1_03
   S2_01 --> S2_02
   S1_02 --> S3_02
   S2_02 --> S3_02

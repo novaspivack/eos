@@ -959,3 +959,71 @@ def can_approve_moderation(role: str) -> bool:
 def can_override_pause(role: str) -> bool:
     """Return True iff ``role`` has authority to override or lift a global pause."""
     return str(role or "").strip().lower() == "leader"
+
+
+def can_manage_team(role: str) -> bool:
+    """Return True iff ``role`` has authority to create/accept invites or revoke team members."""
+    return str(role or "").strip().lower() == "leader"
+
+
+def load_reclaim_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Parse optional ``reclaim:`` auto-reclaim policy block with safe defaults."""
+    defaults: dict[str, Any] = {
+        "auto_reclaim_enabled": False,
+        "idle_timeout_minutes": 60,
+        "blocking_timeout_minutes": 30,
+        "max_blocking_claim_minutes": None,
+        "local_stall_minutes": 20,
+        "local_dirty_action": "block",
+        "remote_uncommitted_action": "todo",
+        "boost_blocking_priority": True,
+        "notify_board": True,
+    }
+    if not isinstance(cfg, dict):
+        return defaults
+    raw = cfg.get("reclaim")
+    if not isinstance(raw, dict) or not raw:
+        return defaults
+
+    def _pos_int(val: Any, default: int) -> int:
+        if val is None or isinstance(val, bool):
+            return default
+        try:
+            parsed = int(val)
+        except (TypeError, ValueError):
+            return default
+        return max(1, parsed)
+
+    def _opt_pos_int(val: Any) -> int | None:
+        if val is None or isinstance(val, bool) or str(val).strip() == "":
+            return None
+        try:
+            parsed = int(val)
+        except (TypeError, ValueError):
+            return None
+        return parsed if parsed > 0 else None
+
+    out = dict(defaults)
+    if "auto_reclaim_enabled" in raw and raw["auto_reclaim_enabled"] is not None:
+        out["auto_reclaim_enabled"] = bool(raw["auto_reclaim_enabled"])
+    if "idle_timeout_minutes" in raw:
+        out["idle_timeout_minutes"] = _pos_int(raw["idle_timeout_minutes"], 60)
+    if "blocking_timeout_minutes" in raw:
+        out["blocking_timeout_minutes"] = _pos_int(raw["blocking_timeout_minutes"], 30)
+    if "max_blocking_claim_minutes" in raw:
+        out["max_blocking_claim_minutes"] = _opt_pos_int(raw["max_blocking_claim_minutes"])
+    if "local_stall_minutes" in raw:
+        out["local_stall_minutes"] = _pos_int(raw["local_stall_minutes"], 20)
+    if "local_dirty_action" in raw and raw["local_dirty_action"] is not None:
+        act = str(raw["local_dirty_action"]).strip().lower()
+        if act in ("block", "todo"):
+            out["local_dirty_action"] = act
+    if "remote_uncommitted_action" in raw and raw["remote_uncommitted_action"] is not None:
+        ract = str(raw["remote_uncommitted_action"]).strip().lower()
+        if ract in ("todo", "block"):
+            out["remote_uncommitted_action"] = ract
+    if "boost_blocking_priority" in raw and raw["boost_blocking_priority"] is not None:
+        out["boost_blocking_priority"] = bool(raw["boost_blocking_priority"])
+    if "notify_board" in raw and raw["notify_board"] is not None:
+        out["notify_board"] = bool(raw["notify_board"])
+    return out

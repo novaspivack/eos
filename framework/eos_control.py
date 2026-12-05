@@ -16,12 +16,17 @@ Google Gemini, or any OpenAI-compatible server configured in EOS Dashboard Setti
 
 from __future__ import annotations
 
+import fnmatch
+import hashlib
+import inspect
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +86,80 @@ class ControlError(Exception):
         self.extra = extra or {}
 
 
+_QUEUE_STAGES = (
+    "S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND",
+    "BUG", "PAP", "CRM", "IDE", "WCH", "NOT",
+)
+_QUEUE_GLOB_CHARS = frozenset("*?[")
+_INBOX_REORDER_COALESCE_SECONDS = 15.0
+
+
+def _ensure_epic_mod(epic_mod: Any | None) -> Any:
+    if epic_mod is not None:
+        return epic_mod
+    import epic as _epic  # noqa: PLC0415
+    return _epic
+
+
+def _natural_key(s: str) -> tuple[Any, ...]:
+    return tuple(int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(s or "")))
+
+
+def _card_sort_key(card_id: str, stage: str | None = None) -> tuple[Any, ...]:
+    st = stage if stage in _QUEUE_STAGES else str(card_id or "").split("-", 1)[0]
+    rank = _QUEUE_STAGES.index(st) if st in _QUEUE_STAGES else len(_QUEUE_STAGES)
+    return (rank, _natural_key(card_id))
+
+
+def _card_priority(card: Any) -> int | None:
+    raw = card.get("priority") if isinstance(card, dict) else getattr(card, "meta", {}).get("priority")
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, int):
+        return raw
+    try:
+        return int(str(raw).strip())
+    except ValueError:
+        return None
+
+
+def card_queue_sort_key(card: Any) -> tuple[Any, ...]:
+    """Unified queue comparator: ``(priority_or_inf, 0 if is_p0_bug else 1, card_sort_key)``."""
+    prio = _card_priority(card)
+    prio_key: int | float = prio if prio is not None else float("inf")
+
+    if isinstance(card, dict):
+        card_id = str(card.get("id") or "")
+        stage = str(card.get("stage") or "").strip().upper()
+        kind = str(card.get("kind") or card.get("card_kind") or "").strip().lower()
+        sev = str(card.get("severity") or "").strip().upper()
+        tags = card.get("tags") if isinstance(card.get("tags"), list) else []
+        is_bug = bool(card.get("is_bug")) or kind == "bug" or stage == "BUG" or card_id.upper().startswith("BUG-")
+    else:
+        card_id = str(getattr(card, "id", "") or "")
+        stage = str(getattr(card, "stage", "") or "").strip().upper()
+        opt = getattr(card, "opt", None)
+        lst = getattr(card, "lst", None)
+        kind = str(opt("kind") if callable(opt) else "").strip().lower()
+        sev = str(opt("severity") if callable(opt) else "").strip().upper()
+        tags = lst("tags") if callable(lst) else []
+        is_bug = (
+            kind == "bug"
+            or stage == "BUG"
+            or card_id.upper().startswith("BUG-")
+            or any(str(t).strip().lower() == "bug" for t in tags)
+        )
+
+    if not sev and is_bug:
+        for t in tags:
+            tu = str(t).strip().upper()
+            if tu in ("P0", "P1", "P2", "P3"):
+                sev = tu
+                break
+    is_p0_bug = bool(is_bug and sev == "P0")
+    return (prio_key, 0 if is_p0_bug else 1, _card_sort_key(card_id, stage or None))
+
+
 def _resolve_epic_from_snapshot(snapshot: dict[str, Any], epic_id: str, epic_mod: Any) -> Any:
     wanted = str(epic_id or "").strip()
     if not wanted:
@@ -91,13 +170,179 @@ def _resolve_epic_from_snapshot(snapshot: dict[str, Any], epic_id: str, epic_mod
     return epic_mod.load_epic(Path(ep_rec["path"]))
 
 
-def _next_card_id(epic_obj: Any, stage_prefix: str, epic_mod: Any) -> str:
-    """Choose the next unused sequential card ID matching ``<STAGE>-NN``."""
-    cards, _ = epic_mod.load_cards(epic_obj)
+def _resolve_epic(
+    repo_root: Path | str,
+    epic_id: str,
+    epic_mod: Any,
+    *,
+    snapshot: dict[str, Any] | None = None,
+) -> Any:
+    if snapshot is not None:
+        return _resolve_epic_from_snapshot(snapshot, epic_id, epic_mod)
+    wanted = str(epic_id or "").strip()
+    if not wanted:
+        raise ControlError("epic_id is required", status=400, code="missing_epic_id")
+    root = Path(repo_root).expanduser().resolve()
+    folder = epic_mod.find_epic_folder(root, wanted)
+    if folder is None or not (folder / "_eos").is_dir():
+        try:
+            scfg = eos_config.load_streams_config(repo_root=root)
+            for s in scfg.get("streams") or []:
+                raw_p = str(s.get("path") or "").strip()
+                if not raw_p:
+                    continue
+                sp = (root / raw_p).resolve()
+                if not sp.is_relative_to(root):
+                    continue
+                if s.get("kind") == "epic_stream" and (sp.name == wanted or sp.name.startswith(wanted + "_")) and (sp / "_eos").is_dir():
+                    folder = sp
+                    break
+                if s.get("kind") == "epics_dir" and sp.is_dir():
+                    cand = sp / wanted
+                    if cand.is_dir() and (cand / "_eos").is_dir():
+                        folder = cand
+                        break
+                    for p in sorted(sp.glob("EPIC_*")):
+                        if p.is_dir() and (p.name == wanted or p.name.startswith(wanted + "_")) and (p / "_eos").is_dir():
+                            folder = p
+                            break
+                    if folder is not None and (folder / "_eos").is_dir():
+                        break
+        except Exception:  # noqa: BLE001
+            folder = None
+    if folder is None or not (folder / "_eos").is_dir():
+        raise ControlError(f"Unknown epic {wanted!r} in repository", status=404, code="epic_not_found")
+    resolved = folder.resolve()
+    if not resolved.is_relative_to(root):
+        raise ControlError(f"Epic path escapes repository root: {wanted!r}", status=400, code="path_escape")
+    return epic_mod.load_epic(resolved)
+
+
+def _read_queue_seq_unlocked(repo_root: Path | str, epic_id: str) -> int:
+    """Lock-free read of monotonic per-epic sequence from ``.eos-board/queue_revs.json``."""
+    reader = getattr(eos_board, "read_queue_seq", None)
+    if callable(reader):
+        try:
+            return int(reader(repo_root, epic_id))
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        qpath = eos_board.board_dir(repo_root) / "queue_revs.json"
+        if not qpath.is_file():
+            return 0
+        data = json.loads(qpath.read_text(encoding="utf-8", errors="replace"))
+        if isinstance(data, dict):
+            epics_map = data.get("epics")
+            if isinstance(epics_map, dict):
+                val = epics_map.get(epic_id, 0)
+                if isinstance(val, int) and not isinstance(val, bool):
+                    return max(0, val)
+    except Exception:  # noqa: BLE001
+        return 0
+    return 0
+
+
+def compute_queue_rev_unlocked(
+    ep: Any,
+    cards: dict[str, Any],
+    repo_root: Path | str,
+    *,
+    epic_mod: Any | None = None,
+) -> str:
+    """Compute deterministic ``f'q{local_seq}:{sha256_prefix_8}'`` without acquiring ``board_lock``."""
+    em = _ensure_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+    local_seq = _read_queue_seq_unlocked(root, ep.name)
+
+    ready_cards_list = [
+        c
+        for c in cards.values()
+        if getattr(c, "status", None) == "todo"
+        and not em.is_ledger_card(c)
+        and not em.is_card_held(c)
+        and all(em.dep_done(cards, d) for d in getattr(c, "deps", []))
+    ]
+    ready_cards_list.sort(key=card_queue_sort_key)
+    ready_pairs = [[c.id, _card_priority(c)] for c in ready_cards_list]
+
+    load_eff = getattr(em, "load_effective_owner_inbox", None)
+    inbox_entries = load_eff(ep, repo_root=root) if callable(load_eff) else em.load_owner_inbox(ep)
+    pending_inbox_ids = sorted(
+        str(e.get("id") or "")
+        for e in inbox_entries
+        if e.get("status") == "pending" and e.get("approval", "approved") == "approved" and e.get("id")
+    )
+
+    payload = {
+        "epic": ep.name,
+        "ready": ready_pairs,
+        "inbox": pending_inbox_ids,
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:8]
+    return f"q{local_seq}:{digest}"
+
+
+def _reserved_card_ids_unlocked(repo_root: Path | str, epic_name: str) -> set[str]:
+    """Lock-free read of active ``card:<epic>/*`` reservations from ``.eos-board/reservations.json``."""
+    try:
+        rpath = eos_board.board_dir(repo_root) / "reservations.json"
+        if not rpath.is_file():
+            return set()
+        raw = json.loads(rpath.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    if not isinstance(raw, dict):
+        return set()
+    res_map = raw.get("reservations")
+    if not isinstance(res_map, dict):
+        return set()
+
+    now = datetime.now(timezone.utc)
+    prefix = f"card:{epic_name}/"
+    reserved: set[str] = set()
+    for key, rec in res_map.items():
+        if not isinstance(rec, dict):
+            continue
+        exp_raw = str(rec.get("expires_at") or "").strip()
+        if exp_raw:
+            try:
+                exp_dt = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if exp_dt <= now:
+                    continue
+            except ValueError:
+                continue
+        k_str = str(key or "")
+        if k_str.startswith(prefix):
+            cid = k_str[len(prefix) :].strip()
+            if cid:
+                reserved.add(cid)
+        elif rec.get("kind") == "card" and str(rec.get("epic") or "") == epic_name:
+            cid = str(rec.get("resource") or "").strip()
+            if cid:
+                reserved.add(cid)
+    return reserved
+
+
+def _next_card_id_unlocked(
+    epic_obj: Any,
+    stage_prefix: str,
+    epic_mod: Any,
+    *,
+    cards: dict[str, Any] | None = None,
+    repo_root: Path | str | None = None,
+) -> str:
+    """Choose the next unused sequential card ID matching ``<STAGE>-NN``, excluding reserved IDs."""
+    if cards is None:
+        cards, _ = epic_mod.load_cards(epic_obj)
     prefix = stage_prefix.upper()
     if prefix not in epic_mod.STAGES:
         prefix = "S1"
-    used = set(cards.keys())
+    eff_root = repo_root or getattr(epic_obj, "repo_root", None) or epic_obj.root
+    used = set(cards.keys()) | _reserved_card_ids_unlocked(eff_root, epic_obj.name)
     max_num = 0
     pat = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
     for cid in used:
@@ -108,6 +353,1057 @@ def _next_card_id(epic_obj: Any, stage_prefix: str, epic_mod: Any) -> str:
     while f"{prefix}-{num:02d}" in used:
         num += 1
     return f"{prefix}-{num:02d}"
+
+
+def _next_card_id(epic_obj: Any, stage_prefix: str, epic_mod: Any) -> str:
+    """Choose the next unused sequential card ID matching ``<STAGE>-NN``."""
+    return _next_card_id_unlocked(epic_obj, stage_prefix, epic_mod)
+
+
+def _norm_owned_path(raw: str) -> str:
+    s = str(raw or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    s = re.sub(r"/+", "/", s)
+    if s not in ("", "/", "."):
+        s = s.rstrip("/")
+    return s
+
+
+def _paths_overlap_safe(a: str, b: str) -> bool:
+    """Overlap helper delegating to ``eos_board.paths_overlap`` plus prefix/suffix glob intersection."""
+    helper = getattr(eos_board, "paths_overlap", None)
+    if callable(helper):
+        try:
+            if helper(a, b):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+    pa, pb = _norm_owned_path(a), _norm_owned_path(b)
+    if not pa or not pb:
+        return False
+    if sys.platform == "darwin":
+        pa, pb = pa.lower(), pb.lower()
+    if pa == pb or pa in (".", "*", "**") or pb in (".", "*", "**"):
+        return True
+    has_g = lambda s: any(ch in s for ch in _QUEUE_GLOB_CHARS)
+    a_tree = pa[:-3] if pa.endswith("/**") else (pa if not has_g(pa) else None)
+    b_tree = pb[:-3] if pb.endswith("/**") else (pb if not has_g(pb) else None)
+    if a_tree and (pb == a_tree or pb.startswith(a_tree + "/")):
+        return True
+    if b_tree and (pa == b_tree or pa.startswith(b_tree + "/")):
+        return True
+    if fnmatch.fnmatchcase(pb, pa) or fnmatch.fnmatchcase(pa, pb):
+        return True
+    if has_g(pa) and has_g(pb):
+        def _static_pfx(pat: str) -> str:
+            parts: list[str] = []
+            for part in pat.split("/"):
+                if has_g(part):
+                    break
+                parts.append(part)
+            return "/".join(parts)
+
+        sa, sb = _static_pfx(pa), _static_pfx(pb)
+        a_dir, _, a_base = pa.rpartition("/")
+        b_dir, _, b_base = pb.rpartition("/")
+        if sa == sb and a_dir == b_dir:
+            if "?" not in a_base and "[" not in a_base and "?" not in b_base and "[" not in b_base:
+                a_pfx, a_sfx = (a_base.split("*", 1)[0], a_base.rsplit("*", 1)[1]) if "*" in a_base else (a_base, a_base)
+                b_pfx, b_sfx = (b_base.split("*", 1)[0], b_base.rsplit("*", 1)[1]) if "*" in b_base else (b_base, b_base)
+                pfx_ok = a_pfx.startswith(b_pfx) or b_pfx.startswith(a_pfx)
+                sfx_ok = a_sfx.endswith(b_sfx) or b_sfx.endswith(a_sfx)
+                if pfx_ok and sfx_ok:
+                    return True
+            else:
+                return True
+        if "**" in pa and (not sa or sb == sa or sb.startswith(sa + "/")):
+            return True
+        if "**" in pb and (not sb or sa == sb or sa.startswith(sb + "/")):
+            return True
+    return False
+
+
+def _mutate_unclaimed_card_front_matter_unlocked(
+    epic_obj: Any,
+    card_id: str,
+    updates: dict[str, Any],
+    history_note: str,
+    *,
+    epic_mod: Any,
+    allow_if_claimed: bool = False,
+) -> Path:
+    """Update front-matter keys and optionally append a History line (caller MUST hold ``epic_lock``)."""
+    path = epic_obj.work / f"{card_id}.md"
+    if not path.is_file():
+        raise epic_mod.EosError(f"no card {card_id} at {epic_obj.display(path)}")
+    card = epic_mod.parse_card(path)
+    if card.error:
+        raise epic_mod.EosError(f"{path.name}: {card.error}")
+    if not allow_if_claimed and epic_mod.is_card_claimed(card):
+        holder = epic_mod.claimed_by(card) or "active worker"
+        raise ControlError(
+            f"Card {card.id} is currently claimed and being worked on by {holder}. "
+            f"You cannot modify it mid-flight, but you can add a follow-on task (depends_on: [{card.id}]) "
+            f"or queue a note in _eos/OWNER_INBOX.md.",
+            status=409,
+            code="card_claimed_by_agent",
+            extra={"card_id": card.id, "claimed_by": holder},
+        )
+
+    stamp = epic_mod.now_et()
+    text = path.read_text(encoding="utf-8")
+    _fm, _b, fm_lines = epic_mod.split_front_matter(text)
+    lines = text.split("\n")
+    fm_block = list(lines[1 : fm_lines - 1])
+
+    def _set_or_remove(key: str, val: Any) -> None:
+        nonlocal fm_block
+        idx = next((i for i, l in enumerate(fm_block) if re.match(rf"^{re.escape(key)}:", l)), None)
+        if val is None:
+            if idx is not None:
+                fm_block.pop(idx)
+            return
+        if isinstance(val, bool):
+            rendered_val = "true" if val else "false"
+        elif isinstance(val, int):
+            rendered_val = str(val)
+        else:
+            rendered_val = epic_mod.yaml_scalar(val)
+        rendered_line = f"{key}: {rendered_val}"
+        if idx is not None:
+            fm_block[idx] = rendered_line
+        else:
+            ins = next((i for i, l in enumerate(fm_block) if l.startswith("updated:")), len(fm_block))
+            fm_block.insert(ins, rendered_line)
+
+    for k, v in updates.items():
+        _set_or_remove(k, v)
+    _set_or_remove("updated", stamp.strftime("%Y-%m-%d %H:%M"))
+
+    lines = ["---", *fm_block, "---", *lines[fm_lines:]]
+    if history_note.strip():
+        new_fm_lines = len(fm_block) + 2
+        entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {history_note.strip()}"
+        hist = next(
+            (i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)),
+            None,
+        )
+        if hist is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            lines += ["", "## History", "", entry, ""]
+        else:
+            end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+            last = end - 1
+            while last > hist and not lines[last].strip():
+                last -= 1
+            insert_at = last + 1
+            lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
+    atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+    return path
+
+
+def _upsert_owner_inbox_unlocked(
+    epic_obj: Any,
+    *,
+    message: str,
+    kind: str = "directive",
+    card_id: str | None = None,
+    author: str | None = None,
+    shared: bool = False,
+    coalesce_seconds: float = 0.0,
+    epic_mod: Any,
+) -> dict[str, Any]:
+    """Append or coalesce an Owner Inbox entry while ``epic_lock`` is ALREADY held."""
+    clean_msg = " ".join(str(message or "").strip().splitlines())
+    if not clean_msg:
+        raise epic_mod.EosError("Owner inbox message must not be empty")
+    clean_kind = re.sub(r"[^a-z0-9_-]+", "_", str(kind or "directive").strip().lower()) or "directive"
+    repo_root = epic_obj.repo_root or epic_obj.root
+    eff_cfg = epic_mod._effective_repo_config(repo_root)
+    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    use_local = bool(multi_user and not shared)
+    resolved_author = (author or "").strip()
+    if not resolved_author:
+        if multi_user:
+            resolved_author = str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or epic_mod.OWNER_NAME
+        else:
+            resolved_author = epic_mod.OWNER_NAME
+
+    shared_entries = epic_mod.load_owner_inbox(epic_obj)
+    local_path = epic_mod.local_owner_inbox_path(repo_root)
+    local_entries = epic_mod._parse_owner_inbox_file(local_path, include_epic=True) if use_local else []
+    target_entries = local_entries if use_local else shared_entries
+    stamp = epic_mod.now_et()
+
+    if coalesce_seconds > 0 and target_entries:
+        # Check the most recent entry in this scope; coalesce consecutive unacked entries of same kind within window.
+        scoped = [e for e in target_entries if (not use_local or e.get("epic") == epic_obj.name)]
+        if scoped:
+            latest = scoped[-1]
+            if latest.get("status") == "pending" and latest.get("kind") == clean_kind:
+                m_ts = re.match(r"^OI-(\d{8}-\d{6})-\d+$", str(latest.get("id") or ""))
+                if m_ts:
+                    try:
+                        prev_dt = datetime.strptime(m_ts.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=epic_mod.ET)
+                        delta = (stamp - prev_dt).total_seconds()
+                        if 0 <= delta <= coalesce_seconds:
+                            latest["card"] = (card_id or "").strip()
+                            latest["author"] = resolved_author
+                            latest["created"] = stamp.strftime("%Y-%m-%d %H:%M ET")
+                            latest["message"] = clean_msg
+                            if use_local:
+                                atomic_write_text(
+                                    local_path,
+                                    epic_mod._render_owner_inbox(
+                                        epic_obj, local_entries, include_epic=True, title="# Local Owner Inbox"
+                                    ),
+                                    encoding="utf-8",
+                                    mode=0o600,
+                                )
+                                return {
+                                    **latest,
+                                    "source": "local",
+                                    "trust_tier": "local_self",
+                                    "approval": "approved",
+                                    "coalesced": True,
+                                }
+                            atomic_write_text(
+                                epic_mod.owner_inbox_path(epic_obj),
+                                epic_mod._render_owner_inbox(epic_obj, shared_entries),
+                                encoding="utf-8",
+                            )
+                            return {**latest, "coalesced": True}
+                    except ValueError:
+                        pass
+
+    all_existing = shared_entries + local_entries
+    prefix = f"OI-{stamp.strftime('%Y%m%d-%H%M%S')}"
+    seq = sum(1 for e in all_existing if str(e.get("id") or "").startswith(prefix)) + 1
+    entry: dict[str, Any] = {
+        "id": f"{prefix}-{seq:03d}",
+        "kind": clean_kind,
+        "status": "pending",
+        "card": (card_id or "").strip(),
+        "author": resolved_author,
+        "created": stamp.strftime("%Y-%m-%d %H:%M ET"),
+        "message": clean_msg,
+        "acked_at": "",
+        "acked_by": "",
+        "ack_note": "",
+    }
+    if use_local:
+        entry["epic"] = epic_obj.name
+        local_entries.append(entry)
+        atomic_write_text(
+            local_path,
+            epic_mod._render_owner_inbox(epic_obj, local_entries, include_epic=True, title="# Local Owner Inbox"),
+            encoding="utf-8",
+            mode=0o600,
+        )
+        return {
+            **entry,
+            "source": "local",
+            "trust_tier": "local_self",
+            "approval": "approved",
+            "coalesced": False,
+        }
+    shared_entries.append(entry)
+    atomic_write_text(
+        epic_mod.owner_inbox_path(epic_obj),
+        epic_mod._render_owner_inbox(epic_obj, shared_entries),
+        encoding="utf-8",
+    )
+    return {**entry, "coalesced": False}
+
+
+def _bump_queue_seq_outside_lock(repo_root: Path | str, epic_id: str) -> int:
+    """Increment monotonic per-epic sequence in ``.eos-board/queue_revs.json`` under ``board_lock``."""
+    bumper = getattr(eos_board, "bump_queue_seq", None)
+    if callable(bumper):
+        return int(bumper(repo_root, epic_id))
+    root = eos_board.resolve_primary_repo_root(repo_root)
+    with eos_board.board_lock(root) as bdir:
+        qpath = bdir / "queue_revs.json"
+        data: dict[str, Any] = {}
+        if qpath.is_file():
+            try:
+                loaded = json.loads(qpath.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except (OSError, json.JSONDecodeError):
+                data = {}
+        epics_map = data.get("epics")
+        if not isinstance(epics_map, dict):
+            epics_map = {}
+        cur = epics_map.get(epic_id, 0)
+        seq = (int(cur) if isinstance(cur, int) and not isinstance(cur, bool) else 0) + 1
+        epics_map[epic_id] = seq
+        data["schema_version"] = 1
+        data["epics"] = epics_map
+        atomic_write_text(qpath, json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return seq
+
+
+def _post_queue_alert_outside_lock(
+    repo_root: Path | str,
+    *,
+    epic_id: str,
+    summary: str,
+    queue_rev: str,
+    card_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Post a high-priority human_owner queue-change alert to ``.eos-board/messages.jsonl`` (outside ``epic_lock``)."""
+    poster = getattr(eos_board, "post_queue_change_directive", None)
+    if callable(poster):
+        return poster(
+            repo_root,
+            epic_id=epic_id,
+            summary=summary,
+            queue_rev=queue_rev,
+            by_handle="owner",
+            card_id=card_id,
+            kind="directive",
+        )
+    valid_kinds = getattr(eos_board, "VALID_MESSAGE_KINDS", ())
+    msg_kind = "directive" if "directive" in valid_kinds else "note"
+    sig_params = inspect.signature(eos_board.post_message).parameters
+    kwargs: dict[str, Any] = {
+        "from_agent": "owner",
+        "to": "@all",
+        "message": f"{summary} [queue_rev={queue_rev}]",
+        "kind": msg_kind,
+        "tool": "dashboard",
+        "epic": epic_id,
+        "card": card_id,
+    }
+    if "sender_type" in sig_params:
+        kwargs["sender_type"] = "human_owner"
+    if "priority" in sig_params:
+        kwargs["priority"] = "high"
+    return eos_board.post_message(repo_root, **kwargs)
+
+
+def _emit_queue_board_signal_unlocked(
+    repo_root: Path | str,
+    ep: Any,
+    cards_after: dict[str, Any],
+    *,
+    summary: str,
+    card_id: str | None = None,
+    epic_mod: Any | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Bump ``queue_revs.json``, compute new ``queue_rev``, and post high-priority board directive (outside ``epic_lock``)."""
+    _bump_queue_seq_outside_lock(repo_root, ep.name)
+    new_rev = compute_queue_rev_unlocked(ep, cards_after, repo_root, epic_mod=epic_mod)
+    board_msg = _post_queue_alert_outside_lock(
+        repo_root,
+        epic_id=ep.name,
+        summary=summary,
+        queue_rev=new_rev,
+        card_id=card_id,
+    )
+    return new_rev, board_msg
+
+
+def reorder_cards(
+    repo_root: Path | str,
+    epic_id: str,
+    ordered_card_ids: list[str],
+    *,
+    dragged_card_id: str | None = None,
+    expected_queue_rev: str | None = None,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Atomically reorder Kanban cards under a single ``epic_lock`` with sparse midpoints and CAS check."""
+    em = _ensure_epic_mod(epic_mod)
+    if not isinstance(ordered_card_ids, list) or not ordered_card_ids:
+        raise ControlError("ordered_card_ids must be a non-empty list", status=400, code="invalid_order")
+    dedup_ordered: list[str] = []
+    seen_ordered: set[str] = set()
+    for raw_cid in ordered_card_ids:
+        cid = str(raw_cid or "").strip()
+        if cid and cid not in seen_ordered:
+            seen_ordered.add(cid)
+            dedup_ordered.append(cid)
+    if not dedup_ordered:
+        raise ControlError("ordered_card_ids must contain at least one card id", status=400, code="invalid_order")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    dragged = str(dragged_card_id or "").strip() or None
+    expected_rev = str(expected_queue_rev or "").strip() or None
+
+    updated_ids: list[str] = []
+    updated_cards: list[dict[str, Any]] = []
+    blocked_by_open_deps: list[dict[str, str]] = []
+    inbox_entry: dict[str, Any] | None = None
+    cards_after: dict[str, Any] = {}
+    rebalanced = False
+    filtered_mode = False
+
+    with em.epic_lock(ep):
+        cards, _ = em.load_cards(ep)
+        current_rev = compute_queue_rev_unlocked(ep, cards, root, epic_mod=em)
+        if expected_rev is not None and expected_rev != current_rev:
+            raise ControlError(
+                "Queue order changed concurrently; reload and retry.",
+                status=409,
+                code="queue_rev_conflict",
+                extra={"current_queue_rev": current_rev},
+            )
+
+        if dragged and dragged in cards and em.is_card_claimed(cards[dragged]):
+            holder = em.claimed_by(cards[dragged]) or "active worker"
+            raise ControlError(
+                f"Card {dragged} is currently claimed and being worked on by {holder}.",
+                status=409,
+                code="card_claimed_by_agent",
+                extra={"card_id": dragged, "claimed_by": holder},
+            )
+
+        eligible_ids: list[str] = []
+        for cid in dedup_ordered:
+            c = cards.get(cid)
+            if c is None or em.is_card_claimed(c):
+                continue
+            if c.status not in ("todo", "deferred", "blocked"):
+                continue
+            eligible_ids.append(cid)
+
+        if not eligible_ids:
+            return {
+                "ok": True,
+                "action": "reorder_cards",
+                "epic_id": ep.name,
+                "updated_ids": [],
+                "updated_cards": [],
+                "blocked_by_open_deps": [],
+                "queue_rev": current_rev,
+                "message": f"No unclaimed reorderable cards matched in {ep.name}.",
+            }
+
+        open_todo_ids = {
+            c.id
+            for c in cards.values()
+            if c.status == "todo" and not em.is_ledger_card(c) and not em.is_card_claimed(c)
+        }
+        hidden_open_ids = open_todo_ids - set(eligible_ids)
+        hidden_prios = {
+            p for hid in hidden_open_ids if (p := _card_priority(cards[hid])) is not None
+        }
+
+        assignments: dict[str, int] = {}
+
+        if hidden_open_ids and hidden_prios:
+            # Filtered-column slot-permutation safety: permute only existing sorted slots owned by visible cards
+            filtered_mode = True
+            vis_prios = [_card_priority(cards[cid]) for cid in eligible_ids]
+            numeric_slots = sorted(p for p in vis_prios if p is not None)
+            all_used = set(hidden_prios)
+            # Deduplicate ties inside numeric_slots without colliding with hidden_prios
+            dedup_slots: list[int] = []
+            for p in numeric_slots:
+                cand = p
+                while cand in dedup_slots or (cand != p and cand in all_used):
+                    cand += 1
+                dedup_slots.append(cand)
+                all_used.add(cand)
+            next_slot_base = max(all_used, default=0)
+            while len(dedup_slots) < len(eligible_ids):
+                next_slot_base = ((next_slot_base // 1000) + 1) * 1000
+                while next_slot_base in all_used:
+                    next_slot_base += 1000
+                dedup_slots.append(next_slot_base)
+                all_used.add(next_slot_base)
+            dedup_slots.sort()
+            for cid, slot_prio in zip(eligible_ids, dedup_slots):
+                assignments[cid] = slot_prio
+        elif dragged and dragged in eligible_ids:
+            # Full-column single-drag sparse midpoint calculation
+            idx = eligible_ids.index(dragged)
+            others = [cid for cid in eligible_ids if cid != dragged]
+            other_prios = [_card_priority(cards[cid]) for cid in others]
+            others_strictly_ordered = all(p is not None for p in other_prios) and all(
+                other_prios[i] < other_prios[i + 1] for i in range(len(other_prios) - 1)
+            )
+            if others_strictly_ordered:
+                prev_prio = _card_priority(cards[eligible_ids[idx - 1]]) if idx > 0 else None
+                next_prio = _card_priority(cards[eligible_ids[idx + 1]]) if idx + 1 < len(eligible_ids) else None
+                if prev_prio is not None and next_prio is not None:
+                    if next_prio - prev_prio >= 2:
+                        assignments = {cid: _card_priority(cards[cid]) for cid in others if _card_priority(cards[cid]) is not None}
+                        assignments[dragged] = (prev_prio + next_prio) // 2
+                    else:
+                        rebalanced = True
+                elif next_prio is not None:
+                    if next_prio > 1000:
+                        assignments = {cid: _card_priority(cards[cid]) for cid in others if _card_priority(cards[cid]) is not None}
+                        assignments[dragged] = next_prio - 1000
+                    elif next_prio >= 2:
+                        assignments = {cid: _card_priority(cards[cid]) for cid in others if _card_priority(cards[cid]) is not None}
+                        assignments[dragged] = max(1, next_prio // 2)
+                    else:
+                        rebalanced = True
+                elif prev_prio is not None:
+                    assignments = {cid: _card_priority(cards[cid]) for cid in others if _card_priority(cards[cid]) is not None}
+                    assignments[dragged] = prev_prio + 1000
+                else:
+                    assignments[dragged] = _card_priority(cards[dragged]) or 1000
+            else:
+                rebalanced = True
+        else:
+            # Multi-card / unspecified drag: only rebalance if not already strictly increasing
+            cur_prios = [_card_priority(cards[cid]) for cid in eligible_ids]
+            already_ordered = all(p is not None for p in cur_prios) and all(
+                cur_prios[i] < cur_prios[i + 1] for i in range(len(cur_prios) - 1)
+            )
+            if already_ordered:
+                assignments = {cid: cur_prios[i] for i, cid in enumerate(eligible_ids) if cur_prios[i] is not None}
+            else:
+                rebalanced = True
+
+        if rebalanced or not assignments:
+            rebalanced = True
+            assignments = {cid: (i + 1) * 1000 for i, cid in enumerate(eligible_ids)}
+
+        for cid in eligible_ids:
+            new_prio = assignments[cid]
+            old_prio = _card_priority(cards[cid])
+            if old_prio == new_prio:
+                continue
+            _mutate_unclaimed_card_front_matter_unlocked(
+                ep,
+                cid,
+                {"priority": new_prio},
+                f"priority set to {new_prio}. Reordered via EOS Kanban",
+                epic_mod=em,
+            )
+            updated_ids.append(cid)
+            updated_cards.append({"card_id": cid, "old_priority": old_prio, "priority": new_prio})
+
+        # Compute effective priorities across all cards for dependency-inversion detection
+        effective_prio: dict[str, int | None] = {
+            cid: (assignments[cid] if cid in assignments else _card_priority(c))
+            for cid, c in cards.items()
+        }
+        moved_set = set(updated_ids) | ({dragged} if dragged in eligible_ids else set())
+        elig_pos = {cid: pos for pos, cid in enumerate(eligible_ids)}
+        for cid in eligible_ids:
+            if cid not in moved_set:
+                continue
+            c_obj = cards[cid]
+            c_prio = effective_prio.get(cid)
+            c_idx = elig_pos[cid]
+            for dep_id in getattr(c_obj, "deps", []):
+                dep_card = cards.get(dep_id)
+                if dep_card is None or dep_card.status != "todo":
+                    continue
+                dep_prio = effective_prio.get(dep_id)
+                is_below = False
+                if dep_id in elig_pos:
+                    is_below = elig_pos[dep_id] > c_idx
+                elif c_prio is not None:
+                    is_below = dep_prio is None or dep_prio > c_prio
+                if is_below:
+                    blocked_by_open_deps.append(
+                        {"card_id": cid, "dep_id": dep_id, "dep_title": dep_card.title}
+                    )
+
+        if updated_ids:
+            summary_ids = ", ".join(updated_ids[:5]) + ("..." if len(updated_ids) > 5 else "")
+            inbox_entry = _upsert_owner_inbox_unlocked(
+                ep,
+                message=f"Reordered Kanban queue in {ep.name}: updated {summary_ids}.",
+                kind="queue_reorder",
+                card_id=dragged or (updated_ids[0] if len(updated_ids) == 1 else ""),
+                coalesce_seconds=_INBOX_REORDER_COALESCE_SECONDS,
+                epic_mod=em,
+            )
+
+        cards_after, _ = em.load_cards(ep)
+
+    if updated_ids:
+        new_rev, _ = _emit_queue_board_signal_unlocked(
+            root,
+            ep,
+            cards_after,
+            summary=f"Queue reordered in {ep.name}: {', '.join(updated_ids[:6])}",
+            card_id=dragged or updated_ids[0],
+            epic_mod=em,
+        )
+    else:
+        new_rev = compute_queue_rev_unlocked(ep, cards_after, root, epic_mod=em)
+
+    return {
+        "ok": True,
+        "action": "reorder_cards",
+        "epic_id": ep.name,
+        "updated_ids": updated_ids,
+        "updated_cards": updated_cards,
+        "blocked_by_open_deps": blocked_by_open_deps,
+        "queue_rev": new_rev,
+        "rebalanced": rebalanced,
+        "filtered_slot_mode": filtered_mode,
+        "inbox_entry": inbox_entry,
+        "message": (
+            f"Updated Kanban priority order for {len(updated_ids)} card(s) in {ep.name}."
+            if updated_ids
+            else f"Kanban priority order in {ep.name} is already up to date."
+        ),
+    }
+
+
+def set_priority(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    priority: int | None,
+    *,
+    note: str = "Updated via EOS Dashboard",
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Set or clear numeric priority on an unclaimed card with coalesced inbox + board directive."""
+    em = _ensure_epic_mod(epic_mod)
+    if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
+        raise ControlError("priority must be an integer or None", status=400, code="invalid_priority")
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    clean_cid = str(card_id or "").strip()
+    desc = f"priority set to {priority}" if priority is not None else "priority cleared"
+    if str(note or "").strip():
+        desc += f". {str(note).strip()}"
+
+    with em.epic_lock(ep):
+        path = _mutate_unclaimed_card_front_matter_unlocked(ep, clean_cid, {"priority": priority}, desc, epic_mod=em)
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=f"Updated priority of {clean_cid} to {priority if priority is not None else 'default'} ({note}).",
+            kind="priority_change",
+            card_id=clean_cid,
+            coalesce_seconds=_INBOX_REORDER_COALESCE_SECONDS,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"Priority updated on {ep.name}/{clean_cid} -> {priority if priority is not None else 'default'}",
+        card_id=clean_cid,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "set_priority",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "priority": priority,
+        "path": str(path),
+        "queue_rev": new_rev,
+        "inbox_entry": inbox_entry,
+        "message": f"Set priority of {ep.name}/{clean_cid} to {priority if priority is not None else 'default'}.",
+    }
+
+
+def set_hold(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    hold: bool,
+    *,
+    reason: str = "",
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Place or clear an owner hold on an unclaimed card with coalesced inbox + board directive."""
+    em = _ensure_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    clean_cid = str(card_id or "").strip()
+    clean_reason = str(reason or "").strip()
+    updates: dict[str, Any] = {"hold": True if hold else None, "hold_reason": (clean_reason or None) if hold else None}
+    desc = (
+        f"owner hold enabled ({clean_reason})"
+        if hold and clean_reason
+        else ("owner hold enabled" if hold else "owner hold cleared")
+    )
+
+    with em.epic_lock(ep):
+        path = _mutate_unclaimed_card_front_matter_unlocked(ep, clean_cid, updates, desc, epic_mod=em)
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=f"{'Placed' if hold else 'Cleared'} owner hold on {clean_cid}" + (f": {clean_reason}" if clean_reason else "."),
+            kind="hold_change",
+            card_id=clean_cid,
+            coalesce_seconds=_INBOX_REORDER_COALESCE_SECONDS,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"{'Hold placed' if hold else 'Hold cleared'} on {ep.name}/{clean_cid}" + (f" ({clean_reason})" if clean_reason else ""),
+        card_id=clean_cid,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "set_hold",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "hold": bool(hold),
+        "path": str(path),
+        "queue_rev": new_rev,
+        "inbox_entry": inbox_entry,
+        "message": f"{'Placed' if hold else 'Cleared'} owner hold on {ep.name}/{clean_cid}.",
+    }
+
+
+def add_follow_on(
+    repo_root: Path | str,
+    epic_id: str,
+    after_card_id: str,
+    title: str,
+    *,
+    stage: str | None = None,
+    scope: str | None = None,
+    tags: list[str] | None = None,
+    card_id: str | None = None,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create a follow-on card with lock-safe auto-ID and dual-channel inbox + board alert."""
+    em = _ensure_epic_mod(epic_mod)
+    after_id = str(after_card_id or "").strip()
+    clean_title = str(title or "").strip()
+    if not after_id or not clean_title:
+        raise ControlError("after_card_id and title are required", status=400, code="missing_fields")
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    clean_scope = str(scope or f"Follow-on task queued after `{after_id}`.").strip()
+    clean_tags = [str(t).strip() for t in (tags or ["follow-on"]) if str(t).strip()]
+    requested_id = str(card_id or "").strip()
+
+    with em.epic_lock(ep):
+        cards, _ = em.load_cards(ep)
+        if after_id not in cards:
+            raise ControlError(f"Card {after_id} not found in {ep.name}", status=404, code="card_not_found")
+        parent_card = cards[after_id]
+        eff_stage = str(stage or parent_card.stage or "S1").strip().upper()
+        if eff_stage not in em.STAGES:
+            eff_stage = parent_card.stage if parent_card.stage in em.STAGES else "S1"
+        new_id = requested_id or _next_card_id_unlocked(ep, eff_stage, em, cards=cards, repo_root=root)
+        path = em.new_card(
+            ep,
+            new_id,
+            clean_title,
+            eff_stage,
+            parent_card.opt("stream"),
+            parent_card.opt("lane"),
+            parent_card.opt("gate"),
+            None,
+            [after_id],
+            [],
+            [],
+            [],
+            clean_scope,
+            status="todo",
+            tags=clean_tags,
+        )
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=f"Queued follow-on card {new_id} ({clean_title}) depending on {after_id}.",
+            kind="follow_on",
+            card_id=new_id,
+            coalesce_seconds=0.0,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"Follow-on card {ep.name}/{new_id} queued after {after_id}: {clean_title}",
+        card_id=new_id,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "add_follow_on",
+        "epic_id": ep.name,
+        "card_id": new_id,
+        "after_card_id": after_id,
+        "inbox_entry": inbox_entry,
+        "queue_rev": new_rev,
+        "path": str(path),
+        "message": f"Created follow-on card {ep.name}/{new_id} (depends_on: [{after_id}]) and notified Owner Inbox.",
+    }
+
+
+def _collect_transitive_deps(cards: dict[str, Any], seed_deps: list[str]) -> set[str]:
+    visited: set[str] = set()
+    stack = [d for d in seed_deps if d in cards]
+    while stack:
+        cur = stack.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        for nxt in getattr(cards[cur], "deps", []):
+            if nxt in cards and nxt not in visited:
+                stack.append(nxt)
+    return visited
+
+
+def quick_capture_card(
+    repo_root: Path | str,
+    epic_id: str,
+    title: str,
+    *,
+    stage: str | None = None,
+    status: str | None = None,
+    scope: str | None = None,
+    tags: list[str] | str | None = None,
+    kind: str | None = None,
+    severity: str | None = None,
+    depends_on: list[str] | None = None,
+    related: list[str] | None = None,
+    owns_paths: list[str] | str | None = None,
+    priority: int | None = None,
+    insert_position: str | None = None,
+    card_id: str | None = None,
+    entity_type: str | None = None,
+    contact: str | None = None,
+    org: str | None = None,
+    pipeline_stage: str | None = None,
+    next_due: str | None = None,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Quick-add a card atomically with lock-safe auto-ID, insert-at-top sparse midpoint, and overlap warnings."""
+    em = _ensure_epic_mod(epic_mod)
+    clean_title = str(title or "").strip()
+    if not clean_title:
+        raise ControlError("title is required", status=400, code="missing_title")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    ep_upper = ep.name.upper()
+    default_stage = (
+        "IDE" if "_IDE" in ep_upper else
+        "CRM" if "_CRM" in ep_upper else
+        "WCH" if "_WCH" in ep_upper else
+        "NOT" if "_NOT" in ep_upper else
+        "S1"
+    )
+    raw_kind = str(kind or "").strip().lower() or None
+    raw_sev = str(severity or "").strip().upper() or None
+    if raw_kind == "bug" and not stage:
+        eff_stage = "BUG"
+    else:
+        eff_stage = str(stage or default_stage).strip().upper()
+    if eff_stage not in em.STAGES:
+        eff_stage = default_stage
+
+    default_status = "deferred" if eff_stage == "IDE" else "todo"
+    eff_status = str(status or default_status).strip()
+    if eff_status not in em.STATUSES:
+        eff_status = default_status
+
+    if priority is not None:
+        if isinstance(priority, bool):
+            raise ControlError("priority must be an integer or None", status=400, code="invalid_priority")
+        if not isinstance(priority, int):
+            try:
+                priority = int(str(priority).strip())
+            except ValueError as exc:
+                raise ControlError("priority must be an integer", status=400, code="invalid_priority") from exc
+
+    is_p0_bug = bool((raw_kind == "bug" or eff_stage == "BUG") and raw_sev == "P0")
+    raw_pos = str(insert_position or "").strip().lower()
+    if not raw_pos:
+        eff_pos = "top" if is_p0_bug else "bottom"
+    elif raw_pos in ("top", "bottom"):
+        eff_pos = raw_pos
+    else:
+        raise ControlError("insert_position must be 'top' or 'bottom'", status=400, code="invalid_insert_position")
+
+    clean_scope = str(scope or clean_title).strip()
+    if isinstance(tags, str):
+        clean_tags = [t.strip() for t in re.split(r"[,;\s]+", tags) if t.strip()]
+    else:
+        clean_tags = [str(t).strip() for t in (tags or []) if str(t).strip()]
+    if raw_kind == "bug" or eff_stage == "BUG":
+        if not any(t.lower() == "bug" for t in clean_tags):
+            clean_tags.insert(0, "bug")
+        if raw_sev and not any(t.upper() == raw_sev for t in clean_tags):
+            clean_tags.append(raw_sev.lower())
+
+    if isinstance(owns_paths, str):
+        raw_owns = [p.strip() for p in re.split(r"[,;\n]+", owns_paths) if p.strip()]
+    else:
+        raw_owns = [str(p).strip() for p in (owns_paths or []) if str(p).strip()]
+    norm_owns = em._normalize_owned_paths(raw_owns) if hasattr(em, "_normalize_owned_paths") else [_norm_owned_path(p) for p in raw_owns if _norm_owned_path(p)]
+
+    deps_list = [str(d).strip() for d in (depends_on or []) if str(d).strip()]
+    rel_list = [str(r).strip() for r in (related or []) if str(r).strip()]
+    requested_id = str(card_id or "").strip()
+
+    assigned_priority: int | None = priority
+    rebalanced_ids: list[str] = []
+    overlap_warnings: list[str] = []
+    inbox_entry: dict[str, Any] | None = None
+
+    with em.epic_lock(ep):
+        cards, _ = em.load_cards(ep)
+        new_id = requested_id or _next_card_id_unlocked(ep, eff_stage, em, cards=cards, repo_root=root)
+
+        if assigned_priority is None and eff_pos == "top" and eff_stage not in em.LEDGER_STAGES and eff_status in ("todo", "blocked", "deferred"):
+            ranked_todos = sorted(
+                (c for c in cards.values() if c.status == "todo" and not em.is_ledger_card(c) and _card_priority(c) is not None),
+                key=card_queue_sort_key,
+            )
+            if not ranked_todos:
+                assigned_priority = 1000
+            else:
+                min_p = _card_priority(ranked_todos[0])
+                assert min_p is not None
+                if min_p > 1000:
+                    assigned_priority = min_p - 1000
+                elif min_p >= 2:
+                    assigned_priority = max(1, min_p // 2)
+                else:
+                    # Collision at <= 1: shift unclaimed ranked todo cards to 2000, 3000, ... and insert at 1000
+                    next_p = 2000
+                    for rc in ranked_todos:
+                        if em.is_card_claimed(rc):
+                            continue
+                        if _card_priority(rc) != next_p:
+                            _mutate_unclaimed_card_front_matter_unlocked(
+                                ep,
+                                rc.id,
+                                {"priority": next_p},
+                                f"priority shifted to {next_p} for top-of-queue insertion of {new_id}",
+                                epic_mod=em,
+                            )
+                            rebalanced_ids.append(rc.id)
+                        next_p += 1000
+                    assigned_priority = 1000
+
+        if norm_owns:
+            sequenced_deps = _collect_transitive_deps(cards, deps_list)
+            for other in cards.values():
+                if other.status != "todo" or em.is_ledger_card(other):
+                    continue
+                if other.id in sequenced_deps:
+                    continue
+                other_owns = other.lst("owns_paths")
+                if not other_owns:
+                    continue
+                hits = [
+                    (pa, pb)
+                    for pa in norm_owns
+                    for pb in other_owns
+                    if _paths_overlap_safe(pa, pb)
+                ]
+                if hits:
+                    desc = ", ".join(f"{a} <-> {b}" for a, b in hits[:3])
+                    overlap_warnings.append(
+                        f"owns_paths overlaps unsequenced open todo card {other.id} ({desc}); consider adding depends_on."
+                    )
+
+        new_card_sig = inspect.signature(em.new_card).parameters
+        new_card_kwargs: dict[str, Any] = {
+            "status": eff_status,
+            "tags": clean_tags,
+            "kind": raw_kind,
+            "severity": raw_sev,
+            "owns_paths": norm_owns or None,
+            "related": rel_list,
+            "entity_type": str(entity_type or "").strip() or None,
+            "contact": str(contact or "").strip() or None,
+            "org": str(org or "").strip() or None,
+            "pipeline_stage": str(pipeline_stage or "").strip() or None,
+            "next_due": str(next_due or "").strip() or None,
+        }
+        if "priority" in new_card_sig and assigned_priority is not None:
+            new_card_kwargs["priority"] = assigned_priority
+
+        path = em.new_card(
+            ep,
+            new_id,
+            clean_title,
+            eff_stage,
+            None,
+            None,
+            None,
+            None,
+            deps_list,
+            [],
+            [],
+            [],
+            clean_scope,
+            **new_card_kwargs,
+        )
+        if "priority" not in new_card_sig and assigned_priority is not None:
+            _mutate_unclaimed_card_front_matter_unlocked(
+                ep,
+                new_id,
+                {"priority": assigned_priority},
+                "",
+                epic_mod=em,
+            )
+
+        if eff_stage not in em.LEDGER_STAGES:
+            sev_prefix = (
+                f"[BUG {raw_sev}] "
+                if (raw_kind == "bug" or eff_stage == "BUG") and raw_sev
+                else ("[BUG] " if (raw_kind == "bug" or eff_stage == "BUG") else "")
+            )
+            pos_note = f" [{eff_pos}, priority={assigned_priority}]" if assigned_priority is not None else ""
+            inbox_entry = _upsert_owner_inbox_unlocked(
+                ep,
+                message=f"Added {sev_prefix}{new_id} ({clean_title}){pos_note} from EOS Dashboard.",
+                kind="new_card",
+                card_id=new_id,
+                coalesce_seconds=0.0,
+                epic_mod=em,
+            )
+        cards_after, _ = em.load_cards(ep)
+
+    if eff_stage not in em.LEDGER_STAGES and eff_status == "todo":
+        new_rev, _ = _emit_queue_board_signal_unlocked(
+            root,
+            ep,
+            cards_after,
+            summary=f"New todo card {ep.name}/{new_id} ({eff_pos}): {clean_title}",
+            card_id=new_id,
+            epic_mod=em,
+        )
+    else:
+        new_rev = compute_queue_rev_unlocked(ep, cards_after, root, epic_mod=em)
+
+    return {
+        "ok": True,
+        "action": "quick_capture_card",
+        "epic_id": ep.name,
+        "card_id": new_id,
+        "priority": assigned_priority,
+        "insert_position": eff_pos,
+        "rebalanced_ids": rebalanced_ids,
+        "overlap_warnings": overlap_warnings,
+        "inbox_entry": inbox_entry,
+        "queue_rev": new_rev,
+        "path": str(path),
+        "message": f"Created {ep.name}/{new_id}: {clean_title}.",
+    }
 
 
 def _escape_md_table_cell(text: str) -> str:
@@ -130,69 +1426,42 @@ def execute_action(
 
     try:
         if action_type == "set_priority":
-            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
-            card_id = str(payload.get("card_id") or "").strip()
             raw_prio = payload.get("priority")
-            prio = None if raw_prio in (None, "") else int(raw_prio)
-            note = str(payload.get("note") or "Updated via EOS Dashboard")
-            path = epic_mod.set_card_priority(ep, card_id, prio, note=note)
-            return {
-                "ok": True,
-                "action": action_type,
-                "epic_id": ep.name,
-                "card_id": card_id,
-                "priority": prio,
-                "path": str(path),
-                "message": f"Set priority of {ep.name}/{card_id} to {prio if prio is not None else 'default'}.",
-            }
+            try:
+                prio = None if raw_prio in (None, "") else int(raw_prio)
+            except (TypeError, ValueError) as exc:
+                raise ControlError("priority must be an integer", status=400, code="invalid_priority") from exc
+            return set_priority(
+                repo_root,
+                str(payload.get("epic_id") or ""),
+                str(payload.get("card_id") or "").strip(),
+                prio,
+                note=str(payload.get("note") or "Updated via EOS Dashboard"),
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
 
         if action_type == "reorder_cards":
-            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
-            ordered = payload.get("ordered_card_ids")
-            if not isinstance(ordered, list) or not ordered:
-                raise ControlError("ordered_card_ids must be a non-empty list", status=400, code="invalid_order")
-            cards, _ = epic_mod.load_cards(ep)
-            # Reject if any explicitly dragged card is claimed
-            dragged = str(payload.get("dragged_card_id") or "").strip()
-            if dragged and dragged in cards and epic_mod.is_card_claimed(cards[dragged]):
-                raise epic_mod.CardClaimedError(dragged, epic_mod.claimed_by(cards[dragged]) or "active worker")
-            updated_ids: list[str] = []
-            rank = 10
-            for raw_cid in ordered:
-                cid = str(raw_cid or "").strip()
-                if cid not in cards:
-                    continue
-                c = cards[cid]
-                if epic_mod.is_card_claimed(c):
-                    continue
-                if c.status not in ("todo", "deferred", "blocked"):
-                    continue
-                epic_mod.set_card_priority(ep, cid, rank, note="Reordered via EOS Kanban")
-                updated_ids.append(cid)
-                rank += 10
-            return {
-                "ok": True,
-                "action": action_type,
-                "epic_id": ep.name,
-                "updated_ids": updated_ids,
-                "message": f"Updated Kanban priority order for {len(updated_ids)} card(s) in {ep.name}.",
-            }
+            return reorder_cards(
+                repo_root,
+                str(payload.get("epic_id") or ""),
+                payload.get("ordered_card_ids"),  # type: ignore[arg-type]
+                dragged_card_id=str(payload.get("dragged_card_id") or "").strip() or None,
+                expected_queue_rev=str(payload.get("expected_queue_rev") or "").strip() or None,
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
 
         if action_type == "set_hold":
-            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
-            card_id = str(payload.get("card_id") or "").strip()
-            hold = bool(payload.get("hold"))
-            reason = str(payload.get("reason") or "")
-            path = epic_mod.set_card_hold(ep, card_id, hold, reason=reason)
-            return {
-                "ok": True,
-                "action": action_type,
-                "epic_id": ep.name,
-                "card_id": card_id,
-                "hold": hold,
-                "path": str(path),
-                "message": f"{'Placed' if hold else 'Cleared'} owner hold on {ep.name}/{card_id}.",
-            }
+            return set_hold(
+                repo_root,
+                str(payload.get("epic_id") or ""),
+                str(payload.get("card_id") or "").strip(),
+                bool(payload.get("hold")),
+                reason=str(payload.get("reason") or ""),
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
 
         if action_type == "answer_awaiting":
             ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
@@ -210,55 +1479,24 @@ def execute_action(
             }
 
         if action_type == "add_follow_on":
-            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
-            after_id = str(payload.get("after_card_id") or "").strip()
-            title = str(payload.get("title") or "").strip()
-            if not after_id or not title:
-                raise ControlError("after_card_id and title are required", status=400, code="missing_fields")
-            cards, _ = epic_mod.load_cards(ep)
-            if after_id not in cards:
-                raise ControlError(f"Card {after_id} not found in {ep.name}", status=404, code="card_not_found")
-            parent_card = cards[after_id]
-            stage = str(payload.get("stage") or parent_card.stage or "S1").strip().upper()
-            if stage not in epic_mod.STAGES:
-                stage = parent_card.stage if parent_card.stage in epic_mod.STAGES else "S1"
-            new_id = str(payload.get("card_id") or "").strip() or _next_card_id(ep, stage, epic_mod)
-            scope = str(payload.get("scope") or f"Follow-on task queued after `{after_id}`.").strip()
-            tags = [str(t).strip() for t in (payload.get("tags") or ["follow-on"]) if str(t).strip()]
-            with epic_mod.epic_lock(ep):
-                path = epic_mod.new_card(
-                    ep,
-                    new_id,
-                    title,
-                    stage,
-                    parent_card.opt("stream"),
-                    parent_card.opt("lane"),
-                    parent_card.opt("gate"),
-                    None,
-                    [after_id],
-                    [],
-                    [],
-                    [],
-                    scope,
-                    status="todo",
-                    tags=tags,
-                )
-            inbox_entry = epic_mod.append_owner_inbox(
-                ep,
-                message=f"Queued follow-on card {new_id} ({title}) depending on {after_id}.",
-                kind="follow_on",
-                card_id=new_id,
+            raw_tags = payload.get("tags")
+            tags_list = (
+                [str(t).strip() for t in raw_tags if str(t).strip()]
+                if isinstance(raw_tags, list)
+                else None
             )
-            return {
-                "ok": True,
-                "action": action_type,
-                "epic_id": ep.name,
-                "card_id": new_id,
-                "after_card_id": after_id,
-                "inbox_entry": inbox_entry,
-                "path": str(path),
-                "message": f"Created follow-on card {ep.name}/{new_id} (depends_on: [{after_id}]) and notified Owner Inbox.",
-            }
+            return add_follow_on(
+                repo_root,
+                str(payload.get("epic_id") or ""),
+                str(payload.get("after_card_id") or "").strip(),
+                str(payload.get("title") or "").strip(),
+                stage=str(payload.get("stage") or "").strip() or None,
+                scope=str(payload.get("scope") or "").strip() or None,
+                tags=tags_list,
+                card_id=str(payload.get("card_id") or "").strip() or None,
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
 
         if action_type == "queue_inbox":
             ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
@@ -289,84 +1527,30 @@ def execute_action(
             }
 
         if action_type == "quick_capture_card":
-            ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
-            title = str(payload.get("title") or "").strip()
-            if not title:
-                raise ControlError("title is required", status=400, code="missing_title")
-            ep_upper = ep.name.upper()
-            default_stage = (
-                "IDE" if "_IDE" in ep_upper else
-                "CRM" if "_CRM" in ep_upper else
-                "WCH" if "_WCH" in ep_upper else
-                "NOT" if "_NOT" in ep_upper else
-                "S1"
+            return quick_capture_card(
+                repo_root,
+                str(payload.get("epic_id") or ""),
+                str(payload.get("title") or "").strip(),
+                stage=str(payload.get("stage") or "").strip() or None,
+                status=str(payload.get("status") or "").strip() or None,
+                scope=str(payload.get("scope") or "").strip() or None,
+                tags=payload.get("tags"),
+                kind=str(payload.get("kind") or "").strip() or None,
+                severity=str(payload.get("severity") or "").strip() or None,
+                depends_on=payload.get("depends_on"),
+                related=payload.get("related"),
+                owns_paths=payload.get("owns_paths"),
+                priority=None if payload.get("priority") in (None, "") else payload.get("priority"),
+                insert_position=str(payload.get("insert_position") or "").strip() or None,
+                card_id=str(payload.get("card_id") or "").strip() or None,
+                entity_type=str(payload.get("entity_type") or "").strip() or None,
+                contact=str(payload.get("contact") or "").strip() or None,
+                org=str(payload.get("org") or "").strip() or None,
+                pipeline_stage=str(payload.get("pipeline_stage") or "").strip() or None,
+                next_due=str(payload.get("next_due") or "").strip() or None,
+                epic_mod=epic_mod,
+                snapshot=snapshot,
             )
-            raw_kind = str(payload.get("kind") or "").strip().lower() or None
-            raw_sev = str(payload.get("severity") or "").strip().upper() or None
-            if raw_kind == "bug" and not payload.get("stage"):
-                stage = "BUG"
-            else:
-                stage = str(payload.get("stage") or default_stage).strip().upper()
-            if stage not in epic_mod.STAGES:
-                stage = default_stage
-            default_status = "deferred" if stage == "IDE" else "todo"
-            status = str(payload.get("status") or default_status).strip()
-            if status not in epic_mod.STATUSES:
-                status = default_status
-            new_id = str(payload.get("card_id") or "").strip() or _next_card_id(ep, stage, epic_mod)
-            scope = str(payload.get("scope") or title).strip()
-            raw_tags = payload.get("tags") or []
-            if isinstance(raw_tags, str):
-                tags = [t.strip() for t in re.split(r"[,;\s]+", raw_tags) if t.strip()]
-            else:
-                tags = [str(t).strip() for t in raw_tags if str(t).strip()]
-            if raw_kind == "bug" or stage == "BUG":
-                if not any(t.lower() == "bug" for t in tags):
-                    tags.insert(0, "bug")
-                if raw_sev and not any(t.upper() == raw_sev for t in tags):
-                    tags.append(raw_sev.lower())
-            with epic_mod.epic_lock(ep):
-                path = epic_mod.new_card(
-                    ep,
-                    new_id,
-                    title,
-                    stage,
-                    None,
-                    None,
-                    None,
-                    None,
-                    [str(d).strip() for d in (payload.get("depends_on") or []) if str(d).strip()],
-                    [],
-                    [],
-                    [],
-                    scope,
-                    status=status,
-                    tags=tags,
-                    kind=raw_kind,
-                    severity=raw_sev,
-                    related=[str(r).strip() for r in (payload.get("related") or []) if str(r).strip()],
-                    entity_type=str(payload.get("entity_type") or "").strip() or None,
-                    contact=str(payload.get("contact") or "").strip() or None,
-                    org=str(payload.get("org") or "").strip() or None,
-                    pipeline_stage=str(payload.get("pipeline_stage") or "").strip() or None,
-                    next_due=str(payload.get("next_due") or "").strip() or None,
-                )
-            if stage not in epic_mod.LEDGER_STAGES:
-                sev_prefix = f"[BUG {raw_sev}] " if (raw_kind == "bug" or stage == "BUG") and raw_sev else ("[BUG] " if (raw_kind == "bug" or stage == "BUG") else "")
-                epic_mod.append_owner_inbox(
-                    ep,
-                    message=f"Added {sev_prefix}{new_id} ({title}) from EOS Dashboard.",
-                    kind="new_card",
-                    card_id=new_id,
-                )
-            return {
-                "ok": True,
-                "action": action_type,
-                "epic_id": ep.name,
-                "card_id": new_id,
-                "path": str(path),
-                "message": f"Created {ep.name}/{new_id}: {title}.",
-            }
 
         if action_type == "update_ledger_card":
             ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
