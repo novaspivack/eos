@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import functools
 import getpass
 import hashlib
 import importlib
@@ -45,6 +46,7 @@ except ImportError:  # pragma: no cover - Windows fallback
     _fcntl = None
 
 from _atomic import atomic_write_json, atomic_write_text
+import eos_config
 
 BOARD_DIR_NAME = ".eos-board"
 DEFAULT_PRESENCE_TTL_SECONDS = 1800
@@ -88,6 +90,21 @@ _EPIC_DIR_NUM_RE = re.compile(r"^EPIC_(\d+)(?:_|$)", re.IGNORECASE)
 _ARCHIVE_ID_RE = re.compile(r"^board-(\d{3,6})$")
 DEFAULT_COMPLETED_MAX_AGE_SECONDS = 86400
 
+# Anti-DoS, lock-safety & clock-skew constants (EPIC_002_SEC S1-02)
+MAX_SYNC_BLOB_BYTES = 2 * 1024 * 1024
+MAX_MESSAGE_BYTES = 2048
+MAX_MESSAGES_PER_PEER = 100
+MAX_RESERVATION_TTL_SECONDS = 7200
+MAX_RESERVATIONS_PER_USER = 20
+MAX_CLOCK_SKEW_SECONDS = 300
+MAX_RESERVATION_AGE_DAYS = 7
+WILDCARD_ALL_PATHS = frozenset({".", "*", "**", "./*", "/**", "./**", "/*", "/"})
+GIT_NETWORK_TIMEOUT_SECONDS = 30
+
+
+class BoardPolicyError(PermissionError, ValueError):
+    """Raised when a board transport or policy violates local allowlist rules."""
+
 
 class ReservationConflictError(ValueError):
     """Raised when a path or resource reservation collides with an active holder or card."""
@@ -116,6 +133,62 @@ def _parse_iso(raw: str | None) -> datetime | None:
         return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+
+
+def _clamp_dt(dt: datetime | None, now: datetime) -> datetime:
+    if dt is None:
+        return now
+    max_allowed = now + timedelta(seconds=MAX_CLOCK_SKEW_SECONDS)
+    return max_allowed if dt > max_allowed else dt
+
+
+def _clamp_remote_ts(raw: Any, now: datetime) -> str:
+    dt = _parse_iso(str(raw) if raw is not None else None)
+    return _utc_iso(_clamp_dt(dt, now))
+
+
+def _truncate_utf8(text: str, max_bytes: int = MAX_MESSAGE_BYTES) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _is_wildcard_all_path(raw_path: str) -> bool:
+    raw = str(raw_path or "").strip().replace("\\", "/")
+    norm = normalize_owned_path(raw_path)
+    return raw in WILDCARD_ALL_PATHS or norm in WILDCARD_ALL_PATHS
+
+
+def _configured_leader(repo_root: Path | None) -> str | None:
+    cfg: dict[str, Any] = {}
+    if repo_root is not None:
+        cfg_file = repo_root / "eos" / "eos_repo_config.yaml"
+        if cfg_file.is_file():
+            try:
+                loaded = eos_config.yaml_safe_load(cfg_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    cfg = loaded
+            except (OSError, yaml.YAMLError):
+                cfg = {}
+    if not cfg:
+        try:
+            cfg = eos_config.load_config()
+        except eos_config.EosConfigError:
+            cfg = {}
+    team = cfg.get("team")
+    if not isinstance(team, dict):
+        return None
+    leader = str(team.get("leader") or "").strip()
+    return leader or None
+
+
+def _is_leader(repo_root: Path | None, *, user: str | None = None, agent: str | None = None) -> bool:
+    leader = _configured_leader(repo_root)
+    if not leader:
+        return False
+    candidates = {str(user or "").strip(), str(agent or "").strip()}
+    return leader in candidates
 
 
 # ---------------------------------------------------------------------------
@@ -203,19 +276,27 @@ def find_path_overlaps(paths_a: list[str], paths_b: list[str]) -> list[tuple[str
     return hits
 
 
-def resolve_primary_repo_root(start: Path | str) -> Path:
-    """Resolve the primary Git checkout root (collapsing linked worktrees via ``--git-common-dir``)."""
-    base = Path(start).expanduser().resolve()
-    if base.is_file():
-        base = base.parent
+@functools.lru_cache(maxsize=128)
+def _resolve_primary_repo_root_cached(resolved_base: str) -> Path:
+    base = Path(resolved_base)
+    # Fast path: primary Git checkouts have a .git directory; linked worktrees have a .git file.
+    for p in (base, *base.parents):
+        git_entry = p / ".git"
+        if git_entry.is_dir():
+            return p
+        if git_entry.is_file():
+            break
+    else:
+        return base
     try:
         proc = subprocess.run(
             ["git", "-C", str(base), "rev-parse", "--git-common-dir", "--show-toplevel"],
             capture_output=True,
             text=True,
             check=False,
+            timeout=10,
         )
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         return base
     if proc.returncode != 0:
         return base
@@ -231,6 +312,20 @@ def resolve_primary_repo_root(start: Path | str) -> Path:
     if common_dir.name == ".git":
         return common_dir.parent.resolve()
     return Path(top_raw).resolve()
+
+
+def resolve_primary_repo_root(start: Path | str) -> Path:
+    """Resolve the primary Git checkout root (collapsing linked worktrees via ``--git-common-dir``)."""
+    base = Path(start).expanduser().resolve()
+    if base.is_file():
+        base = base.parent
+    return _resolve_primary_repo_root_cached(str(base))
+
+
+def clear_caches() -> None:
+    """Clear path and user resolution caches (for tests or post-worktree-mutation calls)."""
+    _resolve_primary_repo_root_cached.cache_clear()
+    _current_user_cached.cache_clear()
 
 
 def board_dir(repo_root: Path | str) -> Path:
@@ -281,22 +376,28 @@ def board_lock(repo_root: Path | str) -> Iterator[Path]:
                 _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
 
 
-def _current_user(repo_root: Path) -> str:
+@functools.lru_cache(maxsize=32)
+def _current_user_cached(resolved_root: str) -> str:
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo_root), "config", "user.name"],
+            ["git", "-C", resolved_root, "config", "user.name"],
             capture_output=True,
             text=True,
             check=False,
+            timeout=5,
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip()
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         pass
     try:
         return getpass.getuser()
     except Exception:  # noqa: BLE001
         return os.environ.get("USER") or "unknown"
+
+
+def _current_user(repo_root: Path) -> str:
+    return _current_user_cached(str(repo_root.resolve()))
 
 
 def _current_host() -> str:
@@ -347,25 +448,53 @@ def _save_presence_unlocked(bdir: Path, sessions: dict[str, dict[str, Any]]) -> 
     )
 
 
+def _quarantine_corrupt_file(path: Path) -> Path | None:
+    """Move a corrupt JSON/JSONL file aside to ``<name>.corrupt.<ts>`` before rewriting."""
+    if not path.is_file():
+        return None
+    ts = _utc_now().strftime("%Y%m%dT%H%M%SZ")
+    cand = path.with_name(f"{path.name}.corrupt.{ts}")
+    idx = 0
+    while cand.exists():
+        idx += 1
+        cand = path.with_name(f"{path.name}.corrupt.{ts}.{idx}")
+    try:
+        os.replace(path, cand)
+        return cand
+    except FileNotFoundError:
+        return None
+
+
 def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
     path = _messages_path(bdir)
     if not path.is_file():
         return []
     out: list[dict[str, Any]] = []
     try:
-        raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    for line in raw_lines:
+    if not raw_text.strip():
+        return []
+    had_corrupt = False
+    for line in raw_text.splitlines():
         s = line.strip()
         if not s:
             continue
         try:
             obj = json.loads(s)
         except json.JSONDecodeError:
+            had_corrupt = True
             continue
         if isinstance(obj, dict) and obj.get("id"):
             out.append(obj)
+        else:
+            had_corrupt = True
+    if had_corrupt:
+        _quarantine_corrupt_file(path)
+        if out:
+            body = "".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in out)
+            atomic_write_text(path, body, encoding="utf-8")
     return out
 
 
@@ -373,6 +502,7 @@ def _default_control_state() -> dict[str, Any]:
     return {
         "schema_version": 1,
         "paused": False,
+        "corrupted": False,
         "reason": "",
         "paused_by": "",
         "paused_at": None,
@@ -383,20 +513,51 @@ def _default_control_state() -> dict[str, Any]:
     }
 
 
+def _fail_closed_control_state(reason: str) -> dict[str, Any]:
+    now_str = _utc_iso()
+    state = _default_control_state()
+    state.update({
+        "paused": True,
+        "corrupted": True,
+        "reason": reason,
+        "paused_by": "system",
+        "paused_at": now_str,
+        "updated_at": now_str,
+    })
+    return state
+
+
 def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
     base = _default_control_state()
     path = _control_path(bdir)
     if not path.is_file():
         return base
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return _fail_closed_control_state(f"Unreadable control.json ({exc}); fail-closed pause active")
+    if not raw_text.strip():
         return base
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        _quarantine_corrupt_file(path)
+        fail_closed = _fail_closed_control_state(
+            f"Corrupt control.json quarantined ({exc}); fail-closed pause active"
+        )
+        _save_control_unlocked(bdir, fail_closed)
+        return fail_closed
     if not isinstance(data, dict):
-        return base
+        _quarantine_corrupt_file(path)
+        fail_closed = _fail_closed_control_state(
+            f"Non-object control.json ({type(data).__name__}) quarantined; fail-closed pause active"
+        )
+        _save_control_unlocked(bdir, fail_closed)
+        return fail_closed
     out = dict(base)
     out.update({k: data[k] for k in base if k in data})
     out["paused"] = bool(out.get("paused"))
+    out["corrupted"] = bool(out.get("corrupted"))
     return out
 
 
@@ -404,6 +565,7 @@ def _save_control_unlocked(bdir: Path, control: dict[str, Any]) -> None:
     payload = _default_control_state()
     payload.update({k: control[k] for k in payload if k in control})
     payload["paused"] = bool(payload.get("paused"))
+    payload["corrupted"] = bool(payload.get("corrupted"))
     atomic_write_json(_control_path(bdir), payload, indent=2, ensure_ascii=False)
 
 
@@ -540,11 +702,19 @@ def _load_reservations_unlocked(bdir: Path) -> dict[str, dict[str, Any]]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    if not raw_text.strip():
+        return {}
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        _quarantine_corrupt_file(path)
         return {}
     raw = data.get("reservations") if isinstance(data, dict) else None
     if not isinstance(raw, dict):
+        _quarantine_corrupt_file(path)
         return {}
     return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
 
@@ -593,7 +763,12 @@ class BoardTransport:
 
 
 def load_transport(repo_root: Path | str, board_cfg: dict[str, Any] | None = None) -> BoardTransport:
-    """Instantiate configured transport adapter (defaults to local no-op ``BoardTransport``)."""
+    """Instantiate configured transport adapter (defaults to local no-op ``BoardTransport``).
+
+    Permits only built-in transports (``""``, ``"local"``, ``"git_ref"``) unless the exact
+    ``module:Class`` spec is explicitly allowlisted in local policy
+    (``<repo_root>/.eos-local/policy.json`` or ``~/.eos/local_policy.json``).
+    """
     root = resolve_primary_repo_root(repo_root)
     cfg = board_cfg if isinstance(board_cfg, dict) else {}
     spec = str(cfg.get("transport") or "local").strip()
@@ -601,6 +776,13 @@ def load_transport(repo_root: Path | str, board_cfg: dict[str, Any] | None = Non
         return BoardTransport(root, cfg)
     if ":" not in spec:
         raise ValueError(f"Invalid board.transport {spec!r}; use 'local', 'git_ref', or 'module.path:ClassName'")
+    policy = eos_config.load_local_policy(root)
+    allowed_transports = policy.get("allowed_transports") or []
+    if spec not in allowed_transports:
+        raise BoardPolicyError(
+            f"Refusing unallowlisted board.transport {spec!r}; "
+            f"add {spec!r} to allowed_transports in .eos-local/policy.json or ~/.eos/local_policy.json to enable it."
+        )
     mod_name, cls_name = spec.split(":", 1)
     mod = importlib.import_module(mod_name)
     cls = getattr(mod, cls_name)
@@ -611,6 +793,70 @@ def load_transport(repo_root: Path | str, board_cfg: dict[str, Any] | None = Non
 # ---------------------------------------------------------------------------
 # Phase 1: Presence, posting, reading, acking, and auto-quiet peer surfacing
 # ---------------------------------------------------------------------------
+
+
+def _upsert_presence_unlocked(
+    bdir: Path,
+    *,
+    clean_agent: str,
+    status: str = "active",
+    norm_role: str | None = None,
+    tool: str | None = None,
+    eff_sid: str | None = None,
+    eff_user: str = "",
+    eff_host: str = "localhost",
+    epic: str | None = None,
+    card: str | None = None,
+    owns_paths: list[str] | None = None,
+    worktree: str | None = None,
+    branch: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    key = _session_key(clean_agent, eff_host, eff_sid)
+    now_str = _utc_iso()
+    sessions = _load_presence_unlocked(bdir)
+    # If the same agent@host previously recorded without a session_id (or vice versa), update cleanly
+    existing = sessions.get(key)
+    if existing is None:
+        for k, rec in list(sessions.items()):
+            if rec.get("agent") == clean_agent and rec.get("host") == eff_host:
+                existing = rec
+                if k != key:
+                    del sessions[k]
+                break
+    record: dict[str, Any] = {
+        "key": key,
+        "agent": clean_agent,
+        "role": norm_role or (existing or {}).get("role") or "standalone",
+        "tool": (tool or (existing or {}).get("tool") or "").strip() or None,
+        "user": eff_user,
+        "host": eff_host,
+        "session_id": eff_sid or (existing or {}).get("session_id"),
+        "epic": epic if epic is not None else (existing or {}).get("epic"),
+        "card": card if card is not None else (existing or {}).get("card"),
+        "last_card": (existing or {}).get("last_card") or (existing or {}).get("card"),
+        "owns_paths": list(owns_paths) if owns_paths is not None else list((existing or {}).get("owns_paths") or []),
+        "worktree": worktree if worktree is not None else (existing or {}).get("worktree"),
+        "branch": branch if branch is not None else (existing or {}).get("branch"),
+        "status": status,
+        "note": (note or "").strip() or None,
+        "started_at": (existing or {}).get("started_at") or now_str,
+        "last_seen": now_str,
+    }
+    if status in ("released", "offline"):
+        finished_card = card or (existing or {}).get("card") or record.get("last_card")
+        if finished_card:
+            record["last_card"] = finished_card
+        record["card"] = None
+        record["owns_paths"] = []
+        record["released_at"] = now_str
+    else:
+        if record.get("card"):
+            record["last_card"] = record["card"]
+        record.pop("released_at", None)
+    sessions[key] = record
+    _save_presence_unlocked(bdir, sessions)
+    return record
 
 
 def record_presence(
@@ -630,8 +876,18 @@ def record_presence(
     branch: str | None = None,
     note: str | None = None,
     transport: BoardTransport | None = None,
+    verify_claim: bool = False,
+    verify_not_paused: bool = False,
+    verify_path_reservations: bool = False,
+    allow_overlap: bool = False,
 ) -> dict[str, Any]:
-    """Upsert an agent session's presence record atomically under ``board_lock``."""
+    """Upsert an agent session's presence record atomically under ``board_lock``.
+
+    When ``verify_claim`` (or ``verify_not_paused`` / ``verify_path_reservations``) is set for an
+    ``active`` claim, linearizably re-checks pause state and active path reservations under
+    ``board_lock`` before recording presence so ``epic.py`` can roll back lost races without
+    nesting ``epic_lock`` and ``board_lock``.
+    """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise ValueError("agent is required for board presence")
@@ -640,52 +896,49 @@ def record_presence(
     eff_host = (host or "").strip() or _current_host()
     eff_user = (user or "").strip() or _current_user(root)
     eff_sid = (session_id or "").strip() or None
-    key = _session_key(clean_agent, eff_host, eff_sid)
-    now_str = _utc_iso()
+    check_pause = bool(verify_claim or verify_not_paused)
+    check_paths = bool((verify_claim or verify_path_reservations) and not allow_overlap)
 
     with board_lock(root) as bdir:
-        sessions = _load_presence_unlocked(bdir)
-        # If the same agent@host previously recorded without a session_id (or vice versa), update cleanly
-        existing = sessions.get(key)
-        if existing is None:
-            for k, rec in list(sessions.items()):
-                if rec.get("agent") == clean_agent and rec.get("host") == eff_host:
-                    existing = rec
-                    if k != key:
-                        del sessions[k]
-                    break
-        record: dict[str, Any] = {
-            "key": key,
-            "agent": clean_agent,
-            "role": norm_role or (existing or {}).get("role") or "standalone",
-            "tool": (tool or (existing or {}).get("tool") or "").strip() or None,
-            "user": eff_user,
-            "host": eff_host,
-            "session_id": eff_sid or (existing or {}).get("session_id"),
-            "epic": epic if epic is not None else (existing or {}).get("epic"),
-            "card": card if card is not None else (existing or {}).get("card"),
-            "last_card": (existing or {}).get("last_card") or (existing or {}).get("card"),
-            "owns_paths": list(owns_paths) if owns_paths is not None else list((existing or {}).get("owns_paths") or []),
-            "worktree": worktree if worktree is not None else (existing or {}).get("worktree"),
-            "branch": branch if branch is not None else (existing or {}).get("branch"),
-            "status": status,
-            "note": (note or "").strip() or None,
-            "started_at": (existing or {}).get("started_at") or now_str,
-            "last_seen": now_str,
-        }
-        if status in ("released", "offline"):
-            finished_card = card or (existing or {}).get("card") or record.get("last_card")
-            if finished_card:
-                record["last_card"] = finished_card
-            record["card"] = None
-            record["owns_paths"] = []
-            record["released_at"] = now_str
-        else:
-            if record.get("card"):
-                record["last_card"] = record["card"]
-            record.pop("released_at", None)
-        sessions[key] = record
-        _save_presence_unlocked(bdir, sessions)
+        if status == "active":
+            if check_pause:
+                ctrl = _load_control_unlocked(bdir)
+                if ctrl.get("paused"):
+                    _raise_if_paused(ctrl, action=f"claim {card}" if card else "claim new work")
+            if check_paths and owns_paths:
+                norm_owns = normalize_owned_paths(owns_paths)
+                if norm_owns:
+                    now = _utc_now()
+                    reservations = _load_reservations_unlocked(bdir)
+                    for req in norm_owns:
+                        for k, rec in reservations.items():
+                            if rec.get("kind") != "path" or not _is_reservation_active(rec, now):
+                                continue
+                            holder = str(rec.get("agent") or "")
+                            if holder == clean_agent:
+                                continue
+                            other_path = str(rec.get("resource") or "")
+                            if paths_overlap(req, other_path):
+                                raise ReservationConflictError(
+                                    f"Path {req!r} overlaps active reservation {k} "
+                                    f"(held by {holder}, expires {rec.get('expires_at')})."
+                                )
+        record = _upsert_presence_unlocked(
+            bdir,
+            clean_agent=clean_agent,
+            status=status,
+            norm_role=norm_role,
+            tool=tool,
+            eff_sid=eff_sid,
+            eff_user=eff_user,
+            eff_host=eff_host,
+            epic=epic,
+            card=card,
+            owns_paths=owns_paths,
+            worktree=worktree,
+            branch=branch,
+            note=note,
+        )
 
     if transport is not None:
         transport.on_presence_updated(record)
@@ -775,7 +1028,7 @@ def post_message(
 ) -> dict[str, Any]:
     """Append a cross-session message atomically (with optional thread/reply linkage) and refresh sender presence."""
     clean_from = str(from_agent or "").strip()
-    clean_msg = str(message or "").strip()
+    clean_msg = _truncate_utf8(str(message or "").strip(), MAX_MESSAGE_BYTES)
     if not clean_from:
         raise ValueError("--from is required when posting to the board")
     if not clean_msg:
@@ -790,10 +1043,14 @@ def post_message(
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
     eff_user = (user or "").strip() or _current_user(root)
+    eff_sid = (session_id or "").strip() or None
     now = _utc_now()
     msg_id = f"MSG-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
 
-    existing_status: str | None = None
+    # Do not register human Dashboard posters as active agent sessions, and never
+    # accidentally re-activate an already-released agent posting a final handoff note.
+    is_human_dashboard = (str(tool or "").strip().lower() == "dashboard") or (clean_from.lower() == "owner")
+    presence_record: dict[str, Any] | None = None
     with board_lock(root) as bdir:
         messages = _load_messages_unlocked(bdir)
         eff_thread = clean_thread
@@ -825,40 +1082,39 @@ def post_message(
         messages.append(entry)
         _save_messages_unlocked(bdir, messages)
 
-        sessions = _load_presence_unlocked(bdir)
-        for rec in sessions.values():
-            if rec.get("agent") == clean_from and rec.get("host") == eff_host:
-                existing_status = str(rec.get("status") or "")
-                break
-
-    # Do not register human Dashboard posters as active agent sessions, and never
-    # accidentally re-activate an already-released agent posting a final handoff note.
-    is_human_dashboard = (str(tool or "").strip().lower() == "dashboard") or (clean_from.lower() == "owner")
-    if update_presence and not is_human_dashboard:
-        eff_status = (presence_status or "").strip().lower()
-        if not eff_status:
-            if existing_status == "released" and norm_kind in ("handoff", "note"):
-                eff_status = "released"
-            else:
+        if update_presence and not is_human_dashboard:
+            sessions = _load_presence_unlocked(bdir)
+            existing_status = ""
+            for rec in sessions.values():
+                if rec.get("agent") == clean_from and rec.get("host") == eff_host:
+                    existing_status = str(rec.get("status") or "")
+                    break
+            eff_status = (presence_status or "").strip().lower()
+            if not eff_status:
+                if existing_status == "released" and norm_kind in ("handoff", "note"):
+                    eff_status = "released"
+                else:
+                    eff_status = "active"
+            if eff_status not in ("active", "released", "offline"):
                 eff_status = "active"
-        if eff_status not in ("active", "released", "offline"):
-            eff_status = "active"
-        record_presence(
-            root,
-            agent=clean_from,
-            status=eff_status,
-            role=norm_role,
-            tool=tool,
-            session_id=session_id,
-            user=eff_user,
-            host=eff_host,
-            epic=epic,
-            card=card if eff_status == "active" else None,
-            owns_paths=(paths if paths else None) if eff_status == "active" else [],
-            note=clean_msg[:180] if eff_status == "released" else None,
-            transport=transport,
-        )
+            presence_record = _upsert_presence_unlocked(
+                bdir,
+                clean_agent=clean_from,
+                status=eff_status,
+                norm_role=norm_role,
+                tool=tool,
+                eff_sid=eff_sid,
+                eff_user=eff_user,
+                eff_host=eff_host,
+                epic=epic,
+                card=card if eff_status == "active" else None,
+                owns_paths=(paths if paths else None) if eff_status == "active" else [],
+                note=clean_msg[:180] if eff_status == "released" else None,
+            )
+
     if transport is not None:
+        if presence_record is not None:
+            transport.on_presence_updated(presence_record)
         transport.on_message_posted(entry)
     return entry
 
@@ -1096,18 +1352,10 @@ def search_messages(
 
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
-    sources: list[tuple[str, list[dict[str, Any]]]] = [("active", _load_messages_unlocked(bdir))]
-    if include_archive:
-        for arc in list_archives(root):
-            aid = str(arc.get("id") or "")
-            if _ARCHIVE_ID_RE.fullmatch(aid):
-                try:
-                    sources.append((aid, _load_archive_messages_unlocked(bdir, aid)))
-                except ValueError:
-                    continue
-
+    max_hits = max(1, int(limit))
     hits: list[dict[str, Any]] = []
-    for src_id, msgs in sources:
+
+    def _scan_messages_seq(src_id: str, msgs: list[dict[str, Any]]) -> bool:
         for m in reversed(msgs):
             if norm_kind and str(m.get("kind") or "note").lower() != norm_kind:
                 continue
@@ -1125,8 +1373,24 @@ def search_messages(
                 row = dict(m)
                 row["source"] = src_id
                 hits.append(row)
-                if len(hits) >= max(1, int(limit)):
-                    return hits
+                if len(hits) >= max_hits:
+                    return True
+        return False
+
+    if _scan_messages_seq("active", _load_messages_unlocked(bdir)):
+        return hits
+
+    if include_archive:
+        for arc in list_archives(root):
+            aid = str(arc.get("id") or "")
+            if not _ARCHIVE_ID_RE.fullmatch(aid):
+                continue
+            try:
+                arc_msgs = _load_archive_messages_unlocked(bdir, aid)
+            except ValueError:
+                continue
+            if _scan_messages_seq(aid, arc_msgs):
+                return hits
     return hits
 
 
@@ -1197,19 +1461,23 @@ def get_control_state(repo_root: Path | str) -> dict[str, Any]:
     return _load_control_unlocked(bdir)
 
 
-def ensure_not_paused(repo_root: Path | str, *, action: str = "claim new work") -> None:
-    """Raise ``BoardPausedError`` if an owner emergency pause is currently active."""
-    ctrl = get_control_state(repo_root)
+def _raise_if_paused(ctrl: dict[str, Any], *, action: str = "claim new work") -> None:
     if ctrl.get("paused"):
-        who = ctrl.get("paused_by") or "owner"
-        reason = ctrl.get("reason") or "Emergency pause active"
-        ts = ctrl.get("paused_at") or ""
+        who = str(ctrl.get("paused_by") or "owner")
+        reason = str(ctrl.get("reason") or "Emergency pause active")
+        ts = str(ctrl.get("paused_at") or "")
         when = f" ({ts})" if ts else ""
         raise BoardPausedError(
             f"METASWARM PAUSED BY {who.upper()}{when}: {reason}. "
             f"Cannot {action} until resumed (`epic.py board resume`). "
             f"Finish your current atomic step cleanly, post a check-in on the board, and hold for instructions."
         )
+
+
+def ensure_not_paused(repo_root: Path | str, *, action: str = "claim new work") -> None:
+    """Raise ``BoardPausedError`` if an owner emergency pause is currently active."""
+    ctrl = get_control_state(repo_root)
+    _raise_if_paused(ctrl, action=action)
 
 
 def format_pause_banner(control: dict[str, Any] | None) -> list[str]:
@@ -1246,6 +1514,7 @@ def pause_board(
         ctrl = _load_control_unlocked(bdir)
         ctrl.update({
             "paused": True,
+            "corrupted": False,
             "reason": clean_msg,
             "paused_by": clean_by,
             "paused_at": now_str,
@@ -1284,6 +1553,7 @@ def resume_board(
         ctrl = _load_control_unlocked(bdir)
         ctrl.update({
             "paused": False,
+            "corrupted": False,
             "resumed_by": clean_by,
             "resumed_at": now_str,
             "resume_message": clean_msg,
@@ -1370,51 +1640,93 @@ def _scan_existing_epic_numbers(root: Path, specs_root: str = "specs") -> set[in
     return used
 
 
+def _active_card_search_roots(resolved_root: Path) -> list[Path]:
+    """Return epic/specs roots to scan for active card path owners instead of walking the full repo."""
+    roots: list[Path] = []
+    for rel in ("specs", "internal/specs"):
+        cand = (resolved_root / rel).resolve()
+        if cand.is_dir() and cand not in roots:
+            roots.append(cand)
+    if (resolved_root / "_eos" / "work").is_dir():
+        roots.append(resolved_root)
+    for child in sorted(resolved_root.iterdir()):
+        if child.is_dir() and not child.is_symlink() and _EPIC_DIR_NUM_RE.match(child.name):
+            if child not in roots:
+                roots.append(child)
+    return roots or [resolved_root]
+
+
 def _scan_active_card_path_owners(root: Path) -> list[tuple[str, str, list[str]]]:
-    """Scan active claimed cards across ``root`` returning ``(epic/card, holder, owns_paths)``."""
+    """Scan active claimed cards across epic/specs roots returning ``(epic/card, holder, owns_paths)``."""
     owners: list[tuple[str, str, list[str]]] = []
     resolved_root = root.resolve()
     skip = set(_SCAN_SKIP_DIRS)
-    if "examples" not in resolved_root.parts:
+    search_roots = _active_card_search_roots(resolved_root)
+    if all("examples" not in sr.parts for sr in search_roots):
         skip.add("examples")
 
-    for dirpath, dirnames, _ in os.walk(resolved_root, followlinks=False):
-        cur = Path(dirpath)
-        eos_work = cur / "_eos" / "work"
-        if eos_work.is_dir():
-            epic_name = cur.name
-            for md in sorted(eos_work.glob("*.md")):
-                try:
-                    raw = md.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                if not raw.startswith("---"):
-                    continue
-                parts = raw.split("\n---", 1)
-                if len(parts) < 2:
-                    continue
-                fm_text = parts[0].lstrip("-").lstrip("\r\n")
-                try:
-                    meta = yaml.safe_load(fm_text) or {}
-                except yaml.YAMLError:
-                    continue
-                if not isinstance(meta, dict):
-                    continue
-                status = str(meta.get("status") or "").strip()
-                holder = str(meta.get("agent") or "").strip()
-                if not holder and status != "in_progress":
-                    continue
-                raw_owns = meta.get("owns_paths")
-                if not isinstance(raw_owns, list) or not raw_owns:
-                    continue
-                norm_owns = normalize_owned_paths([str(x) for x in raw_owns if x])
-                if norm_owns:
-                    card_id = str(meta.get("id") or md.stem)
-                    owners.append((f"{epic_name}/{card_id}", holder or "another agent", norm_owns))
-            dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
-            continue
-        dirnames[:] = [d for d in dirnames if d not in skip]
+    for base in search_roots:
+        for dirpath, dirnames, _ in os.walk(base, followlinks=False):
+            cur = Path(dirpath)
+            eos_work = cur / "_eos" / "work"
+            if eos_work.is_dir():
+                epic_name = cur.name
+                for md in sorted(eos_work.glob("*.md")):
+                    try:
+                        raw = md.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        continue
+                    # Fast raw-text pre-filter before YAML parsing
+                    if "owns_paths:" not in raw or ("in_progress" not in raw and "agent:" not in raw):
+                        continue
+                    if not raw.startswith("---"):
+                        continue
+                    parts = raw.split("\n---", 1)
+                    if len(parts) < 2:
+                        continue
+                    fm_text = parts[0].lstrip("-").lstrip("\r\n")
+                    try:
+                        meta = eos_config.yaml_safe_load(fm_text) or {}
+                    except yaml.YAMLError:
+                        continue
+                    if not isinstance(meta, dict):
+                        continue
+                    status = str(meta.get("status") or "").strip()
+                    holder = str(meta.get("agent") or "").strip()
+                    if not holder and status != "in_progress":
+                        continue
+                    raw_owns = meta.get("owns_paths")
+                    if not isinstance(raw_owns, list) or not raw_owns:
+                        continue
+                    norm_owns = normalize_owned_paths([str(x) for x in raw_owns if x])
+                    if norm_owns:
+                        card_id = str(meta.get("id") or md.stem)
+                        owners.append((f"{epic_name}/{card_id}", holder or "another agent", norm_owns))
+                dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                continue
+            dirnames[:] = [d for d in dirnames if d not in skip]
     return owners
+
+
+def _enforce_user_reservation_cap(
+    reservations: dict[str, dict[str, Any]],
+    *,
+    user: str,
+    agent: str,
+    new_keys: list[str],
+    now: datetime,
+) -> None:
+    owner = (user or agent).strip()
+    active_keys = {
+        k for k, rec in reservations.items()
+        if _is_reservation_active(rec, now)
+        and str(rec.get("user") or rec.get("agent") or "").strip() == owner
+    }
+    if len(active_keys | set(new_keys)) > MAX_RESERVATIONS_PER_USER:
+        raise ReservationConflictError(
+            f"User {owner!r} would exceed maximum of {MAX_RESERVATIONS_PER_USER} active reservations; "
+            f"unreserve unused locks first (`epic.py board unreserve <key>`)."
+        )
 
 
 def reserve_epic(
@@ -1434,7 +1746,7 @@ def reserve_epic(
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise ValueError("--agent is required to reserve an epic number")
-    ttl = max(1, int(ttl_seconds))
+    ttl = min(max(1, int(ttl_seconds)), MAX_RESERVATION_TTL_SECONDS)
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
     eff_user = (user or "").strip() or _current_user(root)
@@ -1443,8 +1755,7 @@ def reserve_epic(
 
     with board_lock(root) as bdir:
         ctrl = _load_control_unlocked(bdir)
-        if ctrl.get("paused"):
-            ensure_not_paused(root, action="reserve a new epic number")
+        _raise_if_paused(ctrl, action="reserve a new epic number")
         used = _scan_existing_epic_numbers(root, specs_root=specs_root)
         reservations = _load_reservations_unlocked(bdir)
         for k, rec in reservations.items():
@@ -1459,6 +1770,7 @@ def reserve_epic(
         num_str = f"{next_num:03d}"
         key = f"epic:{num_str}"
         prefix = f"EPIC_{num_str}"
+        _enforce_user_reservation_cap(reservations, user=eff_user, agent=clean_agent, new_keys=[key], now=now)
         entry: dict[str, Any] = {
             "key": key,
             "kind": "epic",
@@ -1511,7 +1823,7 @@ def reserve_card(
     clean_stage = str(stage or "").strip().upper()
     if not clean_stage or not re.fullmatch(r"[A-Z0-9]+", clean_stage):
         raise ValueError(f"Invalid stage {stage!r} for card reservation (expected e.g. S1, BUG, IDE)")
-    ttl = max(1, int(ttl_seconds))
+    ttl = min(max(1, int(ttl_seconds)), MAX_RESERVATION_TTL_SECONDS)
     root = resolve_primary_repo_root(repo_root)
     raw_ep = Path(epic_dir).expanduser()
     if not raw_ep.is_absolute():
@@ -1533,8 +1845,7 @@ def reserve_card(
 
     with board_lock(root) as bdir:
         ctrl = _load_control_unlocked(bdir)
-        if ctrl.get("paused"):
-            ensure_not_paused(root, action="reserve a new card ID")
+        _raise_if_paused(ctrl, action="reserve a new card ID")
         used: set[int] = set()
         if work_dir.is_dir():
             for md in work_dir.glob("*.md"):
@@ -1553,6 +1864,7 @@ def reserve_card(
         next_num = max(used, default=0) + 1
         card_id = f"{clean_stage}-{next_num:02d}"
         key = f"card:{epic_name}/{card_id}"
+        _enforce_user_reservation_cap(reservations, user=eff_user, agent=clean_agent, new_keys=[key], now=now)
         entry: dict[str, Any] = {
             "key": key,
             "kind": "card",
@@ -1610,18 +1922,30 @@ def reserve_paths(
     norm_paths = normalize_owned_paths(paths)
     if not norm_paths:
         raise ValueError("at least one non-empty path is required")
-    ttl = max(1, int(ttl_seconds))
+    ttl = min(max(1, int(ttl_seconds)), MAX_RESERVATION_TTL_SECONDS)
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
     eff_user = (user or "").strip() or _current_user(root)
+    if not _is_leader(root, user=eff_user, agent=clean_agent):
+        for raw_p, norm_p in zip(paths, norm_paths):
+            if _is_wildcard_all_path(raw_p) or _is_wildcard_all_path(norm_p):
+                raise ReservationConflictError(
+                    f"Non-leader wildcard-all path reservation {raw_p!r} is forbidden; reserve specific files or subtrees."
+                )
+        for raw_p in paths:
+            if _is_wildcard_all_path(raw_p):
+                raise ReservationConflictError(
+                    f"Non-leader wildcard-all path reservation {raw_p!r} is forbidden; reserve specific files or subtrees."
+                )
     now = _utc_now()
     expires = now + timedelta(seconds=ttl)
 
     with board_lock(root) as bdir:
         ctrl = _load_control_unlocked(bdir)
-        if ctrl.get("paused"):
-            ensure_not_paused(root, action="reserve paths")
+        _raise_if_paused(ctrl, action="reserve paths")
         reservations = _load_reservations_unlocked(bdir)
+        new_keys = [f"path:{req}" for req in norm_paths]
+        _enforce_user_reservation_cap(reservations, user=eff_user, agent=clean_agent, new_keys=new_keys, now=now)
         # 1. Check active path reservations held by other agents
         for req in norm_paths:
             for k, rec in reservations.items():
@@ -1692,7 +2016,10 @@ def unreserve(
     agent: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Release an active reservation by key (e.g. ``epic:006``, ``card:EPIC_001/S1-04``, ``path:app/x.py``)."""
+    """Release an active reservation by key (e.g. ``epic:006``, ``card:EPIC_001/S1-04``, ``path:app/x.py``).
+
+    Allowed even while an emergency Pause is active so agents can cleanly release locks.
+    """
     clean_key = str(key or "").strip()
     if not clean_key:
         raise ValueError("reservation key is required")
@@ -1700,9 +2027,6 @@ def unreserve(
     root = resolve_primary_repo_root(repo_root)
 
     with board_lock(root) as bdir:
-        ctrl = _load_control_unlocked(bdir)
-        if ctrl.get("paused"):
-            ensure_not_paused(root, action="reserve paths")
         reservations = _load_reservations_unlocked(bdir)
         actual_key: str | None = None
         if clean_key in reservations:
@@ -1921,10 +2245,14 @@ def collect_board_snapshot(
 ) -> dict[str, Any]:
     """Read-only JSON-serializable board snapshot for the local EOS Dashboard."""
     if seed_file is not None:
+        base_root = Path(repo_root).expanduser().resolve()
         sf = Path(seed_file).expanduser()
         if not sf.is_absolute():
-            sf = Path(repo_root).expanduser().resolve() / sf
-        seeded = _load_seed_board(sf)
+            sf = base_root / sf
+        resolved_sf = sf.resolve()
+        if not resolved_sf.is_relative_to(base_root):
+            raise ValueError(f"seed_file {seed_file!r} resolves outside repo_root {base_root}")
+        seeded = _load_seed_board(resolved_sf)
         if seeded is not None:
             return seeded
     root = resolve_primary_repo_root(repo_root)
@@ -1957,34 +2285,69 @@ def collect_board_snapshot(
 # ---------------------------------------------------------------------------
 
 
-def _git_plumbing(repo_root: Path, args: list[str], *, stdin_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+def _git_plumbing(
+    repo_root: Path,
+    args: list[str],
+    *,
+    stdin_bytes: bytes | None = None,
+    timeout: int = GIT_NETWORK_TIMEOUT_SECONDS,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run(
         ["git", "-C", str(repo_root), *args],
         input=stdin_bytes,
         capture_output=True,
         check=False,
+        timeout=timeout,
+        env=env,
     )
+
+
+def _git_blob_exceeds_limit(repo_root: Path, ref: str, blob_name: str, max_bytes: int = MAX_SYNC_BLOB_BYTES) -> bool:
+    proc = _git_plumbing(repo_root, ["cat-file", "-s", f"{ref}:{blob_name}"])
+    if proc.returncode != 0:
+        return False
+    try:
+        size = int(proc.stdout.decode("utf-8", errors="replace").strip())
+    except ValueError:
+        return False
+    return size > max_bytes
+
+
+def _read_git_ref_blob(repo_root: Path, ref: str, blob_name: str) -> bytes | None:
+    if _git_blob_exceeds_limit(repo_root, ref, blob_name, MAX_SYNC_BLOB_BYTES):
+        raise ValueError(f"Synced board blob {blob_name} on {ref} exceeds maximum size of {MAX_SYNC_BLOB_BYTES} bytes")
+    proc = _git_plumbing(repo_root, ["show", f"{ref}:{blob_name}"])
+    if proc.returncode != 0:
+        return None
+    if len(proc.stdout) > MAX_SYNC_BLOB_BYTES:
+        raise ValueError(f"Synced board blob {blob_name} on {ref} exceeds maximum size of {MAX_SYNC_BLOB_BYTES} bytes")
+    return proc.stdout
 
 
 def _read_git_ref_board(
     repo_root: Path,
     ref: str,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
-    pres_proc = _git_plumbing(repo_root, ["show", f"{ref}:presence.json"])
     sessions: dict[str, dict[str, Any]] = {}
-    if pres_proc.returncode == 0:
+    pres_raw = _read_git_ref_blob(repo_root, ref, "presence.json")
+    if pres_raw is not None:
         try:
-            loaded = json.loads(pres_proc.stdout.decode("utf-8", errors="replace"))
+            loaded = json.loads(pres_raw.decode("utf-8", errors="replace"))
             raw_s = loaded.get("sessions") if isinstance(loaded, dict) else None
             if isinstance(raw_s, dict):
                 sessions = {str(k): v for k, v in raw_s.items() if isinstance(v, dict)}
         except json.JSONDecodeError:
             sessions = {}
 
-    msg_proc = _git_plumbing(repo_root, ["show", f"{ref}:messages.jsonl"])
     messages: list[dict[str, Any]] = []
-    if msg_proc.returncode == 0:
-        for line in msg_proc.stdout.decode("utf-8", errors="replace").splitlines():
+    msg_raw = _read_git_ref_blob(repo_root, ref, "messages.jsonl")
+    if msg_raw is not None:
+        for line in msg_raw.decode("utf-8", errors="replace").splitlines():
             s = line.strip()
             if not s:
                 continue
@@ -1995,62 +2358,158 @@ def _read_git_ref_board(
             if isinstance(obj, dict) and obj.get("id"):
                 messages.append(obj)
 
-    res_proc = _git_plumbing(repo_root, ["show", f"{ref}:reservations.json"])
     reservations: dict[str, dict[str, Any]] = {}
-    if res_proc.returncode == 0:
+    res_raw = _read_git_ref_blob(repo_root, ref, "reservations.json")
+    if res_raw is not None:
         try:
-            loaded_r = json.loads(res_proc.stdout.decode("utf-8", errors="replace"))
+            loaded_r = json.loads(res_raw.decode("utf-8", errors="replace"))
             raw_r = loaded_r.get("reservations") if isinstance(loaded_r, dict) else None
             if isinstance(raw_r, dict):
                 reservations = {str(k): v for k, v in raw_r.items() if isinstance(v, dict)}
         except json.JSONDecodeError:
             reservations = {}
 
-    ctrl_proc = _git_plumbing(repo_root, ["show", f"{ref}:control.json"])
     control = _default_control_state()
-    if ctrl_proc.returncode == 0:
-        try:
-            loaded_c = json.loads(ctrl_proc.stdout.decode("utf-8", errors="replace"))
-            if isinstance(loaded_c, dict):
-                control.update({k: loaded_c[k] for k in control if k in loaded_c})
-                control["paused"] = bool(control.get("paused"))
-        except json.JSONDecodeError:
-            control = _default_control_state()
+    ctrl_raw = _read_git_ref_blob(repo_root, ref, "control.json")
+    if ctrl_raw is not None:
+        ctrl_text = ctrl_raw.decode("utf-8", errors="replace")
+        if ctrl_text.strip():
+            try:
+                loaded_c = json.loads(ctrl_text)
+                if not isinstance(loaded_c, dict):
+                    control = _fail_closed_control_state(
+                        f"Non-object remote control.json on {ref} ({type(loaded_c).__name__}); fail-closed pause active"
+                    )
+                else:
+                    control.update({k: loaded_c[k] for k in control if k in loaded_c})
+                    control["paused"] = bool(control.get("paused"))
+                    control["corrupted"] = bool(control.get("corrupted"))
+            except json.JSONDecodeError as exc:
+                control = _fail_closed_control_state(
+                    f"Corrupt remote control.json on {ref} ({exc}); fail-closed pause active"
+                )
 
     return sessions, messages, reservations, control
 
 
-def _merge_control(local: dict[str, Any], remote: dict[str, Any]) -> dict[str, Any]:
-    l_ts = str(local.get("updated_at") or "")
-    r_ts = str(remote.get("updated_at") or "")
-    if r_ts and (not l_ts or r_ts > l_ts):
-        return dict(remote)
+def _sanitize_remote_control(remote: dict[str, Any], now: datetime) -> dict[str, Any]:
+    out = _default_control_state()
+    out.update({k: remote[k] for k in out if k in remote})
+    out["paused"] = bool(out.get("paused"))
+    out["corrupted"] = bool(out.get("corrupted"))
+    for ts_key in ("updated_at", "paused_at", "resumed_at"):
+        if out.get(ts_key):
+            out[ts_key] = _clamp_remote_ts(out.get(ts_key), now)
+    return out
+
+
+def _merge_control(
+    local: dict[str, Any],
+    remote: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    ref_now = now or _utc_now()
+    san_remote = _sanitize_remote_control(remote, ref_now)
+    if san_remote.get("corrupted") and san_remote.get("paused"):
+        return san_remote
+    if local.get("corrupted") and local.get("paused"):
+        return dict(local)
+    l_dt = _parse_iso(str(local.get("updated_at") or ""))
+    r_dt = _parse_iso(str(san_remote.get("updated_at") or ""))
+    if r_dt is not None and (l_dt is None or r_dt > l_dt):
+        return san_remote
     return dict(local)
 
 
 def _merge_presence(
     local: dict[str, dict[str, Any]],
     remote: dict[str, dict[str, Any]],
+    *,
+    now: datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
+    ref_now = now or _utc_now()
     merged = dict(local)
     for k, rec in remote.items():
+        if not isinstance(rec, dict):
+            continue
+        san_rec = dict(rec)
+        san_rec["last_seen"] = _clamp_remote_ts(rec.get("last_seen"), ref_now)
+        if san_rec.get("started_at"):
+            san_rec["started_at"] = _clamp_remote_ts(rec.get("started_at"), ref_now)
+        if san_rec.get("released_at"):
+            san_rec["released_at"] = _clamp_remote_ts(rec.get("released_at"), ref_now)
         cur = merged.get(k)
-        if cur is None or str(rec.get("last_seen") or "") > str(cur.get("last_seen") or ""):
-            merged[k] = rec
+        cur_dt = _parse_iso(str(cur.get("last_seen") or "")) if cur is not None else None
+        rec_dt = _parse_iso(san_rec["last_seen"])
+        if cur is None or (rec_dt is not None and (cur_dt is None or rec_dt > cur_dt)):
+            merged[k] = san_rec
     return merged
+
+
+def _sanitize_remote_message(msg: dict[str, Any], now: datetime) -> dict[str, Any]:
+    out = dict(msg)
+    out["ts"] = _clamp_remote_ts(msg.get("ts"), now)
+    out["message"] = _truncate_utf8(str(msg.get("message") or ""), MAX_MESSAGE_BYTES)
+    return out
 
 
 def _merge_messages(
     local: list[dict[str, Any]],
     remote: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
+    ref_now = now or _utc_now()
     by_id: dict[str, dict[str, Any]] = {}
-    for m in local + remote:
+    for m in local:
         mid = str(m.get("id") or "")
         if mid and mid not in by_id:
-            by_id[mid] = m
+            san = dict(m)
+            san["message"] = _truncate_utf8(str(m.get("message") or ""), MAX_MESSAGE_BYTES)
+            by_id[mid] = san
+    for m in remote:
+        mid = str(m.get("id") or "")
+        if mid and mid not in by_id:
+            by_id[mid] = _sanitize_remote_message(m, ref_now)
     ordered = sorted(by_id.values(), key=lambda m: (str(m.get("ts") or ""), str(m.get("id") or "")))
-    return ordered[-MAX_BOARD_MESSAGES:]
+    # Cap active messages per peer handle (keeping newest MAX_MESSAGES_PER_PEER per handle)
+    per_peer_counts: dict[str, int] = {}
+    kept_rev: list[dict[str, Any]] = []
+    for m in reversed(ordered):
+        handle = str(m.get("from_agent") or m.get("from_user") or "").strip().lower() or "_unknown"
+        count = per_peer_counts.get(handle, 0)
+        if count >= MAX_MESSAGES_PER_PEER:
+            continue
+        per_peer_counts[handle] = count + 1
+        kept_rev.append(m)
+    kept_rev.reverse()
+    return kept_rev[-MAX_BOARD_MESSAGES:]
+
+
+def _reservation_tiebreak_rank(rec: dict[str, Any], ref_now: datetime) -> tuple[str, str]:
+    agent = str(rec.get("agent") or "")
+    dt = _parse_iso(rec.get("created_at"))
+    min_valid = ref_now - timedelta(days=MAX_RESERVATION_AGE_DAYS)
+    max_valid = ref_now + timedelta(seconds=MAX_CLOCK_SKEW_SECONDS)
+    if dt is None or dt < min_valid:
+        return ("9999-99-99T99:99:99Z", agent)
+    if dt > max_valid:
+        dt = max_valid
+    return (_utc_iso(dt), agent)
+
+
+def _sanitize_remote_reservation(rec: dict[str, Any], ref_now: datetime) -> dict[str, Any]:
+    out = dict(rec)
+    if out.get("created_at") is not None:
+        out["created_at"] = _clamp_remote_ts(out.get("created_at"), ref_now)
+    exp = _parse_iso(out.get("expires_at"))
+    max_exp = ref_now + timedelta(seconds=MAX_RESERVATION_TTL_SECONDS)
+    if exp is not None and exp > max_exp:
+        out["expires_at"] = _utc_iso(max_exp)
+    elif exp is not None:
+        out["expires_at"] = _utc_iso(exp)
+    return out
 
 
 def _merge_reservations(
@@ -2058,6 +2517,7 @@ def _merge_reservations(
     remote: dict[str, dict[str, Any]],
     *,
     now: datetime | None = None,
+    repo_root: Path | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Merge local and remote reservations, surfacing any offline duplicate or overlapping conflicts."""
     ref_now = now or _utc_now()
@@ -2065,11 +2525,34 @@ def _merge_reservations(
     conflicts: list[dict[str, Any]] = []
     seen_conflict_keys: set[tuple[str, str]] = set()
 
-    for k, r_rec in remote.items():
+    # Count existing active reservations per user so remote ingest cannot exceed MAX_RESERVATIONS_PER_USER
+    user_active_keys: dict[str, set[str]] = {}
+    for lk, l_rec in local.items():
+        if _is_reservation_active(l_rec, ref_now):
+            owner = str(l_rec.get("user") or l_rec.get("agent") or "").strip()
+            if owner:
+                user_active_keys.setdefault(owner, set()).add(lk)
+
+    for k, raw_r_rec in sorted(remote.items(), key=lambda kv: kv[0]):
+        if not isinstance(raw_r_rec, dict):
+            continue
+        r_rec = _sanitize_remote_reservation(raw_r_rec, ref_now)
+        # Reject non-leader wildcard-all path reservations on ingest
+        if r_rec.get("kind") == "path" and _is_wildcard_all_path(str(r_rec.get("resource") or "")):
+            if not _is_leader(repo_root, user=r_rec.get("user"), agent=r_rec.get("agent")):
+                continue
+
+        r_active = _is_reservation_active(r_rec, ref_now)
+        r_owner = str(r_rec.get("user") or r_rec.get("agent") or "").strip()
+        if r_active and r_owner:
+            existing_keys = user_active_keys.get(r_owner, set())
+            if k not in existing_keys and len(existing_keys) >= MAX_RESERVATIONS_PER_USER:
+                continue
+
         l_rec = merged.get(k)
         if l_rec is None:
             # Check cross-key active path overlap between remote and existing local reservations
-            if r_rec.get("kind") == "path" and _is_reservation_active(r_rec, ref_now):
+            if r_rec.get("kind") == "path" and r_active:
                 for lk, existing in local.items():
                     if existing.get("kind") != "path" or not _is_reservation_active(existing, ref_now):
                         continue
@@ -2093,17 +2576,18 @@ def _merge_reservations(
                                 "winner": None,
                             })
             merged[k] = r_rec
+            if r_active and r_owner:
+                user_active_keys.setdefault(r_owner, set()).add(k)
             continue
 
         l_active = _is_reservation_active(l_rec, ref_now)
-        r_active = _is_reservation_active(r_rec, ref_now)
         l_agent = str(l_rec.get("agent") or "")
         r_agent = str(r_rec.get("agent") or "")
 
         if l_active and r_active and l_agent and r_agent and l_agent != r_agent:
-            # Deterministic earliest-claim winner (tie-break by agent name so all clones converge)
-            l_rank = (str(l_rec.get("created_at") or "9999"), l_agent)
-            r_rank = (str(r_rec.get("created_at") or "9999"), r_agent)
+            # Deterministic earliest-claim winner (ignoring created_at < now - 7d; tie-break by agent name)
+            l_rank = _reservation_tiebreak_rank(l_rec, ref_now)
+            r_rank = _reservation_tiebreak_rank(r_rec, ref_now)
             winner_rec = l_rec if l_rank <= r_rank else r_rec
             merged[k] = winner_rec
             pair = (k, k)
@@ -2124,10 +2608,35 @@ def _merge_reservations(
                 })
         elif r_active and not l_active:
             merged[k] = r_rec
-        elif str(r_rec.get("expires_at") or "") > str(l_rec.get("expires_at") or ""):
-            merged[k] = r_rec
+            if r_owner:
+                user_active_keys.setdefault(r_owner, set()).add(k)
+        else:
+            r_exp = _parse_iso(r_rec.get("expires_at"))
+            l_exp = _parse_iso(l_rec.get("expires_at"))
+            if r_exp is not None and (l_exp is None or r_exp > l_exp):
+                merged[k] = r_rec
 
     return merged, conflicts
+
+
+def _commit_identity_env(repo_root: Path) -> dict[str, str]:
+    """Provide fallback Git author/committer env vars only when Git identity is unset."""
+    extra: dict[str, str] = {}
+    has_name = bool(os.environ.get("GIT_AUTHOR_NAME", "").strip())
+    if not has_name:
+        p = _git_plumbing(repo_root, ["config", "user.name"])
+        has_name = p.returncode == 0 and bool(p.stdout.decode("utf-8", errors="replace").strip())
+    if not has_name:
+        extra["GIT_AUTHOR_NAME"] = "EOS Board"
+        extra["GIT_COMMITTER_NAME"] = "EOS Board"
+    has_email = bool(os.environ.get("GIT_AUTHOR_EMAIL", "").strip())
+    if not has_email:
+        p = _git_plumbing(repo_root, ["config", "user.email"])
+        has_email = p.returncode == 0 and bool(p.stdout.decode("utf-8", errors="replace").strip())
+    if not has_email:
+        extra["GIT_AUTHOR_EMAIL"] = "eos-board@localhost"
+        extra["GIT_COMMITTER_EMAIL"] = "eos-board@localhost"
+    return extra
 
 
 def _write_git_ref_snapshot(
@@ -2190,7 +2699,7 @@ def _write_git_ref_snapshot(
     ]
     if parent_sha:
         commit_args[2:2] = ["-p", parent_sha]
-    c_proc = _git_plumbing(repo_root, commit_args)
+    c_proc = _git_plumbing(repo_root, commit_args, extra_env=_commit_identity_env(repo_root))
     if c_proc.returncode != 0:
         raise RuntimeError(f"git commit-tree failed: {c_proc.stderr.decode(errors='replace')}")
     commit_oid = c_proc.stdout.decode().strip()
@@ -2212,8 +2721,9 @@ def sync_git_ref(
 ) -> dict[str, Any]:
     """Sync ``.eos-board/`` (presence, messages, reservations) via an isolated orphan Git ref.
 
-    Never modifies ``main`` or any working tree. Retries once on non-fast-forward remote push race
-    and surfaces any offline duplicate/overlapping reservation conflicts in ``reservation_conflicts``.
+    Runs network ``git fetch`` and ``git push`` OUTSIDE ``board_lock`` (with ``timeout=30`` and
+    ``GIT_TERMINAL_PROMPT=0``), acquiring ``board_lock`` only for local merge + write + commit-tree.
+    Never modifies ``main`` or any working tree. Retries once on non-fast-forward remote push race.
     """
     root = resolve_primary_repo_root(repo_root)
     remote_tracking = "refs/eos/_remote_board"
@@ -2222,75 +2732,119 @@ def sync_git_ref(
     commit_oid: str | None = None
     all_conflicts: list[dict[str, Any]] = []
 
-    with board_lock(root) as bdir:
-        local_sessions = _load_presence_unlocked(bdir)
-        local_messages = _load_messages_unlocked(bdir)
-        local_reservations = _load_reservations_unlocked(bdir)
-        local_control = _load_control_unlocked(bdir)
+    t_sessions: dict[str, dict[str, Any]] = {}
+    t_messages: list[dict[str, Any]] = []
+    if transport is not None:
+        t_sessions, t_messages = transport.pull_remote()
 
-        if transport is not None:
-            t_sessions, t_messages = transport.pull_remote()
-            if t_sessions:
-                local_sessions = _merge_presence(local_sessions, t_sessions)
-            if t_messages:
-                local_messages = _merge_messages(local_messages, t_messages)
+    final_sessions: dict[str, dict[str, Any]] = {}
+    final_messages: list[dict[str, Any]] = []
+    final_reservations: dict[str, dict[str, Any]] = {}
+    final_control: dict[str, Any] = _default_control_state()
 
-        for attempt in range(2):
-            remote_sha: str | None = None
-            if not push_only or attempt > 0:
-                f_proc = _git_plumbing(root, ["fetch", "--force", remote, f"{ref}:{remote_tracking}"])
-                if f_proc.returncode == 0:
-                    fetched = True
-                    rev = _git_plumbing(root, ["rev-parse", "--verify", remote_tracking])
-                    if rev.returncode == 0:
-                        remote_sha = rev.stdout.decode().strip()
-                        r_sessions, r_messages, r_reservations, r_control = _read_git_ref_board(root, remote_tracking)
-                        local_sessions = _merge_presence(local_sessions, r_sessions)
-                        local_messages = _merge_messages(local_messages, r_messages)
-                        local_reservations, conflicts = _merge_reservations(local_reservations, r_reservations)
-                        local_control = _merge_control(local_control, r_control)
-                        for c in conflicts:
-                            if c not in all_conflicts:
-                                all_conflicts.append(c)
+    for attempt in range(2):
+        remote_sha: str | None = None
+        r_sessions: dict[str, dict[str, Any]] = {}
+        r_messages: list[dict[str, Any]] = []
+        r_reservations: dict[str, dict[str, Any]] = {}
+        r_control: dict[str, Any] | None = None
+
+        # 1. Network fetch + blob decode OUTSIDE board_lock
+        if not push_only or attempt > 0:
+            try:
+                f_proc = _git_plumbing(
+                    root,
+                    ["fetch", "--force", remote, f"{ref}:{remote_tracking}"],
+                    timeout=GIT_NETWORK_TIMEOUT_SECONDS,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(f"git fetch {remote} {ref} timed out after {GIT_NETWORK_TIMEOUT_SECONDS}s") from exc
+            if f_proc.returncode == 0:
+                fetched = True
+                rev = _git_plumbing(root, ["rev-parse", "--verify", remote_tracking])
+                if rev.returncode == 0:
+                    remote_sha = rev.stdout.decode().strip()
+                    r_sessions, r_messages, r_reservations, r_control = _read_git_ref_board(root, remote_tracking)
+
+        # 2. Local merge + atomic write + local commit-tree INSIDE board_lock
+        with board_lock(root) as bdir:
+            local_sessions = _load_presence_unlocked(bdir)
+            local_messages = _load_messages_unlocked(bdir)
+            local_reservations = _load_reservations_unlocked(bdir)
+            local_control = _load_control_unlocked(bdir)
+
+            if attempt == 0:
+                if t_sessions:
+                    local_sessions = _merge_presence(local_sessions, t_sessions)
+                if t_messages:
+                    local_messages = _merge_messages(local_messages, t_messages)
+
+            if remote_sha is not None and r_control is not None:
+                local_sessions = _merge_presence(local_sessions, r_sessions)
+                local_messages = _merge_messages(local_messages, r_messages)
+                local_reservations, conflicts = _merge_reservations(
+                    local_reservations,
+                    r_reservations,
+                    repo_root=root,
+                )
+                local_control = _merge_control(local_control, r_control)
+                for c in conflicts:
+                    if c not in all_conflicts:
+                        all_conflicts.append(c)
 
             _save_presence_unlocked(bdir, local_sessions)
             _save_messages_unlocked(bdir, local_messages)
             _save_reservations_unlocked(bdir, local_reservations)
             _save_control_unlocked(bdir, local_control)
 
-            if pull_only:
-                break
+            final_sessions = local_sessions
+            final_messages = local_messages
+            final_reservations = local_reservations
+            final_control = local_control
 
-            parent = remote_sha
-            if parent is None:
-                cur_ref = _git_plumbing(root, ["rev-parse", "--verify", ref])
-                if cur_ref.returncode == 0:
-                    parent = cur_ref.stdout.decode().strip()
-            commit_oid = _write_git_ref_snapshot(
+            if not pull_only:
+                parent = remote_sha
+                if parent is None:
+                    cur_ref = _git_plumbing(root, ["rev-parse", "--verify", ref])
+                    if cur_ref.returncode == 0:
+                        parent = cur_ref.stdout.decode().strip()
+                commit_oid = _write_git_ref_snapshot(
+                    root,
+                    ref,
+                    local_sessions,
+                    local_messages,
+                    local_reservations,
+                    local_control,
+                    parent_sha=parent,
+                )
+
+        if pull_only:
+            break
+
+        # 3. Network push OUTSIDE board_lock
+        try:
+            p_proc = _git_plumbing(
                 root,
-                ref,
-                local_sessions,
-                local_messages,
-                local_reservations,
-                local_control,
-                parent_sha=parent,
+                ["push", remote, f"{ref}:{ref}"],
+                timeout=GIT_NETWORK_TIMEOUT_SECONDS,
             )
-            p_proc = _git_plumbing(root, ["push", remote, f"{ref}:{ref}"])
-            if p_proc.returncode == 0:
-                pushed = True
-                break
-            if attempt == 1:
-                raise RuntimeError(f"git push {remote} {ref} failed: {p_proc.stderr.decode(errors='replace').strip()}")
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"git push {remote} {ref} timed out after {GIT_NETWORK_TIMEOUT_SECONDS}s") from exc
+        if p_proc.returncode == 0:
+            pushed = True
+            break
+        if attempt == 1:
+            raise RuntimeError(f"git push {remote} {ref} failed: {p_proc.stderr.decode(errors='replace').strip()}")
 
-        return {
-            "remote": remote,
-            "ref": ref,
-            "fetched": fetched,
-            "pushed": pushed,
-            "commit": commit_oid,
-            "sessions": len(local_sessions),
-            "messages": len(local_messages),
-            "reservations": len(local_reservations),
-            "paused": bool(local_control.get("paused")),
-            "reservation_conflicts": all_conflicts,
-        }
+    return {
+        "remote": remote,
+        "ref": ref,
+        "fetched": fetched,
+        "pushed": pushed,
+        "commit": commit_oid,
+        "sessions": len(final_sessions),
+        "messages": len(final_messages),
+        "reservations": len(final_reservations),
+        "paused": bool(final_control.get("paused")),
+        "reservation_conflicts": all_conflicts,
+    }

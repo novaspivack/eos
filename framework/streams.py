@@ -154,7 +154,7 @@ def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
             raw_fm = "\n".join(lines[1:i])
             body = "\n".join(lines[i + 1 :]).lstrip("\n")
             try:
-                parsed = yaml.safe_load(raw_fm) or {}
+                parsed = eos_config.yaml_safe_load(raw_fm) or {}
                 if isinstance(parsed, dict):
                     return {str(k): v for k, v in parsed.items()}, body
             except yaml.YAMLError:

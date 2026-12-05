@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **7** | **0** | **0** | **0** | **0** | **0** | **0** | **7** |
+| **Total** | **2** | **3** | **0** | **2** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 002_000_SEC_MASTER_ORCHESTRATION | 002_000_SEC_MASTER_ORCHESTRATION: 0 of 7 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S3-01, S3-02 |
+| 002_000_SEC_MASTER_ORCHESTRATION | 002_000_SEC_MASTER_ORCHESTRATION: 2 of 7 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S3-01, S3-02 |
 
 ## Cards
 
@@ -25,16 +25,16 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Allowlist transport/plugins, enforce path containment, add CSP/Host checks & drop peer file: URLs | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Fix unreserve pause bug, eliminate nested epic_lock->board_lock & add board ingest anti-DoS bounds | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Allowlist transport/plugins, enforce path containment, add CSP/Host checks & drop peer file: URLs | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Fix unreserve pause bug, eliminate nested epic_lock->board_lock & add board ingest anti-DoS bounds | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add ANSI/bidi/tag-char sanitizer, local trust_tier & untrusted_peer_content fencing across CLI and Chat | todo | — | — | — | — | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Enforce Local Execution Sovereignty: SHA-256 card consent gate & local-vs-shared Owner Inbox | todo | — | — | — | — | S2-01 |
-| [S2-03](../work/S2-03.md) | Add stdlib Device Capacity Profile (.eos-local/device_profile.json) & card resources pre-claim guard | todo | — | — | — | — | S1-02 |
+| [S2-01](../work/S2-01.md) | Add ANSI/bidi/tag-char sanitizer, local trust_tier & untrusted_peer_content fencing across CLI and Chat | in_progress | — | — | — | — | S1-01, S1-02 |
+| [S2-02](../work/S2-02.md) | Enforce Local Execution Sovereignty: SHA-256 card consent gate & local-vs-shared Owner Inbox | in_progress | — | — | — | — | S2-01 |
+| [S2-03](../work/S2-03.md) | Add stdlib Device Capacity Profile (.eos-local/device_profile.json) & card resources pre-claim guard | in_progress | — | — | — | — | S1-02 |
 
 ### S3
 

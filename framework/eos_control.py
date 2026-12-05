@@ -394,7 +394,15 @@ def execute_action(
                 )
             if stream_rec is None or not stream_rec.get("path"):
                 raise ControlError("No markdown_table watchlist stream is configured in this repository", status=404, code="watchlist_not_found")
-            target = (Path(repo_root).expanduser().resolve() / stream_rec["path"]).resolve()
+            resolved_root = Path(repo_root).expanduser().resolve()
+            raw_stream_path = str(stream_rec["path"])
+            target = (resolved_root / raw_stream_path).resolve()
+            if not target.is_relative_to(resolved_root) or target == resolved_root:
+                raise ControlError(
+                    f"Watchlist path escapes repository root: {raw_stream_path}",
+                    status=400,
+                    code="path_escape",
+                )
             if not target.is_file():
                 raise ControlError(f"Watchlist file not found: {stream_rec['path']}", status=404, code="file_not_found")
             item_name = str(payload.get("item") or "").strip()

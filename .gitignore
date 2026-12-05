@@ -11,5 +11,7 @@ __pycache__/
 .eos-site/
 .eos-chat/
 .eos-board/
+.eos-local/
+internal/
 **/.eos.lock
 eos/eos_local_streams.yaml

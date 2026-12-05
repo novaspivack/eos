@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+_YAML_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def yaml_safe_load(stream: Any) -> Any:
+    """Load YAML via libyaml CSafeLoader when available, falling back to SafeLoader."""
+    return yaml.load(stream, Loader=_YAML_SAFE_LOADER)
 
 _CONFIG: dict[str, Any] | None = None
 _TOOL_DIR = Path(__file__).resolve().parent
@@ -51,7 +59,7 @@ def load_config() -> dict[str, Any]:
             f"Restore {DEFAULT_CONFIG_PATH} or point {CONFIG_ENV_VAR} at an existing config file."
         )
     with path.open(encoding="utf-8") as fh:
-        loaded = yaml.safe_load(fh)
+        loaded = yaml_safe_load(fh)
     if not isinstance(loaded, dict):
         raise EosConfigError(f"EOS repo config {path} must be a YAML mapping, got {type(loaded).__name__}")
     _CONFIG = loaded
@@ -213,7 +221,7 @@ def load_streams_config(
         cfg_file = config_path()
     if cfg_file.is_file():
         with cfg_file.open(encoding="utf-8") as fh:
-            primary = yaml.safe_load(fh) or {}
+            primary = yaml_safe_load(fh) or {}
         if not isinstance(primary, dict):
             raise EosConfigError(f"EOS repo config {cfg_file} must be a YAML mapping")
     else:
@@ -250,7 +258,7 @@ def load_streams_config(
         if opt_path is None or not opt_path.is_file():
             continue
         with opt_path.open(encoding="utf-8") as fh:
-            extra = yaml.safe_load(fh) or {}
+            extra = yaml_safe_load(fh) or {}
         if not isinstance(extra, dict):
             raise EosConfigError(f"EOS streams config {opt_path} must be a YAML mapping")
         _merge_stream_list(extra.get("streams"), source_label=str(opt_path), default_private=default_priv)
@@ -334,3 +342,69 @@ def module_card_keys() -> tuple[str, ...]:
     for mod in module_hooks():
         keys.extend(getattr(mod, "CARD_KEYS", ()))
     return tuple(keys)
+
+
+def _read_policy_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise EosConfigError(f"Failed to read local policy at {path}: {exc}") from exc
+    if not raw.strip():
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise EosConfigError(f"Invalid JSON in local policy {path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise EosConfigError(f"Local policy {path} must be a JSON object, got {type(loaded).__name__}")
+    return loaded
+
+
+def _normalize_allowlist(value: Any, *, key: str, source: Path) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise EosConfigError(f"Local policy {source} key {key!r} must be a JSON list of strings")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            raise EosConfigError(f"Local policy {source} key {key!r} entries must be strings")
+        clean = item.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+    return out
+
+
+def load_local_policy(repo_root: Path | str | None = None) -> dict[str, Any]:
+    """Load local security policy, merging ``<repo_root>/.eos-local/policy.json`` over ``~/.eos/local_policy.json``.
+
+    Never reads executable allowlists from Git-tracked ``eos_repo_config.yaml``.
+    Supports ``allowed_transports``, ``allowed_plugins``, and ``ignore_remote_pause``.
+    """
+    global_path = Path.home() / ".eos" / "local_policy.json"
+    merged: dict[str, Any] = {
+        "allowed_transports": [],
+        "allowed_plugins": [],
+        "ignore_remote_pause": False,
+    }
+    sources: list[Path] = [global_path]
+    if repo_root is not None:
+        resolved_root = Path(repo_root).expanduser().resolve()
+        sources.append(resolved_root / ".eos-local" / "policy.json")
+
+    for src in sources:
+        data = _read_policy_json(src)
+        if not data:
+            continue
+        for k, v in data.items():
+            if k in ("allowed_transports", "allowed_plugins"):
+                merged[k] = _normalize_allowlist(v, key=k, source=src)
+            elif k == "ignore_remote_pause":
+                merged[k] = bool(v)
+            else:
+                merged[k] = v
+    return merged

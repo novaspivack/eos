@@ -1,7 +1,10 @@
 (function () {
   "use strict";
 
-  let SNAP = window.__EOS_SNAPSHOT__ || {
+  const _HAS_WINDOW = typeof window !== "undefined";
+  const _HAS_DOCUMENT = typeof document !== "undefined";
+
+  let SNAP = (_HAS_WINDOW && window.__EOS_SNAPSHOT__) || {
     meta: { repo_name: "EOS Dashboard", counts: {} },
     streams: [],
     epics: [],
@@ -12,8 +15,8 @@
     knowledge: { nodes: [], edges: [] },
     audit: { stale_evidence: [], awaiting_owner: [], overdue_ledger: [], parse_errors: [] },
   };
-  const LIVE_API = window.__EOS_LIVE_API__ || null;
-  const RUNTIME = window.__EOS_RUNTIME__ || {
+  const LIVE_API = (_HAS_WINDOW && window.__EOS_LIVE_API__) || null;
+  const RUNTIME = (_HAS_WINDOW && window.__EOS_RUNTIME__) || {
     live_api: LIVE_API,
     writable: false,
     csrf_token: null,
@@ -104,23 +107,90 @@
       .replace(/'/g, "&#39;");
   }
 
-  function safeUrl(url) {
-    const trimmed = String(url || "").trim();
-    if (/^(https?:|mailto:|file:|#)/i.test(trimmed)) return trimmed;
+  function resolveTrustTier(source) {
+    if (typeof source === "string") {
+      const s = source.trim().toLowerCase();
+      return s || "local_self";
+    }
+    if (source && typeof source === "object") {
+      const raw = source.trust_tier != null ? source.trust_tier : source.trustTier;
+      if (typeof raw === "string" && raw.trim()) {
+        return raw.trim().toLowerCase();
+      }
+    }
+    return "local_self";
+  }
+
+  function _normalizePosixPath(p) {
+    return String(p || "").replace(/\\/g, "/").replace(/\/+/g, "/");
+  }
+
+  function _hasDotDotSegment(p) {
+    const hasDotDot = (val) => _normalizePosixPath(val).split("/").some((seg) => seg === "..");
+    if (hasDotDot(p)) return true;
+    try {
+      const decoded = decodeURIComponent(String(p || ""));
+      if (hasDotDot(decoded)) return true;
+    } catch (e) {
+      return true;
+    }
+    return false;
+  }
+
+  function isPathWithinRepoRoot(targetPath, repoRoot) {
+    const raw = String(targetPath || "").trim();
+    if (!raw || raw.includes("\0")) return false;
+    if (_hasDotDotSegment(raw)) return false;
+    const normTarget = _normalizePosixPath(raw).replace(/\/+$/, "") || "/";
+    if (!repoRoot) return true;
+    const rawRoot = String(repoRoot || "").trim();
+    if (!rawRoot || rawRoot.includes("\0") || _hasDotDotSegment(rawRoot)) return false;
+    const normRoot = _normalizePosixPath(rawRoot).replace(/\/+$/, "") || "/";
+    if (!normTarget.startsWith("/")) return true;
+    if (normRoot === "/") return true;
+    return normTarget === normRoot || normTarget.startsWith(normRoot + "/");
+  }
+
+  function safeCursorFileUri(item, repoRoot) {
+    if (!item || !item.path) return "";
+    if (resolveTrustTier(item) !== "local_self") return "";
+    const effectiveRoot = repoRoot !== undefined ? repoRoot : (SNAP && SNAP.meta && SNAP.meta.repo_root) || "";
+    if (!isPathWithinRepoRoot(item.path, effectiveRoot)) return "";
+    let cleanPath = _normalizePosixPath(String(item.path).trim());
+    if (!cleanPath.startsWith("/")) {
+      if (effectiveRoot) {
+        const normRoot = _normalizePosixPath(String(effectiveRoot).trim()).replace(/\/+$/, "");
+        cleanPath = normRoot + "/" + cleanPath;
+      } else {
+        cleanPath = "/" + cleanPath;
+      }
+    }
+    return "cursor://file" + encodeURI(cleanPath);
+  }
+
+  function safeUrl(url, opts) {
+    const trimmed = String(url || "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    if (!trimmed) return "";
+    const trustTier = resolveTrustTier(opts);
+    if (/^file:/i.test(trimmed)) {
+      return trustTier === "local_self" ? trimmed : "";
+    }
+    if (/^(https?:|mailto:|#)/i.test(trimmed)) return trimmed;
     return "";
   }
 
-  function inlineMd(raw) {
+  function inlineMd(raw, opts) {
     let s = esc(raw);
     s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
     s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
-      const clean = safeUrl(href.replace(/&amp;/g, "&"));
+      const clean = safeUrl(href.replace(/&amp;/g, "&"), opts);
       if (!clean) return label;
       const target = /^https?:/i.test(clean) ? ' target="_blank" rel="noopener noreferrer"' : "";
       return `<a href="${esc(clean)}"${target}>${label}</a>`;
     });
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, href) => {
-      const clean = safeUrl(href.replace(/&amp;/g, "&"));
+      const clean = safeUrl(href.replace(/&amp;/g, "&"), opts);
+      if (!clean) return `${pre}${href}`;
       return `${pre}<a href="${esc(clean)}" target="_blank" rel="noopener noreferrer">${href}</a>`;
     });
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -128,7 +198,7 @@
     return s;
   }
 
-  function renderMarkdown(md) {
+  function renderMarkdown(md, opts) {
     if (!md) return '<p class="empty-state">No content.</p>';
     const lines = String(md).replace(/\r\n/g, "\n").split("\n");
     let i = 0;
@@ -176,7 +246,7 @@
       if (hm) {
         closeList();
         const lvl = hm[1].length;
-        out.push(`<h${lvl}>${inlineMd(hm[2])}</h${lvl}>`);
+        out.push(`<h${lvl}>${inlineMd(hm[2], opts)}</h${lvl}>`);
         i++;
         continue;
       }
@@ -187,7 +257,7 @@
           qLines.push(lines[i].trim().replace(/^>\s?/, ""));
           i++;
         }
-        out.push(`<blockquote>${qLines.map(inlineMd).join("<br>")}</blockquote>`);
+        out.push(`<blockquote>${qLines.map((ql) => inlineMd(ql, opts)).join("<br>")}</blockquote>`);
         continue;
       }
       if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?/.test(lines[i + 1])) {
@@ -208,9 +278,9 @@
         });
         out.push(
           "<table><thead><tr>" +
-            headers.map((h, idx) => `<th${colCls[idx]}>${inlineMd(h)}</th>`).join("") +
+            headers.map((h, idx) => `<th${colCls[idx]}>${inlineMd(h, opts)}</th>`).join("") +
             "</tr></thead><tbody>" +
-            rows.map((r) => "<tr>" + headers.map((_, idx) => `<td${colCls[idx]}>${inlineMd(r[idx] || "")}</td>`).join("") + "</tr>").join("") +
+            rows.map((r) => "<tr>" + headers.map((_, idx) => `<td${colCls[idx]}>${inlineMd(r[idx] || "", opts)}</td>`).join("") + "</tr>").join("") +
             "</tbody></table>"
         );
         continue;
@@ -222,7 +292,7 @@
           inList = "ul";
           out.push("<ul>");
         }
-        out.push(`<li>${inlineMd(ulm[1])}</li>`);
+        out.push(`<li>${inlineMd(ulm[1], opts)}</li>`);
         i++;
         continue;
       }
@@ -233,7 +303,7 @@
           inList = "ol";
           out.push("<ol>");
         }
-        out.push(`<li>${inlineMd(ulm ? ulm[1] : olm[1])}</li>`);
+        out.push(`<li>${inlineMd(ulm ? ulm[1] : olm[1], opts)}</li>`);
         i++;
         continue;
       }
@@ -251,7 +321,7 @@
         pLines.push(lines[i]);
         i++;
       }
-      out.push(`<p>${inlineMd(pLines.join(" "))}</p>`);
+      out.push(`<p>${inlineMd(pLines.join(" "), opts)}</p>`);
     }
     closeList();
     return out.join("\n");
@@ -465,10 +535,10 @@
   }
 
   // --- Native Dialog Inspector with Safari fallback ---
-  const inspectorDialog = document.getElementById("inspectorDialog");
-  const inspectorTitle = document.getElementById("inspectorTitle");
-  const inspectorBadges = document.getElementById("inspectorBadges");
-  const inspectorBody = document.getElementById("inspectorBody");
+  const inspectorDialog = _HAS_DOCUMENT ? document.getElementById("inspectorDialog") : null;
+  const inspectorTitle = _HAS_DOCUMENT ? document.getElementById("inspectorTitle") : null;
+  const inspectorBadges = _HAS_DOCUMENT ? document.getElementById("inspectorBadges") : null;
+  const inspectorBody = _HAS_DOCUMENT ? document.getElementById("inspectorBody") : null;
 
   function bugBadgesHtml(it) {
     if (!it || !it.is_bug) return "";
@@ -665,7 +735,7 @@
         "External Links",
         it.external_refs
           .map((u) => {
-            const safe = safeUrl(u);
+            const safe = safeUrl(u, it);
             return safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>` : esc(u);
           })
           .join("<br>"),
@@ -690,8 +760,10 @@
         sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="${esc(it.session_id)}">Copy Session ID</button>`);
       }
       if (it.path && (toolLow === "cursor" || toolLow === "grok" || toolLow === "grok-build")) {
-        const cursorUri = "cursor://file" + encodeURI(it.path.startsWith("/") ? it.path : "/" + it.path);
-        sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">Open in Grok Build / Cursor</a>`);
+        const cursorUri = safeCursorFileUri(it);
+        if (cursorUri) {
+          sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">Open in Grok Build / Cursor</a>`);
+        }
       }
       const sessHeader = it.session_id
         ? `<div style="margin-top:6px;font-size:12px">Session: <strong>${esc(it.session_tool || "agent")}</strong>${it.chat_title ? " · " + esc(it.chat_title) : ""} · <code>${esc(it.session_id)}</code></div>`
@@ -766,7 +838,7 @@
     </div>`;
 
     const formHtml = renderInspectorForm(it);
-    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}<div class="meta-grid">${metaCells.join("")}</div><div class="md-body">${renderMarkdown(it.markdown)}</div>`;
+    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}<div class="meta-grid">${metaCells.join("")}</div><div class="md-body">${renderMarkdown(it.markdown, it)}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
 
     async function loadTranscript() {
@@ -979,7 +1051,7 @@
     openInspector({
       title: d.title,
       badgesHtml: badges.join(""),
-      bodyHtml: `<div class="meta-grid">${metaCells.join("")}</div><div class="md-body">${renderMarkdown(d.markdown)}</div>`,
+      bodyHtml: `<div class="meta-grid">${metaCells.join("")}</div><div class="md-body">${renderMarkdown(d.markdown, d)}</div>`,
     });
   }
 
@@ -2919,7 +2991,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <code style="font-size:12px">${esc(doc.rel_path)}</code>
           <button type="button" class="btn btn-sm" data-copy-path="${esc(doc.path)}">Copy Path</button>
         </div>
-        <div class="md-body">${renderMarkdown(doc.markdown)}</div>
+        <div class="md-body">${renderMarkdown(doc.markdown, doc)}</div>
       `;
     } else if (currentSpecTab.key === "cards") {
       readerHtml = epicCards.length
@@ -4745,6 +4817,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   // --- Global Event Delegation ---
+  if (_HAS_DOCUMENT) {
   document.addEventListener("click", async (e) => {
     const approveBtn = e.target.closest("[data-approve-proposal]");
     if (approveBtn) {
@@ -4919,6 +4992,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return;
     }
   });
+  }
 
   // --- Live Server Refresh (In-Place, No Full-Screen Reload) ---
   function setAutoRefresh(enabled) {
@@ -5238,5 +5312,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
-  init();
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      resolveTrustTier,
+      isPathWithinRepoRoot,
+      safeCursorFileUri,
+      safeUrl,
+      inlineMd,
+      renderMarkdown,
+    };
+  }
+
+  if (_HAS_DOCUMENT) {
+    init();
+  }
 })();

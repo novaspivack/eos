@@ -188,6 +188,14 @@ class EosError(Exception):
     """A user-facing error: printed without a traceback, exit code 1."""
 
 
+class PathContainmentError(EosError, ValueError):
+    """Raised when a path escapes the repository root."""
+
+
+class PluginPolicyError(EosError, PermissionError):
+    """Raised when a configured plugin is not built-in or locally allowlisted."""
+
+
 class CardClaimedError(EosError):
     """Raised when an external caller tries to mutate a card currently claimed by an active agent."""
 
@@ -525,7 +533,7 @@ def parse_card(path: Path) -> Card:
     if fm is None:
         return Card(path, {}, text, "no YAML front matter (file must start with a '---' block)")
     try:
-        meta = yaml.safe_load(fm) or {}
+        meta = eos_config.yaml_safe_load(fm) or {}
     except yaml.YAMLError as exc:
         return Card(path, {}, body, f"front matter is not valid YAML: {exc}".replace("\n", " "))
     if not isinstance(meta, dict):
@@ -668,17 +676,30 @@ def parse_spec_ref(ref: str) -> tuple[str, str | None]:
 
 
 def resolve_doc(epic: Epic, doc: str) -> tuple[Path | None, str | None]:
-    """Resolve a spec/doc id (or relative path) to a file. Returns (path, error)."""
+    """Resolve a spec/doc id (or relative path) to a file. Returns (path, error).
+
+    Enforces strict ``resolved.is_relative_to(repo_root.resolve())`` containment,
+    rejecting ``..`` traversal, absolute escapes, and symlink escapes.
+    """
     if not doc:
         return None, "empty document reference"
+    allowed_root = (epic.repo_root or epic.root).resolve()
     if doc.endswith(".md") or "/" in doc:
+        if doc.startswith("~") or Path(doc).is_absolute():
+            return None, f"document path {doc!r} escapes repository root {allowed_root}"
         for base in (epic.root, epic.repo_root):
-            if base is not None and (base / doc).is_file():
-                return base / doc, None
+            if base is None:
+                continue
+            cand_raw = base / doc
+            cand = cand_raw.resolve()
+            if not cand.is_relative_to(allowed_root):
+                return None, f"document path {doc!r} resolves outside repository root {allowed_root}"
+            if cand.is_file():
+                return cand, None
         return None, f"document path {doc!r} not found under the epic folder or repo root"
 
     def matches(p: Path) -> bool:
-        return p.stem == doc or p.stem.startswith(doc + "_")
+        return (p.stem == doc or p.stem.startswith(doc + "_")) and p.resolve().is_relative_to(allowed_root)
 
     tiers: list[list[Path]] = [
         sorted(p for p in epic.root.glob("*.md") if matches(p)),
@@ -689,9 +710,9 @@ def resolve_doc(epic: Epic, doc: str) -> tuple[Path | None, str | None]:
     for found in tiers:
         exact = [p for p in found if p.stem == doc]
         if exact:
-            return exact[0], None
+            return exact[0].resolve(), None
         if len(found) == 1:
-            return found[0], None
+            return found[0].resolve(), None
         if len(found) > 1:
             names = ", ".join(p.name for p in found[:5])
             return None, f"{doc!r} is ambiguous ({names}); cite the full id with its suffix"
@@ -708,7 +729,7 @@ def spec_work_sections(path: Path) -> tuple[list[int], list[Heading], list[str]]
     entries: list[str] = []
     if fm is not None and "work_sections" in fm:
         try:
-            meta = yaml.safe_load(fm) or {}
+            meta = eos_config.yaml_safe_load(fm) or {}
             raw = meta.get("work_sections") if isinstance(meta, dict) else None
         except yaml.YAMLError:
             m = re.search(r"^work_sections:\s*\[(.*)\]\s*$", fm, re.MULTILINE)
@@ -1064,18 +1085,57 @@ def _run_module_validators(epic: Epic, cards: dict[str, Card], rep: Report) -> N
             run(epic, cards, rep)
 
 
+def _load_eos_plugin(name: str, repo_root: Path | None) -> Any:
+    """Import a validate/render plugin only if it is a built-in EOS plugin or explicitly locally allowlisted."""
+    import importlib
+    import importlib.util
+
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        raise PluginPolicyError("Empty plugin name in config")
+    tool_root = Path(__file__).resolve().parent
+    builtin_dir = (tool_root / "epic_plugins").resolve()
+    is_simple_ident = bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", clean_name))
+    builtin_file = builtin_dir / f"{clean_name}.py"
+
+    if is_simple_ident and builtin_file.is_file():
+        mod_full = f"epic_plugins.{clean_name}"
+        existing = sys.modules.get(mod_full)
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve().is_relative_to(builtin_dir):
+                return existing
+        if str(tool_root) not in sys.path:
+            sys.path.insert(0, str(tool_root))
+        spec = importlib.util.spec_from_file_location(mod_full, builtin_file)
+        if spec is None or spec.loader is None:
+            raise PluginPolicyError(f"Could not load built-in plugin {clean_name!r}")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_full] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    policy = eos_config.load_local_policy(repo_root)
+    allowed_plugins = policy.get("allowed_plugins") or []
+    if clean_name not in allowed_plugins:
+        raise PluginPolicyError(
+            f"Refusing unallowlisted plugin {clean_name!r}; only built-in EOS plugins "
+            f"or plugins explicitly listed in .eos-local/policy.json / ~/.eos/local_policy.json are permitted."
+        )
+    if not all(part.isidentifier() for part in clean_name.split(".")):
+        raise PluginPolicyError(f"Invalid allowlisted plugin module spec {clean_name!r}")
+    if str(tool_root) not in sys.path:
+        sys.path.insert(0, str(tool_root))
+    return importlib.import_module(clean_name)
+
+
 def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
     val = eos_config.load_config().get("validate") or {}
     names = val.get("plugins") or []
     if not names:
         return
-    tool_root = Path(__file__).resolve().parent
-    if str(tool_root) not in sys.path:
-        sys.path.insert(0, str(tool_root))
-    import importlib
-
+    repo_root = epic.repo_root or epic.root
     for name in names:
-        mod = importlib.import_module(f"epic_plugins.{name}")
+        mod = _load_eos_plugin(str(name), repo_root)
         run = getattr(mod, "run", None)
         if run is None:
             rep.errors.append(f"validate plugin {name!r} has no run(epic, cards, rep) entry point")
@@ -1233,7 +1293,7 @@ def check_epic_front_matter(epic: Epic) -> list[str]:
     if fm is None:
         return [f"EPIC.md: no YAML front matter ({hint})"]
     try:
-        meta = yaml.safe_load(fm) or {}
+        meta = eos_config.yaml_safe_load(fm) or {}
     except yaml.YAMLError as exc:
         return [f"EPIC.md: front matter is not valid YAML: {exc}".replace("\n", " ")]
     if not isinstance(meta, dict):
@@ -1811,18 +1871,14 @@ def render_dag(epic: Epic, cards: dict[str, Card]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _render_plugins() -> list[Any]:
+def _render_plugins(repo_root: Path | None = None) -> list[Any]:
     """The plugin modules named under `render.plugins` in the repo config (each may define `generated_files(epic, cards)`
     and `card_rewrites(epic, cards)`; both raise the plugin's own error type, which callers convert to EosError)."""
     names = (eos_config.load_config().get("render") or {}).get("plugins") or []
     if not names:
         return []
-    tool_root = Path(__file__).resolve().parent
-    if str(tool_root) not in sys.path:
-        sys.path.insert(0, str(tool_root))
-    import importlib
-
-    return [importlib.import_module(f"epic_plugins.{name}") for name in names]
+    eff_root = repo_root or find_repo_root(Path.cwd().resolve())
+    return [_load_eos_plugin(str(name), eff_root) for name in names]
 
 
 def _plugin_call(mod: Any, fn: str, epic: Epic, cards: dict[str, Card]) -> Any:
@@ -1840,7 +1896,7 @@ def render_all(epic: Epic, cards: dict[str, Card] | None = None) -> dict[str, st
     if cards is None:
         cards, _ = load_cards(epic)
     out = {"LEDGER.md": render_ledger(epic, cards), "DAG.md": render_dag(epic, cards)}
-    for mod in _render_plugins():
+    for mod in _render_plugins(epic.repo_root or epic.root):
         out.update(_plugin_call(mod, "generated_files", epic, cards))
     return out
 
@@ -1850,7 +1906,7 @@ def render_card_rewrites(epic: Epic, cards: dict[str, Card] | None = None) -> di
     if cards is None:
         cards, _ = load_cards(epic)
     out: dict[Path, str] = {}
-    for mod in _render_plugins():
+    for mod in _render_plugins(epic.repo_root or epic.root):
         out.update(_plugin_call(mod, "card_rewrites", epic, cards))
     return out
 
@@ -2076,10 +2132,20 @@ def _scripts_on_path() -> None:
 
 
 def card_worktree_path(epic: Epic, stored: str) -> Path:
-    p = Path(stored).expanduser()
-    if p.is_absolute() or epic.repo_root is None:
-        return p
-    return epic.repo_root.parent / p
+    """Resolve a card's stored worktree path and enforce strict containment inside ``repo_root``."""
+    allowed_root = (epic.repo_root or epic.root).resolve()
+    raw = str(stored or "").strip()
+    if not raw:
+        raise PathContainmentError("worktree path must not be empty")
+    if raw.startswith("~"):
+        raise PathContainmentError(f"worktree path {stored!r} escapes repository root {allowed_root}")
+    p = Path(raw)
+    resolved = p.resolve() if p.is_absolute() else (allowed_root / p).resolve()
+    if not resolved.is_relative_to(allowed_root):
+        raise PathContainmentError(
+            f"worktree path {stored!r} resolves outside repository root {allowed_root}"
+        )
+    return resolved
 
 
 def card_worktree_problems(epic: Epic, stored: str) -> list[str]:
@@ -2363,51 +2429,78 @@ def _find_path_overlaps(paths_a: list[str], paths_b: list[str]) -> list[tuple[st
     return hits
 
 
+@functools.lru_cache(maxsize=128)
+def _resolve_shared_epic_root_cached(resolved_epic_root: str) -> str | None:
+    ep_root = Path(resolved_epic_root)
+    # Fast path: in a primary checkout, .git is a directory (linked worktrees have .git as a file).
+    for p in (ep_root, *ep_root.parents):
+        git_entry = p / ".git"
+        if git_entry.is_dir():
+            return None
+        if git_entry.is_file():
+            break
+    else:
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(ep_root), "rev-parse", "--git-common-dir", "--git-dir", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    out_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if len(out_lines) < 3:
+        return None
+    common_raw, git_raw, top_raw = out_lines[0], out_lines[1], out_lines[2]
+    common_dir = Path(common_raw)
+    if not common_dir.is_absolute():
+        common_dir = (ep_root / common_dir).resolve()
+    else:
+        common_dir = common_dir.resolve()
+    git_dir = Path(git_raw)
+    if not git_dir.is_absolute():
+        git_dir = (ep_root / git_dir).resolve()
+    else:
+        git_dir = git_dir.resolve()
+    if common_dir == git_dir or common_dir.name != ".git":
+        return None
+    primary_root = common_dir.parent.resolve()
+    toplevel = Path(top_raw).resolve()
+    if primary_root == toplevel:
+        return None
+    try:
+        rel_epic = ep_root.relative_to(toplevel)
+    except ValueError:
+        return None
+    candidate = primary_root / rel_epic
+    if (candidate / "_eos").is_dir():
+        return str(candidate)
+    return None
+
+
 def resolve_shared_epic_for_claim(epic: Epic) -> Epic:
     """When invoked from inside a linked ``git worktree``, resolve the primary checkout's matching epic.
 
     Ensures ``claim`` and ``release`` always synchronize on the single shared primary checkout's
     ``_eos/.eos.lock`` and ``_eos/work/<ID>.md`` rather than silently locking a worktree-local copy.
     """
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(epic.root), "rev-parse", "--git-common-dir", "--git-dir", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError:
-        return epic
-    if proc.returncode != 0:
-        return epic
-    out_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-    if len(out_lines) < 3:
-        return epic
-    common_raw, git_raw, top_raw = out_lines[0], out_lines[1], out_lines[2]
-    common_dir = Path(common_raw)
-    if not common_dir.is_absolute():
-        common_dir = (epic.root / common_dir).resolve()
-    else:
-        common_dir = common_dir.resolve()
-    git_dir = Path(git_raw)
-    if not git_dir.is_absolute():
-        git_dir = (epic.root / git_dir).resolve()
-    else:
-        git_dir = git_dir.resolve()
-    if common_dir == git_dir or common_dir.name != ".git":
-        return epic
-    primary_root = common_dir.parent.resolve()
-    toplevel = Path(top_raw).resolve()
-    if primary_root == toplevel:
-        return epic
-    try:
-        rel_epic = epic.root.resolve().relative_to(toplevel)
-    except ValueError:
-        return epic
-    candidate = primary_root / rel_epic
-    if (candidate / "_eos").is_dir():
-        return Epic(candidate)
-    return epic
+    target = _resolve_shared_epic_root_cached(str(epic.root.resolve()))
+    return Epic(Path(target)) if target is not None else epic
+
+
+def clear_path_caches() -> None:
+    """Clear cached path/spec resolutions in ``epic.py`` (and ``eos_board`` if loaded)."""
+    _resolve_shared_epic_root_cached.cache_clear()
+    _spec_files.cache_clear()
+    if "eos_board" in sys.modules:
+        cb = getattr(sys.modules["eos_board"], "clear_caches", None)
+        if callable(cb):
+            cb()
 
 
 def _resolve_working_tree(wt: str | None, repo_root: Path | None) -> Path | None:
@@ -2457,6 +2550,19 @@ def _git_modified_files(checkout_dir: Path | None) -> list[str]:
     return files
 
 
+def _rollback_claimed_card(target_epic: Epic, card_id: str, agent: str, pre_claim_text: str | None) -> None:
+    """Restore a card to its pre-claim text under a fresh ``epic_lock`` if post-claim verification fails."""
+    if pre_claim_text is None:
+        return
+    with epic_lock(target_epic):
+        path = target_epic.work / f"{card_id}.md"
+        if not path.is_file():
+            return
+        cur = parse_card(path)
+        if not cur.error and claimed_by(cur) == agent:
+            atomic_write_text(path, pre_claim_text, encoding="utf-8")
+
+
 def claim_card(
     epic: Epic,
     card_id: str,
@@ -2478,15 +2584,25 @@ def claim_card(
       ``_eos/`` via ``git rev-parse --git-common-dir`` so claims remain globally visible.
     - Refuses with ``CardClaimedError`` if another agent/IDE already holds the card, and refuses
       with ``EosError`` if the card is on owner hold or already closed (``done``/``moved``/``dropped``).
-    - When ``owns_paths`` are declared (on the card or via ``--owns-paths``), checks all other active
-      ``in_progress`` cards for overlapping paths: hard-refuses by default on a shared working tree;
-      warns and allows across separate worktrees by default, or hard-refuses across worktrees too
-      when ``strict_paths`` or ``strict_path_locks: true`` is enabled (unless ``allow_overlap=True``).
+    - Zero-nested-lock invariant: ``epic_lock`` is completely released before acquiring ``board_lock``
+      in ``eos_board.record_presence()``, which linearizably re-checks pause state and path
+      reservations and rolls back the card claim under a fresh ``epic_lock`` if a race is lost.
     """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise EosError("--agent is required when claiming a card")
+    import eos_board as _eos_board
+
     target_epic = resolve_shared_epic_for_claim(epic)
+    board_root = target_epic.repo_root or target_epic.root
+    was_already_claimed = False
+    effective_owns: list[str] = []
+    effective_wt: str | None = None
+    card_branch: str | None = None
+    same_primary = True
+    enforce_across_worktrees = bool(strict_paths or eos_config.strict_path_locks())
+    pre_claim_text: str | None = None
+
     with epic_lock(target_epic):
         path = target_epic.work / f"{card_id}.md"
         if not path.exists():
@@ -2508,22 +2624,22 @@ def claim_card(
                     holder,
                     f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
                 )
+            was_already_claimed = True
         else:
-            # Refuse claiming new work while an emergency Metaswarm pause is active
+            # Fast unlocked pre-check while emergency Metaswarm pause is active
             # (an active holder expanding owns_paths on its own already-claimed card is allowed so it can finish cleanly).
-            import eos_board as _eos_board
-
             try:
-                _eos_board.ensure_not_paused(target_epic.repo_root or target_epic.root, action=f"claim {card_id}")
+                _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
             except _eos_board.BoardPausedError as exc:
                 raise EosError(str(exc)) from exc
         effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
         effective_wt = worktree or card.opt("worktree")
+        card_branch = card.opt("branch")
         if not effective_wt and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
             effective_wt = str(epic.repo_root.resolve())
+        same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
         if effective_owns:
             all_cards, _ = load_cards(target_epic)
-            enforce_across_worktrees = bool(strict_paths or eos_config.strict_path_locks())
             for other_id, other in sorted(all_cards.items()):
                 if other_id == card_id or other.error or not is_card_claimed(other):
                     continue
@@ -2560,16 +2676,13 @@ def claim_card(
                     f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
                     file=sys.stderr,
                 )
-            # Also check active path reservations in .eos-board/reservations.json held by other agents
-            import eos_board as _eos_board
-
+            # Fast unlocked pre-check against active path reservations in .eos-board/reservations.json
             res_hits = _eos_board.find_conflicting_path_reservations(
-                target_epic.repo_root or target_epic.root,
+                board_root,
                 effective_owns,
                 exclude_agent=clean_agent,
             )
             if res_hits:
-                same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
                 first_res = res_hits[0][1]
                 res_holder = str(first_res.get("agent") or "another agent")
                 res_desc = ", ".join(
@@ -2598,6 +2711,7 @@ def claim_card(
                     f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
                     file=sys.stderr,
                 )
+        pre_claim_text = path.read_text(encoding="utf-8")
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
@@ -2611,30 +2725,39 @@ def claim_card(
             chat_title=chat_title,
             owns_paths=effective_owns if owns_paths else None,
         )
-        # Best-effort cross-session presence update (never fails a claim)
-        try:
-            import eos_board as _eos_board
 
-            auto_tool, auto_sid = detect_agent_session()
-            board_cfg = eos_config.board_config()
-            transport = _eos_board.load_transport(target_epic.repo_root or target_epic.root, board_cfg)
-            _eos_board.record_presence(
-                target_epic.repo_root or target_epic.root,
-                agent=clean_agent,
-                status="active",
-                tool=(session_tool or "").strip() or auto_tool,
-                session_id=(session_id or "").strip() or auto_sid,
-                epic=target_epic.name,
-                card=card_id,
-                owns_paths=effective_owns,
-                worktree=effective_wt,
-                branch=branch or card.opt("branch"),
-                note=note,
-                transport=transport,
-            )
-        except Exception:  # noqa: BLE001 — presence is advisory; card claim already succeeded
-            pass
-        return updated_path
+    # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
+    verify_reservations = bool(effective_owns and not allow_overlap and (same_primary or enforce_across_worktrees))
+    try:
+        auto_tool, auto_sid = detect_agent_session()
+        board_cfg = eos_config.board_config()
+        transport = _eos_board.load_transport(board_root, board_cfg)
+        _eos_board.record_presence(
+            board_root,
+            agent=clean_agent,
+            status="active",
+            tool=(session_tool or "").strip() or auto_tool,
+            session_id=(session_id or "").strip() or auto_sid,
+            epic=target_epic.name,
+            card=card_id,
+            owns_paths=effective_owns,
+            worktree=effective_wt,
+            branch=branch or card_branch,
+            note=note,
+            transport=transport,
+            verify_not_paused=not was_already_claimed,
+            verify_path_reservations=verify_reservations,
+            allow_overlap=allow_overlap,
+        )
+    except _eos_board.BoardPausedError as exc:
+        _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+        raise EosError(str(exc)) from exc
+    except _eos_board.ReservationConflictError as exc:
+        _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+        raise CardClaimedError(card_id, "another agent", str(exc)) from exc
+    except Exception:  # noqa: BLE001 — presence/transport is advisory; card claim already succeeded
+        pass
+    return updated_path
 
 
 def release_card(
@@ -2657,6 +2780,7 @@ def release_card(
         raise EosError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
     clean_agent = str(agent or "").strip() or None
     target_epic = resolve_shared_epic_for_claim(epic)
+    rel_agent: str | None = None
     with epic_lock(target_epic):
         path = target_epic.work / f"{card_id}.md"
         if not path.exists():
@@ -2695,6 +2819,7 @@ def release_card(
                         f"{other_id} ({other_holder}): {files_str}",
                         file=sys.stderr,
                     )
+        rel_agent = clean_agent or claimed_by(card)
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
@@ -2704,27 +2829,28 @@ def release_card(
             clear_worktree=clear_worktree,
             accept_worktree=accept_worktree,
         )
-        # Best-effort presence update marking this session released
+
+    # Zero-nested-lock invariant: release epic_lock before acquiring board_lock.
+    if rel_agent:
         try:
             import eos_board as _eos_board
 
-            rel_agent = clean_agent or claimed_by(card)
-            if rel_agent:
-                board_cfg = eos_config.board_config()
-                transport = _eos_board.load_transport(target_epic.repo_root or target_epic.root, board_cfg)
-                _eos_board.record_presence(
-                    target_epic.repo_root or target_epic.root,
-                    agent=rel_agent,
-                    status="released",
-                    epic=target_epic.name,
-                    card=card_id,
-                    owns_paths=[],
-                    note=note,
-                    transport=transport,
-                )
+            board_root = target_epic.repo_root or target_epic.root
+            board_cfg = eos_config.board_config()
+            transport = _eos_board.load_transport(board_root, board_cfg)
+            _eos_board.record_presence(
+                board_root,
+                agent=rel_agent,
+                status="released",
+                epic=target_epic.name,
+                card=card_id,
+                owns_paths=[],
+                note=note,
+                transport=transport,
+            )
         except Exception:  # noqa: BLE001
             pass
-        return updated_path
+    return updated_path
 
 
 # ---------------------------------------------------------------------------
@@ -3071,7 +3197,7 @@ def build_brief(epic: Epic, card_id: str) -> str:
         out += ["", f"Acknowledge processed items with `{EPIC_TOOL} inbox ack <ID> --epic {epic_arg}`.", ""]
     # Put cross-audit scientific constraints before long verbatim card history.
     # Plugins own their domains; workflow status never implies scientific closure.
-    for mod in _render_plugins():
+    for mod in _render_plugins(epic.repo_root or epic.root):
         context = getattr(mod, "brief_section", None)
         if context is not None:
             section = context(epic, card, cards)
@@ -4565,9 +4691,9 @@ def main(argv: list[str] | None = None) -> int:
                 b_repo = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
             board_cfg = eos_config.board_config()
             ttl = int(board_cfg.get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
-            transport = _eos_board.load_transport(b_repo, board_cfg)
 
             try:
+                transport = _eos_board.load_transport(b_repo, board_cfg)
                 if args.board_cmd == "presence":
                     rows = _eos_board.list_presence(b_repo, ttl_seconds=ttl, include_inactive=args.include_inactive)
                     if args.as_json:
@@ -4842,7 +4968,7 @@ def main(argv: list[str] | None = None) -> int:
                                 file=sys.stderr,
                             )
                     return 0
-            except (ValueError, RuntimeError) as exc:
+            except (ValueError, RuntimeError, PermissionError) as exc:
                 raise EosError(str(exc)) from exc
             return 2
         if args.cmd == "site":

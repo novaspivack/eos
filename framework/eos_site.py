@@ -32,7 +32,57 @@ import streams
 
 ASSETS_DIR = Path(__file__).resolve().parent / "site_assets"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self' 'unsafe-inline' data: blob:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'"
+)
 MAX_POST_BYTES = 256 * 1024
+
+
+def is_allowed_loopback_host(host_header: str) -> bool:
+    """Return True iff an HTTP ``Host`` header names a loopback host (with optional valid port)."""
+    raw = str(host_header or "").strip()
+    if not raw or any(ch.isspace() for ch in raw) or "@" in raw or "/" in raw:
+        return False
+
+    hostname: str
+    port_str: str | None = None
+
+    if raw.startswith("["):
+        end_bracket = raw.find("]")
+        if end_bracket == -1:
+            return False
+        hostname = raw[1:end_bracket]
+        if hostname != "::1":
+            return False
+        rest = raw[end_bracket + 1 :]
+        if rest:
+            if not rest.startswith(":"):
+                return False
+            port_str = rest[1:]
+            if not port_str:
+                return False
+    elif raw.lower() == "::1":
+        hostname = "::1"
+    else:
+        if raw.count(":") > 1:
+            return False
+        if ":" in raw:
+            hostname, port_str = raw.split(":", 1)
+            if not port_str:
+                return False
+        else:
+            hostname = raw
+
+    if port_str is not None:
+        if not port_str.isdigit():
+            return False
+        port = int(port_str)
+        if port < 1 or port > 65535:
+            return False
+
+    return hostname.lower() in LOOPBACK_HOSTS
 
 
 def _safe_json_for_script(data: Any) -> str:
@@ -194,11 +244,26 @@ def create_live_server(
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
             if not head_only:
                 self.wfile.write(body)
+
+        def _check_host(self, *, head_only: bool = False) -> bool:
+            host_header = self.headers.get("Host") or ""
+            if not is_allowed_loopback_host(host_header):
+                self._send_json(
+                    403,
+                    {
+                        "error": "invalid_host",
+                        "message": "Non-loopback Host header refused (DNS rebinding defense).",
+                    },
+                    head_only=head_only,
+                )
+                return False
+            return True
 
         def _send_json(self, status: int, payload: dict[str, Any], *, head_only: bool = False) -> None:
             self._send(status, "application/json; charset=utf-8", json.dumps(payload, ensure_ascii=False).encode("utf-8"), head_only=head_only)
@@ -237,6 +302,8 @@ def create_live_server(
             return True
 
         def _dispatch(self, *, head_only: bool) -> None:
+            if not self._check_host(head_only=head_only):
+                return
             parsed = urllib.parse.urlsplit(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
             force = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
@@ -371,6 +438,8 @@ def create_live_server(
             self._dispatch(head_only=True)
 
         def do_POST(self) -> None:
+            if not self._check_host():
+                return
             parsed = urllib.parse.urlsplit(self.path)
             if parsed.path == "/api/chat":
                 if not self._check_csrf():
@@ -571,9 +640,13 @@ def create_live_server(
             self._send_json(405, {"error": "read_only_server" if not writable else "method_not_allowed"})
 
         def do_PUT(self) -> None:
+            if not self._check_host():
+                return
             self._send_json(405, {"error": "method_not_allowed"})
 
         def do_DELETE(self) -> None:
+            if not self._check_host():
+                return
             self._send_json(405, {"error": "method_not_allowed"})
 
     server = _ThreadedHTTPServer((host, port), _Handler)

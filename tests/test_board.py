@@ -198,6 +198,17 @@ def test_phase2_pluggable_transport_hook(tmp_path: Path, monkeypatch: pytest.Mon
     # Register this test module as importable for load_transport
     sys.modules["_test_board_dummy_mod"] = sys.modules[__name__]
     try:
+        # Unallowlisted custom transport must be refused by default
+        with pytest.raises(Exception):
+            eos_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
+
+        # Explicitly allowlist in gitignored .eos-local/policy.json
+        local_policy_dir = repo / ".eos-local"
+        local_policy_dir.mkdir(parents=True, exist_ok=True)
+        (local_policy_dir / "policy.json").write_text(
+            json.dumps({"allowed_transports": ["_test_board_dummy_mod:_DummyTransport"]}),
+            encoding="utf-8",
+        )
         tr = eos_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
         assert isinstance(tr, _DummyTransport)
         eos_board.post_message(repo, from_agent="antigravity-1", message="Ping via transport", transport=tr)
