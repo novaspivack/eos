@@ -12,13 +12,43 @@ module's rules and tools into ``eos/modules/<name>/`` and enables it in
 refreshes modules already installed and enables none.
 """
 import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
 import os
 import re
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+_FRAMEWORK_DIR = str(ROOT / "framework")
+if _FRAMEWORK_DIR not in sys.path:
+    sys.path.insert(0, _FRAMEWORK_DIR)
+from eos_version import EOS_VERSION  # noqa: E402
+
+MANIFEST_FILENAME = "EOS_MANIFEST.json"
+DEFAULT_UPSTREAM_REPO = "novaspivack/eos"
+LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
+_SCAN_SKIP_DIRS = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".eos-site",
+    ".eos-board",
+    ".eos-chat",
+    ".eos-local",
+    "examples",
+    "eos",
+})
 
 # Optional modules: name -> folder under modules/ (installed to eos/modules/<name>/). Opt-in only.
 MODULES = {
@@ -33,6 +63,7 @@ PRESERVED_ON_UPGRADE = frozenset({
     "eos_repo_config.yaml",
     "eos_local_streams.yaml",
     "ENV_PREFIX",
+    "allowed_signers",
 })
 
 
@@ -218,6 +249,234 @@ def install_starter_epic(destination):
     return starter_dir
 
 
+def _is_excluded_from_manifest(rel_posix: str) -> bool:
+    parts = Path(rel_posix).parts
+    if "__pycache__" in parts:
+        return True
+    if rel_posix == MANIFEST_FILENAME or rel_posix in PRESERVED_ON_UPGRADE:
+        return True
+    if parts and parts[0] == "footers":
+        return True
+    return False
+
+
+def _shipped_rel_paths(target: Path) -> list[str]:
+    """Return sorted relative POSIX paths of shipped EOS files present in ``target``."""
+    candidates: set[str] = set()
+    for source in (ROOT / "framework").rglob("*"):
+        if "__pycache__" in source.parts or source.is_symlink() or not source.is_file():
+            continue
+        rel_posix = source.relative_to(ROOT / "framework").as_posix()
+        if not _is_excluded_from_manifest(rel_posix):
+            candidates.add(rel_posix)
+    for extra in ("EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
+        if not _is_excluded_from_manifest(extra):
+            candidates.add(extra)
+    for name in MODULES:
+        if (target / "modules" / name).is_dir():
+            for rel, _data in _module_files(name):
+                rel_posix = f"modules/{name}/{rel.as_posix()}"
+                if not _is_excluded_from_manifest(rel_posix):
+                    candidates.add(rel_posix)
+    out: list[str] = []
+    for rel_posix in sorted(candidates):
+        dest = target / rel_posix
+        if dest.is_file() and not dest.is_symlink():
+            out.append(rel_posix)
+    return out
+
+
+def _write_manifest(target: Path) -> Path:
+    """Atomically write ``<target>/EOS_MANIFEST.json`` recording SHA-256 digests of shipped files."""
+    file_sha256: dict[str, str] = {}
+    for rel_posix in _shipped_rel_paths(target):
+        data = (target / rel_posix).read_bytes()
+        file_sha256[rel_posix] = hashlib.sha256(data).hexdigest()
+    payload = {
+        "schema_version": 1,
+        "eos_version": EOS_VERSION,
+        "installed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "upstream_repo": DEFAULT_UPSTREAM_REPO,
+        "file_sha256": file_sha256,
+    }
+    manifest_path = target / MANIFEST_FILENAME
+    _atomic_copy_bytes(manifest_path, (json.dumps(payload, indent=2) + "\n").encode("utf-8"))
+    return manifest_path
+
+
+def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
+    """Refuse upgrade if shipped files under ``target`` were locally customized."""
+    manifest_path = target / MANIFEST_FILENAME
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"Cannot read {manifest_path}: {exc}. Pass --force to overwrite and regenerate {MANIFEST_FILENAME}."
+            ) from exc
+        file_sha256 = manifest.get("file_sha256") if isinstance(manifest, dict) else None
+        if not isinstance(file_sha256, dict):
+            raise ValueError(
+                f"Invalid {manifest_path} (missing 'file_sha256' mapping). Pass --force to overwrite and regenerate."
+            )
+        drifted: list[str] = []
+        for rel_posix, expected_sha in sorted(file_sha256.items()):
+            if not isinstance(rel_posix, str) or _is_excluded_from_manifest(rel_posix):
+                continue
+            cand = target / rel_posix
+            if cand.is_symlink() or not cand.is_file():
+                drifted.append(f"{rel_posix} (missing)")
+                continue
+            actual_sha = hashlib.sha256(cand.read_bytes()).hexdigest()
+            if actual_sha != expected_sha:
+                drifted.append(rel_posix)
+        if drifted:
+            raise ValueError(
+                "Refusing --upgrade: locally customized EOS file(s) differ from EOS_MANIFEST.json:\n"
+                + "\n".join(f"  - eos/{p}" for p in drifted)
+                + "\nKeep fork customizations in separate modules, or pass --force to overwrite."
+            )
+        return
+
+    # Pre-v0.7 install without EOS_MANIFEST.json: check git history for local edits to shipped eos/*.py files.
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(destination), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if top.returncode != 0 or not top.stdout.strip():
+        return
+    git_root = Path(top.stdout.strip()).resolve()
+    try:
+        eos_rel = target.resolve().relative_to(git_root).as_posix()
+    except ValueError:
+        return
+
+    try:
+        head_check = subprocess.run(
+            ["git", "-C", str(git_root), "log", "-n", "1", "--format=%H", "--", eos_rel],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if head_check.returncode != 0 or not head_check.stdout.strip():
+        return
+
+    log_proc = subprocess.run(
+        ["git", "-C", str(git_root), "log", "-n", "25", "--format=COMMIT:%H", "--name-only", "--", eos_rel],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    commits_touching_py: list[str] = []
+    touched_py_files: set[str] = set()
+    cur_commit: str | None = None
+    cur_has_py = False
+    prefix = eos_rel.rstrip("/") + "/"
+    for line in log_proc.stdout.splitlines():
+        if line.startswith("COMMIT:"):
+            if cur_commit and cur_has_py:
+                commits_touching_py.append(cur_commit)
+            cur_commit = line[len("COMMIT:"):].strip()
+            cur_has_py = False
+            continue
+        path_str = line.strip()
+        if not path_str or not path_str.startswith(prefix):
+            continue
+        rel_in_eos = path_str[len(prefix):]
+        if _is_excluded_from_manifest(rel_in_eos) or not rel_in_eos.endswith(".py"):
+            continue
+        cur_has_py = True
+        touched_py_files.add(path_str)
+    if cur_commit and cur_has_py:
+        commits_touching_py.append(cur_commit)
+
+    diff_proc = subprocess.run(
+        ["git", "-C", str(git_root), "diff", "--name-only", "HEAD", "--", eos_rel],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    dirty_py: list[str] = []
+    if diff_proc.returncode == 0:
+        for line in diff_proc.stdout.splitlines():
+            path_str = line.strip()
+            if not path_str.startswith(prefix):
+                continue
+            rel_in_eos = path_str[len(prefix):]
+            if not _is_excluded_from_manifest(rel_in_eos) and rel_in_eos.endswith(".py"):
+                dirty_py.append(path_str)
+
+    if len(commits_touching_py) > 1 or dirty_py:
+        modified_list = sorted(touched_py_files | set(dirty_py))
+        raise ValueError(
+            "Refusing --upgrade: EOS_MANIFEST.json is absent and git history shows local modifications to shipped eos/*.py files:\n"
+            + "\n".join(f"  - {p}" for p in modified_list)
+            + "\nKeep fork customizations in separate modules, or pass --force to overwrite and seed EOS_MANIFEST.json."
+        )
+
+
+def _parse_front_matter_meta(card_path: Path) -> dict:
+    try:
+        text = card_path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end_idx is None:
+        return {}
+    fm_lines = lines[1:end_idx]
+    try:
+        import yaml
+        loaded = yaml.safe_load("\n".join(fm_lines))
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        pass
+    out: dict = {}
+    for raw in fm_lines:
+        if not raw or raw[0].isspace() or raw.lstrip().startswith("#") or ":" not in raw:
+            continue
+        k, v = raw.split(":", 1)
+        out[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+def _find_active_in_progress_cards(destination: Path) -> list[tuple[str, str, str]]:
+    """Return ``[(epic_name, card_id, agent), ...]`` for active non-ledger ``in_progress`` cards."""
+    active: list[tuple[str, str, str]] = []
+    root = destination.resolve()
+    for dirpath, dirnames, _ in os.walk(root, followlinks=False):
+        cur = Path(dirpath)
+        if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+            for card_path in sorted((cur / "_eos" / "work").glob("*.md")):
+                meta = _parse_front_matter_meta(card_path)
+                if not meta:
+                    continue
+                status = str(meta.get("status") or "").strip().lower()
+                if status != "in_progress":
+                    continue
+                card_id = str(meta.get("id") or card_path.stem).strip()
+                stage = str(meta.get("stage") or "").strip().upper()
+                if not stage and "-" in card_id:
+                    stage = card_id.split("-", 1)[0].upper()
+                if stage in LEDGER_STAGES:
+                    continue
+                agent = str(meta.get("agent") or "(unassigned)").strip()
+                active.append((cur.name, card_id, agent))
+            dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIRS and d != "_eos"]
+            continue
+        dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIRS]
+    return active
+
+
 def install(destination, *, with_starter: bool = False, modules=()):
     modules = _resolve_modules(modules)
     destination = Path(destination).expanduser().resolve()
@@ -265,11 +524,16 @@ def install(destination, *, with_starter: bool = False, modules=()):
         enable_module_in_config(config, name)
     if with_starter:
         install_starter_epic(destination)
+    _write_manifest(target)
     return target
 
 
-def upgrade(destination, *, refresh_guide: bool = False, include_discipline: bool = True, modules=()):
+def upgrade(destination, *, refresh_guide: bool = False, include_discipline: bool = True, modules=(), force: bool = False):
     """Upgrade an existing ``<destination>/eos`` copy without touching project config or AGENTS.md.
+
+    Refuses loudly unless ``force=True`` if shipped files were locally customized (detected via
+    ``EOS_MANIFEST.json`` or pre-manifest git history) or if any non-ledger work card is
+    actively ``in_progress``.
 
     ``modules`` installs and enables optional modules (the only case in which the ``modules:`` line of
     ``eos_repo_config.yaml`` is added or rewritten); modules already in ``eos/modules/`` are refreshed either way.
@@ -279,6 +543,17 @@ def upgrade(destination, *, refresh_guide: bool = False, include_discipline: boo
     target = destination / 'eos'
     if not target.is_dir() or target.is_symlink():
         raise FileNotFoundError(f'Cannot upgrade: {target} does not exist. Run without --upgrade for a fresh install.')
+
+    if not force:
+        _check_manifest_or_git_drift(destination, target)
+        active_cards = _find_active_in_progress_cards(destination)
+        if active_cards:
+            details = "\n".join(f"  - {epic_name}/{cid} (agent: {agent})" for epic_name, cid, agent in active_cards)
+            raise ValueError(
+                "Refusing --upgrade while non-ledger work card(s) are actively in_progress:\n"
+                + details
+                + "\nWait for active agents to release, run `python3 eos/epic.py reclaim` for abandoned locks, or pass --force."
+            )
 
     updated: list[str] = []
     preserved: list[str] = []
@@ -342,7 +617,8 @@ def upgrade(destination, *, refresh_guide: bool = False, include_discipline: boo
         _atomic_copy_bytes(guide, guide_data)
         updated.append('AGENTS.eos.example.md')
 
-    return {'target': target, 'updated': updated, 'preserved': preserved}
+    manifest_path = _write_manifest(target)
+    return {'target': target, 'updated': updated, 'preserved': preserved, 'manifest': manifest_path}
 
 
 if __name__ == '__main__':
@@ -350,6 +626,7 @@ if __name__ == '__main__':
     p.add_argument('--destination', type=Path, required=True)
     p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/EOS_HOME.md')
     p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
+    p.add_argument('--force', action='store_true', help='with --upgrade, proceed even if shipped files were locally modified or non-ledger cards are in_progress')
     p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.eos.example.md (never touches AGENTS.md)')
     p.add_argument('--with-discipline', action='store_true', help='deprecated no-op (EPIC_DEVELOPMENT_DISCIPLINE.md is now installed/updated by default on --upgrade)')
     p.add_argument('--skip-discipline', action='store_true', help='with --upgrade, do not install or update eos/EPIC_DEVELOPMENT_DISCIPLINE.md')
@@ -359,7 +636,13 @@ if __name__ == '__main__':
     args = p.parse_args()
     try:
         if args.upgrade:
-            res = upgrade(args.destination, refresh_guide=args.refresh_guide, include_discipline=not args.skip_discipline, modules=args.with_module)
+            res = upgrade(
+                args.destination,
+                refresh_guide=args.refresh_guide,
+                include_discipline=not args.skip_discipline,
+                modules=args.with_module,
+                force=args.force,
+            )
             for n in _resolve_modules(args.with_module):
                 print(f"Module {n} installed and enabled. Add this line to the repo's agent instructions "
                       f"(AGENTS.md / CLAUDE.md / .cursor/rules):\n  {MODULE_POINTERS[n]}")

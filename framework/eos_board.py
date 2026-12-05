@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import copy
 import fnmatch
 import functools
 import getpass
@@ -36,10 +37,11 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import yaml
 
@@ -51,6 +53,10 @@ except ImportError:  # pragma: no cover - Windows fallback
 from _atomic import atomic_write_json, atomic_write_text
 import eos_config
 import eos_security
+try:
+    import eos_device
+except ImportError:  # pragma: no cover
+    eos_device = None  # type: ignore[assignment]
 
 BOARD_DIR_NAME = ".eos-board"
 DEFAULT_PRESENCE_TTL_SECONDS = 1800
@@ -185,16 +191,58 @@ def _is_wildcard_all_path(raw_path: str) -> bool:
     return raw in WILDCARD_ALL_PATHS or norm in WILDCARD_ALL_PATHS
 
 
+_BOARD_FILE_CACHE_LOCK = threading.Lock()
+_BOARD_FILE_CACHE: dict[str, tuple[tuple[int, int, int], Any]] = {}
+_DEVICE_PROFILE_CACHE: dict[str, tuple[float, tuple[Any, Any], dict[str, Any]]] = {}
+_MAX_BOARD_FILE_CACHE = 512
+
+
+def _read_cached_file(
+    path: Path,
+    parser: Callable[[str], tuple[bool, Any]],
+) -> Any | None:
+    """Read and parse ``path`` using an in-memory ``(st_mtime_ns, st_size, st_ino)`` cache."""
+    try:
+        st = path.stat()
+    except OSError:
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
+        return None
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _BOARD_FILE_CACHE.get(key)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+    try:
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    cacheable, parsed = parser(raw_text)
+    if cacheable:
+        with _BOARD_FILE_CACHE_LOCK:
+            if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
+                oldest_key = next(iter(_BOARD_FILE_CACHE))
+                _BOARD_FILE_CACHE.pop(oldest_key, None)
+            _BOARD_FILE_CACHE[key] = (sig, parsed)
+    return parsed
+
+
 def _load_repo_cfg(repo_root: Path | None) -> dict[str, Any]:
     if repo_root is not None:
         cfg_file = Path(repo_root).expanduser().resolve() / "eos" / "eos_repo_config.yaml"
         if cfg_file.is_file():
-            try:
-                loaded = eos_config.yaml_safe_load(cfg_file.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    return loaded
-            except (OSError, yaml.YAMLError):
-                return {}
+            def _parse_cfg(raw_text: str) -> tuple[bool, dict[str, Any]]:
+                try:
+                    loaded = eos_config.yaml_safe_load(raw_text)
+                    if isinstance(loaded, dict):
+                        return True, loaded
+                except yaml.YAMLError:
+                    pass
+                return False, {}
+
+            res = _read_cached_file(cfg_file, _parse_cfg)
+            return copy.deepcopy(res) if isinstance(res, dict) else {}
     if repo_root is None or os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip():
         try:
             loaded = eos_config.load_config()
@@ -464,9 +512,12 @@ def resolve_primary_repo_root(start: Path | str) -> Path:
 
 
 def clear_caches() -> None:
-    """Clear path and user resolution caches (for tests or post-worktree-mutation calls)."""
+    """Clear path, user, and board file caches (for tests or post-worktree-mutation calls)."""
     _resolve_primary_repo_root_cached.cache_clear()
     _current_user_cached.cache_clear()
+    with _BOARD_FILE_CACHE_LOCK:
+        _BOARD_FILE_CACHE.clear()
+        _DEVICE_PROFILE_CACHE.clear()
 
 
 def board_dir(repo_root: Path | str) -> Path:
@@ -619,16 +670,21 @@ def _normalize_role(role: str | None) -> str | None:
 
 def _load_presence_unlocked(bdir: Path) -> dict[str, dict[str, Any]]:
     path = _presence_path(bdir)
-    if not path.is_file():
+
+    def _parse(raw_text: str) -> tuple[bool, dict[str, dict[str, Any]]]:
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError:
+            return False, {}
+        sessions = data.get("sessions") if isinstance(data, dict) else None
+        if not isinstance(sessions, dict):
+            return False, {}
+        return True, {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
+
+    cached = _read_cached_file(path, _parse)
+    if not isinstance(cached, dict):
         return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    sessions = data.get("sessions") if isinstance(data, dict) else None
-    if not isinstance(sessions, dict):
-        return {}
-    return {str(k): v for k, v in sessions.items() if isinstance(v, dict)}
+    return {k: dict(v) for k, v in cached.items()}
 
 
 def _save_presence_unlocked(bdir: Path, sessions: dict[str, dict[str, Any]]) -> None:
@@ -660,7 +716,19 @@ def _quarantine_corrupt_file(path: Path) -> Path | None:
 def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
     path = _messages_path(bdir)
     if not path.is_file():
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
         return []
+    try:
+        st = path.stat()
+    except OSError:
+        return []
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _BOARD_FILE_CACHE.get(key)
+        if hit is not None and hit[0] == sig and isinstance(hit[1], list):
+            return [dict(m) for m in hit[1]]
     out: list[dict[str, Any]] = []
     try:
         raw_text = path.read_text(encoding="utf-8", errors="replace")
@@ -684,10 +752,17 @@ def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
             had_corrupt = True
     if had_corrupt:
         _quarantine_corrupt_file(path)
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(key, None)
         if out:
             body = "".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in out)
             atomic_write_text(path, body, encoding="utf-8")
-    return out
+        return out
+    with _BOARD_FILE_CACHE_LOCK:
+        if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
+            _BOARD_FILE_CACHE.pop(next(iter(_BOARD_FILE_CACHE)), None)
+        _BOARD_FILE_CACHE[key] = (sig, out)
+    return [dict(m) for m in out]
 
 
 def _default_control_state() -> dict[str, Any]:
@@ -767,48 +842,60 @@ def _load_control_readonly(path: Path) -> dict[str, Any]:
     """Read control.json without mutating disk (safe for lock-free watch_board polling)."""
     base = _default_control_state()
     if not path.is_file():
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
         return base
+
+    def _parse(raw_text: str) -> tuple[bool, dict[str, Any]]:
+        if not raw_text.strip():
+            return True, _default_control_state()
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            return False, _fail_closed_control_state(
+                f"Corrupt control.json ({exc}); fail-closed pause active"
+            )
+        if not isinstance(data, dict):
+            return False, _fail_closed_control_state(
+                f"Non-object control.json ({type(data).__name__}); fail-closed pause active"
+            )
+        return True, _coerce_control_dict(data)
+
     try:
-        raw_text = path.read_text(encoding="utf-8", errors="replace")
+        cached = _read_cached_file(path, _parse)
     except OSError as exc:
         return _fail_closed_control_state(f"Unreadable control.json ({exc}); fail-closed pause active")
-    if not raw_text.strip():
-        return base
-    try:
-        data = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
-        return _fail_closed_control_state(
-            f"Corrupt control.json ({exc}); fail-closed pause active"
-        )
-    if not isinstance(data, dict):
-        return _fail_closed_control_state(
-            f"Non-object control.json ({type(data).__name__}); fail-closed pause active"
-        )
-    return _coerce_control_dict(data)
+    if cached is None:
+        return _fail_closed_control_state("Unreadable control.json; fail-closed pause active") if path.is_file() else base
+    return _coerce_control_dict(cached)
 
 
 def _read_messages_readonly(path: Path) -> list[dict[str, Any]]:
     """Read messages.jsonl without mutating disk (safe for lock-free watch_board polling)."""
-    if not path.is_file():
+    def _parse(raw_text: str) -> tuple[bool, list[dict[str, Any]]]:
+        if not raw_text.strip():
+            return True, []
+        out: list[dict[str, Any]] = []
+        had_corrupt = False
+        for line in raw_text.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                had_corrupt = True
+                continue
+            if isinstance(obj, dict) and obj.get("id"):
+                out.append(obj)
+            else:
+                had_corrupt = True
+        return (not had_corrupt), out
+
+    cached = _read_cached_file(path, _parse)
+    if not isinstance(cached, list):
         return []
-    try:
-        raw_text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    if not raw_text.strip():
-        return []
-    out: list[dict[str, Any]] = []
-    for line in raw_text.splitlines():
-        s = line.strip()
-        if not s:
-            continue
-        try:
-            obj = json.loads(s)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(obj, dict) and obj.get("id"):
-            out.append(obj)
-    return out
+    return [dict(m) for m in cached]
 
 
 def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
@@ -848,13 +935,16 @@ def _save_control_unlocked(bdir: Path, control: dict[str, Any]) -> None:
 
 def _load_archive_index_raw_unlocked(bdir: Path) -> dict[str, Any]:
     path = _archive_index_path(bdir)
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return data if isinstance(data, dict) else {}
+
+    def _parse(raw_text: str) -> tuple[bool, dict[str, Any]]:
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError:
+            return False, {}
+        return (isinstance(data, dict), data if isinstance(data, dict) else {})
+
+    cached = _read_cached_file(path, _parse)
+    return copy.deepcopy(cached) if isinstance(cached, dict) else {}
 
 
 def _load_archive_index_unlocked(bdir: Path) -> list[dict[str, Any]]:
@@ -1008,13 +1098,20 @@ def _save_messages_unlocked(bdir: Path, messages: list[dict[str, Any]]) -> None:
 
 def _load_cursors_unlocked(bdir: Path) -> dict[str, dict[str, str]]:
     path = _cursors_path(bdir)
-    if not path.is_file():
+
+    def _parse(raw_text: str) -> tuple[bool, dict[str, dict[str, str]]]:
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError:
+            return False, {}
+        if not isinstance(data, dict):
+            return False, {}
+        return True, {str(k): v for k, v in data.items() if isinstance(v, dict)}
+
+    cached = _read_cached_file(path, _parse)
+    if not isinstance(cached, dict):
         return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return {str(k): v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+    return {k: dict(v) for k, v in cached.items()}
 
 
 def _save_cursors_unlocked(bdir: Path, cursors: dict[str, dict[str, str]]) -> None:
@@ -1030,7 +1127,19 @@ def _load_user_registry_unlocked(bdir: Path) -> dict[str, Any]:
     path = _users_path(bdir)
     empty: dict[str, Any] = {"schema_version": 1, "updated_at": None, "users": {}}
     if not path.is_file():
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
         return empty
+    try:
+        st = path.stat()
+    except OSError:
+        return empty
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _BOARD_FILE_CACHE.get(key)
+        if hit is not None and hit[0] == sig and isinstance(hit[1], dict):
+            return copy.deepcopy(hit[1])
     try:
         raw_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1046,11 +1155,16 @@ def _load_user_registry_unlocked(bdir: Path) -> dict[str, Any]:
         _quarantine_corrupt_file(path)
         return empty
     users = {str(k): dict(v) for k, v in data["users"].items() if isinstance(v, dict)}
-    return {
+    parsed = {
         "schema_version": int(data.get("schema_version") or 1),
         "updated_at": data.get("updated_at"),
         "users": users,
     }
+    with _BOARD_FILE_CACHE_LOCK:
+        if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
+            _BOARD_FILE_CACHE.pop(next(iter(_BOARD_FILE_CACHE)), None)
+        _BOARD_FILE_CACHE[key] = (sig, parsed)
+    return copy.deepcopy(parsed)
 
 
 def _save_user_registry_unlocked(bdir: Path, reg: dict[str, Any]) -> None:
@@ -1280,7 +1394,19 @@ def _load_moderation_unlocked(bdir: Path) -> dict[str, Any]:
     path = _moderation_path(bdir)
     empty: dict[str, Any] = {"schema_version": 1, "updated_at": None, "items": {}}
     if not path.is_file():
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
         return empty
+    try:
+        st = path.stat()
+    except OSError:
+        return empty
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _BOARD_FILE_CACHE.get(key)
+        if hit is not None and hit[0] == sig and isinstance(hit[1], dict):
+            return copy.deepcopy(hit[1])
     try:
         raw_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1296,11 +1422,16 @@ def _load_moderation_unlocked(bdir: Path) -> dict[str, Any]:
         _quarantine_corrupt_file(path)
         return empty
     items = {str(k): dict(v) for k, v in data["items"].items() if isinstance(v, dict)}
-    return {
+    parsed = {
         "schema_version": int(data.get("schema_version") or 1),
         "updated_at": data.get("updated_at"),
         "items": items,
     }
+    with _BOARD_FILE_CACHE_LOCK:
+        if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
+            _BOARD_FILE_CACHE.pop(next(iter(_BOARD_FILE_CACHE)), None)
+        _BOARD_FILE_CACHE[key] = (sig, parsed)
+    return copy.deepcopy(parsed)
 
 
 def _save_moderation_unlocked(bdir: Path, data: dict[str, Any]) -> None:
@@ -1479,7 +1610,19 @@ def _write_quarantine_records_unlocked(bdir: Path, records: list[dict[str, Any]]
 def _load_reservations_unlocked(bdir: Path) -> dict[str, dict[str, Any]]:
     path = _reservations_path(bdir)
     if not path.is_file():
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
         return {}
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _BOARD_FILE_CACHE.get(key)
+        if hit is not None and hit[0] == sig and isinstance(hit[1], dict):
+            return {k: dict(v) for k, v in hit[1].items()}
     try:
         raw_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1495,7 +1638,12 @@ def _load_reservations_unlocked(bdir: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, dict):
         _quarantine_corrupt_file(path)
         return {}
-    return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+    parsed = {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+    with _BOARD_FILE_CACHE_LOCK:
+        if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
+            _BOARD_FILE_CACHE.pop(next(iter(_BOARD_FILE_CACHE)), None)
+        _BOARD_FILE_CACHE[key] = (sig, parsed)
+    return {k: dict(v) for k, v in parsed.items()}
 
 
 def _save_reservations_unlocked(bdir: Path, reservations: dict[str, dict[str, Any]]) -> None:
@@ -1980,6 +2128,7 @@ def post_message(
     approval_state: str | None = None,
     checkin_state: str | None = None,
     queue_rev: str | None = None,
+    needs_human: bool | None = None,
     _from_pause_control: bool = False,
 ) -> dict[str, Any]:
     """Append a cross-session message atomically (enforcing messaging policy, pause check-ins, & moderation)."""
@@ -2103,6 +2252,8 @@ def post_message(
         }
         if queue_rev is not None and str(queue_rev).strip():
             entry["queue_rev"] = str(queue_rev).strip()
+        if needs_human is not None:
+            entry["needs_human"] = bool(needs_human)
         if eff_uid:
             entry["from_uid"] = eff_uid
 
@@ -2808,6 +2959,11 @@ def _resolve_control_actor(root: Path, by: str) -> tuple[str, str, int, dict[str
     member = eos_config.find_team_member(team_cfg, handle=clean_by) or eos_config.find_team_member(
         team_cfg, uid=clean_by
     )
+    if member is None:
+        reg = _load_user_registry_unlocked(board_dir(root))
+        reg_rec = _find_registry_user(reg, handle=clean_by, uid=clean_by)
+        if reg_rec is not None and reg_rec.get("uid"):
+            member = eos_config.find_team_member(team_cfg, uid=str(reg_rec["uid"]))
     if member is None and clean_by.lower() == "owner":
         ident = eos_config.resolve_local_identity(root, cfg)
         actor_handle = str(ident.get("handle") or clean_by).strip()
@@ -2972,6 +3128,310 @@ def ack_messages(
         cursors[cursor_key] = state
         _save_cursors_unlocked(bdir, cursors)
         return state
+
+
+def _msg_targets_tokens(msg: dict[str, Any], tokens: set[str]) -> bool:
+    if not tokens:
+        return False
+    raw_to = str(msg.get("to") or "").strip()
+    if not raw_to:
+        return False
+    norm_to = raw_to.lstrip("@").lower()
+    if norm_to in tokens:
+        return True
+    for tok in re.findall(r"@([a-zA-Z0-9_-]+)", raw_to.lower()):
+        if tok in tokens:
+            return True
+    return False
+
+
+def _is_human_authored_msg(msg: dict[str, Any]) -> bool:
+    stype = str(msg.get("sender_type") or "").strip().lower()
+    if stype in ("human_owner", "human_collaborator"):
+        return True
+    fa = str(msg.get("from_agent") or "").strip().lower()
+    return stype != "agent" and fa in ("owner", "leader")
+
+
+def _resolve_human_attention_identity(
+    bdir: Path,
+    root: Path,
+    *,
+    handle: str,
+    uid: str = "",
+    aliases: list[str] | tuple[str, ...] | set[str] | None = None,
+    team_cfg: dict[str, Any] | None = None,
+    users_reg: dict[str, Any] | None = None,
+) -> tuple[str, str, str, set[str], set[str], set[str]]:
+    eff_team = team_cfg if team_cfg is not None else eos_config.load_team_config(_load_repo_cfg(root))
+    reg = users_reg if users_reg is not None else _load_user_registry_unlocked(bdir)
+    clean_handle = str(handle or "").strip().lstrip("@")
+    clean_uid = str(uid or "").strip()
+
+    reg_rec = None
+    if clean_uid:
+        reg_rec = _find_registry_user(reg, uid=clean_uid)
+    if reg_rec is None and clean_handle:
+        reg_rec = _find_registry_user(reg, handle=clean_handle)
+    team_rec = (
+        eos_config.find_team_member(eff_team, uid=clean_uid, handle=clean_handle)
+        if eff_team.get("members") and (clean_uid or clean_handle)
+        else None
+    )
+
+    eff_uid = clean_uid or str((reg_rec or {}).get("uid") or (team_rec or {}).get("uid") or "").strip()
+    eff_handle = clean_handle or str((reg_rec or {}).get("handle") or (team_rec or {}).get("handle") or "owner").strip()
+    cursor_key = f"human:{eff_uid or eff_handle}"
+
+    own_tokens: set[str] = set()
+    for val in (eff_handle, eff_uid):
+        tok = str(val or "").strip().lstrip("@").lower()
+        if tok:
+            own_tokens.add(tok)
+    for extra in (aliases or ()):
+        tok = str(extra or "").strip().lstrip("@").lower()
+        if tok:
+            own_tokens.add(tok)
+    for rec in (reg_rec, team_rec):
+        if isinstance(rec, dict):
+            for val in (
+                rec.get("uid"),
+                rec.get("handle"),
+                *(rec.get("aliases") or []),
+                *(rec.get("previous_handles") or []),
+            ):
+                tok = str(val or "").strip().lstrip("@").lower()
+                if tok:
+                    own_tokens.add(tok)
+
+    target_tokens = set(own_tokens) | {"owner", "leader", "humans"}
+
+    all_human_tokens = set(target_tokens)
+    for member in eff_team.get("members") or []:
+        if isinstance(member, dict):
+            for val in (member.get("uid"), member.get("handle"), *(member.get("aliases") or [])):
+                tok = str(val or "").strip().lstrip("@").lower()
+                if tok:
+                    all_human_tokens.add(tok)
+    for rec in (reg.get("users") or {}).values():
+        if isinstance(rec, dict):
+            for val in (
+                rec.get("uid"),
+                rec.get("handle"),
+                *(rec.get("aliases") or []),
+                *(rec.get("previous_handles") or []),
+            ):
+                tok = str(val or "").strip().lstrip("@").lower()
+                if tok:
+                    all_human_tokens.add(tok)
+
+    return eff_handle, eff_uid, cursor_key, own_tokens, target_tokens, all_human_tokens
+
+
+def _collect_human_attention_from_state(
+    root: Path,
+    bdir: Path,
+    *,
+    handle: str,
+    uid: str = "",
+    aliases: list[str] | tuple[str, ...] | set[str] | None = None,
+    messages: list[dict[str, Any]],
+    control: dict[str, Any],
+    cursors: dict[str, dict[str, str]],
+    team_cfg: dict[str, Any],
+    protected_paths: tuple[str, ...],
+    users_reg: dict[str, Any],
+) -> dict[str, Any]:
+    eff_handle, eff_uid, cursor_key, own_tokens, target_tokens, all_human_tokens = _resolve_human_attention_identity(
+        bdir,
+        root,
+        handle=handle,
+        uid=uid,
+        aliases=aliases,
+        team_cfg=team_cfg,
+        users_reg=users_reg,
+    )
+    fallback_key = f"human:{eff_handle}"
+    cur = cursors.get(cursor_key) or cursors.get(fallback_key) or {}
+    cursor_ts = cur.get("last_read_ts")
+    cursor_id = cur.get("last_read_id")
+    cursor_idx = next((i for i, m in enumerate(messages) if m.get("id") == cursor_id), None) if cursor_id else None
+
+    paused_at_dt = _parse_iso(control.get("paused_at"))
+
+    human_thread_ids: set[str] = set()
+    human_msg_ids: set[str] = set()
+    for msg in messages:
+        if _is_human_authored_msg(msg) or _msg_targets_tokens(msg, all_human_tokens):
+            tid = str(msg.get("thread_id") or msg.get("id") or "").strip()
+            mid = str(msg.get("id") or "").strip()
+            if tid:
+                human_thread_ids.add(tid)
+            if mid:
+                human_msg_ids.add(mid)
+
+    items: list[dict[str, Any]] = []
+    for idx, msg in enumerate(messages):
+        reasons: list[str] = []
+        if _msg_targets_tokens(msg, target_tokens):
+            reasons.append("direct")
+
+        tid = str(msg.get("thread_id") or "").strip()
+        rid = str(msg.get("reply_to") or "").strip()
+        is_reply = bool(rid) or (bool(tid) and tid != str(msg.get("id") or "").strip())
+        if is_reply and ((tid and tid in human_thread_ids) or (rid and rid in human_msg_ids)):
+            reasons.append("human_thread")
+
+        kind = str(msg.get("kind") or "note").strip().lower()
+        stype = str(msg.get("sender_type") or "agent").strip().lower()
+        if kind == "checkin" and stype == "agent" and paused_at_dt is not None:
+            msg_dt = _parse_iso(msg.get("ts"))
+            if msg_dt is not None and msg_dt >= paused_at_dt:
+                reasons.append("pause_checkin")
+
+        if kind == "escalation":
+            reasons.append("escalation")
+        if bool(msg.get("needs_human")):
+            reasons.append("needs_human")
+
+        if not reasons:
+            continue
+
+        is_own = False
+        if stype in ("human_owner", "human_collaborator") or (
+            stype != "agent" and str(msg.get("from_agent") or "").strip().lower() in own_tokens
+        ):
+            sender_toks = {
+                str(msg.get("from_agent") or "").strip().lstrip("@").lower(),
+                str(msg.get("from_user") or "").strip().lstrip("@").lower(),
+                str(msg.get("from_uid") or "").strip().lstrip("@").lower(),
+            } - {""}
+            is_own = bool(sender_toks & own_tokens)
+
+        is_unread = (not is_own) and (
+            not _is_msg_before_cursor(
+                msg,
+                idx,
+                cursor_ts=cursor_ts,
+                cursor_id=cursor_id,
+                cursor_idx=cursor_idx,
+            )
+        )
+        enriched = _enrich_message_for_read(
+            msg,
+            team_cfg=team_cfg,
+            local_handle=eff_handle,
+            protected_paths=protected_paths,
+            fence=False,
+        )
+        enriched["attention_reasons"] = reasons
+        enriched["unread"] = is_unread
+        enriched["is_own"] = is_own
+        items.append(enriched)
+
+    unread_count = sum(1 for it in items if it.get("unread"))
+    return {
+        "handle": eff_handle,
+        "uid": eff_uid,
+        "cursor_key": cursor_key,
+        "last_read_id": cursor_id or "",
+        "last_read_ts": cursor_ts or "",
+        "items": items,
+        "unread_count": unread_count,
+        "total_count": len(items),
+    }
+
+
+def collect_human_attention(
+    repo_root: Path | str,
+    handle: str,
+    *,
+    uid: str = "",
+    aliases: list[str] | tuple[str, ...] | set[str] | None = None,
+) -> dict[str, Any]:
+    """Collect messages requiring human attention and compute ``unread_count`` via ``human:<uid or handle>`` cursor."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    cfg = _load_repo_cfg(root)
+    team_cfg = eos_config.load_team_config(cfg)
+    protected_paths = eos_config.get_protected_paths(cfg)
+    messages = _read_messages_readonly(_messages_path(bdir))
+    control = _load_control_readonly(_control_path(bdir))
+    cursors = _load_cursors_unlocked(bdir)
+    users_reg = _load_user_registry_unlocked(bdir)
+    return _collect_human_attention_from_state(
+        root,
+        bdir,
+        handle=handle,
+        uid=uid,
+        aliases=aliases,
+        messages=messages,
+        control=control,
+        cursors=cursors,
+        team_cfg=team_cfg,
+        protected_paths=protected_paths,
+        users_reg=users_reg,
+    )
+
+
+def ack_human_attention(
+    repo_root: Path | str,
+    handle: str,
+    *,
+    uid: str = "",
+    up_to_id: str | None = None,
+) -> dict[str, Any]:
+    """Advance the human attention cursor in ``.eos-board/cursors.json`` under ``human:<uid or handle>``."""
+    clean_handle = str(handle or "").strip().lstrip("@")
+    if not clean_handle and not str(uid or "").strip():
+        raise ValueError("handle or uid is required to acknowledge human attention")
+    root = resolve_primary_repo_root(repo_root)
+    cfg = _load_repo_cfg(root)
+    team_cfg = eos_config.load_team_config(cfg)
+    protected_paths = eos_config.get_protected_paths(cfg)
+
+    with board_lock(root) as bdir:
+        messages = _load_messages_unlocked(bdir)
+        control = _load_control_unlocked(bdir)
+        cursors = _load_cursors_unlocked(bdir)
+        users_reg = _load_user_registry_unlocked(bdir)
+        eff_handle, eff_uid, cursor_key, _, _, _ = _resolve_human_attention_identity(
+            bdir,
+            root,
+            handle=clean_handle,
+            uid=uid,
+            team_cfg=team_cfg,
+            users_reg=users_reg,
+        )
+        target: dict[str, Any] | None = None
+        if up_to_id:
+            target = next((m for m in messages if m.get("id") == up_to_id), None)
+        elif messages:
+            target = messages[-1]
+        state = {
+            "last_read_id": str(target.get("id") or "") if target else "",
+            "last_read_ts": str(target.get("ts") or _utc_iso()) if target else _utc_iso(),
+        }
+        cursors[cursor_key] = state
+        _save_cursors_unlocked(bdir, cursors)
+        att = _collect_human_attention_from_state(
+            root,
+            bdir,
+            handle=eff_handle,
+            uid=eff_uid,
+            messages=messages,
+            control=control,
+            cursors=cursors,
+            team_cfg=team_cfg,
+            protected_paths=protected_paths,
+            users_reg=users_reg,
+        )
+        return {
+            "cursor_key": cursor_key,
+            "last_read_id": state["last_read_id"],
+            "last_read_ts": state["last_read_ts"],
+            "unread_human_count": att["unread_count"],
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -3943,20 +4403,48 @@ def _compute_board_hash(
     reservations: list[dict[str, Any]],
     control: dict[str, Any],
     archives: list[dict[str, Any]],
+    *,
+    unread_human_count: int = 0,
+    moderation_queue: list[dict[str, Any]] | None = None,
+    invites: list[dict[str, Any]] | None = None,
 ) -> str:
     payload = json.dumps(
         {
-            "p": [(p.get("key"), p.get("status"), p.get("card"), p.get("last_seen"), p.get("owns_paths")) for p in presence],
-            "c": [(p.get("key"), p.get("last_card"), p.get("released_at") or p.get("last_seen")) for p in recently_completed],
+            "p": [(p.get("key"), p.get("status"), p.get("card"), p.get("owns_paths")) for p in presence],
+            "c": [(p.get("key"), p.get("last_card"), p.get("released_at")) for p in recently_completed],
             "m": [m.get("id") for m in messages],
             "r": [(r.get("key"), r.get("agent"), r.get("expires_at")) for r in reservations],
-            "ctrl": (bool(control.get("paused")), control.get("updated_at"), control.get("reason")),
+            "ctrl": (bool(control.get("paused")), control.get("pause_epoch"), control.get("updated_at"), control.get("reason")),
             "a": [a.get("id") for a in archives],
+            "h": unread_human_count,
+            "mod": [(it.get("id"), it.get("approval_state")) for it in (moderation_queue or [])],
+            "inv": [(it.get("invite_id"), it.get("status")) for it in (invites or [])],
         },
         sort_keys=True,
         ensure_ascii=False,
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:12]
+
+
+def _get_cached_device_profile(root: Path) -> dict[str, Any]:
+    if eos_device is None:
+        return {"cpu_cores": os.cpu_count() or 1, "max_tier": "unrestricted", "docker_available": None}
+    gpath = eos_device.global_profile_path()
+    lpath = eos_device.local_profile_path(root)
+    gsig = _file_stat_sig(gpath)
+    lsig = _file_stat_sig(lpath)
+    key = str(root)
+    now_mono = time.monotonic()
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _DEVICE_PROFILE_CACHE.get(key)
+        if hit is not None:
+            cached_ts, cached_sigs, cached_prof = hit
+            if cached_sigs == (gsig, lsig) and (gsig is not None or lsig is not None or (now_mono - cached_ts) < 30.0):
+                return copy.deepcopy(cached_prof)
+    prof = eos_device.load_effective_device_profile(root, allow_detect=False)
+    with _BOARD_FILE_CACHE_LOCK:
+        _DEVICE_PROFILE_CACHE[key] = (now_mono, (gsig, lsig), copy.deepcopy(prof))
+    return prof
 
 
 def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
@@ -3982,6 +4470,10 @@ def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
     if isinstance(data.get("control"), dict):
         control.update({k: data["control"][k] for k in control if k in data["control"]})
     archives = [dict(a) for a in (data.get("archives") or []) if isinstance(a, dict)]
+    mod_queue = [dict(m) for m in (data.get("moderation_queue") or []) if isinstance(m, dict)]
+    invites = [dict(i) for i in (data.get("invites") or []) if isinstance(i, dict)]
+    human_att = [dict(h) for h in (data.get("human_attention_items") or []) if isinstance(h, dict)]
+    unread_human = int(data.get("unread_human_count") if data.get("unread_human_count") is not None else sum(1 for h in human_att if h.get("unread")))
     return {
         "active_count": sum(1 for p in presence if p.get("is_active")),
         "presence": presence,
@@ -3994,8 +4486,53 @@ def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
         "archives": archives,
         "archived_messages_count": sum(int(a.get("count") or 0) for a in archives),
         "archive_index_path": f"{BOARD_DIR_NAME}/archive/index.json",
-        "board_hash": _compute_board_hash(presence, completed, messages, reservations, control, archives),
+        "unread_human_count": unread_human,
+        "human_attention_items": human_att,
+        "moderation_queue": mod_queue,
+        "moderation_queue_count": sum(1 for it in mod_queue if str(it.get("approval_state") or "").lower() == "pending_moderation"),
+        "users": dict(data.get("users") or {}),
+        "invites": invites,
+        "invites_count": sum(1 for it in invites if str(it.get("status") or "pending").lower() == "pending"),
+        "local_identity": dict(data.get("local_identity") or {"uid": "owner", "handle": "owner", "display_name": "Owner", "role": "leader", "source": "seed"}),
+        "team_config": dict(data.get("team_config") or eos_config._default_solo_team_config()),
+        "reclaim_config": dict(data.get("reclaim_config") or eos_config.load_reclaim_config(None)),
+        "device_profile": dict(data.get("device_profile") or {}),
+        "board_hash": _compute_board_hash(
+            presence,
+            completed,
+            messages,
+            reservations,
+            control,
+            archives,
+            unread_human_count=unread_human,
+            moderation_queue=mod_queue,
+            invites=invites,
+        ),
     }
+
+
+def _resolve_effective_local_identity(
+    root: Path,
+    bdir: Path,
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve local identity and overlay any renamed active handle from ``users.json``."""
+    eff_cfg = cfg if cfg is not None else _load_repo_cfg(root)
+    ident = eos_config.resolve_local_identity(root, eff_cfg)
+    reg = _load_user_registry_unlocked(bdir)
+    reg_rec = _find_registry_user(
+        reg,
+        uid=str(ident.get("uid") or ""),
+        handle=str(ident.get("handle") or ""),
+    )
+    if reg_rec is not None:
+        reg_handle = str(reg_rec.get("handle") or "").strip()
+        if reg_handle:
+            ident = dict(ident)
+            ident["handle"] = reg_handle
+            if reg_rec.get("display_name"):
+                ident["display_name"] = str(reg_rec["display_name"])
+    return ident
 
 
 def collect_board_snapshot(
@@ -4021,8 +4558,14 @@ def collect_board_snapshot(
     bdir = board_dir(root)
     active = list_presence(root, ttl_seconds=ttl_seconds, include_inactive=False)
     completed = list_completed_presence(root)
-    all_active_msgs = _load_messages_unlocked(bdir) if _messages_path(bdir).is_file() else []
-    _, team_cfg, eff_local, protected_paths = _resolve_read_security_ctx(root)
+    all_active_msgs = _read_messages_readonly(_messages_path(bdir)) if _messages_path(bdir).is_file() else []
+    repo_cfg = _load_repo_cfg(root)
+    team_cfg = eos_config.load_team_config(repo_cfg)
+    reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+    protected_paths = eos_config.get_protected_paths(repo_cfg)
+    local_identity = _resolve_effective_local_identity(root, bdir, repo_cfg)
+    eff_local = str(local_identity.get("handle") or "").strip() or "owner"
+    eff_uid = str(local_identity.get("uid") or "").strip()
     messages = [
         _enrich_message_for_read(
             m,
@@ -4034,8 +4577,30 @@ def collect_board_snapshot(
         for m in all_active_msgs[-max(1, message_limit):]
     ]
     reservations = list_reservations(root, include_expired=False)
-    control = _load_control_unlocked(bdir)
+    control = _load_control_readonly(_control_path(bdir))
     archives = list_archives(root)
+    cursors = _load_cursors_unlocked(bdir)
+    users_reg = _load_user_registry_unlocked(bdir)
+    human_att = _collect_human_attention_from_state(
+        root,
+        bdir,
+        handle=eff_local,
+        uid=eff_uid,
+        messages=all_active_msgs,
+        control=control,
+        cursors=cursors,
+        team_cfg=team_cfg,
+        protected_paths=protected_paths,
+        users_reg=users_reg,
+    )
+    mod_queue = list_moderation_queue(root)
+    all_active_invites = list_invites(root, include_expired=False)
+    invites = [
+        inv
+        for inv in all_active_invites
+        if str(inv.get("status") or "pending").strip().lower() in ("pending", "join_requested")
+    ]
+    device_profile = _get_cached_device_profile(root)
     return {
         "active_count": len(active),
         "presence": active,
@@ -4048,7 +4613,32 @@ def collect_board_snapshot(
         "archives": archives,
         "archived_messages_count": sum(int(a.get("count") or 0) for a in archives),
         "archive_index_path": f"{BOARD_DIR_NAME}/archive/index.json",
-        "board_hash": _compute_board_hash(active, completed, messages, reservations, control, archives),
+        "unread_human_count": human_att["unread_count"],
+        "human_attention_items": human_att["items"],
+        "moderation_queue": mod_queue,
+        "moderation_queue_count": sum(
+            1 for it in mod_queue if str(it.get("approval_state") or "").strip().lower() == "pending_moderation"
+        ),
+        "users": dict(users_reg.get("users") or {}),
+        "invites": invites,
+        "invites_count": sum(
+            1 for it in invites if str(it.get("status") or "pending").strip().lower() == "pending"
+        ),
+        "local_identity": local_identity,
+        "team_config": team_cfg,
+        "reclaim_config": reclaim_cfg,
+        "device_profile": device_profile,
+        "board_hash": _compute_board_hash(
+            active,
+            completed,
+            messages,
+            reservations,
+            control,
+            archives,
+            unread_human_count=human_att["unread_count"],
+            moderation_queue=mod_queue,
+            invites=invites,
+        ),
     }
 
 
@@ -6019,7 +6609,19 @@ def _load_invites_unlocked(bdir: Path) -> dict[str, Any]:
     path = _invites_path(bdir)
     empty: dict[str, Any] = {"schema_version": 1, "updated_at": None, "invites": {}}
     if not path.is_file():
+        with _BOARD_FILE_CACHE_LOCK:
+            _BOARD_FILE_CACHE.pop(str(path), None)
         return empty
+    try:
+        st = path.stat()
+    except OSError:
+        return empty
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    with _BOARD_FILE_CACHE_LOCK:
+        hit = _BOARD_FILE_CACHE.get(key)
+        if hit is not None and hit[0] == sig and isinstance(hit[1], dict):
+            return copy.deepcopy(hit[1])
     try:
         raw_text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -6046,11 +6648,16 @@ def _load_invites_unlocked(bdir: Path) -> dict[str, Any]:
     else:
         _quarantine_corrupt_file(path)
         return empty
-    return {
+    parsed = {
         "schema_version": int(data.get("schema_version") or 1),
         "updated_at": data.get("updated_at"),
         "invites": invites,
     }
+    with _BOARD_FILE_CACHE_LOCK:
+        if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
+            _BOARD_FILE_CACHE.pop(next(iter(_BOARD_FILE_CACHE)), None)
+        _BOARD_FILE_CACHE[key] = (sig, parsed)
+    return copy.deepcopy(parsed)
 
 
 def _save_invites_unlocked(bdir: Path, data: dict[str, Any]) -> None:
@@ -6587,4 +7194,212 @@ def revoke_member(
         "control_id": ctrl_id,
         "pause_epoch": new_epoch,
         "github_access_url": _github_access_settings_url(root),
+    }
+
+
+def _update_yaml_top_level_sections(raw_text: str, section_updates: dict[str, Any]) -> str:
+    """Replace or append top-level YAML mapping sections while preserving comments and other keys."""
+    lines = raw_text.splitlines()
+    for sec_key, sec_val in section_updates.items():
+        rendered = yaml.safe_dump(
+            {sec_key: sec_val},
+            sort_keys=False,
+            default_flow_style=False,
+            allow_unicode=True,
+        ).rstrip("\n")
+        rendered_lines = rendered.splitlines()
+
+        start_idx: int | None = None
+        key_pat = re.compile(rf"^{re.escape(sec_key)}:\s*(?:#.*)?$")
+        for i, ln in enumerate(lines):
+            if key_pat.match(ln):
+                start_idx = i
+                break
+
+        if start_idx is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if lines:
+                lines.append("")
+            lines.extend(rendered_lines)
+        else:
+            end_idx = len(lines)
+            for j in range(start_idx + 1, len(lines)):
+                ln = lines[j]
+                if ln and not ln[0].isspace() and not ln.startswith("#"):
+                    end_idx = j
+                    break
+            # Keep any trailing blank/comment lines immediately preceding the next section
+            trailing_comments: list[str] = []
+            k = end_idx - 1
+            while k > start_idx and (not lines[k].strip() or lines[k].lstrip().startswith("#")):
+                trailing_comments.insert(0, lines[k])
+                k -= 1
+            replacement = rendered_lines + (trailing_comments if end_idx < len(lines) else [])
+            lines[start_idx:end_idx] = replacement
+
+    return ("\n".join(lines).rstrip("\n") + "\n") if lines else ""
+
+
+def update_team_governance(
+    repo_root: Path | str,
+    *,
+    messaging_policy: str | None = None,
+    transfer_leader_to: str | None = None,
+    reclaim_policy: dict[str, Any] | None = None,
+    by_handle: str | None = None,
+) -> dict[str, Any]:
+    """Leader-only (or solo owner) atomic update of ``team`` / ``reclaim`` governance in ``eos/eos_repo_config.yaml``."""
+    if messaging_policy is None and transfer_leader_to is None and reclaim_policy is None:
+        raise ValueError("Provide at least one governance field (messaging_policy, transfer_leader_to, or reclaim_policy)")
+
+    root = resolve_primary_repo_root(repo_root)
+    actor_handle, _, _, team_cfg, raw_cfg = _require_team_leader_actor(root, by_handle, action="update team governance")
+
+    cfg_path = root / "eos" / "eos_repo_config.yaml"
+    if cfg_path.is_file():
+        raw_text = cfg_path.read_text(encoding="utf-8")
+        loaded = eos_config.yaml_safe_load(raw_text)
+        cfg_dict: dict[str, Any] = dict(loaded) if isinstance(loaded, dict) else {}
+    else:
+        raw_text = ""
+        cfg_dict = dict(raw_cfg) if isinstance(raw_cfg, dict) else {}
+
+    section_updates: dict[str, Any] = {}
+    team_section = dict(cfg_dict.get("team") or {}) if isinstance(cfg_dict.get("team"), dict) else {}
+    team_dirty = False
+
+    if messaging_policy is not None:
+        clean_policy = str(messaging_policy).strip().lower()
+        if clean_policy not in eos_config.VALID_MESSAGING_POLICIES:
+            raise ValueError(
+                f"Invalid messaging_policy {messaging_policy!r} "
+                f"(expected one of {', '.join(eos_config.VALID_MESSAGING_POLICIES)})"
+            )
+        team_section["messaging_policy"] = clean_policy
+        team_dirty = True
+
+    transferred_to: str | None = None
+    if transfer_leader_to is not None:
+        clean_target = str(transfer_leader_to).strip().lstrip("@")
+        if not clean_target:
+            raise ValueError("transfer_leader_to must not be empty")
+        members_list = list(team_section.get("members") or []) if isinstance(team_section.get("members"), list) else []
+        if team_cfg["mode"] == "multi_user" or members_list:
+            target_member = eos_config.find_team_member(team_cfg, handle=clean_target) or eos_config.find_team_member(
+                team_cfg, uid=clean_target
+            )
+            if target_member is None:
+                raise ValueError(f"Unknown team member {transfer_leader_to!r} for leadership transfer")
+            target_handle = str(target_member.get("handle") or clean_target).strip()
+            target_uid = str(target_member.get("uid") or target_handle).strip()
+            new_members: list[dict[str, Any]] = []
+            for entry in members_list:
+                if not isinstance(entry, dict):
+                    continue
+                m_copy = dict(entry)
+                m_handle = str(m_copy.get("handle") or "").strip().lower()
+                m_uid = str(m_copy.get("uid") or m_handle).strip().lower()
+                if m_handle == target_handle.lower() or (target_uid and m_uid == target_uid.lower()):
+                    m_copy["role"] = "leader"
+                elif str(m_copy.get("role") or "").strip().lower() == "leader":
+                    m_copy["role"] = "member"
+                new_members.append(m_copy)
+            team_section["members"] = new_members
+            team_section["leader"] = target_handle
+            transferred_to = target_handle
+        else:
+            team_section["leader"] = eos_config.validate_handle(clean_target)
+            transferred_to = team_section["leader"]
+        team_dirty = True
+
+    if team_dirty:
+        candidate_cfg = dict(cfg_dict)
+        candidate_cfg["team"] = team_section
+        errs = eos_config.validate_team_config(candidate_cfg)
+        if errs:
+            raise ValueError("; ".join(errs))
+        section_updates["team"] = team_section
+
+    if reclaim_policy is not None:
+        if not isinstance(reclaim_policy, dict):
+            raise ValueError("reclaim_policy must be a mapping")
+        allowed_reclaim_keys = {
+            "auto_reclaim_enabled",
+            "idle_timeout_minutes",
+            "blocking_timeout_minutes",
+            "max_blocking_claim_minutes",
+            "local_stall_minutes",
+            "local_dirty_action",
+            "remote_uncommitted_action",
+            "boost_blocking_priority",
+            "notify_board",
+        }
+        unknown_keys = sorted(str(k) for k in reclaim_policy if k not in allowed_reclaim_keys)
+        if unknown_keys:
+            raise ValueError(f"Unknown reclaim_policy key(s): {', '.join(unknown_keys)}")
+
+        reclaim_section = dict(cfg_dict.get("reclaim") or {}) if isinstance(cfg_dict.get("reclaim"), dict) else {}
+        for k, v in reclaim_policy.items():
+            if k in ("auto_reclaim_enabled", "boost_blocking_priority", "notify_board"):
+                if not isinstance(v, bool):
+                    raise ValueError(f"reclaim_policy.{k} must be a boolean")
+                reclaim_section[k] = v
+            elif k in ("idle_timeout_minutes", "blocking_timeout_minutes", "local_stall_minutes"):
+                if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                    raise ValueError(f"reclaim_policy.{k} must be an integer >= 1")
+                reclaim_section[k] = v
+            elif k == "max_blocking_claim_minutes":
+                if v is None or v == "":
+                    reclaim_section[k] = None
+                elif isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                    raise ValueError("reclaim_policy.max_blocking_claim_minutes must be null or an integer >= 1")
+                else:
+                    reclaim_section[k] = v
+            elif k in ("local_dirty_action", "remote_uncommitted_action"):
+                act = str(v or "").strip().lower()
+                if act not in ("block", "todo"):
+                    raise ValueError(f"reclaim_policy.{k} must be 'block' or 'todo'")
+                reclaim_section[k] = act
+        section_updates["reclaim"] = reclaim_section
+
+    updated_yaml = _update_yaml_top_level_sections(raw_text, section_updates)
+    reparsed = eos_config.yaml_safe_load(updated_yaml)
+    if not isinstance(reparsed, dict):
+        raise ValueError("Updated eos_repo_config.yaml did not parse as a YAML mapping")
+
+    atomic_write_text(cfg_path, updated_yaml, encoding="utf-8")
+    try:
+        if eos_config.config_path().resolve() == cfg_path.resolve():
+            eos_config._CONFIG = None
+    except Exception:  # noqa: BLE001
+        pass
+
+    if transferred_to is not None:
+        with board_lock(root) as bdir:
+            reg = _load_user_registry_unlocked(bdir)
+            users = reg.get("users") or {}
+            reg_dirty = False
+            for rec in users.values():
+                if not isinstance(rec, dict):
+                    continue
+                h = str(rec.get("handle") or "").strip().lower()
+                if h == transferred_to.lower():
+                    if rec.get("role") != "leader":
+                        rec["role"] = "leader"
+                        rec["updated_at"] = _utc_iso()
+                        reg_dirty = True
+                elif str(rec.get("role") or "").strip().lower() == "leader":
+                    rec["role"] = "member"
+                    rec["updated_at"] = _utc_iso()
+                    reg_dirty = True
+            if reg_dirty:
+                _save_user_registry_unlocked(bdir, reg)
+
+    return {
+        "ok": True,
+        "updated_by": actor_handle,
+        "config_path": str(cfg_path),
+        "team_config": eos_config.load_team_config(reparsed),
+        "reclaim_config": eos_config.load_reclaim_config(reparsed),
     }

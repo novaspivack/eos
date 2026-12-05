@@ -1,0 +1,10 @@
+# Default owner for all files in the repository
+* @novaspivack
+
+# Core framework, installers, and CI/governance infrastructure
+/framework/ @novaspivack
+/scripts/ @novaspivack
+/.github/ @novaspivack
+/LICENSE @novaspivack
+/PROVENANCE.md @novaspivack
+/SECURITY.md @novaspivack

@@ -66,7 +66,9 @@ import threading
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
+import urllib.error
+import urllib.request
 from zoneinfo import ZoneInfo
 
 try:
@@ -5344,6 +5346,274 @@ def answer_card_awaiting(epic: Epic, card_id: str, answer: str, *, author: str |
     return path, inbox_entry
 
 
+CARD_COMMENT_RE = re.compile(
+    r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?(?:\s+ET)?)\s*\(@?([^)]+?)\):\s*(.+?)\s*$"
+)
+CARD_COMMENT_AUTHOR_ONLY_RE = re.compile(r"^\s*[-*]\s+\(@?([^)]+?)\):\s*(.+?)\s*$")
+
+
+def _strip_section(text: str, heading_title: str) -> str:
+    """Return ``text`` with the first level-2 ``## <heading_title>`` section removed."""
+    headings = parse_headings(text)
+    lines = text.split("\n")
+    want = heading_title.strip().lower()
+    for i, h in enumerate(headings):
+        if h.level == 2 and h.text.strip().lower() == want:
+            end = len(lines)
+            for h2 in headings[i + 1 :]:
+                if h2.level <= h.level:
+                    end = h2.line - 1
+                    break
+            kept = lines[: h.line - 1] + lines[end:]
+            return "\n".join(kept).strip("\n")
+    return text
+
+
+def parse_card_comments(body: str) -> list[dict[str, Any]]:
+    """Parse structured entries from a card's ``## Comments`` section."""
+    sec = section_text(body or "", "Comments")
+    if not sec:
+        return []
+    comments: list[dict[str, Any]] = []
+    for raw_line in sec.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("<!--"):
+            continue
+        m = CARD_COMMENT_RE.match(raw_line)
+        if m:
+            comments.append({
+                "timestamp": m.group(1).strip(),
+                "author": m.group(2).strip(),
+                "message": m.group(3).strip(),
+                "raw": stripped,
+            })
+            continue
+        m2 = CARD_COMMENT_AUTHOR_ONLY_RE.match(raw_line)
+        if m2:
+            comments.append({
+                "timestamp": "",
+                "author": m2.group(1).strip(),
+                "message": m2.group(2).strip(),
+                "raw": stripped,
+            })
+            continue
+        if stripped.startswith(("- ", "* ")):
+            comments.append({
+                "timestamp": "",
+                "author": "",
+                "message": stripped[2:].strip(),
+                "raw": stripped,
+            })
+    return comments
+
+
+def add_card_comment_epic(
+    epic: Epic,
+    card_id: str,
+    *,
+    author: str,
+    message: str,
+) -> dict[str, Any]:
+    """Append a timestamped comment under ``## Comments`` on any card without mutating claim state."""
+    clean_author = " ".join(
+        str(author or "").strip().lstrip("@").replace(")", "").replace("\r", " ").replace("\n", " ").split()
+    )
+    if not clean_author:
+        raise EosError("comment author (--by) must not be empty")
+    clean_msg = " ".join(str(message or "").splitlines()).strip()
+    if not clean_msg:
+        raise EosError("comment message (--message) must not be empty")
+
+    target_epic = resolve_shared_epic_for_claim(epic)
+    with epic_lock(target_epic):
+        path = target_epic.work / f"{card_id}.md"
+        if not path.is_file():
+            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+        card = parse_card(path)
+        if card.error:
+            raise EosError(f"{path.name}: {card.error}")
+
+        stamp = now_et()
+        ts_str = stamp.strftime("%Y-%m-%d %H:%M ET")
+        entry = f"- {ts_str} (@{clean_author}): {clean_msg}"
+
+        text = path.read_text(encoding="utf-8")
+        _fm, _b, fm_lines = split_front_matter(text)
+        lines = text.split("\n")
+
+        comm_idx: int | None = None
+        in_fence = False
+        for i in range(fm_lines, len(lines)):
+            if is_fence(lines[i]):
+                in_fence = not in_fence
+                continue
+            if not in_fence and re.match(r"^##\s+Comments\s*$", lines[i], re.IGNORECASE):
+                comm_idx = i
+                break
+
+        if comm_idx is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            lines += ["", "## Comments", "", entry, ""]
+        else:
+            end = len(lines)
+            in_fence = False
+            for i in range(comm_idx + 1, len(lines)):
+                if is_fence(lines[i]):
+                    in_fence = not in_fence
+                    continue
+                if not in_fence and re.match(r"^#{1,2}\s", lines[i]):
+                    end = i
+                    break
+            last = end - 1
+            while last > comm_idx and not lines[last].strip():
+                last -= 1
+            insert_at = last + 1
+            lines[insert_at:insert_at] = [entry] if last > comm_idx else ["", entry]
+
+        atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+
+    return {
+        "card_id": card.id,
+        "epic": target_epic.name,
+        "path": target_epic.display(path),
+        "author": clean_author,
+        "timestamp": ts_str,
+        "message": clean_msg,
+        "entry": entry,
+    }
+
+
+def _format_claim_comments_lines(epic: Epic, card_path: Path) -> list[str]:
+    card = parse_card(card_path)
+    if card.error:
+        return []
+    comments = parse_card_comments(card.body)
+    if not comments:
+        return []
+    repo_root = epic.repo_root or epic.root
+    eff_cfg = _effective_repo_config(repo_root)
+    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    local_id: dict[str, Any] = {}
+    local_handle = ""
+    team_cfg: dict[str, Any] = {}
+    local_git_email = ""
+    if multi_user:
+        local_id = eos_config.resolve_local_identity(repo_root, eff_cfg)
+        local_handle = str(local_id.get("handle") or "").strip()
+        team_cfg = eos_config.load_team_config(eff_cfg)
+        local_git_email = eos_config._read_git_email(repo_root)
+
+    lines = [f"CARD COMMENTS ({len(comments)}):"]
+    for crow in comments:
+        ts_part = str(crow.get("timestamp") or "")
+        c_author = str(crow.get("author") or "").strip()
+        c_msg = str(crow.get("message") or "")
+        c_tier = "local_self"
+        if multi_user and not _author_matches_local(c_author, local_id, team_cfg, local_git_email=local_git_email):
+            c_tier = eos_security.compute_trust_tier(c_author or None, local_handle, team_cfg)
+        if c_tier != "local_self":
+            safe_author = eos_security.sanitize_untrusted_text(c_author) or "unknown"
+            fenced = eos_security.fence_untrusted(
+                c_msg,
+                kind="peer_comment",
+                author=c_author,
+                trust_tier=c_tier,
+            )
+            prefix = f"{ts_part} (@{safe_author})" if ts_part else f"(@{safe_author})"
+            lines.append(f"  - {prefix} [{c_tier}]:\n{fenced}")
+        else:
+            if ts_part and c_author:
+                lines.append(f"  - {ts_part} (@{c_author}): {c_msg}")
+            elif c_author:
+                lines.append(f"  - (@{c_author}): {c_msg}")
+            else:
+                lines.append(f"  - {c_msg}")
+    return lines
+
+
+def _parse_semver_tuple(raw: str) -> tuple[int, ...] | None:
+    clean = str(raw or "").strip().lstrip("vV")
+    m = re.match(r"^(\d+(?:\.\d+)*)", clean)
+    if not m:
+        return None
+    return tuple(int(part) for part in m.group(1).split("."))
+
+
+def _default_release_fetcher(url: str, timeout: float = 5.0) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "eos-cli",
+        },
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8")
+    loaded = json.loads(raw)
+    if not isinstance(loaded, dict):
+        raise EosError(f"unexpected response payload from {url}")
+    return loaded
+
+
+def check_for_upgrades(
+    repo_root: Path | None = None,
+    *,
+    force_check: bool = False,
+    cfg: dict[str, Any] | None = None,
+    fetcher: Callable[[str, float], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Opt-in read-only check against upstream GitHub releases (never auto-pulls or writes)."""
+    root = repo_root.expanduser().resolve() if repo_root is not None else _resolve_cli_repo_root(None)
+    try:
+        eff_cfg = _effective_repo_config(root, cfg=cfg)
+    except eos_config.EosConfigError:
+        eff_cfg = {}
+    updates_cfg = eos_config.load_updates_config(eff_cfg)
+    if not updates_cfg["check_enabled"] and not force_check:
+        return {
+            "checked": False,
+            "check_enabled": False,
+            "forced": False,
+            "current_version": EOS_VERSION,
+            "latest_version": None,
+            "update_available": False,
+            "upstream_repo": updates_cfg["upstream_repo"],
+            "upgrade_command": None,
+            "message": "upgrade-check is disabled by default; set updates.check_enabled: true or pass --force-check",
+        }
+
+    url = f"https://api.github.com/repos/{updates_cfg['upstream_repo']}/releases/latest"
+    active_fetcher = fetcher or _default_release_fetcher
+    try:
+        payload = active_fetcher(url, 5.0)
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError, ValueError) as exc:
+        raise EosError(f"upgrade-check failed querying {url}: {exc}") from exc
+
+    tag = str(payload.get("tag_name") or payload.get("name") or "").strip()
+    latest_version = tag.lstrip("vV")
+    cur_t = _parse_semver_tuple(EOS_VERSION)
+    lat_t = _parse_semver_tuple(latest_version)
+    update_available = bool(cur_t is not None and lat_t is not None and lat_t > cur_t)
+
+    installer_cand = Path(__file__).resolve().parents[1] / "scripts" / "install.py"
+    installer_path = str(installer_cand) if installer_cand.is_file() else "/path/to/eos/scripts/install.py"
+    upgrade_command = f"python3 {installer_path} --destination {root} --upgrade"
+    return {
+        "checked": True,
+        "check_enabled": bool(updates_cfg["check_enabled"]),
+        "forced": bool(force_check),
+        "current_version": EOS_VERSION,
+        "latest_version": latest_version,
+        "tag_name": tag,
+        "html_url": str(payload.get("html_url") or ""),
+        "upstream_repo": updates_cfg["upstream_repo"],
+        "update_available": update_available,
+        "upgrade_command": upgrade_command,
+    }
+
+
 AGENT_HISTORY_RES = (
     re.compile(r"; agent (\S+) replaced by (\S+)"),
     re.compile(r"; agent (\S+) assigned"),
@@ -5475,6 +5745,18 @@ def build_brief(epic: Epic, card_id: str) -> str:
         if e["status"] == "pending" and (not e.get("card") or e.get("card") == card.id)
     ]
 
+    card_comments = parse_card_comments(card.body)
+    comment_rows: list[dict[str, Any]] = []
+    for comm in card_comments:
+        c_author = str(comm.get("author") or "").strip()
+        c_tier = "local_self"
+        if multi_user:
+            if _author_matches_local(c_author, local_id, team_cfg, local_git_email=local_git_email):
+                c_tier = "local_self"
+            else:
+                c_tier = eos_security.compute_trust_tier(c_author or None, local_handle, team_cfg)
+        comment_rows.append({**comm, "trust_tier": c_tier})
+
     security_warnings: list[str] = []
     if multi_user:
         if card_tier != "local_self":
@@ -5495,6 +5777,15 @@ def build_brief(epic: Epic, card_id: str) -> str:
                 ):
                     security_warnings.append(
                         f"Owner Inbox {entry['id']} (author={entry.get('author') or 'unknown'}, trust_tier={entry_tier}): {w}"
+                    )
+        for crow in comment_rows:
+            if crow["trust_tier"] != "local_self":
+                for w in eos_security.scan_suspicious_content(
+                    str(crow.get("message") or ""),
+                    protected_paths=protected_paths,
+                ):
+                    security_warnings.append(
+                        f"Card {card.id} comment (author={crow.get('author') or 'unknown'}, trust_tier={crow['trust_tier']}): {w}"
                     )
 
     display_title = eos_security.sanitize_untrusted_text(card.title) if card_tier != "local_self" else card.title
@@ -5623,7 +5914,8 @@ def build_brief(epic: Epic, card_id: str) -> str:
             else:
                 flag = "" if dc.status == "done" else " — NOT DONE: confirm with the orchestrator before relying on it"
                 out.append(f"- {d} — {dep_title} ({dc.status}){flag}")
-    demoted_body = demote_headings(card.body, drop_title=True)
+    body_for_brief = _strip_section(card.body, "Comments") if comment_rows else card.body
+    demoted_body = demote_headings(body_for_brief, drop_title=True)
     if card_tier != "local_self":
         card_block = eos_security.fence_untrusted(
             f"Title: {card.title}\n\n{demoted_body}",
@@ -5634,6 +5926,31 @@ def build_brief(epic: Epic, card_id: str) -> str:
     else:
         card_block = demoted_body
     out += ["", "## The card (verbatim; headings demoted one level)", "", card_block, ""]
+    if comment_rows:
+        out += ["## Comments", ""]
+        for crow in comment_rows:
+            ts_part = str(crow.get("timestamp") or "")
+            c_author = str(crow.get("author") or "").strip()
+            c_tier = str(crow.get("trust_tier") or "local_self")
+            c_msg = str(crow.get("message") or "")
+            if c_tier != "local_self":
+                safe_author = eos_security.sanitize_untrusted_text(c_author) or "unknown"
+                fenced = eos_security.fence_untrusted(
+                    c_msg,
+                    kind="peer_comment",
+                    author=c_author,
+                    trust_tier=c_tier,
+                )
+                prefix = f"{ts_part} (@{safe_author})" if ts_part else f"(@{safe_author})"
+                out.append(f"- {prefix} [{c_tier}]:\n{fenced}")
+            else:
+                if ts_part and c_author:
+                    out.append(f"- {ts_part} (@{c_author}): {c_msg}")
+                elif c_author:
+                    out.append(f"- (@{c_author}): {c_msg}")
+                else:
+                    out.append(f"- {c_msg}")
+        out.append("")
     out += ["## Decisions this card cites (verbatim from DECISIONS.md)", ""]
     if not card.lst("decisions"):
         out += ["None cited.", ""]
@@ -7234,6 +7551,20 @@ def build_parser() -> argparse.ArgumentParser:
     tm_kick.add_argument("--reason", default="Removed from team", help="reason logged to control state, cards, and board")
     tm_kick.add_argument("--repo", type=Path, default=None, help="repository root")
     tm_kick.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    cm = sub.add_parser("comment", parents=[common], help="append a timestamped comment under ## Comments on any card")
+    cm.add_argument("id", help="card ID")
+    cm.add_argument("--by", required=True, help="comment author handle or identifier")
+    cm.add_argument("--message", required=True, help="comment text")
+    cm.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    uc = sub.add_parser(
+        "upgrade-check",
+        help="opt-in read-only check for newer upstream EOS releases (disabled by default; never auto-pulls or writes)",
+    )
+    uc.add_argument("--force-check", dest="force_check", action="store_true", help="perform check even when updates.check_enabled is false")
+    uc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    uc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     return p
 
 
@@ -7268,6 +7599,28 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"(local override active: {local_override})")
                 return 0
             return 2
+        if args.cmd == "upgrade-check":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            res = check_for_upgrades(repo_root, force_check=args.force_check)
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            elif not res["checked"]:
+                print(res["message"])
+            elif res["update_available"]:
+                print(
+                    f"EOS upgrade available: current={res['current_version']}, "
+                    f"latest={res['latest_version']} (upstream: {res['upstream_repo']})"
+                )
+                print("Run manually after reviewing release notes (EOS never auto-overwrites):")
+                print(f"  {res['upgrade_command']}")
+            else:
+                print(
+                    f"EOS is up to date: current={res['current_version']}, "
+                    f"latest={res['latest_version'] or res['current_version']} (upstream: {res['upstream_repo']})"
+                )
+                print("Manual upgrade command (for reference):")
+                print(f"  {res['upgrade_command']}")
+            return 0
         if args.cmd == "stale":
             import streams as _streams_mod
 
@@ -8028,6 +8381,8 @@ def main(argv: list[str] | None = None) -> int:
                 stream=args.stream,
             )
             print(f"claimed {args.id} for {args.agent} ({epic.display(path)})")
+            for cline in _format_claim_comments_lines(epic, path):
+                print(cline)
             # Auto-quiet peer surfacing: prints ONLY when >=2 sessions are active or direct unread messages exist
             try:
                 import eos_board as _eos_board
@@ -8068,6 +8423,13 @@ def main(argv: list[str] | None = None) -> int:
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
                               session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title)
             print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
+            return 0
+        if args.cmd == "comment":
+            res = add_card_comment_epic(epic, args.id, author=args.by, message=args.message)
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                print(f"commented on {res['card_id']} by @{res['author']} ({res['path']})")
             return 0
         if args.cmd == "agents":
             card = parse_card(epic.work / f"{args.id}.md") if (epic.work / f"{args.id}.md").is_file() else None

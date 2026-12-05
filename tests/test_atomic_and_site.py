@@ -463,7 +463,8 @@ def test_installer_upgrade_preserves_project_config_and_agents_md(tmp_path):
     custom_footer = target / "footers" / "portable.md"
     custom_footer.write_text("Custom project safety footer.\n", encoding="utf-8")
 
-    # Simulate older epic.py and absent discipline doc to confirm upgrade installs/updates both by default
+    # Simulate older pre-v0.7 install (no EOS_MANIFEST.json) with older epic.py and absent discipline doc
+    (target / "EOS_MANIFEST.json").unlink(missing_ok=True)
     (target / "epic.py").write_text("# older version\n", encoding="utf-8")
     (target / "EPIC_DEVELOPMENT_DISCIPLINE.md").unlink()
 

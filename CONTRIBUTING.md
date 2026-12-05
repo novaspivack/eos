@@ -1,0 +1,88 @@
+# Contributing to EOS (Epic Operating System)
+
+Thank you for contributing to **EOS**! Whether you are fixing a bug, hardening Metaswarm coordination, improving the zero-CDN Dashboard, or refining documentation, we welcome clean, well-tested pull requests from the community.
+
+---
+
+## 1. Contributor License Agreement (CLA) / Dual-License Contribution Grant
+
+EOS is open source under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** (`Copyright (c) 2026 Nova Spivack`), with **commercial dual-licensing rights** retained by Nova Spivack (see [PROVENANCE.md](PROVENANCE.md) and [README.md](README.md#license)).
+
+To keep both AGPL-3.0 open-source freedoms and commercial dual-licensing viable for the project without heavyweight paperwork, EOS uses a lightweight **Contribution Grant** confirmed directly on every pull request:
+
+- By submitting a pull request to `novaspivack/eos` and checking the CLA / Contribution Grant box in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), you certify that:
+  1. Your contribution is your original work (or you have the necessary rights to submit it).
+  2. You grant Nova Spivack and recipients of EOS a perpetual, worldwide, non-exclusive, royalty-free copyright and patent license to use, modify, distribute, and relicense your contribution under **both** `AGPL-3.0` and commercial dual-licensing terms.
+- You retain copyright ownership of your own contributions.
+
+---
+
+## 2. Core Engineering Rules
+
+### Zero External Runtime Dependencies
+- **Core EOS (`framework/`, installed into consumer `eos/` directories) MUST use Python 3.10+ stdlib + `PyYAML` only.**
+- Do **not** add new third-party PyPI packages, Node/npm build steps, Java dependencies, or external databases/daemons to `framework/` or `requirements.txt`.
+- Core EOS never requires an LLM API key or external runtime to operate.
+- The Dashboard (`framework/site_assets/`) must remain **100% self-contained and zero-CDN** (no external scripts, fonts, or stylesheets).
+
+### Universal Scope & Synthetic Fixtures Only
+- Keep all code, templates, tests, examples, and docs strictly universal.
+- Never include personal credentials, private project records, real internal URLs, or local machine paths in tracked files or test fixtures; use invented synthetic fixtures and temporary directories (`tmp_path`).
+- Keep `instructions/AGENTS.example.md` and `instructions/EOS_AGENT_RULES.md` free of optional `theory`-module keywords (code-only installs must remain completely neutral).
+- Preserve `examples/EPIC_001_DEM` as the reference example; use `scripts/create_example.py` for disposable test instances.
+
+### Version & Assistant Knowledge Sync (`AGENTS.md`)
+Whenever any EOS feature, CLI command, Dashboard control, or coordination safeguard is added or changed:
+1. Update [`framework/EOS_ASSISTANT_KNOWLEDGE.md`](framework/EOS_ASSISTANT_KNOWLEDGE.md) in the same change.
+2. Keep `EOS_VERSION` in [`framework/eos_version.py`](framework/eos_version.py), [`framework/EOS_ASSISTANT_KNOWLEDGE.md`](framework/EOS_ASSISTANT_KNOWLEDGE.md), and [`CHANGELOG.md`](CHANGELOG.md) strictly synchronized (enforced by `pytest`).
+
+### Consistent Terminology
+- Use capital-M **"Metaswarm"** / **"Metaswarms"** consistently when referring to multiple independent swarms collaborating peer-to-peer across chats, IDEs, or machines via `epic.py board`.
+
+---
+
+## 3. Commit & AI-Attribution Convention
+
+- **Preserve public Git history:** Existing `main` history is never force-pushed or rewritten.
+- **Clean, descriptive commits:** Write concise, imperative commit messages summarizing *what* changed and *why* (for example, `feat(board): add archive search offset validation` or `fix(site): escape inline JSON script tags`).
+- **AI-tool attribution:** Because EOS is built to coordinate human developers and AI coding agents (**Antigravity**, **Claude Code**, **Codex**, **Grok Build / Cursor**, etc.), AI-assisted PRs are warmly welcomed. Please note any AI-tool assistance in the **PR description** (using the checkbox/notes in the PR template) rather than adding inconsistent or noisy commit trailers.
+
+---
+
+## 4. Local Setup & Verification Checklist
+
+Before opening a pull request, set up a local Python 3.10+ environment and run the same checks that CI enforces:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt -r requirements-dev.txt
+```
+
+Run the full verification suite:
+
+```sh
+# 1. Full offline test suite
+python -m pytest -q
+
+# 2. Strict validation of the reference demonstration epic
+python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
+
+# 3. Strict stale-evidence check across tracked epics
+python framework/epic.py stale --strict
+
+# 4. Static Dashboard smoke build (outputs to gitignored .eos-site/)
+python framework/epic.py site build --out .eos-site --exclude-private
+```
+
+If `scripts/check_eos_invariants.py` is present, run it as well:
+
+```sh
+python scripts/check_eos_invariants.py
+```
+
+### Pull Request Tips
+- Keep PRs focused and scoped to one cohesive fix or feature.
+- Add regression tests in `tests/` for bug fixes and new behaviors (all tests must run offline without network access).
+- Document any behavioral or operational boundary changes in `docs/` (for example, `docs/ARCHITECTURE.md` or `docs/VERIFICATION.md`).
+- For questions, design proposals, or Metaswarm feedback, start a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions). For security issues, follow [SECURITY.md](SECURITY.md) rather than opening a public issue or PR.

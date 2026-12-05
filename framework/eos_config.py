@@ -1027,3 +1027,36 @@ def load_reclaim_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if "notify_board" in raw and raw["notify_board"] is not None:
         out["notify_board"] = bool(raw["notify_board"])
     return out
+
+
+DEFAULT_UPSTREAM_REPO = "novaspivack/eos"
+_UPSTREAM_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+
+def load_updates_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Parse optional ``updates:`` block with strictly opt-in defaults.
+
+    ``check_enabled`` defaults to ``False`` so EOS never performs network calls
+    or version checks unless the repository explicitly opts in.
+    """
+    defaults: dict[str, Any] = {
+        "check_enabled": False,
+        "upstream_repo": DEFAULT_UPSTREAM_REPO,
+    }
+    if not isinstance(cfg, dict):
+        return defaults
+    raw = cfg.get("updates")
+    if not isinstance(raw, dict) or not raw:
+        return defaults
+    out = dict(defaults)
+    if "check_enabled" in raw and raw["check_enabled"] is not None:
+        val = raw["check_enabled"]
+        if isinstance(val, str):
+            out["check_enabled"] = val.strip().lower() in ("1", "true", "yes", "on")
+        else:
+            out["check_enabled"] = bool(val)
+    if "upstream_repo" in raw and raw["upstream_repo"] is not None:
+        repo = str(raw["upstream_repo"]).strip().strip("/")
+        if _UPSTREAM_REPO_RE.fullmatch(repo):
+            out["upstream_repo"] = repo
+    return out

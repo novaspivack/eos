@@ -11,13 +11,16 @@ Stdlib + PyYAML only; never mutates repository files.
 from __future__ import annotations
 
 import collections
+import copy
 import hashlib
 import json
 import os
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -79,6 +82,180 @@ URL_RE = re.compile(r"https?://[^\s)\]>\"'`]+")
 TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 MAX_EMBEDDED_MD_BYTES = 180_000
+ET_ZONE = ZoneInfo("America/New_York")
+
+_STREAM_CACHE_LOCK = threading.Lock()
+_TEXT_CACHE: dict[tuple[str, int], tuple[tuple[int, int, int], str, bool]] = {}
+_SPEC_CACHE: dict[str, tuple[tuple[int, int, int], dict[str, Any]]] = {}
+_CARD_CACHE: dict[str, tuple[tuple[int, int, int], Any, list[dict[str, Any]], list[dict[str, str]], str]] = {}
+_DECISIONS_CACHE: dict[str, tuple[tuple[int, int, int], list[Any], list[str]]] = {}
+_MAX_STREAM_CACHE = 4096
+
+
+def clear_caches() -> None:
+    """Clear per-file in-memory stream caches (used in tests or forced rebuilds)."""
+    with _STREAM_CACHE_LOCK:
+        _TEXT_CACHE.clear()
+        _SPEC_CACHE.clear()
+        _CARD_CACHE.clear()
+        _DECISIONS_CACHE.clear()
+
+
+def _stat_sig(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _trim_cache(cache: dict[Any, Any]) -> None:
+    while len(cache) >= _MAX_STREAM_CACHE:
+        cache.pop(next(iter(cache)), None)
+
+
+def normalize_et_to_utc(raw: Any, *, assume_et: bool = True) -> str:
+    """Normalize an ET or ISO-8601 timestamp into ISO-8601 UTC (``YYYY-MM-DDTHH:MM:SSZ``)."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+
+    # Already ISO-8601 with explicit Z or numeric offset
+    iso_match = re.match(
+        r"^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})$",
+        s,
+        re.IGNORECASE,
+    )
+    if iso_match:
+        iso_cand = f"{iso_match.group(1)}T{iso_match.group(2)}{'+00:00' if iso_match.group(3).upper() == 'Z' else iso_match.group(3)}"
+        try:
+            dt = datetime.fromisoformat(iso_cand)
+            return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        except ValueError:
+            pass
+
+    # Explicit ET / EST / EDT or naive YYYY-MM-DD HH:MM[:SS]
+    et_match = re.match(
+        r"^(\d{4}-\d{2}-\d{2})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(ET|EST|EDT|UTC))?$",
+        s,
+        re.IGNORECASE,
+    )
+    if et_match:
+        day_s = et_match.group(1)
+        hh = int(et_match.group(2))
+        mm = int(et_match.group(3))
+        ss = int(et_match.group(4) or 0)
+        tz_tok = (et_match.group(5) or "").upper()
+        try:
+            naive = datetime.strptime(f"{day_s} {hh:02d}:{mm:02d}:{ss:02d}", "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return ""
+        if tz_tok == "UTC":
+            dt = naive.replace(tzinfo=timezone.utc)
+        elif tz_tok == "EST":
+            dt = naive.replace(tzinfo=timezone(timedelta(hours=-5)))
+        elif tz_tok == "EDT":
+            dt = naive.replace(tzinfo=timezone(timedelta(hours=-4)))
+        elif tz_tok == "ET" or assume_et:
+            dt = naive.replace(tzinfo=ET_ZONE)
+        else:
+            dt = naive.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    # Date only YYYY-MM-DD
+    d_match = re.match(r"^(\d{4}-\d{2}-\d{2})$", s)
+    if d_match:
+        try:
+            naive = datetime.strptime(d_match.group(1), "%Y-%m-%d")
+        except ValueError:
+            return ""
+        tz = ET_ZONE if assume_et else timezone.utc
+        dt = naive.replace(tzinfo=tz)
+        return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    # Owner Inbox ID OI-YYYYMMDD-HHMMSS-NNN
+    oi_match = re.match(r"^OI-(\d{8})-(\d{6})-\d+$", s)
+    if oi_match:
+        try:
+            naive = datetime.strptime(f"{oi_match.group(1)}-{oi_match.group(2)}", "%Y%m%d-%H%M%S")
+            return naive.replace(tzinfo=ET_ZONE).astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        except ValueError:
+            pass
+
+    # Decision ID D-YYYYMMDD-NN
+    dec_match = re.match(r"^D-(\d{4})(\d{2})(\d{2})-\d+$", s)
+    if dec_match:
+        try:
+            naive = datetime.strptime(f"{dec_match.group(1)}-{dec_match.group(2)}-{dec_match.group(3)}", "%Y-%m-%d")
+            return naive.replace(tzinfo=ET_ZONE).astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        except ValueError:
+            pass
+
+    return ""
+
+
+_COMMENT_LINE_RE = re.compile(
+    r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:ET|EST|EDT|UTC|Z))?)\s+\(@?([^)]+)\)\s*:\s*(.+?)\s*$"
+)
+_HISTORY_LINE_RE = re.compile(
+    r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:ET|EST|EDT|UTC|Z))?)\s*(?:—|--|-|:)\s*(.+?)\s*$"
+)
+_HISTORY_ACTOR_RE = re.compile(
+    r"(?:claimed|released|edited|reclaimed|approved|rejected|acked)\s+by\s+@?([A-Za-z0-9_.:/@-]+)",
+    re.IGNORECASE,
+)
+
+
+def _extract_section_lines(body: str, heading: str) -> list[str]:
+    lines = str(body or "").splitlines()
+    pat = re.compile(rf"^##\s+{re.escape(heading)}\s*$", re.IGNORECASE)
+    start = next((i for i, ln in enumerate(lines) if pat.match(ln.strip())), None)
+    if start is None:
+        return []
+    out: list[str] = []
+    for ln in lines[start + 1 :]:
+        if re.match(r"^#{1,2}\s", ln):
+            break
+        out.append(ln)
+    return out
+
+
+def parse_card_comments(body: str) -> list[dict[str, Any]]:
+    """Parse ``## Comments`` entries (``- YYYY-MM-DD HH:MM ET (@author): ...``) into structured dicts."""
+    comments: list[dict[str, Any]] = []
+    for ln in _extract_section_lines(body, "Comments"):
+        m = _COMMENT_LINE_RE.match(ln)
+        if not m:
+            continue
+        ts_raw = m.group(1).strip()
+        author = m.group(2).strip().lstrip("@")
+        text = m.group(3).strip()
+        comments.append({
+            "ts": ts_raw,
+            "ts_utc": normalize_et_to_utc(ts_raw),
+            "author": author,
+            "text": text,
+        })
+    return comments
+
+
+def _parse_card_history(body: str) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    for ln in _extract_section_lines(body, "History"):
+        m = _HISTORY_LINE_RE.match(ln)
+        if not m:
+            continue
+        ts_raw = m.group(1).strip()
+        note = m.group(2).strip()
+        actor_m = _HISTORY_ACTOR_RE.search(note)
+        actor = actor_m.group(1).strip().rstrip(".,;]") if actor_m else ""
+        entries.append({
+            "ts": ts_raw,
+            "ts_utc": normalize_et_to_utc(ts_raw),
+            "actor": actor,
+            "text": note,
+        })
+    return entries
 
 
 def _slugify(value: str) -> str:
@@ -94,6 +271,13 @@ def _rel_display(path: Path, repo_root: Path) -> str:
 
 
 def _safe_read_text(path: Path, max_bytes: int = MAX_EMBEDDED_MD_BYTES) -> tuple[str, bool]:
+    sig = _stat_sig(path)
+    cache_key = (str(path), max_bytes)
+    if sig is not None:
+        with _STREAM_CACHE_LOCK:
+            hit = _TEXT_CACHE.get(cache_key)
+            if hit is not None and hit[0] == sig:
+                return hit[1], hit[2]
     raw = path.read_bytes()
     truncated = len(raw) > max_bytes
     if truncated:
@@ -101,6 +285,10 @@ def _safe_read_text(path: Path, max_bytes: int = MAX_EMBEDDED_MD_BYTES) -> tuple
     text = raw.decode("utf-8", errors="replace")
     if truncated:
         text += "\n\n_(Truncated for site preview; open source file for full content.)_"
+    if sig is not None:
+        with _STREAM_CACHE_LOCK:
+            _trim_cache(_TEXT_CACHE)
+            _TEXT_CACHE[cache_key] = (sig, text, truncated)
     return text, truncated
 
 
@@ -360,7 +548,57 @@ def _auto_discover_streams(repo_root: Path) -> list[dict[str, Any]]:
     return streams
 
 
-def _find_epic_specs(epic_root: Path, repo_root: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+def _build_spec_doc_cached(
+    p: Path,
+    repo_root: Path,
+    *,
+    folder: str | None = None,
+    is_master: bool = False,
+    lite: bool = False,
+) -> dict[str, Any]:
+    sig = _stat_sig(p)
+    key = str(p.resolve())
+    cached_doc: dict[str, Any] | None = None
+    if sig is not None:
+        with _STREAM_CACHE_LOCK:
+            hit = _SPEC_CACHE.get(key)
+            if hit is not None and hit[0] == sig:
+                cached_doc = hit[1]
+    if cached_doc is None:
+        text, truncated = _safe_read_text(p)
+        title, headings, excerpt = _extract_title_and_headings(text, p.stem)
+        cached_doc = {
+            "id": p.stem,
+            "title": title,
+            "path": key,
+            "rel_path": _rel_display(p, repo_root),
+            "headings": headings,
+            "excerpt": excerpt,
+            "markdown": text,
+            "truncated": truncated,
+            "is_master": is_master,
+        }
+        if folder:
+            cached_doc["folder"] = folder
+        if sig is not None:
+            with _STREAM_CACHE_LOCK:
+                _trim_cache(_SPEC_CACHE)
+                _SPEC_CACHE[key] = (sig, cached_doc)
+    doc = dict(cached_doc)
+    doc["is_master"] = is_master
+    if folder:
+        doc["folder"] = folder
+    if lite:
+        doc.pop("markdown", None)
+    return doc
+
+
+def _find_epic_specs(
+    epic_root: Path,
+    repo_root: Path,
+    *,
+    lite: bool = False,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     master_doc: dict[str, Any] | None = None
     specs: list[dict[str, Any]] = []
 
@@ -370,19 +608,8 @@ def _find_epic_specs(epic_root: Path, repo_root: Path) -> tuple[dict[str, Any] |
     )
     for p in top_mds:
         upper = p.name.upper()
-        text, truncated = _safe_read_text(p)
-        title, headings, excerpt = _extract_title_and_headings(text, p.stem)
-        doc = {
-            "id": p.stem,
-            "title": title,
-            "path": str(p.resolve()),
-            "rel_path": _rel_display(p, repo_root),
-            "headings": headings,
-            "excerpt": excerpt,
-            "markdown": text,
-            "truncated": truncated,
-            "is_master": ("MASTER_ORCHESTRATION" in upper or "INDEX" in upper or len(top_mds) == 1),
-        }
+        is_master = ("MASTER_ORCHESTRATION" in upper or "INDEX" in upper or len(top_mds) == 1)
+        doc = _build_spec_doc_cached(p, repo_root, is_master=is_master, lite=lite)
         if master_doc is None and doc["is_master"]:
             master_doc = doc
         else:
@@ -395,20 +622,7 @@ def _find_epic_specs(epic_root: Path, repo_root: Path) -> tuple[dict[str, Any] |
         for p in sorted(sub.rglob("*.md")):
             if not p.is_file() or p.is_symlink():
                 continue
-            text, truncated = _safe_read_text(p)
-            title, headings, excerpt = _extract_title_and_headings(text, p.stem)
-            specs.append({
-                "id": p.stem,
-                "title": title,
-                "folder": subdir_name,
-                "path": str(p.resolve()),
-                "rel_path": _rel_display(p, repo_root),
-                "headings": headings,
-                "excerpt": excerpt,
-                "markdown": text,
-                "truncated": truncated,
-                "is_master": False,
-            })
+            specs.append(_build_spec_doc_cached(p, repo_root, folder=subdir_name, is_master=False, lite=lite))
 
     return master_doc, specs
 
@@ -416,9 +630,84 @@ def _find_epic_specs(epic_root: Path, repo_root: Path) -> tuple[dict[str, Any] |
 def _extract_last_checkpoint(state_path: Path) -> str | None:
     if not state_path.is_file():
         return None
-    text = state_path.read_text(encoding="utf-8", errors="replace")
+    text, _ = _safe_read_text(state_path)
     m = re.search(r"Last checkpoint:\s*\*\*([^*]+)\*\*", text)
     return m.group(1).strip() if m else None
+
+
+def _load_cards_cached(
+    ep: Any,
+    epic_mod: Any,
+) -> tuple[dict[str, Any], list[str], dict[str, tuple[list[dict[str, Any]], list[dict[str, str]], str]]]:
+    """Load epic cards using per-file ``(mtime_ns, size, ino)`` cache when standard ``epic`` parser is used."""
+    can_cache = (
+        getattr(getattr(epic_mod, "load_cards", None), "__module__", "") == "epic"
+        and getattr(getattr(epic_mod, "parse_card", None), "__module__", "") == "epic"
+    )
+    extras: dict[str, tuple[list[dict[str, Any]], list[dict[str, str]], str]] = {}
+    if not can_cache:
+        cards, errs = epic_mod.load_cards(ep)
+        for cid, card in cards.items():
+            if not card.error:
+                comments = parse_card_comments(card.body)
+                history = _parse_card_history(card.body)
+                full_md, _ = _safe_read_text(card.path)
+                extras[cid] = (comments, history, full_md)
+        return cards, errs, extras
+
+    errors: list[str] = []
+    cards: dict[str, Any] = {}
+    if not ep.work.is_dir():
+        return cards, errors, extras
+
+    for path in sorted(ep.work.glob("*.md"), key=lambda p: epic_mod.natural_key(p.stem)):
+        sig = _stat_sig(path)
+        key = str(path.resolve())
+        cached_entry = None
+        if sig is not None:
+            with _STREAM_CACHE_LOCK:
+                hit = _CARD_CACHE.get(key)
+                if hit is not None and hit[0] == sig:
+                    cached_entry = hit
+        if cached_entry is not None:
+            _, card, comments, history, full_md = cached_entry
+        else:
+            card = epic_mod.parse_card(path)
+            comments = parse_card_comments(card.body) if not card.error else []
+            history = _parse_card_history(card.body) if not card.error else []
+            full_md, _ = _safe_read_text(path)
+            if sig is not None:
+                with _STREAM_CACHE_LOCK:
+                    _trim_cache(_CARD_CACHE)
+                    _CARD_CACHE[key] = (sig, card, comments, history, full_md)
+        if card.id in cards:
+            errors.append(f"duplicate card id {card.id}: {path.name} and {cards[card.id].path.name}")
+            continue
+        cards[card.id] = card
+        if not card.error:
+            extras[card.id] = (comments, history, full_md)
+    sorted_cards = dict(sorted(cards.items(), key=lambda kv: epic_mod.card_sort_key(kv[0], kv[1].stage)))
+    return sorted_cards, errors, extras
+
+
+def _load_decisions_cached(ep: Any, epic_mod: Any) -> tuple[list[Any], list[str]]:
+    can_cache = getattr(getattr(epic_mod, "load_decisions", None), "__module__", "") == "epic"
+    dec_path = ep.eos / "DECISIONS.md"
+    if not can_cache:
+        return epic_mod.load_decisions(ep)
+    sig = _stat_sig(dec_path)
+    key = str(dec_path.resolve())
+    if sig is not None:
+        with _STREAM_CACHE_LOCK:
+            hit = _DECISIONS_CACHE.get(key)
+            if hit is not None and hit[0] == sig:
+                return list(hit[1]), list(hit[2])
+    decisions, dec_errs = epic_mod.load_decisions(ep)
+    if sig is not None:
+        with _STREAM_CACHE_LOCK:
+            _trim_cache(_DECISIONS_CACHE)
+            _DECISIONS_CACHE[key] = (sig, list(decisions), list(dec_errs))
+    return decisions, dec_errs
 
 
 _EVIDENCE_LABEL_RE = re.compile(
@@ -713,6 +1002,7 @@ def collect_repo_snapshot(
     tracked_only: bool = False,
     epic_mod: Any | None = None,
     today: date | None = None,
+    lite: bool = False,
 ) -> dict[str, Any]:
     """Scan all configured or auto-discovered EOS streams and return a unified snapshot."""
     if epic_mod is None:
@@ -744,6 +1034,7 @@ def collect_repo_snapshot(
     awaiting_owner_out: list[dict[str, Any]] = []
     overdue_ledger_out: list[dict[str, Any]] = []
     owner_inbox_out: list[dict[str, Any]] = []
+    chronology_static_out: list[dict[str, Any]] = []
     parse_errors: list[str] = []
 
     seen_epic_dirs: set[Path] = set()
@@ -829,13 +1120,13 @@ def collect_repo_snapshot(
         epic_title = ep.name
         epic_scope = ""
         if epic_md.is_file():
-            raw_epic = epic_md.read_text(encoding="utf-8", errors="replace")
+            raw_epic, _ = _safe_read_text(epic_md)
             epic_meta, epic_body = _split_front_matter(raw_epic)
             t_fallback, _h, exc_txt = _extract_title_and_headings(epic_body, ep.name)
             epic_title = str(epic_meta.get("title") or t_fallback or ep.name)
             epic_scope = str(epic_meta.get("scope") or exc_txt or "")
 
-        cards, card_errs = epic_mod.load_cards(ep)
+        cards, card_errs, card_extras = _load_cards_cached(ep, epic_mod)
         for err in card_errs:
             parse_errors.append(f"{ep.name}: {err}")
 
@@ -852,13 +1143,34 @@ def collect_repo_snapshot(
         ready_list = epic_mod.ready_cards(valid_cards, None, None, moved_map)
         ready_ids = {c.id for c in ready_list}
 
-        decisions, dec_errs = epic_mod.load_decisions(ep)
+        decisions, dec_errs = _load_decisions_cached(ep, epic_mod)
         for err in dec_errs:
             parse_errors.append(f"{ep.name}: {err}")
 
-        master_doc, specs = _find_epic_specs(resolved, root)
+        master_doc, specs = _find_epic_specs(resolved, root, lite=lite)
         last_cp = _extract_last_checkpoint(ep.eos / "STATE.md")
         epic_num_val = _epic_num(ep.name)
+        if last_cp:
+            cp_utc = normalize_et_to_utc(last_cp)
+            if cp_utc:
+                chronology_static_out.append({
+                    "id": f"checkpoint:{ep.name}:{cp_utc}",
+                    "ts_raw": last_cp,
+                    "ts_utc": cp_utc,
+                    "kind": "checkpoint",
+                    "group": "checkpoints",
+                    "epic_id": ep.name,
+                    "epic_title": epic_title,
+                    "stream_id": stream_id,
+                    "card_id": "",
+                    "uid": f"checkpoint/{ep.name}",
+                    "actor": "",
+                    "title": f"{ep.name} Checkpoint",
+                    "summary": f"Last checkpoint: {last_cp}",
+                    "status": "checkpoint",
+                    "rel_path": _rel_display(ep.eos / "STATE.md", root),
+                    "private": is_private,
+                })
 
         # Audit claims (if _eos/audit registry exists)
         epic_stale_claims = 0
@@ -1108,7 +1420,33 @@ def collect_repo_snapshot(
                     if sp["id"] in sp_ref or sp["rel_path"].endswith(sp_ref.split(" ", 1)[0]):
                         kg_edges.append({"from": f"card/{uid}", "to": f"spec/{ep.name}/{sp['id']}", "rel": "implements_spec"})
 
-            full_card_md, _ = _safe_read_text(card.path)
+            card_comments, card_history, full_card_md = card_extras.get(cid) or ([], [], "")
+            if cid not in card_extras:
+                card_comments = parse_card_comments(card.body)
+                card_history = _parse_card_history(card.body)
+                if not lite:
+                    full_card_md, _ = _safe_read_text(card.path)
+            for h_idx, h_entry in enumerate(card_history):
+                if not h_entry.get("ts_utc"):
+                    continue
+                chronology_static_out.append({
+                    "id": f"hist:{uid}:{h_idx}",
+                    "ts_raw": h_entry.get("ts", ""),
+                    "ts_utc": h_entry["ts_utc"],
+                    "kind": "card_history",
+                    "group": "cards",
+                    "epic_id": ep.name,
+                    "epic_title": epic_title,
+                    "stream_id": stream_id,
+                    "card_id": cid,
+                    "uid": uid,
+                    "actor": h_entry.get("actor") or claimer or card.opt("created_by") or "",
+                    "title": f"{cid}: {card.title}",
+                    "summary": h_entry.get("text", ""),
+                    "status": card.status,
+                    "rel_path": _rel_display(card.path, root),
+                    "private": is_private,
+                })
             card_is_bug = bool(epic_mod.is_bug_card(card))
             card_kind = (card.opt("kind") or ("bug" if card_is_bug else "task")).strip().lower()
             card_severity = epic_mod.bug_severity(card) or ""
@@ -1175,8 +1513,11 @@ def collect_repo_snapshot(
                 "path": str(card.path.resolve()),
                 "rel_path": _rel_display(card.path, root),
                 "excerpt": scope_excerpt,
-                "markdown": full_card_md,
+                "comments": [dict(c) for c in card_comments],
+                "comment_count": len(card_comments),
             }
+            if not lite:
+                item_record["markdown"] = full_card_md
             items_out.append(item_record)
 
             dag_nodes.append({
@@ -1238,25 +1579,52 @@ def collect_repo_snapshot(
                 if ib_src == "local" and hasattr(epic_mod, "local_owner_inbox_path")
                 else epic_mod.owner_inbox_path(ep)
             )
+            ib_rel = _rel_display(ib_path, root)
+            ib_ts_raw = str(ib.get("created") or ib.get("id") or "")
+            ib_ts_utc = normalize_et_to_utc(ib_ts_raw)
             owner_inbox_out.append({
                 **ib,
+                "ts_utc": ib_ts_utc,
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
                 "private": is_private,
-                "rel_path": _rel_display(ib_path, root),
+                "rel_path": ib_rel,
             })
+            if ib_ts_utc:
+                chronology_static_out.append({
+                    "id": f"inbox:{ep.name}:{ib.get('id', '')}",
+                    "ts_raw": ib.get("created") or "",
+                    "ts_utc": ib_ts_utc,
+                    "kind": "owner_inbox",
+                    "group": "owner_inbox",
+                    "epic_id": ep.name,
+                    "epic_title": epic_title,
+                    "stream_id": stream_id,
+                    "card_id": str(ib.get("card") or ""),
+                    "uid": f"{ep.name}/{ib.get('card')}" if ib.get("card") else "",
+                    "actor": str(ib.get("author") or ""),
+                    "title": f"{ib.get('id', '')} ({ib.get('kind', 'directive')})",
+                    "summary": str(ib.get("message") or ""),
+                    "status": str(ib.get("status") or "pending"),
+                    "rel_path": ib_rel,
+                    "private": is_private,
+                })
 
         dec_path = ep.eos / "DECISIONS.md"
         for dec in decisions:
             d_uid = f"{ep.name}/{dec.id}"
             d_date_m = re.match(r"^D-(\d{4})(\d{2})(\d{2})-", dec.id)
             d_date = f"{d_date_m.group(1)}-{d_date_m.group(2)}-{d_date_m.group(3)}" if d_date_m else ""
-            d_sort_date = _norm_sort_date(dec.fields.get("date/time (et)") or dec.fields.get("date") or d_date or dec.id)
+            d_raw_ts = dec.fields.get("date/time (et)") or dec.fields.get("date") or d_date or dec.id
+            d_sort_date = _norm_sort_date(d_raw_ts)
+            d_ts_utc = normalize_et_to_utc(d_raw_ts)
+            d_by = dec.fields.get("by", "")
             supersedes = dec.supersedes()
             amends = dec.amends()
             clean_dec_title = _strip_md_inline(dec.title)
             summary = dec.fields.get("decision") or dec.fields.get("ruling") or dec.fields.get("summary") or clean_dec_title
+            clean_summary = _strip_md_inline(summary)[:320]
             decisions_out.append({
                 "uid": d_uid,
                 "id": dec.id,
@@ -1266,19 +1634,40 @@ def collect_repo_snapshot(
                 "stream_id": stream_id,
                 "private": is_private,
                 "title": clean_dec_title,
+                "by": d_by,
                 "date": d_date,
                 "sort_date": d_sort_date,
+                "ts_utc": d_ts_utc,
                 "status": dec.fields.get("status", "active"),
                 "standing": dec.flag("standing"),
                 "reviewed_by_owner": dec.flag("reviewed_by_owner"),
                 "supersedes": supersedes,
                 "amends": amends,
-                "summary": _strip_md_inline(summary)[:320],
+                "summary": clean_summary,
                 "markdown": dec.text,
                 "cited_by": dec_cited_by.get(dec.id, []),
                 "path": str(dec_path.resolve()),
                 "rel_path": _rel_display(dec_path, root),
             })
+            if d_ts_utc:
+                chronology_static_out.append({
+                    "id": f"decision:{d_uid}",
+                    "ts_raw": str(dec.fields.get("date/time (et)") or dec.fields.get("date") or d_date),
+                    "ts_utc": d_ts_utc,
+                    "kind": "decision",
+                    "group": "decisions",
+                    "epic_id": ep.name,
+                    "epic_title": epic_title,
+                    "stream_id": stream_id,
+                    "card_id": "",
+                    "uid": d_uid,
+                    "actor": d_by,
+                    "title": f"{dec.id}: {clean_dec_title}",
+                    "summary": clean_summary,
+                    "status": dec.fields.get("status", "active"),
+                    "rel_path": _rel_display(dec_path, root),
+                    "private": is_private,
+                })
             d_node = f"decision/{d_uid}"
             _add_kg_node({
                 "id": d_node,
@@ -1431,7 +1820,7 @@ def collect_repo_snapshot(
                         summary = _strip_md_inline(values[1]) if len(values) > 1 else ""
                         if not summary and len(values) > 2:
                             summary = _strip_md_inline(values[2])
-                        items_out.append({
+                        table_rec: dict[str, Any] = {
                             "uid": uid,
                             "id": row_id,
                             "item_kind": "table_row",
@@ -1474,8 +1863,10 @@ def collect_repo_snapshot(
                             "path": str(target),
                             "rel_path": _rel_display(target, root),
                             "excerpt": summary[:240],
-                            "markdown": md_body,
-                        })
+                        }
+                        if not lite:
+                            table_rec["markdown"] = md_body
+                        items_out.append(table_rec)
                         _add_kg_node({
                             "id": f"item/{uid}",
                             "label": first_val,
@@ -1512,7 +1903,7 @@ def collect_repo_snapshot(
                     status_val = str(fm.get("status") or "active")
                     row_id = md_file.stem
                     uid = f"{sid}/{row_id}"
-                    items_out.append({
+                    note_rec: dict[str, Any] = {
                         "uid": uid,
                         "id": row_id,
                         "item_kind": "note",
@@ -1555,8 +1946,10 @@ def collect_repo_snapshot(
                         "path": str(md_file.resolve()),
                         "rel_path": _rel_display(md_file, root),
                         "excerpt": excerpt,
-                        "markdown": text,
-                    })
+                    }
+                    if not lite:
+                        note_rec["markdown"] = text
+                    items_out.append(note_rec)
                     _add_kg_node({
                         "id": f"note/{uid}",
                         "label": doc_title,
@@ -1613,6 +2006,7 @@ def collect_repo_snapshot(
     # Sort decisions newest first
     decisions_out.sort(key=lambda d: (d.get("date", ""), d.get("id", "")), reverse=True)
     overdue_ledger_out.sort(key=lambda r: r.get("next_due", ""))
+    chronology_static_out.sort(key=lambda e: (e.get("ts_utc", ""), e.get("id", "")), reverse=True)
 
     card_items = [it for it in items_out if it["item_kind"] == "card"]
     specs_count = sum(
@@ -1627,6 +2021,7 @@ def collect_repo_snapshot(
         "cards": len(card_items),
         "specs": specs_count,
         "decisions": len(decisions_out),
+        "chronology": len(chronology_static_out),
         "ready_now": sum(1 for c in card_items if c["effective_status"] == "ready"),
         "claimed": sum(1 for c in card_items if c.get("claimed")),
         "held": sum(1 for c in card_items if c.get("hold")),
@@ -1671,15 +2066,26 @@ def collect_repo_snapshot(
         {
             "counts": counts_summary,
             "epics": [e["id"] for e in epics_out],
-            "items": [(i["uid"], i.get("status"), i.get("priority"), i.get("hold"), i.get("claimed")) for i in items_out],
+            "items": [
+                (
+                    i["uid"],
+                    i.get("status"),
+                    i.get("priority"),
+                    i.get("hold"),
+                    i.get("claimed"),
+                    i.get("title"),
+                    i.get("comment_count", 0),
+                    i.get("updated_at", ""),
+                )
+                for i in items_out
+            ],
             "inbox": [(e["id"], e["status"]) for e in owner_inbox_out],
-            "board_hash": board_snap.get("board_hash", ""),
         },
         sort_keys=True,
     ).encode("utf-8")
     snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
 
-    snapshot_out = {
+    snapshot_out: dict[str, Any] = {
         "schema_version": 1,
         "meta": {
             "eos_version": EOS_VERSION,
@@ -1690,6 +2096,7 @@ def collect_repo_snapshot(
             "generated_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
             "exclude_private": exclude_private,
             "private_streams_omitted": private_streams_omitted,
+            "lite": bool(lite),
             "snapshot_hash": snapshot_hash,
             "counts": counts_summary,
         },
@@ -1698,6 +2105,7 @@ def collect_repo_snapshot(
         "items": items_out,
         "decisions": decisions_out,
         "owner_inbox": owner_inbox_out,
+        "chronology_count": len(chronology_static_out),
         "board": board_snap,
         "dag": {
             "nodes": dag_nodes,
@@ -1714,6 +2122,8 @@ def collect_repo_snapshot(
             "parse_errors": parse_errors,
         },
     }
+    if not lite:
+        snapshot_out["chronology_static"] = chronology_static_out
     # Optional modules may add a section (the theory module adds "reasoning"); absent when no module is enabled.
     for _hooks in _module_hooks_or_empty():
         if hasattr(_hooks, "site_snapshot"):
@@ -1722,6 +2132,147 @@ def collect_repo_snapshot(
             except Exception as exc:  # noqa: BLE001 — keep the dashboard building; validate reports the cause
                 parse_errors.append(f"reasoning view: {exc}")
     return snapshot_out
+
+
+def collect_chronology(
+    repo_root: Path | str,
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    exclude_private: bool = False,
+    epic_mod: Any | None = None,
+    include_board: bool = True,
+) -> dict[str, Any]:
+    """Return merged newest-first UTC chronology combining static repo events and live board/pause events."""
+    snap = collect_repo_snapshot(
+        repo_root,
+        config_path=config_path,
+        extra_streams_path=extra_streams_path,
+        exclude_private=exclude_private,
+        epic_mod=epic_mod,
+        lite=False,
+    )
+    static_events = list(snap.get("chronology_static") or [])
+    board_events: list[dict[str, Any]] = []
+
+    if include_board:
+        root = Path(repo_root).expanduser().resolve()
+        board = snap.get("board") if isinstance(snap.get("board"), dict) else {}
+        msgs: list[dict[str, Any]] = []
+        try:
+            import eos_board as _eos_board
+
+            bdir = _eos_board.board_dir(root)
+            mpath = bdir / "messages.jsonl"
+            if mpath.is_file():
+                msgs = _eos_board._read_messages_readonly(mpath)
+            else:
+                msgs = list(board.get("messages") or [])
+        except Exception:  # noqa: BLE001
+            msgs = list(board.get("messages") or [])
+
+        for msg in msgs:
+            ts_raw = str(msg.get("ts") or "")
+            ts_utc = normalize_et_to_utc(ts_raw, assume_et=False)
+            if not ts_utc:
+                continue
+            kind = str(msg.get("kind") or "note").strip().lower()
+            board_events.append({
+                "id": f"board:{msg.get('id', '')}",
+                "ts_raw": ts_raw,
+                "ts_utc": ts_utc,
+                "kind": f"board_{kind}",
+                "group": "pause" if kind == "checkin" else "board",
+                "epic_id": str(msg.get("epic") or ""),
+                "epic_title": "",
+                "stream_id": "",
+                "card_id": str(msg.get("card") or ""),
+                "uid": f"{msg.get('epic')}/{msg.get('card')}" if msg.get("epic") and msg.get("card") else "",
+                "actor": str(msg.get("from_user") or msg.get("from_agent") or ""),
+                "title": f"[{kind}] {msg.get('from_agent', '')} -> {msg.get('to', '@all')}",
+                "summary": str(msg.get("message") or ""),
+                "status": str(msg.get("approval_state") or "approved"),
+                "rel_path": ".eos-board/messages.jsonl",
+                "private": False,
+            })
+
+        ctrl = board.get("control") if isinstance(board.get("control"), dict) else {}
+        if ctrl.get("paused_at"):
+            p_utc = normalize_et_to_utc(ctrl.get("paused_at"), assume_et=False)
+            if p_utc:
+                board_events.append({
+                    "id": f"control:pause:{ctrl.get('control_id') or p_utc}",
+                    "ts_raw": str(ctrl.get("paused_at")),
+                    "ts_utc": p_utc,
+                    "kind": "pause",
+                    "group": "pause",
+                    "epic_id": "",
+                    "epic_title": "",
+                    "stream_id": "",
+                    "card_id": "",
+                    "uid": "",
+                    "actor": str(ctrl.get("paused_by") or ""),
+                    "title": f"Swarms Paused (epoch {ctrl.get('pause_epoch', 0)})",
+                    "summary": str(ctrl.get("reason") or ""),
+                    "status": "paused",
+                    "rel_path": ".eos-board/control.json",
+                    "private": False,
+                })
+        if ctrl.get("resumed_at"):
+            r_utc = normalize_et_to_utc(ctrl.get("resumed_at"), assume_et=False)
+            if r_utc:
+                board_events.append({
+                    "id": f"control:resume:{ctrl.get('control_id') or r_utc}",
+                    "ts_raw": str(ctrl.get("resumed_at")),
+                    "ts_utc": r_utc,
+                    "kind": "resume",
+                    "group": "pause",
+                    "epic_id": "",
+                    "epic_title": "",
+                    "stream_id": "",
+                    "card_id": "",
+                    "uid": "",
+                    "actor": str(ctrl.get("resumed_by") or ""),
+                    "title": f"Swarms Resumed (epoch {ctrl.get('pause_epoch', 0)})",
+                    "summary": str(ctrl.get("resume_message") or ""),
+                    "status": "resumed",
+                    "rel_path": ".eos-board/control.json",
+                    "private": False,
+                })
+
+        for arc in (board.get("archives") or []):
+            if not isinstance(arc, dict):
+                continue
+            a_raw = str(arc.get("created_at") or arc.get("last_ts") or "")
+            a_utc = normalize_et_to_utc(a_raw, assume_et=False)
+            if a_utc:
+                board_events.append({
+                    "id": f"archive:{arc.get('id', '')}",
+                    "ts_raw": a_raw,
+                    "ts_utc": a_utc,
+                    "kind": "board_archive",
+                    "group": "checkpoints",
+                    "epic_id": str(arc.get("epic") or ""),
+                    "epic_title": "",
+                    "stream_id": "",
+                    "card_id": "",
+                    "uid": "",
+                    "actor": str(arc.get("archived_by") or ""),
+                    "title": f"Board Archive {arc.get('id', '')} ({arc.get('count', 0)} messages)",
+                    "summary": str(arc.get("reason") or ""),
+                    "status": "archived",
+                    "rel_path": f".eos-board/{arc.get('file') or 'archive/index.json'}",
+                    "private": False,
+                })
+
+    merged = static_events + board_events
+    merged.sort(key=lambda e: (e.get("ts_utc", ""), e.get("id", "")), reverse=True)
+    return {
+        "events": merged,
+        "total": len(merged),
+        "static_count": len(static_events),
+        "board_count": len(board_events),
+    }
 
 
 def scan_repo_stale_evidence(

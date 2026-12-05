@@ -12,6 +12,8 @@ edits on cards currently claimed by an active agent (HTTP ``409 card_claimed_by_
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import html
 import http.server
 import inspect
@@ -28,6 +30,7 @@ from typing import Any
 from _atomic import atomic_write_json, atomic_write_text
 import eos_board
 import eos_chat_store
+import eos_config
 import eos_control
 import streams
 
@@ -39,6 +42,7 @@ CONTENT_SECURITY_POLICY = (
     "frame-ancestors 'none'"
 )
 MAX_POST_BYTES = 256 * 1024
+GZIP_MIN_BYTES = 65536
 
 
 def is_allowed_loopback_host(host_header: str) -> bool:
@@ -104,6 +108,7 @@ def render_site_html(
     live_api_url: str | None = None,
     writable: bool = False,
     csrf_token: str | None = None,
+    server_boot_id: str | None = None,
 ) -> str:
     """Render the self-contained EOS Dashboard HTML document."""
     template = (ASSETS_DIR / "index.html").read_text(encoding="utf-8")
@@ -112,27 +117,43 @@ def render_site_html(
     repo_name = str((snapshot.get("meta") or {}).get("repo_name") or "EOS Dashboard")
     page_title = html.escape(f"{repo_name} — EOS Dashboard", quote=True)
 
+    is_live = bool(live_api_url)
+    is_write = bool(writable and live_api_url)
     runtime_cfg = {
         "live_api": live_api_url,
-        "writable": bool(writable and live_api_url),
-        "csrf_token": csrf_token if live_api_url else None,
-        "action_api": "/api/action" if (writable and live_api_url) else None,
-        "card_reorder_api": "/api/card/reorder" if (writable and live_api_url) else None,
-        "card_quick_add_api": "/api/card/quick-add" if (writable and live_api_url) else None,
-        "chat_api": "/api/chat" if live_api_url else None,
-        "chat_state_api": "/api/chat/state" if live_api_url else None,
-        "chat_search_api": "/api/chat/search" if live_api_url else None,
-        "chat_new_phase_api": "/api/chat/new-phase" if live_api_url else None,
-        "settings_api": "/api/settings" if live_api_url else None,
-        "detect_models_api": "/api/settings/detect-models" if live_api_url else None,
-        "transcript_api": "/api/transcript" if live_api_url else None,
-        "board_api": "/api/board" if live_api_url else None,
-        "board_post_api": "/api/board/post" if (writable and live_api_url) else None,
-        "board_search_api": "/api/board/search" if live_api_url else None,
-        "board_archive_read_api": "/api/board/archive" if live_api_url else None,
-        "board_pause_api": "/api/board/pause" if (writable and live_api_url) else None,
-        "board_resume_api": "/api/board/resume" if (writable and live_api_url) else None,
-        "board_archive_api": "/api/board/archive" if (writable and live_api_url) else None,
+        "writable": is_write,
+        "csrf_token": csrf_token if is_live else None,
+        "server_boot_id": server_boot_id if is_live else None,
+        "action_api": "/api/action" if is_write else None,
+        "reorder_api": "/api/card/reorder" if is_write else None,
+        "card_reorder_api": "/api/card/reorder" if is_write else None,
+        "quick_add_api": "/api/card/quick-add" if is_write else None,
+        "card_quick_add_api": "/api/card/quick-add" if is_write else None,
+        "card_edit_api": "/api/card/edit" if is_write else None,
+        "card_comment_api": "/api/card/comment" if is_write else None,
+        "card_reclaim_api": "/api/card/reclaim" if is_write else None,
+        "doc_api": "/api/doc" if is_live else None,
+        "chronology_api": "/api/chronology" if is_live else None,
+        "chat_api": "/api/chat" if is_live else None,
+        "chat_state_api": "/api/chat/state" if is_live else None,
+        "chat_search_api": "/api/chat/search" if is_live else None,
+        "chat_new_phase_api": "/api/chat/new-phase" if is_live else None,
+        "settings_api": "/api/settings" if is_live else None,
+        "detect_models_api": "/api/settings/detect-models" if is_live else None,
+        "transcript_api": "/api/transcript" if is_live else None,
+        "board_api": "/api/board" if is_live else None,
+        "board_post_api": "/api/board/post" if is_write else None,
+        "board_ack_api": "/api/board/ack" if is_write else None,
+        "board_moderate_api": "/api/board/moderate" if is_write else None,
+        "board_identity_api": "/api/board/identity" if is_write else None,
+        "board_governance_api": "/api/board/governance" if is_write else None,
+        "board_invite_api": "/api/board/invite" if is_write else None,
+        "board_kick_api": "/api/board/kick" if is_write else None,
+        "board_search_api": "/api/board/search" if is_live else None,
+        "board_archive_read_api": "/api/board/archive" if is_live else None,
+        "board_pause_api": "/api/board/pause" if is_write else None,
+        "board_resume_api": "/api/board/resume" if is_write else None,
+        "board_archive_api": "/api/board/archive" if is_write else None,
     }
 
     rendered = template.replace("__EOS_PAGE_TITLE__", page_title)
@@ -202,41 +223,114 @@ def create_live_server(
         import epic as epic_mod
 
     csrf_token = secrets.token_urlsafe(32)
+    server_boot_id = secrets.token_hex(8)
     lock = threading.Lock()
-    cache: dict[str, Any] = {"ts": 0.0, "snapshot": None}
+    build_lock = threading.Lock()
+    resolved_root = Path(repo_root).expanduser().resolve()
+    cache: dict[str, dict[str, Any]] = {
+        "lite": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
+        "full": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
+    }
     try:
         import eos_config as _eos_cfg
 
         _scfg = _eos_cfg.load_streams_config(
             base_config_path=config_path,
             extra_config_path=extra_streams_path,
-            repo_root=Path(repo_root).expanduser().resolve(),
+            repo_root=resolved_root,
         )
         board_seed_file = (_scfg.get("board") or {}).get("seed_file")
     except Exception:  # noqa: BLE001
         board_seed_file = None
 
-    def _get_snapshot(*, force: bool = False) -> dict[str, Any]:
+    def _get_snapshot_entry(*, force: bool = False, lite: bool = True) -> dict[str, Any]:
+        mode_key = "lite" if lite else "full"
         now = time.monotonic()
         with lock:
-            if not force and cache["snapshot"] is not None and (now - cache["ts"]) < cache_ttl_seconds:
-                return cache["snapshot"]
-        snap = streams.collect_repo_snapshot(
-            repo_root,
-            config_path=config_path,
-            extra_streams_path=extra_streams_path,
-            exclude_private=exclude_private,
-            epic_mod=epic_mod,
-        )
-        with lock:
-            cache["ts"] = time.monotonic()
-            cache["snapshot"] = snap
-        return snap
+            entry = cache[mode_key]
+            if not force and entry["snapshot"] is not None and (now - entry["ts"]) < cache_ttl_seconds:
+                return dict(entry)
+        with build_lock:
+            now2 = time.monotonic()
+            with lock:
+                entry = cache[mode_key]
+                if not force and entry["snapshot"] is not None and (now2 - entry["ts"]) < cache_ttl_seconds:
+                    return dict(entry)
+            snap = streams.collect_repo_snapshot(
+                repo_root,
+                config_path=config_path,
+                extra_streams_path=extra_streams_path,
+                exclude_private=exclude_private,
+                epic_mod=epic_mod,
+                lite=lite,
+            )
+            raw_bytes = json.dumps(snap, ensure_ascii=False).encode("utf-8")
+            etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+            built = {
+                "ts": time.monotonic(),
+                "snapshot": snap,
+                "json_bytes": raw_bytes,
+                "etag": etag,
+            }
+            with lock:
+                cache[mode_key] = built
+            return dict(built)
+
+    def _get_snapshot(*, force: bool = False, lite: bool = True) -> dict[str, Any]:
+        return _get_snapshot_entry(force=force, lite=lite)["snapshot"]
 
     def _invalidate_cache() -> None:
         with lock:
-            cache["ts"] = 0.0
-            cache["snapshot"] = None
+            for mode_key in ("lite", "full"):
+                cache[mode_key] = {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""}
+
+    def _resolve_local_actor(
+        body: dict[str, Any] | None = None,
+        *,
+        keys: tuple[str, ...] = ("by", "by_handle", "from_agent", "author"),
+    ) -> tuple[dict[str, Any], str]:
+        ident = eos_config.resolve_local_identity(resolved_root)
+        default_handle = str(ident.get("handle") or "").strip() or "owner"
+        if isinstance(body, dict):
+            for k in keys:
+                val = str(body.get(k) or "").strip()
+                if val:
+                    return ident, val
+        return ident, default_handle
+
+    def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+        raw_hdr = str(if_none_match or "").strip()
+        if not raw_hdr or not etag:
+            return False
+        norm_etag = etag.strip()
+        if norm_etag.startswith("W/"):
+            norm_etag = norm_etag[2:].strip()
+        for tok in raw_hdr.split(","):
+            cand = tok.strip()
+            if cand == "*":
+                return True
+            if cand.startswith("W/"):
+                cand = cand[2:].strip()
+            if cand == norm_etag or cand.strip('"') == norm_etag.strip('"'):
+                return True
+        return False
+
+    def _client_accepts_gzip(accept_encoding: str | None) -> bool:
+        raw = str(accept_encoding or "").strip().lower()
+        if not raw:
+            return False
+        for part in raw.split(","):
+            tok = part.strip()
+            if not tok:
+                continue
+            enc, _, params = tok.partition(";")
+            if enc.strip() == "gzip":
+                if "q=0" in params.replace(" ", "") and "q=0." not in params.replace(" ", ""):
+                    return False
+                if "q=0.0" in params.replace(" ", ""):
+                    return False
+                return True
+        return False
 
     def _enrich_board_payload(payload: dict[str, Any]) -> dict[str, Any]:
         enriched = dict(payload)
@@ -289,7 +383,11 @@ def create_live_server(
             mod_count = 0
             raw_mod = enriched.get("moderation_queue")
             if isinstance(raw_mod, list):
-                mod_count = len(raw_mod)
+                mod_count = sum(
+                    1
+                    for it in raw_mod
+                    if isinstance(it, dict) and str(it.get("approval_state") or "").strip().lower() == "pending_moderation"
+                )
             elif callable(getattr(eos_board, "list_moderation_queue", None)):
                 try:
                     mod_count = len(eos_board.list_moderation_queue(repo_root, status="pending_moderation"))
@@ -379,17 +477,54 @@ def create_live_server(
         def log_message(self, format: str, *args: Any) -> None:  # pragma: no cover
             return
 
-        def _send(self, status: int, content_type: str, body: bytes, *, head_only: bool = False) -> None:
+        def _send(
+            self,
+            status: int,
+            content_type: str,
+            body: bytes,
+            *,
+            head_only: bool = False,
+            etag: str | None = None,
+        ) -> None:
+            payload = body
+            compressed = False
+            if (
+                status not in (204, 304)
+                and len(payload) > GZIP_MIN_BYTES
+                and _client_accepts_gzip(self.headers.get("Accept-Encoding"))
+            ):
+                payload = gzip.compress(payload, compresslevel=5)
+                compressed = True
+
             self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
+            if content_type:
+                self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-EOS-Boot-Id", server_boot_id)
+            if etag:
+                self.send_header("ETag", etag)
+            if compressed:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
-            if not head_only:
-                self.wfile.write(body)
+            if not head_only and status != 304 and payload:
+                self.wfile.write(payload)
+
+        def _send_304(self, etag: str) -> None:
+            self.send_response(304)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-EOS-Boot-Id", server_boot_id)
+            if etag:
+                self.send_header("ETag", etag)
+            self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
 
         def _check_host(self, *, head_only: bool = False) -> bool:
             host_header = self.headers.get("Host") or ""
@@ -405,8 +540,21 @@ def create_live_server(
                 return False
             return True
 
-        def _send_json(self, status: int, payload: dict[str, Any], *, head_only: bool = False) -> None:
-            self._send(status, "application/json; charset=utf-8", json.dumps(payload, ensure_ascii=False).encode("utf-8"), head_only=head_only)
+        def _send_json(
+            self,
+            status: int,
+            payload: dict[str, Any],
+            *,
+            head_only: bool = False,
+            etag: str | None = None,
+        ) -> None:
+            self._send(
+                status,
+                "application/json; charset=utf-8",
+                json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                head_only=head_only,
+                etag=etag,
+            )
 
         def _read_json_body(self) -> dict[str, Any] | None:
             try:
@@ -431,7 +579,14 @@ def create_live_server(
         def _check_csrf(self) -> bool:
             header_tok = (self.headers.get("X-EOS-CSRF") or "").strip()
             if not secrets.compare_digest(header_tok, csrf_token):
-                self._send_json(403, {"error": "invalid_csrf", "message": "Missing or invalid X-EOS-CSRF token."})
+                self._send_json(
+                    403,
+                    {
+                        "error": "invalid_csrf",
+                        "message": "Missing or invalid X-EOS-CSRF token.",
+                        "server_boot_id": server_boot_id,
+                    },
+                )
                 return False
             origin = (self.headers.get("Origin") or "").strip()
             if origin:
@@ -447,23 +602,183 @@ def create_live_server(
             parsed = urllib.parse.urlsplit(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
             force = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
+            full_mode = qs.get("full", ["0"])[0] in ("1", "true", "yes")
             if parsed.path in ("/", "/index.html"):
-                snap = _get_snapshot(force=force)
+                snap = _get_snapshot(force=force, lite=not full_mode)
                 doc = render_site_html(
                     snap,
                     live_api_url="/api/snapshot.json",
                     writable=writable,
                     csrf_token=csrf_token,
+                    server_boot_id=server_boot_id,
                 ).encode("utf-8")
                 self._send(200, "text/html; charset=utf-8", doc, head_only=head_only)
                 return
             if parsed.path == "/api/snapshot.json":
-                snap = _get_snapshot(force=force)
-                self._send_json(200, snap, head_only=head_only)
+                snap_entry = _get_snapshot_entry(force=force, lite=not full_mode)
+                etag = snap_entry["etag"]
+                if _etag_matches(self.headers.get("If-None-Match"), etag):
+                    self._send_304(etag)
+                    return
+                self._send(
+                    200,
+                    "application/json; charset=utf-8",
+                    snap_entry["json_bytes"],
+                    head_only=head_only,
+                    etag=etag,
+                )
                 return
             if parsed.path == "/api/board":
                 payload = _collect_enriched_board()
-                self._send_json(200, payload, head_only=head_only)
+                raw_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+                if _etag_matches(self.headers.get("If-None-Match"), etag):
+                    self._send_304(etag)
+                    return
+                self._send(200, "application/json; charset=utf-8", raw_bytes, head_only=head_only, etag=etag)
+                return
+            if parsed.path == "/api/doc":
+                req_uid = (qs.get("uid") or [""])[0].strip()
+                req_path = (qs.get("path") or [""])[0].strip()
+                if not req_uid and not req_path:
+                    self._send_json(400, {"error": "missing_doc_selector", "message": "Provide ?uid=... or ?path=..."}, head_only=head_only)
+                    return
+                doc_title = ""
+                target_path: Path | None = None
+                if req_uid:
+                    snap = _get_snapshot(force=False, lite=True)
+                    for it in snap.get("items") or []:
+                        if it.get("uid") == req_uid and it.get("path"):
+                            target_path = Path(str(it["path"]))
+                            doc_title = str(it.get("title") or req_uid)
+                            break
+                    if target_path is None:
+                        for ep_rec in snap.get("epics") or []:
+                            ep_id = str(ep_rec.get("id") or "")
+                            cand_docs = ([ep_rec.get("master_doc")] if ep_rec.get("master_doc") else []) + list(ep_rec.get("specs") or [])
+                            for sp in cand_docs:
+                                if not isinstance(sp, dict) or not sp.get("path"):
+                                    continue
+                                sp_id = str(sp.get("id") or "")
+                                if req_uid in (f"spec/{ep_id}/{sp_id}", f"{ep_id}/{sp_id}", sp_id, sp.get("rel_path")):
+                                    target_path = Path(str(sp["path"]))
+                                    doc_title = str(sp.get("title") or sp_id)
+                                    break
+                            if target_path is not None:
+                                break
+                    if target_path is None:
+                        for dec in snap.get("decisions") or []:
+                            if dec.get("uid") == req_uid:
+                                self._send_json(
+                                    200,
+                                    {
+                                        "ok": True,
+                                        "uid": req_uid,
+                                        "title": str(dec.get("title") or req_uid),
+                                        "rel_path": str(dec.get("rel_path") or ""),
+                                        "markdown": str(dec.get("markdown") or ""),
+                                        "truncated": False,
+                                    },
+                                    head_only=head_only,
+                                )
+                                return
+                if target_path is None and req_path:
+                    if "\x00" in req_path:
+                        self._send_json(400, {"error": "path_escape", "message": "Invalid document path."}, head_only=head_only)
+                        return
+                    cand = Path(req_path).expanduser()
+                    if not cand.is_absolute():
+                        cand = resolved_root / cand
+                    target_path = cand
+                if target_path is None:
+                    self._send_json(404, {"error": "doc_not_found", "message": f"Document {req_uid or req_path!r} not found."}, head_only=head_only)
+                    return
+                try:
+                    resolved_doc = target_path.resolve()
+                except OSError:
+                    self._send_json(400, {"error": "path_escape", "message": "Invalid document path."}, head_only=head_only)
+                    return
+                if not resolved_doc.is_relative_to(resolved_root) or resolved_doc == resolved_root:
+                    self._send_json(
+                        400,
+                        {"error": "path_escape", "message": "Document path escapes repository root."},
+                        head_only=head_only,
+                    )
+                    return
+                try:
+                    rel_parts = resolved_doc.relative_to(resolved_root).parts
+                except ValueError:
+                    rel_parts = ()
+                if ".git" in rel_parts or ".eos-local" in rel_parts:
+                    self._send_json(
+                        403,
+                        {"error": "forbidden_path", "message": "Access to internal path refused."},
+                        head_only=head_only,
+                    )
+                    return
+                if not resolved_doc.is_file():
+                    self._send_json(404, {"error": "doc_not_found", "message": "Document file not found."}, head_only=head_only)
+                    return
+                text, truncated = streams._safe_read_text(resolved_doc)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "uid": req_uid or "",
+                        "title": doc_title or resolved_doc.stem,
+                        "path": str(resolved_doc),
+                        "rel_path": streams._rel_display(resolved_doc, resolved_root),
+                        "markdown": text,
+                        "truncated": truncated,
+                    },
+                    head_only=head_only,
+                )
+                return
+            if parsed.path == "/api/chronology":
+                chron = streams.collect_chronology(
+                    repo_root,
+                    config_path=config_path,
+                    extra_streams_path=extra_streams_path,
+                    exclude_private=exclude_private,
+                    epic_mod=epic_mod,
+                    include_board=True,
+                )
+                events = list(chron.get("events") or [])
+                f_epic = (qs.get("epic") or [""])[0].strip()
+                f_group = (qs.get("group") or [""])[0].strip().lower()
+                f_kind = (qs.get("kind") or [""])[0].strip().lower()
+                if f_epic:
+                    events = [e for e in events if e.get("epic_id") == f_epic]
+                if f_group:
+                    events = [e for e in events if str(e.get("group") or "").lower() == f_group]
+                if f_kind:
+                    events = [e for e in events if str(e.get("kind") or "").lower() == f_kind]
+                total_filtered = len(events)
+                raw_off = (qs.get("offset") or ["0"])[0]
+                raw_lim = (qs.get("limit") or [""])[0].strip()
+                try:
+                    off = max(0, int(raw_off))
+                except ValueError:
+                    off = 0
+                if raw_lim:
+                    try:
+                        lim = max(1, min(int(raw_lim), 5000))
+                    except ValueError:
+                        lim = 150
+                    events = events[off : off + lim]
+                elif off > 0:
+                    events = events[off:]
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "events": events,
+                        "total": total_filtered,
+                        "static_count": chron.get("static_count", 0),
+                        "board_count": chron.get("board_count", 0),
+                    },
+                    head_only=head_only,
+                )
                 return
             if parsed.path == "/api/board/search":
                 q = (qs.get("q") or [""])[0]
@@ -653,8 +968,13 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
+                local_ident, actor_handle = _resolve_local_actor(body, keys=("from_agent", "by", "by_handle"))
+                local_role = str(local_ident.get("role") or "leader").strip().lower()
+                default_sender_type = "human_owner" if local_role == "leader" else "human_collaborator"
                 post_kwargs: dict[str, Any] = {
-                    "from_agent": str(body.get("from_agent") or "owner").strip() or "owner",
+                    "from_agent": actor_handle,
+                    "user": str(body.get("user") or local_ident.get("handle") or actor_handle).strip() or actor_handle,
+                    "uid": str(body.get("uid") or local_ident.get("uid") or "").strip() or None,
                     "to": str(body.get("to") or "@all").strip() or "@all",
                     "message": str(body.get("message") or ""),
                     "kind": str(body.get("kind") or "note"),
@@ -664,10 +984,12 @@ def create_live_server(
                     "tool": "dashboard",
                     "epic": str(body.get("epic") or "").strip() or None,
                     "card": str(body.get("card") or "").strip() or None,
-                    "sender_type": str(body.get("sender_type") or "human_owner").strip() or "human_owner",
+                    "sender_type": str(body.get("sender_type") or default_sender_type).strip() or default_sender_type,
                 }
                 if body.get("priority") not in (None, ""):
                     post_kwargs["priority"] = str(body.get("priority")).strip()
+                if "needs_human" in body:
+                    post_kwargs["needs_human"] = bool(body.get("needs_human"))
                 try:
                     post_sig = inspect.signature(eos_board.post_message)
                     post_params = post_sig.parameters
@@ -675,14 +997,379 @@ def create_live_server(
                     if not has_varkw:
                         post_kwargs = {k: v for k, v in post_kwargs.items() if k in post_params}
                     entry = eos_board.post_message(repo_root, **post_kwargs)
-                except ValueError as exc:
-                    self._send_json(400, {"error": "invalid_board_message", "message": str(exc)})
+                except (ValueError, eos_board.BoardPolicyError) as exc:
+                    status_code = 403 if isinstance(exc, eos_board.BoardPolicyError) else 400
+                    err_code = "forbidden" if status_code == 403 else "invalid_board_message"
+                    self._send_json(status_code, {"error": err_code, "message": str(exc)})
                     return
                 _invalidate_cache()
                 self._send_json(
                     200,
                     {"ok": True, "entry": entry, "board": _collect_enriched_board()},
                 )
+                return
+
+            if parsed.path == "/api/board/ack":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to acknowledge board messages."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                local_ident, actor_handle = _resolve_local_actor(body, keys=("handle", "by", "by_handle"))
+                ack_uid = str(body.get("uid") or local_ident.get("uid") or "").strip()
+                up_to_id = str(body.get("up_to_id") or "").strip() or None
+                try:
+                    ack_res = eos_board.ack_human_attention(
+                        repo_root,
+                        actor_handle,
+                        uid=ack_uid,
+                        up_to_id=up_to_id,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_ack", "message": str(exc)})
+                    return
+                _invalidate_cache()
+                self._send_json(200, {"ok": True, "ack": ack_res, "board": _collect_enriched_board()})
+                return
+
+            if parsed.path == "/api/board/moderate":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to moderate messages."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                mod_action = str(body.get("action") or "").strip().lower()
+                item_id = str(body.get("item_id") or body.get("id") or "").strip()
+                try:
+                    if mod_action == "approve":
+                        item_res = eos_board.approve_moderation_item(repo_root, item_id, by_handle=actor_handle)
+                    elif mod_action == "edit_approve":
+                        edited_msg = str(body.get("message") or body.get("edited_message") or "").strip()
+                        item_res = eos_board.approve_moderation_item(
+                            repo_root,
+                            item_id,
+                            by_handle=actor_handle,
+                            edited_message=edited_msg,
+                        )
+                    elif mod_action == "reject":
+                        reason = str(body.get("reason") or "").strip()
+                        item_res = eos_board.reject_moderation_item(
+                            repo_root,
+                            item_id,
+                            by_handle=actor_handle,
+                            reason=reason,
+                        )
+                    else:
+                        self._send_json(400, {"error": "invalid_moderation_action", "message": f"Unsupported moderation action {mod_action!r}"})
+                        return
+                except eos_board.BoardPolicyError as exc:
+                    self._send_json(403, {"error": "forbidden", "message": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_moderation", "message": str(exc)})
+                    return
+                _invalidate_cache()
+                self._send_json(200, {"ok": True, "item": item_res, "board": _collect_enriched_board()})
+                return
+
+            if parsed.path == "/api/board/identity":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to update identity."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                new_handle_raw = str(body.get("handle") or body.get("new_handle") or "").strip()
+                try:
+                    valid_new = eos_config.validate_handle(new_handle_raw)
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_handle", "message": str(exc)})
+                    return
+
+                repo_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
+                team_cfg = eos_config.load_team_config(repo_cfg)
+                local_ident = eos_config.resolve_local_identity(resolved_root, repo_cfg)
+                req_uid = str(body.get("uid") or local_ident.get("uid") or "").strip()
+                cur_handle = str(local_ident.get("handle") or "").strip()
+                display_name = str(body.get("display_name") or local_ident.get("display_name") or valid_new).strip() or valid_new
+                role_val = str(body.get("role") or local_ident.get("role") or "member").strip().lower()
+                if role_val not in eos_config.VALID_TEAM_ROLES:
+                    role_val = "member"
+
+                reg = eos_board.load_user_registry(resolved_root)
+                users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
+                existing_rec = None
+                if req_uid and req_uid in users_map:
+                    existing_rec = users_map[req_uid]
+                elif cur_handle:
+                    existing_rec = eos_board._find_registry_user(reg, uid=req_uid, handle=cur_handle)
+                existing_uid = str((existing_rec or {}).get("uid") or "").strip()
+                existing_handle = str((existing_rec or {}).get("handle") or cur_handle).strip()
+                is_live_rename = bool(existing_uid) or bool(
+                    team_cfg.get("members") and eos_config.find_team_member(team_cfg, uid=req_uid, handle=cur_handle)
+                )
+
+                if team_cfg.get("require_signed_board") and is_live_rename and valid_new.lower() != existing_handle.lower():
+                    try:
+                        signers_path = eos_board._resolve_allowed_signers_path(resolved_root, team_cfg)
+                    except eos_board.BoardPolicyError as exc:
+                        self._send_json(403, {"error": "signed_board_rename_blocked", "message": str(exc)})
+                        return
+                    principals: set[str] = set()
+                    if signers_path is not None and signers_path.is_file():
+                        for line in signers_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                            stripped = line.strip()
+                            if stripped and not stripped.startswith("#"):
+                                principals.add(stripped.split(None, 1)[0].strip().lower())
+                    if valid_new.lower() not in principals:
+                        self._send_json(
+                            403,
+                            {
+                                "error": "signed_board_rename_blocked",
+                                "message": (
+                                    f"Live handle rename to {valid_new!r} is refused while require_signed_board is enabled "
+                                    "unless the new handle is mapped in allowed_signers."
+                                ),
+                            },
+                        )
+                        return
+
+                try:
+                    if existing_uid:
+                        user_rec = eos_board.rename_user_handle(resolved_root, existing_uid, valid_new)
+                    else:
+                        user_rec = eos_board.register_user_handle(
+                            resolved_root,
+                            valid_new,
+                            uid=req_uid or valid_new,
+                            display_name=display_name,
+                            role=role_val,
+                        )
+                except eos_board.HandleConflictError as exc:
+                    self._send_json(409, {"error": "handle_conflict", "message": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_handle", "message": str(exc)})
+                    return
+
+                # Persist local identity file atomically (0600) so subsequent requests resolve the updated handle
+                local_id_path = resolved_root / ".eos-local" / "identity.json"
+                existing_local: dict[str, Any] = {}
+                if local_id_path.is_file():
+                    try:
+                        loaded_id = json.loads(local_id_path.read_text(encoding="utf-8", errors="replace"))
+                        if isinstance(loaded_id, dict):
+                            existing_local = loaded_id
+                    except Exception:  # noqa: BLE001
+                        existing_local = {}
+                updated_local = {
+                    **existing_local,
+                    "uid": str(user_rec.get("uid") or req_uid or valid_new),
+                    "handle": valid_new,
+                    "display_name": display_name or str(user_rec.get("display_name") or valid_new),
+                    "role": str(user_rec.get("role") or role_val),
+                }
+                atomic_write_json(local_id_path, updated_local, indent=2, ensure_ascii=False, mode=0o600)
+
+                _invalidate_cache()
+                eff_ident = eos_board._resolve_effective_local_identity(
+                    resolved_root,
+                    eos_board.board_dir(resolved_root),
+                    repo_cfg,
+                )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "user": user_rec,
+                        "local_identity": eff_ident,
+                        "board": _collect_enriched_board(),
+                    },
+                )
+                return
+
+            if parsed.path == "/api/board/governance":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to update team governance."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                try:
+                    gov_res = eos_board.update_team_governance(
+                        repo_root,
+                        messaging_policy=body.get("messaging_policy"),
+                        transfer_leader_to=body.get("transfer_leader_to"),
+                        reclaim_policy=body.get("reclaim_policy"),
+                        by_handle=actor_handle,
+                    )
+                except eos_board.BoardPolicyError as exc:
+                    self._send_json(403, {"error": "forbidden", "message": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_governance", "message": str(exc)})
+                    return
+                _invalidate_cache()
+                self._send_json(200, {"ok": True, **gov_res, "board": _collect_enriched_board()})
+                return
+
+            if parsed.path == "/api/board/invite":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to manage invites."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                inv_action = str(body.get("action") or "create").strip().lower()
+                try:
+                    if inv_action == "accept_join" or (body.get("invite_id") and not body.get("github_username")):
+                        inv_id = str(body.get("invite_id") or "").strip()
+                        inv_res = eos_board.accept_invite_join(repo_root, inv_id, by_handle=actor_handle)
+                    else:
+                        gh_user = str(body.get("github_username") or "").strip()
+                        inv_role = str(body.get("role") or "member").strip().lower()
+                        inv_handle = str(body.get("handle") or "").strip() or None
+                        ttl_raw = body.get("ttl_seconds", 600)
+                        inv_res = eos_board.create_invite(
+                            repo_root,
+                            github_username=gh_user,
+                            role=inv_role,
+                            handle=inv_handle,
+                            ttl_seconds=int(ttl_raw),
+                            by_handle=actor_handle,
+                        )
+                except eos_board.BoardPolicyError as exc:
+                    self._send_json(403, {"error": "forbidden", "message": str(exc)})
+                    return
+                except (ValueError, eos_board.InviteError) as exc:
+                    self._send_json(400, {"error": "invalid_invite", "message": str(exc)})
+                    return
+                _invalidate_cache()
+                self._send_json(200, {"ok": True, "invite": inv_res, "board": _collect_enriched_board()})
+                return
+
+            if parsed.path == "/api/board/kick":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to revoke members."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                target_handle = str(body.get("handle") or body.get("target_handle") or "").strip()
+                reason = str(body.get("reason") or f"Revoked by {actor_handle}").strip()
+                if not target_handle:
+                    self._send_json(400, {"error": "missing_handle", "message": "handle is required"})
+                    return
+
+                kick_tokens = {target_handle.lstrip("@").lower()}
+                reg = eos_board.load_user_registry(resolved_root)
+                reg_rec = eos_board._find_registry_user(reg, handle=target_handle) or eos_board._find_registry_user(reg, uid=target_handle)
+                if reg_rec:
+                    for val in (reg_rec.get("uid"), reg_rec.get("handle"), *(reg_rec.get("aliases") or []), *(reg_rec.get("previous_handles") or [])):
+                        s = str(val or "").strip().lower()
+                        if s:
+                            kick_tokens.add(s)
+                team_cfg = eos_config.load_team_config(eos_config.load_repo_config(config_path, repo_root=resolved_root))
+                t_rec = eos_config.find_team_member(team_cfg, handle=target_handle) or eos_config.find_team_member(team_cfg, uid=target_handle)
+                if t_rec:
+                    for val in (t_rec.get("uid"), t_rec.get("handle"), *(t_rec.get("aliases") or [])):
+                        s = str(val or "").strip().lower()
+                        if s:
+                            kick_tokens.add(s)
+
+                pres_cards: dict[tuple[str, str], str] = {}
+                for prow in eos_board.list_presence(resolved_root, include_inactive=True):
+                    pu = str(prow.get("user") or "").strip().lower()
+                    puid = str(prow.get("uid") or "").strip().lower()
+                    pa = str(prow.get("agent") or "").strip().lower()
+                    if (pu in kick_tokens or puid in kick_tokens or pa in kick_tokens) and prow.get("card"):
+                        pres_cards[(str(prow.get("epic") or ""), str(prow.get("card") or ""))] = str(prow.get("agent") or "")
+
+                try:
+                    kick_res = eos_board.revoke_member(
+                        repo_root,
+                        target_handle,
+                        by_handle=actor_handle,
+                        reason=reason,
+                    )
+                except eos_board.BoardPolicyError as exc:
+                    self._send_json(403, {"error": "forbidden", "message": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_kick", "message": str(exc)})
+                    return
+
+                for rk in (kick_res.get("handle"), kick_res.get("uid")):
+                    if str(rk or "").strip():
+                        kick_tokens.add(str(rk).strip().lower())
+
+                iter_epics_fn = getattr(epic_mod, "_iter_repo_epics_for_board", None)
+                if callable(iter_epics_fn):
+                    ep_objs = list(iter_epics_fn(resolved_root))
+                else:
+                    snap_cur = _get_snapshot(force=True, lite=True)
+                    ep_objs = [epic_mod.load_epic(Path(e["path"])) for e in (snap_cur.get("epics") or []) if e.get("path")]
+
+                reclaimed_cards: list[dict[str, Any]] = []
+                for ep_obj in ep_objs:
+                    ep_cards, _ = epic_mod.load_cards(ep_obj)
+                    for cid, card in sorted(ep_cards.items()):
+                        if card.error or not epic_mod.is_card_claimed(card):
+                            continue
+                        holder = (epic_mod.claimed_by(card) or "").strip()
+                        h_low = holder.lower()
+                        matched = (
+                            (ep_obj.name, cid) in pres_cards
+                            or ("", cid) in pres_cards
+                            or h_low in kick_tokens
+                            or any(
+                                h_low.startswith(f"{tok}/") or h_low.startswith(f"{tok}-") or h_low.startswith(f"{tok}@")
+                                for tok in kick_tokens
+                            )
+                        )
+                        if not matched:
+                            continue
+                        rec_res = epic_mod.reclaim_card(
+                            ep_obj,
+                            cid,
+                            by_handle=actor_handle,
+                            reason=f"Member {kick_res.get('handle') or target_handle} revoked/kicked: {reason}",
+                            force=True,
+                            to_status="todo",
+                            repo_root=resolved_root,
+                        )
+                        reclaimed_cards.append({
+                            "epic": ep_obj.name,
+                            "card_id": cid,
+                            "previous_holder": holder,
+                            "new_status": rec_res.get("new_status"),
+                            "claim_epoch": rec_res.get("claim_epoch"),
+                            "priority": rec_res.get("priority"),
+                            "boosted": rec_res.get("boosted"),
+                        })
+
+                kick_res["reclaimed_cards"] = reclaimed_cards
+                _invalidate_cache()
+                fresh = _get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, **kick_res, "board": fresh.get("board"), "snapshot": fresh})
                 return
 
             if parsed.path == "/api/board/pause":
@@ -694,11 +1381,12 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
                 try:
                     res = eos_board.pause_board(
                         repo_root,
                         message=str(body.get("message") or ""),
-                        by=str(body.get("by") or "owner").strip() or "owner",
+                        by=actor_handle,
                     )
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_pause", "message": str(exc)})
@@ -719,11 +1407,16 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
-                res = eos_board.resume_board(
-                    repo_root,
-                    message=str(body.get("message") or ""),
-                    by=str(body.get("by") or "owner").strip() or "owner",
-                )
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                try:
+                    res = eos_board.resume_board(
+                        repo_root,
+                        message=str(body.get("message") or ""),
+                        by=actor_handle,
+                    )
+                except eos_board.BoardPolicyError as exc:
+                    self._send_json(403, {"error": "forbidden", "message": str(exc)})
+                    return
                 _invalidate_cache()
                 self._send_json(
                     200,
@@ -743,13 +1436,14 @@ def create_live_server(
                 if not body.get("confirm"):
                     self._send_json(400, {"error": "confirmation_required", "message": "Archiving requires explicit confirmation (`confirm: true`)."})
                     return
+                _, actor_handle = _resolve_local_actor(body, keys=("archived_by", "by", "by_handle"))
                 try:
                     res = _call_with_accepted_kwargs(
                         eos_board.archive_board,
                         {
                             "repo_root": repo_root,
                             "reason": str(body.get("reason") or "Archived from EOS Dashboard"),
-                            "archived_by": str(body.get("archived_by") or "owner").strip() or "owner",
+                            "archived_by": actor_handle,
                             "epic": str(body.get("epic") or "").strip() or None,
                             "clear_released_presence": bool(body.get("clear_released_presence", True)),
                             "force": bool(body.get("force", False)),
@@ -765,6 +1459,102 @@ def create_live_server(
                 self._send_json(
                     200,
                     {"ok": True, **res, "board": _collect_enriched_board()},
+                )
+                return
+
+            if parsed.path == "/api/card/reclaim":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to reclaim cards."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                epic_id = str(body.get("epic_id") or "").strip()
+                card_id = str(body.get("card_id") or "").strip()
+                reason = str(body.get("reason") or "Reclaimed from EOS Dashboard").strip()
+                force_flag = bool(body.get("force", False))
+                to_status = str(body.get("to_status") or "").strip() or None
+                snap = _get_snapshot(force=True, lite=True)
+                try:
+                    ep = eos_control._resolve_epic(repo_root, epic_id, epic_mod, snapshot=snap)
+                    rec_res = epic_mod.reclaim_card(
+                        ep,
+                        card_id,
+                        by_handle=actor_handle,
+                        reason=reason,
+                        force=force_flag,
+                        to_status=to_status,
+                        repo_root=resolved_root,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except epic_mod.EosError as exc:
+                    msg = str(exc)
+                    low = msg.lower()
+                    if "only the team leader" in low:
+                        self._send_json(403, {"error": "forbidden", "message": msg})
+                    elif "appears healthy" in low:
+                        self._send_json(409, {"error": "card_healthy", "message": msg})
+                    else:
+                        self._send_json(400, {"error": "eos_error", "message": msg})
+                    return
+                _invalidate_cache()
+                fresh = _get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": rec_res, "snapshot": fresh})
+                return
+
+            if parsed.path == "/api/card/edit":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to edit cards."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                edit_kwargs: dict[str, Any] = {
+                    "epic_id": str(body.get("epic_id") or "").strip(),
+                    "card_id": str(body.get("card_id") or "").strip(),
+                    "by_handle": actor_handle,
+                }
+                for key in ("title", "scope", "priority", "stage", "tags", "depends_on", "owns_paths", "hold", "hold_reason"):
+                    if key in body:
+                        edit_kwargs[key] = body[key]
+                _invoke_control_endpoint(
+                    self,
+                    "edit_card",
+                    edit_kwargs,
+                    "edit_card",
+                    body,
+                )
+                return
+
+            if parsed.path == "/api/card/comment":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to comment on cards."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = _resolve_local_actor(body, keys=("author", "by", "by_handle"))
+                _invoke_control_endpoint(
+                    self,
+                    "add_card_comment",
+                    {
+                        "epic_id": str(body.get("epic_id") or "").strip(),
+                        "card_id": str(body.get("card_id") or "").strip(),
+                        "author": actor_handle,
+                        "message": str(body.get("message") or ""),
+                    },
+                    "add_card_comment",
+                    body,
                 )
                 return
 
@@ -885,8 +1675,9 @@ def create_live_server(
             self._send_json(405, {"error": "method_not_allowed"})
 
     server = _ThreadedHTTPServer((host, port), _Handler)
-    # Expose token on server object for local verification tests
+    # Expose token & boot_id on server object for local verification tests
     server.eos_csrf_token = csrf_token  # type: ignore[attr-defined]
+    server.eos_boot_id = server_boot_id  # type: ignore[attr-defined]
     return server
 
 

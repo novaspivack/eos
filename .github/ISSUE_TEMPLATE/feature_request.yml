@@ -1,0 +1,42 @@
+name: Feature Request
+description: Propose a new capability, Metaswarm workflow improvement, or Dashboard enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For open-ended ideas, workflow questions, or multi-IDE Metaswarm feedback, consider starting in [GitHub Discussions](https://github.com/novaspivack/eos/discussions) first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow friction, coordination failure, or gap does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the CLI command, file format, Dashboard behavior, or guardrail you envision.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you explored.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: EOS design boundary check
+      description: Core EOS aims to stay Git-native, offline-capable, zero-CDN, and Python 3.10+ stdlib + PyYAML only.
+      options:
+        - label: This proposal works without external databases, hosted services, or new runtime dependencies (or clearly identifies an optional external plugin/module boundary).
+          required: false

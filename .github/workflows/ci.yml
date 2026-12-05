@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.12"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run unit and integration test suite
+        run: python -m pytest -q
+
+      - name: Validate reference example (strict)
+        run: python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
+
+      - name: Check stale evidence across epics (strict)
+        run: python framework/epic.py stale --strict
+
+      - name: Smoke-test static Dashboard build
+        run: |
+          python framework/epic.py site build --out .eos-site --exclude-private
+          test -s .eos-site/index.html
+
+      - name: Run EOS invariant script (if present)
+        run: |
+          if [ -f scripts/check_eos_invariants.py ]; then
+            python scripts/check_eos_invariants.py
+          else
+            echo "scripts/check_eos_invariants.py not yet present; skipping."
+          fi
+
+      - name: Verify zero-dep imports, Unicode tag hygiene, and core rule boundaries
+        run: |
+          python - <<'PY'
+          import ast
+          import pathlib
+          import sys
+
+          # 1. Verify framework/ uses only Python stdlib, PyYAML, and sibling EOS modules
+          #    (plus optional disabled/legacy worktree and reconciliation hooks).
+          stdlib = sys.stdlib_module_names
+          framework_dir = pathlib.Path("framework")
+          allowed_local = (
+              {p.stem for p in framework_dir.rglob("*.py")}
+              | {"_atomic", "epic_plugins", "worktree_cap_check", "worktree_common", "paper_reconcile"}
+          )
+          bad_imports = []
+          for py_file in sorted(framework_dir.rglob("*.py")):
+              tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Import):
+                      for alias in node.names:
+                          top = alias.name.split(".")[0]
+                          if top not in stdlib and top != "yaml" and top not in allowed_local:
+                              bad_imports.append((str(py_file), top))
+                  elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                      top = node.module.split(".")[0]
+                      if top not in stdlib and top != "yaml" and top not in allowed_local:
+                          bad_imports.append((str(py_file), top))
+          assert not bad_imports, f"Disallowed non-stdlib/non-PyYAML imports in framework/: {bad_imports}"
+
+          # 2. Verify zero invisible Unicode tag characters (U+E0000..U+E007F) in tracked text files
+          tag_hits = []
+          skip_dirs = {".git", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", ".pytest_cache", "__pycache__"}
+          for path in sorted(pathlib.Path(".").rglob("*")):
+              if not path.is_file() or any(part in skip_dirs for part in path.parts):
+                  continue
+              try:
+                  text = path.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  continue
+              if any(0xE0000 <= ord(ch) <= 0xE007F for ch in text):
+                  tag_hits.append(str(path))
+          assert not tag_hits, f"Invisible Unicode tag characters (U+E0000..U+E007F) found in: {tag_hits}"
+
+          # 3. Verify core instruction templates remain free of optional theory-module keywords
+          theory_keywords = ("hypothes", "refut", "supersession", "derives_from", "contradicts")
+          for rel in ("instructions/AGENTS.example.md", "instructions/EOS_AGENT_RULES.md"):
+              lowered = pathlib.Path(rel).read_text(encoding="utf-8").lower()
+              hits = [kw for kw in theory_keywords if kw in lowered]
+              assert not hits, f"Optional theory keywords {hits} leaked into {rel}"
+
+          print("OK: zero-dep imports, Unicode tag hygiene, and core instruction boundary checks passed.")
+          PY

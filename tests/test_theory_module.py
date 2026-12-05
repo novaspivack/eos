@@ -129,7 +129,7 @@ def test_with_module_installs_rules_tools_and_flag_together(tmp_path):
     assert after.replace("modules: [theory]\n", "") == before
     stale = code / "eos" / "modules" / "theory" / "THEORY_RULES.md"
     stale.write_text("old\n", encoding="utf-8")
-    assert "modules/theory/THEORY_RULES.md" in inst.upgrade(code)["updated"]
+    assert "modules/theory/THEORY_RULES.md" in inst.upgrade(code, force=True)["updated"]
     assert stale.read_bytes() == (ROOT / "modules" / "theory" / "THEORY_RULES.md").read_bytes()
     assert inst.upgrade(code)["updated"] == [] or "modules/theory/THEORY_RULES.md" not in inst.upgrade(code)["updated"]
 

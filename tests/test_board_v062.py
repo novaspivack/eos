@@ -303,8 +303,10 @@ def test_dashboard_snapshot_hash_api_routes_and_board_aware_chat(tmp_path: Path)
         card="S1-01",
         message="Proposing FrozenWidget schema with 10 fields",
     )
+    # Per EPIC_004_UXG S2-01, board_hash is decoupled from snapshot_hash so live board chatter/heartbeats
+    # refresh the Board panel via /api/board without tearing down active non-board tabs.
     snap2 = streams.collect_repo_snapshot(repo, epic_mod=epic)
-    assert snap2["meta"]["snapshot_hash"] != hash1
+    assert snap2["meta"]["snapshot_hash"] == hash1
     assert snap2["board"]["board_hash"] != snap1["board"]["board_hash"]
 
     # Archive it so we can test archived board chat search & HTTP routes

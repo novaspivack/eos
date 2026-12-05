@@ -92,6 +92,21 @@ _QUEUE_STAGES = (
 )
 _QUEUE_GLOB_CHARS = frozenset("*?[")
 _INBOX_REORDER_COALESCE_SECONDS = 15.0
+_UNSET = object()
+
+
+def _resolve_local_actor_handle(repo_root: Path | str, explicit: str | None = None) -> str:
+    clean = str(explicit or "").strip().lstrip("@")
+    if clean:
+        return clean
+    try:
+        ident = eos_config.resolve_local_identity(Path(repo_root).expanduser().resolve())
+        h = str(ident.get("handle") or "").strip()
+        if h:
+            return h
+    except Exception:  # noqa: BLE001
+        pass
+    return "owner"
 
 
 def _ensure_epic_mod(epic_mod: Any | None) -> Any:
@@ -134,7 +149,13 @@ def card_queue_sort_key(card: Any) -> tuple[Any, ...]:
         kind = str(card.get("kind") or card.get("card_kind") or "").strip().lower()
         sev = str(card.get("severity") or "").strip().upper()
         tags = card.get("tags") if isinstance(card.get("tags"), list) else []
-        is_bug = bool(card.get("is_bug")) or kind == "bug" or stage == "BUG" or card_id.upper().startswith("BUG-")
+        is_bug = (
+            bool(card.get("is_bug"))
+            or kind == "bug"
+            or stage == "BUG"
+            or card_id.upper().startswith("BUG-")
+            or any(str(t).strip().lower() == "bug" for t in tags)
+        )
     else:
         card_id = str(getattr(card, "id", "") or "")
         stage = str(getattr(card, "stage", "") or "").strip().upper()
@@ -432,8 +453,10 @@ def _mutate_unclaimed_card_front_matter_unlocked(
     *,
     epic_mod: Any,
     allow_if_claimed: bool = False,
+    new_title_h1: str | None = None,
+    new_scope: str | None = None,
 ) -> Path:
-    """Update front-matter keys and optionally append a History line (caller MUST hold ``epic_lock``)."""
+    """Update front-matter keys, optional H1/Scope, and History line (caller MUST hold ``epic_lock``)."""
     path = epic_obj.work / f"{card_id}.md"
     if not path.is_file():
         raise epic_mod.EosError(f"no card {card_id} at {epic_obj.display(path)}")
@@ -468,6 +491,8 @@ def _mutate_unclaimed_card_front_matter_unlocked(
             rendered_val = "true" if val else "false"
         elif isinstance(val, int):
             rendered_val = str(val)
+        elif isinstance(val, list):
+            rendered_val = epic_mod.yaml_list([str(x) for x in val])
         else:
             rendered_val = epic_mod.yaml_scalar(val)
         rendered_line = f"{key}: {rendered_val}"
@@ -482,8 +507,40 @@ def _mutate_unclaimed_card_front_matter_unlocked(
     _set_or_remove("updated", stamp.strftime("%Y-%m-%d %H:%M"))
 
     lines = ["---", *fm_block, "---", *lines[fm_lines:]]
+    new_fm_lines = len(fm_block) + 2
+
+    if new_title_h1 is not None:
+        h1_idx = next(
+            (i for i in range(new_fm_lines, len(lines)) if re.match(r"^#\s+", lines[i])),
+            None,
+        )
+        h1_line = f"# {card.id} — {new_title_h1}"
+        if h1_idx is not None:
+            lines[h1_idx] = h1_line
+        else:
+            lines[new_fm_lines:new_fm_lines] = ["", h1_line]
+
+    if new_scope is not None:
+        scope_idx = next(
+            (i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+Scope\s*$", lines[i], re.IGNORECASE)),
+            None,
+        )
+        scope_lines = ["", new_scope.strip(), ""]
+        if scope_idx is not None:
+            end_idx = next(
+                (i for i in range(scope_idx + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])),
+                len(lines),
+            )
+            lines[scope_idx + 1 : end_idx] = scope_lines
+        else:
+            h1_idx = next(
+                (i for i in range(new_fm_lines, len(lines)) if re.match(r"^#\s+", lines[i])),
+                None,
+            )
+            insert_at = (h1_idx + 1) if h1_idx is not None else new_fm_lines
+            lines[insert_at:insert_at] = ["", "## Scope", *scope_lines]
+
     if history_note.strip():
-        new_fm_lines = len(fm_block) + 2
         entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {history_note.strip()}"
         hist = next(
             (i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)),
@@ -653,8 +710,10 @@ def _post_queue_alert_outside_lock(
     summary: str,
     queue_rev: str,
     card_id: str | None = None,
+    by_handle: str | None = None,
 ) -> dict[str, Any] | None:
     """Post a high-priority human_owner queue-change alert to ``.eos-board/messages.jsonl`` (outside ``epic_lock``)."""
+    actor = _resolve_local_actor_handle(repo_root, by_handle)
     poster = getattr(eos_board, "post_queue_change_directive", None)
     if callable(poster):
         return poster(
@@ -662,7 +721,7 @@ def _post_queue_alert_outside_lock(
             epic_id=epic_id,
             summary=summary,
             queue_rev=queue_rev,
-            by_handle="owner",
+            by_handle=actor,
             card_id=card_id,
             kind="directive",
         )
@@ -670,7 +729,7 @@ def _post_queue_alert_outside_lock(
     msg_kind = "directive" if "directive" in valid_kinds else "note"
     sig_params = inspect.signature(eos_board.post_message).parameters
     kwargs: dict[str, Any] = {
-        "from_agent": "owner",
+        "from_agent": actor,
         "to": "@all",
         "message": f"{summary} [queue_rev={queue_rev}]",
         "kind": msg_kind,
@@ -692,6 +751,7 @@ def _emit_queue_board_signal_unlocked(
     *,
     summary: str,
     card_id: str | None = None,
+    by_handle: str | None = None,
     epic_mod: Any | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """Bump ``queue_revs.json``, compute new ``queue_rev``, and post high-priority board directive (outside ``epic_lock``)."""
@@ -703,6 +763,7 @@ def _emit_queue_board_signal_unlocked(
         summary=summary,
         queue_rev=new_rev,
         card_id=card_id,
+        by_handle=by_handle,
     )
     return new_rev, board_msg
 
@@ -1063,6 +1124,243 @@ def set_hold(
         "queue_rev": new_rev,
         "inbox_entry": inbox_entry,
         "message": f"{'Placed' if hold else 'Cleared'} owner hold on {ep.name}/{clean_cid}.",
+    }
+
+
+def _normalize_str_tokens(raw: Any, *, split_re: str = r"[,;\n]+") -> list[str]:
+    if isinstance(raw, str):
+        items = [t.strip() for t in re.split(split_re, raw) if t.strip()]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(t).strip() for t in raw if str(t).strip()]
+    else:
+        raise ControlError("Expected a list or delimited string", status=400, code="invalid_list_field")
+    out: list[str] = []
+    seen: set[str] = set()
+    for it in items:
+        if it not in seen:
+            seen.add(it)
+            out.append(it)
+    return out
+
+
+def edit_card(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    title: str | None = None,
+    scope: str | None = None,
+    priority: Any = _UNSET,
+    stage: str | None = None,
+    tags: list[str] | str | None = None,
+    depends_on: list[str] | str | None = None,
+    owns_paths: list[str] | str | None = None,
+    hold: bool | None = None,
+    hold_reason: str | None = None,
+    by_handle: str | None = None,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Edit an unclaimed card atomically under ``epic_lock``, bump ``queue_rev``, and post a board directive."""
+    em = _ensure_epic_mod(epic_mod)
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid:
+        raise ControlError("card_id is required", status=400, code="missing_card_id")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    actor = _resolve_local_actor_handle(root, by_handle)
+
+    updates: dict[str, Any] = {}
+    changed_fields: list[str] = []
+    new_title_h1: str | None = None
+    new_scope: str | None = None
+
+    if title is not None:
+        clean_title = str(title).strip()
+        if not clean_title:
+            raise ControlError("title must not be empty", status=400, code="invalid_title")
+        updates["title"] = clean_title
+        new_title_h1 = clean_title
+        changed_fields.append("title")
+
+    if scope is not None:
+        clean_scope = str(scope).strip()
+        if not clean_scope:
+            raise ControlError("scope must not be empty", status=400, code="invalid_scope")
+        new_scope = clean_scope
+        changed_fields.append("scope")
+
+    if priority is not _UNSET:
+        if priority is None or priority == "":
+            updates["priority"] = None
+        elif isinstance(priority, bool):
+            raise ControlError("priority must be an integer or None", status=400, code="invalid_priority")
+        else:
+            try:
+                updates["priority"] = int(priority)
+            except (TypeError, ValueError) as exc:
+                raise ControlError("priority must be an integer or None", status=400, code="invalid_priority") from exc
+        changed_fields.append("priority")
+
+    if stage is not None:
+        eff_stage = str(stage).strip().upper()
+        if eff_stage not in em.STAGES:
+            raise ControlError(f"Invalid stage {stage!r} (allowed: {', '.join(em.STAGES)})", status=400, code="invalid_stage")
+        updates["stage"] = eff_stage
+        changed_fields.append("stage")
+
+    if tags is not None:
+        updates["tags"] = _normalize_str_tokens(tags, split_re=r"[,;\s]+")
+        changed_fields.append("tags")
+
+    if depends_on is not None:
+        deps_list = _normalize_str_tokens(depends_on, split_re=r"[,;\s]+")
+        if clean_cid in deps_list or f"{ep.name}/{clean_cid}" in deps_list:
+            raise ControlError(f"Card {clean_cid} cannot depend on itself", status=400, code="invalid_depends_on")
+        updates["depends_on"] = deps_list
+        changed_fields.append("depends_on")
+
+    if owns_paths is not None:
+        raw_owns = _normalize_str_tokens(owns_paths, split_re=r"[,;\n]+")
+        norm_owns = (
+            em._normalize_owned_paths(raw_owns)
+            if hasattr(em, "_normalize_owned_paths")
+            else [_norm_owned_path(p) for p in raw_owns if _norm_owned_path(p)]
+        )
+        updates["owns_paths"] = norm_owns
+        changed_fields.append("owns_paths")
+
+    if hold is not None:
+        if hold:
+            updates["hold"] = True
+            if hold_reason is not None:
+                updates["hold_reason"] = str(hold_reason).strip() or None
+        else:
+            updates["hold"] = None
+            updates["hold_reason"] = None
+        changed_fields.append("hold")
+    elif hold_reason is not None:
+        updates["hold_reason"] = str(hold_reason).strip() or None
+        changed_fields.append("hold_reason")
+
+    if not changed_fields:
+        raise ControlError("Provide at least one field to edit", status=400, code="empty_edit")
+
+    fields_desc = ", ".join(changed_fields)
+    history_note = f"updated {fields_desc} [edited by {actor}]"
+
+    with em.epic_lock(ep):
+        path = _mutate_unclaimed_card_front_matter_unlocked(
+            ep,
+            clean_cid,
+            updates,
+            history_note,
+            epic_mod=em,
+            new_title_h1=new_title_h1,
+            new_scope=new_scope,
+        )
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=f"Edited {clean_cid} ({fields_desc}) by {actor}.",
+            kind="card_edit",
+            card_id=clean_cid,
+            author=actor,
+            coalesce_seconds=_INBOX_REORDER_COALESCE_SECONDS,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"Edited {ep.name}/{clean_cid} ({fields_desc}) by {actor}",
+        card_id=clean_cid,
+        by_handle=actor,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "edit_card",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "updated_fields": changed_fields,
+        "path": str(path),
+        "queue_rev": new_rev,
+        "inbox_entry": inbox_entry,
+        "by": actor,
+        "message": f"Updated {ep.name}/{clean_cid} ({fields_desc}).",
+    }
+
+
+def add_card_comment(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    author: str,
+    message: str,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Append a timestamped comment under ``## Comments`` on ANY card (claimed or unclaimed) under ``epic_lock``."""
+    em = _ensure_epic_mod(epic_mod)
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid:
+        raise ControlError("card_id is required", status=400, code="missing_card_id")
+    clean_msg = " ".join(str(message or "").strip().splitlines())
+    if not clean_msg:
+        raise ControlError("message must not be empty", status=400, code="missing_message")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    clean_author = _resolve_local_actor_handle(root, author)
+
+    with em.epic_lock(ep):
+        path = ep.work / f"{clean_cid}.md"
+        if not path.is_file():
+            raise ControlError(f"Card {clean_cid} not found in {ep.name}", status=404, code="card_not_found")
+        card = em.parse_card(path)
+        if card.error:
+            raise ControlError(f"{path.name}: {card.error}", status=400, code="invalid_card")
+
+        stamp = em.now_et()
+        ts_str = stamp.strftime("%Y-%m-%d %H:%M ET")
+        entry_line = f"- {ts_str} (@{clean_author}): {clean_msg}"
+
+        text = path.read_text(encoding="utf-8")
+        _fm, _b, fm_lines = em.split_front_matter(text)
+        lines = text.split("\n")
+        sec_idx = next(
+            (i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+Comments\s*$", lines[i], re.IGNORECASE)),
+            None,
+        )
+        if sec_idx is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            lines += ["", "## Comments", "", entry_line, ""]
+        else:
+            end_idx = next((i for i in range(sec_idx + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+            last = end_idx - 1
+            while last > sec_idx and not lines[last].strip():
+                last -= 1
+            insert_at = last + 1
+            lines[insert_at:insert_at] = [entry_line] if last > sec_idx else ["", entry_line]
+        atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+
+    return {
+        "ok": True,
+        "action": "add_card_comment",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "comment": {
+            "ts": ts_str,
+            "author": clean_author,
+            "text": clean_msg,
+        },
+        "path": str(path),
+        "message": f"Added comment on {ep.name}/{clean_cid} by @{clean_author}.",
     }
 
 
@@ -1515,7 +1813,7 @@ def execute_action(
         if action_type == "ack_inbox":
             ep = _resolve_epic_from_snapshot(snapshot, payload.get("epic_id", ""), epic_mod)
             entry_id = str(payload.get("entry_id") or "").strip()
-            by = str(payload.get("by") or "owner").strip()
+            by = _resolve_local_actor_handle(repo_root, payload.get("by"))
             note = str(payload.get("note") or "").strip()
             entry = epic_mod.ack_owner_inbox(ep, entry_id, by=by, note=note)
             return {
@@ -1654,7 +1952,7 @@ def execute_action(
             reason = str(payload.get("message") or payload.get("reason") or "").strip()
             if not reason:
                 raise ControlError("A pause message/reason is required", status=400, code="missing_reason")
-            by = str(payload.get("by") or "owner").strip() or "owner"
+            by = _resolve_local_actor_handle(repo_root, payload.get("by"))
             res = eos_board.pause_board(repo_root, message=reason, by=by)
             return {
                 "ok": True,
@@ -1665,7 +1963,7 @@ def execute_action(
 
         if action_type == "resume_board":
             note = str(payload.get("message") or "").strip()
-            by = str(payload.get("by") or "owner").strip() or "owner"
+            by = _resolve_local_actor_handle(repo_root, payload.get("by"))
             res = eos_board.resume_board(repo_root, message=note, by=by)
             return {
                 "ok": True,
