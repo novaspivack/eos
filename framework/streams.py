@@ -668,6 +668,12 @@ def collect_repo_snapshot(
         extra_config_path=extra_streams_path,
         repo_root=root,
     )
+    import eos_security as _eos_security
+
+    repo_full_cfg = eos_config.load_repo_config(config_path, repo_root=root)
+    team_cfg = eos_config.load_team_config(repo_full_cfg)
+    local_identity = eos_config.resolve_local_identity(root, repo_full_cfg)
+    local_handle = str(local_identity.get("handle") or "").strip()
 
     configured_streams: list[dict[str, Any]] = list(cfg.get("streams") or [])
     auto_discover = cfg.get("auto_discover")
@@ -1062,6 +1068,12 @@ def collect_repo_snapshot(
             card_is_bug = bool(epic_mod.is_bug_card(card))
             card_kind = (card.opt("kind") or ("bug" if card_is_bug else "task")).strip().lower()
             card_severity = epic_mod.bug_severity(card) or ""
+            card_created_by = (card.opt("created_by") or "").strip()
+            card_trust_tier = _eos_security.compute_trust_tier(
+                card_created_by or None,
+                local_handle or None,
+                team_cfg,
+            )
             item_record = {
                 "uid": uid,
                 "id": cid,
@@ -1069,6 +1081,8 @@ def collect_repo_snapshot(
                 "card_kind": card_kind,
                 "is_bug": card_is_bug,
                 "severity": card_severity,
+                "created_by": card_created_by,
+                "trust_tier": card_trust_tier,
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
@@ -1166,15 +1180,27 @@ def collect_repo_snapshot(
             })
             kg_edges.append({"from": f"card/{uid}", "to": epic_node_id, "rel": "card_of"})
 
-        # Owner Inbox entries (_eos/OWNER_INBOX.md)
-        for ib in epic_mod.load_owner_inbox(ep):
+        # Effective Owner Inbox entries (merges .eos-local/owner_inbox.md + _eos/OWNER_INBOX.md in multi_user mode)
+        load_eff_inbox = getattr(epic_mod, "load_effective_owner_inbox", None)
+        inbox_entries = (
+            load_eff_inbox(ep, repo_root=root, cfg=repo_full_cfg)
+            if callable(load_eff_inbox)
+            else epic_mod.load_owner_inbox(ep)
+        )
+        for ib in inbox_entries:
+            ib_src = ib.get("source") or "shared"
+            ib_path = (
+                epic_mod.local_owner_inbox_path(root)
+                if ib_src == "local" and hasattr(epic_mod, "local_owner_inbox_path")
+                else epic_mod.owner_inbox_path(ep)
+            )
             owner_inbox_out.append({
                 **ib,
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
                 "private": is_private,
-                "rel_path": _rel_display(epic_mod.owner_inbox_path(ep), root),
+                "rel_path": _rel_display(ib_path, root),
             })
 
         dec_path = ep.eos / "DECISIONS.md"

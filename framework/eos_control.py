@@ -1077,6 +1077,12 @@ def _resolve_security_context(
             break
     if not local_handle and root_path is not None:
         try:
+            ident = eos_config.resolve_local_identity(root_path, cfg)
+            local_handle = str(ident.get("handle") or "").strip() or None
+        except Exception:  # noqa: BLE001
+            local_handle = None
+    if not local_handle and root_path is not None:
+        try:
             local_handle = eos_board._current_user(root_path)
         except Exception:  # noqa: BLE001
             local_handle = None

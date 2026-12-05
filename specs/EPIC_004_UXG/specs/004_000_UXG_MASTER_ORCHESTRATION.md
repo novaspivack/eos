@@ -21,8 +21,9 @@
 - Replace hardcoded `"owner"` actor strings across `app.js` and `eos_site.py` with the resolved local handle (`~/.eos/settings.json` / `.eos-local/identity.json`).
 - Add `@<handle> ★ Leader` (or `@<handle> · Member`) pill in the Board control bar opening the **Identity & Governance** modal:
   - Collision-checked handle input with live availability check (`POST /api/board/identity`, atomic `board_lock`, `409 handle_conflict` on race, preserves `previous_handles`; key read cursors by immutable `uid` and block live rename under `require_signed_board: true` unless mapped in `eos/allowed_signers`).
-  - Team table (`Handle`, `Display Name`, `Role`, `Host`, `Last Seen`) with Leader controls (Authorize/Revoke, Transfer Leadership confirmation).
+  - Team table (`Handle`, `Display Name`, `Role`, `Host`, `Last Seen`) with Leader controls (Authorize/Revoke, **1-click Invite Collaborator** generating a 10-minute expiring `eos-invite://v1/...` token & copyable email/CLI snippet via `POST /api/board/invite`, **1-click Kick / Revoke** via `POST /api/board/kick` auto-reclaiming their locks, and Transfer Leadership confirmation).
   - 3-option Messaging Policy radio cards (`all_authorized`, `moderated`, `leader_only`).
+  - **Stall, Long-Lock & Offline Auto-Reclaim Policy controls** (`auto_reclaim_enabled`, `blocking_timeout_minutes`, `idle_timeout_minutes`, `max_blocking_claim_minutes`, `local_stall_minutes`, `local_dirty_action: block|todo`) plus live stalled/long-lock badges & 1-click **Reclaim / Force Release** button for Leader/Owner on `in_progress` cards (`POST /api/card/reclaim`).
   - Compact read-only **Local Device Capacity** summary (from `eos_device.py`).
 - **Multi-Tab Race & Crash Hygiene (`D01` §4D):**
   - Track `state.isDragging` (suppress `refreshSnapshot()` during active Kanban drags), add monotonic `fetchSeq` guard incremented on every `POST` so slow in-flight `GET`s never overwrite newer mutations, show a 1-click **"Server restarted — Reload"** banner on `403 invalid_csrf` / changed `server_boot_id`, and wrap `ChatArchive` mutations (`eos_chat_store.py`) in an advisory `flock` on `.eos-chat/.chat.lock`.

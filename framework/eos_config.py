@@ -68,6 +68,23 @@ def load_config() -> dict[str, Any]:
     return _CONFIG
 
 
+def load_repo_config(path: Path | None = None, *, repo_root: Path | None = None) -> dict[str, Any]:
+    """Load a specific repository's eos_repo_config.yaml without mutating the global cache."""
+    cand = path
+    if cand is None and repo_root is not None:
+        p1 = Path(repo_root) / "eos" / "eos_repo_config.yaml"
+        p2 = Path(repo_root) / "framework" / "eos_repo_config.yaml"
+        cand = p1 if p1.is_file() else (p2 if p2.is_file() else None)
+    if cand is None or not Path(cand).is_file():
+        return {}
+    try:
+        with Path(cand).open(encoding="utf-8") as fh:
+            loaded = yaml_safe_load(fh)
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
 def epic_id_re() -> re.Pattern[str]:
     cfg = load_config().get("epic_id") or {}
     pat = cfg.get("pattern") or r"^EPIC_\d+_[A-Z0-9]{3}$"
