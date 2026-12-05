@@ -55,13 +55,16 @@ import csv
 import fnmatch
 import functools
 import hashlib
+import inspect
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
@@ -108,7 +111,9 @@ REQUIRED_KEYS = (
 )
 OPTIONAL_KEYS = (
     "kind", "severity",
-    "stream", "moved_to", "created_by", "agent", "worktree", "branch", "owns_paths", "started", "session_tool", "session_id", "chat_title",
+    "stream", "moved_to", "created_by", "agent", "worktree", "branch", "owns_paths", "started",
+    "claimed_at", "claim_epoch", "owner_pid",
+    "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
@@ -117,7 +122,8 @@ OPTIONAL_KEYS = (
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
     "kind", "severity",
-    "lane", "gate", "owner", "created_by", "stream", "agent", "worktree", "branch", "session_tool", "session_id", "chat_title",
+    "lane", "gate", "owner", "created_by", "stream", "agent", "worktree", "branch",
+    "claimed_at", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
 )
@@ -127,7 +133,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
     "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
-    "started", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
+    "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources",
 )
@@ -212,17 +218,75 @@ class CardClaimedError(EosError):
         )
 
 
+class QueuePrecedenceError(EosError):
+    """Raised when claim_card() is refused by unacked Owner Inbox directives, higher-ranked eligible cards, or queue_rev CAS (CLI exit code 2)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        card_id: str = "",
+        top_card_id: str | None = None,
+        queue_rev: str | None = None,
+        reason_code: str = "queue_precedence",
+    ) -> None:
+        self.card_id = card_id
+        self.top_card_id = top_card_id
+        self.queue_rev = queue_rev
+        self.reason_code = reason_code
+        super().__init__(message)
+
+
+class StaleClaimEpochError(EosError):
+    """Raised when a stale/zombie session attempts to mutate a card whose claim_epoch has advanced."""
+
+    def __init__(
+        self,
+        card_id: str,
+        *,
+        expected_epoch: int,
+        actual_epoch: int,
+        holder: str | None = None,
+        message: str | None = None,
+    ) -> None:
+        self.card_id = card_id
+        self.expected_epoch = expected_epoch
+        self.actual_epoch = actual_epoch
+        self.holder = holder
+        holder_txt = f" (current holder: {holder})" if holder else ""
+        super().__init__(
+            message
+            or f"Stale claim_epoch on {card_id}: expected {expected_epoch}, current is {actual_epoch}{holder_txt}. "
+            f"Your previous claim was released/reclaimed; inspect and rebase any uncommitted local edits before re-claiming."
+        )
+
+
+_EPIC_LOCK_TLS = threading.local()
+
+
+def _held_epic_locks() -> set[str]:
+    held = getattr(_EPIC_LOCK_TLS, "paths", None)
+    if held is None:
+        held = set()
+        _EPIC_LOCK_TLS.paths = held
+    return held
+
+
 @contextlib.contextmanager
 def epic_lock(epic: "Epic") -> Iterator[None]:
     """Acquire an advisory POSIX flock on ``_eos/.eos.lock`` around multi-step mutations."""
     lock_path = epic.eos / ".eos.lock"
     epic.eos.mkdir(parents=True, exist_ok=True)
+    key = str(lock_path.resolve())
+    held = _held_epic_locks()
     with lock_path.open("a+", encoding="utf-8") as fh:
         if _fcntl is not None:
             _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+        held.add(key)
         try:
             yield
         finally:
+            held.discard(key)
             if _fcntl is not None:
                 _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
 
@@ -307,6 +371,18 @@ def yaml_scalar(v: Any) -> str:
 
 def yaml_list(items: list[str]) -> str:
     return "[" + ", ".join(yaml_scalar(x) for x in items) + "]"
+
+
+def _format_fm_value(v: Any) -> str:
+    if isinstance(v, list):
+        return yaml_list(v)
+    if isinstance(v, dict):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    return yaml_scalar(v)
 
 
 def md_cell(text: Any) -> str:
@@ -873,6 +949,153 @@ def is_card_held(card: Card) -> bool:
     return card.meta.get("hold") is True
 
 
+def card_claim_epoch(card: Card) -> int:
+    """Return monotonic claim_epoch integer (0 when never claimed)."""
+    raw = card.meta.get("claim_epoch")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return 0
+
+
+def card_queue_sort_key(card: Card) -> tuple[Any, ...]:
+    """Unified queue comparator matching eos_control.card_queue_sort_key and app.js."""
+    prio = card_priority(card)
+    prio_key: int | float = prio if prio is not None else float("inf")
+    is_p0_bug = bool(is_bug_card(card) and bug_severity(card) == "P0")
+    return (prio_key, 0 if is_p0_bug else 1, card_sort_key(card.id, card.stage or None))
+
+
+def _reserved_card_ids_unlocked(repo_root: Path | str | None, epic_name: str) -> set[str]:
+    """Lock-free read of active ``card:<epic>/*`` reservations from ``.eos-board/reservations.json``."""
+    if repo_root is None:
+        return set()
+    try:
+        import eos_board as _eos_board
+
+        rpath = _eos_board.board_dir(repo_root) / "reservations.json"
+        if not rpath.is_file():
+            return set()
+        raw = json.loads(rpath.read_text(encoding="utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001
+        return set()
+    if not isinstance(raw, dict):
+        return set()
+    res_map = raw.get("reservations")
+    if not isinstance(res_map, dict):
+        return set()
+
+    now = datetime.now(timezone.utc)
+    prefix = f"card:{epic_name}/"
+    reserved: set[str] = set()
+    for key, rec in res_map.items():
+        if not isinstance(rec, dict):
+            continue
+        exp_raw = str(rec.get("expires_at") or "").strip()
+        if exp_raw:
+            try:
+                exp_dt = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if exp_dt <= now:
+                    continue
+            except ValueError:
+                continue
+        k_str = str(key or "")
+        if k_str.startswith(prefix):
+            cid = k_str[len(prefix) :].strip()
+            if cid:
+                reserved.add(cid)
+        elif rec.get("kind") == "card" and str(rec.get("epic") or "") == epic_name:
+            cid = str(rec.get("resource") or "").strip()
+            if cid:
+                reserved.add(cid)
+    return reserved
+
+
+def _sanitize_handle_card_suffix(raw: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9-]+", "-", str(raw or "").strip().lower()).strip("-")
+    return clean
+
+
+def _next_card_id_unlocked(
+    epic: Epic,
+    stage_prefix: str,
+    *,
+    cards: dict[str, Card] | None = None,
+    repo_root: Path | None = None,
+    handle_suffix: str | None = None,
+) -> str:
+    """Choose next sequential ``<STAGE>-NN`` card ID, skipping existing cards and active board reservations."""
+    if cards is None:
+        cards, _ = load_cards(epic)
+    prefix = stage_prefix.upper()
+    if prefix not in STAGES:
+        prefix = "S1"
+    eff_root = repo_root or epic.repo_root or epic.root
+    used = set(cards.keys()) | _reserved_card_ids_unlocked(eff_root, epic.name)
+    max_num = 0
+    pat = re.compile(rf"^{re.escape(prefix)}-(\d+)(?:-|$)", re.IGNORECASE)
+    for cid in used:
+        m = pat.match(cid)
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    num = max_num + 1
+    sfx = f"-{handle_suffix}" if handle_suffix else ""
+    while f"{prefix}-{num:02d}" in used or (sfx and f"{prefix}-{num:02d}{sfx}" in used):
+        num += 1
+    return f"{prefix}-{num:02d}{sfx}"
+
+
+def compute_queue_rev(
+    ep: "Epic | Path | str",
+    cards: dict[str, Card] | None = None,
+    *,
+    repo_root: Path | str | None = None,
+) -> str:
+    """Compute deterministic ``f'q{local_seq}:{sha256_prefix_8}'`` using lock-free ``eos_board.read_queue_seq``."""
+    import eos_board as _eos_board
+
+    epic_obj = _coerce_epic(ep)
+    if cards is None:
+        cards, _ = load_cards(epic_obj)
+    eff_root = (
+        Path(repo_root).expanduser().resolve()
+        if repo_root is not None
+        else (epic_obj.repo_root or epic_obj.root)
+    )
+    try:
+        local_seq = int(_eos_board.read_queue_seq(eff_root, epic_obj.name))
+    except Exception:  # noqa: BLE001
+        local_seq = 0
+
+    ready_list = [
+        c
+        for c in cards.values()
+        if c.status == "todo"
+        and not is_ledger_card(c)
+        and not is_card_held(c)
+        and all(dep_done(cards, d) for d in c.deps)
+    ]
+    ready_list.sort(key=card_queue_sort_key)
+    ready_pairs = [[c.id, card_priority(c)] for c in ready_list]
+
+    inbox_entries = load_effective_owner_inbox(epic_obj, repo_root=eff_root)
+    pending_inbox_ids = sorted(
+        str(e.get("id") or "")
+        for e in inbox_entries
+        if e.get("status") == "pending" and e.get("approval", "approved") == "approved" and e.get("id")
+    )
+    payload = {
+        "epic": epic_obj.name,
+        "ready": ready_pairs,
+        "inbox": pending_inbox_ids,
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:8]
+    return f"q{local_seq}:{digest}"
+
+
 def ready_cards(
     cards: dict[str, Card],
     lane: str | None = None,
@@ -883,10 +1106,10 @@ def ready_cards(
     device_profile: dict[str, Any] | None = None,
     repo_root: Path | None = None,
 ) -> list[Card]:
-    """Todo cards whose dependencies are all done and not held; sorted by priority (lower first) then card order."""
-    out = []
+    """Todo cards whose dependencies are all done and not held; sorted by unified queue comparator."""
+    out: list[Card] = []
     loaded_profile = device_profile
-    for idx, c in enumerate(cards.values()):
+    for c in cards.values():
         if c.status != "todo" or is_ledger_card(c) or is_card_held(c):
             continue
         if not all(dep_done(cards, d, follow) for d in c.deps):
@@ -903,11 +1126,9 @@ def ready_cards(
             fits, _reasons = eos_device.check_card_capacity(c.resources, loaded_profile)
             if not fits:
                 continue
-        prio = card_priority(c)
-        sort_key = (0, prio, idx) if prio is not None else (1, 0, idx)
-        out.append((sort_key, c))
-    out.sort(key=lambda pair: pair[0])
-    return [c for _k, c in out]
+        out.append(c)
+    out.sort(key=card_queue_sort_key)
+    return out
 
 
 def longest_open_chains(cards: dict[str, Card]) -> dict[str, list[str]]:
@@ -946,10 +1167,9 @@ def open_upstream(cards: dict[str, Card], roots: list[str]) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-def find_epic_folder(repo_root: Path | None, epic_id: str) -> Path | None:
-    """The folder of epic `epic_id` under specs/, internal/specs/, or internal/founder-private/ (one that has `_eos/` first), or None."""
-    if repo_root is None:
-        return None
+@functools.lru_cache(maxsize=256)
+def _find_epic_folder_cached(repo_root_str: str, epic_id: str) -> str | None:
+    repo_root = Path(repo_root_str)
     found: list[Path] = []
     for base in (repo_root / "specs", repo_root / "internal" / "specs", repo_root / "internal" / "founder-private"):
         if not base.is_dir():
@@ -959,7 +1179,22 @@ def find_epic_folder(repo_root: Path | None, epic_id: str) -> Path | None:
                 if p.is_dir() and (p.name == epic_id or p.name.startswith(epic_id + "_")):
                     found.append(p)
     found.sort(key=lambda p: (not (p / "_eos").is_dir(), str(p)))
-    return found[0] if found else None
+    return str(found[0]) if found else None
+
+
+def find_epic_folder(repo_root: Path | None, epic_id: str) -> Path | None:
+    """The folder of epic `epic_id` under specs/, internal/specs/, or internal/founder-private/ (one that has `_eos/` first), or None."""
+    if repo_root is None:
+        return None
+    cached = _find_epic_folder_cached(str(repo_root.resolve()), epic_id)
+    if cached is not None:
+        cand = Path(cached)
+        if cand.is_dir():
+            return cand
+        _find_epic_folder_cached.cache_clear()
+        cached = _find_epic_folder_cached(str(repo_root.resolve()), epic_id)
+        return Path(cached) if cached is not None else None
+    return None
 
 
 @dataclass
@@ -1074,6 +1309,15 @@ def validate_card_schema(card: Card) -> list[str]:
     if "priority" in meta and meta["priority"] is not None:
         if isinstance(meta["priority"], bool) or not isinstance(meta["priority"], int):
             errs.append(f"{name}: 'priority' must be an integer or null")
+    if "claim_epoch" in meta and meta["claim_epoch"] is not None:
+        if isinstance(meta["claim_epoch"], bool) or not isinstance(meta["claim_epoch"], int) or meta["claim_epoch"] < 0:
+            errs.append(f"{name}: 'claim_epoch' must be a non-negative integer or null")
+    if "owner_pid" in meta and meta["owner_pid"] is not None:
+        if isinstance(meta["owner_pid"], bool) or not isinstance(meta["owner_pid"], int) or meta["owner_pid"] <= 0:
+            errs.append(f"{name}: 'owner_pid' must be a positive integer or null")
+    if "claimed_at" in meta and meta["claimed_at"] is not None:
+        if not isinstance(meta["claimed_at"], str) or not meta["claimed_at"].strip():
+            errs.append(f"{name}: 'claimed_at' must be a non-empty timestamp string or null")
     if "kind" in meta and meta["kind"] is not None:
         if not isinstance(meta["kind"], str) or meta["kind"].strip().lower() not in CARD_KINDS:
             errs.append(f"{name}: 'kind' {meta['kind']!r} must be one of {', '.join(CARD_KINDS)} or null")
@@ -1178,7 +1422,15 @@ def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> No
             run(epic, cards, rep)
 
 
-def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now: datetime | None = None) -> Report:
+def validate(
+    epic: Epic,
+    decisions_base: str = "HEAD",
+    strict: bool = False,
+    now: datetime | None = None,
+    *,
+    cards: dict[str, Card] | None = None,
+    follow: dict[str, str | None] | None = None,
+) -> Report:
     """Check the epic. Currency of derived files (generated/, the STATE.md auto section) is a warning, because
     agents do not render (D-20261010-03); with `strict=True` (the orchestrator's checkpoint) it is an error."""
     rep = Report(strict=strict)
@@ -1190,14 +1442,18 @@ def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now
         rep.warnings.append("_eos/PLAN.md is missing (optional only for small epics)")
     rep.errors.extend(check_epic_front_matter(epic))
 
-    cards, load_errs = load_cards(epic)
+    if cards is None:
+        cards, load_errs = load_cards(epic)
+    else:
+        load_errs = []
     rep.errors.extend(load_errs)
     decisions, dec_errs = load_decisions(epic)
     rep.errors.extend(dec_errs)
-    rep.errors.extend(validate_decisions(epic, decisions, decisions_base))
+    rep.errors.extend(validate_decisions(epic, decisions, decisions_base, warnings=rep.warnings))
     rep.errors.extend(check_decision_fields(decisions))
     decision_ids = {d.id for d in decisions}
-    follow = moved_follow(epic, cards)
+    if follow is None:
+        follow = moved_follow(epic, cards)
 
     for c in cards.values():
         rep.errors.extend(validate_card_schema(c))
@@ -1249,6 +1505,42 @@ def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now
     for cyc in find_cycles(cards):
         rep.errors.append("dependency cycle: " + " -> ".join(cyc))
 
+    # Warn on numeric priority ties and unsequenced owns_paths overlaps across open todo work cards.
+    open_todo_work = [
+        c
+        for c in cards.values()
+        if not c.error and c.status == "todo" and not is_ledger_card(c)
+    ]
+    by_prio: dict[int, list[str]] = {}
+    for c in open_todo_work:
+        pr = card_priority(c)
+        if pr is not None:
+            by_prio.setdefault(pr, []).append(c.id)
+    for pr, tied_ids in sorted(by_prio.items()):
+        if len(tied_ids) >= 2:
+            tied_sorted = sorted(tied_ids, key=lambda cid: card_sort_key(cid))
+            rep.warnings.append(
+                f"priority tie at {pr}: open todo cards {', '.join(tied_sorted)} share the same numeric priority "
+                f"(reorder in Dashboard or update priority to break the tie)"
+            )
+
+    owns_todo = [(c, _normalize_owned_paths(c.lst("owns_paths"))) for c in open_todo_work if c.lst("owns_paths")]
+    if len(owns_todo) >= 2:
+        up_cache = {c.id: upstream_ids(cards, c.id) for c, _ in owns_todo}
+        for i in range(len(owns_todo)):
+            c1, p1 = owns_todo[i]
+            for j in range(i + 1, len(owns_todo)):
+                c2, p2 = owns_todo[j]
+                if c1.id in up_cache[c2.id] or c2.id in up_cache[c1.id]:
+                    continue
+                hits = _find_path_overlaps(p1, p2)
+                if hits:
+                    desc = ", ".join(a if a == b else f"{a} <-> {b}" for a, b in hits[:4])
+                    rep.warnings.append(
+                        f"unsequenced owns_paths overlap between open todo cards {c1.id} and {c2.id}: {desc} "
+                        f"(add depends_on or split owns_paths)"
+                    )
+
     cov, cov_errs = spec_coverage(epic, cards)
     rep.errors.extend(cov_errs)
     for row in cov:
@@ -1283,7 +1575,7 @@ def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now
             rep.errors.extend(eos_config.validate_team_config(repo_cfg))
 
     try:
-        expected = render_all(epic, cards)
+        expected = render_all(epic, cards, follow=follow)
     except EosError as exc:
         rep.errors.append(f"render: {exc}")
         expected = {}
@@ -1301,7 +1593,7 @@ def validate(epic: Epic, decisions_base: str = "HEAD", strict: bool = False, now
             rep.warnings.append("STATE.md has no 'eos:auto' markers; add them (see scripts/eos_templates/STATE.md) so `state` can keep the mechanical sections current")
         else:
             try:
-                want = update_state_text(state_text, render_state_auto(epic, cards))
+                want = update_state_text(state_text, render_state_auto(epic, cards, follow=follow))
             except EosError as exc:
                 rep.errors.append(f"STATE.md: {exc}")
             else:
@@ -1661,7 +1953,40 @@ def decision_text_without_annotations(text: str) -> str:
     return "\n".join(kept).rstrip()
 
 
-def validate_decisions(epic: Epic, decisions: list[Decision], base: str) -> list[str]:
+def _git_in_progress_state(repo_root: Path | None) -> str | None:
+    """Return active Git rebase/merge state name if `.git` is mid-rebase or mid-merge, else None."""
+    if repo_root is None:
+        return None
+    git_entry = repo_root / ".git"
+    git_dir: Path | None = None
+    if git_entry.is_dir():
+        git_dir = git_entry
+    elif git_entry.is_file():
+        try:
+            first_line = git_entry.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+            if first_line.lower().startswith("gitdir:"):
+                cand = Path(first_line.split(":", 1)[1].strip())
+                git_dir = cand if cand.is_absolute() else (repo_root / cand).resolve()
+        except (OSError, IndexError):
+            git_dir = None
+    if git_dir is None or not git_dir.is_dir():
+        return None
+    if (git_dir / "rebase-merge").exists():
+        return "rebase-merge"
+    if (git_dir / "rebase-apply").exists():
+        return "rebase-apply"
+    if (git_dir / "MERGE_HEAD").exists():
+        return "merge"
+    return None
+
+
+def validate_decisions(
+    epic: Epic,
+    decisions: list[Decision],
+    base: str,
+    *,
+    warnings: list[str] | None = None,
+) -> list[str]:
     errs: list[str] = []
     seen: dict[str, int] = {}
     order = {d.id: i for i, d in enumerate(decisions)}
@@ -1682,6 +2007,14 @@ def validate_decisions(epic: Epic, decisions: list[Decision], base: str) -> list
                 errs.append(f"DECISIONS.md:{d.line}: {d.id} supersedes unknown decision {s}")
             elif order[s] >= order[d.id]:
                 errs.append(f"DECISIONS.md:{d.line}: {d.id} supersedes {s}, which is not an earlier entry")
+
+    in_progress = _git_in_progress_state(epic.repo_root or epic.root)
+    if in_progress:
+        if warnings is not None:
+            warnings.append(
+                f"Git {in_progress} is in progress; skipping DECISIONS.md append-only comparison against {base}."
+            )
+        return errs
 
     path = epic.eos / "DECISIONS.md"
     old_text = git_show(path, base) if path.exists() else None
@@ -1824,12 +2157,13 @@ def _card_line(c: Card) -> str:
     return f"- [{c.id}](../work/{c.id}.md) — {c.title}" + (f" · {tail}" if tail else "")
 
 
-def render_dag(epic: Epic, cards: dict[str, Card]) -> str:
+def render_dag(epic: Epic, cards: dict[str, Card], *, follow: dict[str, str | None] | None = None) -> str:
     valid = work_cards({k: c for k, c in cards.items() if not c.error})
     lines = [f"# {epic.name} — dependency graph (generated)", "", GENERATED_BANNER, ""]
 
     lines += ["## Ready now (status todo, every dependency done)", ""]
-    ready = ready_cards(valid, follow=moved_follow(epic, valid))
+    eff_follow = follow if follow is not None else moved_follow(epic, valid)
+    ready = ready_cards(valid, follow=eff_follow)
     if not ready:
         lines.append("_None._")
     lanes: dict[str, dict[str, list[Card]]] = {}
@@ -1935,10 +2269,10 @@ def _plugin_call(mod: Any, fn: str, epic: Epic, cards: dict[str, Card]) -> Any:
         raise EosError(f"{mod.__name__.rsplit('.', 1)[-1]}: {exc}") from exc
 
 
-def render_all(epic: Epic, cards: dict[str, Card] | None = None) -> dict[str, str]:
+def render_all(epic: Epic, cards: dict[str, Card] | None = None, *, follow: dict[str, str | None] | None = None) -> dict[str, str]:
     if cards is None:
         cards, _ = load_cards(epic)
-    out = {"LEDGER.md": render_ledger(epic, cards), "DAG.md": render_dag(epic, cards)}
+    out = {"LEDGER.md": render_ledger(epic, cards), "DAG.md": render_dag(epic, cards, follow=follow)}
     for mod in _render_plugins(epic.repo_root or epic.root):
         out.update(_plugin_call(mod, "generated_files", epic, cards))
     return out
@@ -1965,7 +2299,7 @@ def card_text(meta: dict[str, Any], body_scope: str = "") -> str:
         if k not in meta:
             continue
         v = meta[k]
-        fm.append(f"{k}: {yaml_list(v) if isinstance(v, list) else yaml_scalar(v)}")
+        fm.append(f"{k}: {_format_fm_value(v)}")
     fm.append("---")
     stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
     body = [
@@ -1979,6 +2313,49 @@ def card_text(meta: dict[str, Any], body_scope: str = "") -> str:
     return "\n".join(fm + body)
 
 
+def _compute_top_priority_unlocked(
+    epic: Epic,
+    cards: dict[str, Card],
+    target_id: str,
+    *,
+    exclude_id: str | None = None,
+) -> int:
+    """Compute a sparse midpoint priority strictly ahead of current minimum todo priority (shifting if <= 1)."""
+    ranked_todos = sorted(
+        (
+            c
+            for c in cards.values()
+            if c.id != exclude_id
+            and c.status == "todo"
+            and not is_ledger_card(c)
+            and card_priority(c) is not None
+        ),
+        key=card_queue_sort_key,
+    )
+    if not ranked_todos:
+        return 1000
+    min_p = card_priority(ranked_todos[0])
+    assert min_p is not None
+    if min_p > 1000:
+        return min_p - 1000
+    if min_p >= 2:
+        return max(1, min_p // 2)
+    next_p = 2000
+    for rc in ranked_todos:
+        if is_card_claimed(rc):
+            continue
+        if card_priority(rc) != next_p:
+            _mutate_card_front_matter_unlocked(
+                epic,
+                rc.id,
+                {"priority": next_p},
+                f"priority shifted to {next_p} for top-of-queue insertion of {target_id}",
+                allow_if_claimed=False,
+            )
+        next_p += 1000
+    return 1000
+
+
 def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | None = None, lane: str | None = None,
              gate: str | None = None, owner: str | None = None, depends_on: list[str] | None = None,
              decisions: list[str] | None = None, spec: list[str] | None = None, evidence: list[str] | None = None,
@@ -1989,7 +2366,27 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              org: str | None = None, account: str | None = None, pipeline_stage: str | None = None,
              last_touch: str | None = None, next_due: str | None = None,
              external_refs: list[str] | None = None,
-             created_by: str | None = None) -> Path:
+             created_by: str | None = None,
+             priority: int | None = None,
+             insert_position: str | None = None,
+             handle_suffix: str | bool | None = None,
+             _locked: bool = False) -> Path:
+    repo_root = epic.repo_root or epic.root
+    eff_cfg = _effective_repo_config(repo_root)
+    if created_by is not None and str(created_by).strip():
+        resolved_created_by = str(created_by).strip()
+    else:
+        resolved_created_by = str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
+
+    if handle_suffix:
+        if handle_suffix is True or str(handle_suffix).strip() == "__AUTO__":
+            raw_sfx = resolved_created_by or str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
+        else:
+            raw_sfx = str(handle_suffix).strip()
+        sfx = _sanitize_handle_card_suffix(raw_sfx)
+        if sfx and not card_id.lower().endswith(f"-{sfx}"):
+            card_id = f"{card_id}-{sfx}"
+
     if D_ID_RE.match(card_id) or not CARD_ID_RE.match(card_id):
         raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, BUG-01, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
     if stage not in STAGES:
@@ -1998,6 +2395,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
     if not title.strip():
         raise EosError("--title must not be empty")
+    if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
+        raise EosError("--priority must be an integer")
     norm_kind: str | None = None
     if kind is not None and str(kind).strip():
         norm_kind = str(kind).strip().lower()
@@ -2010,6 +2409,13 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         norm_sev = str(severity).strip().upper()
         if norm_sev not in SEVERITIES:
             raise EosError(f"--severity {severity!r} not in {', '.join(SEVERITIES)}")
+    is_p0_bug = bool((norm_kind == "bug" or stage == "BUG" or card_id.upper().startswith("BUG-")) and norm_sev == "P0")
+    if insert_position is None:
+        eff_pos = "top" if is_p0_bug else "bottom"
+    else:
+        eff_pos = str(insert_position).strip().lower()
+        if eff_pos not in ("top", "bottom"):
+            raise EosError("--insert-position must be 'top' or 'bottom'")
     for dk, dv in (("last_touch", last_touch), ("next_due", next_due)):
         if dv is not None and not DATE_RE.match(dv):
             raise EosError(f"--{dk.replace('_', '-')} must be 'YYYY-MM-DD' (optionally ' HH:MM')")
@@ -2017,46 +2423,64 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     if path.exists():
         raise EosError(f"card {card_id} already exists: {epic.display(path)}")
     today = today_et()
-    repo_root = epic.repo_root or epic.root
-    eff_cfg = _effective_repo_config(repo_root)
-    if created_by is not None and str(created_by).strip():
-        resolved_created_by = str(created_by).strip()
-    else:
-        resolved_created_by = str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip()
-    meta: dict[str, Any] = {
-        "id": card_id, "title": title.strip(), "stage": stage, "lane": lane, "gate": gate, "status": status,
-        "owner": owner, "depends_on": depends_on or [], "decisions": decisions or [], "spec": spec or [],
-        "evidence": evidence or [], "created": today, "updated": today,
-    }
-    if resolved_created_by:
-        meta["created_by"] = resolved_created_by
-    if norm_kind:
-        meta["kind"] = norm_kind
-    if norm_sev:
-        meta["severity"] = norm_sev
-    if stream:
-        meta["stream"] = stream
-    merged_tags = list(dict.fromkeys(t.strip() for t in (tags or []) if t and t.strip()))
-    if norm_kind == "bug" and not any(t.lower() == "bug" for t in merged_tags):
-        merged_tags.insert(0, "bug")
-    if merged_tags:
-        meta["tags"] = merged_tags
-    norm_owns = _normalize_owned_paths(owns_paths)
-    if norm_owns:
-        meta["owns_paths"] = norm_owns
-    if related:
-        meta["related"] = related
-    for k, v in (
-        ("entity_type", entity_type), ("contact", contact), ("org", org), ("account", account),
-        ("pipeline_stage", pipeline_stage), ("last_touch", last_touch), ("next_due", next_due),
-    ):
-        if v:
-            meta[k] = v
-    if external_refs:
-        meta["external_refs"] = external_refs
-    epic.work.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, card_text(meta, scope), encoding="utf-8")
-    return path
+
+    assigned_priority = priority
+    need_top_calc = (
+        assigned_priority is None
+        and eff_pos == "top"
+        and stage not in LEDGER_STAGES
+        and status in ("todo", "blocked", "deferred")
+    )
+
+    def _write_card_now() -> Path:
+        nonlocal assigned_priority
+        if need_top_calc and assigned_priority is None:
+            cards_now, _ = load_cards(epic)
+            assigned_priority = _compute_top_priority_unlocked(epic, cards_now, card_id)
+        if path.exists():
+            raise EosError(f"card {card_id} already exists: {epic.display(path)}")
+        meta: dict[str, Any] = {
+            "id": card_id, "title": title.strip(), "stage": stage, "lane": lane, "gate": gate, "status": status,
+            "owner": owner, "depends_on": depends_on or [], "decisions": decisions or [], "spec": spec or [],
+            "evidence": evidence or [], "created": today, "updated": today,
+        }
+        if assigned_priority is not None:
+            meta["priority"] = assigned_priority
+        if resolved_created_by:
+            meta["created_by"] = resolved_created_by
+        if norm_kind:
+            meta["kind"] = norm_kind
+        if norm_sev:
+            meta["severity"] = norm_sev
+        if stream:
+            meta["stream"] = stream
+        merged_tags = list(dict.fromkeys(t.strip() for t in (tags or []) if t and t.strip()))
+        if norm_kind == "bug" and not any(t.lower() == "bug" for t in merged_tags):
+            merged_tags.insert(0, "bug")
+        if merged_tags:
+            meta["tags"] = merged_tags
+        norm_owns = _normalize_owned_paths(owns_paths)
+        if norm_owns:
+            meta["owns_paths"] = norm_owns
+        if related:
+            meta["related"] = related
+        for k, v in (
+            ("entity_type", entity_type), ("contact", contact), ("org", org), ("account", account),
+            ("pipeline_stage", pipeline_stage), ("last_touch", last_touch), ("next_due", next_due),
+        ):
+            if v:
+                meta[k] = v
+        if external_refs:
+            meta["external_refs"] = external_refs
+        epic.work.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, card_text(meta, scope), encoding="utf-8")
+        return path
+
+    lock_key = str((epic.eos / ".eos.lock").resolve())
+    if need_top_calc and not _locked and lock_key not in _held_epic_locks():
+        with epic_lock(epic):
+            return _write_card_now()
+    return _write_card_now()
 
 
 def query_ledger_cards(
@@ -2142,7 +2566,7 @@ def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, Any], n
         idx = next((i for i in range(1, end) if re.match(rf"^{re.escape(key)}\s*:", lines[i])), None)
         if idx is not None and idx + 1 < end and re.match(r"^(\s+|-\s)", lines[idx + 1]):
             raise EosError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
-        formatted = yaml_list(val) if isinstance(val, list) else yaml_scalar(val)
+        formatted = _format_fm_value(val)
         if idx is not None:
             if val is None:
                 del lines[idx]
@@ -2244,7 +2668,12 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
                          accept_worktree: str | None = None, session_tool: str | None = None,
                          session_id: str | None = None, chat_title: str | None = None,
-                         owns_paths: list[str] | None = None) -> Path:
+                         owns_paths: list[str] | None = None,
+                         claim_epoch: int | None = None,
+                         claimed_at: str | None = None,
+                         owner_pid: int | None = None,
+                         clear_claim_meta: bool = False,
+                         priority: int | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -2336,6 +2765,19 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     if clear_agent:
         updates["agent"] = None
         updates["started"] = None
+        updates["claimed_at"] = None
+        updates["owner_pid"] = None
+    if clear_claim_meta:
+        updates["claimed_at"] = None
+        updates["owner_pid"] = None
+    if claim_epoch is not None:
+        updates["claim_epoch"] = claim_epoch
+    if claimed_at is not None:
+        updates["claimed_at"] = claimed_at
+    if owner_pid is not None:
+        updates["owner_pid"] = owner_pid
+    if priority is not None:
+        updates["priority"] = priority
     if clear_worktree:
         updates["worktree"] = None
         updates["branch"] = None
@@ -2441,35 +2883,10 @@ def _static_prefix(pattern: str) -> str:
 
 
 def _paths_overlap(a: str, b: str) -> bool:
-    """Return True if two repo-relative paths, directories, or globs may match the same file."""
-    pa, pb = _normalize_owned_path(a), _normalize_owned_path(b)
-    if not pa or not pb:
-        return False
-    if pa == pb or pa in (".", "*", "**") or pb in (".", "*", "**"):
-        return True
-    # Strip trailing /** to check directory-tree containment cleanly
-    a_tree = pa[:-3] if pa.endswith("/**") else (pa if not _has_glob(pa) else None)
-    b_tree = pb[:-3] if pb.endswith("/**") else (pb if not _has_glob(pb) else None)
-    if a_tree and (pb == a_tree or pb.startswith(a_tree + "/")):
-        return True
-    if b_tree and (pa == b_tree or pa.startswith(b_tree + "/")):
-        return True
-    if fnmatch.fnmatchcase(pb, pa) or fnmatch.fnmatchcase(pa, pb):
-        return True
-    # Conservative overlap when both are globs: if one's static prefix contains the other's
-    # and neither is restricted to disjoint static parent directories, check directory compatibility.
-    if _has_glob(pa) and _has_glob(pb):
-        sa, sb = _static_prefix(pa), _static_prefix(pb)
-        if sa == sb:
-            a_dir, _, a_base = pa.rpartition("/")
-            b_dir, _, b_base = pb.rpartition("/")
-            if a_dir == b_dir and ("**" in pa or "**" in pb or fnmatch.fnmatchcase(b_base, a_base) or fnmatch.fnmatchcase(a_base, b_base) or (a_base.startswith("*") and b_base.endswith("*")) or (b_base.startswith("*") and a_base.endswith("*"))):
-                return True
-        if "**" in pa and (not sa or sb == sa or sb.startswith(sa + "/")):
-            return True
-        if "**" in pb and (not sb or sa == sb or sa.startswith(sb + "/")):
-            return True
-    return False
+    """Delegate path/glob overlap detection to ``eos_board.paths_overlap``."""
+    import eos_board as _eos_board
+
+    return _eos_board.paths_overlap(a, b)
 
 
 def _find_path_overlaps(paths_a: list[str], paths_b: list[str]) -> list[tuple[str, str]]:
@@ -2548,6 +2965,7 @@ def resolve_shared_epic_for_claim(epic: Epic) -> Epic:
 def clear_path_caches() -> None:
     """Clear cached path/spec resolutions in ``epic.py`` (and ``eos_board`` if loaded)."""
     _resolve_shared_epic_root_cached.cache_clear()
+    _find_epic_folder_cached.cache_clear()
     _spec_files.cache_clear()
     if "eos_board" in sys.modules:
         cb = getattr(sys.modules["eos_board"], "clear_caches", None)
@@ -2793,6 +3211,36 @@ def _rollback_claimed_card(target_epic: Epic, card_id: str, agent: str, pre_clai
             atomic_write_text(path, pre_claim_text, encoding="utf-8")
 
 
+def _inbox_entry_blocks_claim(entry: dict[str, Any], card_id: str) -> bool:
+    """Return True when an unacked Owner Inbox entry blocks claiming ``card_id``."""
+    if str(entry.get("status") or "").strip().lower() != "pending":
+        return False
+    ekind = str(entry.get("kind") or "").strip().lower()
+    ecard = str(entry.get("card") or "").strip()
+    has_approval = "approval" in entry
+    approval = str(entry.get("approval") or "").strip().lower()
+    # Multi-user unapproved/pending/conflicted/superseded proposals never block worker claims.
+    if has_approval and approval != "approved":
+        return False
+    is_queue_mutation = ekind in ("queue_reorder", "priority_change", "new_card", "hold_change")
+    if is_queue_mutation:
+        if ekind in ("queue_reorder", "priority_change", "new_card"):
+            return True
+        return (not ecard) or (ecard == card_id)
+    if has_approval and approval == "approved":
+        if ecard and ecard == card_id:
+            return True
+        if not ecard and ekind == "directive":
+            return True
+        return False
+    # Solo-mode legacy inbox (no explicit Approval: metadata): epic-wide directives block;
+    # keep card-targeted legacy `directive` notes non-blocking for backward compatibility unless
+    # Approval: approved was explicitly stamped.
+    if not ecard and ekind == "directive":
+        return True
+    return False
+
+
 def claim_card(
     epic: Epic,
     card_id: str,
@@ -2809,26 +3257,36 @@ def claim_card(
     allow_overlap: bool = False,
     override_capacity: bool = False,
     accept_remote_card: bool = False,
+    expected_queue_rev: str | None = None,
+    ack_precedence: str | None = None,
+    expected_claim_epoch: int | None = None,
+    owner_pid: int | None = None,
+    lane: str | None = None,
+    stream: str | None = None,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
     - Automatically resolves linked ``git worktree`` invocations onto the primary checkout's shared
       ``_eos/`` via ``git rev-parse --git-common-dir`` so claims remain globally visible.
-    - Refuses with ``CardClaimedError`` if another agent/IDE already holds the card,
-      ``ConsentRequiredError`` in ``multi_user`` mode if a peer-authored card lacks matching
-      local canonical SHA-256 consent (unless ``accept_remote_card=True``),
-      ``CapacityExceededError`` if the card's ``resources:`` exceed local device capacity
-      (unless ``override_capacity=True``), and ``EosError`` if the card is on owner hold or
-      already closed (``done``/``moved``/``dropped``).
-    - Zero-nested-lock invariant: ``epic_lock`` is completely released before acquiring ``board_lock``
-      in ``eos_board.record_presence()``, which linearizably re-checks pause state and path
-      reservations and rolls back the card claim under a fresh ``epic_lock`` if a race is lost.
+    - Refuses with ``QueuePrecedenceError`` (CLI exit code 2) if approved unacked Owner Inbox
+      directives block the claim, a strictly higher-priority locally-eligible ready card exists,
+      or ``expected_queue_rev`` mismatches current ``queue_rev`` (unless overridden via
+      ``ack_precedence`` for queue precedence/inbox).
+    - Refuses with ``StaleClaimEpochError`` when ``expected_claim_epoch`` mismatches ``claim_epoch``.
+    - Refuses with ``CardClaimedError`` if another agent/IDE holds the card or overlapping paths
+      (intra-epic, cross-epic, or board reservation), ``ConsentRequiredError`` in ``multi_user``
+      mode if a peer-authored card lacks consent, ``CapacityExceededError`` if resources exceed
+      local device capacity, and ``EosError`` if paused/held/closed.
+    - Zero-nested-lock invariant: ``epic_lock`` is completely released before acquiring ``board_lock``.
     """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise EosError("--agent is required when claiming a card")
     if not note.strip():
         raise EosError("--note must not be empty")
+    if ack_precedence is not None and not ack_precedence.strip():
+        raise EosError("--ack-precedence requires a non-empty reason")
+    ack_reason = (ack_precedence or "").strip()
     import eos_board as _eos_board
 
     target_epic = resolve_shared_epic_for_claim(epic)
@@ -2836,6 +3294,10 @@ def claim_card(
     repo_cfg = _effective_repo_config(board_root)
     multi_user = eos_config.is_multi_user_mode(repo_cfg)
     team_cfg = eos_config.load_team_config(repo_cfg) if multi_user else {}
+    reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+    if bool(reclaim_cfg.get("auto_reclaim_enabled")):
+        sweep_stale_claims(target_epic, repo_root=board_root, dry_run=False)
+
     local_identity: dict[str, Any] = {}
     local_uid = ""
     local_handle = ""
@@ -2883,9 +3345,9 @@ def claim_card(
                     author_by_sha[pre_sha] = pre_author
 
     updated_path: Path | None = None
-    for _attempt in range(3):
+    for _attempt in range(5):
         need_profile_reload = False
-        need_git_author_sha: str | None = None
+        need_git_authors: list[tuple[str, Path]] = []
         with epic_lock(target_epic):
             path = target_epic.work / f"{card_id}.md"
             if not path.exists():
@@ -2893,6 +3355,14 @@ def claim_card(
             card = parse_card(path)
             if card.error:
                 raise EosError(f"{path.name}: {card.error}")
+            cur_epoch = card_claim_epoch(card)
+            if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
+                raise StaleClaimEpochError(
+                    card_id,
+                    expected_epoch=expected_claim_epoch,
+                    actual_epoch=cur_epoch,
+                    holder=claimed_by(card),
+                )
             if card.status in ("done", "moved", "dropped"):
                 raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
             if is_card_held(card):
@@ -2940,6 +3410,9 @@ def claim_card(
                         )
 
             effective_note = note
+            if ack_reason and not was_already_claimed:
+                effective_note = f"{effective_note.strip()} [ack_precedence: {ack_reason}]"
+
             if multi_user:
                 canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
                 is_approved = (
@@ -2952,8 +3425,8 @@ def claim_card(
                         if canonical_sha in author_by_sha:
                             raw_author = author_by_sha[canonical_sha]
                         else:
-                            need_git_author_sha = canonical_sha
-                    if need_git_author_sha is None:
+                            need_git_authors.append((canonical_sha, path))
+                    if not need_git_authors:
                         if not _author_matches_local(
                             raw_author,
                             local_identity,
@@ -2986,7 +3459,7 @@ def claim_card(
                                 f"[accepted remote card sha256:{canonical_sha[:12]} by {local_handle or 'local'}]"
                             )
 
-            if need_git_author_sha is None and _has_resources(card.resources):
+            if not need_git_authors and _has_resources(card.resources):
                 if device_profile is None:
                     need_profile_reload = True
                 else:
@@ -3005,7 +3478,99 @@ def claim_card(
                             f"{effective_note.strip()} [capacity override: {'; '.join(cap_reasons)}]"
                         )
 
-            if not need_profile_reload and need_git_author_sha is None:
+            all_cards: dict[str, Card] | None = None
+            if not need_profile_reload and not need_git_authors:
+                all_cards, _ = load_cards(target_epic)
+                cur_qrev = compute_queue_rev(target_epic, all_cards, repo_root=board_root)
+                if expected_queue_rev is not None and str(expected_queue_rev).strip() != cur_qrev:
+                    raise QueuePrecedenceError(
+                        f"Queue revision mismatch claiming {card_id}: expected {expected_queue_rev}, current is {cur_qrev}. "
+                        f"Re-read `epic.py ready` before claiming.",
+                        card_id=card_id,
+                        queue_rev=cur_qrev,
+                        reason_code="queue_rev_mismatch",
+                    )
+
+                if not was_already_claimed and not ack_reason:
+                    eff_inbox = load_effective_owner_inbox(target_epic, repo_root=board_root, cfg=repo_cfg)
+                    blocking_inbox = [e for e in eff_inbox if _inbox_entry_blocks_claim(e, card_id)]
+                    if blocking_inbox:
+                        first_ib = blocking_inbox[0]
+                        raise QueuePrecedenceError(
+                            f"Cannot claim {card_id}: unacked Owner Inbox directive {first_ib.get('id')} "
+                            f"({first_ib.get('kind')}) awaits acknowledgment (`inbox ack {first_ib.get('id')}` or pass --ack-precedence).",
+                            card_id=card_id,
+                            queue_rev=cur_qrev,
+                            reason_code="unacked_owner_inbox",
+                        )
+
+                    if card.status == "todo":
+                        lane_filter = (lane or "").strip().lower()
+                        stream_filter = (stream or "").strip().lower()
+                        target_key = card_queue_sort_key(card)
+                        ready_list = ready_cards(all_cards)
+                        higher_candidates: list[Card] = []
+                        for cand in ready_list:
+                            if cand.id == card_id:
+                                continue
+                            if lane_filter and (cand.opt("lane") or "").strip().lower() != lane_filter:
+                                continue
+                            if stream_filter and (cand.opt("stream") or "").strip().lower() != stream_filter:
+                                continue
+                            cand_prio = card_priority(cand)
+                            cand_is_p0 = bool(is_bug_card(cand) and bug_severity(cand) == "P0")
+                            if not (cand_prio is not None or cand_is_p0):
+                                continue
+                            if card_queue_sort_key(cand) >= target_key:
+                                continue
+                            if _has_resources(cand.resources):
+                                if device_profile is None:
+                                    need_profile_reload = True
+                                    continue
+                                fits_cand, _ = eos_device.check_card_capacity(cand.resources, device_profile)
+                                if not fits_cand:
+                                    continue
+                            if multi_user:
+                                cand_uid = f"{target_epic.name}/{cand.id}"
+                                cand_sha = eos_security.canonical_card_execution_hash(cand.meta, cand.body)
+                                if not (
+                                    cand_sha in approved_shas
+                                    or eos_security.is_card_approved(board_root, cand_uid, cand_sha, actor_uid=local_uid)
+                                ):
+                                    cand_author = (cand.opt("created_by") or "").strip()
+                                    if not cand_author:
+                                        if cand_sha in author_by_sha:
+                                            cand_author = author_by_sha[cand_sha]
+                                        else:
+                                            need_git_authors.append((cand_sha, target_epic.work / f"{cand.id}.md"))
+                                            continue
+                                    if not _author_matches_local(
+                                        cand_author,
+                                        local_identity,
+                                        team_cfg,
+                                        local_git_email=local_git_email,
+                                    ):
+                                        continue
+                            higher_candidates.append(cand)
+                        if not need_profile_reload and not need_git_authors and higher_candidates:
+                            top_cand = min(higher_candidates, key=card_queue_sort_key)
+                            top_prio = card_priority(top_cand)
+                            top_desc = (
+                                f"priority {top_prio}"
+                                if top_prio is not None
+                                else "P0 bug"
+                            )
+                            raise QueuePrecedenceError(
+                                f"Cannot claim {card_id}: locally eligible ready card {top_cand.id} ({top_desc}) "
+                                f"ranks higher in queue {cur_qrev}. Claim {top_cand.id} first or pass --ack-precedence \"<reason>\".",
+                                card_id=card_id,
+                                top_card_id=top_cand.id,
+                                queue_rev=cur_qrev,
+                                reason_code="higher_priority_ready",
+                            )
+
+            if not need_profile_reload and not need_git_authors:
+                assert all_cards is not None
                 effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
                 effective_wt = worktree or card.opt("worktree")
                 card_branch = card.opt("branch")
@@ -3013,7 +3578,6 @@ def claim_card(
                     effective_wt = str(epic.repo_root.resolve())
                 same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
                 if effective_owns:
-                    all_cards, _ = load_cards(target_epic)
                     for other_id, other in sorted(all_cards.items()):
                         if other_id == card_id or other.error or not is_card_claimed(other):
                             continue
@@ -3048,6 +3612,30 @@ def claim_card(
                         print(
                             f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
                             f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
+                            file=sys.stderr,
+                        )
+                    # Cross-epic active claim owns_paths check (read-only scan, zero nested board_lock)
+                    for other_uid, other_holder, other_owns in _eos_board._scan_active_card_path_owners(board_root):
+                        if other_uid == card_uid or other_uid.startswith(f"{target_epic.name}/"):
+                            continue
+                        if other_holder == clean_agent:
+                            continue
+                        overlaps = _find_path_overlaps(effective_owns, other_owns)
+                        if not overlaps:
+                            continue
+                        overlap_desc = ", ".join(
+                            a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
+                        )
+                        if (same_primary or enforce_across_worktrees) and not allow_overlap:
+                            raise CardClaimedError(
+                                card_id,
+                                other_holder,
+                                f"Card {card_id} owns_paths overlaps cross-epic active card {other_uid} "
+                                f"(claimed by {other_holder}): {overlap_desc}. Use an isolated worktree, wait for release, "
+                                f"or pass --allow-overlap explicitly.",
+                            )
+                        print(
+                            f"WARN: {card_id} owns_paths overlaps cross-epic active card {other_uid} ({other_holder}): {overlap_desc}.",
                             file=sys.stderr,
                         )
                     # Fast unlocked pre-check against active path reservations in .eos-board/reservations.json
@@ -3094,6 +3682,15 @@ def claim_card(
                         actor_uid=local_uid,
                     )
                 pre_claim_text = path.read_text(encoding="utf-8")
+                next_epoch = cur_epoch if was_already_claimed else (cur_epoch + 1)
+                claimed_iso = (
+                    card.opt("claimed_at")
+                    if was_already_claimed and card.opt("claimed_at")
+                    else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                )
+                eff_pid = owner_pid
+                if eff_pid is not None and (isinstance(eff_pid, bool) or not isinstance(eff_pid, int) or eff_pid <= 0):
+                    raise EosError("--owner-pid must be a positive integer")
                 updated_path = _set_status_unlocked(
                     target_epic,
                     card_id,
@@ -3106,12 +3703,17 @@ def claim_card(
                     session_id=session_id,
                     chat_title=chat_title,
                     owns_paths=effective_owns if owns_paths else None,
+                    claim_epoch=next_epoch,
+                    claimed_at=claimed_iso,
+                    owner_pid=eff_pid,
                 )
                 break
-        if need_git_author_sha is not None:
+        if need_git_authors:
             if not local_git_email and multi_user:
                 local_git_email = eos_config._read_git_email(board_root)
-            author_by_sha[need_git_author_sha] = _git_card_author(board_root, card_path)
+            for sha_val, cpath in need_git_authors:
+                if sha_val not in author_by_sha:
+                    author_by_sha[sha_val] = _git_card_author(board_root, cpath)
         if need_profile_reload:
             device_profile = eos_device.load_effective_device_profile(
                 board_root, allow_detect=False
@@ -3174,8 +3776,32 @@ def claim_card(
                         verify_path_reservations=verify_reservations,
                         allow_overlap=allow_overlap,
                     )
+                    if ack_reason and not was_already_claimed:
+                        _eos_board.post_message(
+                            board_root,
+                            from_agent=clean_agent,
+                            to="@owner",
+                            kind="note",
+                            epic=target_epic.name,
+                            card=card_id,
+                            message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
+                            transport=transport,
+                            update_presence=False,
+                        )
                     return updated_path
             raise exc
+        if ack_reason and not was_already_claimed:
+            _eos_board.post_message(
+                board_root,
+                from_agent=clean_agent,
+                to="@owner",
+                kind="note",
+                epic=target_epic.name,
+                card=card_id,
+                message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
+                transport=transport,
+                update_presence=False,
+            )
     except _eos_board.BoardPausedError as exc:
         _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
         raise EosError(str(exc)) from exc
@@ -3196,18 +3822,22 @@ def release_card(
     note: str = "Released card",
     clear_worktree: bool = False,
     accept_worktree: str | None = None,
+    force: bool = False,
+    expected_claim_epoch: int | None = None,
 ) -> Path:
     """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
 
     Automatically resolves linked ``git worktree`` invocations onto the primary checkout's shared
-    ``_eos/``. When ``agent`` is provided and the card is currently held by a different agent, raises
-    ``CardClaimedError`` so one IDE/session cannot accidentally release another IDE's active work.
+    ``_eos/``. Fails closed with ``CardClaimedError`` whenever a card has a holder recorded and
+    ``agent`` does not match (including when ``agent`` is omitted), unless ``force=True``.
+    Raises ``StaleClaimEpochError`` when ``expected_claim_epoch`` does not match ``claim_epoch``.
     """
     if status not in ("todo", "done", "blocked", "deferred"):
         raise EosError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
     clean_agent = str(agent or "").strip() or None
     target_epic = resolve_shared_epic_for_claim(epic)
     rel_agent: str | None = None
+    eff_note = note
     with epic_lock(target_epic):
         path = target_epic.work / f"{card_id}.md"
         if not path.exists():
@@ -3215,20 +3845,30 @@ def release_card(
         card = parse_card(path)
         if card.error:
             raise EosError(f"{path.name}: {card.error}")
-        if clean_agent and is_card_claimed(card):
-            holder = claimed_by(card) or "another agent"
-            if holder != clean_agent:
+        holder = claimed_by(card)
+        cur_epoch = card_claim_epoch(card)
+        if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
+            raise StaleClaimEpochError(
+                card_id,
+                expected_epoch=expected_claim_epoch,
+                actual_epoch=cur_epoch,
+                holder=holder,
+            )
+        if holder and clean_agent != holder:
+            if not force:
+                who_msg = f", not {clean_agent}" if clean_agent else " (pass --agent <holder> or --force)"
                 raise CardClaimedError(
                     card_id,
                     holder,
-                    f"Card {card_id} is claimed by {holder}, not {clean_agent}; refusing to release another agent's card.",
+                    f"Card {card_id} is claimed by {holder}{who_msg}; refusing to release another agent's card.",
                 )
+            eff_note = f"{eff_note.strip()} [forced release of {holder} by {clean_agent or 'owner'}]"
         # Non-blocking release-time scope check: warn if modified files touch another active card's owns_paths
         check_dir = _resolve_working_tree(card.opt("worktree"), target_epic.repo_root)
         modified = _git_modified_files(check_dir)
         if modified:
             all_cards, _ = load_cards(target_epic)
-            my_holder = clean_agent or claimed_by(card)
+            my_holder = clean_agent or holder
             for other_id, other in sorted(all_cards.items()):
                 if other_id == card_id or other.error or not is_card_claimed(other):
                     continue
@@ -3246,12 +3886,12 @@ def release_card(
                         f"{other_id} ({other_holder}): {files_str}",
                         file=sys.stderr,
                     )
-        rel_agent = clean_agent or claimed_by(card)
+        rel_agent = clean_agent or holder
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
             status,
-            note,
+            eff_note,
             clear_agent=True,
             clear_worktree=clear_worktree,
             accept_worktree=accept_worktree,
@@ -3272,12 +3912,707 @@ def release_card(
                 epic=target_epic.name,
                 card=card_id,
                 owns_paths=[],
-                note=note,
+                note=eff_note,
                 transport=transport,
             )
         except Exception:  # noqa: BLE001
             pass
     return updated_path
+
+
+def _parse_card_timestamp(raw: str | None) -> datetime | None:
+    """Parse an ISO-8601 UTC or ET card timestamp into an aware UTC datetime."""
+    txt = str(raw or "").strip()
+    if not txt:
+        return None
+    try:
+        if txt.endswith("Z"):
+            return datetime.fromisoformat(txt[:-1] + "+00:00").astimezone(timezone.utc)
+        dt = datetime.fromisoformat(txt)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ET)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        pass
+    for fmt, tz in (("%Y-%m-%d %H:%M ET", ET), ("%Y-%m-%d %H:%M", ET), ("%Y-%m-%d", ET)):
+        try:
+            return datetime.strptime(txt, fmt).replace(tzinfo=tz).astimezone(timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _local_transcript_age_seconds(
+    session_id: str | None,
+    session_tool: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> float | None:
+    """Inspect local IDE/CLI session transcript mtime in seconds (returns None if unknown/missing)."""
+    sid = str(session_id or "").strip()
+    if not sid or "/" in sid or "\\" in sid or ".." in sid:
+        return None
+    now_ts = (now or datetime.now(timezone.utc)).timestamp()
+    home = Path.home()
+    candidates: list[Path] = [
+        home / ".gemini" / "antigravity" / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl",
+        home / ".gemini" / "antigravity" / "conversations" / f"{sid}.pb",
+    ]
+    claude_projects = home / ".claude" / "projects"
+    if claude_projects.is_dir():
+        try:
+            for idx, proj in enumerate(claude_projects.iterdir()):
+                if idx >= 64:
+                    break
+                if proj.is_dir():
+                    candidates.append(proj / f"{sid}.jsonl")
+        except OSError:
+            pass
+    codex_dir = home / ".codex" / "sessions"
+    if codex_dir.is_dir() and (session_tool or "").strip().lower() in ("", "codex"):
+        candidates.append(codex_dir / f"{sid}.jsonl")
+
+    best_age: float | None = None
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                age = max(0.0, now_ts - cand.stat().st_mtime)
+                if best_age is None or age < best_age:
+                    best_age = age
+        except OSError:
+            continue
+    return best_age
+
+
+def _git_dirty_code_files(checkout_dir: Path | None) -> list[str]:
+    """Return uncommitted working-tree paths excluding EOS control/card files."""
+    files = _git_modified_files(checkout_dir)
+    dirty: list[str] = []
+    for raw in files:
+        norm = raw.replace("\\", "/").lstrip("./")
+        if (
+            norm in (".eos-board", ".eos-local", "_eos")
+            or norm.startswith(".eos-board/")
+            or norm.startswith(".eos-local/")
+            or norm.startswith("_eos/")
+            or "/_eos/" in f"/{norm}"
+        ):
+            continue
+        dirty.append(norm)
+    return dirty
+
+
+def assess_card_liveness(
+    epic: Epic,
+    card: Card,
+    *,
+    repo_root: Path | None = None,
+    cfg: dict[str, Any] | None = None,
+    now: datetime | None = None,
+    all_cards: dict[str, Card] | None = None,
+    presence_by_agent: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Evaluate 4 liveness signals + downstream blockers + max_blocking_claim_minutes on a claimed card."""
+    eff_root = repo_root or epic.repo_root or epic.root
+    eff_cfg = cfg if cfg is not None else _effective_repo_config(eff_root)
+    reclaim_cfg = eos_config.load_reclaim_config(eff_cfg)
+    now_utc = (now or datetime.now(timezone.utc))
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    else:
+        now_utc = now_utc.astimezone(timezone.utc)
+
+    holder = claimed_by(card)
+    claimed_flag = is_card_claimed(card)
+    epoch = card_claim_epoch(card)
+
+    if not claimed_flag or not holder:
+        return {
+            "card_id": card.id,
+            "epic": epic.name,
+            "claimed": claimed_flag,
+            "holder": holder,
+            "claim_epoch": epoch,
+            "status": "unclaimed",
+            "stalled": False,
+            "dirty": False,
+            "dirty_files": [],
+            "remote": False,
+            "blocking": False,
+            "blocking_dependents": [],
+            "claimed_age_minutes": None,
+            "presence_age_minutes": None,
+            "transcript_age_seconds": None,
+            "pid_alive": None,
+            "owner_pid": card.meta.get("owner_pid"),
+            "reason": "card is not claimed",
+            "recommended_status": "todo",
+        }
+
+    cards_map = all_cards
+    if cards_map is None:
+        cards_map, _ = load_cards(epic)
+    work_map = work_cards({k: c for k, c in cards_map.items() if not c.error})
+    card_owns = _normalize_owned_paths(card.lst("owns_paths"))
+    blocking_dependents: list[str] = []
+    for other_id in sorted(work_map):
+        if other_id == card.id:
+            continue
+        other = work_map[other_id]
+        if other.status != "todo":
+            continue
+        if card.id in other.lst("depends_on"):
+            blocking_dependents.append(other_id)
+            continue
+        if card_owns:
+            other_owns = _normalize_owned_paths(other.lst("owns_paths"))
+            if other_owns and _find_path_overlaps(card_owns, other_owns):
+                blocking_dependents.append(other_id)
+
+    pres_map = presence_by_agent
+    if pres_map is None:
+        try:
+            import eos_board as _eos_board
+
+            pres_map = {
+                str(p.get("agent") or ""): p
+                for p in _eos_board.list_presence(eff_root, include_inactive=True)
+                if isinstance(p, dict) and p.get("agent")
+            }
+        except Exception:  # noqa: BLE001
+            pres_map = {}
+
+    pres = pres_map.get(holder) or {}
+    local_host = socket.gethostname()
+    local_host_short = local_host.split(".")[0].lower()
+    pres_host = str(pres.get("host") or "").strip()
+    pres_host_short = pres_host.split(".")[0].lower()
+    is_remote = bool(pres_host and pres_host_short != local_host_short)
+    if not is_remote and eos_config.is_multi_user_mode(eff_cfg):
+        pres_user = str(pres.get("user") or "").strip()
+        local_user = str(eos_config.resolve_local_identity(eff_root, eff_cfg).get("handle") or "").strip()
+        if pres_user and local_user and pres_user.lower() != local_user.lower():
+            is_remote = True
+
+    claimed_dt = _parse_card_timestamp(card.opt("claimed_at")) or _parse_card_timestamp(card.opt("started"))
+    claimed_age_minutes: float | None = None
+    if claimed_dt is not None:
+        claimed_age_minutes = max(0.0, (now_utc - claimed_dt).total_seconds() / 60.0)
+
+    pres_dt = _parse_card_timestamp(pres.get("last_seen"))
+    presence_age_minutes: float | None = None
+    if pres_dt is not None:
+        presence_age_minutes = max(0.0, (now_utc - pres_dt).total_seconds() / 60.0)
+
+    transcript_age_s: float | None = None
+    pid_alive: bool | None = None
+    raw_pid = card.meta.get("owner_pid")
+    owner_pid_val = raw_pid if (isinstance(raw_pid, int) and not isinstance(raw_pid, bool) and raw_pid > 0) else None
+    dirty_files: list[str] = []
+    if not is_remote:
+        transcript_age_s = _local_transcript_age_seconds(
+            card.opt("session_id"), card.opt("session_tool"), now=now_utc
+        )
+        if owner_pid_val is not None:
+            try:
+                os.kill(owner_pid_val, 0)
+                pid_alive = True
+            except ProcessLookupError:
+                pid_alive = False
+            except PermissionError:
+                pid_alive = True
+            except OSError:
+                pid_alive = None
+        check_dir = _resolve_working_tree(card.opt("worktree"), eff_root)
+        dirty_files = _git_dirty_code_files(check_dir)
+
+    is_dirty = bool(dirty_files)
+    idle_min = float(reclaim_cfg.get("idle_timeout_minutes", 60))
+    blocking_min = float(reclaim_cfg.get("blocking_timeout_minutes", 30))
+    local_stall_min = float(reclaim_cfg.get("local_stall_minutes", 20))
+    max_blocking_min = reclaim_cfg.get("max_blocking_claim_minutes")
+    dirty_act = str(reclaim_cfg.get("local_dirty_action") or "block").lower()
+    remote_act = str(reclaim_cfg.get("remote_uncommitted_action") or "todo").lower()
+    timeout_min = blocking_min if blocking_dependents else idle_min
+
+    liveness_status = "healthy"
+    stalled = False
+    reason = "active holder liveness signals OK"
+    recommended_status = "todo"
+
+    if (
+        blocking_dependents
+        and max_blocking_min is not None
+        and claimed_age_minutes is not None
+        and claimed_age_minutes > float(max_blocking_min)
+    ):
+        liveness_status = "blocking_long_lock"
+        stalled = True
+        reason = (
+            f"claimed {claimed_age_minutes:.1f}m > max_blocking_claim_minutes ({float(max_blocking_min):.0f}m) "
+            f"while blocking {', '.join(blocking_dependents)}"
+        )
+        if not is_remote and is_dirty and dirty_act != "todo":
+            recommended_status = "blocked"
+        elif is_remote and remote_act == "block":
+            recommended_status = "blocked"
+        else:
+            recommended_status = "todo"
+    elif is_remote:
+        age = presence_age_minutes if presence_age_minutes is not None else claimed_age_minutes
+        if age is not None and age > timeout_min:
+            liveness_status = "remote_offline"
+            stalled = True
+            reason = f"remote holder {holder} silent {age:.1f}m > {timeout_min:.0f}m timeout"
+            recommended_status = "todo" if remote_act != "block" else "blocked"
+    else:
+        if pid_alive is False:
+            stalled = True
+            liveness_status = "stalled_dirty" if is_dirty else "stalled_clean"
+            reason = f"owner_pid {owner_pid_val} exited" + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else " (clean tree)")
+        elif pid_alive is True:
+            transcript_fresh = transcript_age_s is not None and transcript_age_s < 600.0
+            eff_local_min = min(local_stall_min, timeout_min) if blocking_dependents else local_stall_min
+            if (
+                not transcript_fresh
+                and presence_age_minutes is not None
+                and presence_age_minutes > eff_local_min
+            ):
+                stalled = True
+                liveness_status = "stalled_dirty" if is_dirty else "stalled_clean"
+                reason = (
+                    f"owner_pid {owner_pid_val} alive but silent {presence_age_minutes:.1f}m > "
+                    f"{eff_local_min:.0f}m (no recent transcript)"
+                    + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else "")
+                )
+            else:
+                liveness_status = "healthy"
+                stalled = False
+                reason = f"owner_pid {owner_pid_val} alive"
+        else:
+            transcript_fresh = transcript_age_s is not None and transcript_age_s < 600.0
+            eff_local_min = min(local_stall_min, timeout_min) if blocking_dependents else local_stall_min
+            age = presence_age_minutes if presence_age_minutes is not None else claimed_age_minutes
+            if not transcript_fresh and age is not None and age > eff_local_min:
+                stalled = True
+                liveness_status = "stalled_dirty" if is_dirty else "stalled_clean"
+                reason = f"local holder {holder} silent {age:.1f}m > {eff_local_min:.0f}m (no recent transcript)" + (
+                    f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else ""
+                )
+        if stalled:
+            recommended_status = "blocked" if (is_dirty and dirty_act != "todo") else "todo"
+
+    return {
+        "card_id": card.id,
+        "epic": epic.name,
+        "claimed": True,
+        "holder": holder,
+        "claim_epoch": epoch,
+        "status": liveness_status,
+        "stalled": stalled,
+        "dirty": is_dirty,
+        "dirty_files": dirty_files,
+        "remote": is_remote,
+        "blocking": bool(blocking_dependents),
+        "blocking_dependents": blocking_dependents,
+        "claimed_age_minutes": claimed_age_minutes,
+        "presence_age_minutes": presence_age_minutes,
+        "transcript_age_seconds": transcript_age_s,
+        "pid_alive": pid_alive,
+        "owner_pid": owner_pid_val,
+        "reason": reason,
+        "recommended_status": recommended_status,
+    }
+
+
+def reclaim_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    by_handle: str,
+    reason: str,
+    force: bool = False,
+    to_status: str | None = None,
+    boost_priority: bool | None = None,
+    repo_root: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reclaim a stalled, offline, or blocking-locked claimed card cleanly and bump ``claim_epoch``.
+
+    - Refuses with ``EosError`` if the card is healthy and ``force=False``.
+    - Defaults to ``status: blocked`` when uncommitted local dirty files exist (``stalled_dirty``)
+      unless overridden or configured via ``reclaim.local_dirty_action: todo``.
+    - Automatically boosts ``priority`` to top-of-queue when returning a blocking card to ``todo``
+      (if ``reclaim.boost_blocking_priority`` or ``boost_priority=True``).
+    - Zero-nested-lock invariant: reads presence and posts board alerts/revs outside ``epic_lock``.
+    """
+    actor = str(by_handle or "").strip()
+    clean_reason = str(reason or "").strip()
+    if not actor:
+        raise EosError("--by is required when reclaiming a card")
+    if not clean_reason:
+        raise EosError("--reason must not be empty")
+    if to_status is not None and to_status not in ("todo", "blocked"):
+        raise EosError(f"--to-status must be 'todo' or 'blocked' (got {to_status!r})")
+
+    import eos_board as _eos_board
+
+    target_epic = resolve_shared_epic_for_claim(epic)
+    board_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
+    repo_cfg = _effective_repo_config(board_root)
+    if force and eos_config.is_multi_user_mode(repo_cfg):
+        team_cfg = eos_config.load_team_config(repo_cfg)
+        actor_member = eos_config.find_team_member(team_cfg, handle=actor, uid=actor)
+        actor_role = str((actor_member or {}).get("role") or "unknown").strip().lower()
+        leader_tok = str(team_cfg.get("leader") or "").strip().lower()
+        is_leader_actor = (
+            eos_config.can_manage_team(actor_role)
+            or (leader_tok and actor.lower() == leader_tok)
+            or (actor_member is not None and leader_tok and str(actor_member.get("uid") or "").strip().lower() == leader_tok)
+        )
+        if not is_leader_actor:
+            raise EosError(
+                f"Only the team Leader can force-reclaim cards in multi_user mode "
+                f"(actor={actor!r}, role={actor_role!r})."
+            )
+    reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+
+    try:
+        pres_map = {
+            str(p.get("agent") or ""): p
+            for p in _eos_board.list_presence(board_root, include_inactive=True)
+            if isinstance(p, dict) and p.get("agent")
+        }
+    except Exception:  # noqa: BLE001
+        pres_map = {}
+
+    holder: str | None = None
+    previous_status = ""
+    dest_status = "todo"
+    new_epoch = 0
+    boosted_prio: int | None = None
+    liveness: dict[str, Any] = {}
+    hist_note = ""
+
+    with epic_lock(target_epic):
+        all_cards, _ = load_cards(target_epic)
+        card = all_cards.get(card_id)
+        if card is None:
+            raise EosError(f"no card {card_id} at {target_epic.display(target_epic.work / f'{card_id}.md')}")
+        if card.error:
+            raise EosError(f"{card_id}.md: {card.error}")
+        if not is_card_claimed(card):
+            raise EosError(f"Card {card_id} is not claimed (status={card.status})")
+
+        holder = claimed_by(card)
+        previous_status = card.status
+        liveness = assess_card_liveness(
+            target_epic,
+            card,
+            repo_root=board_root,
+            cfg=repo_cfg,
+            now=now,
+            all_cards=all_cards,
+            presence_by_agent=pres_map,
+        )
+        if liveness["status"] == "healthy" and not force:
+            raise EosError(
+                f"Cannot reclaim {card_id}: holder {holder or 'active worker'} appears healthy "
+                f"({liveness['reason']}). Pass --force to override."
+            )
+
+        dest_status = to_status or str(liveness.get("recommended_status") or "todo")
+        do_boost = (
+            bool(boost_priority)
+            if boost_priority is not None
+            else bool(liveness.get("blocking") and reclaim_cfg.get("boost_blocking_priority", True))
+        )
+        if dest_status == "todo" and do_boost:
+            boosted_prio = _compute_top_priority_unlocked(target_epic, all_cards, card_id, exclude_id=card_id)
+
+        old_epoch = card_claim_epoch(card)
+        new_epoch = old_epoch + 1
+        tag = "auto-reclaimed" if actor == "auto-reclaim" else f"reclaimed by {actor}"
+        hist_note = f"[{tag}: {clean_reason}; claim_epoch {old_epoch} -> {new_epoch}]"
+        if boosted_prio is not None:
+            hist_note += f" [priority boosted to {boosted_prio}]"
+        if force:
+            hist_note += " [--force]"
+
+        _set_status_unlocked(
+            target_epic,
+            card_id,
+            dest_status,
+            hist_note,
+            clear_agent=True,
+            claim_epoch=new_epoch,
+            priority=boosted_prio,
+        )
+
+    queue_rev = compute_queue_rev(target_epic, repo_root=board_root)
+    try:
+        board_cfg = (
+            dict(repo_cfg["board"])
+            if isinstance(repo_cfg.get("board"), dict)
+            else eos_config.board_config()
+        )
+        transport = _eos_board.load_transport(board_root, board_cfg)
+        if holder:
+            _eos_board.record_presence(
+                board_root,
+                agent=holder,
+                status="released",
+                epic=target_epic.name,
+                card=card_id,
+                owns_paths=[],
+                note=hist_note,
+                transport=transport,
+            )
+        if dest_status == "todo" or boosted_prio is not None:
+            _eos_board.bump_queue_seq(board_root, target_epic.name)
+            queue_rev = compute_queue_rev(target_epic, repo_root=board_root)
+        if bool(reclaim_cfg.get("notify_board", True)):
+            if liveness.get("status") == "stalled_dirty" or dest_status == "blocked":
+                dirty_desc = ", ".join((liveness.get("dirty_files") or [])[:5]) or "uncommitted files"
+                _eos_board.post_message(
+                    board_root,
+                    from_agent=actor,
+                    to="@owner",
+                    kind="escalation",
+                    priority="high",
+                    epic=target_epic.name,
+                    card=card_id,
+                    message=(
+                        f"Reclaimed stalled dirty card {card_id} (was {holder}, claim_epoch={new_epoch}) "
+                        f"-> blocked to protect uncommitted edits ({dirty_desc}). Reason: {clean_reason}"
+                    ),
+                    transport=transport,
+                    update_presence=False,
+                )
+            else:
+                boost_desc = f" and priority boosted to {boosted_prio}" if boosted_prio is not None else ""
+                _eos_board.post_message(
+                    board_root,
+                    from_agent=actor,
+                    to="@all",
+                    kind="warning",
+                    priority="high",
+                    epic=target_epic.name,
+                    card=card_id,
+                    message=(
+                        f"Reclaimed {card_id} (was {holder}, claim_epoch={new_epoch}) -> {dest_status}{boost_desc}. "
+                        f"Reason: {clean_reason}"
+                    ),
+                    transport=transport,
+                    update_presence=False,
+                )
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {
+        "card_id": card_id,
+        "epic": target_epic.name,
+        "holder": holder,
+        "previous_status": previous_status,
+        "new_status": dest_status,
+        "claim_epoch": new_epoch,
+        "priority": boosted_prio,
+        "boosted": boosted_prio is not None,
+        "queue_rev": queue_rev,
+        "liveness": liveness,
+        "reason": clean_reason,
+        "by": actor,
+    }
+
+
+def sweep_stale_claims(
+    epic: Epic,
+    *,
+    repo_root: Path | None = None,
+    dry_run: bool = False,
+    by_handle: str = "auto-reclaim",
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Inspect active claimed cards for stalls/long-locks and reclaim stalled ones when ``dry_run=False``."""
+    import eos_board as _eos_board
+
+    target_epic = resolve_shared_epic_for_claim(epic)
+    board_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
+    repo_cfg = _effective_repo_config(board_root)
+
+    try:
+        pres_map = {
+            str(p.get("agent") or ""): p
+            for p in _eos_board.list_presence(board_root, include_inactive=True)
+            if isinstance(p, dict) and p.get("agent")
+        }
+    except Exception:  # noqa: BLE001
+        pres_map = {}
+
+    with epic_lock(target_epic):
+        all_cards, _ = load_cards(target_epic)
+        assessments: list[dict[str, Any]] = []
+        for cid in sorted(all_cards):
+            card = all_cards[cid]
+            if card.error or not is_card_claimed(card):
+                continue
+            assessments.append(
+                assess_card_liveness(
+                    target_epic,
+                    card,
+                    repo_root=board_root,
+                    cfg=repo_cfg,
+                    now=now,
+                    all_cards=all_cards,
+                    presence_by_agent=pres_map,
+                )
+            )
+
+    if dry_run:
+        return assessments
+
+    reclaimed: list[dict[str, Any]] = []
+    for info in assessments:
+        if not info.get("stalled"):
+            continue
+        try:
+            res = reclaim_card(
+                target_epic,
+                str(info["card_id"]),
+                by_handle=by_handle,
+                reason=str(info.get("reason") or "auto-reclaim stale lock"),
+                force=False,
+                repo_root=board_root,
+                now=now,
+            )
+            reclaimed.append(res)
+        except EosError:
+            continue
+    return reclaimed
+
+
+def renumber_card(epic: Epic, old_id: str, new_id: str, *, note: str = "") -> dict[str, Any]:
+    """Rename a card file and rewrite id/depends_on/related/OWNER_INBOX references cleanly under ``epic_lock``."""
+    clean_old = str(old_id or "").strip()
+    clean_new = str(new_id or "").strip()
+    if not clean_old or not clean_new:
+        raise EosError("Both <old_id> and <new_id> must be non-empty")
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]*$", clean_new):
+        raise EosError(f"Invalid new card ID {clean_new!r}")
+    if clean_old == clean_new:
+        raise EosError(f"Old ID and new ID are identical ({clean_old})")
+
+    target_epic = resolve_shared_epic_for_claim(epic)
+    updated_cards: list[str] = []
+    updated_inbox_count = 0
+
+    with epic_lock(target_epic):
+        old_path = target_epic.work / f"{clean_old}.md"
+        new_path = target_epic.work / f"{clean_new}.md"
+        if not old_path.is_file():
+            raise EosError(f"no card {clean_old} at {target_epic.display(old_path)}")
+        if new_path.exists():
+            raise EosError(f"target card ID {clean_new} already exists at {target_epic.display(new_path)}")
+        reserved = _reserved_card_ids_unlocked(target_epic.repo_root or target_epic.root, target_epic.name)
+        if clean_new in reserved:
+            raise EosError(f"target card ID {clean_new} is actively reserved on .eos-board/")
+
+        all_cards, _ = load_cards(target_epic)
+        old_card = all_cards.get(clean_old)
+        if old_card is None or old_card.error:
+            raise EosError(f"{clean_old}.md could not be parsed cleanly")
+
+        # Update heading (`# OLD_ID — ...`) and front-matter `id:` + History line before atomic rename
+        hist_msg = f"renumbered {clean_old} -> {clean_new}" + (f" ({note.strip()})" if note.strip() else "")
+        _mutate_card_front_matter_unlocked(
+            target_epic,
+            clean_old,
+            {"id": clean_new},
+            hist_msg,
+            allow_if_claimed=True,
+        )
+        raw_text = old_path.read_text(encoding="utf-8")
+        replaced_text = re.sub(
+            rf"(?m)^#\s+{re.escape(clean_old)}(\b)",
+            f"# {clean_new}\\1",
+            raw_text,
+            count=1,
+        )
+        atomic_write_text(old_path, replaced_text, encoding="utf-8")
+        os.replace(old_path, new_path)
+
+        # Rewrite depends_on and related references in sibling cards
+        for sib_id, sib in sorted(all_cards.items()):
+            if sib_id == clean_old or sib.error:
+                continue
+            deps = list(sib.lst("depends_on"))
+            rels = list(sib.lst("related"))
+            sib_updates: dict[str, Any] = {}
+            if clean_old in deps:
+                sib_updates["depends_on"] = [clean_new if x == clean_old else x for x in deps]
+            if clean_old in rels:
+                sib_updates["related"] = [clean_new if x == clean_old else x for x in rels]
+            if sib_updates:
+                _mutate_card_front_matter_unlocked(
+                    target_epic,
+                    sib_id,
+                    sib_updates,
+                    f"updated reference {clean_old} -> {clean_new}",
+                    allow_if_claimed=True,
+                )
+                updated_cards.append(sib_id)
+
+        # Rewrite shared _eos/OWNER_INBOX.md references (card + Scope: card:<OLD_ID>)
+        old_scope = f"card:{clean_old}"
+        new_scope = f"card:{clean_new}"
+        shared_entries = load_owner_inbox(target_epic)
+        shared_changed = False
+        for entry in shared_entries:
+            if str(entry.get("card") or "").strip() == clean_old:
+                entry["card"] = clean_new
+                shared_changed = True
+                updated_inbox_count += 1
+            if str(entry.get("scope") or "").strip() == old_scope:
+                entry["scope"] = new_scope
+                shared_changed = True
+        if shared_changed:
+            atomic_write_text(
+                owner_inbox_path(target_epic),
+                _render_owner_inbox(target_epic, shared_entries),
+                encoding="utf-8",
+            )
+
+        # Rewrite local .eos-local/owner_inbox.md references in multi_user mode
+        board_root = target_epic.repo_root or target_epic.root
+        local_ib_path = local_owner_inbox_path(board_root)
+        if local_ib_path.is_file():
+            local_entries = _parse_owner_inbox_file(local_ib_path, include_epic=True)
+            local_changed = False
+            for entry in local_entries:
+                entry_epic = str(entry.get("epic") or "").strip()
+                if not entry_epic or entry_epic == target_epic.name:
+                    if str(entry.get("card") or "").strip() == clean_old:
+                        entry["card"] = clean_new
+                        local_changed = True
+                        updated_inbox_count += 1
+                    if str(entry.get("scope") or "").strip() == old_scope:
+                        entry["scope"] = new_scope
+                        local_changed = True
+            if local_changed:
+                atomic_write_text(
+                    local_ib_path,
+                    _render_owner_inbox(target_epic, local_entries, include_epic=True, title="# Local Owner Inbox"),
+                    encoding="utf-8",
+                    mode=0o600,
+                )
+
+    return {
+        "old_id": clean_old,
+        "new_id": clean_new,
+        "path": str(new_path),
+        "updated_sibling_cards": updated_cards,
+        "updated_inbox_entries": updated_inbox_count,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -3304,6 +4639,9 @@ def owner_inbox_path(epic: Epic) -> Path:
 def local_owner_inbox_path(repo_root: Path | str) -> Path:
     """Return the gitignored local-only Owner Inbox path (``<repo_root>/.eos-local/owner_inbox.md``)."""
     return Path(repo_root).expanduser().resolve() / ".eos-local" / "owner_inbox.md"
+
+
+_INBOX_EXTENDED_KEYS = ("approval", "scope", "approved_by", "approved_at", "superseded_by", "resolution_note")
 
 
 def _parse_owner_inbox_file(path: Path, *, include_epic: bool = False) -> list[dict[str, Any]]:
@@ -3339,9 +4677,65 @@ def _parse_owner_inbox_file(path: Path, *, include_epic: bool = False) -> list[d
             val = fm.group("v").strip()
             if key in cur:
                 cur[key] = val
+            elif key in _INBOX_EXTENDED_KEYS and val:
+                cur[key] = val
     if cur is not None:
         entries.append(cur)
     return entries
+
+
+def _derive_inbox_scope(epic: Epic, *, card_id: str | None = None, scope: str | None = None) -> str:
+    raw = str(scope or "").strip()
+    if raw:
+        low = raw.lower()
+        if low in ("global", "board:global"):
+            return "board:global"
+        if low.startswith("path:"):
+            p = raw[5:].strip()
+            norm = _normalize_owned_paths([p])
+            return f"path:{norm[0] if norm else p}"
+        if low.startswith("card:"):
+            return f"card:{raw[5:].strip()}"
+        if low.startswith("epic:"):
+            return f"epic:{raw[5:].strip()}"
+        return raw
+    cid = str(card_id or "").strip()
+    if cid:
+        return f"card:{cid}"
+    return f"epic:{epic.name}"
+
+
+def _inbox_scopes_overlap(scope_a: str, scope_b: str) -> bool:
+    a = str(scope_a or "").strip()
+    b = str(scope_b or "").strip()
+    if not a or not b:
+        return False
+    if a == "board:global" or b == "board:global":
+        return True
+    if a == b:
+        return True
+    if a.startswith("epic:") and (b.startswith("card:") or b.startswith("path:")):
+        return True
+    if b.startswith("epic:") and (a.startswith("card:") or a.startswith("path:")):
+        return True
+    if a.startswith("path:") and b.startswith("path:"):
+        return _paths_overlap(a[5:], b[5:])
+    return False
+
+
+def _author_rank_and_leader(
+    author: str,
+    team_cfg: dict[str, Any],
+) -> tuple[int, bool]:
+    leader_id = str(team_cfg.get("leader") or "").strip()
+    rank = eos_config.member_authority_rank(team_cfg, handle=author, uid=author) if author else -1
+    is_leader = bool(
+        rank >= eos_config.ROLE_AUTHORITY_RANK.get("leader", 3)
+        or (leader_id and author.lower() == leader_id.lower())
+    )
+    if is_leader and rank < eos_config.ROLE_AUTHORITY_RANK.get("leader", 3):
+        rank = eos_config.ROLE_AUTHORITY_RANK.get("leader", 3)
+    return rank, is_leader
 
 
 def load_owner_inbox(epic: Epic) -> list[dict[str, Any]]:
@@ -3360,8 +4754,9 @@ def load_effective_owner_inbox(
       ``load_owner_inbox(epic)``.
     - Multi-user mode: reads local gitignored ``<repo_root>/.eos-local/owner_inbox.md``
       (``source="local"``, ``trust_tier="local_self"``, ``approval="approved"``) and merges shared
-      Git-tracked ``_eos/OWNER_INBOX.md`` entries (marking non-leader entries ``source="shared"``,
-      ``approval="pending_proposal"`` unless authored by ``team.leader`` and locally opted in via policy).
+      Git-tracked ``_eos/OWNER_INBOX.md`` entries while honoring explicit moderation states
+      (``pending_moderation``, ``conflict_held``, ``superseded``, ``rejected``, or ``approved``
+      with valid Leader ``approved_by``) alongside local ``accept_leader_inbox`` opt-in.
     """
     epic_obj = _coerce_epic(epic_dir)
     eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (epic_obj.repo_root or epic_obj.root)
@@ -3391,6 +4786,7 @@ def load_effective_owner_inbox(
         item["source"] = "local"
         item["trust_tier"] = "local_self"
         item["approval"] = "approved"
+        item.setdefault("scope", _derive_inbox_scope(epic_obj, card_id=item.get("card")))
         merged.append(item)
 
     for e in load_owner_inbox(epic_obj):
@@ -3405,9 +4801,29 @@ def load_effective_owner_inbox(
                 author_member = eos_config.find_team_member(team_cfg, handle=author, uid=author)
                 if author_member is not None and author_member.get("uid") == leader_member.get("uid"):
                     is_leader_author = True
+        raw_approval = str(item.get("approval") or "").strip().lower()
+        approved_by = str(item.get("approved_by") or "").strip()
+        approved_by_leader = False
+        if approved_by:
+            _, approver_is_leader = _author_rank_and_leader(approved_by, team_cfg)
+            approver_mem = eos_config.find_team_member(team_cfg, handle=approved_by, uid=approved_by)
+            approver_role = str(approver_mem.get("role") or "") if approver_mem else ""
+            approved_by_leader = bool(approver_is_leader or eos_config.can_approve_moderation(approver_role))
+
         item["source"] = "shared"
         item["trust_tier"] = tier
-        item["approval"] = "approved" if (is_leader_author and leader_inbox_opted_in) else "pending_proposal"
+        if raw_approval:
+            item["approval_state"] = raw_approval
+        item.setdefault("scope", _derive_inbox_scope(epic_obj, card_id=item.get("card")))
+
+        if raw_approval in ("conflict_held", "superseded", "rejected"):
+            item["approval"] = raw_approval
+        elif raw_approval == "approved" and approved_by_leader:
+            item["approval"] = "approved"
+        elif is_leader_author and leader_inbox_opted_in:
+            item["approval"] = "approved"
+        else:
+            item["approval"] = "pending_proposal"
         merged.append(item)
 
     return merged
@@ -3436,9 +4852,21 @@ def _render_owner_inbox(
             lines.append(f"- **Epic:** {e['epic']}")
         if e.get("card"):
             lines.append(f"- **Card:** {e['card']}")
+        if e.get("scope"):
+            lines.append(f"- **Scope:** {e['scope']}")
+        if e.get("approval"):
+            lines.append(f"- **Approval:** {e['approval']}")
         lines.append(f"- **Author:** {e.get('author') or OWNER_NAME}")
         lines.append(f"- **Created:** {e.get('created') or ''}")
         lines.append(f"- **Message:** {e.get('message') or ''}")
+        if e.get("approved_by"):
+            lines.append(f"- **Approved By:** {e['approved_by']}")
+        if e.get("approved_at"):
+            lines.append(f"- **Approved At:** {e['approved_at']}")
+        if e.get("superseded_by"):
+            lines.append(f"- **Superseded By:** {e['superseded_by']}")
+        if e.get("resolution_note"):
+            lines.append(f"- **Resolution Note:** {e['resolution_note']}")
         if e.get("acked_at"):
             lines.append(f"- **Acked At:** {e['acked_at']}")
         if e.get("acked_by"):
@@ -3457,11 +4885,18 @@ def append_owner_inbox(
     card_id: str | None = None,
     author: str | None = None,
     shared: bool = False,
+    scope: str | None = None,
 ) -> dict[str, Any]:
     """Append a human directive/answer/note to local or shared Owner Inbox atomically under lock.
 
     In solo mode (or when ``shared=True``), writes to ``_eos/OWNER_INBOX.md``.
-    In ``multi_user`` mode (default ``shared=False``), writes to gitignored ``<repo_root>/.eos-local/owner_inbox.md``.
+    In ``multi_user`` mode:
+    - ``shared=False`` (default) writes to gitignored ``<repo_root>/.eos-local/owner_inbox.md``.
+    - ``shared=True`` resolves author authority vs. existing pending overlapping directives:
+      Leader directives enter ``approved`` and supersede overlapping lower-rank pending items;
+      lower-rank directives enter ``pending_moderation``; equal-rank overlapping directives
+      transition BOTH to ``conflict_held`` (strictly scoped to overlapping scopes/epics) and
+      emit a deduplicated ``kind="escalation"`` board alert tagging both authors outside ``epic_lock``.
     """
     clean_msg = " ".join(message.strip().splitlines())
     if not clean_msg:
@@ -3470,6 +4905,7 @@ def append_owner_inbox(
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
     multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    team_cfg = eos_config.load_team_config(eff_cfg) if multi_user else {}
     use_local = bool(multi_user and not shared)
     resolved_author = (author or "").strip()
     if not resolved_author:
@@ -3477,6 +4913,8 @@ def append_owner_inbox(
             resolved_author = str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or OWNER_NAME
         else:
             resolved_author = OWNER_NAME
+
+    conflict_alert: dict[str, Any] | None = None
 
     with epic_lock(epic):
         shared_entries = load_owner_inbox(epic)
@@ -3498,6 +4936,8 @@ def append_owner_inbox(
             "acked_by": "",
             "ack_note": "",
         }
+        if scope:
+            entry["scope"] = _derive_inbox_scope(epic, card_id=card_id, scope=scope)
         if use_local:
             entry["epic"] = epic.name
             local_entries.append(entry)
@@ -3517,10 +4957,210 @@ def append_owner_inbox(
                 "source": "local",
                 "trust_tier": "local_self",
                 "approval": "approved",
+                "scope": entry.get("scope") or _derive_inbox_scope(epic, card_id=card_id, scope=scope),
             }
+
+        if multi_user:
+            eff_scope = _derive_inbox_scope(epic, card_id=card_id, scope=scope)
+            entry["scope"] = eff_scope
+            author_rank, is_leader = _author_rank_and_leader(resolved_author, team_cfg)
+            if is_leader:
+                entry["approval"] = "approved"
+                for other in shared_entries:
+                    if str(other.get("status") or "") != "pending":
+                        continue
+                    other_scope = _derive_inbox_scope(epic, card_id=other.get("card"), scope=other.get("scope"))
+                    if not _inbox_scopes_overlap(eff_scope, other_scope):
+                        continue
+                    other_rank, other_is_leader = _author_rank_and_leader(str(other.get("author") or ""), team_cfg)
+                    if not other_is_leader and other_rank < author_rank and str(other.get("approval") or "") in (
+                        "pending_moderation",
+                        "conflict_held",
+                        "pending_proposal",
+                        "",
+                    ):
+                        other["approval"] = "superseded"
+                        other["superseded_by"] = entry["id"]
+            else:
+                conflicting: list[dict[str, Any]] = []
+                for other in shared_entries:
+                    if str(other.get("status") or "") != "pending":
+                        continue
+                    other_author = str(other.get("author") or "").strip()
+                    if not other_author or other_author.lower() == resolved_author.lower():
+                        continue
+                    other_scope = _derive_inbox_scope(epic, card_id=other.get("card"), scope=other.get("scope"))
+                    if not _inbox_scopes_overlap(eff_scope, other_scope):
+                        continue
+                    other_rank, other_is_leader = _author_rank_and_leader(other_author, team_cfg)
+                    other_app = str(other.get("approval") or "").strip().lower()
+                    if not other_is_leader and other_rank == author_rank and other_app in (
+                        "pending_moderation",
+                        "conflict_held",
+                        "pending_proposal",
+                        "approved",
+                        "",
+                    ):
+                        conflicting.append(other)
+                if conflicting:
+                    entry["approval"] = "conflict_held"
+                    for other in conflicting:
+                        other["approval"] = "conflict_held"
+                    users = sorted({resolved_author} | {str(o.get("author") or "") for o in conflicting if o.get("author")})
+                    conflict_ids = [str(o["id"]) for o in conflicting] + [entry["id"]]
+                    conflict_alert = {
+                        "scope": eff_scope,
+                        "users": users,
+                        "ids": conflict_ids,
+                    }
+                else:
+                    entry["approval"] = "pending_moderation"
+
         shared_entries.append(entry)
         atomic_write_text(owner_inbox_path(epic), _render_owner_inbox(epic, shared_entries), encoding="utf-8")
-        return entry
+
+    # Zero-nested-lock invariant: emit deduplicated escalation board message outside epic_lock.
+    if conflict_alert is not None:
+        try:
+            import eos_board as _eos_board
+
+            dedup_key = f"[conflict_held:{epic.name}:{conflict_alert['scope']}]"
+            recent = _eos_board.read_messages(repo_root, kind="escalation", limit=50)
+            already_posted = any(dedup_key in str(m.get("message") or "") for m in recent)
+            if not already_posted:
+                mentions = " ".join(f"@{u}" for u in conflict_alert["users"])
+                _eos_board.post_message(
+                    repo_root,
+                    from_agent=resolved_author,
+                    to="@all",
+                    kind="escalation",
+                    priority="high",
+                    epic=epic.name,
+                    card=(card_id or "").strip() or None,
+                    message=(
+                        f"{dedup_key} Directive conflict held between {mentions} on {conflict_alert['scope']} "
+                        f"({', '.join(conflict_alert['ids'])}). Unrelated epics continue; run "
+                        f"`epic.py inbox resolve --winner <ID> --supersedes <OTHER_ID> --by <leader>`."
+                    ),
+                    update_presence=False,
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+    return entry
+
+
+def _require_inbox_moderator(repo_root: Path, cfg: dict[str, Any], by: str | None) -> str:
+    actor = str(by or "").strip()
+    if eos_config.is_multi_user_mode(cfg):
+        team_cfg = eos_config.load_team_config(cfg)
+        if not actor:
+            actor = str(eos_config.resolve_local_identity(repo_root, cfg).get("handle") or "").strip()
+        if not actor:
+            raise EosError("--by <leader> is required for multi-user inbox moderation")
+        rank, is_leader = _author_rank_and_leader(actor, team_cfg)
+        member = eos_config.find_team_member(team_cfg, handle=actor, uid=actor)
+        role = str(member.get("role") or "") if member else ("leader" if is_leader else "")
+        if not (is_leader or eos_config.can_approve_moderation(role) or rank >= eos_config.ROLE_AUTHORITY_RANK.get("leader", 3)):
+            raise EosError(f"Only team leader may approve/resolve Owner Inbox conflicts ({actor} is not leader)")
+        return actor
+    return actor or OWNER_NAME
+
+
+def approve_owner_inbox(
+    epic: Epic,
+    entry_id: str,
+    *,
+    by: str | None = None,
+    note: str = "",
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Approve a shared Owner Inbox proposal/pending_moderation/conflict_held entry (Leader-only in multi_user)."""
+    target_epic = _coerce_epic(epic)
+    eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
+    eff_cfg = _effective_repo_config(eff_root)
+    actor = _require_inbox_moderator(eff_root, eff_cfg, by)
+
+    with epic_lock(target_epic):
+        entries = load_owner_inbox(target_epic)
+        found: dict[str, Any] | None = None
+        for e in entries:
+            if e["id"] == entry_id:
+                found = e
+                break
+        if found is None:
+            raise EosError(f"no owner inbox entry {entry_id} in {target_epic.display(owner_inbox_path(target_epic))}")
+        found["approval"] = "approved"
+        found["approved_by"] = actor
+        found["approved_at"] = now_et().strftime("%Y-%m-%d %H:%M ET")
+        if note.strip():
+            found["resolution_note"] = " ".join(note.strip().splitlines())
+        atomic_write_text(owner_inbox_path(target_epic), _render_owner_inbox(target_epic, entries), encoding="utf-8")
+
+    try:
+        import eos_board as _eos_board
+
+        _eos_board.bump_queue_seq(eff_root, target_epic.name)
+    except Exception:  # noqa: BLE001
+        pass
+    return found
+
+
+def resolve_owner_inbox(
+    epic: Epic,
+    *,
+    winner_id: str,
+    supersedes_ids: list[str],
+    by: str | None = None,
+    note: str = "",
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Resolve conflicting shared Owner Inbox directives: approve winner and mark superseded IDs."""
+    target_epic = _coerce_epic(epic)
+    eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
+    eff_cfg = _effective_repo_config(eff_root)
+    actor = _require_inbox_moderator(eff_root, eff_cfg, by)
+    clean_winner = str(winner_id or "").strip()
+    clean_supersedes = [str(s).strip() for s in supersedes_ids if str(s).strip() and str(s).strip() != clean_winner]
+    if not clean_winner:
+        raise EosError("--winner is required")
+
+    with epic_lock(target_epic):
+        entries = load_owner_inbox(target_epic)
+        by_id = {e["id"]: e for e in entries}
+        if clean_winner not in by_id:
+            raise EosError(f"no owner inbox entry {clean_winner} in {target_epic.display(owner_inbox_path(target_epic))}")
+        for sid in clean_supersedes:
+            if sid not in by_id:
+                raise EosError(f"no owner inbox entry {sid} in {target_epic.display(owner_inbox_path(target_epic))}")
+
+        stamp_txt = now_et().strftime("%Y-%m-%d %H:%M ET")
+        winner = by_id[clean_winner]
+        winner["approval"] = "approved"
+        winner["approved_by"] = actor
+        winner["approved_at"] = stamp_txt
+        if note.strip():
+            winner["resolution_note"] = " ".join(note.strip().splitlines())
+
+        superseded: list[dict[str, Any]] = []
+        for sid in clean_supersedes:
+            other = by_id[sid]
+            other["approval"] = "superseded"
+            other["superseded_by"] = clean_winner
+            other["resolution_note"] = f"superseded by {clean_winner} ({actor})" + (
+                f": {' '.join(note.strip().splitlines())}" if note.strip() else ""
+            )
+            superseded.append(other)
+
+        atomic_write_text(owner_inbox_path(target_epic), _render_owner_inbox(target_epic, entries), encoding="utf-8")
+
+    try:
+        import eos_board as _eos_board
+
+        _eos_board.bump_queue_seq(eff_root, target_epic.name)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"winner": winner, "superseded": superseded}
 
 
 def ack_owner_inbox(
@@ -3575,6 +5215,68 @@ def ack_owner_inbox(
         return found
 
 
+def _mutate_card_front_matter_unlocked(
+    epic: Epic,
+    card_id: str,
+    updates: dict[str, Any],
+    history_note: str,
+    *,
+    allow_if_claimed: bool = False,
+) -> Path:
+    """Internal implementation of front-matter + History mutation (caller MUST hold ``epic_lock(epic)``)."""
+    path = epic.work / f"{card_id}.md"
+    if not path.is_file():
+        raise EosError(f"no card {card_id} at {epic.display(path)}")
+    card = parse_card(path)
+    if card.error:
+        raise EosError(f"{path.name}: {card.error}")
+    if not allow_if_claimed and is_card_claimed(card):
+        raise CardClaimedError(card.id, claimed_by(card) or "active worker")
+
+    stamp = now_et()
+    text = path.read_text(encoding="utf-8")
+    _fm, _b, fm_lines = split_front_matter(text)
+    lines = text.split("\n")
+    fm_block = list(lines[1 : fm_lines - 1])
+
+    def _set_or_remove(key: str, val: Any) -> None:
+        nonlocal fm_block
+        idx = next((i for i, l in enumerate(fm_block) if re.match(rf"^{re.escape(key)}:", l)), None)
+        if val is None:
+            if idx is not None:
+                fm_block.pop(idx)
+            return
+        rendered_val = _format_fm_value(val)
+        rendered_line = f"{key}: {rendered_val}"
+        if idx is not None:
+            fm_block[idx] = rendered_line
+        else:
+            ins = next((i for i, l in enumerate(fm_block) if l.startswith("updated:")), len(fm_block))
+            fm_block.insert(ins, rendered_line)
+
+    for k, v in updates.items():
+        _set_or_remove(k, v)
+    _set_or_remove("updated", stamp.strftime("%Y-%m-%d %H:%M"))
+
+    lines = ["---", *fm_block, "---", *lines[fm_lines:]]
+    new_fm_lines = len(fm_block) + 2
+    entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {history_note.strip()}"
+    hist = next((i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), None)
+    if hist is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", "## History", "", entry, ""]
+    else:
+        end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+        last = end - 1
+        while last > hist and not lines[last].strip():
+            last -= 1
+        insert_at = last + 1
+        lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
+    atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+    return path
+
+
 def _mutate_unclaimed_card_front_matter(
     epic: Epic,
     card_id: str,
@@ -3585,63 +5287,13 @@ def _mutate_unclaimed_card_front_matter(
 ) -> Path:
     """Safely update front-matter keys and append a History line on an unclaimed card under lock."""
     with epic_lock(epic):
-        path = epic.work / f"{card_id}.md"
-        if not path.is_file():
-            raise EosError(f"no card {card_id} at {epic.display(path)}")
-        card = parse_card(path)
-        if card.error:
-            raise EosError(f"{path.name}: {card.error}")
-        if not allow_if_claimed and is_card_claimed(card):
-            raise CardClaimedError(card.id, claimed_by(card) or "active worker")
-
-        stamp = now_et()
-        text = path.read_text(encoding="utf-8")
-        _fm, _b, fm_lines = split_front_matter(text)
-        lines = text.split("\n")
-        fm_block = list(lines[1 : fm_lines - 1])
-
-        def _set_or_remove(key: str, val: Any) -> None:
-            nonlocal fm_block
-            idx = next((i for i, l in enumerate(fm_block) if re.match(rf"^{re.escape(key)}:", l)), None)
-            if val is None:
-                if idx is not None:
-                    fm_block.pop(idx)
-                return
-            if isinstance(val, bool):
-                rendered_val = "true" if val else "false"
-            elif isinstance(val, int):
-                rendered_val = str(val)
-            else:
-                rendered_val = yaml_scalar(val)
-            rendered_line = f"{key}: {rendered_val}"
-            if idx is not None:
-                fm_block[idx] = rendered_line
-            else:
-                # Insert near status/updated for tidy front matter
-                ins = next((i for i, l in enumerate(fm_block) if l.startswith("updated:")), len(fm_block))
-                fm_block.insert(ins, rendered_line)
-
-        for k, v in updates.items():
-            _set_or_remove(k, v)
-        _set_or_remove("updated", stamp.strftime("%Y-%m-%d %H:%M"))
-
-        lines = ["---", *fm_block, "---", *lines[fm_lines:]]
-        new_fm_lines = len(fm_block) + 2
-        entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {history_note.strip()}"
-        hist = next((i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), None)
-        if hist is None:
-            while lines and not lines[-1].strip():
-                lines.pop()
-            lines += ["", "## History", "", entry, ""]
-        else:
-            end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
-            last = end - 1
-            while last > hist and not lines[last].strip():
-                last -= 1
-            insert_at = last + 1
-            lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
-        atomic_write_text(path, "\n".join(lines), encoding="utf-8")
-        return path
+        return _mutate_card_front_matter_unlocked(
+            epic,
+            card_id,
+            updates,
+            history_note,
+            allow_if_claimed=allow_if_claimed,
+        )
 
 
 def set_card_priority(epic: Epic, card_id: str, priority: int | None, *, note: str = "") -> Path:
@@ -3743,6 +5395,42 @@ def demote_headings(text: str, drop_title: bool = False) -> str:
     return "\n".join(out).strip()
 
 
+def _format_active_banners(
+    epic: Epic,
+    *,
+    repo_root: Path | None = None,
+    eff_inbox: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Return active pause & conflict_held banners for line-1 surfacing on CLI/brief surfaces."""
+    banners: list[str] = []
+    board_root = repo_root if repo_root is not None else (epic.repo_root or epic.root)
+    try:
+        import eos_board as _eos_board
+
+        ctrl = _eos_board.get_control_state(board_root)
+        if ctrl.get("paused"):
+            banners.extend(_eos_board.format_pause_banner(ctrl))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        inbox = eff_inbox if eff_inbox is not None else load_effective_owner_inbox(epic, repo_root=board_root)
+        conflicts = [
+            e for e in inbox
+            if e.get("status") == "pending"
+            and (e.get("approval") == "conflict_held" or e.get("approval_state") == "conflict_held")
+        ]
+        if conflicts:
+            summary = ", ".join(f"{e['id']} ({e.get('scope') or epic.name})" for e in conflicts[:4])
+            if len(conflicts) > 4:
+                summary += f", +{len(conflicts) - 4} more"
+            banners.append(
+                f"CONFLICT HELD ({len(conflicts)} directive(s) in {epic.name}): {summary} — awaiting Leader `inbox resolve`."
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    return banners
+
+
 def build_brief(epic: Epic, card_id: str) -> str:
     cards, _ = load_cards(epic)
     if card_id not in cards:
@@ -3781,8 +5469,9 @@ def build_brief(epic: Epic, card_id: str) -> str:
         else:
             card_tier = eos_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
 
+    eff_inbox_all = load_effective_owner_inbox(epic, repo_root=repo_root, cfg=eff_cfg)
     pending_inbox = [
-        e for e in load_effective_owner_inbox(epic, repo_root=repo_root, cfg=eff_cfg)
+        e for e in eff_inbox_all
         if e["status"] == "pending" and (not e.get("card") or e.get("card") == card.id)
     ]
 
@@ -3809,7 +5498,12 @@ def build_brief(epic: Epic, card_id: str) -> str:
                     )
 
     display_title = eos_security.sanitize_untrusted_text(card.title) if card_tier != "local_self" else card.title
-    out = [
+    banners = _format_active_banners(epic, repo_root=repo_root, eff_inbox=eff_inbox_all)
+    out = []
+    if banners:
+        out.extend(banners)
+        out.append("")
+    out += [
         f"# Agent brief — {card.id}: {display_title}",
         "",
         f"Epic: `{epic_arg}`. Card: `{epic.display(card.path)}` (status **{card.status}**, updated {card.opt('updated')}).",
@@ -4074,14 +5768,21 @@ def worktree_state_lines(epic: Epic) -> list[str] | None:
     return None if len(lines) == 1 and lines[0].startswith("_Worktree count unavailable") else lines
 
 
-def render_state_auto(epic: Epic, cards: dict[str, Card], today: date | None = None, worktree_lines: list[str] | None = None) -> str:
+def render_state_auto(
+    epic: Epic,
+    cards: dict[str, Card],
+    today: date | None = None,
+    worktree_lines: list[str] | None = None,
+    *,
+    follow: dict[str, str | None] | None = None,
+) -> str:
     """The mechanical sections of STATE.md: counts, in progress, blocked, awaiting Project Owner, ready now, next fixed times,
     and, when `worktree_lines` is given (`state` and `render` pass them), the worktree count and oldest dirty age. That
     last section changes with the clock and the machine, so `validate` ignores it when it checks the section is current."""
     all_valid = {k: c for k, c in cards.items() if not c.error}
     valid = work_cards(all_valid)
     day = today or now_et().date()
-    follow = moved_follow(epic, valid)
+    follow = follow if follow is not None else moved_follow(epic, valid)
     out = [
         f"_Generated by `{EPIC_TOOL} state` (the orchestrator's `render` runs it). "
         "Do not edit between the markers; change the cards or PLAN.md._",
@@ -4189,13 +5890,23 @@ def update_state_text(text: str, auto: str) -> str:
     return text[: a + len(STATE_AUTO_START)] + "\n" + auto.strip("\n") + "\n" + text[b:]
 
 
-def update_state(epic: Epic, today: date | None = None) -> tuple[Path, bool]:
+def update_state(
+    epic: Epic,
+    today: date | None = None,
+    *,
+    cards: dict[str, Card] | None = None,
+    follow: dict[str, str | None] | None = None,
+) -> tuple[Path, bool]:
     path = epic.eos / "STATE.md"
     if not path.is_file():
         raise EosError(f"{epic.display(path)} does not exist")
-    cards, _ = load_cards(epic)
+    if cards is None:
+        cards, _ = load_cards(epic)
     try:
-        new = update_state_text(path.read_text(encoding="utf-8"), render_state_auto(epic, cards, today, worktree_state_lines(epic)))
+        new = update_state_text(
+            path.read_text(encoding="utf-8"),
+            render_state_auto(epic, cards, today, worktree_state_lines(epic), follow=follow),
+        )
     except EosError as exc:
         raise EosError(f"{epic.display(path)}: {exc}") from exc
     return path, write_if_changed(path, new)
@@ -4892,18 +6603,27 @@ def check_state_freshness(epic: Epic, cards: dict[str, Card], now: datetime | No
     return True, f"{detail}; running: {who}"
 
 
-def render_epic(epic: Epic) -> list[str]:
+def render_epic(
+    epic: Epic,
+    *,
+    cards: dict[str, Card] | None = None,
+    follow: dict[str, str | None] | None = None,
+) -> list[str]:
     """Write the generated files and the STATE.md auto section (the `render` command); returns the report lines."""
     lines: list[str] = []
-    for path, text in render_card_rewrites(epic).items():
+    if cards is None:
+        cards, _ = load_cards(epic)
+    if follow is None:
+        follow = moved_follow(epic, work_cards({k: c for k, c in cards.items() if not c.error}))
+    for path, text in render_card_rewrites(epic, cards=cards).items():
         atomic_write_text(path, text, encoding="utf-8")
         lines.append(f"wrote {epic.display(path)} (generated sections)")
-    for fname, content in render_all(epic).items():
+    for fname, content in render_all(epic, cards=cards, follow=follow).items():
         changed = write_if_changed(epic.generated / fname, content)
         lines.append(f"{'wrote' if changed else 'unchanged'} {epic.display(epic.generated / fname)}")
     state_path = epic.eos / "STATE.md"
     if state_path.is_file() and STATE_AUTO_START in state_path.read_text(encoding="utf-8"):
-        path, changed = update_state(epic)
+        path, changed = update_state(epic, cards=cards, follow=follow)
         lines.append(f"{'wrote' if changed else 'unchanged'} {epic.display(path)} (auto section)")
     else:
         lines.append("skipped STATE.md: no eos:auto markers (add them to enable `state`)")
@@ -4930,23 +6650,64 @@ def stamp_state_checkpoint(epic: Epic, now: datetime) -> str:
 
 
 def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[str]]:
-    """The orchestrator's checkpoint: render, validate --strict, stamp STATE.md, STATE.md freshness, the stale in_progress list.
+    """The orchestrator's checkpoint: render, validate --strict, stamp STATE.md, STATE.md freshness, stale in_progress + fast cross-epic check.
 
-    The 'Last checkpoint:' line of STATE.md is rewritten with the current ET time, but only after render and
-    `validate --strict` succeed, so a failing checkpoint never stamps itself fresh; the freshness check then reads the new stamp.
-    Exit 1 when strict validation fails, the stamp cannot be written, or STATE.md is stale while an agent runs. Worktree steps are off in this
-    repo (`worktree.enabled: false`); the report says so. Nothing is deleted, archived, pushed or applied.
+    Releases ``epic_lock`` BEFORE the read-only cross-epic ``scan_repo_stale_evidence`` scan so
+    concurrent epics are never blocked during repository-wide evidence inspection.
     """
     now = now or now_et()
     with epic_lock(epic):
-        return _run_checkpoint_unlocked(epic, now)
+        rc, lines = _run_checkpoint_unlocked(epic, now)
+
+    # Fast cross-epic stale-evidence & claim binding scan runs strictly OUTSIDE epic_lock.
+    if not eos_config.worktree_enabled():
+        try:
+            repo_root = find_repo_root(epic.root)
+            if repo_root is not None:
+                import streams as _streams_mod
+
+                repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+                resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+                cross_stale = _streams_mod.scan_repo_stale_evidence(
+                    repo_root,
+                    config_path=resolved_cfg,
+                    exclude_private=False,
+                    epic_mod=sys.modules[__name__],
+                )
+                if not cross_stale:
+                    lines.append("cross-epic stale evidence: none")
+                else:
+                    lines.append(
+                        f"WARN: cross-epic stale evidence: {len(cross_stale)} item(s) "
+                        "— run `eos/epic.py stale` to inspect & resolve"
+                    )
+                    for item in cross_stale[:10]:
+                        reasons_str = "; ".join(item.get("reasons") or [])
+                        lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
+        except Exception:
+            pass
+    banners = _format_active_banners(epic)
+    if banners:
+        lines = [*banners, *lines]
+    return rc, lines
 
 
 def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]:
     lines: list[str] = [f"checkpoint {epic.name} at {now.strftime('%Y-%m-%d %H:%M')} ET"]
-    lines.extend(f"render: {line}" for line in render_epic(epic))
+    cards, _errs = load_cards(epic)
+    follow = moved_follow(epic, work_cards({k: c for k, c in cards.items() if not c.error}))
+    render_sig = inspect.signature(render_epic).parameters
+    if "cards" in render_sig and "follow" in render_sig:
+        render_lines = render_epic(epic, cards=cards, follow=follow)
+    else:
+        render_lines = render_epic(epic)
+    lines.extend(f"render: {line}" for line in render_lines)
     lines.append("render done")
-    rep = validate(epic, strict=True, now=now)
+    val_sig = inspect.signature(validate).parameters
+    if "cards" in val_sig and "follow" in val_sig:
+        rep = validate(epic, strict=True, now=now, cards=cards, follow=follow)
+    else:
+        rep = validate(epic, strict=True, now=now)
     for info in rep.info:
         lines.append(f"INFO: {info}")
     for w in rep.warnings:
@@ -4964,7 +6725,6 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
             lines.append(f"ERROR: {exc}")
     else:
         lines.append("STATE.md not stamped: validate --strict failed")
-    cards, _errs = load_cards(epic)
     fresh_ok, fresh_msg = check_state_freshness(epic, cards, now)
     lines.append("STATE.md freshness: " + ("OK" if fresh_ok else "FAIL") + " — " + fresh_msg)
     if eos_config.worktree_enabled():
@@ -4989,32 +6749,6 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
         for card, hours in stale:
             who = f" (agent {card.opt('agent')} still recorded)" if card.opt("agent") else ""
             lines.append(f"  {card.id}: {hours:.1f} h{who} — propose a status change; not applied")
-    # Fast cross-epic stale-evidence & claim binding scan so file moves/splits never linger unseen.
-    try:
-        repo_root = find_repo_root(epic.root)
-        if repo_root is not None:
-            import streams as _streams_mod
-
-            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
-            resolved_cfg = repo_cfg if repo_cfg.is_file() else None
-            cross_stale = _streams_mod.scan_repo_stale_evidence(
-                repo_root,
-                config_path=resolved_cfg,
-                exclude_private=False,
-                epic_mod=sys.modules[__name__],
-            )
-            if not cross_stale:
-                lines.append("cross-epic stale evidence: none")
-            else:
-                lines.append(
-                    f"WARN: cross-epic stale evidence: {len(cross_stale)} item(s) "
-                    "— run `eos/epic.py stale` to inspect & resolve"
-                )
-                for item in cross_stale[:10]:
-                    reasons_str = "; ".join(item.get("reasons") or [])
-                    lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
-    except Exception:
-        pass
     return (1 if (not rep.ok or not fresh_ok or not stamp_ok) else 0), lines
 
 
@@ -5045,6 +6779,30 @@ def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
     if script_dir.name != "framework" and script_repo is not None:
         return script_repo
     return find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
+
+
+def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
+    """Discover all valid Epic objects inside ``repo_root`` (excluding _eos internals & .git)."""
+    import eos_board as _eos_board
+
+    found: list[Epic] = []
+    seen_roots: set[Path] = set()
+    skip = set(_eos_board._SCAN_SKIP_DIRS) | {"examples"}
+    for base in _eos_board._active_card_search_roots(repo_root.resolve()):
+        for dirpath, dirnames, _ in os.walk(base, followlinks=False):
+            cur = Path(dirpath)
+            if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+                resolved = cur.resolve()
+                if resolved not in seen_roots:
+                    seen_roots.add(resolved)
+                    try:
+                        found.append(load_epic(resolved))
+                    except EosError:
+                        pass
+                dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                continue
+            dirnames[:] = [d for d in dirnames if d not in skip]
+    return found
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -5105,6 +6863,9 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--last-touch", help="optional YYYY-MM-DD (optionally HH:MM) of last interaction")
     n.add_argument("--next-due", help="optional YYYY-MM-DD (optionally HH:MM) of next follow-up")
     n.add_argument("--external-refs", nargs="*", default=[], help="optional URLs, threads, or external identifiers")
+    n.add_argument("--priority", type=int, default=None, help="optional numeric priority (lower = higher priority)")
+    n.add_argument("--insert-position", dest="insert_position", choices=("top", "bottom"), default=None, help="place card at top or bottom of queue when created")
+    n.add_argument("--handle-suffix", dest="handle_suffix", nargs="?", const=True, default=None, help="append contributor handle suffix to card ID (e.g. S1-05-alice)")
     n.add_argument("--scope", default="", help="initial Scope text")
 
     bg = sub.add_parser("bug", parents=[common], help="create a first-class bug card (auto-generates BUG-NN if id omitted)")
@@ -5118,6 +6879,9 @@ def build_parser() -> argparse.ArgumentParser:
     bg.add_argument("--related", nargs="*", default=[])
     bg.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this bug card owns")
     bg.add_argument("--tags", nargs="*", default=[])
+    bg.add_argument("--priority", type=int, default=None, help="optional numeric priority (lower = higher priority; P0 defaults to top)")
+    bg.add_argument("--insert-position", dest="insert_position", choices=("top", "bottom"), default=None, help="place bug at top or bottom of queue (P0 defaults to top)")
+    bg.add_argument("--handle-suffix", dest="handle_suffix", nargs="?", const=True, default=None, help="append contributor handle suffix to bug ID")
     bg.add_argument("--scope", default="", help="repro steps, expected vs actual, and root cause notes")
 
     s = sub.add_parser("status", parents=[common], help="set a card's status and append a history line")
@@ -5166,16 +6930,24 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--session-tool", help="override auto-detected AI tool (antigravity, cursor, claude-code, codex)")
     cl.add_argument("--session-id", help="override auto-detected conversation/session ID")
     cl.add_argument("--chat-title", help="optional human-readable chat/session title")
+    cl.add_argument("--queue-rev", dest="expected_queue_rev", default=None, help="optional CAS check against current queue_rev")
+    cl.add_argument("--ack-precedence", dest="ack_precedence", default=None, help="audited reason to override queue/inbox precedence gate")
+    cl.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
+    cl.add_argument("--owner-pid", dest="owner_pid", type=int, default=None, help="optional local PID for 4-signal stall detection")
+    cl.add_argument("--lane", default=None, help="restrict precedence comparison to this lane")
+    cl.add_argument("--stream", default=None, help="restrict precedence comparison to this stream")
 
     rl = sub.add_parser("release", parents=[common], help="atomically release a claimed card (sets status and clears active agent)")
     rl.add_argument("id")
     rl.add_argument("--status", default="done", choices=("todo", "done", "blocked", "deferred"), help="target status after release (default: done)")
-    rl.add_argument("--agent", help="optional ownership guard: refuse release if another agent holds the card")
+    rl.add_argument("--agent", help="ownership guard matching the active holder (required when card is claimed unless --force)")
     rl.add_argument("--note", default="Released card", help="short History note")
     rl.add_argument("--clear-worktree", action="store_true", help="also clear worktree and branch metadata")
     rl.add_argument("--accept-worktree", help="reason for accepting an unfinished worktree")
+    rl.add_argument("--force", action="store_true", help="override active-holder ownership guard (logged to History)")
+    rl.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
 
-    ib = sub.add_parser("inbox", help="list, append, or acknowledge human Owner Inbox directives (_eos/OWNER_INBOX.md)")
+    ib = sub.add_parser("inbox", help="list, append, approve, resolve, or acknowledge Owner Inbox directives (_eos/OWNER_INBOX.md)")
     ib_sub = ib.add_subparsers(dest="inbox_cmd", required=True)
     ib_list = ib_sub.add_parser("list", parents=[common], help="show Owner Inbox directives")
     ib_list.add_argument("--all", action="store_true", help="include acknowledged entries")
@@ -5183,11 +6955,24 @@ def build_parser() -> argparse.ArgumentParser:
     ib_add.add_argument("--message", required=True, help="directive or note text")
     ib_add.add_argument("--card", help="optional target card ID")
     ib_add.add_argument("--kind", default="directive", help="entry kind (directive, answer, follow_on, note)")
+    ib_add.add_argument("--scope", default=None, help="optional explicit scope (board:global, epic:<ID>, card:<ID>, path:<rel>)")
+    ib_add.add_argument("--author", default=None, help="optional explicit author handle (multi_user testing/override)")
     ib_add.add_argument("--shared", action="store_true", help="write to Git-tracked _eos/OWNER_INBOX.md instead of .eos-local/owner_inbox.md in multi_user mode")
     ib_ack = ib_sub.add_parser("ack", parents=[common], help="acknowledge a processed Owner Inbox entry")
     ib_ack.add_argument("entry_id", help="entry ID (OI-YYYYMMDD-HHMMSS-NNN)")
     ib_ack.add_argument("--by", default="coordinator", help="agent/role acknowledging the entry")
     ib_ack.add_argument("--note", default="", help="short summary of how it was handled")
+    ib_app = ib_sub.add_parser("approve", parents=[common], help="leader-approve a pending_moderation Owner Inbox entry")
+    ib_app.add_argument("entry_id", help="entry ID (OI-YYYYMMDD-HHMMSS-NNN)")
+    ib_app.add_argument("--by", default=None, help="approving leader handle")
+    ib_app.add_argument("--note", default="", help="optional approval note")
+    ib_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    ib_res = ib_sub.add_parser("resolve", parents=[common], help="leader-resolve a conflict_held directive pair")
+    ib_res.add_argument("--winner", required=True, help="winning Owner Inbox entry ID")
+    ib_res.add_argument("--supersedes", nargs="+", required=True, help="conflicting entry ID(s) marked superseded")
+    ib_res.add_argument("--by", default=None, help="resolving leader handle")
+    ib_res.add_argument("--note", default="", help="optional resolution rationale")
+    ib_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
@@ -5197,7 +6982,7 @@ def build_parser() -> argparse.ArgumentParser:
     bd_pres.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_hb = bd_sub.add_parser("heartbeat", help="register or refresh a session's active presence without claiming a card")
     bd_hb.add_argument("--agent", required=True, help="unique agent/coordinator identifier")
-    bd_hb.add_argument("--status", default="active", choices=("active", "released", "offline"))
+    bd_hb.add_argument("--status", default="active", choices=("active", "released", "offline", "paused"))
     bd_hb.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None, help="session role (default: standalone)")
     bd_hb.add_argument("--epic", help="optional active epic ID or path")
     bd_hb.add_argument("--card", help="optional active card ID")
@@ -5211,8 +6996,10 @@ def build_parser() -> argparse.ArgumentParser:
     bd_post.add_argument(
         "--kind",
         default="note",
-        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation"),
+        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation", "directive", "checkin", "escalation"),
     )
+    bd_post.add_argument("--sender-type", dest="sender_type", default=None, choices=("agent", "human_owner", "human_collaborator", "system"), help="optional explicit sender classification")
+    bd_post.add_argument("--priority", default=None, choices=("critical", "high", "normal"), help="optional message priority")
     bd_post.add_argument("--reply-to", dest="reply_to", default=None, help="optional parent MSG-... ID to reply to")
     bd_post.add_argument("--thread-id", dest="thread_id", default=None, help="optional explicit thread ID (inherits from --reply-to)")
     bd_post.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None, help="optional sender presence role")
@@ -5227,7 +7014,7 @@ def build_parser() -> argparse.ArgumentParser:
     bd_read.add_argument(
         "--kind",
         default=None,
-        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation"),
+        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation", "directive", "checkin", "escalation"),
         help="filter messages by kind",
     )
     bd_read.add_argument("--limit", type=int, default=20, help="maximum messages to show (default 20)")
@@ -5241,7 +7028,7 @@ def build_parser() -> argparse.ArgumentParser:
     bd_search.add_argument(
         "--kind",
         default=None,
-        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation"),
+        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation", "directive", "checkin", "escalation"),
         help="filter matches by kind",
     )
     bd_search.add_argument("--limit", type=int, default=30, help="maximum matches to return (default 30)")
@@ -5256,8 +7043,16 @@ def build_parser() -> argparse.ArgumentParser:
     bd_archive.add_argument("--epic", default=None, help="optional epic/session folder name under .eos-board/archive/")
     bd_archive.add_argument("--by", default="owner", help="actor archiving the board (default: owner)")
     bd_archive.add_argument("--keep-released", action="store_true", help="keep released presence rows instead of clearing them")
+    bd_archive.add_argument("--force", action="store_true", help="archive even while paused or pending escalations/moderation exist")
     bd_archive.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_archive.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause loop (exits 0=RESUMED, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT)")
+    bd_watch.add_argument("--agent", required=True, help="agent identifier watching the board")
+    bd_watch.add_argument("--timeout", type=float, default=30.0, help="timeout in seconds while paused (default: 30)")
+    bd_watch.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
+    bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore owner prompts at or before this message ID")
+    bd_watch.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_watch.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_pause = bd_sub.add_parser("pause", help="activate emergency Metaswarm pause (blocks new claims/reservations and warns active swarms)")
     bd_pause.add_argument("--message", required=True, help="instruction/reason broadcast to all active swarms")
     bd_pause.add_argument("--by", default="owner", help="who paused the board (default: owner)")
@@ -5389,6 +7184,56 @@ def build_parser() -> argparse.ArgumentParser:
     tr_app = tr_sub.add_parser("approve", parents=[common], help="record local canonical SHA-256 execution approval for a card")
     tr_app.add_argument("id", help="card ID to approve")
     tr_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rec = sub.add_parser("reclaim", parents=[common], help="inspect or reclaim stalled, offline, or blocking-locked claimed cards")
+    rec.add_argument("id", nargs="?", default=None, help="card ID to reclaim (omit when using --check-stalls or --sweep)")
+    rec.add_argument("--by", default="owner", help="reclaiming actor handle (default: owner)")
+    rec.add_argument("--reason", default="Stale or stalled claim reclaimed", help="reason recorded in History and on board")
+    rec.add_argument("--force", action="store_true", help="force-reclaim even if holder liveness checks appear healthy")
+    rec.add_argument("--to-status", dest="to_status", choices=("todo", "blocked"), default=None, help="target status after reclaim")
+    rec.add_argument("--boost-priority", dest="boost_priority", action="store_true", default=None, help="boost reclaimed blocking/todo card to top of queue")
+    rec.add_argument("--check-stalls", dest="check_stalls", action="store_true", help="inspect 4-signal liveness of claimed cards without modifying them")
+    rec.add_argument("--sweep", action="store_true", help="auto-reclaim all stalled/long-locked cards in this epic")
+    rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ren = sub.add_parser("renumber", parents=[common], help="rename a card ID and update depends_on, related, and OWNER_INBOX references")
+    ren.add_argument("old_id", help="existing card ID")
+    ren.add_argument("new_id", help="target new card ID")
+    ren.add_argument("--note", default="", help="optional History note")
+    ren.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    tm = sub.add_parser("team", help="serverless team invites, join, and leader kick/revoke")
+    tm_sub = tm.add_subparsers(dest="team_cmd", required=True)
+    tm_inv = tm_sub.add_parser("invite", help="leader-only: issue a single-use 10-min invite URI")
+    tm_inv.add_argument("--github", required=True, help="invitee GitHub username")
+    tm_inv.add_argument("--handle", default=None, help="optional team handle (defaults to sanitized GitHub username)")
+    tm_inv.add_argument("--role", default="member", choices=("member", "contributor", "observer"), help="invited team role (default: member)")
+    tm_inv.add_argument("--ttl", type=int, default=600, help="invite TTL in seconds (60..86400; default: 600)")
+    tm_inv.add_argument("--by", default=None, help="issuing leader handle")
+    tm_inv.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_inv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_list = tm_sub.add_parser("invites", help="list active/redeemed board invites")
+    tm_list.add_argument("--all", dest="include_expired", action="store_true", help="include expired invites")
+    tm_list.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_join = tm_sub.add_parser("join", help="redeem an eos-invite://v1/... token and write local identity")
+    tm_join.add_argument("token", help="invite URI or token payload")
+    tm_join.add_argument("--handle", default=None, help="optional handle override")
+    tm_join.add_argument("--ssh-pub", dest="ssh_pub", type=Path, default=None, help="optional SSH public key file path")
+    tm_join.add_argument("--github", default=None, help="optional GitHub username verification")
+    tm_join.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_join.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_acc = tm_sub.add_parser("accept-join", help="leader-only: finalize a redeemed invite into user registry & allowed_signers")
+    tm_acc.add_argument("invite_id", help="invite ID (INV-...)")
+    tm_acc.add_argument("--by", default=None, help="accepting leader handle")
+    tm_acc.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_acc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_kick = tm_sub.add_parser("kick", help="leader-only: revoke a member, strip keys/reservations, and reclaim their active cards")
+    tm_kick.add_argument("handle", help="member handle or UID to revoke")
+    tm_kick.add_argument("--by", default=None, help="revoking leader handle")
+    tm_kick.add_argument("--reason", default="Removed from team", help="reason logged to control state, cards, and board")
+    tm_kick.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_kick.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     return p
 
 
@@ -5502,6 +7347,9 @@ def main(argv: list[str] | None = None) -> int:
                         transport=transport,
                     )
                     print(f"presence updated: {rec['agent']} ({rec['status']}/{rec['role']}) on {rec['host']}")
+                    ctrl_hb = _eos_board.get_control_state(b_repo)
+                    if ctrl_hb.get("paused"):
+                        print(_eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=int(ctrl_hb.get("pause_epoch") or 0)))
                     return 0
                 if args.board_cmd == "post":
                     auto_tool, auto_sid = detect_agent_session()
@@ -5520,10 +7368,15 @@ def main(argv: list[str] | None = None) -> int:
                         card=args.card,
                         paths=args.paths,
                         presence_status="released" if args.done else None,
+                        sender_type=args.sender_type,
+                        priority=args.priority,
                         transport=transport,
                     )
                     thread_txt = f" thread={entry['thread_id']}" if entry.get("reply_to") else ""
                     print(f"posted {entry['id']} ({entry['kind']}; {entry['from_agent']} -> {entry['to']}{thread_txt})")
+                    ctrl_post = _eos_board.get_control_state(b_repo)
+                    if ctrl_post.get("paused"):
+                        print(_eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=int(ctrl_post.get("pause_epoch") or 0)))
                     return 0
                 if args.board_cmd == "read":
                     ctrl = _eos_board.get_control_state(b_repo)
@@ -5601,6 +7454,7 @@ def main(argv: list[str] | None = None) -> int:
                         archived_by=args.by,
                         epic=args.epic,
                         clear_released_presence=not args.keep_released,
+                        force=args.force,
                     )
                     if args.as_json:
                         print(json.dumps(res, indent=2))
@@ -5612,6 +7466,20 @@ def main(argv: list[str] | None = None) -> int:
                             f"{res['remaining_active_sessions']} active session(s) and {res['remaining_reservations']} reservation(s) preserved."
                         )
                     return 0
+                if args.board_cmd == "watch":
+                    watch_rc, watch_payload = _eos_board.watch_board(
+                        b_repo,
+                        agent=args.agent,
+                        timeout_seconds=args.timeout,
+                        poll_interval=args.interval,
+                        since_msg_id=args.since_msg_id,
+                    )
+                    if args.as_json:
+                        print(json.dumps(watch_payload, indent=2))
+                    else:
+                        ev = watch_payload.get("event") or ("RESUMED" if watch_rc == 0 else "STILL_PAUSED")
+                        print(f"board watch ({args.agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
+                    return int(watch_rc)
                 if args.board_cmd == "pause":
                     res = _eos_board.pause_board(b_repo, message=args.message, by=args.by, transport=transport)
                     if args.as_json:
@@ -5706,6 +7574,9 @@ def main(argv: list[str] | None = None) -> int:
                 if args.board_cmd == "unreserve":
                     removed = _eos_board.unreserve(b_repo, key=args.key, agent=args.agent, force=args.force)
                     print(f"unreserved {removed['key']} (was held by {removed.get('agent')})")
+                    ctrl_unr = _eos_board.get_control_state(b_repo)
+                    if ctrl_unr.get("paused"):
+                        print(_eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=int(ctrl_unr.get("pause_epoch") or 0)))
                     return 0
                 if args.board_cmd == "reservations":
                     rows = _eos_board.list_reservations(b_repo, include_expired=args.include_expired)
@@ -5789,7 +7660,173 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         print(f"rejected {args.item_id} by {by_handle}")
                     return 0
-            except (ValueError, RuntimeError, PermissionError) as exc:
+            except (_eos_board.BoardPolicyError, _eos_board.InviteError, ValueError, RuntimeError, PermissionError) as exc:
+                raise EosError(str(exc)) from exc
+            return 2
+        if args.cmd == "team":
+            import eos_board as _eos_board
+
+            t_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            try:
+                if args.team_cmd == "invite":
+                    res = _eos_board.create_invite(
+                        t_repo,
+                        github_username=args.github,
+                        role=args.role,
+                        handle=args.handle,
+                        ttl_seconds=args.ttl,
+                        by_handle=args.by,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"invited @{res['github_username']} ({res['handle']}, role={res['role']}, ttl={res['ttl_seconds']}s)")
+                        print(res["invite_uri"])
+                        print(res["cli_command"])
+                    return 0
+                if args.team_cmd == "invites":
+                    rows = _eos_board.list_invites(t_repo, include_expired=args.include_expired)
+                    if args.as_json:
+                        print(json.dumps({"count": len(rows), "invites": rows}, indent=2))
+                    elif not rows:
+                        print("(no active invites)")
+                    else:
+                        for inv in rows:
+                            print(
+                                f"{inv['invite_id']}\t[{inv['status']}]\t{inv.get('handle')}\t@{inv.get('github_username')}\t"
+                                f"{inv.get('role')}\tremaining={inv.get('remaining_seconds', 0)}s"
+                            )
+                    return 0
+                if args.team_cmd == "join":
+                    ssh_pub_text: str | None = None
+                    if args.ssh_pub is not None:
+                        pub_p = args.ssh_pub.expanduser()
+                        if not pub_p.is_file():
+                            raise EosError(f"SSH public key file not found: {pub_p}")
+                        ssh_pub_text = pub_p.read_text(encoding="utf-8", errors="replace").strip()
+                    res = _eos_board.redeem_invite(
+                        t_repo,
+                        args.token,
+                        handle=args.handle,
+                        ssh_pub_key=ssh_pub_text,
+                        github_username=args.github,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"joined as {res.get('redeemed_handle') or res.get('handle')} "
+                            f"(invite={res.get('invite_id')}, status={res.get('status')}) -> {res.get('identity_path')}"
+                        )
+                    return 0
+                if args.team_cmd == "accept-join":
+                    res = _eos_board.accept_invite_join(
+                        t_repo,
+                        args.invite_id,
+                        by_handle=args.by,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"accepted invite {res['invite_id']}: {res['handle']} ({res['role']})")
+                    return 0
+                if args.team_cmd == "kick":
+                    t_cfg = _effective_repo_config(t_repo)
+                    team_cfg = eos_config.load_team_config(t_cfg)
+                    by_actor = args.by
+                    if not by_actor:
+                        by_actor = str(eos_config.resolve_local_identity(t_repo, t_cfg).get("handle") or "").strip() or None
+
+                    # Collect tokens identifying the kicked handle/uid BEFORE revoking presence
+                    team_mem = eos_config.find_team_member(team_cfg, handle=args.handle) or eos_config.find_team_member(
+                        team_cfg, uid=args.handle
+                    )
+                    kick_tokens = {args.handle.strip().lower()}
+                    if team_mem:
+                        for key in ("handle", "uid"):
+                            val = str(team_mem.get(key) or "").strip().lower()
+                            if val:
+                                kick_tokens.add(val)
+                        for alias in (*(team_mem.get("aliases") or []), *(team_mem.get("previous_handles") or [])):
+                            if str(alias or "").strip():
+                                kick_tokens.add(str(alias).strip().lower())
+                    kick_tokens.discard("")
+
+                    # Find active cards held by this user via presence AND card front-matter
+                    pres_cards: dict[tuple[str, str], str] = {}
+                    for prow in _eos_board.list_presence(t_repo, include_inactive=True):
+                        pu = str(prow.get("user") or "").strip().lower()
+                        puid = str(prow.get("uid") or "").strip().lower()
+                        pa = str(prow.get("agent") or "").strip().lower()
+                        if (pu in kick_tokens or puid in kick_tokens or pa in kick_tokens) and prow.get("card"):
+                            pres_cards[(str(prow.get("epic") or ""), str(prow.get("card") or ""))] = str(prow.get("agent") or "")
+
+                    res = _eos_board.revoke_member(
+                        t_repo,
+                        args.handle,
+                        by_handle=by_actor,
+                        reason=args.reason,
+                    )
+                    revoked_tokens = set(kick_tokens)
+                    for rk in (res.get("handle"), res.get("uid")):
+                        if str(rk or "").strip():
+                            revoked_tokens.add(str(rk).strip().lower())
+
+                    reclaimed_cards: list[dict[str, Any]] = []
+                    for ep_obj in _iter_repo_epics_for_board(t_repo):
+                        ep_cards, _ = load_cards(ep_obj)
+                        for cid, card in sorted(ep_cards.items()):
+                            if card.error or not is_card_claimed(card):
+                                continue
+                            holder = (claimed_by(card) or "").strip()
+                            h_low = holder.lower()
+                            matched = (
+                                (ep_obj.name, cid) in pres_cards
+                                or ("", cid) in pres_cards
+                                or h_low in revoked_tokens
+                                or any(
+                                    h_low.startswith(f"{tok}/") or h_low.startswith(f"{tok}-") or h_low.startswith(f"{tok}@")
+                                    for tok in revoked_tokens
+                                )
+                            )
+                            if not matched:
+                                continue
+                            rec_res = reclaim_card(
+                                ep_obj,
+                                cid,
+                                by_handle=by_actor or "leader",
+                                reason=f"Member {res.get('handle') or args.handle} revoked/kicked: {args.reason}",
+                                force=True,
+                                to_status="todo",
+                                repo_root=t_repo,
+                            )
+                            reclaimed_cards.append({
+                                "epic": ep_obj.name,
+                                "card_id": cid,
+                                "previous_holder": holder,
+                                "new_status": rec_res.get("new_status"),
+                                "claim_epoch": rec_res.get("claim_epoch"),
+                                "priority": rec_res.get("priority"),
+                                "boosted": rec_res.get("boosted"),
+                            })
+                    res["reclaimed_cards"] = reclaimed_cards
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"revoked member {res['handle']} (uid={res['uid']}, removed_reservations={res['removed_reservations']}, "
+                            f"reclaimed_cards={len(reclaimed_cards)})"
+                        )
+                        for rc_item in reclaimed_cards:
+                            b_str = f", priority={rc_item['priority']}" if rc_item.get("boosted") else ""
+                            print(
+                                f"  reclaimed {rc_item['epic']}/{rc_item['card_id']} "
+                                f"(was {rc_item['previous_holder']}, claim_epoch={rc_item['claim_epoch']}{b_str})"
+                            )
+                        if res.get("github_access_url"):
+                            print(f"GitHub collaborator access settings: {res['github_access_url']}")
+                    return 0
+            except (_eos_board.BoardPolicyError, _eos_board.InviteError, ValueError, RuntimeError, PermissionError) as exc:
                 raise EosError(str(exc)) from exc
             return 2
         if args.cmd == "site":
@@ -5864,15 +7901,10 @@ def main(argv: list[str] | None = None) -> int:
             code, report_lines = run_checkpoint(epic)
             for line in report_lines:
                 print(line)
-            try:
-                import eos_board as _eos_board
-
-                for pline in _eos_board.format_pause_banner(_eos_board.get_control_state(epic.repo_root or epic.root)):
-                    print(pline)
-            except Exception:  # noqa: BLE001
-                pass
             return code
         if args.cmd == "state":
+            for banner in _format_active_banners(epic):
+                print(banner)
             if args.print_only:
                 cards, _ = load_cards(epic)
                 print(render_state_auto(epic, cards, None, worktree_state_lines(epic)))
@@ -5881,6 +7913,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{'wrote' if changed else 'unchanged'} {epic.display(path)} (auto section)")
             return 0
         if args.cmd == "new":
+            import eos_board as _eos_board_new
+            new_root = epic.repo_root or epic.root
+            new_ctrl = _eos_board_new.get_control_state(new_root)
+            if new_ctrl.get("paused"):
+                new_cfg = _effective_repo_config(new_root)
+                new_mu = eos_config.is_multi_user_mode(new_cfg)
+                blocks_new = (
+                    (not new_mu)
+                    or _pause_blocks_local_claim(
+                        new_ctrl,
+                        new_root,
+                        new_cfg,
+                        eos_config.resolve_local_identity(new_root, new_cfg),
+                        local_policy=eos_config.load_local_policy(new_root),
+                    )
+                )
+                if blocks_new:
+                    try:
+                        _eos_board_new.ensure_not_paused(new_root, action=f"create card {args.id}")
+                    except _eos_board_new.BoardPausedError as exc:
+                        raise EosError(str(exc)) from exc
             path = new_card(
                 epic, args.id, args.title, args.stage, args.stream, args.lane, args.gate, args.owner,
                 args.depends_on, args.decisions, args.spec, args.evidence, args.scope,
@@ -5889,27 +7942,67 @@ def main(argv: list[str] | None = None) -> int:
                 related=args.related, entity_type=args.entity_type,
                 contact=args.contact, org=args.org, account=args.account, pipeline_stage=args.pipeline_stage,
                 last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
+                priority=args.priority, insert_position=args.insert_position, handle_suffix=args.handle_suffix,
             )
             print(f"created {epic.display(path)}; run render when done editing")
             return 0
         if args.cmd == "bug":
-            bug_id = args.id
-            if not bug_id:
-                existing, _ = load_cards(epic)
-                used_nums = [
-                    int(m.group(1))
-                    for cid in existing
-                    if (m := re.match(r"^BUG-(\d+)$", cid, re.IGNORECASE))
-                ]
-                bug_id = f"BUG-{(max(used_nums, default=0) + 1):02d}"
-            path = new_card(
-                epic, bug_id, args.title, args.stage, None, None, None, args.owner,
-                args.depends_on, [], [], [], args.scope,
-                status=args.status, tags=args.tags, kind="bug", severity=args.severity,
-                owns_paths=args.owns_paths,
-                related=args.related,
-            )
-            print(f"created bug {bug_id} [{args.severity}] at {epic.display(path)}; run render when done editing")
+            import eos_board as _eos_board_bug
+            repo_root = epic.repo_root or epic.root
+            eff_cfg = _effective_repo_config(repo_root)
+            bug_ctrl = _eos_board_bug.get_control_state(repo_root)
+            if bug_ctrl.get("paused"):
+                bug_mu = eos_config.is_multi_user_mode(eff_cfg)
+                blocks_bug = (
+                    (not bug_mu)
+                    or _pause_blocks_local_claim(
+                        bug_ctrl,
+                        repo_root,
+                        eff_cfg,
+                        eos_config.resolve_local_identity(repo_root, eff_cfg),
+                        local_policy=eos_config.load_local_policy(repo_root),
+                    )
+                )
+                if blocks_bug:
+                    try:
+                        _eos_board_bug.ensure_not_paused(repo_root, action=f"create bug {args.id or 'BUG'}")
+                    except _eos_board_bug.BoardPausedError as exc:
+                        raise EosError(str(exc)) from exc
+            eff_suffix: str | bool | None = args.handle_suffix
+            if eff_suffix is True:
+                eff_suffix = (
+                    str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or True
+                    if eos_config.is_multi_user_mode(eff_cfg)
+                    else None
+                )
+            with epic_lock(epic):
+                bug_id = args.id
+                if not bug_id:
+                    existing, _ = load_cards(epic)
+                    sfx_str = eff_suffix if isinstance(eff_suffix, str) else None
+                    bug_id = _next_card_id_unlocked(
+                        epic,
+                        "BUG",
+                        cards=existing,
+                        repo_root=repo_root,
+                        handle_suffix=sfx_str,
+                    )
+                    eff_suffix_pass: str | bool | None = None
+                else:
+                    eff_suffix_pass = eff_suffix
+                path = new_card(
+                    epic, bug_id, args.title, args.stage, None, None, None, args.owner,
+                    args.depends_on, [], [], [], args.scope,
+                    status=args.status, tags=args.tags, kind="bug", severity=args.severity,
+                    owns_paths=args.owns_paths,
+                    related=args.related,
+                    priority=args.priority,
+                    insert_position=args.insert_position,
+                    handle_suffix=eff_suffix_pass,
+                    _locked=True,
+                )
+                actual_id = parse_card(path).id
+            print(f"created bug {actual_id} [{args.severity}] at {epic.display(path)}; run render when done editing")
             return 0
         if args.cmd == "claim":
             path = claim_card(
@@ -5927,6 +8020,12 @@ def main(argv: list[str] | None = None) -> int:
                 allow_overlap=args.allow_overlap,
                 override_capacity=args.override_capacity,
                 accept_remote_card=args.accept_remote_card,
+                expected_queue_rev=args.expected_queue_rev,
+                ack_precedence=args.ack_precedence,
+                expected_claim_epoch=args.expected_claim_epoch,
+                owner_pid=args.owner_pid,
+                lane=args.lane,
+                stream=args.stream,
             )
             print(f"claimed {args.id} for {args.agent} ({epic.display(path)})")
             # Auto-quiet peer surfacing: prints ONLY when >=2 sessions are active or direct unread messages exist
@@ -5949,6 +8048,8 @@ def main(argv: list[str] | None = None) -> int:
                 note=args.note,
                 clear_worktree=args.clear_worktree,
                 accept_worktree=args.accept_worktree,
+                force=args.force,
+                expected_claim_epoch=args.expected_claim_epoch,
             )
             print(f"released {args.id} → {args.status} ({epic.display(path)})")
             try:
@@ -5960,6 +8061,8 @@ def main(argv: list[str] | None = None) -> int:
                 pass
             return 0
         if args.cmd == "status":
+            for banner in _format_active_banners(epic):
+                print(banner)
             path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,
                               args.awaiting, args.question, args.clear_awaiting, args.started,
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
@@ -5980,17 +8083,26 @@ def main(argv: list[str] | None = None) -> int:
                 print("(no agent recorded on this card)")
             return 0
         if args.cmd == "ready":
+            repo_root = epic.repo_root or epic.root
+            repo_cfg = _effective_repo_config(repo_root)
+            reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
+            if bool(reclaim_cfg.get("auto_reclaim_enabled")):
+                sweep_stale_claims(epic, repo_root=repo_root, dry_run=False)
+            eff_inbox_ready = load_effective_owner_inbox(epic, repo_root=repo_root, cfg=repo_cfg)
+            banners = _format_active_banners(epic, repo_root=repo_root, eff_inbox=eff_inbox_ready)
             if not args.as_json:
+                for banner in banners:
+                    print(banner)
                 try:
                     import eos_board as _eos_board
 
                     ttl = int(eos_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
-                    summary = _eos_board.active_peer_summary(epic.repo_root or epic.root, ttl_seconds=ttl)
+                    summary = _eos_board.active_peer_summary(repo_root, ttl_seconds=ttl)
                     for bline in _eos_board.format_peer_banner(summary):
                         print(bline)
                 except Exception:  # noqa: BLE001
                     pass
-                pending_ib = [e for e in load_effective_owner_inbox(epic) if e["status"] == "pending"]
+                pending_ib = [e for e in eff_inbox_ready if e["status"] == "pending"]
                 if pending_ib:
                     print(f"PENDING OWNER INBOX ({len(pending_ib)}):")
                     for entry in pending_ib:
@@ -6007,7 +8119,6 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  {entry['id']}\t({entry['kind']})\t{prop_tag}{target}{msg_txt}")
             cards, _ = load_cards(epic)
             valid_cards = {k: c for k, c in cards.items() if not c.error}
-            repo_root = epic.repo_root or epic.root
             needs_profile = any(
                 _has_resources(c.resources)
                 for c in valid_cards.values()
@@ -6035,9 +8146,12 @@ def main(argv: list[str] | None = None) -> int:
                     fits, reasons = True, []
                 rows.append((c, fits, reasons))
             if args.as_json:
+                qrev = compute_queue_rev(epic, valid_cards, repo_root=repo_root)
                 payload = {
                     "count": len(rows),
                     "fit_local": bool(args.fit_local),
+                    "queue_rev": qrev,
+                    "banners": banners,
                     "cards": [
                         {
                             "id": c.id,
@@ -6085,7 +8199,9 @@ def main(argv: list[str] | None = None) -> int:
                     message=args.message,
                     kind=args.kind,
                     card_id=args.card,
+                    author=args.author,
                     shared=args.shared,
+                    scope=args.scope,
                 )
                 repo_root = epic.repo_root or epic.root
                 dest_path = (
@@ -6099,7 +8215,78 @@ def main(argv: list[str] | None = None) -> int:
                 entry = ack_owner_inbox(epic, args.entry_id, by=args.by, note=args.note)
                 print(f"acknowledged {entry['id']} by {entry['acked_by']}")
                 return 0
+            if args.inbox_cmd == "approve":
+                entry = approve_owner_inbox(epic, args.entry_id, by=args.by, note=args.note)
+                if args.as_json:
+                    print(json.dumps(entry, indent=2))
+                else:
+                    print(f"approved {entry['id']} by {entry.get('approved_by')}")
+                return 0
+            if args.inbox_cmd == "resolve":
+                res = resolve_owner_inbox(
+                    epic,
+                    winner_id=args.winner,
+                    supersedes_ids=args.supersedes,
+                    by=args.by,
+                    note=args.note,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    sup = ", ".join(s["id"] for s in res["superseded"])
+                    print(f"resolved inbox conflict: winner={res['winner']['id']} supersedes=[{sup}]")
+                return 0
             return 2
+        if args.cmd == "reclaim":
+            if args.check_stalls:
+                rows = sweep_stale_claims(epic, dry_run=True)
+                if args.as_json:
+                    print(json.dumps({"count": len(rows), "assessments": rows}, indent=2))
+                elif not rows:
+                    print("(no active claimed cards)")
+                else:
+                    for row in rows:
+                        tag = "STALLED" if row.get("stalled") else "HEALTHY"
+                        print(f"{row['card_id']}\t[{tag}:{row['status']}]\tholder={row.get('holder')}\t{row.get('reason')}")
+                return 0
+            if args.sweep:
+                reclaimed = sweep_stale_claims(epic, dry_run=False, by_handle=args.by)
+                if args.as_json:
+                    print(json.dumps({"count": len(reclaimed), "reclaimed": reclaimed}, indent=2))
+                elif not reclaimed:
+                    print("(no stalled cards reclaimed)")
+                else:
+                    for r in reclaimed:
+                        bstr = f" [boosted priority={r['priority']}]" if r.get("boosted") else ""
+                        print(f"reclaimed {r['card_id']} -> {r['new_status']} (epoch={r['claim_epoch']}){bstr}")
+                return 0
+            if not args.id:
+                raise EosError("card ID is required unless --check-stalls or --sweep is passed")
+            res = reclaim_card(
+                epic,
+                args.id,
+                by_handle=args.by,
+                reason=args.reason,
+                force=args.force,
+                to_status=args.to_status,
+                boost_priority=args.boost_priority,
+            )
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                bstr = f" (priority={res['priority']})" if res.get("boosted") else ""
+                print(f"reclaimed {res['card_id']} -> {res['new_status']} (claim_epoch={res['claim_epoch']}{bstr})")
+            return 0
+        if args.cmd == "renumber":
+            res = renumber_card(epic, args.old_id, args.new_id, note=args.note)
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                print(
+                    f"renumbered {res['old_id']} -> {res['new_id']} "
+                    f"(siblings={len(res['updated_sibling_cards'])}, inbox={res['updated_inbox_entries']})"
+                )
+            return 0
         if args.cmd == "trust":
             if args.trust_cmd == "approve":
                 rec = approve_card(epic, args.id)
@@ -6130,14 +8317,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "brief":
             text = build_brief(epic, args.id)
-            try:
-                import eos_board as _eos_board
-
-                plines = _eos_board.format_pause_banner(_eos_board.get_control_state(epic.repo_root or epic.root))
-                if plines:
-                    text = "\n".join(plines) + "\n\n" + text
-            except Exception:  # noqa: BLE001
-                pass
             if args.out:
                 atomic_write_text(Path(args.out), text, encoding="utf-8")
                 print(f"wrote {args.out}")
@@ -6158,6 +8337,9 @@ def main(argv: list[str] | None = None) -> int:
             for w in reason_diversity_warnings(read_reasons(epic.migration / "FACT_EXPLAINED.csv"), "migration/FACT_EXPLAINED.csv"):
                 print(f"WARN: {w}")
             return 1 if n_missing else 0
+    except QueuePrecedenceError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     except (EosError, eos_config.EosConfigError, eos_device.CapacityExceededError, eos_security.ConsentRequiredError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

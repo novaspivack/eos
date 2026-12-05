@@ -1307,6 +1307,13 @@ def collect_repo_snapshot(
             "todo"
         )
 
+        compute_qrev_fn = getattr(epic_mod, "compute_queue_rev", None)
+        queue_rev = (
+            compute_qrev_fn(ep, valid_cards, repo_root=root)
+            if callable(compute_qrev_fn)
+            else ""
+        )
+
         epics_out.append({
             "id": ep.name,
             "epic_num": _epic_num(ep.name),
@@ -1321,6 +1328,7 @@ def collect_repo_snapshot(
             "rel_path": _rel_display(resolved, root),
             "last_checkpoint": last_cp,
             "updated_at": epic_updated_at,
+            "queue_rev": queue_rev,
             "status_summary": counts,
             "master_doc": master_doc,
             "specs": specs,

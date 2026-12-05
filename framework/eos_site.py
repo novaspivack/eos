@@ -341,7 +341,11 @@ def create_live_server(
                     epic_mod=epic_mod,
                 )
         except eos_control.ControlError as exc:
-            handler._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+            err_body: dict[str, Any] = {"error": exc.code, "message": str(exc), **exc.extra}
+            if exc.code == "queue_rev_conflict":
+                _invalidate_cache()
+                err_body["snapshot"] = _get_snapshot(force=True)
+            handler._send_json(exc.status, err_body)
             return None
         except epic_mod.CardClaimedError as exc:
             handler._send_json(
@@ -593,7 +597,11 @@ def create_live_server(
                         writable=writable,
                     )
                 except eos_control.ControlError as exc:
-                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    err_body = {"error": exc.code, "message": str(exc), **exc.extra}
+                    if exc.code == "queue_rev_conflict":
+                        _invalidate_cache()
+                        err_body["snapshot"] = _get_snapshot(force=True)
+                    self._send_json(exc.status, err_body)
                     return
                 self._send_json(200, result)
                 return
@@ -853,7 +861,11 @@ def create_live_server(
                         epic_mod=epic_mod,
                     )
                 except eos_control.ControlError as exc:
-                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    err_body = {"error": exc.code, "message": str(exc), **exc.extra}
+                    if exc.code == "queue_rev_conflict":
+                        _invalidate_cache()
+                        err_body["snapshot"] = _get_snapshot(force=True)
+                    self._send_json(exc.status, err_body)
                     return
                 _invalidate_cache()
                 fresh = _get_snapshot(force=True)

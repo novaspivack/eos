@@ -3851,6 +3851,7 @@ def watch_board(
                     "paused": False,
                     "pause_epoch": cur_epoch,
                     "resume_message": str(control_state.get("resume_message") or ""),
+                    "queue_revs": _load_queue_revs_unlocked(bdir, quarantine=False),
                     "control": control_state,
                 },
             )
@@ -5069,6 +5070,19 @@ def _decode_invites_blob(raw_bytes: bytes | None) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _has_allowed_signers(path: Path | None) -> bool:
+    if path is None or not path.is_file():
+        return False
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def _sync_per_user_refs(
     root: Path,
     *,
@@ -5087,7 +5101,7 @@ def _sync_per_user_refs(
     sign_commits = require_signed or bool(board_cfg.get("sign_commits", False)) or _git_commit_gpgsign_enabled(root)
     allowed_signers_path = _resolve_allowed_signers_path(root, team_cfg)
     allowed_sha = _file_sha256(allowed_signers_path)
-    need_verify = require_signed or (bool(verify_signatures) and allowed_signers_path is not None and allowed_signers_path.is_file())
+    need_verify = require_signed or (bool(verify_signatures) and _has_allowed_signers(allowed_signers_path))
 
     if user_handle is not None and str(user_handle).strip():
         clean_uh = str(user_handle).strip()
@@ -5115,10 +5129,23 @@ def _sync_per_user_refs(
         local_role = "leader"
         local_aliases = []
 
+    bdir_pre = board_dir(root)
+    pending_join_only = False
     if not pull_only and team_cfg["mode"] == "multi_user" and local_role in ("unknown", "observer"):
-        raise BoardPolicyError(
-            f"User {local_handle or '?'!r} (role={local_role!r}) cannot push board shard in multi_user mode"
-        )
+        if local_role == "unknown" and local_handle:
+            pre_inv = _load_invites_unlocked(bdir_pre).get("invites", {})
+            has_own_join = any(
+                str(v.get("status") or "").strip().lower() == "join_requested"
+                and str(v.get("redeemed_handle") or v.get("handle") or "").strip().lower() == local_handle.lower()
+                for v in pre_inv.values()
+                if isinstance(v, dict)
+            )
+            if has_own_join:
+                pending_join_only = True
+        if not pending_join_only:
+            raise BoardPolicyError(
+                f"User {local_handle or '?'!r} (role={local_role!r}) cannot push board shard in multi_user mode"
+            )
 
     is_leader = (
         local_role == "leader"
@@ -5524,12 +5551,22 @@ def _sync_per_user_refs(
                                 "record": mitem,
                             })
 
-                    # Merge join_requested invite receipts from user shard only for known pending invites
+                    # Merge join_requested invite receipts ONLY when shard handle matches the invited handle
                     for inv_id, inv_rec in r_invites.items():
                         if str(inv_rec.get("status") or "").strip().lower() != "join_requested":
                             continue
                         cur_inv = invites_map.get(inv_id)
                         if cur_inv is None or str(cur_inv.get("status") or "").strip().lower() != "pending":
+                            continue
+                        expected_inv_handle = str(cur_inv.get("handle") or "").strip().lower()
+                        if expected_inv_handle and shard_handle.lower() != expected_inv_handle:
+                            attempt_quarantine.append({
+                                "kind": "spoofed_invite_join",
+                                "ref": logical_ref,
+                                "invite_id": inv_id,
+                                "expected_handle": expected_inv_handle,
+                                "actual_shard_handle": shard_handle,
+                            })
                             continue
                         if str(inv_rec.get("token_hash") or "") != str(cur_inv.get("token_hash") or ""):
                             continue
@@ -5643,6 +5680,11 @@ def _sync_per_user_refs(
                         or (local_uid and str(v.get("from_uid") or "").strip().lower() == local_uid.lower())
                     )
                 }
+                if pending_join_only:
+                    own_sessions = {}
+                    own_messages = []
+                    own_reservations = {}
+                    own_pending_mod = {}
                 own_mod_bytes = (
                     json.dumps({"schema_version": 1, "updated_at": _utc_iso(), "items": own_pending_mod}, indent=2, ensure_ascii=False)
                     + "\n"
@@ -5807,7 +5849,7 @@ def sync_git_ref(
     sign_commits = require_signed or bool(board_cfg.get("sign_commits", False)) or _git_commit_gpgsign_enabled(root)
     allowed_signers_path = _resolve_allowed_signers_path(root, team_cfg)
     need_verify = require_signed or (
-        bool(verify_signatures) and allowed_signers_path is not None and allowed_signers_path.is_file()
+        bool(verify_signatures) and _has_allowed_signers(allowed_signers_path)
     )
 
     remote_tracking = "refs/eos/_remote_board"
