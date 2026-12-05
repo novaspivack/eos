@@ -20,3 +20,29 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+## D-20261205-01 — Require lightweight CLA / dual-license contribution grant for external PRs
+
+- **date/time (ET):** 2026-12-05 16:08
+- **by:** Project Owner
+- **decision:** Welcome external community PRs on `novaspivack/eos` via `CONTRIBUTING.md` and `.github/PULL_REQUEST_TEMPLATE.md` while requiring a lightweight CLA (e.g., CLA Assistant) or explicit dual-license contribution grant so commercial dual-licensing rights alongside AGPL-3.0 are preserved cleanly.
+- **verbatim:** All your other suggestions are approved.
+- **rationale:** `README.md` and `PROVENANCE.md` reserve commercial dual-licensing alongside AGPL-3.0; a lightweight contribution grant preserves licensing flexibility without blocking open-source contributions.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat decision 2026-12-05 16:08 ET (Crucible C03).
+
+## D-20261205-02 — Preserve public Git history and credit multi-agent builders starting with Antigravity
+
+- **date/time (ET):** 2026-12-05 16:08
+- **by:** Project Owner
+- **decision:** Keep public `main` Git history intact (no force-push rewrite of Dec 3–4 `Co-Authored-By:` trailers) and add a prominent "Credits & Multi-Agent Provenance" section in `README.md` crediting Nova Spivack and listing Antigravity first (primary builder), followed by Claude Code, Codex, and Grok Build (formerly Cursor), plus uniform commit-attribution guidance in `CONTRIBUTING.md`.
+- **verbatim:** All your other suggestions are approved.
+- **rationale:** Avoids breaking existing clones/forks while accurately representing EOS's dogfooded multi-IDE development history.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat decision 2026-12-05 16:08 ET (Crucible C03).

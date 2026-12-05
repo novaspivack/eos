@@ -1,0 +1,71 @@
+# 005_000_FVR — Architectural Hardening, Formal Verification (TLA+ / Lean 4), Chaos Fuzzing & Multi-Swarm Simulation
+
+> **Scope & Authority:** Governing design specification for `EPIC_005_FVR`. Dogfoods EOS's own formal-verification and architectural-hardening methodology inside `novaspivack/eos` **without adding any external runtime dependencies to installed consumer `eos/` copies** (`scripts/install.py` never copies `formal/`). Live status lives exclusively in `_eos/STATE.md`, `_eos/generated/DAG.md`, and `_eos/work/S*.md`.
+
+---
+
+## 1. Zero-Bloat Boundary (Optional for Contributors, Enforced in Formal CI)
+- **Core runtime (`framework/`, installed to consumer `eos/`):** Remains strictly Python 3.10+ stdlib + `PyYAML` with zero Java, Lean, or Node runtime requirements.
+- **Core local test suite (`python3 -m pytest -q`):** Remains fast, pure Python, and offline-runnable everywhere.
+- **Formal & Simulation Suite (`formal/tla/`, `formal/lean/`, `scripts/run_tlc.py`, `scripts/export_eos_tables_to_lean.py`, `scripts/check_eos_invariants.py`, `examples/collision-lab/metaswarm_sim.py`):**
+  - Lives strictly at repo root (never copied by `scripts/install.py`).
+  - Runs automatically in `.github/workflows/formal.yml` (and locally whenever Java/TLC or Lean 4 `lake` are installed on the developer's machine; scripts report clear install instructions if absent rather than failing silently).
+
+---
+
+## 2. Wave 1 — Machine-Checked Concurrency & Governance Proofs (`S1-01`, `S1-02`)
+
+### `S1-01` — TLA+ Concurrency Models (`formal/tla/` + `scripts/run_tlc.py`)
+Model the two highest-risk concurrent protocols in EOS (every `.tla` file includes a `Models:` header listing the exact Python modules it models so `check_eos_invariants.py` catches drift):
+1. **`EOSClaimReorder.tla` (`Models: framework/epic.py, framework/eos_control.py, framework/eos_board.py`):**
+   - Models concurrent agents calling `claim_card` + humans calling `reorder_cards` / `quick_capture_card(top)` + `release_card`.
+   - **Safety Invariants:**
+     - `NoDoubleClaim`: at most one active agent holds any card at any state.
+     - `NoOverlappingActivePaths`: on a shared checkout, no two active claims hold overlapping `owns_paths`.
+     - `ClaimedCardImmutable`: human reorder/hold/priority never mutates an `in_progress` claimed card.
+     - `PrecedenceRespected`: no agent claims a lower-priority card while an unblocked higher-priority card is ready (unless explicitly `--ack-precedence`).
+     - `NoNestedLockDeadlock`: `epic_lock` and `board_lock` are never held simultaneously (zero AB-BA cycles).
+   - Ship **`EOSClaimReorder_Fixed.cfg` (MUST PASS)** and **`EOSClaimReorder_Buggy.cfg` (MUST FAIL)** (demonstrating the pre-v0.7 non-atomic reorder or nested-lock race counterexample).
+2. **`EOSControlSync.tla` (`Models: framework/eos_board.py`):**
+   - Models multi-device per-user orphan refs (`refs/eos/board/u/<handle>` + `refs/eos/board/control`), concurrent Pause/Resume/Check-In transitions, and offline reservation merges.
+   - **Safety Invariants:**
+     - `PauseBeatsConcurrentResume`: concurrent offline Pause and Resume converge to `paused = TRUE`.
+     - `PausedBlocksNewClaims`: while `paused = TRUE`, no new card claims or reservations are granted, while `checkin` replies and `unreserve` remain live.
+     - `SingleWinnerReservation`: deterministic convergence on duplicate offline reservations across all clones.
+     - `NoCrossUserMessageTamper`: User B's ref sync never alters User A's shard messages.
+   - Ship **`EOSControlSync_Fixed.cfg` (MUST PASS)** and **`EOSControlSync_Buggy.cfg` (MUST FAIL)** (demonstrating naive LWW timestamp overwrite or pause-bypass).
+3. **`scripts/run_tlc.py`:** Auto-discovers `formal/tla/*_Fixed.cfg` and `*_Buggy*.cfg`, runs TLC (`tla2tools.jar` via `java`), asserts **all `_Fixed` PASS and all `_Buggy*` FAIL** with clean summary output.
+
+### `S1-02` — Lean 4 Finite Decision Matrix Proofs (`formal/lean/` + `scripts/export_eos_tables_to_lean.py`)
+- **`scripts/export_eos_tables_to_lean.py` (`--write` / `--check`):** Auto-exports live finite tables directly from Python (`framework/eos_board.py`, `framework/epic.py`, `framework/eos_config.py`) into generated Lean 4 modules—zero hand-copied tables, `--check` fails CI on any drift!
+- **`formal/lean/EOSFormal/GovernanceMatrix.lean`:** Proves via `decide` (`0 sorry`):
+  - `observer` and unknown handles NEVER have write/broadcast/claim/pause authority under any messaging policy.
+  - Under `leader_only`, non-leader roles NEVER broadcast to `@all`.
+  - Under `moderated`, non-leader messages ALWAYS route to `pending_moderation` (never directly `approved`).
+  - Only `leader` can approve/reject moderation items or override global pause.
+- **`formal/lean/EOSFormal/ControlLattice.lean`:** Proves via `decide` (`0 sorry`) that the causal control-merge operator is commutative, idempotent, and strictly fail-safe (`merge(Paused, ConcurrentResumed) == Paused`), and that closed card states (`done`/`moved`/`dropped`) never silently revert to `in_progress` without explicit reopen.
+
+---
+
+## 3. Wave 2 — AST CI Ratchets, Chaos Fuzzing, Multi-Swarm Simulator & Formal CI (`S2-01`, `S2-02`)
+
+### `S2-01` — AST Invariants Ratchet, Property Chaos Fuzzing & 6-Coordinator Metaswarm Simulator
+1. **`scripts/check_eos_invariants.py` (stdlib AST — runs in `<1s` in standard CI too!):**
+   - Enforces stdlib + `yaml` + sibling-EOS-only imports across `framework/**` and `scripts/**`.
+   - Forbids `eval`, `exec`, `pickle`, `marshal`, `yaml.load` (non-safe), `os.system`, `subprocess(..., shell=True)`, and unallowlisted `importlib.import_module`.
+   - Verifies zero nested `epic_lock` + `board_lock` calls inside any function in `framework/epic.py` or `framework/eos_board.py`.
+   - Verifies zero `openDialogSafe` or unsafe `file:` links in `framework/site_assets/app.js` and zero external CDN URLs in `framework/site_assets/`.
+   - Verifies `formal/tla/*.tla` `Models:` sync and Lean table drift (`--check` when Lean files exist).
+2. **`tests/test_chaos_and_sim.py`:**
+   - Pure-Python seeded stateful chaos fuzzer (uses `hypothesis` if installed, plus deterministic built-in `random.Random` trace fuzzer so it ALWAYS runs in zero-dep `pytest`!) firing 200+ randomized operation sequences (`claim`, `release`, `reorder_cards`, `quick_capture_card(top)`, `pause`, `post_while_paused`, `checkin`, `resume`, `reserve`, `unreserve`, `archive`, `sync_git_ref`) and asserting all invariants after EVERY step.
+   - Node-based UI state/reducer chaos test (using `node` stdin script on `app.js` helpers/filters/escapers — zero npm install!) verifying XSS escaping, filter stability, and draft preservation under rapid live refreshes.
+3. **`examples/collision-lab/metaswarm_sim.py`:**
+   - Standalone runnable **6-coordinator multi-process Metaswarm simulator** (spawns 6 real OS processes across 2 cloned repos + bare remote) concurrently racing card claims, dynamic `owns_paths` expansions, Kanban reorders, emergency Pause + check-ins + Resume, reservations, rolling archive rollovers, and `refs/eos/board` syncs—printing a crisp latency, throughput, and zero-collision/zero-deadlock scorecard!
+
+### `S2-02` — Optional Formal CI Workflow & Verification Docs
+- Add `.github/workflows/formal.yml` (`on: [pull_request, workflow_dispatch]`, `permissions: { contents: read }`, SHA-pinned actions) running:
+  1. `python3 scripts/check_eos_invariants.py`
+  2. `python3 scripts/run_tlc.py` (downloading pinned `tla2tools.jar` with SHA-256 verification)
+  3. `python3 scripts/export_eos_tables_to_lean.py --check` + `(cd formal/lean && lake build)` (verifying `0 sorry`)
+  4. `python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30`
+- Document exact local & CI formal verification commands in `docs/VERIFICATION.md`, `README.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `CHANGELOG.md`.

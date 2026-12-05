@@ -1,6 +1,6 @@
 # Dashboard Human Inbox Rail, Chronology Timeline, Screenshot/JSON Export, Governance UI & Open-Source Polish: live state
 
-Last checkpoint: **2026-12-05 16:06 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-05 16:11 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 
@@ -13,6 +13,8 @@ Last checkpoint: **2026-12-05 16:06 ET** (`_eos/` created). `epic.py checkpoint`
 ## STANDING RULINGS OF PROJECT OWNER
 
 <!-- A freeze, an approved architecture, or a spending line Project Owner ruled. A lane or a delegated ruling that contradicts one needs Project Owner's explicit yes. List each as `- **D-YYYYMMDD-NN**: what it freezes or approves.` Write "none yet" when there are none. `epic.py validate` warns when a decision marked `standing: true` is missing here. -->
+- **D-20261205-01**: Welcome external community PRs via `CONTRIBUTING.md` with a lightweight CLA / explicit dual-license contribution grant preserving commercial licensing flexibility alongside AGPL-3.0.
+- **D-20261205-02**: Keep public `main` Git history intact and add a prominent "Credits & Multi-Agent Provenance" section in `README.md` crediting Antigravity first alongside Claude Code, Codex, and Grok Build.
 
 ## Rulings made under delegation, for your review
 
