@@ -24,7 +24,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S2-02 (todo)
+5 cards: S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -41,8 +41,10 @@ graph TD
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Fix solo-swarm owner-message blind spot, upgrade control.js…"]:::todo
     S2_02["S2-02 · Implement multi-user directive conflict_held resolution (in…"]:::todo
+    S2_03["S2-03 · Crash/zombie-lock recovery (epic.py reclaim & claim_epoch),…"]:::todo
   end
   S1_01 --> S1_02
   S1_02 --> S2_01
   S2_01 --> S2_02
+  S2_02 --> S2_03
 ```

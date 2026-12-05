@@ -20,25 +20,31 @@
 ### `S1-02` — Identity & Governance Modal (`@handle ★ Leader`)
 - Replace hardcoded `"owner"` actor strings across `app.js` and `eos_site.py` with the resolved local handle (`~/.eos/settings.json` / `.eos-local/identity.json`).
 - Add `@<handle> ★ Leader` (or `@<handle> · Member`) pill in the Board control bar opening the **Identity & Governance** modal:
-  - Collision-checked handle input with live availability check (`POST /api/board/identity`, atomic `board_lock`, `409 handle_conflict` on race, preserves `previous_handles`).
+  - Collision-checked handle input with live availability check (`POST /api/board/identity`, atomic `board_lock`, `409 handle_conflict` on race, preserves `previous_handles`; key read cursors by immutable `uid` and block live rename under `require_signed_board: true` unless mapped in `eos/allowed_signers`).
   - Team table (`Handle`, `Display Name`, `Role`, `Host`, `Last Seen`) with Leader controls (Authorize/Revoke, Transfer Leadership confirmation).
   - 3-option Messaging Policy radio cards (`all_authorized`, `moderated`, `leader_only`).
   - Compact read-only **Local Device Capacity** summary (from `eos_device.py`).
+- **Multi-Tab Race & Crash Hygiene (`D01` §4D):**
+  - Track `state.isDragging` (suppress `refreshSnapshot()` during active Kanban drags), add monotonic `fetchSeq` guard incremented on every `POST` so slow in-flight `GET`s never overwrite newer mutations, show a 1-click **"Server restarted — Reload"** banner on `403 invalid_csrf` / changed `server_boot_id`, and wrap `ChatArchive` mutations (`eos_chat_store.py`) in an advisory `flock` on `.eos-chat/.chat.lock`.
 
 ---
 
 ## 2. Wave 2 — Unified Chronology Timeline & Zero-CDN Screenshot / Export (`S2-01`, `S2-02`)
 
-### `S2-01` — `ET`→`UTC` Normalization & `#tab-chronology` Timeline Tab
-- In `framework/streams.py`, parse card `## History` lines, append-only Decisions (adding `"by": dec.fields.get("by", "")`), Owner Inbox entries (queued + acked), and epic checkpoints, normalizing `America/New_York` (`ET`) timestamps via `ZoneInfo` into ISO-8601 `ts_utc` (`chronology_static`) with zero on-disk schema changes.
-- In `app.js`, merge `SNAP.chronology_static` live with `SNAP.board` events (`messages`, `control` pauses/resumes deduplicated against auto-broadcasts, `archives` as collapsible milestones, `recently_completed`, `reservations`) so 3s `refreshBoardLive()` keeps Chronology live automatically.
+### `S2-01` — `ET`→`UTC` Normalization, `#tab-chronology` & Live Server/Frontend Scaling (`D02` Perf-3)
+- In `framework/streams.py`, parse card `## History` lines, append-only Decisions (adding `"by": dec.fields.get("by", "")`), unified effective Owner Inbox entries (`_eos/OWNER_INBOX.md` + `.eos-local/owner_inbox.md`), and epic checkpoints, normalizing `America/New_York` (`ET`) timestamps via `ZoneInfo` into ISO-8601 `ts_utc` (`chronology_static`) with zero on-disk schema changes.
+- **Live Server & Frontend Scaling (`D02` Perf-3 — 10–100× faster at 50 epics / 2,000 cards):**
+  - Per-file `(mtime_ns, size, ino)` in-memory cache in `streams.py` & `eos_board.py` (eliminating double card reads and redundant YAML parsing on unchanged polls) + single-flight snapshot build lock in `eos_site.py`.
+  - HTTP `ETag` / `If-None-Match` → `304 Not Modified` on `/api/snapshot.json` and `/api/board`, stdlib `gzip` compression when `Accept-Encoding: gzip` (`>64 KB`), and `lite` live snapshot mode (`site serve` omits heavy `markdown` bodies & `chronology_static`, fetching on-demand via `/api/doc` & `/api/chronology`; static `site build` keeps full inline payload!).
+  - Decouple `board_hash` / volatile heartbeat `last_seen` timestamps from `snapshot_hash` so heartbeats never tear down active tab DOM; pause polling when `document.hidden === true`.
+  - In `app.js`: build O(1) `SNAP_IDX` lookup `Map`s once per snapshot, hoist a single `Intl.Collator`, debounce search inputs by 120ms, delegate Kanban drag listeners + column pagination (`80` cards + Show more), and optimize DAG pan/zoom (`requestAnimationFrame`, cached `stageW/H`, delegated O(degree) hover, cluster-box minimap).
 - Render **`Chronology`** tab (`#tab-chronology`, between `Decisions & Audit` and `Board & Presence`): day-grouped vertical rail, semantic color dots, type filter chips (`All`, `Cards & Claims`, `Decisions`, `Owner Inbox`, `Board`, `Pause / Resume`, `Checkpoints & Archives`), Epic/Actor/Date-window filters, search, pagination (`150` + Show More), and 1-click **Export JSON** & **Export Markdown**.
 
 ### `S2-02` — Zero-CDN 1-Click Screenshot Copy & Uniform Export Menu Across All Tabs
 - **Vector Graph Capture (DAG & Knowledge Graph — 100% reliable PNG + SVG):**
   - Deep-clone `<svg>`, resolve all CSS custom properties (`var(--*)`) and `color-mix(...)` from `getComputedStyle(document.documentElement)` into an embedded `<defs><style>` + solid theme backdrop `<rect>`, offer **Copy View PNG** & **Copy Full Graph PNG** (DAG), rasterize at `2×` Retina (clamped `<= 4096px` / `<= 16M px`), call `navigator.clipboard.write([new ClipboardItem({"image/png": blobPromise})])` synchronously inside the click gesture (Safari-safe!), and fall back cleanly to `.png` download if clipboard is blocked (`file://`).
 - **HTML Tabs Capture (Progressive Zero-Broken-Image Fallback):**
-  - Layer A: Clone active tab panel with flattened active-theme CSS tokens + live input values inside `<svg><foreignObject>` → `2×` Canvas → Clipboard/PNG (Chrome/Edge/Firefox).
+  - Layer A: Clone active tab panel with flattened active-theme CSS tokens + live input values inside `<svg><foreignObject>` serialized strictly via `XMLSerializer` (stripping `<script>` / `on*` handlers!) → `2×` Canvas → Clipboard/PNG (Chrome/Edge/Firefox).
   - Layer B: If `<foreignObject>` taints canvas (Safari/WebKit), never copy a blank image — automatically offer clean `@media print` PDF/Print OR lossless standalone single-tab `.html` download with honest toast feedback.
 - **Uniform `Export ▾` Menu on Every Tab (+ `⌘K` Command Palette actions):**
   - Pure `buildTabExportPayload(tabName)` returning `{schema_version, exported_at, repo_id, tab, active_filters, data}` for **Copy Screenshot (PNG)**, **Download SVG** (graphs), **Export Tab JSON**, **Export Tab Markdown**, and **Full Snapshot JSON**.
@@ -49,12 +55,12 @@
 
 ### `S3-01` — Fork-Safe `EOS_MANIFEST.json` & Opt-In `epic.py upgrade-check`
 - **Hard Rule:** EOS **NEVER** auto-pulls or auto-overwrites `eos/` silently (prevents supply-chain risk, mid-swarm breakage, and overwriting custom user forks).
-- `scripts/install.py` writes `eos/EOS_MANIFEST.json` (`eos_version`, `installed_at`, `upstream_repo`, `file_sha256`).
-- On `--upgrade`, hash existing `eos/` files against `EOS_MANIFEST.json`: refuse loudly if any shipped file was locally modified (listing exact customized files) or if any card in the repo is actively `in_progress`, unless `--force` is explicitly passed.
+- `scripts/install.py` writes `eos/EOS_MANIFEST.json` (`eos_version`, `installed_at`, `upstream_repo`, `file_sha256`), excluding `PRESERVED_ON_UPGRADE`, `footers/*`, and `allowed_signers` from drift checks.
+- On `--upgrade`, hash existing `eos/` files against `EOS_MANIFEST.json` (seeding gracefully on first pre-v0.7 upgrade unless `git log` shows local edits to `eos/`): refuse loudly if any shipped file was locally modified (listing exact customized files) or if any non-ledger card is actively `in_progress` (citing `epic.py reclaim` for abandoned locks!), unless `--force` is explicitly passed.
 - Add strictly opt-in read-only `epic.py upgrade-check` (`updates.check_enabled: false` default) that compares `EOS_VERSION` against latest upstream tag and prints a non-mutating upgrade command.
 
 ### `S3-02` — Safe Community PR Infrastructure, Multi-Agent Credits & `v0.7.0` Release Sync
-- Add `.github/workflows/ci.yml` (`on: [push, pull_request]` ONLY — never `pull_request_target`, `permissions: { contents: read }`, SHA-pinned actions, `fetch-depth: 0`, Python `3.10–3.13` Linux + `3.12` macOS, offline `pytest`, AST zero-dep/dangerous-API/Unicode-tag security ratchets, `validate --strict`, `stale --strict`, and `site build` smoke test).
-- Add `.github/CODEOWNERS`, `CONTRIBUTING.md` (reflecting Nova's chosen CLA vs. AGPL-3.0+DCO decision and uniform commit attribution convention), `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`, and `SECURITY.md`.
-- Add **"Credits & Multi-Agent Provenance"** in `README.md` (crediting Nova Spivack and listing **Antigravity** first as primary builder alongside **Claude Code**, **Codex**, and **Grok Build (formerly Cursor)**) + CI/license badges.
+- Add `.github/workflows/ci.yml` (`on: [push, pull_request]` ONLY — never `pull_request_target`, `permissions: { contents: read }`, SHA-pinned actions, `fetch-depth: 0`, Python `3.10–3.13` Linux + `3.12` macOS, offline `pytest`, AST zero-dep/dangerous-API/Unicode-tag/secret-and-private-keyword ratchets, `validate --strict`, `stale --strict`, and `site build` smoke test).
+- Add `.github/CODEOWNERS`, `CONTRIBUTING.md` (implementing standing rulings `D-20261205-01` lightweight CLA / dual-license contribution grant & `D-20261205-02` uniform commit-attribution convention), `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`, and `SECURITY.md`.
+- Add **"Credits & Multi-Agent Provenance"** in `README.md` (`D-20261205-02`: crediting Nova Spivack and listing **Antigravity** first as primary builder alongside **Claude Code**, **Codex**, and **Grok Build (formerly Cursor)**) + CI/license badges.
 - Synchronize `framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `CHANGELOG.md`, `examples/showcase-demo/eos/demo_board.json`, and capture visually verified Dark + Light + Mobile (`390×844`) screenshots (keeping `docs/images/eos-cover.png` untouched).

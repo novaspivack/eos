@@ -25,7 +25,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-3 cards: S1-01 (todo) → S2-01 (todo) → S2-02 (todo)
+4 cards: S1-01 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -42,8 +42,10 @@ graph TD
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Add AST CI ratchets, Hypothesis/property chaos fuzzing & mu…"]:::todo
     S2_02["S2-02 · Wire optional Formal Verification GitHub Actions job & docu…"]:::todo
+    S2_03["S2-03 · Final README.md Information Architecture, clickable TOC, Ba…"]:::todo
   end
   S1_01 --> S2_01
   S1_02 --> S2_01
   S2_01 --> S2_02
+  S2_02 --> S2_03
 ```

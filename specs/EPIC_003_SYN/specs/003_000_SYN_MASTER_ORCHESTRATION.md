@@ -6,26 +6,28 @@
 
 ## 1. Wave 1 — Atomic Kanban Reorder, Insert-at-Top & Mechanical Queue-Sync (`S1-01`, `S1-02`)
 
-### `S1-01` — Single-Lock Atomic Reorder, Filtered-Column Fix & Insert-at-Top Priority
-1. **Single-lock `reorder_cards()` (`framework/eos_control.py`):**
-   - Acquire `with epic_mod.epic_lock(ep):` ONCE around `load_cards`, claimed-card re-check (`409 card_claimed_by_agent` if `dragged_card_id` is claimed; skip other claimed cards), and all card priority mutations so mid-loop claim races can never produce torn or duplicate priorities.
-2. **Filtered-column slot-permutation safety (`app.js` + `eos_control.py`):**
-   - When the user drags inside a filtered Kanban column, permute only the existing sorted priority slots owned by the cards in `ordered_card_ids` (initializing unranked cards after max priority) rather than overwriting with colliding `10, 20, 30...`.
-3. **First-class `priority` & `insert_position: "top"|"bottom"` on `new_card()` & Quick Add:**
-   - Support `--priority` / `insert_position="top"` on `epic.py new`, `epic.py bug`, `eos_control.quick_capture_card()`, and Dashboard `+ Quick Add` modal (`P0` bugs default to `top`).
-   - Under `epic_lock`, inserting at `"top"` assigns `priority: 10` and shifts existing unclaimed prioritized cards `+10` so new urgent work never sinks below unranked `S1..S7` cards in `ready_cards()`.
+### `S1-01` — Single-Lock Atomic Reorder, Sparse Midpoint Priorities, `expected_queue_rev` CAS & Insert-at-Top Priority
+1. **Single-lock `reorder_cards()` with `expected_queue_rev` CAS (`framework/eos_control.py`):**
+   - Acquire `with epic_mod.epic_lock(ep):` ONCE around `load_cards`, `expected_queue_rev` check (returning HTTP `409 {error: "queue_rev_conflict", current_queue_rev, snapshot}` on multi-tab / concurrent-user drag collision!), claimed-card re-check (`409 card_claimed_by_agent` if `dragged_card_id` is claimed; skip other claimed cards), and priority writes.
+   - **Sparse midpoint priorities (`1000, 2000, 3000...`, rebalance only when gap `< 2`) + skip unchanged cards:** Dragging one card between two others mutates **only the dragged card** (cutting multi-file Git merge conflicts by ~95% and eliminating redundant `fsync`s!).
+2. **Filtered-column slot-permutation safety & unified comparator (`epic.py`, `eos_control.py`, `app.js`):**
+   - When dragging inside a filtered Kanban column, permute only the existing sorted priority slots owned by cards in `ordered_card_ids`.
+   - Unify one shared deterministic comparator `(priority_or_inf, p0_bug_rank, card_sort_key)` across `ready_cards()`, `claim_card()`, and `app.js` (so `claim_card` NEVER rejects the #1 card printed by `epic.py ready`!), and emit a `validate` warning + Dashboard badge when two open `todo` cards tie on the exact same numeric `priority` after a Git merge.
+3. **First-class `priority` & `insert_position: "top"|"bottom"` on `new_card()` & Quick Add (Lock-Safe Auto-IDs):**
+   - Move `_next_card_id()` (`add_follow_on`, `quick_capture_card`) and `cmd_bug` auto-ID generation **inside `epic_lock(ep)`** and exclude active `card:<epic>/*` keys from `reservations.json` (lock-free atomic read) so Quick Add never steals a reserved card ID.
+   - Support `--priority` / `insert_position="top"` on `epic.py new`, `epic.py bug`, `eos_control.quick_capture_card()`, and Dashboard `+ Quick Add` modal (`P0` bugs default to `top`, placing at midpoint `< min_priority` or shifting only on collision).
 4. **Dependency-inversion hint:** Return `blocked_by_open_deps` from `reorder_cards()` when a dragged card depends on an open `todo` card below it, letting the UI offer a 1-click toast to also elevate its prerequisite.
 
 ### `S1-02` — Deterministic `queue_rev`, Dual-Channel Alerts & Fail-Closed Claim Precedence Gate
 1. **Deterministic Queue Revision (`queue_rev`):**
-   - `queue_rev = f"q{local_seq}:{sha256(ordered_ready_ids_and_priorities + approved_pending_inbox_ids)[:8]}"` (monotonic `local_seq` stored in gitignored `.eos-board/queue_revs.json`).
+   - `queue_rev = f"q{local_seq}:{sha256(ordered_ready_ids_and_priorities + effective_approved_pending_inbox_ids)[:8]}"` (monotonic `local_seq` stored in gitignored `.eos-board/queue_revs.json`, read lock-free inside `epic_lock` so zero nested locks!).
 2. **Dual-channel emission on queue mutations (`reorder_cards`, `set_priority`, `set_hold`, `quick_capture_card` todo, `add_follow_on`):**
-   - Under `epic_lock`: upsert a coalesced `_eos/OWNER_INBOX.md` entry (`kind: queue_reorder|priority_change|new_card`, coalescing consecutive unacked `queue_reorder` entries within 15s to prevent drag spam).
+   - Under `epic_lock`: upsert a coalesced Owner Inbox entry (`kind: queue_reorder|priority_change|new_card`, coalescing consecutive unacked `queue_reorder` entries within 15s to prevent drag spam).
    - **After releasing `epic_lock`**, under `board_lock`: bump `queue_revs.json` and post a `kind="directive"`, `sender_type="human_owner"`, `priority="high"` event to `.eos-board/messages.jsonl`.
 3. **Fail-closed `claim_card()` precedence & inbox gate (`QueuePrecedenceError`, exit code `2`):**
    - Inside `epic_lock`, refuse claiming `card_id` if:
-     - There are unacked `approved` Owner Inbox entries targeting `card_id` or epic-wide queue changes, OR
-     - An unblocked, unclaimed, unheld ready card `A != card_id` has strictly higher priority (`card_priority(A) < card_priority(card_id)` or `P0` bug ahead of non-`P0`), OR
+     - There are unacked `approved` Owner Inbox entries (via unified `load_effective_owner_inbox(epic)`) targeting `card_id` or epic-wide queue changes, OR
+     - Among **locally eligible** ready cards (passing local `eos_device` capacity, local `S2-02` consent, and matching `--lane`/`--stream` — preventing deadlocks when `#1` needs a GPU or remote consent!), there exists `A != card_id` with strictly higher rank under the unified comparator, OR
      - Caller passed `--queue-rev` and it no longer matches current `queue_rev`.
    - **Parallel fan-out waves keep working seamlessly:** Claiming `#1` moves it to `in_progress` (leaving `ready_cards()`), so claiming `#2` next sees `#2` as the new top ready card and succeeds cleanly!
    - **Audited escape hatch:** `--ack-precedence "<reason>"` (logged to card History + board) for deliberate exceptions.
@@ -45,13 +47,29 @@
    - Posting a human message while `control.paused == True` stamps `priority="high"`, `pause_epoch`, `requires_checkin=True`, and updates `last_owner_prompt_id` while **keeping `paused: True`**.
    - While paused: `claim`, `board reserve`, and agent `new`/`bug` remain hard-blocked; `board post --kind checkin|answer|question|escalation` (updating `control.checkins`), `board heartbeat --status paused`, `board read/status/watch`, `release`, and `board unreserve` stay allowed and print `⏸ PAUSE STILL ACTIVE (epoch N). Reply/check-in only — DO NOT resume work until explicit Resume.`
 4. **Reactive Pause Loop (`epic.py board watch --agent <id> --timeout <sec>`):**
-   - Polls `.eos-board/control.json` + `messages.jsonl` every 2–3s with structured JSON output and explicit exit codes:
+   - Resolves `bdir` once before polling and `stat()`-gates `(mtime_ns, size, ino)` of `control.json` + `messages.jsonl` every 2–3s (`~0.03 ms/tick`, 0 subprocesses) with structured JSON output and explicit exit codes:
      - `0` (`RESUMED`): `paused` flipped to `false` (returns `resume_message`, `queue_rev`, pending inbox).
      - `10` (`OWNER_PROMPT_WHILE_PAUSED`): new human message arrived while still paused (agent collects worker status on LAN, posts `--kind checkin --reply-to <MSG-ID>`, stays paused, and re-enters `board watch`).
      - `11` (`STILL_PAUSED_TIMEOUT`): timeout elapsed while still paused.
+   - Key `control.checkins` by `(user_handle, agent)` as well as `session_key` so compacted/restarted agents inherit pause-epoch state cleanly; surface active `control.paused` + `conflict_held` banners at line 1 of `status`, `brief`, `ready`, `state`, and `checkpoint` (and mandate Step 0 `board status` in `EOS_AGENT_RULES.md` §2).
 
 ### `S2-02` — Multi-User Directive Conflict Resolution (`conflict_held`) & Stress Tests
-- Add `Approval: approved | pending_moderation | conflict_held | superseded | rejected` and `Scope:` metadata to `_eos/OWNER_INBOX.md` entries.
-- Lower-rank directives enter `pending_moderation` (ignored by swarms until Leader approves); Leader directives supersede overlapping lower-rank pending directives; equal-rank overlapping directives on the same `scope_key` (`board:global`, `epic:<ID>`, `card:<ID>`) transition both to `conflict_held` (scoped strictly so unrelated epics keep running!) and emit a deduplicated `escalation` tagging both users.
+- Add `Approval: approved | pending_moderation | conflict_held | superseded | rejected` and `Scope:` metadata (`board:global`, `epic:<ID>`, `card:<ID>`, `path:<norm_path>`) to `_eos/OWNER_INBOX.md` entries.
+- Lower-rank directives enter `pending_moderation` (ignored by swarms until Leader approves); Leader directives supersede overlapping lower-rank pending directives; equal-rank overlapping directives on the same `scope_key` transition both to `conflict_held` (scoped strictly so unrelated epics keep running!) and emit a deduplicated `escalation` tagging both users.
 - Add `epic.py inbox approve <ID>` and `epic.py inbox resolve --winner <ID> --supersedes <OTHER_ID> --by <leader>`.
 - Add `multiprocessing` stress tests verifying: (a) `reorder_cards` racing `claim_card` (zero torn priorities, zero deadlocks), (b) 3-worker parallel fan-out wave + mid-wave priority preemption, (c) Pause + mid-pause owner question + `board watch` check-in staying blocked until explicit `resume`, and (d) deterministic offline `refs/eos/board` conflict convergence.
+
+### `S2-03` — Crash/Zombie-Lock Recovery, Cross-Epic `owns_paths`, Archive Watermark & Checkpoint Fast-Path
+1. **Fail-closed `release_card()`, `claim_epoch` fencing & `epic.py reclaim <ID>`:**
+   - Refuse `release_card()` whenever a card is claimed and `clean_agent != holder` (even if `--agent` is omitted — closes silent live-agent steal!).
+   - Stamp monotonic `claim_epoch` on card front matter on every `claim_card()` so waking zombie sessions fail closed on `release` / `claim --owns-paths` if reclaimed.
+   - Add `epic.py reclaim <ID> --epic ... --by <handle> --reason "..." [--force]` with a **4-signal liveness check** (presence `last_seen < ttl`, local transcript tail mtime `< 600s`, optional same-host `owner_pid` `os.kill(pid, 0)`, and dirty working-tree check defaulting to `status: blocked` instead of `todo` so half-finished crash edits aren't overwritten).
+2. **Cross-epic `owns_paths` collision check, glob/case fix & `epic.py renumber`:**
+   - Check cross-epic active claims inside `claim_card()` via scoped `_scan_active_card_path_owners(repo_root)`.
+   - Unify `_paths_overlap()` into one shared helper fixing prefix-glob vs. suffix-glob false negatives (`src/a*.py` vs `src/*_test.py`) and macOS APFS case normalization; warn in `validate()` / `quick_capture_card()` when two unsequenced open `todo` cards declare overlapping `owns_paths`.
+   - Add `epic.py renumber <OLD_ID> <NEW_ID> --epic ...` to recover cleanly from offline duplicate card IDs (rewriting `id:`, `depends_on`, `related`, and `OWNER_INBOX.md`), plus optional handle-suffixed IDs (`S1-05-alice`) in `multi_user` mode.
+3. **Archive safety & watermark + Git rebase/worktree resilience:**
+   - Refuse `archive_board()` while `control.paused` or unread escalations / `pending_moderation` items exist unless `force=True`; persist `archive_watermark_ts` so `_merge_messages()` never resurrects archived messages on `board sync`.
+   - Detect `.git/rebase-merge` / `MERGE_HEAD` in `validate_decisions()` (warn cleanly instead of crashing) and resolve `eos_chat_store` via `resolve_primary_repo_root()`.
+4. **CLI & Checkpoint Performance (`D02` Perf-2):**
+   - Release `epic_lock` **before** the read-only cross-epic stale check in `run_checkpoint()`, give `scan_repo_stale_evidence()` a dedicated fast path (checking ONLY card `evidence:` + `_eos/audit/`, skipping specs/decisions/KG/board — **10–20× faster**), cache `find_epic_folder`, pass loaded `cards`/`follow` through `render_epic` → `validate` → `run_checkpoint` (eliminating 5× duplicate `load_cards`), and batch `_is_gitignored` via `git check-ignore --stdin`.

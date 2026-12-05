@@ -1,6 +1,6 @@
 # Metaswarm Security Hardening, Multi-User Trust & Device Capacity Guardrails: live state
 
-Last checkpoint: **2026-12-05 16:06 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-05 16:22 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 
