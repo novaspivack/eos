@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| **Total** | **0** | **0** | **0** | **0** | **5** | **0** | **0** | **5** |
+| IDE | 0 | 0 | 0 | 0 | 3 | 0 | 2 | 5 |
+| **Total** | **0** | **0** | **0** | **0** | **3** | **0** | **2** | **5** |
 
 ## Spec coverage
 
@@ -24,5 +24,5 @@ _No card cites a spec yet._
 | [IDE-01](../work/IDE-01.md) | Optional read-only MCP server exposing EOS ready/brief/inbox tools | deferred | — | — | — | — | — |
 | [IDE-02](../work/IDE-02.md) | Multi-repository EOS workspace hub (eos-hub) | deferred | — | — | — | — | — |
 | [IDE-03](../work/IDE-03.md) | Opt-in GitHub Issues and PR status mirror plugin | deferred | — | — | — | — | — |
-| [IDE-04](../work/IDE-04.md) | File-scope overlap guards: owns_paths claim-time refusal, active-agent worktree guard, and release diff check | deferred | — | — | — | — | — |
-| [IDE-05](../work/IDE-05.md) | Bundle portable multi-agent anti-collision stress-test lab under examples/collision-lab/ | deferred | — | — | — | — | — |
+| [IDE-04](../work/IDE-04.md) | File-scope overlap guards: owns_paths claim-time refusal, active-agent worktree guard, and release diff check | moved | — | — | — | — | — |
+| [IDE-05](../work/IDE-05.md) | Bundle portable multi-agent anti-collision stress-test lab under examples/collision-lab/ | moved | — | — | — | — | — |

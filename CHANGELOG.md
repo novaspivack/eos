@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.4 — 2026-12-05
+
+Adds file-scope anti-collision guardrails, primary-checkout worktree claim resolution, the EOS Vocabulary dictionary, and a bundled disposable Multi-Agent Collision Lab:
+
+- **Declared file scopes (`owns_paths:`), dynamic mid-flight path claiming & `strict_path_locks`:** Work and bug cards support optional `owns_paths:` file/directory/glob lists (`epic.py new --owns-paths ...`, `epic.py claim --owns-paths ...`). On a shared working tree (no separate `--worktree`), `epic.py claim` hard-refuses overlapping path claims against active `in_progress` cards by default; an active holder can also dynamically expand its own claim mid-flight (`epic.py claim <OWN_CARD> --agent <self> --owns-paths <new_file>`) to lock newly discovered files before editing. Across separate `git worktree`s, overlaps warn and allow parallel work by default (or hard-refuse across worktrees too when `strict_path_locks: true` is set in `eos_repo_config.yaml` or `--strict-paths` is passed, with `--allow-overlap` override). `epic.py release` also emits a non-blocking warning if working-tree edits touch paths claimed by another active card.
+- **Primary-checkout worktree claim resolution (`git rev-parse --git-common-dir`):** Invoking `epic.py claim` or `release` from inside a linked `git worktree` automatically synchronizes against the primary checkout's shared `_eos/.eos.lock` and `_eos/work/<ID>.md` so claims remain globally visible across all worktrees and IDEs.
+- **Stronger shipped agent rules:** `instructions/AGENTS.example.md` now surfaces `epic.py claim` / `release`, `--owns-paths` (including dynamic mid-flight expansion), and the Dirty-Tree / Uncarded-Edit Stop Rule directly alongside `instructions/EOS_AGENT_RULES.md`.
+- **Bundled Multi-Agent Collision Lab (`examples/collision-lab/`):** Ships `create_lab.py` and `README.md` to spin up a disposable clean-room Git repository with an automated 4-process simultaneous claim race, `owns_paths` overlap test, and multi-IDE test prompts.
+- **EOS Vocabulary & Primer (`docs/VOCABULARY.md` + `README.md`):** Documents core nouns, extensible card types, custom streams, `"card it"` verbs, and engineering/research practices.
+- **Tests:** 7 new tests in `tests/test_collision_guards.py` covering path/glob overlap edge cases, shared-tree refusal, worktree warn vs. `strict_path_locks`, linked-worktree primary-checkout claim resolution, dynamic mid-flight path expansion, release-time overlap warnings, and end-to-end execution of `examples/collision-lab/create_lab.py` + `stress_race.py`.
+
 ## 0.5.3 — 2026-12-04
 
 Theory module: the rule that 0.5.2 fixed for refutations now holds, and is checked, for

@@ -27,6 +27,16 @@ working-tree differences and relevant scope. Missing coverage is unknown.
 
 ## Work ownership and source discipline
 
+Always claim work atomically before editing code, and release it when finished:
+
+```sh
+python framework/epic.py claim S1-01 --agent <your-tool-id> --epic specs/EPIC_001_DEM --owns-paths <files...>
+python framework/epic.py release S1-01 --agent <your-tool-id> --status done --note "Verified tests" --epic specs/EPIC_001_DEM
+```
+
+- **Dirty-tree & concurrent-writer stop rule:** Before editing code, inspect `git status` and active claimed cards (`epic.py ready`). If you see unexpected uncommitted changes by another session in files you are about to modify, **STOP and ask the owner** rather than silently overwriting them.
+- **File-scope guards & dynamic mid-flight path claims (`--owns-paths`):** Declaring `owns_paths:` on a card hard-refuses overlapping path claims on a shared working tree by default. If you discover additional files to edit mid-flight (for example during bug fixing or integration), expand your active claim atomically before editing them (`epic.py claim <YOUR_CARD> --agent <you> --owns-paths <new_file>`)—if another active card already owns that path, wait until it releases or isolate into a `git worktree` + branch (`--worktree` / `--branch`). `epic.py claim` and `release` automatically resolve the primary checkout via `git rev-parse --git-common-dir` so locks stay visible across every worktree.
+
 Use one active writer per epic for Markdown records. Give independent workers bounded,
 non-overlapping cards and explicit source paths, acceptance criteria and exclusions.
 Use card dependencies to sequence work. Keep technical implementation, independent

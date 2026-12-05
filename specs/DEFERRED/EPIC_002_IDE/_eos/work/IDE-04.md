@@ -4,7 +4,8 @@ title: "File-scope overlap guards: owns_paths claim-time refusal, active-agent w
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_001_EOS/S3-03"
 owner: null
 depends_on: []
 decisions: []
@@ -40,6 +41,7 @@ Revisit after Clean-Room Test 3 (uncoached multi-IDE runs across Claude Code, Co
 
 - 2026-12-05 13:12 ET — created (deferred) following public feedback stress-testing concurrent same-function renames across multiple IDEs.
 - 2026-12-05 13:39 ET — expanded with primary-checkout `git-common-dir` claim resolution and shared-tree vs. worktree `strict_path_locks` policy distinction from live Test 2 debrief.
+- 2026-12-05 14:10 ET — status deferred → moved. Promoted to active EPIC_001_EOS/S3-03
 
 ## Remaining
 

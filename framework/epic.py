@@ -52,6 +52,7 @@ import argparse
 import collections
 import contextlib
 import csv
+import fnmatch
 import functools
 import hashlib
 import json
@@ -104,13 +105,13 @@ REQUIRED_KEYS = (
 )
 OPTIONAL_KEYS = (
     "kind", "severity",
-    "stream", "moved_to", "agent", "worktree", "branch", "started", "session_tool", "session_id", "chat_title",
+    "stream", "moved_to", "agent", "worktree", "branch", "owns_paths", "started", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status",
 )
-LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "tags", "related", "external_refs", "papers", "audit_papers")
+LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
     "kind", "severity",
     "lane", "gate", "owner", "stream", "agent", "worktree", "branch", "session_tool", "session_id", "chat_title",
@@ -122,7 +123,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
-    "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch",
+    "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "updated",
@@ -1883,6 +1884,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              decisions: list[str] | None = None, spec: list[str] | None = None, evidence: list[str] | None = None,
              scope: str = "", *, status: str = "todo", tags: list[str] | None = None,
              kind: str | None = None, severity: str | None = None,
+             owns_paths: list[str] | None = None,
              related: list[str] | None = None, entity_type: str | None = None, contact: str | None = None,
              org: str | None = None, account: str | None = None, pipeline_stage: str | None = None,
              last_touch: str | None = None, next_due: str | None = None,
@@ -1930,6 +1932,9 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         merged_tags.insert(0, "bug")
     if merged_tags:
         meta["tags"] = merged_tags
+    norm_owns = _normalize_owned_paths(owns_paths)
+    if norm_owns:
+        meta["owns_paths"] = norm_owns
     if related:
         meta["related"] = related
     for k, v in (
@@ -2019,8 +2024,8 @@ def format_ledger_table(cards: list[Card], today: str | None = None) -> str:
     return "\n".join(lines)
 
 
-def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, str | None], name: str) -> None:
-    """Set (str) or remove (None) single-line scalar front-matter keys in place. `lines` is the file split on newlines and
+def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, Any], name: str) -> None:
+    """Set (str or list[str]) or remove (None) single-line front-matter keys in place. `lines` is the file split on newlines and
     `fm_lines` the number of lines the front matter occupies (both fences included). New keys go after the nearest earlier
     key in FRONT_MATTER_ORDER that exists, so cards keep a stable layout."""
     for key, val in updates.items():
@@ -2028,12 +2033,13 @@ def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, str | N
         idx = next((i for i in range(1, end) if re.match(rf"^{re.escape(key)}\s*:", lines[i])), None)
         if idx is not None and idx + 1 < end and re.match(r"^(\s+|-\s)", lines[idx + 1]):
             raise EosError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
+        formatted = yaml_list(val) if isinstance(val, list) else yaml_scalar(val)
         if idx is not None:
             if val is None:
                 del lines[idx]
                 fm_lines -= 1
             else:
-                lines[idx] = f"{key}: {yaml_scalar(val)}"
+                lines[idx] = f"{key}: {formatted}"
             continue
         if val is None:
             continue
@@ -2044,7 +2050,7 @@ def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, str | N
                 if j is not None:
                     at = j + 1
                     break
-        lines.insert(at, f"{key}: {yaml_scalar(val)}")
+        lines.insert(at, f"{key}: {formatted}")
         fm_lines += 1
 
 
@@ -2118,7 +2124,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
                          clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
                          accept_worktree: str | None = None, session_tool: str | None = None,
-                         session_id: str | None = None, chat_title: str | None = None) -> Path:
+                         session_id: str | None = None, chat_title: str | None = None,
+                         owns_paths: list[str] | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -2183,7 +2190,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     for key in ("status", "updated"):
         if not any(re.match(rf"^{key}\s*:", lines[i]) for i in range(1, fm_lines - 1)):
             raise EosError(f"{path.name}: front matter has no '{key}:' line")
-    updates: dict[str, str | None] = {"status": status, "updated": stamp.strftime("%Y-%m-%d")}
+    updates: dict[str, Any] = {"status": status, "updated": stamp.strftime("%Y-%m-%d")}
     if status == "moved":
         updates["moved_to"] = moved_to
     elif old == "moved":
@@ -2191,6 +2198,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     for key, val in (("agent", agent), ("worktree", worktree), ("branch", branch)):
         if val:
             updates[key] = val
+    if owns_paths:
+        updates["owns_paths"] = owns_paths
     if (agent or status == "in_progress") and not clear_agent:
         auto_tool, auto_sid = detect_agent_session()
         eff_tool = (session_tool or "").strip() or auto_tool
@@ -2274,6 +2283,179 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
         )
 
 
+_GLOB_CHARS = frozenset("*?[")
+
+
+def _normalize_owned_path(raw: str) -> str:
+    """Normalize a repo-relative file/directory/glob pattern for overlap checks."""
+    s = str(raw or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    s = re.sub(r"/+", "/", s)
+    if s not in ("", "/", "."):
+        s = s.rstrip("/")
+    return s
+
+
+def _normalize_owned_paths(paths: list[str] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in paths or []:
+        norm = _normalize_owned_path(raw)
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+
+def _has_glob(pattern: str) -> bool:
+    return any(ch in pattern for ch in _GLOB_CHARS)
+
+
+def _static_prefix(pattern: str) -> str:
+    parts: list[str] = []
+    for part in pattern.split("/"):
+        if _has_glob(part):
+            break
+        parts.append(part)
+    return "/".join(parts)
+
+
+def _paths_overlap(a: str, b: str) -> bool:
+    """Return True if two repo-relative paths, directories, or globs may match the same file."""
+    pa, pb = _normalize_owned_path(a), _normalize_owned_path(b)
+    if not pa or not pb:
+        return False
+    if pa == pb or pa in (".", "*", "**") or pb in (".", "*", "**"):
+        return True
+    # Strip trailing /** to check directory-tree containment cleanly
+    a_tree = pa[:-3] if pa.endswith("/**") else (pa if not _has_glob(pa) else None)
+    b_tree = pb[:-3] if pb.endswith("/**") else (pb if not _has_glob(pb) else None)
+    if a_tree and (pb == a_tree or pb.startswith(a_tree + "/")):
+        return True
+    if b_tree and (pa == b_tree or pa.startswith(b_tree + "/")):
+        return True
+    if fnmatch.fnmatchcase(pb, pa) or fnmatch.fnmatchcase(pa, pb):
+        return True
+    # Conservative overlap when both are globs: if one's static prefix contains the other's
+    # and neither is restricted to disjoint static parent directories, check directory compatibility.
+    if _has_glob(pa) and _has_glob(pb):
+        sa, sb = _static_prefix(pa), _static_prefix(pb)
+        if sa == sb:
+            a_dir, _, a_base = pa.rpartition("/")
+            b_dir, _, b_base = pb.rpartition("/")
+            if a_dir == b_dir and ("**" in pa or "**" in pb or fnmatch.fnmatchcase(b_base, a_base) or fnmatch.fnmatchcase(a_base, b_base) or (a_base.startswith("*") and b_base.endswith("*")) or (b_base.startswith("*") and a_base.endswith("*"))):
+                return True
+        if "**" in pa and (not sa or sb == sa or sb.startswith(sa + "/")):
+            return True
+        if "**" in pb and (not sb or sa == sb or sa.startswith(sb + "/")):
+            return True
+    return False
+
+
+def _find_path_overlaps(paths_a: list[str], paths_b: list[str]) -> list[tuple[str, str]]:
+    hits: list[tuple[str, str]] = []
+    for a in paths_a:
+        for b in paths_b:
+            if _paths_overlap(a, b):
+                hits.append((a, b))
+    return hits
+
+
+def resolve_shared_epic_for_claim(epic: Epic) -> Epic:
+    """When invoked from inside a linked ``git worktree``, resolve the primary checkout's matching epic.
+
+    Ensures ``claim`` and ``release`` always synchronize on the single shared primary checkout's
+    ``_eos/.eos.lock`` and ``_eos/work/<ID>.md`` rather than silently locking a worktree-local copy.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(epic.root), "rev-parse", "--git-common-dir", "--git-dir", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return epic
+    if proc.returncode != 0:
+        return epic
+    out_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if len(out_lines) < 3:
+        return epic
+    common_raw, git_raw, top_raw = out_lines[0], out_lines[1], out_lines[2]
+    common_dir = Path(common_raw)
+    if not common_dir.is_absolute():
+        common_dir = (epic.root / common_dir).resolve()
+    else:
+        common_dir = common_dir.resolve()
+    git_dir = Path(git_raw)
+    if not git_dir.is_absolute():
+        git_dir = (epic.root / git_dir).resolve()
+    else:
+        git_dir = git_dir.resolve()
+    if common_dir == git_dir or common_dir.name != ".git":
+        return epic
+    primary_root = common_dir.parent.resolve()
+    toplevel = Path(top_raw).resolve()
+    if primary_root == toplevel:
+        return epic
+    try:
+        rel_epic = epic.root.resolve().relative_to(toplevel)
+    except ValueError:
+        return epic
+    candidate = primary_root / rel_epic
+    if (candidate / "_eos").is_dir():
+        return Epic(candidate)
+    return epic
+
+
+def _resolve_working_tree(wt: str | None, repo_root: Path | None) -> Path | None:
+    if wt and wt.strip():
+        p = Path(wt.strip()).expanduser()
+        if not p.is_absolute() and repo_root is not None:
+            p = repo_root / p
+        return p.resolve()
+    return repo_root.resolve() if repo_root is not None else None
+
+
+def _same_working_tree(wt_a: str | None, wt_b: str | None, repo_root: Path | None) -> bool:
+    ra = _resolve_working_tree(wt_a, repo_root)
+    rb = _resolve_working_tree(wt_b, repo_root)
+    if ra is None or rb is None:
+        return (wt_a or "").strip() == (wt_b or "").strip()
+    return ra == rb
+
+
+def _git_modified_files(checkout_dir: Path | None) -> list[str]:
+    """Return repo-relative modified/untracked file paths in ``checkout_dir`` (best-effort)."""
+    if checkout_dir is None or not checkout_dir.is_dir():
+        return []
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return []
+    if proc.returncode != 0:
+        return []
+    files: list[str] = []
+    for raw in proc.stdout.splitlines():
+        if len(raw) < 4:
+            continue
+        entry = raw[3:].strip()
+        if " -> " in entry:
+            entry = entry.split(" -> ", 1)[1].strip()
+        if entry.startswith('"') and entry.endswith('"'):
+            entry = entry[1:-1]
+        norm = _normalize_owned_path(entry)
+        if norm and not norm.endswith("/.eos.lock") and "/_eos/" not in f"/{norm}":
+            files.append(norm)
+    return files
+
+
 def claim_card(
     epic: Epic,
     card_id: str,
@@ -2285,19 +2467,29 @@ def claim_card(
     session_tool: str | None = None,
     session_id: str | None = None,
     chat_title: str | None = None,
+    owns_paths: list[str] | None = None,
+    strict_paths: bool = False,
+    allow_overlap: bool = False,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
-    Refuses with ``CardClaimedError`` if another agent/IDE already holds the card, and refuses
-    with ``EosError`` if the card is on owner hold or already closed (``done``/``moved``/``dropped``).
+    - Automatically resolves linked ``git worktree`` invocations onto the primary checkout's shared
+      ``_eos/`` via ``git rev-parse --git-common-dir`` so claims remain globally visible.
+    - Refuses with ``CardClaimedError`` if another agent/IDE already holds the card, and refuses
+      with ``EosError`` if the card is on owner hold or already closed (``done``/``moved``/``dropped``).
+    - When ``owns_paths`` are declared (on the card or via ``--owns-paths``), checks all other active
+      ``in_progress`` cards for overlapping paths: hard-refuses by default on a shared working tree;
+      warns and allows across separate worktrees by default, or hard-refuses across worktrees too
+      when ``strict_paths`` or ``strict_path_locks: true`` is enabled (unless ``allow_overlap=True``).
     """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise EosError("--agent is required when claiming a card")
-    with epic_lock(epic):
-        path = epic.work / f"{card_id}.md"
+    target_epic = resolve_shared_epic_for_claim(epic)
+    with epic_lock(target_epic):
+        path = target_epic.work / f"{card_id}.md"
         if not path.exists():
-            raise EosError(f"no card {card_id} at {epic.display(path)}")
+            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
         card = parse_card(path)
         if card.error:
             raise EosError(f"{path.name}: {card.error}")
@@ -2315,8 +2507,51 @@ def claim_card(
                     holder,
                     f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
                 )
+        effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
+        effective_wt = worktree or card.opt("worktree")
+        if not effective_wt and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
+            effective_wt = str(epic.repo_root.resolve())
+        if effective_owns:
+            all_cards, _ = load_cards(target_epic)
+            enforce_across_worktrees = bool(strict_paths or eos_config.strict_path_locks())
+            for other_id, other in sorted(all_cards.items()):
+                if other_id == card_id or other.error or not is_card_claimed(other):
+                    continue
+                other_holder = claimed_by(other) or "another agent"
+                if other_holder == clean_agent:
+                    continue
+                other_owns = _normalize_owned_paths(other.lst("owns_paths"))
+                if not other_owns:
+                    continue
+                overlaps = _find_path_overlaps(effective_owns, other_owns)
+                if not overlaps:
+                    continue
+                overlap_desc = ", ".join(
+                    a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
+                )
+                same_tree = _same_working_tree(effective_wt, other.opt("worktree"), target_epic.repo_root)
+                if same_tree and not allow_overlap:
+                    raise CardClaimedError(
+                        card_id,
+                        other_holder,
+                        f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
+                        f"on the same working tree: {overlap_desc}. Use an isolated `git worktree` (--worktree / --branch), "
+                        f"wait for {other_id} to release, or pass --allow-overlap explicitly.",
+                    )
+                if not same_tree and enforce_across_worktrees and not allow_overlap:
+                    raise CardClaimedError(
+                        card_id,
+                        other_holder,
+                        f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
+                        f"under strict_path_locks: {overlap_desc}. Wait for {other_id} to release or pass --allow-overlap.",
+                    )
+                print(
+                    f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
+                    f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
+                    file=sys.stderr,
+                )
         return _set_status_unlocked(
-            epic,
+            target_epic,
             card_id,
             "in_progress",
             note,
@@ -2326,6 +2561,7 @@ def claim_card(
             session_tool=session_tool,
             session_id=session_id,
             chat_title=chat_title,
+            owns_paths=effective_owns if owns_paths else None,
         )
 
 
@@ -2341,16 +2577,18 @@ def release_card(
 ) -> Path:
     """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
 
-    When ``agent`` is provided and the card is currently held by a different agent, raises
+    Automatically resolves linked ``git worktree`` invocations onto the primary checkout's shared
+    ``_eos/``. When ``agent`` is provided and the card is currently held by a different agent, raises
     ``CardClaimedError`` so one IDE/session cannot accidentally release another IDE's active work.
     """
     if status not in ("todo", "done", "blocked", "deferred"):
         raise EosError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
     clean_agent = str(agent or "").strip() or None
-    with epic_lock(epic):
-        path = epic.work / f"{card_id}.md"
+    target_epic = resolve_shared_epic_for_claim(epic)
+    with epic_lock(target_epic):
+        path = target_epic.work / f"{card_id}.md"
         if not path.exists():
-            raise EosError(f"no card {card_id} at {epic.display(path)}")
+            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
         card = parse_card(path)
         if card.error:
             raise EosError(f"{path.name}: {card.error}")
@@ -2362,8 +2600,31 @@ def release_card(
                     holder,
                     f"Card {card_id} is claimed by {holder}, not {clean_agent}; refusing to release another agent's card.",
                 )
+        # Non-blocking release-time scope check: warn if modified files touch another active card's owns_paths
+        check_dir = _resolve_working_tree(card.opt("worktree"), target_epic.repo_root)
+        modified = _git_modified_files(check_dir)
+        if modified:
+            all_cards, _ = load_cards(target_epic)
+            my_holder = clean_agent or claimed_by(card)
+            for other_id, other in sorted(all_cards.items()):
+                if other_id == card_id or other.error or not is_card_claimed(other):
+                    continue
+                other_holder = claimed_by(other) or "another agent"
+                if my_holder and other_holder == my_holder:
+                    continue
+                other_owns = _normalize_owned_paths(other.lst("owns_paths"))
+                if not other_owns:
+                    continue
+                hits = _find_path_overlaps(modified, other_owns)
+                if hits:
+                    files_str = ", ".join(sorted({a for a, _ in hits})[:5])
+                    print(
+                        f"WARN: releasing {card_id} while working tree modifies path(s) claimed by active card "
+                        f"{other_id} ({other_holder}): {files_str}",
+                        file=sys.stderr,
+                    )
         return _set_status_unlocked(
-            epic,
+            target_epic,
             card_id,
             status,
             note,
@@ -3893,6 +4154,7 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--decisions", nargs="*", default=[])
     n.add_argument("--spec", nargs="*", default=[], help='e.g. "SPEC_001_DEM §5"')
     n.add_argument("--evidence", nargs="*", default=[])
+    n.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this card owns (for claim-time overlap guards)")
     n.add_argument("--tags", nargs="*", default=[])
     n.add_argument("--related", nargs="*", default=[], help="cross-epic or cross-ledger card links")
     n.add_argument("--entity-type", help="optional ledger entity type (investor, partner, vendor, advisor, competitor, ...)")
@@ -3914,6 +4176,7 @@ def build_parser() -> argparse.ArgumentParser:
     bg.add_argument("--owner")
     bg.add_argument("--depends-on", nargs="*", default=[])
     bg.add_argument("--related", nargs="*", default=[])
+    bg.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this bug card owns")
     bg.add_argument("--tags", nargs="*", default=[])
     bg.add_argument("--scope", default="", help="repro steps, expected vs actual, and root cause notes")
 
@@ -3953,6 +4216,9 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--note", default="Claimed for execution", help="short History note")
     cl.add_argument("--worktree", help="optional isolated git worktree path for this card")
     cl.add_argument("--branch", help="optional git branch for this card")
+    cl.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this claim owns (hard-refuses overlaps on shared checkout)")
+    cl.add_argument("--strict-paths", action="store_true", help="refuse overlapping owns_paths even across separate git worktrees")
+    cl.add_argument("--allow-overlap", action="store_true", help="explicitly allow claiming despite overlapping owns_paths")
     cl.add_argument("--session-tool", help="override auto-detected AI tool (antigravity, cursor, claude-code, codex)")
     cl.add_argument("--session-id", help="override auto-detected conversation/session ID")
     cl.add_argument("--chat-title", help="optional human-readable chat/session title")
@@ -4144,6 +4410,7 @@ def main(argv: list[str] | None = None) -> int:
                 epic, args.id, args.title, args.stage, args.stream, args.lane, args.gate, args.owner,
                 args.depends_on, args.decisions, args.spec, args.evidence, args.scope,
                 status=args.status, tags=args.tags, kind=args.kind, severity=args.severity,
+                owns_paths=args.owns_paths,
                 related=args.related, entity_type=args.entity_type,
                 contact=args.contact, org=args.org, account=args.account, pipeline_stage=args.pipeline_stage,
                 last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
@@ -4164,6 +4431,7 @@ def main(argv: list[str] | None = None) -> int:
                 epic, bug_id, args.title, args.stage, None, None, None, args.owner,
                 args.depends_on, [], [], [], args.scope,
                 status=args.status, tags=args.tags, kind="bug", severity=args.severity,
+                owns_paths=args.owns_paths,
                 related=args.related,
             )
             print(f"created bug {bug_id} [{args.severity}] at {epic.display(path)}; run render when done editing")
@@ -4179,6 +4447,9 @@ def main(argv: list[str] | None = None) -> int:
                 session_tool=args.session_tool,
                 session_id=args.session_id,
                 chat_title=args.chat_title,
+                owns_paths=args.owns_paths or None,
+                strict_paths=args.strict_paths,
+                allow_overlap=args.allow_overlap,
             )
             print(f"claimed {args.id} for {args.agent} ({epic.display(path)})")
             return 0

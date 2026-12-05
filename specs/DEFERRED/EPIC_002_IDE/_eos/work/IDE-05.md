@@ -4,7 +4,8 @@ title: "Bundle portable multi-agent anti-collision stress-test lab under example
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_001_EOS/S3-04"
 owner: null
 depends_on: []
 decisions: []
@@ -35,6 +36,7 @@ Revisit right after live multi-IDE testing completes; package cleanly under `exa
 ## History
 
 - 2026-12-05 13:12 ET — created (deferred) so users can reproduce EOS anti-collision behavior directly from the public repository.
+- 2026-12-05 14:10 ET — status deferred → moved. Promoted to active EPIC_001_EOS/S3-04
 
 ## Remaining
 

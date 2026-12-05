@@ -82,6 +82,17 @@ def worktree_validate() -> bool:
     return bool(val.get("worktree_check", True))
 
 
+def strict_path_locks() -> bool:
+    """Return True when overlapping ``owns_paths`` should hard-refuse even across separate worktrees."""
+    cfg = load_config()
+    if "strict_path_locks" in cfg:
+        return bool(cfg.get("strict_path_locks"))
+    coord = cfg.get("coordination") or {}
+    if isinstance(coord, dict) and "strict_path_locks" in coord:
+        return bool(coord.get("strict_path_locks"))
+    return False
+
+
 def logical_epic_id(folder: Path) -> str | None:
     cfg = load_config().get("epic_id") or {}
     mapping = cfg.get("logical_id_map") or {}

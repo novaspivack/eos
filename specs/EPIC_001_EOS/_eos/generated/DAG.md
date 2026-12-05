@@ -8,11 +8,12 @@
 
 #### Stream (no stream)
 
+- [S3-01](../work/S3-01.md) — Tag v0.4.0 release and publish repository when owner approves · owner owner
 - [S3-02](../work/S3-02.md) — Add optional GitHub Actions CI workflow template for strict EOS validation
 
 ## In progress
 
-- [S2-03](../work/S2-03.md) — Public-ready README, dashboard screenshots and GNU AGPLv3 license
+_None._
 
 ## Blocked
 
@@ -24,7 +25,7 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: S2-03 (in_progress) → S3-01 (todo)
+1 cards: S3-01 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -34,12 +35,8 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_03["S2-03 · Public-ready README, dashboard screenshots and GNU AGPLv3 l…"]:::in_progress
-  end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Tag v0.4.0 release and publish repository when owner approv…"]:::todo
     S3_02["S3-02 · Add optional GitHub Actions CI workflow template for strict…"]:::todo
   end
-  S2_03 --> S3_01
 ```
