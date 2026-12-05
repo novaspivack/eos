@@ -75,6 +75,7 @@ import yaml
 
 from _atomic import atomic_write_text
 import eos_config
+from eos_version import EOS_VERSION
 
 ET = ZoneInfo("America/New_York")
 
@@ -2507,6 +2508,15 @@ def claim_card(
                     holder,
                     f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
                 )
+        else:
+            # Refuse claiming new work while an emergency Metaswarm pause is active
+            # (an active holder expanding owns_paths on its own already-claimed card is allowed so it can finish cleanly).
+            import eos_board as _eos_board
+
+            try:
+                _eos_board.ensure_not_paused(target_epic.repo_root or target_epic.root, action=f"claim {card_id}")
+            except _eos_board.BoardPausedError as exc:
+                raise EosError(str(exc)) from exc
         effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
         effective_wt = worktree or card.opt("worktree")
         if not effective_wt and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
@@ -2707,7 +2717,7 @@ def release_card(
                     agent=rel_agent,
                     status="released",
                     epic=target_epic.name,
-                    card=None,
+                    card=card_id,
                     owns_paths=[],
                     note=note,
                     transport=transport,
@@ -4195,6 +4205,7 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
     p = argparse.ArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
+    p.add_argument("--version", action="version", version=f"EOS {EOS_VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     ini = sub.add_parser("init", parents=[common], help="bootstrap _eos/ for a new or resumed epic from scripts/eos_templates/")
@@ -4357,8 +4368,9 @@ def build_parser() -> argparse.ArgumentParser:
     bd_post.add_argument("--epic", help="optional epic ID")
     bd_post.add_argument("--card", help="optional card ID")
     bd_post.add_argument("--paths", nargs="*", default=[], help="optional related file paths")
+    bd_post.add_argument("--done", action="store_true", help="keep/mark sender presence as released (ideal for final handoff messages)")
     bd_post.add_argument("--repo", type=Path, default=None, help="repository root")
-    bd_read = bd_sub.add_parser("read", help="read cross-session board messages")
+    bd_read = bd_sub.add_parser("read", help="read cross-session board messages (shows below-the-fold & archive counts)")
     bd_read.add_argument("--for", dest="for_agent", help="filter messages targeting this agent (or @all)")
     bd_read.add_argument("--unread", action="store_true", help="only messages newer than --for agent's ack cursor")
     bd_read.add_argument(
@@ -4368,8 +4380,46 @@ def build_parser() -> argparse.ArgumentParser:
         help="filter messages by kind",
     )
     bd_read.add_argument("--limit", type=int, default=20, help="maximum messages to show (default 20)")
+    bd_read.add_argument("--offset", type=int, default=0, help="skip the newest N matching messages to page backwards")
+    bd_read.add_argument("--archive", dest="archive_id", default=None, help="read a specific archived board chunk (e.g. board-001)")
     bd_read.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_read.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_search = bd_sub.add_parser("search", help="search active and archived board messages")
+    bd_search.add_argument("query", help="search query (all terms must match)")
+    bd_search.add_argument("--active-only", action="store_true", help="search only active messages (skip .eos-board/archive/)")
+    bd_search.add_argument(
+        "--kind",
+        default=None,
+        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation"),
+        help="filter matches by kind",
+    )
+    bd_search.add_argument("--limit", type=int, default=30, help="maximum matches to return (default 30)")
+    bd_search.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_search.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_archives = bd_sub.add_parser("archives", help="list archived board chunks in .eos-board/archive/index.json")
+    bd_archives.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_archives.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_archive = bd_sub.add_parser("archive", help="non-destructively archive active board messages and start a fresh board view")
+    bd_archive.add_argument("--confirm", action="store_true", help="required confirmation flag")
+    bd_archive.add_argument("--reason", default="Started fresh board session", help="short reason stored in archive index")
+    bd_archive.add_argument("--epic", default=None, help="optional epic/session folder name under .eos-board/archive/")
+    bd_archive.add_argument("--by", default="owner", help="actor archiving the board (default: owner)")
+    bd_archive.add_argument("--keep-released", action="store_true", help="keep released presence rows instead of clearing them")
+    bd_archive.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_archive.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_pause = bd_sub.add_parser("pause", help="activate emergency Metaswarm pause (blocks new claims/reservations and warns active swarms)")
+    bd_pause.add_argument("--message", required=True, help="instruction/reason broadcast to all active swarms")
+    bd_pause.add_argument("--by", default="owner", help="who paused the board (default: owner)")
+    bd_pause.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_pause.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_resume = bd_sub.add_parser("resume", help="lift an active emergency Metaswarm pause and broadcast resume message")
+    bd_resume.add_argument("--message", default="", help="optional resume instruction broadcast to @all")
+    bd_resume.add_argument("--by", default="owner", help="who resumed the board (default: owner)")
+    bd_resume.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_resume.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_status = bd_sub.add_parser("status", help="show board pause state, active/completed counts, and archive counts")
+    bd_status.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_status.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_ack = bd_sub.add_parser("ack", help="mark board messages read for an agent")
     bd_ack.add_argument("--agent", required=True, help="agent identifier whose read cursor advances")
     bd_ack.add_argument("--up-to", dest="up_to_id", help="optional message ID (default: latest message)")
@@ -4565,27 +4615,131 @@ def main(argv: list[str] | None = None) -> int:
                         epic=args.epic,
                         card=args.card,
                         paths=args.paths,
+                        presence_status="released" if args.done else None,
                         transport=transport,
                     )
                     thread_txt = f" thread={entry['thread_id']}" if entry.get("reply_to") else ""
                     print(f"posted {entry['id']} ({entry['kind']}; {entry['from_agent']} -> {entry['to']}{thread_txt})")
                     return 0
                 if args.board_cmd == "read":
-                    msgs = _eos_board.read_messages(
+                    ctrl = _eos_board.get_control_state(b_repo)
+                    meta = _eos_board.read_messages_with_meta(
                         b_repo,
                         for_agent=args.for_agent,
                         unread_only=args.unread,
                         kind=args.kind,
                         limit=args.limit,
+                        offset=args.offset,
+                        archive_id=args.archive_id,
+                    )
+                    msgs = meta["messages"]
+                    if args.as_json:
+                        print(json.dumps({"count": len(msgs), "control": ctrl, **meta}, indent=2))
+                    else:
+                        for pline in _eos_board.format_pause_banner(ctrl):
+                            print(pline)
+                        if not msgs:
+                            print("(no cross-session board messages)")
+                        else:
+                            for m in msgs:
+                                rep = f"\treply:{m['reply_to']}" if m.get("reply_to") else ""
+                                print(f"{m['id']}\t{m['ts']}\t({m['kind']}){rep}\t{m['from_agent']} -> {m['to']}: {m['message']}")
+                        hints: list[str] = []
+                        if meta["older_below_fold"] > 0:
+                            arc_flag = f" --archive {args.archive_id}" if args.archive_id else ""
+                            hints.append(
+                                f"{meta['older_below_fold']} older message(s) below the fold "
+                                f"(page with `epic.py board read{arc_flag} --limit {args.limit} --offset {meta['next_offset']}`)"
+                            )
+                        if not args.archive_id and meta["archived_chunks"] > 0:
+                            hints.append(
+                                f"{meta['archived_chunks']} archived chunk(s) ({meta['archived_messages']} msgs) in {meta['archive_index_path']} "
+                                f"(inspect with `epic.py board archives` or `epic.py board search \"<query>\"`)"
+                            )
+                        if hints:
+                            print("--- " + " | ".join(hints))
+                    return 0
+                if args.board_cmd == "search":
+                    hits = _eos_board.search_messages(
+                        b_repo,
+                        args.query,
+                        include_archive=not args.active_only,
+                        kind=args.kind,
+                        limit=args.limit,
                     )
                     if args.as_json:
-                        print(json.dumps({"count": len(msgs), "messages": msgs}, indent=2))
-                    elif not msgs:
-                        print("(no cross-session board messages)")
+                        print(json.dumps({"query": args.query, "count": len(hits), "hits": hits}, indent=2))
+                    elif not hits:
+                        print(f"(no board messages matching {args.query!r})")
                     else:
-                        for m in msgs:
-                            rep = f"\treply:{m['reply_to']}" if m.get("reply_to") else ""
-                            print(f"{m['id']}\t{m['ts']}\t({m['kind']}){rep}\t{m['from_agent']} -> {m['to']}: {m['message']}")
+                        for m in hits:
+                            print(f"[{m.get('source', 'active')}]\t{m['id']}\t{m['ts']}\t({m['kind']})\t{m['from_agent']} -> {m['to']}: {m['message']}")
+                    return 0
+                if args.board_cmd == "archives":
+                    arcs = _eos_board.list_archives(b_repo)
+                    if args.as_json:
+                        print(json.dumps({"count": len(arcs), "index_path": ".eos-board/archive/index.json", "archives": arcs}, indent=2))
+                    elif not arcs:
+                        print("(no archived board chunks in .eos-board/archive/)")
+                    else:
+                        for a in arcs:
+                            print(
+                                f"{a['id']}\t[{a.get('epic', 'general')}]\t{a.get('count', 0)} msgs\t"
+                                f"{a.get('first_ts', '')}..{a.get('last_ts', '')}\t{a.get('file', '')}\t{a.get('reason', '')}"
+                            )
+                    return 0
+                if args.board_cmd == "archive":
+                    if not args.confirm:
+                        raise EosError("Refusing to archive & clear active board without --confirm (nothing was modified).")
+                    res = _eos_board.archive_board(
+                        b_repo,
+                        reason=args.reason,
+                        archived_by=args.by,
+                        epic=args.epic,
+                        clear_released_presence=not args.keep_released,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        arc_id = res["archive_id"] or "(none — active board was empty)"
+                        print(
+                            f"archived board -> {arc_id}: {res['archived_messages']} message(s) archived, "
+                            f"{res['cleared_released_sessions']} released session(s) cleared, "
+                            f"{res['remaining_active_sessions']} active session(s) and {res['remaining_reservations']} reservation(s) preserved."
+                        )
+                    return 0
+                if args.board_cmd == "pause":
+                    res = _eos_board.pause_board(b_repo, message=args.message, by=args.by, transport=transport)
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        for pline in _eos_board.format_pause_banner(res["control"]):
+                            print(pline)
+                    return 0
+                if args.board_cmd == "resume":
+                    res = _eos_board.resume_board(b_repo, message=args.message, by=args.by, transport=transport)
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        note_s = f": {args.message}" if args.message else ""
+                        print(f"▶ METASWARM RESUMED BY {args.by.upper()}{note_s}")
+                    return 0
+                if args.board_cmd == "status":
+                    snap = _eos_board.collect_board_snapshot(b_repo, ttl_seconds=ttl)
+                    if args.as_json:
+                        print(json.dumps(snap, indent=2))
+                    else:
+                        ctrl = snap.get("control") or {}
+                        for pline in _eos_board.format_pause_banner(ctrl):
+                            print(pline)
+                        state_lbl = "PAUSED" if ctrl.get("paused") else "RUNNING"
+                        print(
+                            f"board status: {state_lbl} | active={snap['active_count']} "
+                            f"recently_completed={len(snap['recently_completed'])} "
+                            f"reservations={len(snap['reservations'])} "
+                            f"active_msgs={snap['total_messages']} "
+                            f"archived_chunks={len(snap['archives'])} ({snap['archived_messages_count']} msgs)"
+                        )
                     return 0
                 if args.board_cmd == "ack":
                     state = _eos_board.ack_messages(b_repo, agent=args.agent, up_to_id=args.up_to_id)
@@ -4763,6 +4917,13 @@ def main(argv: list[str] | None = None) -> int:
             code, report_lines = run_checkpoint(epic)
             for line in report_lines:
                 print(line)
+            try:
+                import eos_board as _eos_board
+
+                for pline in _eos_board.format_pause_banner(_eos_board.get_control_state(epic.repo_root or epic.root)):
+                    print(pline)
+            except Exception:  # noqa: BLE001
+                pass
             return code
         if args.cmd == "state":
             if args.print_only:
@@ -4841,6 +5002,13 @@ def main(argv: list[str] | None = None) -> int:
                 accept_worktree=args.accept_worktree,
             )
             print(f"released {args.id} → {args.status} ({epic.display(path)})")
+            try:
+                import eos_board as _eos_board
+
+                for pline in _eos_board.format_pause_banner(_eos_board.get_control_state(epic.repo_root or epic.root)):
+                    print(pline)
+            except Exception:  # noqa: BLE001
+                pass
             return 0
         if args.cmd == "status":
             path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,
@@ -4925,6 +5093,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "brief":
             text = build_brief(epic, args.id)
+            try:
+                import eos_board as _eos_board
+
+                plines = _eos_board.format_pause_banner(_eos_board.get_control_state(epic.repo_root or epic.root))
+                if plines:
+                    text = "\n".join(plines) + "\n\n" + text
+            except Exception:  # noqa: BLE001
+                pass
             if args.out:
                 atomic_write_text(Path(args.out), text, encoding="utf-8")
                 print(f"wrote {args.out}")

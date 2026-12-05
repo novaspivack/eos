@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import fnmatch
 import getpass
+import hashlib
 import importlib
 import json
 import os
@@ -84,10 +85,16 @@ _SCAN_SKIP_DIRS = frozenset({
     "dist",
 })
 _EPIC_DIR_NUM_RE = re.compile(r"^EPIC_(\d+)(?:_|$)", re.IGNORECASE)
+_ARCHIVE_ID_RE = re.compile(r"^board-(\d{3,6})$")
+DEFAULT_COMPLETED_MAX_AGE_SECONDS = 86400
 
 
 class ReservationConflictError(ValueError):
     """Raised when a path or resource reservation collides with an active holder or card."""
+
+
+class BoardPausedError(ValueError):
+    """Raised when an owner emergency pause is active and new work/reservations are blocked."""
 
 
 def _utc_now() -> datetime:
@@ -246,6 +253,18 @@ def _reservations_path(bdir: Path) -> Path:
     return bdir / "reservations.json"
 
 
+def _control_path(bdir: Path) -> Path:
+    return bdir / "control.json"
+
+
+def _archive_dir(bdir: Path) -> Path:
+    return bdir / "archive"
+
+
+def _archive_index_path(bdir: Path) -> Path:
+    return _archive_dir(bdir) / "index.json"
+
+
 @contextlib.contextmanager
 def board_lock(repo_root: Path | str) -> Iterator[Path]:
     """Acquire advisory POSIX ``flock`` on ``.eos-board/.board.lock``."""
@@ -350,8 +369,153 @@ def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
     return out
 
 
+def _default_control_state() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "paused": False,
+        "reason": "",
+        "paused_by": "",
+        "paused_at": None,
+        "resumed_by": "",
+        "resumed_at": None,
+        "resume_message": "",
+        "updated_at": None,
+    }
+
+
+def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
+    base = _default_control_state()
+    path = _control_path(bdir)
+    if not path.is_file():
+        return base
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return base
+    if not isinstance(data, dict):
+        return base
+    out = dict(base)
+    out.update({k: data[k] for k in base if k in data})
+    out["paused"] = bool(out.get("paused"))
+    return out
+
+
+def _save_control_unlocked(bdir: Path, control: dict[str, Any]) -> None:
+    payload = _default_control_state()
+    payload.update({k: control[k] for k in payload if k in control})
+    payload["paused"] = bool(payload.get("paused"))
+    atomic_write_json(_control_path(bdir), payload, indent=2, ensure_ascii=False)
+
+
+def _load_archive_index_unlocked(bdir: Path) -> list[dict[str, Any]]:
+    path = _archive_index_path(bdir)
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    raw = data.get("archives") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
+        return []
+    return [dict(item) for item in raw if isinstance(item, dict) and item.get("id")]
+
+
+def _save_archive_index_unlocked(bdir: Path, archives: list[dict[str, Any]]) -> None:
+    adir = _archive_dir(bdir)
+    adir.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(
+        _archive_index_path(bdir),
+        {"schema_version": 1, "updated_at": _utc_iso(), "archives": archives},
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+def _safe_archive_bucket(raw: str | None) -> str:
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "_", str(raw or "").strip()).strip("._-")
+    return clean[:64] if clean else "general"
+
+
+def _infer_archive_bucket(chunk: list[dict[str, Any]], explicit_epic: str | None = None) -> str:
+    if explicit_epic and str(explicit_epic).strip():
+        return _safe_archive_bucket(explicit_epic)
+    epics = [str(m.get("epic") or "").strip() for m in chunk if m.get("epic")]
+    if epics:
+        # Use the most common epic name (strip directory prefixes like specs/EPIC_001_LAB)
+        counts: dict[str, int] = {}
+        for ep in epics:
+            name = Path(ep).name if "/" in ep else ep
+            counts[name] = counts.get(name, 0) + 1
+        top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        return _safe_archive_bucket(top)
+    return "general"
+
+
+def _write_archive_chunk_unlocked(
+    bdir: Path,
+    chunk: list[dict[str, Any]],
+    *,
+    reason: str = "Auto-rollover",
+    archived_by: str = "system",
+    epic: str | None = None,
+) -> dict[str, Any]:
+    """Persist ``chunk`` into ``.eos-board/archive/<epic_or_session>/board-NNN.jsonl`` and update top-level ``index.json``."""
+    adir = _archive_dir(bdir)
+    adir.mkdir(parents=True, exist_ok=True)
+    index = _load_archive_index_unlocked(bdir)
+    max_num = 0
+    for rec in index:
+        m = _ARCHIVE_ID_RE.match(str(rec.get("id") or ""))
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    for p in adir.rglob("board-*.jsonl"):
+        m = _ARCHIVE_ID_RE.match(p.stem)
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    next_id = f"board-{max_num + 1:03d}"
+    bucket = _infer_archive_bucket(chunk, explicit_epic=epic)
+    bucket_dir = adir / bucket
+    bucket_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"{next_id}.jsonl"
+    rel_file = f"archive/{bucket}/{fname}"
+    body = "".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in chunk)
+    atomic_write_text(bucket_dir / fname, body, encoding="utf-8")
+    agents = sorted({str(m.get("from_agent") or "").strip() for m in chunk if m.get("from_agent")})
+    epics = sorted({Path(str(m.get("epic"))).name for m in chunk if m.get("epic")})
+    preview = str(chunk[-1].get("message") or "")[:140] if chunk else ""
+    meta: dict[str, Any] = {
+        "id": next_id,
+        "epic": bucket,
+        "epics": epics[:8],
+        "file": rel_file,
+        "created_at": _utc_iso(),
+        "archived_by": str(archived_by or "system").strip() or "system",
+        "reason": str(reason or "Archived board session").strip(),
+        "count": len(chunk),
+        "first_ts": str(chunk[0].get("ts") or "") if chunk else "",
+        "last_ts": str(chunk[-1].get("ts") or "") if chunk else "",
+        "agents": agents[:12],
+        "preview": preview,
+    }
+    index.append(meta)
+    _save_archive_index_unlocked(bdir, index)
+    return meta
+
+
 def _save_messages_unlocked(bdir: Path, messages: list[dict[str, Any]]) -> None:
-    trimmed = messages[-MAX_BOARD_MESSAGES:]
+    if len(messages) > MAX_BOARD_MESSAGES:
+        overflow = messages[:-MAX_BOARD_MESSAGES]
+        if overflow:
+            _write_archive_chunk_unlocked(
+                bdir,
+                overflow,
+                reason=f"Auto-rollover (>{MAX_BOARD_MESSAGES} active messages)",
+                archived_by="auto-rollover",
+            )
+        trimmed = messages[-MAX_BOARD_MESSAGES:]
+    else:
+        trimmed = messages
     body = "".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in trimmed)
     atomic_write_text(_messages_path(bdir), body, encoding="utf-8")
 
@@ -500,6 +664,7 @@ def record_presence(
             "session_id": eff_sid or (existing or {}).get("session_id"),
             "epic": epic if epic is not None else (existing or {}).get("epic"),
             "card": card if card is not None else (existing or {}).get("card"),
+            "last_card": (existing or {}).get("last_card") or (existing or {}).get("card"),
             "owns_paths": list(owns_paths) if owns_paths is not None else list((existing or {}).get("owns_paths") or []),
             "worktree": worktree if worktree is not None else (existing or {}).get("worktree"),
             "branch": branch if branch is not None else (existing or {}).get("branch"),
@@ -509,8 +674,16 @@ def record_presence(
             "last_seen": now_str,
         }
         if status in ("released", "offline"):
+            finished_card = card or (existing or {}).get("card") or record.get("last_card")
+            if finished_card:
+                record["last_card"] = finished_card
             record["card"] = None
             record["owns_paths"] = []
+            record["released_at"] = now_str
+        else:
+            if record.get("card"):
+                record["last_card"] = record["card"]
+            record.pop("released_at", None)
         sessions[key] = record
         _save_presence_unlocked(bdir, sessions)
 
@@ -549,6 +722,36 @@ def list_presence(
     return out
 
 
+def list_completed_presence(
+    repo_root: Path | str,
+    *,
+    max_age_seconds: int = DEFAULT_COMPLETED_MAX_AGE_SECONDS,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """Return recently released/completed agent sessions sorted newest-first."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    if not _presence_path(bdir).is_file():
+        return []
+    now = _utc_now()
+    cutoff = now - timedelta(seconds=max(60, max_age_seconds))
+    sessions = _load_presence_unlocked(bdir)
+    out: list[dict[str, Any]] = []
+    for rec in sessions.values():
+        if rec.get("status") != "released":
+            continue
+        seen = _parse_iso(rec.get("released_at") or rec.get("last_seen"))
+        if seen is None or seen < cutoff:
+            continue
+        enriched = dict(rec)
+        enriched.setdefault("role", "standalone")
+        enriched["is_active"] = False
+        enriched["age_seconds"] = max(0, int((now - seen).total_seconds()))
+        out.append(enriched)
+    out.sort(key=lambda r: str(r.get("released_at") or r.get("last_seen") or ""), reverse=True)
+    return out[: max(1, limit)]
+
+
 def post_message(
     repo_root: Path | str,
     *,
@@ -566,6 +769,8 @@ def post_message(
     epic: str | None = None,
     card: str | None = None,
     paths: list[str] | None = None,
+    presence_status: str | None = None,
+    update_presence: bool = True,
     transport: BoardTransport | None = None,
 ) -> dict[str, Any]:
     """Append a cross-session message atomically (with optional thread/reply linkage) and refresh sender presence."""
@@ -588,6 +793,7 @@ def post_message(
     now = _utc_now()
     msg_id = f"MSG-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
 
+    existing_status: str | None = None
     with board_lock(root) as bdir:
         messages = _load_messages_unlocked(bdir)
         eff_thread = clean_thread
@@ -619,20 +825,39 @@ def post_message(
         messages.append(entry)
         _save_messages_unlocked(bdir, messages)
 
-    record_presence(
-        root,
-        agent=clean_from,
-        status="active",
-        role=norm_role,
-        tool=tool,
-        session_id=session_id,
-        user=eff_user,
-        host=eff_host,
-        epic=epic,
-        card=card,
-        owns_paths=paths if paths else None,
-        transport=transport,
-    )
+        sessions = _load_presence_unlocked(bdir)
+        for rec in sessions.values():
+            if rec.get("agent") == clean_from and rec.get("host") == eff_host:
+                existing_status = str(rec.get("status") or "")
+                break
+
+    # Do not register human Dashboard posters as active agent sessions, and never
+    # accidentally re-activate an already-released agent posting a final handoff note.
+    is_human_dashboard = (str(tool or "").strip().lower() == "dashboard") or (clean_from.lower() == "owner")
+    if update_presence and not is_human_dashboard:
+        eff_status = (presence_status or "").strip().lower()
+        if not eff_status:
+            if existing_status == "released" and norm_kind in ("handoff", "note"):
+                eff_status = "released"
+            else:
+                eff_status = "active"
+        if eff_status not in ("active", "released", "offline"):
+            eff_status = "active"
+        record_presence(
+            root,
+            agent=clean_from,
+            status=eff_status,
+            role=norm_role,
+            tool=tool,
+            session_id=session_id,
+            user=eff_user,
+            host=eff_host,
+            epic=epic,
+            card=card if eff_status == "active" else None,
+            owns_paths=(paths if paths else None) if eff_status == "active" else [],
+            note=clean_msg[:180] if eff_status == "released" else None,
+            transport=transport,
+        )
     if transport is not None:
         transport.on_message_posted(entry)
     return entry
@@ -654,9 +879,11 @@ def read_messages(
     unread_only: bool = False,
     kind: str | None = None,
     limit: int = 20,
+    offset: int = 0,
     since_ts: str | None = None,
+    archive_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Read board messages, optionally filtered by recipient, kind, and unread cursor."""
+    """Read board messages (active or a specific archive), with optional filtering and reverse pagination."""
     norm_kind: str | None = None
     if kind is not None and str(kind).strip():
         norm_kind = str(kind).strip().lower()
@@ -664,13 +891,16 @@ def read_messages(
             raise ValueError(f"--kind must be one of {', '.join(VALID_MESSAGE_KINDS)}")
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
-    if not _messages_path(bdir).is_file():
-        return []
-    messages = _load_messages_unlocked(bdir)
+    if archive_id:
+        messages = _load_archive_messages_unlocked(bdir, archive_id)
+    else:
+        if not _messages_path(bdir).is_file():
+            return []
+        messages = _load_messages_unlocked(bdir)
     cursors = _load_cursors_unlocked(bdir)
     cursor_ts: str | None = None
     cursor_id: str | None = None
-    if unread_only and for_agent:
+    if unread_only and for_agent and not archive_id:
         cur = cursors.get(for_agent.strip()) or {}
         cursor_ts = cur.get("last_read_ts")
         cursor_id = cur.get("last_read_id")
@@ -691,7 +921,389 @@ def read_messages(
             if ts < cursor_ts or (ts == cursor_ts and cursor_id and mid <= cursor_id):
                 continue
         out.append(msg)
-    return out[-max(1, limit):]
+    lim = max(1, int(limit))
+    off = max(0, int(offset))
+    if off > 0:
+        end = max(0, len(out) - off)
+        start = max(0, end - lim)
+        return out[start:end]
+    return out[-lim:]
+
+
+def _resolve_archive_file_unlocked(bdir: Path, archive_id: str) -> Path:
+    clean_id = str(archive_id or "").strip()
+    if not _ARCHIVE_ID_RE.fullmatch(clean_id):
+        raise ValueError(f"Invalid archive ID {archive_id!r} (expected board-NNN)")
+    adir = _archive_dir(bdir).resolve()
+    # 1. Check top-level index.json for exact relative path (archive/<epic>/board-NNN.jsonl)
+    for rec in _load_archive_index_unlocked(bdir):
+        if rec.get("id") == clean_id and rec.get("file"):
+            cand = (bdir / str(rec["file"])).resolve()
+            if str(cand).startswith(str(adir) + os.sep) and cand.is_file():
+                return cand
+    # 2. Fallback scan inside .eos-board/archive/** for board-NNN.jsonl
+    direct = adir / f"{clean_id}.jsonl"
+    if direct.is_file():
+        return direct
+    if adir.is_dir():
+        for match in sorted(adir.rglob(f"{clean_id}.jsonl")):
+            resolved = match.resolve()
+            if str(resolved).startswith(str(adir) + os.sep) and resolved.is_file():
+                return resolved
+    raise ValueError(f"Board archive {clean_id!r} not found")
+
+
+def _load_archive_messages_unlocked(bdir: Path, archive_id: str) -> list[dict[str, Any]]:
+    path = _resolve_archive_file_unlocked(bdir, archive_id)
+    out: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and obj.get("id"):
+            out.append(obj)
+    return out
+
+
+def read_messages_with_meta(
+    repo_root: Path | str,
+    *,
+    for_agent: str | None = None,
+    unread_only: bool = False,
+    kind: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+    since_ts: str | None = None,
+    archive_id: str | None = None,
+) -> dict[str, Any]:
+    """Read messages plus pagination & archive metadata so callers know what is below the fold."""
+    norm_kind: str | None = None
+    if kind is not None and str(kind).strip():
+        norm_kind = str(kind).strip().lower()
+        if norm_kind not in VALID_MESSAGE_KINDS:
+            raise ValueError(f"--kind must be one of {', '.join(VALID_MESSAGE_KINDS)}")
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    if archive_id:
+        all_source = _load_archive_messages_unlocked(bdir, archive_id)
+    else:
+        all_source = _load_messages_unlocked(bdir) if _messages_path(bdir).is_file() else []
+    cursors = _load_cursors_unlocked(bdir)
+    cursor_ts: str | None = None
+    cursor_id: str | None = None
+    if unread_only and for_agent and not archive_id:
+        cur = cursors.get(for_agent.strip()) or {}
+        cursor_ts = cur.get("last_read_ts")
+        cursor_id = cur.get("last_read_id")
+
+    matched: list[dict[str, Any]] = []
+    for msg in all_source:
+        if for_agent and not _message_targets_agent(msg, for_agent):
+            continue
+        if for_agent and unread_only and msg.get("from_agent") == for_agent.strip():
+            continue
+        if norm_kind and str(msg.get("kind") or "note").lower() != norm_kind:
+            continue
+        ts = str(msg.get("ts") or "")
+        mid = str(msg.get("id") or "")
+        if since_ts and ts <= since_ts:
+            continue
+        if unread_only and cursor_ts:
+            if ts < cursor_ts or (ts == cursor_ts and cursor_id and mid <= cursor_id):
+                continue
+        matched.append(msg)
+
+    lim = max(1, int(limit))
+    off = max(0, int(offset))
+    end = max(0, len(matched) - off) if off > 0 else len(matched)
+    start = max(0, end - lim)
+    page = matched[start:end]
+    archives = list_archives(root)
+    return {
+        "source": archive_id or "active",
+        "messages": page,
+        "returned": len(page),
+        "total_matched": len(matched),
+        "older_below_fold": start,
+        "offset": off,
+        "limit": lim,
+        "next_offset": (off + len(page)) if start > 0 else None,
+        "archived_chunks": len(archives),
+        "archived_messages": sum(int(a.get("count") or 0) for a in archives),
+        "archive_index_path": f"{BOARD_DIR_NAME}/archive/index.json",
+    }
+
+
+def list_archives(repo_root: Path | str) -> list[dict[str, Any]]:
+    """Return board archive metadata entries newest-first."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    entries = _load_archive_index_unlocked(bdir)
+    entries.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")), reverse=True)
+    return entries
+
+
+def read_archive(
+    repo_root: Path | str,
+    archive_id: str,
+    *,
+    limit: int = 100,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Read paginated messages from an archived board session."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    all_msgs = _load_archive_messages_unlocked(bdir, archive_id)
+    index = _load_archive_index_unlocked(bdir)
+    meta = next((r for r in index if r.get("id") == archive_id), {"id": archive_id, "count": len(all_msgs)})
+    lim = max(1, int(limit))
+    off = max(0, int(offset))
+    end = max(0, len(all_msgs) - off)
+    start = max(0, end - lim)
+    return {
+        "archive": meta,
+        "total": len(all_msgs),
+        "offset": off,
+        "limit": lim,
+        "messages": all_msgs[start:end],
+    }
+
+
+def search_messages(
+    repo_root: Path | str,
+    query: str,
+    *,
+    include_archive: bool = True,
+    kind: str | None = None,
+    limit: int = 30,
+) -> list[dict[str, Any]]:
+    """Search active board messages and (optionally) all archived board logs newest-first."""
+    clean_q = str(query or "").strip()
+    if not clean_q:
+        return []
+    norm_kind: str | None = None
+    if kind is not None and str(kind).strip():
+        norm_kind = str(kind).strip().lower()
+        if norm_kind not in VALID_MESSAGE_KINDS:
+            raise ValueError(f"--kind must be one of {', '.join(VALID_MESSAGE_KINDS)}")
+    tokens = [t for t in re.findall(r"[a-z0-9_./:-]+", clean_q.lower()) if t]
+    if not tokens:
+        return []
+
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    sources: list[tuple[str, list[dict[str, Any]]]] = [("active", _load_messages_unlocked(bdir))]
+    if include_archive:
+        for arc in list_archives(root):
+            aid = str(arc.get("id") or "")
+            if _ARCHIVE_ID_RE.fullmatch(aid):
+                try:
+                    sources.append((aid, _load_archive_messages_unlocked(bdir, aid)))
+                except ValueError:
+                    continue
+
+    hits: list[dict[str, Any]] = []
+    for src_id, msgs in sources:
+        for m in reversed(msgs):
+            if norm_kind and str(m.get("kind") or "note").lower() != norm_kind:
+                continue
+            hay = " ".join([
+                str(m.get("id") or ""),
+                str(m.get("from_agent") or ""),
+                str(m.get("to") or ""),
+                str(m.get("kind") or ""),
+                str(m.get("epic") or ""),
+                str(m.get("card") or ""),
+                " ".join(str(p) for p in (m.get("paths") or [])),
+                str(m.get("message") or ""),
+            ]).lower()
+            if all(tok in hay for tok in tokens):
+                row = dict(m)
+                row["source"] = src_id
+                hits.append(row)
+                if len(hits) >= max(1, int(limit)):
+                    return hits
+    return hits
+
+
+def archive_board(
+    repo_root: Path | str,
+    *,
+    reason: str = "Started fresh board session",
+    archived_by: str = "owner",
+    epic: str | None = None,
+    clear_released_presence: bool = True,
+) -> dict[str, Any]:
+    """Non-destructively archive active board messages into ``.eos-board/archive/<epic>/`` and clear the live stream.
+
+    Never deletes active sessions or active reservations. When ``clear_released_presence`` is True,
+    clears stale ``released`` / ``offline`` presence entries so the fresh board starts clean.
+    """
+    root = resolve_primary_repo_root(repo_root)
+    now = _utc_now()
+    with board_lock(root) as bdir:
+        messages = _load_messages_unlocked(bdir)
+        archive_meta: dict[str, Any] | None = None
+        if messages:
+            archive_meta = _write_archive_chunk_unlocked(
+                bdir,
+                messages,
+                reason=reason or "Started fresh board session",
+                archived_by=archived_by or "owner",
+                epic=epic,
+            )
+            atomic_write_text(_messages_path(bdir), "", encoding="utf-8")
+            _save_cursors_unlocked(bdir, {})
+
+        sessions = _load_presence_unlocked(bdir)
+        cleared_released = 0
+        if clear_released_presence and sessions:
+            kept: dict[str, dict[str, Any]] = {}
+            for k, rec in sessions.items():
+                if rec.get("status") in ("released", "offline"):
+                    cleared_released += 1
+                else:
+                    kept[k] = rec
+            if cleared_released:
+                _save_presence_unlocked(bdir, kept)
+                sessions = kept
+
+        active_res = [r for r in _load_reservations_unlocked(bdir).values() if _is_reservation_active(r, now)]
+        active_sess = [r for r in sessions.values() if r.get("status") == "active"]
+        return {
+            "ok": True,
+            "archive": archive_meta,
+            "archive_id": archive_meta["id"] if archive_meta else None,
+            "archived_messages": len(messages),
+            "cleared_released_sessions": cleared_released,
+            "remaining_active_sessions": len(active_sess),
+            "remaining_reservations": len(active_res),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Emergency Interrupt / Pause & Resume Control (.eos-board/control.json)
+# ---------------------------------------------------------------------------
+
+
+def get_control_state(repo_root: Path | str) -> dict[str, Any]:
+    """Return the current Metaswarm pause/resume control state."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    return _load_control_unlocked(bdir)
+
+
+def ensure_not_paused(repo_root: Path | str, *, action: str = "claim new work") -> None:
+    """Raise ``BoardPausedError`` if an owner emergency pause is currently active."""
+    ctrl = get_control_state(repo_root)
+    if ctrl.get("paused"):
+        who = ctrl.get("paused_by") or "owner"
+        reason = ctrl.get("reason") or "Emergency pause active"
+        ts = ctrl.get("paused_at") or ""
+        when = f" ({ts})" if ts else ""
+        raise BoardPausedError(
+            f"METASWARM PAUSED BY {who.upper()}{when}: {reason}. "
+            f"Cannot {action} until resumed (`epic.py board resume`). "
+            f"Finish your current atomic step cleanly, post a check-in on the board, and hold for instructions."
+        )
+
+
+def format_pause_banner(control: dict[str, Any] | None) -> list[str]:
+    """Return loud CLI warning lines when the Metaswarm is paused, else ``[]``."""
+    if not control or not control.get("paused"):
+        return []
+    who = str(control.get("paused_by") or "owner").upper()
+    reason = str(control.get("reason") or "Hold for further instructions").strip()
+    ts = str(control.get("paused_at") or "").strip()
+    when = f" ({ts})" if ts else ""
+    return [
+        f"⏸ METASWARM PAUSED BY {who}{when}: {reason}",
+        "  Action required: finish your current atomic step cleanly, do NOT claim new cards or reservations,",
+        "  post a brief status check-in (`epic.py board post`), and hold until `epic.py board resume`.",
+    ]
+
+
+def pause_board(
+    repo_root: Path | str,
+    *,
+    message: str,
+    by: str = "owner",
+    post_broadcast: bool = True,
+    transport: BoardTransport | None = None,
+) -> dict[str, Any]:
+    """Activate an emergency Metaswarm pause and broadcast a high-priority warning to ``@all``."""
+    clean_msg = str(message or "").strip()
+    if not clean_msg:
+        raise ValueError("A pause reason/message is required when pausing swarms")
+    clean_by = str(by or "owner").strip() or "owner"
+    root = resolve_primary_repo_root(repo_root)
+    now_str = _utc_iso()
+    with board_lock(root) as bdir:
+        ctrl = _load_control_unlocked(bdir)
+        ctrl.update({
+            "paused": True,
+            "reason": clean_msg,
+            "paused_by": clean_by,
+            "paused_at": now_str,
+            "updated_at": now_str,
+        })
+        _save_control_unlocked(bdir, ctrl)
+    entry: dict[str, Any] | None = None
+    if post_broadcast:
+        entry = post_message(
+            root,
+            from_agent=clean_by,
+            to="@all",
+            kind="warning",
+            message=f"⏸ PAUSE REQUESTED BY {clean_by.upper()}: {clean_msg} — finish your current atomic step cleanly and hold for further instructions.",
+            tool="dashboard" if clean_by.lower() == "owner" else "cli",
+            update_presence=False,
+            transport=transport,
+        )
+    return {"control": ctrl, "broadcast": entry}
+
+
+def resume_board(
+    repo_root: Path | str,
+    *,
+    message: str = "",
+    by: str = "owner",
+    post_broadcast: bool = True,
+    transport: BoardTransport | None = None,
+) -> dict[str, Any]:
+    """Lift an active Metaswarm pause and broadcast a resume note to ``@all``."""
+    clean_msg = str(message or "").strip()
+    clean_by = str(by or "owner").strip() or "owner"
+    root = resolve_primary_repo_root(repo_root)
+    now_str = _utc_iso()
+    with board_lock(root) as bdir:
+        ctrl = _load_control_unlocked(bdir)
+        ctrl.update({
+            "paused": False,
+            "resumed_by": clean_by,
+            "resumed_at": now_str,
+            "resume_message": clean_msg,
+            "updated_at": now_str,
+        })
+        _save_control_unlocked(bdir, ctrl)
+    entry: dict[str, Any] | None = None
+    if post_broadcast:
+        body = f"▶ PAUSE LIFTED BY {clean_by.upper()}: {clean_msg}" if clean_msg else f"▶ PAUSE LIFTED BY {clean_by.upper()}: Resume normal work."
+        entry = post_message(
+            root,
+            from_agent=clean_by,
+            to="@all",
+            kind="note",
+            message=body,
+            tool="dashboard" if clean_by.lower() == "owner" else "cli",
+            update_presence=False,
+            transport=transport,
+        )
+    return {"control": ctrl, "broadcast": entry}
 
 
 def ack_messages(repo_root: Path | str, *, agent: str, up_to_id: str | None = None) -> dict[str, str]:
@@ -830,6 +1442,9 @@ def reserve_epic(
     expires = now + timedelta(seconds=ttl)
 
     with board_lock(root) as bdir:
+        ctrl = _load_control_unlocked(bdir)
+        if ctrl.get("paused"):
+            ensure_not_paused(root, action="reserve a new epic number")
         used = _scan_existing_epic_numbers(root, specs_root=specs_root)
         reservations = _load_reservations_unlocked(bdir)
         for k, rec in reservations.items():
@@ -917,6 +1532,9 @@ def reserve_card(
     card_num_re = re.compile(rf"^{re.escape(clean_stage)}-(\d+)$", re.IGNORECASE)
 
     with board_lock(root) as bdir:
+        ctrl = _load_control_unlocked(bdir)
+        if ctrl.get("paused"):
+            ensure_not_paused(root, action="reserve a new card ID")
         used: set[int] = set()
         if work_dir.is_dir():
             for md in work_dir.glob("*.md"):
@@ -1000,6 +1618,9 @@ def reserve_paths(
     expires = now + timedelta(seconds=ttl)
 
     with board_lock(root) as bdir:
+        ctrl = _load_control_unlocked(bdir)
+        if ctrl.get("paused"):
+            ensure_not_paused(root, action="reserve paths")
         reservations = _load_reservations_unlocked(bdir)
         # 1. Check active path reservations held by other agents
         for req in norm_paths:
@@ -1079,6 +1700,9 @@ def unreserve(
     root = resolve_primary_repo_root(repo_root)
 
     with board_lock(root) as bdir:
+        ctrl = _load_control_unlocked(bdir)
+        if ctrl.get("paused"):
+            ensure_not_paused(root, action="reserve paths")
         reservations = _load_reservations_unlocked(bdir)
         actual_key: str | None = None
         if clean_key in reservations:
@@ -1174,27 +1798,34 @@ def active_peer_summary(
     ``for_agent``). Solo runs remain completely quiet.
     """
     active = list_presence(repo_root, ttl_seconds=ttl_seconds, include_inactive=False)
+    control = get_control_state(repo_root)
     clean_for = (for_agent or "").strip() or None
     peers = [r for r in active if not clean_for or r.get("agent") != clean_for]
     unread = read_messages(repo_root, for_agent=clean_for, unread_only=True, limit=10) if clean_for else []
     if not clean_for and len(active) >= 2:
         unread = read_messages(repo_root, limit=5)
     distinct_agents = {str(r.get("agent") or r.get("key")) for r in active}
-    should_surface = (len(distinct_agents) >= 2) or (bool(clean_for) and (bool(peers) or bool(unread)))
+    should_surface = (
+        bool(control.get("paused"))
+        or (len(distinct_agents) >= 2)
+        or (bool(clean_for) and (bool(peers) or bool(unread)))
+    )
     return {
         "active_count": len(active),
         "active": active,
         "peers": peers,
         "unread": unread,
+        "control": control,
         "should_surface": should_surface,
     }
 
 
 def format_peer_banner(summary: dict[str, Any]) -> list[str]:
-    """Format a compact CLI banner for active peer sessions and unread cross-session messages."""
+    """Format a compact CLI banner for emergency pauses, active peer sessions, and unread messages."""
     if not summary.get("should_surface"):
         return []
     lines: list[str] = []
+    lines.extend(format_pause_banner(summary.get("control")))
     active = summary.get("active") or []
     if active:
         lines.append(f"ACTIVE CROSS-SESSION PRESENCE ({len(active)}):")
@@ -1219,6 +1850,29 @@ def format_peer_banner(summary: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _compute_board_hash(
+    presence: list[dict[str, Any]],
+    recently_completed: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    reservations: list[dict[str, Any]],
+    control: dict[str, Any],
+    archives: list[dict[str, Any]],
+) -> str:
+    payload = json.dumps(
+        {
+            "p": [(p.get("key"), p.get("status"), p.get("card"), p.get("last_seen"), p.get("owns_paths")) for p in presence],
+            "c": [(p.get("key"), p.get("last_card"), p.get("released_at") or p.get("last_seen")) for p in recently_completed],
+            "m": [m.get("id") for m in messages],
+            "r": [(r.get("key"), r.get("agent"), r.get("expires_at")) for r in reservations],
+            "ctrl": (bool(control.get("paused")), control.get("updated_at"), control.get("reason")),
+            "a": [a.get("id") for a in archives],
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()[:12]
+
+
 def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
     if not seed_file.is_file():
         return None
@@ -1233,15 +1887,28 @@ def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
         p.setdefault("role", "standalone")
         p.setdefault("is_active", True)
         p.setdefault("status", "active")
+    completed = [dict(p) for p in (data.get("recently_completed") or []) if isinstance(p, dict)]
     messages = [dict(m) for m in (data.get("messages") or []) if isinstance(m, dict)]
     reservations = [dict(r) for r in (data.get("reservations") or []) if isinstance(r, dict)]
     for r in reservations:
         r.setdefault("is_active", True)
+    control = _default_control_state()
+    if isinstance(data.get("control"), dict):
+        control.update({k: data["control"][k] for k in control if k in data["control"]})
+    archives = [dict(a) for a in (data.get("archives") or []) if isinstance(a, dict)]
     return {
         "active_count": sum(1 for p in presence if p.get("is_active")),
         "presence": presence,
+        "recently_completed": completed,
         "messages": messages,
+        "total_messages": len(messages),
+        "has_more_active": False,
         "reservations": reservations,
+        "control": control,
+        "archives": archives,
+        "archived_messages_count": sum(int(a.get("count") or 0) for a in archives),
+        "archive_index_path": f"{BOARD_DIR_NAME}/archive/index.json",
+        "board_hash": _compute_board_hash(presence, completed, messages, reservations, control, archives),
     }
 
 
@@ -1260,14 +1927,28 @@ def collect_board_snapshot(
         seeded = _load_seed_board(sf)
         if seeded is not None:
             return seeded
-    active = list_presence(repo_root, ttl_seconds=ttl_seconds, include_inactive=False)
-    messages = read_messages(repo_root, limit=message_limit)
-    reservations = list_reservations(repo_root, include_expired=False)
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    active = list_presence(root, ttl_seconds=ttl_seconds, include_inactive=False)
+    completed = list_completed_presence(root)
+    all_active_msgs = _load_messages_unlocked(bdir) if _messages_path(bdir).is_file() else []
+    messages = all_active_msgs[-max(1, message_limit):]
+    reservations = list_reservations(root, include_expired=False)
+    control = _load_control_unlocked(bdir)
+    archives = list_archives(root)
     return {
         "active_count": len(active),
         "presence": active,
+        "recently_completed": completed,
         "messages": messages,
+        "total_messages": len(all_active_msgs),
+        "has_more_active": len(all_active_msgs) > len(messages),
         "reservations": reservations,
+        "control": control,
+        "archives": archives,
+        "archived_messages_count": sum(int(a.get("count") or 0) for a in archives),
+        "archive_index_path": f"{BOARD_DIR_NAME}/archive/index.json",
+        "board_hash": _compute_board_hash(active, completed, messages, reservations, control, archives),
     }
 
 
@@ -1288,7 +1969,7 @@ def _git_plumbing(repo_root: Path, args: list[str], *, stdin_bytes: bytes | None
 def _read_git_ref_board(
     repo_root: Path,
     ref: str,
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, dict[str, Any]]]:
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     pres_proc = _git_plumbing(repo_root, ["show", f"{ref}:presence.json"])
     sessions: dict[str, dict[str, Any]] = {}
     if pres_proc.returncode == 0:
@@ -1325,7 +2006,26 @@ def _read_git_ref_board(
         except json.JSONDecodeError:
             reservations = {}
 
-    return sessions, messages, reservations
+    ctrl_proc = _git_plumbing(repo_root, ["show", f"{ref}:control.json"])
+    control = _default_control_state()
+    if ctrl_proc.returncode == 0:
+        try:
+            loaded_c = json.loads(ctrl_proc.stdout.decode("utf-8", errors="replace"))
+            if isinstance(loaded_c, dict):
+                control.update({k: loaded_c[k] for k in control if k in loaded_c})
+                control["paused"] = bool(control.get("paused"))
+        except json.JSONDecodeError:
+            control = _default_control_state()
+
+    return sessions, messages, reservations, control
+
+
+def _merge_control(local: dict[str, Any], remote: dict[str, Any]) -> dict[str, Any]:
+    l_ts = str(local.get("updated_at") or "")
+    r_ts = str(remote.get("updated_at") or "")
+    if r_ts and (not l_ts or r_ts > l_ts):
+        return dict(remote)
+    return dict(local)
 
 
 def _merge_presence(
@@ -1436,9 +2136,11 @@ def _write_git_ref_snapshot(
     sessions: dict[str, dict[str, Any]],
     messages: list[dict[str, Any]],
     reservations: dict[str, dict[str, Any]] | None = None,
+    control: dict[str, Any] | None = None,
     parent_sha: str | None = None,
 ) -> str:
     res_map = reservations or {}
+    ctrl_obj = control or _default_control_state()
     pres_bytes = (
         json.dumps({"schema_version": 1, "updated_at": _utc_iso(), "sessions": sessions}, indent=2, ensure_ascii=False)
         + "\n"
@@ -1450,6 +2152,7 @@ def _write_git_ref_snapshot(
         json.dumps({"schema_version": 1, "updated_at": _utc_iso(), "reservations": res_map}, indent=2, ensure_ascii=False)
         + "\n"
     ).encode("utf-8")
+    ctrl_bytes = (json.dumps(ctrl_obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
     b_pres = _git_plumbing(repo_root, ["hash-object", "-w", "--stdin"], stdin_bytes=pres_bytes)
     if b_pres.returncode != 0:
@@ -1460,11 +2163,16 @@ def _write_git_ref_snapshot(
     b_res = _git_plumbing(repo_root, ["hash-object", "-w", "--stdin"], stdin_bytes=res_bytes)
     if b_res.returncode != 0:
         raise RuntimeError(f"git hash-object reservations failed: {b_res.stderr.decode(errors='replace')}")
+    b_ctrl = _git_plumbing(repo_root, ["hash-object", "-w", "--stdin"], stdin_bytes=ctrl_bytes)
+    if b_ctrl.returncode != 0:
+        raise RuntimeError(f"git hash-object control failed: {b_ctrl.stderr.decode(errors='replace')}")
 
     pres_oid = b_pres.stdout.decode().strip()
     msg_oid = b_msg.stdout.decode().strip()
     res_oid = b_res.stdout.decode().strip()
+    ctrl_oid = b_ctrl.stdout.decode().strip()
     tree_input = (
+        f"100644 blob {ctrl_oid}\tcontrol.json\n"
         f"100644 blob {msg_oid}\tmessages.jsonl\n"
         f"100644 blob {pres_oid}\tpresence.json\n"
         f"100644 blob {res_oid}\treservations.json\n"
@@ -1518,6 +2226,7 @@ def sync_git_ref(
         local_sessions = _load_presence_unlocked(bdir)
         local_messages = _load_messages_unlocked(bdir)
         local_reservations = _load_reservations_unlocked(bdir)
+        local_control = _load_control_unlocked(bdir)
 
         if transport is not None:
             t_sessions, t_messages = transport.pull_remote()
@@ -1535,10 +2244,11 @@ def sync_git_ref(
                     rev = _git_plumbing(root, ["rev-parse", "--verify", remote_tracking])
                     if rev.returncode == 0:
                         remote_sha = rev.stdout.decode().strip()
-                        r_sessions, r_messages, r_reservations = _read_git_ref_board(root, remote_tracking)
+                        r_sessions, r_messages, r_reservations, r_control = _read_git_ref_board(root, remote_tracking)
                         local_sessions = _merge_presence(local_sessions, r_sessions)
                         local_messages = _merge_messages(local_messages, r_messages)
                         local_reservations, conflicts = _merge_reservations(local_reservations, r_reservations)
+                        local_control = _merge_control(local_control, r_control)
                         for c in conflicts:
                             if c not in all_conflicts:
                                 all_conflicts.append(c)
@@ -1546,6 +2256,7 @@ def sync_git_ref(
             _save_presence_unlocked(bdir, local_sessions)
             _save_messages_unlocked(bdir, local_messages)
             _save_reservations_unlocked(bdir, local_reservations)
+            _save_control_unlocked(bdir, local_control)
 
             if pull_only:
                 break
@@ -1561,6 +2272,7 @@ def sync_git_ref(
                 local_sessions,
                 local_messages,
                 local_reservations,
+                local_control,
                 parent_sha=parent,
             )
             p_proc = _git_plumbing(root, ["push", remote, f"{ref}:{ref}"])
@@ -1579,5 +2291,6 @@ def sync_git_ref(
             "sessions": len(local_sessions),
             "messages": len(local_messages),
             "reservations": len(local_reservations),
+            "paused": bool(local_control.get("paused")),
             "reservation_conflicts": all_conflicts,
         }

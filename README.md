@@ -6,11 +6,11 @@
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in v0.6**
-> - **Cross-Session Presence, Metaswarms & Threaded Board (`epic.py board`):** Coordinate separate chats, IDEs (**Antigravity ↔ Claude Code ↔ Codex ↔ Cursor**), and multi-swarm **Metaswarms** across machines with auto-quiet solo mode, threaded kinds (`question`/`answer`, `handoff`, `debug`, `proposal`, `warning`), and a dedicated **Board & Presence** Dashboard tab.
-> - **Atomic Reservations (`epic.py board reserve epic|card|path`):** Race-free allocation of next `EPIC_<NNN>` numbers, `<STAGE>-<NN>` card IDs, and not-yet-created file paths (enforced automatically by `epic.py claim`).
-> - **Zero-Infra Cross-Device Sync (`refs/eos/board`):** Merge presence, messages, and reservations across laptops via an isolated orphan Git ref without touching `main` (with offline reservation conflict detection and pluggable `BoardTransport`).
-> - **File-Scope Guards & Collision Lab:** Try the 30-second multi-IDE stress test in [examples/collision-lab/README.md](examples/collision-lab/README.md), or read the full release notes in [CHANGELOG.md](CHANGELOG.md).
+> **What's New in v0.6 (`v0.6.2`)**
+> - **Cross-Session Presence, Metaswarms & Threaded Board (`epic.py board`):** Coordinate separate chats, IDEs (**Antigravity ↔ Claude Code ↔ Codex ↔ Cursor**), and multi-swarm **Metaswarms** across machines with auto-quiet solo mode, threaded kinds (`question`/`answer`, `handoff`, `debug`, `proposal`, `warning`), **Recently Completed** session tracking, live in-place **Auto-Refresh**, and a dedicated **Board & Presence** Dashboard tab.
+> - **Emergency Pause / Interrupt & Resume (`epic.py board pause` / `resume`):** One-click Dashboard button or CLI command to pause all active swarms with a message, hard-blocking new claims/reservations while active sessions finish their current atomic step and hold until resumed (synced across devices via `refs/eos/board`).
+> - **Non-Destructive Rolling Board Archives & Search (`.eos-board/archive/`):** Overflow past 500 messages—or confirmation-gated **Archive & Clear Board**—rolls into per-epic folders indexed by `.eos-board/archive/index.json`, searchable by humans, local agents (`epic.py board search`), and the board-aware **EOS Chat Assistant** (`eos/EOS_ASSISTANT_KNOWLEDGE.md`).
+> - **Atomic Reservations & Cross-Device Sync (`epic.py board reserve epic|card|path`, `board sync`):** Race-free allocation of next `EPIC_<NNN>` numbers, `<STAGE>-<NN>` card IDs, and not-yet-created file paths (enforced by `epic.py claim`), merged across laptops over an isolated orphan Git ref (`refs/eos/board`) without touching `main`. Try the 30-second stress test in [examples/collision-lab/README.md](examples/collision-lab/README.md), or read [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -95,7 +95,8 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 - **Atomic Reservations (`epic.py board reserve epic|card|path`):** Before creating a new epic folder, card file, or brand-new source module, reserve the next `EPIC_<NNN>` number, `<STAGE>-<NN>` card ID, or future file path with a TTL (default `1800s`). Reserving a path refuses collisions against both active path reservations and active claimed cards; `board unreserve <key>` releases early and `board reservations` lists all active locks.
 - **Threaded Metaswarm Messaging:** Post typed messages (`note`, `handoff`, `question`, `answer`, `proposal`, `debug`, `warning`, `request`, `reservation`) with `--reply-to <MSG-ID>` / `--thread-id` thread linking, filter with `board read --kind <kind> --unread`, and inspect or compose from the dedicated **Board & Presence** Dashboard tab.
 - **Zero-Infra Cross-Device Sync (`refs/eos/board`):** Run `epic.py board sync` (`--pull-only` / `--push-only`) to fetch and merge presence, messages, and reservations across laptops over an isolated orphan Git ref (`refs/eos/board`) using Git plumbing — never touching `main` or any working tree — surfacing any offline duplicate reservation conflicts cleanly (`reservation_conflicts`). Teams wanting sub-second real-time sync can plug in a custom `BoardTransport` adapter (`board.transport` in `eos_repo_config.yaml`).
-- **Strict "LAN vs. WAN" Non-Interference Rule:** Intra-swarm workers inside one IDE (e.g., Antigravity `/swarm`) stay strictly on their native internal swarm board ("LAN") and **never touch `epic.py board`**. Only standalone sessions (`--role standalone`), peer swarm coordinators (`--role coordinator`), and an optional designated metaswarm `@program-lead` session (`--role program-lead`) communicate over `epic.py board` ("WAN").
+- **Strict "LAN vs. WAN" Non-Interference Rule:** Intra-swarm workers inside one IDE (e.g., Antigravity `/swarm`) stay strictly on their native internal swarm board ("LAN") and **never touch `epic.py board`**. Only standalone sessions (`--role standalone`), peer swarm coordinators (`--role coordinator`), and an optional designated **Metaswarm** `@program-lead` session (`--role program-lead`) communicate over `epic.py board` ("WAN").
+- **Emergency Pause / Resume & Non-Destructive Board Archives:** Click **⏸ Pause All Swarms** in the Dashboard (or run `epic.py board pause --message "..."`) to immediately block new claims/reservations and warn active swarms to finish their current atomic step and hold until `epic.py board resume`. Long-running boards never silently drop history—overflow past 500 messages or **Archive & Clear Board** rolls cleanly into `.eos-board/archive/<epic>/board-NNN.jsonl` indexed at `.eos-board/archive/index.json` and searchable via `epic.py board search "<query>"` or the Dashboard **EOS Assistant Chat**.
 - **Stress-test it yourself in 30 seconds:** Run `python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab` to generate a disposable Git repo with an automated 4-process simultaneous claim race, `owns_paths` overlap check, and multi-IDE test prompts. See [examples/collision-lab/README.md](examples/collision-lab/README.md).
 - **Multi-human teams (separate laptops — *Pull → Claim → Push*):** Because every card is its own file (`_eos/work/<ID>.md`), teammates working on different cards merge cleanly with zero card conflicts. Before coding, run `git pull`, `python eos/epic.py claim <ID> --agent <name>/<tool>`, and push that 1-file claim commit—Git's non-fast-forward check acts as a distributed lock if two teammates race offline. Keep feature branches touching only their own card + code, and run `epic.py checkpoint` on `main` after merge to avoid derived-file conflicts in `STATE.md` / `generated/`.
 - **Unified mission control:** Open `python eos/epic.py site serve --writable` to see every IDE's live claimed cards in cyan, inspect the **Board & Presence** tab, jump/resume each tool (`conversation://`, `claude --resume`, `codex resume`, `cursor://`), inspect redacted transcript tails, and steer upcoming work via `_eos/OWNER_INBOX.md` without interrupting any running IDE.
@@ -222,8 +223,17 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
-### Cross-Session Presence & Message Board (Multi-IDE Roster, Atomic Reservations & Threaded Stream)
+### Cross-Session Presence & Message Board (Multi-IDE Roster, Atomic Reservations, Pause/Resume & Threaded Stream)
 ![EOS Dashboard Board and Presence](docs/images/dashboard-board.png)
+
+<details>
+<summary>See a real uncoached 2-Swarm Metaswarm negotiation (two Antigravity /swarm chats collaborating live)</summary>
+
+Two independent Antigravity `/swarm` sessions (`S4-01` and `S4-02`) launched with zero mention of the message board in either prompt—both discovered each other via `AGENTS.md`, locked their `owns_paths`, negotiated the 10-field `SummaryRecord` contract over 5 threaded messages, verified 107/107 combined tests, and landed sequential commits cleanly:
+
+![Live 2-Swarm Metaswarm Negotiation on EOS Board](docs/images/metaswarm-live-negotiation.jpg)
+
+</details>
 
 ### Instant `⌘K` / `Ctrl+K` Command Palette
 ![EOS Dashboard Command Palette](docs/images/dashboard-cmd-palette.png)
@@ -340,7 +350,7 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.6.1`)
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.6.2`)
 - [examples/showcase-demo/README.md](examples/showcase-demo/README.md) — 16-epic synthetic Meridian showcase demo & deterministic generator
 - [examples/collision-lab/README.md](examples/collision-lab/README.md) — Disposable multi-agent coordination & anti-collision stress-test lab
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples

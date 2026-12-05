@@ -75,6 +75,11 @@ def render_site_html(
         "transcript_api": "/api/transcript" if live_api_url else None,
         "board_api": "/api/board" if live_api_url else None,
         "board_post_api": "/api/board/post" if (writable and live_api_url) else None,
+        "board_search_api": "/api/board/search" if live_api_url else None,
+        "board_archive_read_api": "/api/board/archive" if live_api_url else None,
+        "board_pause_api": "/api/board/pause" if (writable and live_api_url) else None,
+        "board_resume_api": "/api/board/resume" if (writable and live_api_url) else None,
+        "board_archive_api": "/api/board/archive" if (writable and live_api_url) else None,
     }
 
     rendered = template.replace("__EOS_PAGE_TITLE__", page_title)
@@ -253,6 +258,48 @@ def create_live_server(
                 payload = eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)
                 self._send_json(200, payload, head_only=head_only)
                 return
+            if parsed.path == "/api/board/search":
+                q = (qs.get("q") or [""])[0]
+                kind_f = (qs.get("kind") or [""])[0].strip() or None
+                inc_arc = (qs.get("include_archive") or ["1"])[0].lower() not in ("0", "false", "no")
+                raw_lim = (qs.get("limit") or ["40"])[0]
+                try:
+                    lim = max(1, min(int(raw_lim), 100))
+                except ValueError:
+                    lim = 40
+                try:
+                    hits = eos_board.search_messages(
+                        repo_root,
+                        q,
+                        include_archive=inc_arc,
+                        kind=kind_f,
+                        limit=lim,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_board_search", "message": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(200, {"query": q, "include_archive": inc_arc, "count": len(hits), "hits": hits}, head_only=head_only)
+                return
+            if parsed.path == "/api/board/archive":
+                arc_id = (qs.get("id") or [""])[0].strip()
+                if not arc_id:
+                    self._send_json(200, {"archives": eos_board.list_archives(repo_root)}, head_only=head_only)
+                    return
+                try:
+                    lim = max(1, min(int((qs.get("limit") or ["100"])[0]), 250))
+                except ValueError:
+                    lim = 100
+                try:
+                    off = max(0, int((qs.get("offset") or ["0"])[0]))
+                except ValueError:
+                    off = 0
+                try:
+                    data = eos_board.read_archive(repo_root, arc_id, limit=lim, offset=off)
+                except ValueError as exc:
+                    self._send_json(404, {"error": "archive_not_found", "message": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(200, data, head_only=head_only)
+                return
             if parsed.path == "/api/transcript":
                 uid = (qs.get("uid") or [""])[0]
                 raw_lim = (qs.get("limit") or ["15"])[0]
@@ -414,6 +461,78 @@ def create_live_server(
                 self._send_json(
                     200,
                     {"ok": True, "entry": entry, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                )
+                return
+
+            if parsed.path == "/api/board/pause":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to pause swarms."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    res = eos_board.pause_board(
+                        repo_root,
+                        message=str(body.get("message") or ""),
+                        by=str(body.get("by") or "owner").strip() or "owner",
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_pause", "message": str(exc)})
+                    return
+                _invalidate_cache()
+                self._send_json(
+                    200,
+                    {"ok": True, **res, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                )
+                return
+
+            if parsed.path == "/api/board/resume":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to resume swarms."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                res = eos_board.resume_board(
+                    repo_root,
+                    message=str(body.get("message") or ""),
+                    by=str(body.get("by") or "owner").strip() or "owner",
+                )
+                _invalidate_cache()
+                self._send_json(
+                    200,
+                    {"ok": True, **res, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                )
+                return
+
+            if parsed.path == "/api/board/archive":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to archive the board."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                if not body.get("confirm"):
+                    self._send_json(400, {"error": "confirmation_required", "message": "Archiving requires explicit confirmation (`confirm: true`)."})
+                    return
+                res = eos_board.archive_board(
+                    repo_root,
+                    reason=str(body.get("reason") or "Archived from EOS Dashboard"),
+                    archived_by=str(body.get("archived_by") or "owner").strip() or "owner",
+                    epic=str(body.get("epic") or "").strip() or None,
+                    clear_released_presence=bool(body.get("clear_released_presence", True)),
+                )
+                _invalidate_cache()
+                self._send_json(
+                    200,
+                    {"ok": True, **res, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
                 )
                 return
 

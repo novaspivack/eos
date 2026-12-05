@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.2 — 2026-12-05
+
+Polishes **Metaswarms** live operations and Dashboard usability following live uncoached multi-swarm validation:
+
+- **Emergency Pause / Interrupt & Resume (`epic.py board pause` / `resume` / `status`):**
+  - Persists durable Metaswarm control state in `.eos-board/control.json` and syncs it across devices over `refs/eos/board`.
+  - Pausing broadcasts a high-priority `warning` to `@all`, hard-refuses new `epic.py claim` and `epic.py board reserve` calls (`BoardPausedError`), and prints a loud `⏸ METASWARM PAUSED BY ...` banner on `ready`, `brief`, `release`, `checkpoint`, and `board read` so running swarms finish their current atomic step cleanly and hold for instructions.
+  - Adds **⏸ Pause All Swarms** / **▶ Resume Swarms** controls and prominent paused banners on both **Overview** and **Board & Presence** in `--writable` mode, plus safe Chat Assistant proposals (`pause_board` / `resume_board`).
+- **Non-Destructive Rolling Board Archives, Below-the-Fold Pagination & Search (`.eos-board/archive/`):**
+  - Replaces silent truncation past `MAX_BOARD_MESSAGES = 500` with automatic rolling archive chunks stored in per-epic/session folders (`.eos-board/archive/<epic>/board-NNN.jsonl`) indexed by a top-level manifest (`.eos-board/archive/index.json`).
+  - Adds `epic.py board archive --confirm` (and a confirmation-gated **Archive & Clear Board** modal in the Dashboard) to snapshot active messages non-destructively and optionally clear stale `released` sessions while keeping active sessions and reservations intact.
+  - Adds `epic.py board archives`, `epic.py board search "<query>"`, `epic.py board read --offset N --archive board-NNN` (with explicit "below the fold" & archive counts), plus `GET /api/board/search`, `GET /api/board/archive`, and an inline Archive selector + Search bar in **Board & Presence**.
+- **Live Auto-Refresh Without Full-Page Reload & Settings Modal Fix:**
+  - Fixes a `ReferenceError` in `openSettingsModal()` (`openDialogSafe` → `inspectorDialog.showModal()`) so the **Settings** button opens cleanly during live runs.
+  - Includes deterministic `board_hash` inside `snapshot_hash` (`framework/streams.py`) and adds lightweight 3-second in-place Board & Presence polling (`GET /api/board`) that preserves unsent compose drafts and cursor focus, controlled by a persisted **Auto-Refresh** toggle checkbox.
+- **Clear Swarm Completion Visibility (`Recently Completed / Released`):**
+  - Fixes `post_message()` so posting a final `handoff` after `release` (or passing `--done`) preserves `status: released` and `last_card` instead of re-activating the session, and prevents human Dashboard `owner` posts from appearing as active agent sessions.
+  - Renders a **Recently Completed / Released Sessions** table and a green `✓ All sessions finished` badge on **Board & Presence**.
+- **EOS Assistant Knowledge, Board-Aware Chat & Version Parity (`framework/eos_version.py` + `framework/EOS_ASSISTANT_KNOWLEDGE.md`):**
+  - Ships `framework/EOS_ASSISTANT_KNOWLEDGE.md` (copied into `eos/` on every install and `--upgrade`) documenting the current EOS version, Metaswarms, storage map, and archive lookup commands, referenced directly in `EOS_AGENT_RULES.md` and `AGENTS.example.md`.
+  - Wires live `snapshot["board"]`, archived board search hits, `EOS_ASSISTANT_KNOWLEDGE.md`, and `EOS_VERSION` (`epic.py --version`) into both `$0` local chat and BYO-LLM chat (`framework/eos_control.py`), with a standing maintenance rule in `AGENTS.md` and automated version-parity tests.
+
 ## 0.6.1 — 2026-12-05
 
 Expands the Cross-Session Presence & Message Board with TTL-backed atomic reservations, rich threaded cross-swarm collaboration, a dedicated `Board & Presence` Dashboard tab, and refreshed Meridian showcase assets:

@@ -2053,6 +2053,38 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
                 "message": "Running 10k-span/s chaos soak against local Postgres on linux-dev-tomas for the next 90s; hold integration tests targeting shared port 5432 until green.",
             },
         ],
+        "recently_completed": [
+            {
+                "key": "antigravity-sec-1@mac-studio-mira:ag-sec-31e8",
+                "agent": "antigravity-sec-1",
+                "role": "coordinator",
+                "tool": "antigravity",
+                "user": "mira-chen",
+                "host": "mac-studio-mira",
+                "epic": "EPIC_015_SEC",
+                "last_card": "S2-04",
+                "status": "released",
+                "is_active": False,
+                "age_seconds": 380,
+                "note": "Released S2-04 (done): mTLS rotation + RBAC fuzz suite 94/94 green",
+                "released_at": f"{day_iso}T14:45:40Z",
+                "last_seen": f"{day_iso}T14:45:40Z",
+            },
+        ],
+        "archives": [
+            {
+                "id": "board-001",
+                "epic": "EPIC_015_SEC",
+                "file": "archive/EPIC_015_SEC/board-001.jsonl",
+                "created_at": f"{day_iso}T14:00:00Z",
+                "archived_by": "mira-chen",
+                "reason": "Completed EPIC_015_SEC Security Wave 1",
+                "count": 28,
+                "first_ts": f"{day_iso}T11:10:00Z",
+                "last_ts": f"{day_iso}T13:58:22Z",
+                "agents": ["antigravity-sec-1", "claude-code-ui-2", "codex-sre-1"],
+            },
+        ],
     }
     _write_text(DEMO_ROOT / "eos" / "demo_board.json", _json.dumps(demo_board, indent=2) + "\n")
 

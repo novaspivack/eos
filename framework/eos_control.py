@@ -26,7 +26,9 @@ from pathlib import Path
 from typing import Any
 
 from _atomic import atomic_write_text
+import eos_board
 import eos_chat_store
+from eos_version import EOS_VERSION
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
@@ -41,7 +43,24 @@ ALLOWED_ACTIONS = frozenset({
     "quick_capture_card",
     "update_ledger_card",
     "add_watchlist_row",
+    "pause_board",
+    "resume_board",
 })
+
+_KNOWLEDGE_CACHE: str | None = None
+
+
+def _load_assistant_knowledge() -> str:
+    """Load the shipped ``EOS_ASSISTANT_KNOWLEDGE.md`` guide (cached per process)."""
+    global _KNOWLEDGE_CACHE
+    if _KNOWLEDGE_CACHE is not None:
+        return _KNOWLEDGE_CACHE
+    path = Path(__file__).resolve().parent / "EOS_ASSISTANT_KNOWLEDGE.md"
+    try:
+        _KNOWLEDGE_CACHE = path.read_text(encoding="utf-8") if path.is_file() else ""
+    except OSError:
+        _KNOWLEDGE_CACHE = ""
+    return _KNOWLEDGE_CACHE
 
 
 class ControlError(Exception):
@@ -431,6 +450,30 @@ def execute_action(
                 "message": f"Added {item_name} to {stream_rec['title']}.",
             }
 
+        if action_type == "pause_board":
+            reason = str(payload.get("message") or payload.get("reason") or "").strip()
+            if not reason:
+                raise ControlError("A pause message/reason is required", status=400, code="missing_reason")
+            by = str(payload.get("by") or "owner").strip() or "owner"
+            res = eos_board.pause_board(repo_root, message=reason, by=by)
+            return {
+                "ok": True,
+                "action": action_type,
+                "control": res["control"],
+                "message": f"Paused all swarms ({reason}) and broadcast warning to @all.",
+            }
+
+        if action_type == "resume_board":
+            note = str(payload.get("message") or "").strip()
+            by = str(payload.get("by") or "owner").strip() or "owner"
+            res = eos_board.resume_board(repo_root, message=note, by=by)
+            return {
+                "ok": True,
+                "action": action_type,
+                "control": res["control"],
+                "message": f"Resumed swarms{(': ' + note) if note else ''} and broadcast update to @all.",
+            }
+
     except epic_mod.CardClaimedError as exc:
         raise ControlError(
             str(exc),
@@ -475,7 +518,13 @@ def _default_epic_for_category(snapshot: dict[str, Any], category: str) -> dict[
     return None
 
 
-def _local_grounded_chat(snapshot: dict[str, Any], message: str, *, writable: bool) -> dict[str, Any]:
+def _local_grounded_chat(
+    snapshot: dict[str, Any],
+    message: str,
+    *,
+    writable: bool,
+    board_hits: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Deterministic $0 grounded EOS assistant that answers questions and drafts safe action proposals."""
     msg = message.strip()
     low = msg.lower()
@@ -483,11 +532,47 @@ def _local_grounded_chat(snapshot: dict[str, Any], message: str, *, writable: bo
     cards = [i for i in items if i.get("item_kind") == "card"]
     epics = snapshot.get("epics") or []
     inbox = snapshot.get("owner_inbox") or []
+    board = snapshot.get("board") or {}
     counts = (snapshot.get("meta") or {}).get("counts") or {}
     proposals: list[dict[str, Any]] = []
 
     mentioned_card = _find_card_mention(snapshot, msg)
     mentioned_epic = _find_epic_mention(snapshot, msg)
+
+    # --- 0. Action Intent: Pause / Resume Metaswarm ---
+    if not mentioned_card and re.search(r"\b(pause|interrupt|stop|halt)\b.*\b(swarm|swarms|metaswarm|agents|board|everybody|everyone|all)\b", low):
+        reason_m = re.search(r"(?:[:\-–]|because|message)\s*(.+)$", msg, re.IGNORECASE)
+        reason = reason_m.group(1).strip() if reason_m else "Finish your current atomic step cleanly and hold for further instructions"
+        proposals.append({
+            "action": "pause_board",
+            "label": "Pause All Swarms",
+            "summary": f"Activate emergency Metaswarm pause in `.eos-board/control.json`, block new claims/reservations, and broadcast to `@all`: \"{reason}\"",
+            "payload": {"message": reason, "by": "owner"},
+            "cli_preview": f"eos/epic.py board pause --message \"{reason}\"",
+        })
+        return {
+            "provider": "local",
+            "reply": f"Prepared an emergency **Pause All Swarms** broadcast (`{reason}`). Approving will block new claims/reservations and instruct active swarms to finish their current step and hold.",
+            "proposals": proposals,
+            "writable": writable,
+        }
+
+    if not mentioned_card and re.search(r"\b(resume|continue|unpause|lift pause)\b.*\b(swarm|swarms|metaswarm|agents|board|work|all)\b", low):
+        note_m = re.search(r"(?:[:\-–]|message)\s*(.+)$", msg, re.IGNORECASE)
+        note = note_m.group(1).strip() if note_m else "Pause lifted — resume work."
+        proposals.append({
+            "action": "resume_board",
+            "label": "Resume Swarms",
+            "summary": f"Clear emergency pause in `.eos-board/control.json` and broadcast resume note to `@all`: \"{note}\"",
+            "payload": {"message": note, "by": "owner"},
+            "cli_preview": f"eos/epic.py board resume --message \"{note}\"",
+        })
+        return {
+            "provider": "local",
+            "reply": f"Prepared **Resume Swarms** (`{note}`). Approving lifts the pause and re-enables new claims and reservations.",
+            "proposals": proposals,
+            "writable": writable,
+        }
 
     # --- 1. Action Intent: Add follow-on task ---
     m_fo = re.match(
@@ -705,6 +790,101 @@ def _local_grounded_chat(snapshot: dict[str, Any], message: str, *, writable: bo
             }
 
     # --- 8. Grounded Q&A ---
+    if any(k in low for k in ("eos version", "what version", "version of eos")):
+        return {
+            "provider": "local",
+            "reply": (
+                f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
+                "Key capabilities in this version: atomic card locking & `owns_paths` guards, **Metaswarms** Cross-Session Presence & Message Board, "
+                "atomic TTL-backed `epic`/`card`/`path` reservations, cross-device `refs/eos/board` sync, Emergency **Pause / Resume**, "
+                "non-destructive rolling board archives (`.eos-board/archive/index.json`), and live Auto-Refresh."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if any(k in low for k in ("metaswarm", "file lock", "owns_paths", "reservation", "board archive", "how does eos", "where are the archives", "where is the board")):
+        knowledge = _load_assistant_knowledge()
+        if any(k in low for k in ("archive", "below the fold", "history", "where")):
+            arcs = board.get("archives") or []
+            arc_summary = (
+                "\n".join(f"- `{a['id']}` (`{a.get('epic', 'general')}`) — {a.get('count', 0)} msgs (`{a.get('file', '')}`): {a.get('reason', '')}" for a in arcs[:8])
+                if arcs
+                else "- *(No archived chunks yet — overflow past 500 active messages or clicking **Archive & Clear Board** rolls messages here automatically.)*"
+            )
+            return {
+                "provider": "local",
+                "reply": (
+                    f"**Board & Archive Storage Map (EOS v{EOS_VERSION}):**\n"
+                    "- Live presence: `.eos-board/presence.json`\n"
+                    "- Active messages: `.eos-board/messages.jsonl` (up to 500 live)\n"
+                    "- Active reservations: `.eos-board/reservations.json`\n"
+                    "- Emergency pause state: `.eos-board/control.json`\n"
+                    "- **Top-level archive index:** `.eos-board/archive/index.json` → per-epic folders `.eos-board/archive/<epic>/board-NNN.jsonl`\n\n"
+                    f"**Archived Chunks ({len(arcs)} · {board.get('archived_messages_count', 0)} total archived msgs):**\n{arc_summary}\n\n"
+                    "Agents & humans can inspect archives via `epic.py board archives`, `epic.py board read --archive board-001`, or `epic.py board search \"<query>\"`."
+                ),
+                "proposals": [],
+                "writable": writable,
+            }
+        # Answer conceptual feature questions directly from EOS_ASSISTANT_KNOWLEDGE.md
+        if knowledge:
+            excerpt_lines = [ln for ln in knowledge.splitlines() if ln.strip().startswith(("1.", "2.", "3.", "4.", "5.", "6.", "7.", "- **EOS Version"))][:8]
+            return {
+                "provider": "local",
+                "reply": f"**EOS v{EOS_VERSION} Coordination & Metaswarms Guide** (from `EOS_ASSISTANT_KNOWLEDGE.md`):\n\n" + "\n".join(excerpt_lines),
+                "proposals": [],
+                "writable": writable,
+            }
+
+    if any(k in low for k in ("board", "presence", "swarm", "who is working", "what is happening", "what's happening", "what happened", "completed session", "paused", "status")):
+        pres = board.get("presence") or []
+        completed = board.get("recently_completed") or []
+        resv = board.get("reservations") or []
+        bmsgs = board.get("messages") or []
+        ctrl = board.get("control") or {}
+        arcs = board.get("archives") or []
+        lines: list[str] = []
+        if ctrl.get("paused"):
+            lines.append(f"**⏸ METASWARM PAUSED** by `{ctrl.get('paused_by', 'owner')}`: {ctrl.get('reason', '')}")
+        else:
+            lines.append(
+                f"**Live Board & Presence (EOS v{EOS_VERSION}):** "
+                f"**{len(pres)}** active session(s) · **{len(completed)}** recently completed · "
+                f"**{len(resv)}** active reservation(s) · **{board.get('total_messages', len(bmsgs))}** active message(s) · "
+                f"**{len(arcs)}** archived chunk(s) ({board.get('archived_messages_count', 0)} archived msgs)."
+            )
+        if pres:
+            lines.append("\n**Active Sessions:**")
+            for p in pres[:10]:
+                where = f"on `{p['card']}`" if p.get("card") else "idle"
+                paths_s = f" ({', '.join(p.get('owns_paths') or [])})" if p.get("owns_paths") else ""
+                lines.append(f"- **`{p['agent']}`** `[{p.get('role', 'standalone')}]` ({p.get('tool') or 'cli'} · {p.get('user')}@{p.get('host')}) {where}{paths_s}")
+        if completed:
+            lines.append("\n**Recently Completed / Released:**")
+            for p in completed[:8]:
+                done_card = f" finished `{p['last_card']}`" if p.get("last_card") else ""
+                note_s = f" — {p['note']}" if p.get("note") else ""
+                lines.append(f"- **`{p['agent']}`**{done_card}{note_s}")
+        if resv:
+            lines.append("\n**Active Reservations:**")
+            for r in resv[:8]:
+                lines.append(f"- `{r['key']}` held by `{r['agent']}` (expires `{r.get('expires_at', '')}`)")
+        if bmsgs:
+            lines.append("\n**Latest Board Messages:**")
+            for m in bmsgs[-6:][::-1]:
+                lines.append(f"- `[{m.get('kind', 'note')}]` **{m.get('from_agent')}** → `{m.get('to')}`: {str(m.get('message') or '')[:180]}")
+            if board.get("has_more_active") or arcs:
+                lines.append(
+                    f"\n*More history available below the fold: {board.get('total_messages', len(bmsgs))} active total, "
+                    f"{len(arcs)} archived chunk(s) in `.eos-board/archive/index.json`.*"
+                )
+        if board_hits:
+            lines.append("\n**Matching Board / Archive Messages:**")
+            for h in board_hits[:5]:
+                lines.append(f"- `[{h.get('source', 'active')} · {h.get('kind', 'note')}]` **{h.get('from_agent')}**: {str(h.get('message') or '')[:160]}")
+        return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+
     if any(k in low for k in ("claimed", "locked", "working on", "in progress", "running")):
         claimed_cards = [c for c in cards if c.get("claimed")]
         if not claimed_cards:
@@ -784,20 +964,31 @@ def _local_grounded_chat(snapshot: dict[str, Any], message: str, *, writable: bo
             for _s, it in hits[:8]:
                 lock_lbl = f" *(🔒 claimed by `{it['claimed_by']}`)*" if it.get("claimed") else ""
                 lines.append(f"- **`{it['uid']}`** [{it['stream_title']}] — {it['title']}{lock_lbl}")
+            if board_hits:
+                lines.append("\n**Matching Board / Archive Messages:**")
+                for h in board_hits[:5]:
+                    lines.append(f"- `[{h.get('source', 'active')} · {h.get('kind', 'note')}]` **{h.get('from_agent')}**: {str(h.get('message') or '')[:160]}")
+            return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+        if board_hits:
+            lines = [f"Found **{len(board_hits)}** matching board / archived message(s):"]
+            for h in board_hits[:8]:
+                lines.append(f"- `[{h.get('source', 'active')} · {h.get('ts', '')} · {h.get('kind', 'note')}]` **{h.get('from_agent')}** → `{h.get('to')}`: {str(h.get('message') or '')[:180]}")
             return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
 
     return {
         "provider": "local",
         "reply": (
-            f"I'm grounded in **{snapshot['meta']['repo_name']}** "
-            f"({counts.get('epics', 0)} epics, {counts.get('cards', 0)} cards, {counts.get('claimed', 0)} claimed, "
-            f"{counts.get('ready_now', 0)} ready, {counts.get('owner_inbox_pending', 0)} pending inbox).\n\n"
+            f"I'm grounded in **{snapshot['meta']['repo_name']}** (**EOS v{EOS_VERSION}**: "
+            f"{counts.get('epics', 0)} epics, {counts.get('cards', 0)} cards, {counts.get('claimed', 0)} claimed, "
+            f"{counts.get('ready_now', 0)} ready, {board.get('active_count', 0)} active board session(s), "
+            f"{counts.get('owner_inbox_pending', 0)} pending inbox).\n\n"
             "Try asking:\n"
-            "- *What is claimed right now?* / *What's ready next?* / *What's due in CRM?*\n"
+            "- *What is happening on the board?* / *Who is working right now?* / *What's ready next?*\n"
+            "- *Where are the board archives?* / *What version of EOS is this?* / *How do Metaswarms work?*\n"
+            "- *Pause all swarms: hold while I review the schema* / *Resume swarms*\n"
             "- *Prioritize S1-02* / *Hold S1-02 because waiting on API*\n"
             "- *Add follow-on after S1-02: Add mobile QA pass*\n"
-            "- *Add idea: Evaluate local embedding cache*\n"
-            "- *Note on EPIC_001_ALP: Freeze schema before Friday*"
+            "- *Add idea: Evaluate local embedding cache*"
         ),
         "proposals": [],
         "writable": writable,
@@ -805,14 +996,17 @@ def _local_grounded_chat(snapshot: dict[str, Any], message: str, *, writable: bo
 
 
 _SYSTEM_PROMPT = (
-    "You are the EOS Dashboard Assistant for a local software/research repository. "
-    "Answer accurately using ONLY the live EOS snapshot and archived chat memory provided. "
+    f"You are the EOS Dashboard Assistant (EOS v{EOS_VERSION}) for a local software/research repository. "
+    "Answer accurately using ONLY the live EOS snapshot (epics, cards, live Cross-Session Board & Presence, "
+    "archived board search hits, EOS Assistant Knowledge, and archived chat memory) provided. "
+    "You have full visibility into active & recently completed swarms, reservations, Pause/Resume state, active board messages, "
+    "and archived board chunks in `.eos-board/archive/index.json` (plus whether more messages exist below the fold). "
     "CRITICAL SAFETY RULE: Cards with `claimed: true` are actively being worked on by a running agent. "
     "NEVER propose `set_priority`, `set_hold`, or direct edits on a claimed card—instead explain it is locked "
     "by `claimed_by` and propose `add_follow_on` (depends_on the claimed card) or `queue_inbox`.\n"
     "Respond strictly as JSON with keys: `reply` (Markdown string) and `proposals` (list of 0-3 objects with "
     "`action` in [set_priority, set_hold, answer_awaiting, add_follow_on, queue_inbox, quick_capture_card, "
-    "update_ledger_card, add_watchlist_row], `label`, `summary`, `payload`)."
+    "update_ledger_card, add_watchlist_row, pause_board, resume_board], `label`, `summary`, `payload`)."
 )
 
 
@@ -836,22 +1030,24 @@ def _build_relevant_context(
     *,
     prior_summaries: str = "",
     archive_hits: list[dict[str, Any]] | None = None,
+    board_hits: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build a bounded, relevance-ranked EOS context bundle (no blind spots on large repos)."""
+    """Build a bounded, relevance-ranked EOS context bundle (including live board, archives, and knowledge)."""
     counts = (snapshot.get("meta") or {}).get("counts") or {}
     epics_brief = [
         {"id": e["id"], "title": e["title"], "category": e["category"], "health": e["health"], "counts": e["status_summary"]}
-        for e in (snapshot.get("epics") or [])[:45]
+        for e in (snapshot.get("epics") or [])[:60]
     ]
     all_cards = [c for c in (snapshot.get("items") or []) if c.get("item_kind") == "card"]
 
-    # Always include active/urgent cards first, then fill with query-relevant cards
+    # Always include active/urgent cards first, then fill with query-relevant and all remaining cards (up to 250)
     selected_uids: set[str] = set()
     selected_cards: list[dict[str, Any]] = []
+    card_cap = 250
 
     def _add(card: dict[str, Any]) -> None:
         uid = card["uid"]
-        if uid not in selected_uids and len(selected_cards) < 120:
+        if uid not in selected_uids and len(selected_cards) < card_cap:
             selected_uids.add(uid)
             selected_cards.append(_compact_card(card))
 
@@ -871,9 +1067,9 @@ def _build_relevant_context(
             if score > 0:
                 scored.append((score, c))
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        for _sc, c in scored[:50]:
+        for _sc, c in scored[:60]:
             _add(c)
-    # 3. Top ready and remaining cards up to 120
+    # 3. Top ready and remaining cards up to card_cap
     for c in all_cards:
         if c.get("effective_status") == "ready":
             _add(c)
@@ -895,14 +1091,85 @@ def _build_relevant_context(
             for _sc, d in d_scored[:10]
         ]
 
+    board = snapshot.get("board") or {}
+    board_msgs = board.get("messages") or []
+    board_brief = {
+        "control": board.get("control") or {"paused": False},
+        "active_sessions": [
+            {
+                "agent": p.get("agent"),
+                "role": p.get("role"),
+                "tool": p.get("tool"),
+                "user": p.get("user"),
+                "host": p.get("host"),
+                "epic": p.get("epic"),
+                "card": p.get("card"),
+                "owns_paths": p.get("owns_paths") or [],
+                "note": (p.get("note") or "")[:140],
+            }
+            for p in (board.get("presence") or [])[:20]
+        ],
+        "recently_completed": [
+            {
+                "agent": p.get("agent"),
+                "last_card": p.get("last_card"),
+                "released_at": p.get("released_at") or p.get("last_seen"),
+                "note": (p.get("note") or "")[:140],
+            }
+            for p in (board.get("recently_completed") or [])[:12]
+        ],
+        "reservations": [
+            {"key": r.get("key"), "agent": r.get("agent"), "expires_at": r.get("expires_at"), "note": (r.get("note") or "")[:100]}
+            for r in (board.get("reservations") or [])[:20]
+        ],
+        "recent_messages": [
+            {
+                "id": m.get("id"),
+                "ts": m.get("ts"),
+                "kind": m.get("kind"),
+                "from": m.get("from_agent"),
+                "to": m.get("to"),
+                "card": m.get("card"),
+                "message": str(m.get("message") or "")[:280],
+            }
+            for m in board_msgs[-25:]
+        ],
+        "total_active_messages": board.get("total_messages", len(board_msgs)),
+        "has_more_active_below_fold": bool(board.get("has_more_active")),
+        "archives": [
+            {"id": a.get("id"), "epic": a.get("epic"), "count": a.get("count"), "file": a.get("file"), "reason": a.get("reason")}
+            for a in (board.get("archives") or [])[:12]
+        ],
+        "archived_messages_count": board.get("archived_messages_count", 0),
+        "archive_index_path": board.get("archive_index_path", ".eos-board/archive/index.json"),
+    }
+
     bundle: dict[str, Any] = {
+        "eos_version": EOS_VERSION,
         "repo": snapshot.get("meta", {}).get("repo_name"),
         "counts": counts,
         "epics": epics_brief,
         "cards": selected_cards,
         "total_cards_in_repo": len(all_cards),
         "pending_inbox": [e for e in (snapshot.get("owner_inbox") or []) if e.get("status") == "pending"][:20],
+        "board": board_brief,
     }
+    knowledge_text = _load_assistant_knowledge()
+    if knowledge_text:
+        bundle["eos_assistant_knowledge"] = knowledge_text[:3500]
+    if board_hits:
+        bundle["relevant_board_and_archive_hits"] = [
+            {
+                "source": h.get("source", "active"),
+                "id": h.get("id"),
+                "ts": h.get("ts"),
+                "kind": h.get("kind"),
+                "from": h.get("from_agent"),
+                "to": h.get("to"),
+                "message": str(h.get("message") or "")[:260],
+            }
+            for h in board_hits[:8]
+        ]
     if decisions_brief:
         bundle["relevant_decisions"] = decisions_brief
     if prior_summaries:
@@ -1153,6 +1420,7 @@ def _dispatch_llm_chat(
     *,
     prior_summaries: str = "",
     archive_hits: list[dict[str, Any]] | None = None,
+    board_hits: list[dict[str, Any]] | None = None,
     writable: bool = False,
 ) -> tuple[dict[str, Any] | None, str]:
     """Invoke the user-selected LLM provider (never forces Gemini) and validate proposals."""
@@ -1167,6 +1435,7 @@ def _dispatch_llm_chat(
         message,
         prior_summaries=prior_summaries,
         archive_hits=archive_hits,
+        board_hits=board_hits,
     )
     context_blob = json.dumps(context_bundle, ensure_ascii=False)
     kind = str(settings.get("provider_kind") or "openai_compat")
@@ -1222,6 +1491,10 @@ def handle_chat_message(
     effective_history = state_before["messages"] if state_before["messages"] else (history or [])
     prior_summaries = archive.recent_sealed_summaries()
     archive_hits = archive.search_history(clean, limit=5, exclude_phase=active_phase)
+    try:
+        board_hits = eos_board.search_messages(repo_root, clean, include_archive=True, limit=8)
+    except Exception:  # noqa: BLE001
+        board_hits = []
 
     llm_res, fallback_reason = _dispatch_llm_chat(
         settings,
@@ -1230,13 +1503,14 @@ def handle_chat_message(
         effective_history,
         prior_summaries=prior_summaries,
         archive_hits=archive_hits,
+        board_hits=board_hits,
         writable=writable,
     )
     if llm_res is not None:
         result = llm_res
         result["fallback_reason"] = ""
     else:
-        result = _local_grounded_chat(snapshot, clean, writable=writable)
+        result = _local_grounded_chat(snapshot, clean, writable=writable, board_hits=board_hits)
         result["fallback_reason"] = fallback_reason
         if archive_hits and "Found **" not in result["reply"] and not result["proposals"]:
             # Surface matching past-phase context in local mode too!

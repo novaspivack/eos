@@ -70,6 +70,19 @@
     boardKindFilter: "all", // "all" | "handoff" | "qa" | "proposal" | "debug" | "warning" | "request" | "note" | "reservation"
     boardReplyTo: "",
     boardComposeTo: "@all",
+    boardComposeKind: "note",
+    boardDraftMessage: "",
+    boardArchiveSelected: "", // "" = active board | "board-NNN" = viewing archive
+    boardArchiveData: null,
+    boardSearchQuery: "",
+    boardSearchHits: null,
+    autoRefresh: (() => {
+      try {
+        return localStorage.getItem("eos-auto-refresh") !== "0";
+      } catch (e) {
+        return true;
+      }
+    })(),
   };
 
   // --- Utilities ---
@@ -977,9 +990,14 @@
     document.getElementById("repoTitle").textContent = m.repo_name || m.repo_id || "EOS Dashboard";
     const metaBits = [
       `<span>Repo: <code>${esc(m.repo_id || "")}</code></span>`,
+      m.eos_version ? `<span class="pill pill-mono">EOS v${esc(m.eos_version)}</span>` : "",
       `<span>Generated: ${esc(m.generated_at || "")}</span>`,
       `<span class="pill pill-mono">#${esc(m.snapshot_hash || "")}</span>`,
-    ];
+    ].filter(Boolean);
+    const boardCtrl = (SNAP.board && SNAP.board.control) || {};
+    if (boardCtrl.paused) {
+      metaBits.push(`<span class="pill pill-danger">⏸ METASWARM PAUSED</span>`);
+    }
     if (LIVE_API) {
       metaBits.push(
         RUNTIME.writable
@@ -987,6 +1005,10 @@
           : `<span class="pill pill-live">Live Read-Only Server</span>`
       );
       document.getElementById("refreshBtn").hidden = false;
+      const arWrap = document.getElementById("autoRefreshWrap");
+      const arChk = document.getElementById("autoRefreshChk");
+      if (arWrap) arWrap.hidden = false;
+      if (arChk) arChk.checked = Boolean(state.autoRefresh);
       const settingsBtn = document.getElementById("settingsBtn");
       if (settingsBtn && RUNTIME.settings_api) settingsBtn.hidden = false;
     }
@@ -1010,9 +1032,12 @@
   function hasBoardTab() {
     const b = SNAP.board || {};
     const pres = Array.isArray(b.presence) ? b.presence : [];
+    const comp = Array.isArray(b.recently_completed) ? b.recently_completed : [];
     const msgs = Array.isArray(b.messages) ? b.messages : [];
     const res = Array.isArray(b.reservations) ? b.reservations : [];
-    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || msgs.length > 0 || res.length > 0 || RUNTIME.board_post_api);
+    const arcs = Array.isArray(b.archives) ? b.archives : [];
+    const paused = Boolean(b.control && b.control.paused);
+    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || comp.length > 0 || msgs.length > 0 || res.length > 0 || arcs.length > 0 || paused || RUNTIME.board_post_api);
   }
 
   function setTab(tabName, updateHash) {
@@ -1306,13 +1331,242 @@
     return byId ? byId.uid : null;
   }
 
+  function renderPauseBannerHtml(control) {
+    if (!control || !control.paused) return "";
+    const who = control.paused_by || "owner";
+    const reason = control.reason || "Hold for further instructions";
+    const ts = control.paused_at ? ` · ${control.paused_at}` : "";
+    return `<div class="board-pause-banner" role="alert">
+      <div>
+        <strong>⏸ METASWARM PAUSED BY ${esc(String(who).toUpperCase())}</strong><span style="font-size:12px;color:var(--text-secondary)">${esc(ts)}</span>
+        <div style="font-size:13px;margin-top:3px;color:var(--text-primary)">${esc(reason)}</div>
+        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px">New claims &amp; reservations are blocked. Active swarms finish their current atomic step cleanly and hold until resumed.</div>
+      </div>
+      ${
+        RUNTIME.writable && RUNTIME.board_resume_api
+          ? `<button type="button" class="btn btn-ok btn-sm" data-open-board-resume>▶ Resume Swarms</button>`
+          : ""
+      }
+    </div>`;
+  }
+
+  function openBoardPauseModal() {
+    if (!RUNTIME.board_pause_api) {
+      showToast("Pause requires `--writable` live server.", "warn");
+      return;
+    }
+    openInspector({
+      title: "Pause All Swarms (Emergency Interrupt)",
+      badgesHtml: '<span class="pill pill-danger">Emergency Control</span><span class="pill pill-mono">.eos-board/control.json</span>',
+      bodyHtml: `
+        <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
+          Broadcasting a pause immediately blocks new <code>epic.py claim</code> and <code>board reserve</code> calls and surfaces a loud
+          warning banner to every active swarm so agents finish their current atomic step cleanly and hold for your instructions.
+        </p>
+        <form id="boardPauseForm" class="inline-form">
+          <label style="font-size:12px;font-weight:600">Pause Instruction / Message to All Swarms
+            <textarea name="message" required rows="3" placeholder="e.g. Hold up — finish your current step and wait for schema review before starting new cards."></textarea>
+          </label>
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('inspectorDialog').close()">Cancel</button>
+            <button type="submit" class="btn btn-danger btn-sm">⏸ Broadcast Pause to @all</button>
+          </div>
+        </form>
+      `,
+    });
+    const form = document.getElementById("boardPauseForm");
+    if (form) {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(form);
+        const msg = String(fd.get("message") || "").trim();
+        if (!msg) return;
+        try {
+          const res = await fetch(RUNTIME.board_pause_api, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-EOS-CSRF": RUNTIME.csrf_token || "" },
+            body: JSON.stringify({ message: msg, by: "owner" }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.message || data.error || "Failed to pause swarms.", "error");
+            return;
+          }
+          if (data.board) SNAP.board = data.board;
+          inspectorDialog.close();
+          updateHeader();
+          renderActiveTab();
+          showToast("Metaswarm paused and warning broadcast to @all.", "warn");
+        } catch (err) {
+          showToast("Could not reach local pause endpoint.", "error");
+        }
+      });
+    }
+  }
+
+  function openBoardResumeModal() {
+    if (!RUNTIME.board_resume_api) {
+      showToast("Resume requires `--writable` live server.", "warn");
+      return;
+    }
+    openInspector({
+      title: "Resume Swarms (Lift Pause)",
+      badgesHtml: '<span class="pill pill-ready">Resume Control</span>',
+      bodyHtml: `
+        <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
+          Lifts the emergency hold, unlocks <code>epic.py claim</code> &amp; <code>board reserve</code>, and posts your resume message to <code>@all</code>.
+        </p>
+        <form id="boardResumeForm" class="inline-form">
+          <label style="font-size:12px;font-weight:600">Resume Message (optional)
+            <textarea name="message" rows="2" placeholder="e.g. Pause lifted — proceed with the next ready cards."></textarea>
+          </label>
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('inspectorDialog').close()">Cancel</button>
+            <button type="submit" class="btn btn-ok btn-sm">▶ Lift Pause &amp; Resume</button>
+          </div>
+        </form>
+      `,
+    });
+    const form = document.getElementById("boardResumeForm");
+    if (form) {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(form);
+        const msg = String(fd.get("message") || "").trim();
+        try {
+          const res = await fetch(RUNTIME.board_resume_api, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-EOS-CSRF": RUNTIME.csrf_token || "" },
+            body: JSON.stringify({ message: msg, by: "owner" }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.message || data.error || "Failed to resume swarms.", "error");
+            return;
+          }
+          if (data.board) SNAP.board = data.board;
+          inspectorDialog.close();
+          updateHeader();
+          renderActiveTab();
+          showToast("Pause lifted — swarms resumed.", "success");
+        } catch (err) {
+          showToast("Could not reach local resume endpoint.", "error");
+        }
+      });
+    }
+  }
+
+  function openBoardArchiveModal() {
+    if (!RUNTIME.board_archive_api) {
+      showToast("Archiving requires `--writable` live server.", "warn");
+      return;
+    }
+    const b = SNAP.board || {};
+    const msgCnt = b.total_messages != null ? b.total_messages : (b.messages || []).length;
+    const compCnt = (b.recently_completed || []).length;
+    openInspector({
+      title: "Archive & Clear Active Board",
+      badgesHtml: '<span class="pill pill-mono">Non-Destructive Archive</span><span class="pill">.eos-board/archive/</span>',
+      bodyHtml: `
+        <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
+          <strong>Nothing is deleted.</strong> All <strong>${esc(msgCnt)}</strong> active board message(s) will be saved to an immutable
+          archive file under <code>.eos-board/archive/&lt;epic&gt;/board-NNN.jsonl</code> and indexed in <code>.eos-board/archive/index.json</code>
+          (searchable by both humans and agents). Active sessions and active reservations are never touched.
+        </p>
+        <form id="boardArchiveForm" class="inline-form">
+          <label style="font-size:12px;font-weight:600">Archive Reason / Label
+            <input name="reason" type="text" value="Started fresh board session" required placeholder="e.g. Finished EPIC_001 run, starting Phase 2">
+          </label>
+          <label style="font-size:12px;font-weight:600">Epic / Session Folder Name <span style="font-weight:400;color:var(--text-muted)">(optional — auto-detected from messages if blank)</span>
+            <input name="epic" type="text" placeholder="e.g. EPIC_001_LAB">
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
+            <input name="clear_released" type="checkbox" checked>
+            <span>Also clear ${esc(compCnt)} stale released/completed session row(s) (keeps active sessions &amp; reservations)</span>
+          </label>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('inspectorDialog').close()">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Confirm Archive &amp; Clear Board</button>
+          </div>
+        </form>
+      `,
+    });
+    const form = document.getElementById("boardArchiveForm");
+    if (form) {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(form);
+        try {
+          const res = await fetch(RUNTIME.board_archive_api, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-EOS-CSRF": RUNTIME.csrf_token || "" },
+            body: JSON.stringify({
+              confirm: true,
+              reason: String(fd.get("reason") || "Started fresh board session").trim(),
+              epic: String(fd.get("epic") || "").trim(),
+              clear_released_presence: fd.get("clear_released") === "on",
+              archived_by: "owner",
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.message || data.error || "Failed to archive board.", "error");
+            return;
+          }
+          if (data.board) SNAP.board = data.board;
+          state.boardArchiveSelected = "";
+          state.boardArchiveData = null;
+          state.boardSearchHits = null;
+          inspectorDialog.close();
+          updateHeader();
+          renderActiveTab();
+          showToast(
+            data.archive_id
+              ? `Archived ${data.archived_messages} message(s) to ${data.archive_id} and started a fresh board.`
+              : "Cleared stale completed rows — board is fresh.",
+            "success"
+          );
+        } catch (err) {
+          showToast("Could not reach local board archive endpoint.", "error");
+        }
+      });
+    }
+  }
+
   function renderBoard() {
     const el = document.getElementById("panel-board");
     if (!el) return;
-    const b = SNAP.board || { active_count: 0, presence: [], messages: [], reservations: [] };
+    // Preserve in-progress compose draft & cursor if live auto-refresh triggers while typing
+    const prevMsgEl = el.querySelector("#boardComposeMsg");
+    const wasMsgFocused = prevMsgEl && document.activeElement === prevMsgEl;
+    const prevSelStart = wasMsgFocused ? prevMsgEl.selectionStart : null;
+    const prevSelEnd = wasMsgFocused ? prevMsgEl.selectionEnd : null;
+    if (prevMsgEl) state.boardDraftMessage = prevMsgEl.value;
+    const prevToEl = el.querySelector("#boardComposeTo");
+    if (prevToEl) state.boardComposeTo = prevToEl.value;
+    const prevKindEl = el.querySelector("#boardComposeKind");
+    if (prevKindEl) state.boardComposeKind = prevKindEl.value;
+    const prevReplyEl = el.querySelector("#boardComposeReplyTo");
+    if (prevReplyEl) state.boardReplyTo = prevReplyEl.value;
+
+    const b = SNAP.board || { active_count: 0, presence: [], recently_completed: [], messages: [], reservations: [], control: {}, archives: [] };
     const pres = Array.isArray(b.presence) ? b.presence : [];
-    const msgs = Array.isArray(b.messages) ? b.messages : [];
+    const completed = Array.isArray(b.recently_completed) ? b.recently_completed : [];
+    const activeMsgs = Array.isArray(b.messages) ? b.messages : [];
     const reservations = Array.isArray(b.reservations) ? b.reservations : [];
+    const control = b.control || { paused: false };
+    const archives = Array.isArray(b.archives) ? b.archives : [];
+    const totalActiveMsgs = typeof b.total_messages === "number" ? b.total_messages : activeMsgs.length;
+    const archivedMsgsCount = typeof b.archived_messages_count === "number"
+      ? b.archived_messages_count
+      : archives.reduce((acc, a) => acc + (Number(a.count) || 0), 0);
+    const viewingArchive = Boolean(state.boardArchiveSelected && state.boardArchiveData);
+    const viewingSearch = Boolean(state.boardSearchQuery && Array.isArray(state.boardSearchHits));
+    const msgs = viewingSearch
+      ? state.boardSearchHits
+      : viewingArchive
+      ? (state.boardArchiveData.messages || [])
+      : activeMsgs;
     const q = (state.globalQuery || "").trim();
 
     const uniqueHosts = Array.from(new Set(pres.map((p) => p.host).filter(Boolean)));
@@ -1339,6 +1593,9 @@
     const filteredPres = pres.filter((p) =>
       !q || matchesQuery(`${p.agent} ${p.role || ""} ${p.tool || ""} ${p.user || ""} ${p.host || ""} ${p.epic || ""} ${p.card || ""} ${(p.owns_paths || []).join(" ")}`, q)
     );
+    const filteredCompleted = completed.filter((p) =>
+      !q || matchesQuery(`${p.agent} ${p.role || ""} ${p.tool || ""} ${p.user || ""} ${p.host || ""} ${p.epic || ""} ${p.last_card || ""} ${p.note || ""}`, q)
+    );
     const filteredRes = reservations.filter((r) =>
       !q || matchesQuery(`${r.key} ${r.kind || ""} ${r.resource || ""} ${r.agent || ""} ${r.host || ""} ${r.note || ""}`, q)
     );
@@ -1348,14 +1605,18 @@
         !q || matchesQuery(`${m.id} ${m.from_agent} ${m.to} ${m.kind || ""} ${m.card || ""} ${m.epic || ""} ${m.message} ${(m.paths || []).join(" ")}`, q)
       )
       .slice()
-      .reverse();
+      .sort((a, b2) => String(b2.ts || "").localeCompare(String(a.ts || "")));
 
     const kpis = [
       {
         label: "Active Sessions",
         val: pres.length,
-        sub: `${uniqueTools.length} tool${uniqueTools.length === 1 ? "" : "s"} · ${uniqueHosts.length || 1} host${uniqueHosts.length === 1 ? "" : "s"}`,
-        color: pres.length ? "var(--claimed)" : "",
+        sub: pres.length
+          ? `${uniqueTools.length} tool${uniqueTools.length === 1 ? "" : "s"} · ${uniqueHosts.length || 1} host${uniqueHosts.length === 1 ? "" : "s"}`
+          : completed.length
+          ? `${completed.length} recently completed`
+          : "All quiet",
+        color: pres.length ? "var(--claimed)" : completed.length ? "var(--ok)" : "",
       },
       {
         label: "Active Reservations",
@@ -1365,14 +1626,18 @@
       },
       {
         label: "Board Messages",
-        val: msgs.length,
-        sub: `${threadCounts.size} thread${threadCounts.size === 1 ? "" : "s"} · cross-session stream`,
+        val: totalActiveMsgs,
+        sub: `${threadCounts.size} thread${threadCounts.size === 1 ? "" : "s"}${archivedMsgsCount ? ` · +${archivedMsgsCount} archived` : ""}`,
         color: "var(--accent)",
       },
       {
-        label: "Swarm Coordinators",
-        val: pres.filter((p) => p.role === "coordinator" || p.role === "program-lead").length,
-        sub: "Peer coordinators & program leads",
+        label: completed.length && !pres.length ? "Recently Completed" : "Swarm Coordinators",
+        val: completed.length && !pres.length
+          ? completed.length
+          : pres.filter((p) => p.role === "coordinator" || p.role === "program-lead").length,
+        sub: completed.length && !pres.length
+          ? "Finished & released cleanly"
+          : `${completed.length} completed · peer coordinators`,
         color: "var(--ok)",
       },
     ];
@@ -1404,7 +1669,59 @@
             </tr>`;
           })
           .join("")
-      : `<tr><td colspan="8" class="empty-state">No active cross-session agents registered right now.</td></tr>`;
+      : `<tr><td colspan="8" class="empty-state">${
+          completed.length
+            ? "All sessions have finished and released cleanly (see Recently Completed below)."
+            : "No active cross-session agents registered right now."
+        }</td></tr>`;
+
+    const completedSectionHtml = filteredCompleted.length
+      ? `<div class="panel" style="margin-bottom:16px;border-color:color-mix(in srgb, var(--ok) 40%, var(--border))">
+          <h2 class="section-heading">
+            <span>Recently Completed / Released Sessions</span>
+            <span class="pill pill-ready">✓ ${filteredCompleted.length} finished</span>
+          </h2>
+          <div class="board-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Role</th>
+                  <th>IDE / Tool</th>
+                  <th>User @ Host</th>
+                  <th>Completed Card</th>
+                  <th>Completion Note</th>
+                  <th>Finished</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredCompleted
+                  .map((p) => {
+                    const role = p.role || "standalone";
+                    const doneCard = p.last_card || p.card || "";
+                    const cardUid = findItemUidByCardRef(p.epic, doneCard);
+                    const cardCell = doneCard
+                      ? cardUid
+                        ? `<button type="button" class="btn btn-sm" data-open-item="${esc(cardUid)}">${esc(doneCard)}</button>`
+                        : `<span class="pill pill-mono">${esc(doneCard)}</span>`
+                      : '<span style="color:var(--text-muted)">—</span>';
+                    const ageTxt = typeof p.age_seconds === "number" ? formatRelativeAge(p.age_seconds) : formatTimestamp(p.released_at || p.last_seen);
+                    return `<tr>
+                      <td><strong>${esc(p.agent)}</strong></td>
+                      <td><span class="pill pill-role-${esc(role)}">${esc(role)}</span></td>
+                      <td><span class="pill pill-mono">${esc(p.tool || "cli")}</span></td>
+                      <td><code>${esc(p.user || "dev")}@${esc(p.host || "localhost")}</code></td>
+                      <td>${cardCell}${p.epic ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(p.epic)}</div>` : ""}</td>
+                      <td style="font-size:12.5px;color:var(--text-secondary)">${esc(p.note || "Released cleanly")}</td>
+                      <td style="white-space:nowrap;color:var(--text-secondary)">${esc(ageTxt)}</td>
+                    </tr>`;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>`
+      : "";
 
     const resCards = filteredRes.length
       ? filteredRes
@@ -1443,12 +1760,16 @@
                 ? `<button type="button" class="btn btn-sm" data-open-item="${esc(cardUid)}">${esc(m.card)}</button>`
                 : `<span class="pill pill-mono">${esc(m.card)}</span>`
               : "";
+            const srcPill = m.source && m.source !== "active"
+              ? `<span class="pill pill-mono" title="From archived chunk">${esc(m.source)}</span>`
+              : "";
             const pathsRow = (m.paths || []).length
               ? `<div class="meta-chip-list" style="margin-top:4px">${m.paths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}</div>`
               : "";
             return `<article class="board-msg-card is-kind-${esc(kind)}${isReply ? " is-reply" : ""}">
               <div class="board-msg-head">
                 <div class="board-msg-meta">
+                  ${srcPill}
                   <span class="pill pill-kind-${esc(kind)}">${esc(kind)}</span>
                   <strong>${esc(m.from_agent)}</strong>
                   <span style="color:var(--text-muted)">→</span>
@@ -1462,7 +1783,7 @@
                   ${m.from_tool ? `<span class="pill pill-mono">${esc(m.from_tool)}</span>` : ""}
                   ${m.from_host ? `<span>${esc(m.from_host)}</span>` : ""}
                   ${
-                    RUNTIME.writable && RUNTIME.board_post_api
+                    RUNTIME.writable && RUNTIME.board_post_api && !viewingArchive
                       ? `<button type="button" class="btn btn-sm" data-board-reply-id="${esc(m.id)}" data-board-reply-to="@${esc(m.from_agent)}">Reply</button>`
                       : ""
                   }
@@ -1493,15 +1814,9 @@
                 </label>
                 <label>Kind
                   <select id="boardComposeKind" name="kind">
-                    <option value="note">note</option>
-                    <option value="handoff">handoff</option>
-                    <option value="question">question</option>
-                    <option value="answer">answer</option>
-                    <option value="proposal">proposal</option>
-                    <option value="debug">debug</option>
-                    <option value="warning">warning</option>
-                    <option value="request">request</option>
-                    <option value="reservation">reservation</option>
+                    ${["note", "handoff", "question", "answer", "proposal", "debug", "warning", "request", "reservation"]
+                      .map((k) => `<option value="${k}" ${state.boardComposeKind === k ? "selected" : ""}>${k}</option>`)
+                      .join("")}
                   </select>
                 </label>
                 <label>Reply To (optional)
@@ -1509,7 +1824,7 @@
                 </label>
               </div>
               <label>Message
-                <textarea id="boardComposeMsg" name="message" required placeholder="Coordinate handoffs, ask another coordinator a question, flag a shared-DB test run, or propose an interface change…"></textarea>
+                <textarea id="boardComposeMsg" name="message" required placeholder="Coordinate handoffs, ask another coordinator a question, flag a shared-DB test run, or propose an interface change…">${esc(state.boardDraftMessage || "")}</textarea>
               </label>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
                 <span style="font-size:11.5px;color:var(--text-muted)">Persisted atomically in gitignored <code>.eos-board/</code> · sync across devices via <code>epic.py board sync</code></span>
@@ -1522,13 +1837,73 @@
               <span>Cross-Session Coordination CLI</span>
               <span class="pill">Read-Only View</span>
             </h2>
-            <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-secondary)">Restart with <code>epic.py site serve --writable</code> to compose directly from the Dashboard, or post from any terminal/IDE:</p>
+            <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-secondary)">Restart with <code>epic.py site serve --writable</code> to compose, pause/resume, or archive directly from the Dashboard, or run from any terminal/IDE:</p>
             <pre style="margin:0;padding:10px 12px;border-radius:var(--radius-sm);background:#0f172a;color:#e2e8f0;font-size:11.5px;overflow-x:auto"><code>python eos/epic.py board post --from coordinator-a --to @coordinator-b --kind question --message "Ready to merge OTLP schema?"
-python eos/epic.py board reserve epic --agent coordinator-a --note "Next telemetry epic"
-python eos/epic.py board sync</code></pre>
+python eos/epic.py board pause --message "Finish current step and hold for review"
+python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>`;
 
+    const archiveSelectHtml =
+      RUNTIME.board_archive_read_api && archives.length
+        ? `<select id="boardArchiveSelect" aria-label="View active board or archived session">
+            <option value="" ${!state.boardArchiveSelected ? "selected" : ""}>Active Board (${totalActiveMsgs} msgs)</option>
+            ${archives
+              .map(
+                (a) =>
+                  `<option value="${esc(a.id)}" ${state.boardArchiveSelected === a.id ? "selected" : ""}>Archive ${esc(a.id)} [${esc(a.epic || "general")}] · ${esc(a.count || 0)} msgs</option>`
+              )
+              .join("")}
+          </select>`
+        : "";
+
+    const foldFooterHtml =
+      !viewingSearch && (b.has_more_active || archives.length > 0)
+        ? `<div class="board-fold-footer">
+            <span>
+              ${b.has_more_active ? `Showing latest ${activeMsgs.length} of ${totalActiveMsgs} active messages. ` : ""}
+              ${
+                archives.length
+                  ? `<strong>${archives.length} archived chunk${archives.length === 1 ? "" : "s"}</strong> (${archivedMsgsCount} older msgs) indexed in <code>${esc(b.archive_index_path || ".eos-board/archive/index.json")}</code>.`
+                  : ""
+              }
+            </span>
+            <span>Use Search above or <code>epic.py board search "&lt;query&gt;"</code></span>
+          </div>`
+        : "";
+
+    const controlBarHtml = `<div class="board-control-bar">
+      <div class="board-control-group">
+        ${
+          LIVE_API
+            ? `<label class="auto-refresh-toggle">
+                <input id="boardAutoRefreshChk" type="checkbox" ${state.autoRefresh ? "checked" : ""}>
+                <span>Live Auto-Refresh</span>
+              </label>
+              <span class="pill ${state.autoRefresh ? "pill-live" : ""}">${state.autoRefresh ? "Live · 3s" : "Manual refresh"}</span>`
+            : `<span class="pill">Static Snapshot</span>`
+        }
+        ${control.paused ? `<span class="pill pill-danger">⏸ PAUSED</span>` : `<span class="pill pill-ready">Running</span>`}
+      </div>
+      <div class="board-control-group">
+        ${
+          RUNTIME.writable && RUNTIME.board_pause_api
+            ? control.paused
+              ? `<button type="button" class="btn btn-ok btn-sm" data-open-board-resume>▶ Resume Swarms</button>`
+              : `<button type="button" class="btn btn-danger btn-sm" data-open-board-pause>⏸ Pause All Swarms</button>`
+            : ""
+        }
+        ${
+          RUNTIME.writable && RUNTIME.board_archive_api
+            ? `<button type="button" class="btn btn-sm" data-open-board-archive>Archive &amp; Clear Board</button>`
+            : ""
+        }
+      </div>
+    </div>`;
+
     el.innerHTML = `
+      ${renderPauseBannerHtml(control)}
+      ${controlBarHtml}
+
       <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
         ${kpis
           .map(
@@ -1544,7 +1919,9 @@ python eos/epic.py board sync</code></pre>
       <div class="panel" style="margin-bottom:16px">
         <h2 class="section-heading">
           <span>Active Sessions &amp; Presence Roster</span>
-          <span class="pill pill-claimed">${filteredPres.length} active</span>
+          <span class="pill ${filteredPres.length ? "pill-claimed" : completed.length ? "pill-ready" : ""}">
+            ${filteredPres.length ? `${filteredPres.length} active` : completed.length ? "✓ All sessions finished" : "0 active"}
+          </span>
         </h2>
         <div class="board-table-wrap">
           <table class="data-table">
@@ -1565,12 +1942,34 @@ python eos/epic.py board sync</code></pre>
         </div>
       </div>
 
+      ${completedSectionHtml}
+
       <div class="board-section-grid">
         <div class="panel">
           <h2 class="section-heading">
-            <span>Cross-Session Message Stream</span>
+            <span>${
+              viewingSearch
+                ? `Search Results: “${esc(state.boardSearchQuery)}”`
+                : viewingArchive
+                ? `Archived Board: ${esc(state.boardArchiveSelected)}`
+                : "Cross-Session Message Stream"
+            }</span>
             <span class="pill">${filteredMsgs.length} of ${msgs.length}</span>
           </h2>
+          ${
+            RUNTIME.board_search_api || archiveSelectHtml
+              ? `<div class="board-stream-controls">
+                  ${
+                    RUNTIME.board_search_api
+                      ? `<input id="boardStreamSearch" type="search" value="${esc(state.boardSearchQuery || "")}" placeholder="Search active + archived board messages…">
+                         <button type="button" id="boardStreamSearchBtn" class="btn btn-sm">Search</button>
+                         ${viewingSearch ? '<button type="button" id="boardStreamSearchClear" class="btn btn-sm">Clear</button>' : ""}`
+                      : ""
+                  }
+                  ${archiveSelectHtml}
+                </div>`
+              : ""
+          }
           <div class="chip-bar" style="margin-top:0">
             ${filterDefs
               .map((f) => {
@@ -1581,6 +1980,7 @@ python eos/epic.py board sync</code></pre>
               .join("")}
           </div>
           <div class="board-msg-list">${msgCards}</div>
+          ${foldFooterHtml}
         </div>
 
         <div style="display:flex;flex-direction:column;gap:16px">
@@ -1600,6 +2000,99 @@ python eos/epic.py board sync</code></pre>
       </div>
     `;
 
+    // Restore focus & selection if user was actively typing when live auto-refresh updated the board
+    if (wasMsgFocused) {
+      const nextMsgEl = el.querySelector("#boardComposeMsg");
+      if (nextMsgEl) {
+        nextMsgEl.focus();
+        if (typeof prevSelStart === "number" && typeof prevSelEnd === "number") {
+          try {
+            nextMsgEl.setSelectionRange(prevSelStart, prevSelEnd);
+          } catch (e) {}
+        }
+      }
+    }
+
+    const bArChk = el.querySelector("#boardAutoRefreshChk");
+    if (bArChk) {
+      bArChk.addEventListener("change", () => setAutoRefresh(bArChk.checked));
+    }
+
+    const pauseBtn = el.querySelector("[data-open-board-pause]");
+    if (pauseBtn) pauseBtn.addEventListener("click", () => openBoardPauseModal());
+    el.querySelectorAll("[data-open-board-resume]").forEach((btn) => {
+      btn.addEventListener("click", () => openBoardResumeModal());
+    });
+    const arcBtn = el.querySelector("[data-open-board-archive]");
+    if (arcBtn) arcBtn.addEventListener("click", () => openBoardArchiveModal());
+
+    const arcSel = el.querySelector("#boardArchiveSelect");
+    if (arcSel && RUNTIME.board_archive_read_api) {
+      arcSel.addEventListener("change", async () => {
+        const chosen = arcSel.value;
+        state.boardArchiveSelected = chosen;
+        state.boardSearchQuery = "";
+        state.boardSearchHits = null;
+        if (!chosen) {
+          state.boardArchiveData = null;
+          renderBoard();
+          return;
+        }
+        try {
+          const res = await fetch(`${RUNTIME.board_archive_read_api}?id=${encodeURIComponent(chosen)}&limit=150`, { cache: "no-store" });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.message || "Could not load archive.", "error");
+            state.boardArchiveSelected = "";
+            state.boardArchiveData = null;
+          } else {
+            state.boardArchiveData = data;
+          }
+        } catch (err) {
+          showToast("Could not reach board archive endpoint.", "error");
+        }
+        renderBoard();
+      });
+    }
+
+    const searchIn = el.querySelector("#boardStreamSearch");
+    const searchBtn = el.querySelector("#boardStreamSearchBtn");
+    const runBoardSearch = async () => {
+      const qTxt = searchIn ? searchIn.value.trim() : "";
+      state.boardSearchQuery = qTxt;
+      if (!qTxt) {
+        state.boardSearchHits = null;
+        renderBoard();
+        return;
+      }
+      try {
+        const res = await fetch(`${RUNTIME.board_search_api}?q=${encodeURIComponent(qTxt)}&include_archive=1&limit=50`, { cache: "no-store" });
+        const data = await res.json();
+        state.boardSearchHits = Array.isArray(data.hits) ? data.hits : [];
+      } catch (err) {
+        showToast("Board search failed.", "error");
+        state.boardSearchHits = [];
+      }
+      renderBoard();
+    };
+    if (searchBtn) searchBtn.addEventListener("click", runBoardSearch);
+    if (searchIn) {
+      searchIn.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          runBoardSearch();
+        }
+      });
+    }
+    const clearSearchBtn = el.querySelector("#boardStreamSearchClear");
+    if (clearSearchBtn) {
+      clearSearchBtn.addEventListener("click", () => {
+        state.boardSearchQuery = "";
+        state.boardSearchHits = null;
+        renderBoard();
+      });
+    }
+
     el.querySelectorAll("[data-board-kind]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.boardKindFilter = btn.dataset.boardKind;
@@ -1617,7 +2110,10 @@ python eos/epic.py board sync</code></pre>
         const msgIn = el.querySelector("#boardComposeMsg");
         if (replyIn) replyIn.value = state.boardReplyTo;
         if (toIn) toIn.value = state.boardComposeTo;
-        if (kindSel && kindSel.value === "note") kindSel.value = "answer";
+        if (kindSel && kindSel.value === "note") {
+          kindSel.value = "answer";
+          state.boardComposeKind = "answer";
+        }
         if (msgIn) msgIn.focus();
       });
     });
@@ -1657,6 +2153,8 @@ python eos/epic.py board sync</code></pre>
           }
           state.boardReplyTo = "";
           state.boardComposeTo = "@all";
+          state.boardComposeKind = "note";
+          state.boardDraftMessage = "";
           updateHeader();
           renderBoard();
           showToast(`Posted ${kindVal} message to ${toVal}.`, "ok");
@@ -1786,6 +2284,7 @@ python eos/epic.py board sync</code></pre>
     ];
 
     el.innerHTML = `
+      ${renderPauseBannerHtml((SNAP.board && SNAP.board.control) || null)}
       ${searchResultsHtml}
       <div class="kpi-grid">
         ${kpis
@@ -3923,7 +4422,10 @@ python eos/epic.py board sync</code></pre>
       }
     });
 
-    openDialogSafe();
+    if (!inspectorDialog.open) {
+      inspectorDialog.showModal();
+    }
+    inspectorBody.scrollTop = 0;
   }
 
   // --- Agentic Chat Drawer (Rolling Phased Archive + Searchable History) ---
@@ -4265,6 +4767,11 @@ python eos/epic.py board sync</code></pre>
       }
       return;
     }
+    const resumeBtnGlobal = e.target.closest("[data-open-board-resume]");
+    if (resumeBtnGlobal && state.tab !== "board") {
+      openBoardResumeModal();
+      return;
+    }
     const ackBtn = e.target.closest("[data-ack-inbox]");
     if (ackBtn) {
       const [epicId, entryId] = ackBtn.dataset.ackInbox.split("|");
@@ -4413,9 +4920,39 @@ python eos/epic.py board sync</code></pre>
     }
   });
 
-  // --- Live Server Refresh ---
+  // --- Live Server Refresh (In-Place, No Full-Screen Reload) ---
+  function setAutoRefresh(enabled) {
+    state.autoRefresh = Boolean(enabled);
+    try {
+      localStorage.setItem("eos-auto-refresh", state.autoRefresh ? "1" : "0");
+    } catch (e) {}
+    const topChk = document.getElementById("autoRefreshChk");
+    if (topChk) topChk.checked = state.autoRefresh;
+    if (state.tab === "board") renderBoard();
+  }
+
+  async function refreshBoardLive() {
+    if (!RUNTIME.board_api || !state.autoRefresh) return;
+    if (inspectorDialog && inspectorDialog.open) return;
+    try {
+      const res = await fetch(RUNTIME.board_api, { cache: "no-store" });
+      if (!res.ok) return;
+      const nextBoard = await res.json();
+      const prevHash = SNAP.board && SNAP.board.board_hash;
+      const nextHash = nextBoard && nextBoard.board_hash;
+      if (prevHash !== nextHash) {
+        SNAP.board = nextBoard;
+        updateHeader();
+        if (state.tab === "board") renderBoard();
+        else if (state.tab === "overview") renderOverview();
+      }
+    } catch (e) {}
+  }
+
   async function refreshSnapshot(force) {
     if (!LIVE_API) return;
+    if (!force && !state.autoRefresh) return;
+    if (!force && inspectorDialog && inspectorDialog.open) return;
     try {
       const url = force ? `${LIVE_API}?refresh=1` : LIVE_API;
       const res = await fetch(url, { cache: "no-store" });
@@ -4423,7 +4960,9 @@ python eos/epic.py board sync</code></pre>
       const next = await res.json();
       const prevHash = SNAP.meta && SNAP.meta.snapshot_hash;
       const nextHash = next.meta && next.meta.snapshot_hash;
-      if (force || prevHash !== nextHash) {
+      const prevBoardHash = SNAP.board && SNAP.board.board_hash;
+      const nextBoardHash = next.board && next.board.board_hash;
+      if (force || prevHash !== nextHash || prevBoardHash !== nextBoardHash) {
         SNAP = next;
         updateHeader();
         renderActiveTab();
@@ -4640,6 +5179,11 @@ python eos/epic.py board sync</code></pre>
     });
 
     document.getElementById("refreshBtn").addEventListener("click", () => refreshSnapshot(true));
+    const arChkInit = document.getElementById("autoRefreshChk");
+    if (arChkInit) {
+      arChkInit.checked = Boolean(state.autoRefresh);
+      arChkInit.addEventListener("change", () => setAutoRefresh(arChkInit.checked));
+    }
     document.getElementById("quickAddBtn").addEventListener("click", () => openQuickAddModal());
     const settingsBtn = document.getElementById("settingsBtn");
     if (settingsBtn) settingsBtn.addEventListener("click", () => openSettingsModal());
@@ -4686,6 +5230,11 @@ python eos/epic.py board sync</code></pre>
 
     if (LIVE_API) {
       setInterval(() => refreshSnapshot(false), 5000);
+      if (RUNTIME.board_api) {
+        setInterval(() => {
+          if (state.tab === "board" || state.tab === "overview") refreshBoardLive();
+        }, 3000);
+      }
     }
   }
 

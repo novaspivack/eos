@@ -24,5 +24,11 @@ Record actual results and untested limits in docs/VERIFICATION.md. Keep the disa
 worktree integration explicit. Changes must not claim distributed execution or
 crash-atomic Markdown updates without implementing and verifying them.
 
+**Assistant Knowledge & Version Synchronization Rule:** Whenever any EOS feature, CLI
+command, Dashboard control, or coordination safeguard is added or changed, update
+`framework/EOS_ASSISTANT_KNOWLEDGE.md` in the same change and keep `EOS_VERSION`
+(`framework/eos_version.py`), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `CHANGELOG.md`
+strictly synchronized (enforced by pytest).
+
 The user controls repository visibility, publication, licensing and external actions.
 Never overwrite existing consuming-project instructions or state during installation.

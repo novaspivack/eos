@@ -31,6 +31,7 @@ def _module_hooks_or_empty() -> list[Any]:
         return []
 
 import eos_config
+from eos_version import EOS_VERSION
 
 try:
     import audit_state as _audit_state
@@ -1566,6 +1567,27 @@ def collect_repo_snapshot(
         "parse_errors": len(parse_errors),
     }
 
+    try:
+        import eos_board as _eos_board
+
+        board_seed = (cfg.get("board") or {}).get("seed_file")
+        board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
+    except Exception:  # noqa: BLE001
+        board_snap = {
+            "active_count": 0,
+            "presence": [],
+            "recently_completed": [],
+            "messages": [],
+            "total_messages": 0,
+            "has_more_active": False,
+            "reservations": [],
+            "control": {"paused": False, "reason": ""},
+            "archives": [],
+            "archived_messages_count": 0,
+            "archive_index_path": ".eos-board/archive/index.json",
+            "board_hash": "",
+        }
+
     owner_inbox_out.sort(key=lambda e: (e.get("status") != "pending", e.get("id", "")), reverse=False)
     digest_payload = json.dumps(
         {
@@ -1573,22 +1595,16 @@ def collect_repo_snapshot(
             "epics": [e["id"] for e in epics_out],
             "items": [(i["uid"], i.get("status"), i.get("priority"), i.get("hold"), i.get("claimed")) for i in items_out],
             "inbox": [(e["id"], e["status"]) for e in owner_inbox_out],
+            "board_hash": board_snap.get("board_hash", ""),
         },
         sort_keys=True,
     ).encode("utf-8")
     snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
 
-    try:
-        import eos_board as _eos_board
-
-        board_seed = (cfg.get("board") or {}).get("seed_file")
-        board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
-    except Exception:  # noqa: BLE001
-        board_snap = {"active_count": 0, "presence": [], "messages": [], "reservations": []}
-
     snapshot_out = {
         "schema_version": 1,
         "meta": {
+            "eos_version": EOS_VERSION,
             "repo_id": cfg.get("repo_id") or root.name,
             "repo_name": str((cfg.get("site") or {}).get("title") or cfg.get("repo_id") or root.name),
             "approval_authority": cfg.get("approval_authority") or "Project Owner",
