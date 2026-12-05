@@ -3,7 +3,7 @@
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*
 
-![EOS Dashboard Overview — Meridian Showcase Demo](docs/images/dashboard-overview.png)
+![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 ---
 
@@ -295,7 +295,7 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.2.0` → `v0.4.0`)
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.5.3`)
 - [examples/showcase-demo/README.md](examples/showcase-demo/README.md) — 16-epic synthetic Meridian showcase demo & deterministic generator
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
 
