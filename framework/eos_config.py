@@ -93,6 +93,12 @@ def strict_path_locks() -> bool:
     return False
 
 
+def board_config() -> dict[str, Any]:
+    """Return optional cross-session board configuration mapping from ``eos_repo_config.yaml``."""
+    raw = load_config().get("board")
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
 def logical_epic_id(folder: Path) -> str | None:
     cfg = load_config().get("epic_id") or {}
     mapping = cfg.get("logical_id_map") or {}

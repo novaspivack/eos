@@ -1,0 +1,269 @@
+"""Tests for Phase 1 (local cross-session presence & message board) and
+Phase 2 (cross-device refs/eos/board Git-ref sync, pluggable transport, and Dashboard API).
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAMEWORK = ROOT / "framework"
+if str(FRAMEWORK) not in sys.path:
+    sys.path.insert(0, str(FRAMEWORK))
+
+import eos_board  # noqa: E402
+import eos_site  # noqa: E402
+import epic as epic_mod  # noqa: E402
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _setup_repo(tmp_path: Path, name: str = "board_repo") -> tuple[Path, Path]:
+    repo = tmp_path / name
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "dev@example.com")
+    _git(repo, "config", "user.name", "Dev User")
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "install.py"), "--destination", str(repo)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    (repo / ".gitignore").write_text(".eos-site/\n.eos-chat/\n.eos-board/\n**/.eos.lock\n", encoding="utf-8")
+    epic_dir = repo / "specs" / "EPIC_001_BRD"
+    epic_py = str(repo / "eos" / "epic.py")
+    subprocess.run([sys.executable, epic_py, "init", "--epic", str(epic_dir), "--id", "EPIC_001_BRD", "--title", "Board Test"], cwd=repo, check=True, capture_output=True, text=True)
+    subprocess.run([sys.executable, epic_py, "new", "S1-01", "--epic", str(epic_dir), "--stage", "S1", "--title", "Task A", "--owns-paths", "app/a.py"], cwd=repo, check=True, capture_output=True, text=True)
+    subprocess.run([sys.executable, epic_py, "new", "S1-02", "--epic", str(epic_dir), "--stage", "S1", "--title", "Task B", "--owns-paths", "app/b.py"], cwd=repo, check=True, capture_output=True, text=True)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    return repo, epic_dir
+
+
+def test_auto_quiet_solo_and_multi_session_surfacing_with_ack(tmp_path: Path) -> None:
+    repo, epic_dir = _setup_repo(tmp_path, "solo_vs_multi")
+    epic_py = str(repo / "eos" / "epic.py")
+
+    # 0 active sessions -> ready is silent about the board
+    r0 = subprocess.run([sys.executable, epic_py, "ready", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
+    assert "ACTIVE CROSS-SESSION PRESENCE" not in r0.stdout
+
+    # 1 active session (solo) -> claim and ready remain completely silent!
+    c1 = subprocess.run([sys.executable, epic_py, "claim", "S1-01", "--agent", "claude-code-1", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
+    assert "ACTIVE CROSS-SESSION PRESENCE" not in c1.stdout
+    r1 = subprocess.run([sys.executable, epic_py, "ready", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
+    assert "ACTIVE CROSS-SESSION PRESENCE" not in r1.stdout
+
+    # Claude posts a heads-up message for Codex
+    p1 = subprocess.run(
+        [sys.executable, epic_py, "board", "post", "--from", "claude-code-1", "--to", "@codex-1", "--kind", "warning", "--card", "S1-01", "--message", "Migrating local DB; pause tests 30s"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "posted MSG-" in p1.stdout
+
+    # 2nd session claims S1-02 -> auto-surfaces peer presence AND the unread message!
+    c2 = subprocess.run([sys.executable, epic_py, "claim", "S1-02", "--agent", "codex-1", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
+    assert "ACTIVE CROSS-SESSION PRESENCE (2):" in c2.stdout
+    assert "claude-code-1" in c2.stdout
+    assert "app/a.py" in c2.stdout
+    assert "Migrating local DB; pause tests 30s" in c2.stdout
+
+    # Ack clears unread for codex-1
+    subprocess.run([sys.executable, epic_py, "board", "ack", "--agent", "codex-1"], cwd=repo, capture_output=True, text=True, check=True)
+    unread = subprocess.run([sys.executable, epic_py, "board", "read", "--for", "codex-1", "--unread"], cwd=repo, capture_output=True, text=True, check=True)
+    assert "(no cross-session board messages)" in unread.stdout
+
+    # Release claude-code-1 -> drops back to 1 active session -> auto-quiet again!
+    subprocess.run([sys.executable, epic_py, "release", "S1-01", "--agent", "claude-code-1", "--status", "done", "--note", "Done", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
+    r2 = subprocess.run([sys.executable, epic_py, "ready", "--epic", str(epic_dir)], cwd=repo, capture_output=True, text=True, check=True)
+    assert "ACTIVE CROSS-SESSION PRESENCE" not in r2.stdout
+
+
+def test_linked_worktree_shares_primary_board_and_ttl_expiry(tmp_path: Path) -> None:
+    repo, epic_dir = _setup_repo(tmp_path, "wt_board")
+    wt = tmp_path / "wt_codex"
+    _git(repo, "worktree", "add", str(wt), "-b", "feat/wt")
+
+    # Post from inside linked worktree -> visible in primary repo's board!
+    subprocess.run(
+        [sys.executable, str(wt / "eos" / "epic.py"), "board", "post", "--from", "codex-wt", "--message", "Hello from worktree"],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    msgs = eos_board.read_messages(repo)
+    assert any(m["from_agent"] == "codex-wt" and m["message"] == "Hello from worktree" for m in msgs)
+
+    # Presence TTL expiry hides stale sessions
+    bdir = eos_board.board_dir(repo)
+    pres_file = bdir / "presence.json"
+    data = json.loads(pres_file.read_text(encoding="utf-8"))
+    stale_ts = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+    for rec in data["sessions"].values():
+        rec["last_seen"] = stale_ts
+    pres_file.write_text(json.dumps(data), encoding="utf-8")
+    assert eos_board.list_presence(repo, ttl_seconds=60) == []
+
+
+def test_phase2_cross_device_git_ref_sync_across_two_clones(tmp_path: Path) -> None:
+    bare = tmp_path / "origin.git"
+    bare.mkdir()
+    _git(bare, "init", "--bare", "-b", "main")
+
+    seed, _ = _setup_repo(tmp_path, "seed")
+    _git(seed, "remote", "add", "origin", str(bare))
+    _git(seed, "push", "-u", "origin", "main")
+
+    laptop_a = tmp_path / "laptop_a"
+    laptop_b = tmp_path / "laptop_b"
+    subprocess.run(["git", "clone", str(bare), str(laptop_a)], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "clone", str(bare), str(laptop_b)], check=True, capture_output=True, text=True)
+    _git(laptop_a, "config", "user.email", "alice@example.com")
+    _git(laptop_a, "config", "user.name", "Alice")
+    _git(laptop_b, "config", "user.email", "bob@example.com")
+    _git(laptop_b, "config", "user.name", "Bob")
+
+    main_sha_a_before = _git(laptop_a, "rev-parse", "main").stdout.strip()
+    main_sha_b_before = _git(laptop_b, "rev-parse", "main").stdout.strip()
+
+    # Laptop A posts presence + message and syncs to refs/eos/board
+    eos_board.post_message(laptop_a, from_agent="alice-claude", to="@all", message="Working on auth refactor", host="macbook-alice", tool="claude-code")
+    sync_a1 = eos_board.sync_git_ref(laptop_a)
+    assert sync_a1["pushed"] is True
+
+    # Laptop B posts its own presence + reply and syncs (merges A + pushes combined snapshot)
+    eos_board.post_message(laptop_b, from_agent="bob-codex", to="@alice-claude", message="Copy that, taking billing tests", host="linux-bob", tool="codex")
+    sync_b = eos_board.sync_git_ref(laptop_b)
+    assert sync_b["fetched"] is True
+    assert sync_b["pushed"] is True
+    assert sync_b["messages"] == 2
+    assert sync_b["sessions"] >= 2
+
+    # Laptop A pulls-only and sees Bob's presence + message
+    sync_a2 = eos_board.sync_git_ref(laptop_a, pull_only=True)
+    assert sync_a2["fetched"] is True
+    assert sync_a2["pushed"] is False
+    msgs_a = eos_board.read_messages(laptop_a)
+    assert {m["from_agent"] for m in msgs_a} == {"alice-claude", "bob-codex"}
+    hosts_a = {r["host"] for r in eos_board.list_presence(laptop_a)}
+    assert {"macbook-alice", "linux-bob"}.issubset(hosts_a)
+
+    # CRITICAL: main branch and working trees on both laptops are 100% untouched!
+    assert _git(laptop_a, "rev-parse", "main").stdout.strip() == main_sha_a_before
+    assert _git(laptop_b, "rev-parse", "main").stdout.strip() == main_sha_b_before
+    assert _git(laptop_a, "status", "--short").stdout.strip() == ""
+    assert _git(laptop_b, "status", "--short").stdout.strip() == ""
+
+
+class _DummyTransport(eos_board.BoardTransport):
+    events: list[tuple[str, dict]] = []
+
+    def on_presence_updated(self, record: dict) -> None:
+        self.events.append(("presence", record))
+
+    def on_message_posted(self, message: dict) -> None:
+        self.events.append(("message", message))
+
+    def pull_remote(self) -> tuple[dict, list]:
+        return (
+            {"remote-bot@cloud": {"key": "remote-bot@cloud", "agent": "remote-bot", "host": "cloud", "user": "ci", "status": "active", "last_seen": eos_board._utc_iso()}},
+            [{"id": "MSG-20261205-000001-abcdef", "ts": "2026-12-05T00:00:01Z", "from_agent": "remote-bot", "to": "@all", "kind": "note", "message": "From transport"}],
+        )
+
+
+def test_phase2_pluggable_transport_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, _ = _setup_repo(tmp_path, "transport_repo")
+    _DummyTransport.events = []
+    # Register this test module as importable for load_transport
+    sys.modules["_test_board_dummy_mod"] = sys.modules[__name__]
+    try:
+        tr = eos_board.load_transport(repo, {"transport": "_test_board_dummy_mod:_DummyTransport"})
+        assert isinstance(tr, _DummyTransport)
+        eos_board.post_message(repo, from_agent="antigravity-1", message="Ping via transport", transport=tr)
+        kinds = [k for k, _ in _DummyTransport.events]
+        assert "presence" in kinds and "message" in kinds
+        # Pull from transport into local board
+        res = eos_board.sync_git_ref(repo, pull_only=True, transport=tr)
+        assert res["messages"] >= 2
+        assert any(m["from_agent"] == "remote-bot" for m in eos_board.read_messages(repo))
+    finally:
+        sys.modules.pop("_test_board_dummy_mod", None)
+
+
+def test_dashboard_board_api_get_and_csrf_protected_post(tmp_path: Path) -> None:
+    repo, _ = _setup_repo(tmp_path, "dash_board")
+    eos_board.record_presence(repo, agent="claude-code-1", tool="claude-code", card="S1-01", owns_paths=["app/a.py"])
+
+    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    port = server.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    token = server.eos_csrf_token
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        # GET /api/board returns live presence
+        with opener.open(f"{base}/api/board", timeout=5) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["active_count"] == 1
+            assert data["presence"][0]["agent"] == "claude-code-1"
+
+        # POST /api/board/post without CSRF token -> 403 rejected
+        bad_req = urllib.request.Request(
+            f"{base}/api/board/post",
+            data=json.dumps({"from_agent": "owner", "to": "@all", "message": "unauthed"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            opener.open(bad_req, timeout=5)
+        assert exc_info.value.code == 403
+
+        # POST /api/board/post with valid CSRF + Origin -> 200 persisted
+        ok_req = urllib.request.Request(
+            f"{base}/api/board/post",
+            data=json.dumps({"from_agent": "owner", "to": "@claude-code-1", "message": "Pause before merge"}).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Origin": base,
+                "X-EOS-CSRF": token,
+            },
+            method="POST",
+        )
+        with opener.open(ok_req, timeout=5) as resp:
+            assert resp.status == 200
+            payload = json.loads(resp.read().decode("utf-8"))
+            assert payload["ok"] is True
+            assert payload["entry"]["to"] == "@claude-code-1"
+            assert any(m["message"] == "Pause before merge" for m in payload["board"]["messages"])
+
+        # Rendered HTML contains the Cross-Session Presence & Message Board panel
+        with opener.open(f"{base}/", timeout=5) as resp:
+            html_doc = resp.read().decode("utf-8")
+            assert "Cross-Session Presence" in html_doc
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from _atomic import atomic_write_json, atomic_write_text
+import eos_board
 import eos_chat_store
 import eos_control
 import streams
@@ -72,6 +73,8 @@ def render_site_html(
         "settings_api": "/api/settings" if live_api_url else None,
         "detect_models_api": "/api/settings/detect-models" if live_api_url else None,
         "transcript_api": "/api/transcript" if live_api_url else None,
+        "board_api": "/api/board" if live_api_url else None,
+        "board_post_api": "/api/board/post" if (writable and live_api_url) else None,
     }
 
     rendered = template.replace("__EOS_PAGE_TITLE__", page_title)
@@ -235,6 +238,10 @@ def create_live_server(
                 snap = _get_snapshot(force=force)
                 self._send_json(200, snap, head_only=head_only)
                 return
+            if parsed.path == "/api/board":
+                payload = eos_board.collect_board_snapshot(repo_root)
+                self._send_json(200, payload, head_only=head_only)
+                return
             if parsed.path == "/api/transcript":
                 uid = (qs.get("uid") or [""])[0]
                 raw_lim = (qs.get("limit") or ["15"])[0]
@@ -358,6 +365,39 @@ def create_live_server(
                     self._send_json(400, {"error": "invalid_settings", "message": str(exc)})
                     return
                 self._send_json(200, {"ok": True, "settings": updated})
+                return
+
+            if parsed.path == "/api/board/post":
+                if not writable:
+                    self._send_json(
+                        405,
+                        {
+                            "error": "read_only_server",
+                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to post to the board.",
+                        },
+                    )
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    entry = eos_board.post_message(
+                        repo_root,
+                        from_agent=str(body.get("from_agent") or "owner").strip() or "owner",
+                        to=str(body.get("to") or "@all").strip() or "@all",
+                        message=str(body.get("message") or ""),
+                        kind=str(body.get("kind") or "note"),
+                        tool="dashboard",
+                        epic=str(body.get("epic") or "").strip() or None,
+                        card=str(body.get("card") or "").strip() or None,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_board_message", "message": str(exc)})
+                    return
+                _invalidate_cache()
+                self._send_json(200, {"ok": True, "entry": entry, "board": eos_board.collect_board_snapshot(repo_root)})
                 return
 
             if parsed.path == "/api/action":

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 — 2026-12-05
+
+Adds the Cross-Session Presence & Message Board (Phase 1 local same-machine coordination + Phase 2 cross-device / multi-user sync) in `framework/eos_board.py`:
+
+- **Phase 1 — Local Cross-Session Presence & Message Board (`epic.py board`):**
+  - Stores live presence (`agent`, `tool`, `user`, `host`, `session_id`, `epic`, `card`, `owns_paths`, `worktree`, `branch`, `last_seen` with configurable TTL), append-only messages (`MSG-YYYYMMDD-HHMMSS-<hex>`), and per-agent read cursors inside gitignored `.eos-board/` at the primary checkout root (resolved via `git rev-parse --git-common-dir` so all linked worktrees and IDEs share one live board with zero Git commit noise).
+  - Automatically updates presence on `epic.py claim` and `release`, and adds `epic.py board presence | heartbeat | post | read | ack | sync`.
+  - **Auto-quiet solo mode & strict non-interference:** `epic.py ready` and `claim` stay 100% silent when `<= 1` session is active and automatically surface active peer presence and unread messages only when `>= 2` sessions are running (or direct unread messages exist). Intra-swarm workers never touch `epic.py board`—only standalone sessions and swarm coordinators use it.
+  - **Live Dashboard integration:** Adds `GET /api/board`, CSRF-protected `POST /api/board/post`, `snapshot["board"]`, and an auto-quiet **Cross-Session Presence & Message Board** panel on the Overview tab (with quick-post form in `--writable` mode).
+- **Phase 2 — Cross-Device / Multi-User Sync (`refs/eos/board` + `BoardTransport`):**
+  - `epic.py board sync [--remote origin] [--ref refs/eos/board] [--pull-only | --push-only]` fetches and CRDT-merges presence (last-write-wins by `last_seen`) and messages (set-union by `id`) onto an isolated orphan Git ref via pure Git plumbing—never modifying `main` or any working tree.
+  - Adds a pluggable `BoardTransport` interface (`board.transport: "module:ClassName"` in `eos_repo_config.yaml`) so teams wanting real-time Redis/NATS/HTTP multi-device relays can plug one in without adding external dependencies to core EOS.
+- **Tests:** 5 new tests in `tests/test_board.py` covering auto-quiet solo mode, multi-IDE surfacing & read cursors, linked-worktree shared board & TTL expiry, real two-clone bare-remote `refs/eos/board` cross-device sync, pluggable `BoardTransport`, and Dashboard snapshot rendering.
+
 ## 0.5.4 — 2026-12-05
 
 Adds file-scope anti-collision guardrails, primary-checkout worktree claim resolution, the EOS Vocabulary dictionary, and a bundled disposable Multi-Agent Collision Lab:

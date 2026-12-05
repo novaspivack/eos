@@ -1416,6 +1416,63 @@
       }
 
       ${
+        (() => {
+          const b = SNAP.board || { active_count: 0, presence: [], messages: [] };
+          const pres = Array.isArray(b.presence) ? b.presence : [];
+          const msgs = Array.isArray(b.messages) ? b.messages : [];
+          if (!pres.length && !msgs.length) return "";
+          return `<div class="panel" style="border-color:color-mix(in srgb, var(--accent) 55%, var(--border));margin-bottom:18px">
+              <h2 class="section-heading">
+                <span>Cross-Session Presence &amp; Message Board</span>
+                <span class="pill">${pres.length} active · ${msgs.length} msg${msgs.length === 1 ? "" : "s"}</span>
+              </h2>
+              ${
+                pres.length
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:${msgs.length || RUNTIME.board_post_api ? "12px" : "0"}">
+                      ${pres
+                        .map((p) => {
+                          const paths = (p.owns_paths || []).slice(0, 2).join(", ");
+                          return `<span class="pill pill-claimed" title="${esc((p.owns_paths || []).join(", "))}">
+                            <span class="pulse-dot"></span>
+                            <strong>${esc(p.agent)}</strong> (${esc(p.tool || "cli")} · ${esc(p.user || "")}@${esc(p.host || "")})${p.card ? " · " + esc(p.card) : ""}${paths ? " [" + esc(paths) + "]" : ""}
+                          </span>`;
+                        })
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+              ${
+                msgs.length
+                  ? `<div class="list-stack" style="margin-bottom:${RUNTIME.board_post_api ? "10px" : "0"}">
+                      ${msgs
+                        .slice(-6)
+                        .reverse()
+                        .map(
+                          (m) => `<div class="list-row" style="cursor:default">
+                            <div>
+                              <div class="list-row-title"><span class="pill pill-mono">${esc(m.from_agent)} → ${esc(m.to)}</span> ${esc(m.message)}</div>
+                              <div class="list-row-meta">${esc(m.ts)} · ${esc(m.kind || "note")}${m.card ? " · " + esc(m.card) : ""}${m.from_host ? " · " + esc(m.from_host) : ""}</div>
+                            </div>
+                          </div>`
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+              ${
+                RUNTIME.writable && RUNTIME.board_post_api
+                  ? `<form id="eosBoardPostForm" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      <input id="eosBoardTo" type="text" value="@all" placeholder="@all or @agent" style="width:140px;padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12.5px">
+                      <input id="eosBoardMsg" type="text" placeholder="Post cross-session note to active IDEs/coordinators…" style="flex:1;min-width:200px;padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12.5px">
+                      <button type="submit" class="btn btn-primary btn-sm">Post</button>
+                    </form>`
+                  : ""
+              }
+            </div>`;
+        })()
+      }
+
+      ${
         activeRadarEpics.length
           ? `<h2 class="section-heading">
               <span>Active Epics Radar</span>
@@ -1575,6 +1632,37 @@
         </div>
       </div>
     `;
+    const boardForm = panel.querySelector("#eosBoardPostForm");
+    if (boardForm && RUNTIME.board_post_api) {
+      boardForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const toEl = panel.querySelector("#eosBoardTo");
+        const msgEl = panel.querySelector("#eosBoardMsg");
+        const text = (msgEl && msgEl.value || "").trim();
+        if (!text) return;
+        try {
+          const res = await fetch(RUNTIME.board_post_api, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-EOS-CSRF": RUNTIME.csrf_token || "",
+            },
+            body: JSON.stringify({
+              from_agent: "owner",
+              to: ((toEl && toEl.value) || "@all").trim() || "@all",
+              message: text,
+            }),
+          });
+          const data = await res.json();
+          if (res.ok && data.board) {
+            SNAP.board = data.board;
+            renderOverview();
+          }
+        } catch (err) {
+          console.error("EOS board post failed:", err);
+        }
+      });
+    }
   }
 
   // --- Tab 2: Kanban ---

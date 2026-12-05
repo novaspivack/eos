@@ -1578,6 +1578,13 @@ def collect_repo_snapshot(
     ).encode("utf-8")
     snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
 
+    try:
+        import eos_board as _eos_board
+
+        board_snap = _eos_board.collect_board_snapshot(root)
+    except Exception:  # noqa: BLE001
+        board_snap = {"active_count": 0, "presence": [], "messages": []}
+
     snapshot_out = {
         "schema_version": 1,
         "meta": {
@@ -1596,6 +1603,7 @@ def collect_repo_snapshot(
         "items": items_out,
         "decisions": decisions_out,
         "owner_inbox": owner_inbox_out,
+        "board": board_snap,
         "dag": {
             "nodes": dag_nodes,
             "edges": dag_edges,

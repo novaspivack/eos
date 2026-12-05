@@ -10,5 +10,6 @@ __pycache__/
 .private-provenance/
 .eos-site/
 .eos-chat/
+.eos-board/
 **/.eos.lock
 eos/eos_local_streams.yaml

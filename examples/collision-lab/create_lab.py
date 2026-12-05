@@ -145,6 +145,9 @@ def main() -> int:
     print(f"  rc={hijack.returncode} | {(hijack.stdout or hijack.stderr).strip()}")
     assert hijack.returncode != 0
 
+    # Release the Step-1 winner cleanly before testing S2-01 vs S2-02 path overlap
+    assert _run("release", card, "--agent", winner_agent, "--status", "todo", "--note", "Reset after race test", "--epic", EPIC).returncode == 0
+
     print("\\n=== 3. Shared-Tree owns_paths Overlap Refusal (S2-01 vs S2-02 on app/scoring.py) ===")
     c1 = _run("claim", "S2-01", "--agent", "claude-code-1", "--epic", EPIC)
     assert c1.returncode == 0, c1.stderr
@@ -155,7 +158,6 @@ def main() -> int:
 
     # Cleanly release back to todo so the lab stays ready for interactive multi-IDE runs
     assert _run("release", "S2-01", "--agent", "claude-code-1", "--status", "todo", "--note", "Reset after harness", "--epic", EPIC).returncode == 0
-    assert _run("release", card, "--agent", winner_agent, "--status", "todo", "--note", "Reset after harness", "--epic", EPIC).returncode == 0
 
     val = _run("validate", "--epic", EPIC)
     assert val.returncode == 0, val.stdout + val.stderr
