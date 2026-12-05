@@ -2550,6 +2550,44 @@ def claim_card(
                     f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
                     file=sys.stderr,
                 )
+            # Also check active path reservations in .eos-board/reservations.json held by other agents
+            import eos_board as _eos_board
+
+            res_hits = _eos_board.find_conflicting_path_reservations(
+                target_epic.repo_root or target_epic.root,
+                effective_owns,
+                exclude_agent=clean_agent,
+            )
+            if res_hits:
+                same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
+                first_res = res_hits[0][1]
+                res_holder = str(first_res.get("agent") or "another agent")
+                res_desc = ", ".join(
+                    p if p == str(r.get("resource") or "") else f"{p} <-> {r.get('resource')}"
+                    for p, r in res_hits[:5]
+                )
+                if same_primary and not allow_overlap:
+                    raise CardClaimedError(
+                        card_id,
+                        res_holder,
+                        f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
+                        f"(held by {res_holder}, expires {first_res.get('expires_at')}): {res_desc}. "
+                        f"Use an isolated `git worktree` (--worktree / --branch), wait for the reservation to release/expire, "
+                        f"or pass --allow-overlap explicitly.",
+                    )
+                if not same_primary and enforce_across_worktrees and not allow_overlap:
+                    raise CardClaimedError(
+                        card_id,
+                        res_holder,
+                        f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
+                        f"(held by {res_holder}) under strict_path_locks: {res_desc}. "
+                        f"Wait for release/expiry or pass --allow-overlap.",
+                    )
+                print(
+                    f"WARN: {card_id} owns_paths overlaps active path reservation {first_res.get('key')} ({res_holder}): {res_desc} "
+                    f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
+                    file=sys.stderr,
+                )
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
@@ -4289,15 +4327,16 @@ def build_parser() -> argparse.ArgumentParser:
     ib_ack.add_argument("--by", default="coordinator", help="agent/role acknowledging the entry")
     ib_ack.add_argument("--note", default="", help="short summary of how it was handled")
 
-    bd = sub.add_parser("board", help="cross-session presence and message board across IDEs, swarms, and devices (.eos-board/)")
+    bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
-    bd_pres = bd_sub.add_parser("presence", help="list active cross-session agents, tools, hosts, cards, and owns_paths")
+    bd_pres = bd_sub.add_parser("presence", help="list active cross-session agents, roles, tools, hosts, cards, and owns_paths")
     bd_pres.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     bd_pres.add_argument("--all", dest="include_inactive", action="store_true", help="include recently released/expired sessions")
     bd_pres.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_hb = bd_sub.add_parser("heartbeat", help="register or refresh a session's active presence without claiming a card")
     bd_hb.add_argument("--agent", required=True, help="unique agent/coordinator identifier")
     bd_hb.add_argument("--status", default="active", choices=("active", "released", "offline"))
+    bd_hb.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None, help="session role (default: standalone)")
     bd_hb.add_argument("--epic", help="optional active epic ID or path")
     bd_hb.add_argument("--card", help="optional active card ID")
     bd_hb.add_argument("--owns-paths", nargs="*", default=[], help="optional active path scopes")
@@ -4307,7 +4346,14 @@ def build_parser() -> argparse.ArgumentParser:
     bd_post.add_argument("--from", dest="from_agent", required=True, help="sender agent/coordinator identifier")
     bd_post.add_argument("--to", default="@all", help="recipient (@all or @<agent-id>)")
     bd_post.add_argument("--message", required=True, help="message text")
-    bd_post.add_argument("--kind", default="note", choices=("note", "handoff", "warning", "request"))
+    bd_post.add_argument(
+        "--kind",
+        default="note",
+        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation"),
+    )
+    bd_post.add_argument("--reply-to", dest="reply_to", default=None, help="optional parent MSG-... ID to reply to")
+    bd_post.add_argument("--thread-id", dest="thread_id", default=None, help="optional explicit thread ID (inherits from --reply-to)")
+    bd_post.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None, help="optional sender presence role")
     bd_post.add_argument("--epic", help="optional epic ID")
     bd_post.add_argument("--card", help="optional card ID")
     bd_post.add_argument("--paths", nargs="*", default=[], help="optional related file paths")
@@ -4315,6 +4361,12 @@ def build_parser() -> argparse.ArgumentParser:
     bd_read = bd_sub.add_parser("read", help="read cross-session board messages")
     bd_read.add_argument("--for", dest="for_agent", help="filter messages targeting this agent (or @all)")
     bd_read.add_argument("--unread", action="store_true", help="only messages newer than --for agent's ack cursor")
+    bd_read.add_argument(
+        "--kind",
+        default=None,
+        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation"),
+        help="filter messages by kind",
+    )
     bd_read.add_argument("--limit", type=int, default=20, help="maximum messages to show (default 20)")
     bd_read.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_read.add_argument("--repo", type=Path, default=None, help="repository root")
@@ -4322,7 +4374,44 @@ def build_parser() -> argparse.ArgumentParser:
     bd_ack.add_argument("--agent", required=True, help="agent identifier whose read cursor advances")
     bd_ack.add_argument("--up-to", dest="up_to_id", help="optional message ID (default: latest message)")
     bd_ack.add_argument("--repo", type=Path, default=None, help="repository root")
-    bd_sync = bd_sub.add_parser("sync", help="sync presence and messages across devices via orphan Git ref (refs/eos/board)")
+    bd_res = bd_sub.add_parser("reserve", help="atomically reserve the next epic number, card ID, or not-yet-created path")
+    bd_res_sub = bd_res.add_subparsers(dest="reserve_cmd", required=True)
+    bd_res_ep = bd_res_sub.add_parser("epic", help="atomically allocate and reserve the next free EPIC_<NNN> prefix")
+    bd_res_ep.add_argument("--agent", required=True, help="agent/coordinator identifier")
+    bd_res_ep.add_argument("--specs-root", default="specs", help="specs root directory to scan (default: specs)")
+    bd_res_ep.add_argument("--ttl", type=int, default=1800, help="reservation TTL in seconds (default: 1800)")
+    bd_res_ep.add_argument("--note", default="", help="short reservation note")
+    bd_res_ep.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None)
+    bd_res_ep.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_res_ep.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_res_card = bd_res_sub.add_parser("card", help="atomically allocate and reserve the next <STAGE>-<NN> card ID")
+    bd_res_card.add_argument("--epic", required=True, help="epic folder containing _eos/")
+    bd_res_card.add_argument("--stage", required=True, help="card stage prefix (e.g. S1, BUG, IDE)")
+    bd_res_card.add_argument("--agent", required=True, help="agent/coordinator identifier")
+    bd_res_card.add_argument("--ttl", type=int, default=1800, help="reservation TTL in seconds (default: 1800)")
+    bd_res_card.add_argument("--note", default="", help="short reservation note")
+    bd_res_card.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None)
+    bd_res_card.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_res_card.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_res_path = bd_res_sub.add_parser("path", help="atomically reserve one or more file/directory/glob paths")
+    bd_res_path.add_argument("paths", nargs="+", help="repo-relative files, directories, or globs to reserve")
+    bd_res_path.add_argument("--agent", required=True, help="agent/coordinator identifier")
+    bd_res_path.add_argument("--ttl", type=int, default=1800, help="reservation TTL in seconds (default: 1800)")
+    bd_res_path.add_argument("--note", default="", help="short reservation note")
+    bd_res_path.add_argument("--epic", default=None, help="optional epic ID")
+    bd_res_path.add_argument("--role", choices=("coordinator", "worker", "standalone", "program-lead"), default=None)
+    bd_res_path.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_res_path.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_unres = bd_sub.add_parser("unreserve", help="release an active reservation by key (e.g. epic:006, path:app/x.py)")
+    bd_unres.add_argument("key", help="reservation key (epic:NNN, card:EPIC/ID, or path:rel/path)")
+    bd_unres.add_argument("--agent", default=None, help="ownership check: refuse releasing another agent's reservation")
+    bd_unres.add_argument("--force", action="store_true", help="override ownership check")
+    bd_unres.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_res_list = bd_sub.add_parser("reservations", help="list active cross-session reservations")
+    bd_res_list.add_argument("--all", dest="include_expired", action="store_true", help="include expired reservations")
+    bd_res_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bd_res_list.add_argument("--repo", type=Path, default=None, help="repository root")
+    bd_sync = bd_sub.add_parser("sync", help="sync presence, reservations, and messages across devices via orphan Git ref (refs/eos/board)")
     bd_sync.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
     bd_sync.add_argument("--ref", default="refs/eos/board", help="orphan Git ref for board snapshots (default: refs/eos/board)")
     bd_sync.add_argument("--pull-only", action="store_true", help="fetch and merge remote board state without pushing")
@@ -4415,8 +4504,11 @@ def main(argv: list[str] | None = None) -> int:
 
             script_dir = Path(__file__).resolve().parent
             script_repo = find_repo_root(script_dir)
-            if args.repo is not None:
+            if getattr(args, "repo", None) is not None:
                 b_repo = args.repo.expanduser().resolve()
+            elif getattr(args, "board_cmd", None) == "reserve" and getattr(args, "reserve_cmd", None) == "card":
+                ep_cand = Path(args.epic).expanduser().resolve()
+                b_repo = find_repo_root(ep_cand) or script_repo or Path.cwd().resolve()
             elif script_dir.name != "framework" and script_repo is not None:
                 b_repo = script_repo
             else:
@@ -4425,84 +4517,179 @@ def main(argv: list[str] | None = None) -> int:
             ttl = int(board_cfg.get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
             transport = _eos_board.load_transport(b_repo, board_cfg)
 
-            if args.board_cmd == "presence":
-                rows = _eos_board.list_presence(b_repo, ttl_seconds=ttl, include_inactive=args.include_inactive)
-                if args.as_json:
-                    print(json.dumps({"count": len(rows), "sessions": rows}, indent=2))
-                elif not rows:
-                    print("(no active cross-session presence)")
-                else:
-                    for r in rows:
-                        st = "active" if r.get("is_active") else str(r.get("status") or "inactive")
-                        where = f"on {r.get('card')}" if r.get("card") else "idle"
-                        paths = f" [{', '.join(r.get('owns_paths') or [])}]" if r.get("owns_paths") else ""
-                        print(f"{r.get('agent')}\t[{st}]\t{r.get('tool') or 'cli'}\t{r.get('user')}@{r.get('host')}\t{where}{paths}")
-                return 0
-            if args.board_cmd == "heartbeat":
-                auto_tool, auto_sid = detect_agent_session()
-                rec = _eos_board.record_presence(
-                    b_repo,
-                    agent=args.agent,
-                    status=args.status,
-                    tool=auto_tool,
-                    session_id=auto_sid,
-                    epic=args.epic,
-                    card=args.card,
-                    owns_paths=args.owns_paths or None,
-                    note=args.note,
-                    transport=transport,
-                )
-                print(f"presence updated: {rec['agent']} ({rec['status']}) on {rec['host']}")
-                return 0
-            if args.board_cmd == "post":
-                auto_tool, auto_sid = detect_agent_session()
-                entry = _eos_board.post_message(
-                    b_repo,
-                    from_agent=args.from_agent,
-                    to=args.to,
-                    message=args.message,
-                    kind=args.kind,
-                    tool=auto_tool,
-                    session_id=auto_sid,
-                    epic=args.epic,
-                    card=args.card,
-                    paths=args.paths,
-                    transport=transport,
-                )
-                print(f"posted {entry['id']} ({entry['from_agent']} -> {entry['to']})")
-                return 0
-            if args.board_cmd == "read":
-                msgs = _eos_board.read_messages(b_repo, for_agent=args.for_agent, unread_only=args.unread, limit=args.limit)
-                if args.as_json:
-                    print(json.dumps({"count": len(msgs), "messages": msgs}, indent=2))
-                elif not msgs:
-                    print("(no cross-session board messages)")
-                else:
-                    for m in msgs:
-                        print(f"{m['id']}\t{m['ts']}\t({m['kind']})\t{m['from_agent']} -> {m['to']}: {m['message']}")
-                return 0
-            if args.board_cmd == "ack":
-                state = _eos_board.ack_messages(b_repo, agent=args.agent, up_to_id=args.up_to_id)
-                print(f"acknowledged board messages for {args.agent} up to {state['last_read_id'] or state['last_read_ts']}")
-                return 0
-            if args.board_cmd == "sync":
-                res = _eos_board.sync_git_ref(
-                    b_repo,
-                    remote=args.remote,
-                    ref=args.ref,
-                    pull_only=args.pull_only,
-                    push_only=args.push_only,
-                    transport=transport,
-                )
-                if args.as_json:
-                    print(json.dumps(res, indent=2))
-                else:
-                    print(
-                        f"board synced ({res['remote']} {res['ref']}): "
-                        f"fetched={res['fetched']} pushed={res['pushed']} "
-                        f"sessions={res['sessions']} messages={res['messages']}"
+            try:
+                if args.board_cmd == "presence":
+                    rows = _eos_board.list_presence(b_repo, ttl_seconds=ttl, include_inactive=args.include_inactive)
+                    if args.as_json:
+                        print(json.dumps({"count": len(rows), "sessions": rows}, indent=2))
+                    elif not rows:
+                        print("(no active cross-session presence)")
+                    else:
+                        for r in rows:
+                            st = "active" if r.get("is_active") else str(r.get("status") or "inactive")
+                            role = r.get("role") or "standalone"
+                            where = f"on {r.get('card')}" if r.get("card") else "idle"
+                            paths = f" [{', '.join(r.get('owns_paths') or [])}]" if r.get("owns_paths") else ""
+                            print(f"{r.get('agent')}\t[{st}/{role}]\t{r.get('tool') or 'cli'}\t{r.get('user')}@{r.get('host')}\t{where}{paths}")
+                    return 0
+                if args.board_cmd == "heartbeat":
+                    auto_tool, auto_sid = detect_agent_session()
+                    rec = _eos_board.record_presence(
+                        b_repo,
+                        agent=args.agent,
+                        status=args.status,
+                        role=args.role,
+                        tool=auto_tool,
+                        session_id=auto_sid,
+                        epic=args.epic,
+                        card=args.card,
+                        owns_paths=args.owns_paths or None,
+                        note=args.note,
+                        transport=transport,
                     )
-                return 0
+                    print(f"presence updated: {rec['agent']} ({rec['status']}/{rec['role']}) on {rec['host']}")
+                    return 0
+                if args.board_cmd == "post":
+                    auto_tool, auto_sid = detect_agent_session()
+                    entry = _eos_board.post_message(
+                        b_repo,
+                        from_agent=args.from_agent,
+                        to=args.to,
+                        message=args.message,
+                        kind=args.kind,
+                        reply_to=args.reply_to,
+                        thread_id=args.thread_id,
+                        role=args.role,
+                        tool=auto_tool,
+                        session_id=auto_sid,
+                        epic=args.epic,
+                        card=args.card,
+                        paths=args.paths,
+                        transport=transport,
+                    )
+                    thread_txt = f" thread={entry['thread_id']}" if entry.get("reply_to") else ""
+                    print(f"posted {entry['id']} ({entry['kind']}; {entry['from_agent']} -> {entry['to']}{thread_txt})")
+                    return 0
+                if args.board_cmd == "read":
+                    msgs = _eos_board.read_messages(
+                        b_repo,
+                        for_agent=args.for_agent,
+                        unread_only=args.unread,
+                        kind=args.kind,
+                        limit=args.limit,
+                    )
+                    if args.as_json:
+                        print(json.dumps({"count": len(msgs), "messages": msgs}, indent=2))
+                    elif not msgs:
+                        print("(no cross-session board messages)")
+                    else:
+                        for m in msgs:
+                            rep = f"\treply:{m['reply_to']}" if m.get("reply_to") else ""
+                            print(f"{m['id']}\t{m['ts']}\t({m['kind']}){rep}\t{m['from_agent']} -> {m['to']}: {m['message']}")
+                    return 0
+                if args.board_cmd == "ack":
+                    state = _eos_board.ack_messages(b_repo, agent=args.agent, up_to_id=args.up_to_id)
+                    print(f"acknowledged board messages for {args.agent} up to {state['last_read_id'] or state['last_read_ts']}")
+                    return 0
+                if args.board_cmd == "reserve":
+                    auto_tool, _auto_sid = detect_agent_session()
+                    if args.reserve_cmd == "epic":
+                        rec = _eos_board.reserve_epic(
+                            b_repo,
+                            agent=args.agent,
+                            specs_root=args.specs_root,
+                            ttl_seconds=args.ttl,
+                            note=args.note,
+                            tool=auto_tool,
+                            role=args.role,
+                            transport=transport,
+                        )
+                        if args.as_json:
+                            print(json.dumps(rec, indent=2))
+                        else:
+                            print(rec["resource"])
+                        return 0
+                    if args.reserve_cmd == "card":
+                        rec = _eos_board.reserve_card(
+                            b_repo,
+                            epic_dir=args.epic,
+                            stage=args.stage,
+                            agent=args.agent,
+                            ttl_seconds=args.ttl,
+                            note=args.note,
+                            tool=auto_tool,
+                            role=args.role,
+                            transport=transport,
+                        )
+                        if args.as_json:
+                            print(json.dumps(rec, indent=2))
+                        else:
+                            print(rec["resource"])
+                        return 0
+                    if args.reserve_cmd == "path":
+                        recs = _eos_board.reserve_paths(
+                            b_repo,
+                            paths=args.paths,
+                            agent=args.agent,
+                            ttl_seconds=args.ttl,
+                            note=args.note,
+                            epic=args.epic,
+                            tool=auto_tool,
+                            role=args.role,
+                            transport=transport,
+                        )
+                        if args.as_json:
+                            print(json.dumps({"count": len(recs), "reservations": recs}, indent=2))
+                        else:
+                            for rec in recs:
+                                print(f"reserved {rec['key']} for {rec['agent']} (expires {rec['expires_at']})")
+                        return 0
+                    return 2
+                if args.board_cmd == "unreserve":
+                    removed = _eos_board.unreserve(b_repo, key=args.key, agent=args.agent, force=args.force)
+                    print(f"unreserved {removed['key']} (was held by {removed.get('agent')})")
+                    return 0
+                if args.board_cmd == "reservations":
+                    rows = _eos_board.list_reservations(b_repo, include_expired=args.include_expired)
+                    if args.as_json:
+                        print(json.dumps({"count": len(rows), "reservations": rows}, indent=2))
+                    elif not rows:
+                        print("(no active reservations)")
+                    else:
+                        for r in rows:
+                            st = "active" if r.get("is_active") else "expired"
+                            note_txt = f"\t{r['note']}" if r.get("note") else ""
+                            print(f"{r['key']}\t[{st}]\t{r.get('agent')}\texpires={r.get('expires_at')}{note_txt}")
+                    return 0
+                if args.board_cmd == "sync":
+                    res = _eos_board.sync_git_ref(
+                        b_repo,
+                        remote=args.remote,
+                        ref=args.ref,
+                        pull_only=args.pull_only,
+                        push_only=args.push_only,
+                        transport=transport,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"board synced ({res['remote']} {res['ref']}): "
+                            f"fetched={res['fetched']} pushed={res['pushed']} "
+                            f"sessions={res['sessions']} messages={res['messages']} "
+                            f"reservations={res['reservations']}"
+                        )
+                        for conflict in res.get("reservation_conflicts") or []:
+                            print(
+                                f"WARN: reservation conflict on {conflict.get('key')}: "
+                                f"local={conflict.get('local_agent')}@{conflict.get('local_host')} vs "
+                                f"remote={conflict.get('remote_agent')}@{conflict.get('remote_host')}"
+                                + (f" (winner: {conflict.get('winner')})" if conflict.get("winner") else ""),
+                                file=sys.stderr,
+                            )
+                    return 0
+            except (ValueError, RuntimeError) as exc:
+                raise EosError(str(exc)) from exc
             return 2
         if args.cmd == "site":
             import eos_site

@@ -1869,3 +1869,206 @@ dialog.inspector-dialog::backdrop {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* Cross-Session Board & Presence Tab */
+.board-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.board-table-wrap .data-table {
+  min-width: 760px;
+}
+
+.board-section-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+@media (max-width: 1080px) {
+  .board-section-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.board-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.board-res-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.board-res-card {
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--purple);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.board-res-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.board-res-note {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.board-res-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.board-msg-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--border-strong);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.board-msg-card.is-reply {
+  margin-left: 18px;
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--bg-elevated));
+}
+
+.board-msg-card.is-kind-handoff { border-left-color: var(--claimed); }
+.board-msg-card.is-kind-question { border-left-color: var(--purple); }
+.board-msg-card.is-kind-answer { border-left-color: var(--ok); }
+.board-msg-card.is-kind-proposal { border-left-color: var(--accent); }
+.board-msg-card.is-kind-debug { border-left-color: var(--warn); }
+.board-msg-card.is-kind-warning { border-left-color: var(--danger); }
+.board-msg-card.is-kind-request { border-left-color: var(--accent); }
+.board-msg-card.is-kind-reservation { border-left-color: #0d9488; }
+
+.board-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.board-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.board-msg-body {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.pill-role-coordinator {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.pill-role-program-lead {
+  background: color-mix(in srgb, var(--purple) 18%, transparent);
+  color: var(--purple);
+  border-color: color-mix(in srgb, var(--purple) 40%, transparent);
+}
+
+.pill-role-worker {
+  background: color-mix(in srgb, var(--claimed) 15%, transparent);
+  color: var(--claimed);
+}
+
+.pill-role-standalone {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.pill-kind-handoff { background: color-mix(in srgb, var(--claimed) 18%, transparent); color: var(--claimed); }
+.pill-kind-question { background: color-mix(in srgb, var(--purple) 18%, transparent); color: var(--purple); }
+.pill-kind-answer { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pill-kind-proposal { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.pill-kind-debug { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.pill-kind-warning { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.pill-kind-request { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.pill-kind-reservation { background: color-mix(in srgb, #0d9488 18%, transparent); color: #2dd4bf; }
+.pill-kind-note { background: var(--bg-subtle); color: var(--text-secondary); }
+
+.board-compose-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.board-compose-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 680px) {
+  .board-compose-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.board-compose-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.board-compose-form input,
+.board-compose-form select,
+.board-compose-form textarea {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+
+.board-compose-form textarea {
+  min-height: 76px;
+  resize: vertical;
+}

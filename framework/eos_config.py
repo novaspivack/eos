@@ -260,6 +260,7 @@ def load_streams_config(
                 auto_discover = extra["site"]["auto_discover"]
 
     fallback_repo_id = resolved_root.name if resolved_root is not None else cfg_file.parent.parent.name
+    board_cfg = dict(primary.get("board") or {}) if isinstance(primary.get("board"), dict) else {}
     return {
         "repo_id": str(primary.get("repo_id") or fallback_repo_id),
         "approval_authority": str(primary.get("approval_authority") or "Project Owner"),
@@ -267,6 +268,7 @@ def load_streams_config(
         "has_primary_streams": bool(primary.get("streams")),
         "site": site_cfg,
         "auto_discover": auto_discover,
+        "board": board_cfg,
     }
 
 

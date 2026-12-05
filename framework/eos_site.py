@@ -146,6 +146,17 @@ def create_live_server(
     csrf_token = secrets.token_urlsafe(32)
     lock = threading.Lock()
     cache: dict[str, Any] = {"ts": 0.0, "snapshot": None}
+    try:
+        import eos_config as _eos_cfg
+
+        _scfg = _eos_cfg.load_streams_config(
+            base_config_path=config_path,
+            extra_config_path=extra_streams_path,
+            repo_root=Path(repo_root).expanduser().resolve(),
+        )
+        board_seed_file = (_scfg.get("board") or {}).get("seed_file")
+    except Exception:  # noqa: BLE001
+        board_seed_file = None
 
     def _get_snapshot(*, force: bool = False) -> dict[str, Any]:
         now = time.monotonic()
@@ -239,7 +250,7 @@ def create_live_server(
                 self._send_json(200, snap, head_only=head_only)
                 return
             if parsed.path == "/api/board":
-                payload = eos_board.collect_board_snapshot(repo_root)
+                payload = eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)
                 self._send_json(200, payload, head_only=head_only)
                 return
             if parsed.path == "/api/transcript":
@@ -389,6 +400,9 @@ def create_live_server(
                         to=str(body.get("to") or "@all").strip() or "@all",
                         message=str(body.get("message") or ""),
                         kind=str(body.get("kind") or "note"),
+                        reply_to=str(body.get("reply_to") or "").strip() or None,
+                        thread_id=str(body.get("thread_id") or "").strip() or None,
+                        role=str(body.get("role") or "").strip() or None,
                         tool="dashboard",
                         epic=str(body.get("epic") or "").strip() or None,
                         card=str(body.get("card") or "").strip() or None,
@@ -397,7 +411,10 @@ def create_live_server(
                     self._send_json(400, {"error": "invalid_board_message", "message": str(exc)})
                     return
                 _invalidate_cache()
-                self._send_json(200, {"ok": True, "entry": entry, "board": eos_board.collect_board_snapshot(repo_root)})
+                self._send_json(
+                    200,
+                    {"ok": True, "entry": entry, "board": eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)},
+                )
                 return
 
             if parsed.path == "/api/action":

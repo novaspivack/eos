@@ -5,6 +5,13 @@
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
+> [!NOTE]
+> **What's New in v0.6**
+> - **Cross-Session Presence, Metaswarms & Threaded Board (`epic.py board`):** Coordinate separate chats, IDEs (**Antigravity ↔ Claude Code ↔ Codex ↔ Cursor**), and multi-swarm **Metaswarms** across machines with auto-quiet solo mode, threaded kinds (`question`/`answer`, `handoff`, `debug`, `proposal`, `warning`), and a dedicated **Board & Presence** Dashboard tab.
+> - **Atomic Reservations (`epic.py board reserve epic|card|path`):** Race-free allocation of next `EPIC_<NNN>` numbers, `<STAGE>-<NN>` card IDs, and not-yet-created file paths (enforced automatically by `epic.py claim`).
+> - **Zero-Infra Cross-Device Sync (`refs/eos/board`):** Merge presence, messages, and reservations across laptops via an isolated orphan Git ref without touching `main` (with offline reservation conflict detection and pluggable `BoardTransport`).
+> - **File-Scope Guards & Collision Lab:** Try the 30-second multi-IDE stress test in [examples/collision-lab/README.md](examples/collision-lab/README.md), or read the full release notes in [CHANGELOG.md](CHANGELOG.md).
+
 ---
 
 ## Why EOS Exists
@@ -48,37 +55,52 @@ EOS uses a small, consistent vocabulary shared by both humans and AI agents:
 | **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `epic.py site serve [--writable]`): **Overview** (clickable KPIs, Active Epics Radar, instant global search), **Kanban** (By-Stream & By-Status, quick filter chips, compact mode), **Epics & Specs Reader**, **Interactive Dependency Graph (DAG)** (newest active epic default, All-Epics cluster atlas, 5%–250% zoom-to-fit, inertial glide panning, trackpad/wheel pan & pinch-zoom, bird's-eye minimap), **Knowledge Graph & Search**, **Decisions & Audit**, and a **`⌘K` / `Ctrl+K` Command Palette** — spanning Epics, Bugs, Ideas, Watchlists, Notes, and gitignored local-only CRM streams. |
 | **First-Class Git-Native Bugs** | File bugs directly in any epic via `epic.py bug --title "..." --severity P1` (`kind: bug`, `severity: P0–P3`, `stage: BUG`, auto-ID `BUG-NN`) or **`+ Quick Add → New Bug Report`** in the Dashboard. Bugs participate in `epic.py ready`, DAG critical paths, atomic claiming, and Dashboard severity badges / open-bug triage filters. |
 | **Cross-IDE Multi-Agent Coordination** | Run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor)** on the **same repo at the same time** — coordinated through one shared EOS queue. Atomic `epic.py claim` / `release` (POSIX `flock` compare-and-swap, auto-resolved onto the primary checkout across linked `git worktree`s) prevents double-claiming, optional `owns_paths:` hard-refuses overlapping file claims on a shared working tree, and each IDE auto-captures its own `session_tool` + `session_id` into one unified mission-control Dashboard. |
-| **Cross-Session Presence & Message Board (`epic.py board`)** | Coordinate separate chats, IDEs (**Antigravity ↔ Claude Code ↔ Codex ↔ Cursor**), or swarms across machines without Redis or a database. Tracks live presence (`agent`, IDE, `user@host`, card, `owns_paths`) in gitignored `.eos-board/` (shared across worktrees via `git-common-dir`), stays **100% silent when solo**, auto-surfaces peers & unread messages when `>= 2` sessions are active, syncs across laptops via an isolated orphan Git ref (`refs/eos/board`) without touching `main`, and supports an optional pluggable `BoardTransport` adapter. |
+| **Cross-Session Presence, Metaswarms & Reservations (`epic.py board`)** | Coordinate separate chats, IDEs (**Antigravity ↔ Claude Code ↔ Codex ↔ Cursor**), or **Metaswarms** (multiple independent swarms collaborating across IDEs or machines) without Redis or a database. Tracks live presence (`agent`, `role`, IDE, `user@host`, card, `owns_paths`), TTL-backed atomic reservations (`board reserve epic\|card\|path`), and threaded messages (`handoff`, `question`/`answer`, `proposal`, `debug`, `warning`) in gitignored `.eos-board/` (shared across worktrees via `git-common-dir`). Stays **100% silent when solo**, auto-surfaces peers & unread messages when `>= 2` sessions are active, renders a dedicated **Board & Presence** Dashboard tab, syncs across laptops via an isolated orphan Git ref (`refs/eos/board`) without touching `main`, and supports an optional pluggable `BoardTransport` adapter. |
 | **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim <ID> --agent ...` or `epic.py status <ID> in_progress --agent ...` auto-captures the active IDE/CLI session (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) so clicking a claimed card shows a jump/copy link and a live, secret-redacted activity tail. |
 | **Optional Theory & Reasoning Module (Semantic Agent Memory)** | For repos that do theoretical work, alone or alongside code, the opt-in `theory` module turns EOS records into memory an agent can reason across: typed links (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards and claims, validated for cycles, forks and dangling links, with queries that follow a supersession chain to its latest version and a support/derivation chain to its end points, flagging refuted, contested and undermined items on the way. Off by default: code-only repos never install it or see it. See [Theory & Reasoning Module](#optional-theory--reasoning-module). |
 | **Rolling Phased Assistant Chat (Never Runs Out of Context)** | Optional browser chat drawer defaults to **$0 offline local grounding** and includes a **Settings** panel for **Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, and Google Gemini**. Conversations persist in gitignored `.eos-chat/`, auto-roll into fresh phases with handoff summaries before hitting token limits, and search across all past phases. |
 
 ---
 
-## Cross-IDE Multi-Agent Coordination
+## Cross-IDE, Metaswarms & Multi-Device Collaboration
 
-Most AI coding tools trap their task lists and agent memory inside one vendor's app. Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor) simultaneously on the same project** — all coordinating through one source of truth:
+Most AI coding tools trap their task lists and agent memory inside one vendor's app. Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor) simultaneously on the same project** — across local windows, parallel **Metaswarms** (multiple independent swarms collaborating peer-to-peer across IDEs or machines), or separate laptops — all coordinating through one source of truth:
 
 ```sh
-# Terminal / Antigravity claims S1-01 atomically (CAS under POSIX flock)
-python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --branch feat/s1-01
+# 1. Atomically reserve the next epic prefix, card ID, or not-yet-created file path
+python eos/epic.py board reserve epic --agent antigravity-1 --role coordinator --note "Next telemetry epic"
+# -> EPIC_017
+python eos/epic.py board reserve path src/telemetry/ring_buffer.py --agent antigravity-1 --note "Ring buffer refactor"
+
+# 2. Claim cards atomically (CAS under POSIX flock) with declared file scopes
+python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/a.py --branch feat/s1-01
 
 # Claude Code in another window sees S1-01 is locked and claims S1-02 cleanly
-python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --branch feat/s1-02
+python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/b.py --branch feat/s1-02
 
-# If Codex accidentally tries to claim S1-01 while Antigravity holds it -> hard refusal!
-# ERROR: Card S1-01 is already claimed by antigravity-1. Pick another unclaimed card from `epic.py ready`.
+# 3. Coordinate across swarms/IDEs with threaded message kinds & read cursors
+python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-01 --message "Freeze OTLP v2.1 payload before S2?"
+python eos/epic.py board post --from claude-code-1 --to @antigravity-1 --kind answer --reply-to MSG-... --message "Yes — schema is frozen on feat/s1-02."
+python eos/epic.py board read --for antigravity-1 --unread --kind answer
 
-# When finished, each agent releases its own card (refuses releasing another IDE's card)
+# 4. Sync presence, reservations, and messages across laptops without touching main
+python eos/epic.py board sync
+
+# 5. Release when finished (refuses releasing another IDE's card)
 python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 ```
 
-- **Race-free claiming across checkouts & worktrees (same machine):** `epic.py claim`, `release`, `status`, and `checkpoint` serialize cleanly via POSIX `flock` + atomic file writes. Invoking `claim` or `release` from inside a linked `git worktree` automatically resolves the shared primary checkout via `git rev-parse --git-common-dir` so locks stay globally visible to every IDE.
-- **File-scope overlap guards (`owns_paths:`) & worktrees:** Cards can declare optional `owns_paths:` file/directory/glob lists (`--owns-paths app/scoring.py tests/test_scoring.py`). On a **shared working tree** (no separate `--worktree`), EOS **hard-refuses** overlapping path claims by default. When concurrent IDEs intentionally work on overlapping files, isolate each into its own `git worktree` + per-card branch (`--worktree` / `--branch`) so neither clobbers the other's edits or `.git/index` and Git surfaces any semantic clash cleanly at merge time (set `strict_path_locks: true` in `eos/eos_repo_config.yaml` or pass `--strict-paths` if you want hard refusal across worktrees too). For overlapping tasks that should run sequentially, wire `depends_on` in the DAG.
-- **Cross-session presence & message board (`epic.py board`):** When `>= 2` separate chats, IDEs, or devices work on the same repo concurrently, `epic.py claim` / `release` automatically update live presence (`agent`, tool, `user@host`, card, `owns_paths`) in gitignored `.eos-board/`, and agents/coordinators can coordinate directly via `epic.py board post --from claude-code-1 --to @codex-1 --message "..."` and `epic.py board read --for codex-1 --unread`. Stays completely silent during solo work and never interferes with native intra-IDE swarm boards (only standalone sessions and swarm coordinators use it). Across separate machines, run `epic.py board sync` to merge presence and messages over an isolated orphan Git ref (`refs/eos/board`)—never touching `main`—or plug in a custom `board.transport` adapter.
+- **Live Presence & Auto-Quiet Solo Mode:** `epic.py claim`, `release`, and `board heartbeat` automatically update live presence (`agent`, `role`, IDE, `user@host`, card, `owns_paths`, worktree/branch) in gitignored `.eos-board/` (shared across all linked `git worktree`s via `git rev-parse --git-common-dir`). Solo runs (`<= 1` active session) stay **100% silent**; once `>= 2` sessions are active or direct unread messages arrive, `ready` and `claim` automatically surface peers and unread messages.
+- **Static & Dynamic File-Scope Guards (`owns_paths:`):** Declare `owns_paths:` on `epic.py new` or `claim --owns-paths ...`, and expand mid-flight whenever you discover a new file to edit (`epic.py claim <OWN_CARD> --agent <self> --owns-paths <new_file>`). On a shared working tree, `epic.py claim` **hard-refuses** overlapping active card claims *and* active path reservations held by other agents. Across separate `git worktree`s (`--worktree` / `--branch`), overlaps warn and allow parallel work by default (or hard-refuse when `strict_path_locks: true` or `--strict-paths` is set).
+- **Atomic Reservations (`epic.py board reserve epic|card|path`):** Before creating a new epic folder, card file, or brand-new source module, reserve the next `EPIC_<NNN>` number, `<STAGE>-<NN>` card ID, or future file path with a TTL (default `1800s`). Reserving a path refuses collisions against both active path reservations and active claimed cards; `board unreserve <key>` releases early and `board reservations` lists all active locks.
+- **Threaded Metaswarm Messaging:** Post typed messages (`note`, `handoff`, `question`, `answer`, `proposal`, `debug`, `warning`, `request`, `reservation`) with `--reply-to <MSG-ID>` / `--thread-id` thread linking, filter with `board read --kind <kind> --unread`, and inspect or compose from the dedicated **Board & Presence** Dashboard tab.
+- **Zero-Infra Cross-Device Sync (`refs/eos/board`):** Run `epic.py board sync` (`--pull-only` / `--push-only`) to fetch and merge presence, messages, and reservations across laptops over an isolated orphan Git ref (`refs/eos/board`) using Git plumbing — never touching `main` or any working tree — surfacing any offline duplicate reservation conflicts cleanly (`reservation_conflicts`). Teams wanting sub-second real-time sync can plug in a custom `BoardTransport` adapter (`board.transport` in `eos_repo_config.yaml`).
+- **Strict "LAN vs. WAN" Non-Interference Rule:** Intra-swarm workers inside one IDE (e.g., Antigravity `/swarm`) stay strictly on their native internal swarm board ("LAN") and **never touch `epic.py board`**. Only standalone sessions (`--role standalone`), peer swarm coordinators (`--role coordinator`), and an optional designated metaswarm `@program-lead` session (`--role program-lead`) communicate over `epic.py board` ("WAN").
 - **Stress-test it yourself in 30 seconds:** Run `python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab` to generate a disposable Git repo with an automated 4-process simultaneous claim race, `owns_paths` overlap check, and multi-IDE test prompts. See [examples/collision-lab/README.md](examples/collision-lab/README.md).
 - **Multi-human teams (separate laptops — *Pull → Claim → Push*):** Because every card is its own file (`_eos/work/<ID>.md`), teammates working on different cards merge cleanly with zero card conflicts. Before coding, run `git pull`, `python eos/epic.py claim <ID> --agent <name>/<tool>`, and push that 1-file claim commit—Git's non-fast-forward check acts as a distributed lock if two teammates race offline. Keep feature branches touching only their own card + code, and run `epic.py checkpoint` on `main` after merge to avoid derived-file conflicts in `STATE.md` / `generated/`.
-- **Unified mission control:** Open `python eos/epic.py site serve --writable` to see every IDE's live claimed cards in cyan, jump/resume each tool (`conversation://`, `claude --resume`, `codex resume`, `cursor://`), inspect redacted transcript tails, and steer upcoming work via `_eos/OWNER_INBOX.md` without interrupting any running IDE.
+- **Unified mission control:** Open `python eos/epic.py site serve --writable` to see every IDE's live claimed cards in cyan, inspect the **Board & Presence** tab, jump/resume each tool (`conversation://`, `claude --resume`, `codex resume`, `cursor://`), inspect redacted transcript tails, and steer upcoming work via `_eos/OWNER_INBOX.md` without interrupting any running IDE.
+
+*Maturity note: Multi-IDE and cross-session coordination is verified locally and via automated two-clone Git-ref sync tests, while large multi-user and multi-device Metaswarm runs are an active frontier where real-world community testing and feedback in [GitHub Discussions](https://github.com/novaspivack/eos/discussions) are warmly welcomed.*
 
 ---
 
@@ -200,6 +222,9 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
+### Cross-Session Presence & Message Board (Multi-IDE Roster, Atomic Reservations & Threaded Stream)
+![EOS Dashboard Board and Presence](docs/images/dashboard-board.png)
+
 ### Instant `⌘K` / `Ctrl+K` Command Palette
 ![EOS Dashboard Command Palette](docs/images/dashboard-cmd-palette.png)
 
@@ -315,7 +340,7 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.6.0`)
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.6.1`)
 - [examples/showcase-demo/README.md](examples/showcase-demo/README.md) — 16-epic synthetic Meridian showcase demo & deterministic generator
 - [examples/collision-lab/README.md](examples/collision-lab/README.md) — Disposable multi-agent coordination & anti-collision stress-test lab
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples

@@ -1581,9 +1581,10 @@ def collect_repo_snapshot(
     try:
         import eos_board as _eos_board
 
-        board_snap = _eos_board.collect_board_snapshot(root)
+        board_seed = (cfg.get("board") or {}).get("seed_file")
+        board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
     except Exception:  # noqa: BLE001
-        board_snap = {"active_count": 0, "presence": [], "messages": []}
+        board_snap = {"active_count": 0, "presence": [], "messages": [], "reservations": []}
 
     snapshot_out = {
         "schema_version": 1,

@@ -212,7 +212,7 @@ def install_starter_epic(destination):
             '- **Epic:** `specs/EPIC_000_EOS` — EOS Setup & Onboarding\n'
             '- **Next authorized action:** Complete `S1-01` → `S2-02`, then create your first real project epic.\n'
             '- **Dashboard:** `python eos/epic.py site serve --writable --port 8765`\n'
-            '- **Gitignore reminder:** Keep `.eos-site/`, `.eos-chat/`, and `eos/eos_local_streams.yaml` in `.gitignore`.\n',
+            '- **Gitignore reminder:** Keep `.eos-site/`, `.eos-chat/`, `.eos-board/`, and `eos/eos_local_streams.yaml` in `.gitignore`.\n',
             encoding='utf-8',
         )
     return starter_dir

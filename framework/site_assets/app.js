@@ -67,6 +67,9 @@
     pendingProposals: new Map(),
     activeInspectorUid: null,
     activeInspectorForm: null, // "follow_on" | "inbox" | "hold" | "answer" | "ledger" | null
+    boardKindFilter: "all", // "all" | "handoff" | "qa" | "proposal" | "debug" | "warning" | "request" | "note" | "reservation"
+    boardReplyTo: "",
+    boardComposeTo: "@all",
   };
 
   // --- Utilities ---
@@ -1001,11 +1004,21 @@
     document.getElementById("count-audit").textContent = String(
       (c.decisions || 0) + (c.stale_evidence || 0) + (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0)
     );
+    syncBoardTab();
+  }
+
+  function hasBoardTab() {
+    const b = SNAP.board || {};
+    const pres = Array.isArray(b.presence) ? b.presence : [];
+    const msgs = Array.isArray(b.messages) ? b.messages : [];
+    const res = Array.isArray(b.reservations) ? b.reservations : [];
+    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || msgs.length > 0 || res.length > 0 || RUNTIME.board_post_api);
   }
 
   function setTab(tabName, updateHash) {
     const valid = ["overview", "kanban", "epics", "dag", "knowledge", "audit"];
     if (SNAP.reasoning) valid.push("reasoning");
+    if (hasBoardTab()) valid.push("board");
     if (!valid.includes(tabName)) tabName = "overview";
     if (state.tab === "dag" && tabName !== "dag") {
       stopDagRuntime();
@@ -1041,6 +1054,7 @@
     else if (state.tab === "knowledge") renderKnowledge();
     else if (state.tab === "audit") renderAudit();
     else if (state.tab === "reasoning" && SNAP.reasoning) renderReasoning();
+    else if (state.tab === "board" && hasBoardTab()) renderBoard();
   }
 
   // --- Optional Reasoning tab (only when the snapshot carries a "reasoning" section: theory module enabled) ---
@@ -1230,6 +1244,429 @@
     el.querySelectorAll("[data-reason-kg]").forEach((b) => b.addEventListener("click", () => { state.kgSelectedNodeId = b.dataset.reasonKg; }));
   }
 
+  // --- Dynamic Board & Presence tab (shown when presence, messages, reservations, or writable API exist) ---
+  function syncBoardTab() {
+    const existing = document.getElementById("tab-board");
+    if (!hasBoardTab()) {
+      if (existing) existing.remove();
+      const panel = document.getElementById("panel-board");
+      if (panel) panel.remove();
+      return;
+    }
+    if (!existing) {
+      const anchor = document.getElementById("tab-audit");
+      const btn = document.createElement("button");
+      btn.className = "tab-btn";
+      btn.setAttribute("role", "tab");
+      btn.id = "tab-board";
+      btn.setAttribute("aria-selected", String(state.tab === "board"));
+      btn.setAttribute("aria-controls", "panel-board");
+      btn.dataset.tab = "board";
+      btn.innerHTML = 'Board &amp; Presence <span class="tab-count" id="count-board">0</span>';
+      btn.addEventListener("click", () => setTab("board"));
+      anchor.insertAdjacentElement("afterend", btn);
+
+      const panel = document.createElement("section");
+      panel.id = "panel-board";
+      panel.className = state.tab === "board" ? "tab-panel active" : "tab-panel";
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", "tab-board");
+      document.getElementById("panel-audit").insertAdjacentElement("afterend", panel);
+    }
+    const b = SNAP.board || {};
+    const pres = Array.isArray(b.presence) ? b.presence : [];
+    const msgs = Array.isArray(b.messages) ? b.messages : [];
+    const badgeCount = pres.length || msgs.length;
+    const countEl = document.getElementById("count-board");
+    if (countEl) countEl.textContent = String(badgeCount);
+  }
+
+  function formatRelativeAge(seconds) {
+    if (typeof seconds !== "number" || !Number.isFinite(seconds)) return "just now";
+    if (seconds < 60) return `${Math.max(0, Math.round(seconds))}s ago`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
+    return `${(seconds / 3600).toFixed(1)}h ago`;
+  }
+
+  function formatRemainingTtl(seconds) {
+    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "expired";
+    if (seconds < 60) return `${Math.round(seconds)}s left`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)}m left`;
+    return `${(seconds / 3600).toFixed(1)}h left`;
+  }
+
+  function findItemUidByCardRef(epicId, cardId) {
+    if (!cardId) return null;
+    const items = SNAP.items || [];
+    if (epicId) {
+      const exact = items.find((it) => it.item_kind === "card" && it.epic_id === epicId && it.id === cardId);
+      if (exact) return exact.uid;
+    }
+    const byId = items.find((it) => it.item_kind === "card" && it.id === cardId);
+    return byId ? byId.uid : null;
+  }
+
+  function renderBoard() {
+    const el = document.getElementById("panel-board");
+    if (!el) return;
+    const b = SNAP.board || { active_count: 0, presence: [], messages: [], reservations: [] };
+    const pres = Array.isArray(b.presence) ? b.presence : [];
+    const msgs = Array.isArray(b.messages) ? b.messages : [];
+    const reservations = Array.isArray(b.reservations) ? b.reservations : [];
+    const q = (state.globalQuery || "").trim();
+
+    const uniqueHosts = Array.from(new Set(pres.map((p) => p.host).filter(Boolean)));
+    const uniqueTools = Array.from(new Set(pres.map((p) => p.tool || "cli").filter(Boolean)));
+    const threadCounts = new Map();
+    msgs.forEach((m) => {
+      const tid = m.thread_id || m.id;
+      threadCounts.set(tid, (threadCounts.get(tid) || 0) + 1);
+    });
+    const byMsgId = new Map(msgs.map((m) => [m.id, m]));
+
+    const filterDefs = [
+      { key: "all", label: "All", match: () => true },
+      { key: "handoff", label: "Handoff", match: (m) => m.kind === "handoff" },
+      { key: "qa", label: "Question / Answer", match: (m) => m.kind === "question" || m.kind === "answer" },
+      { key: "proposal", label: "Proposal", match: (m) => m.kind === "proposal" },
+      { key: "debug", label: "Debug", match: (m) => m.kind === "debug" },
+      { key: "warning", label: "Warning", match: (m) => m.kind === "warning" },
+      { key: "request", label: "Request", match: (m) => m.kind === "request" },
+      { key: "note", label: "Note", match: (m) => (m.kind || "note") === "note" || m.kind === "reservation" },
+    ];
+    const activeFilter = filterDefs.find((f) => f.key === state.boardKindFilter) || filterDefs[0];
+
+    const filteredPres = pres.filter((p) =>
+      !q || matchesQuery(`${p.agent} ${p.role || ""} ${p.tool || ""} ${p.user || ""} ${p.host || ""} ${p.epic || ""} ${p.card || ""} ${(p.owns_paths || []).join(" ")}`, q)
+    );
+    const filteredRes = reservations.filter((r) =>
+      !q || matchesQuery(`${r.key} ${r.kind || ""} ${r.resource || ""} ${r.agent || ""} ${r.host || ""} ${r.note || ""}`, q)
+    );
+    const filteredMsgs = msgs
+      .filter((m) => activeFilter.match(m))
+      .filter((m) =>
+        !q || matchesQuery(`${m.id} ${m.from_agent} ${m.to} ${m.kind || ""} ${m.card || ""} ${m.epic || ""} ${m.message} ${(m.paths || []).join(" ")}`, q)
+      )
+      .slice()
+      .reverse();
+
+    const kpis = [
+      {
+        label: "Active Sessions",
+        val: pres.length,
+        sub: `${uniqueTools.length} tool${uniqueTools.length === 1 ? "" : "s"} · ${uniqueHosts.length || 1} host${uniqueHosts.length === 1 ? "" : "s"}`,
+        color: pres.length ? "var(--claimed)" : "",
+      },
+      {
+        label: "Active Reservations",
+        val: reservations.length,
+        sub: "Atomic epic / card / path locks",
+        color: reservations.length ? "var(--purple)" : "",
+      },
+      {
+        label: "Board Messages",
+        val: msgs.length,
+        sub: `${threadCounts.size} thread${threadCounts.size === 1 ? "" : "s"} · cross-session stream`,
+        color: "var(--accent)",
+      },
+      {
+        label: "Swarm Coordinators",
+        val: pres.filter((p) => p.role === "coordinator" || p.role === "program-lead").length,
+        sub: "Peer coordinators & program leads",
+        color: "var(--ok)",
+      },
+    ];
+
+    const rosterRows = filteredPres.length
+      ? filteredPres
+          .map((p) => {
+            const role = p.role || "standalone";
+            const cardUid = findItemUidByCardRef(p.epic, p.card);
+            const cardCell = p.card
+              ? cardUid
+                ? `<button type="button" class="btn btn-sm" data-open-item="${esc(cardUid)}">${esc(p.card)}</button>`
+                : `<span class="pill pill-mono">${esc(p.card)}</span>`
+              : '<span style="color:var(--text-muted)">idle</span>';
+            const pathsHtml = (p.owns_paths || []).length
+              ? `<div class="meta-chip-list">${p.owns_paths.map((pth) => `<span class="pill pill-mono">${esc(pth)}</span>`).join("")}</div>`
+              : '<span style="color:var(--text-muted)">—</span>';
+            const wtBits = [p.branch ? `<code>${esc(p.branch)}</code>` : "", p.worktree ? `<span style="font-size:11.5px;color:var(--text-secondary)">${esc(p.worktree)}</span>` : ""].filter(Boolean).join("<br>");
+            const seenTxt = typeof p.age_seconds === "number" ? formatRelativeAge(p.age_seconds) : formatTimestamp(p.last_seen);
+            return `<tr>
+              <td><span class="pulse-dot" style="margin-right:6px"></span><strong>${esc(p.agent)}</strong>${p.note ? `<div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px">${esc(p.note)}</div>` : ""}</td>
+              <td><span class="pill pill-role-${esc(role)}">${esc(role)}</span></td>
+              <td><span class="pill pill-mono">${esc(p.tool || "cli")}</span></td>
+              <td><code>${esc(p.user || "dev")}@${esc(p.host || "localhost")}</code></td>
+              <td>${cardCell}${p.epic ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(p.epic)}</div>` : ""}</td>
+              <td>${pathsHtml}</td>
+              <td>${wtBits || '<span style="color:var(--text-muted)">primary</span>'}</td>
+              <td style="white-space:nowrap;color:var(--text-secondary)">${esc(seenTxt)}</td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="8" class="empty-state">No active cross-session agents registered right now.</td></tr>`;
+
+    const resCards = filteredRes.length
+      ? filteredRes
+          .map((r) => {
+            const ttlText = typeof r.remaining_seconds === "number" ? formatRemainingTtl(r.remaining_seconds) : formatTimestamp(r.expires_at);
+            return `<div class="board-res-card">
+              <div class="board-res-head">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
+                  <span class="pill pill-kind-reservation">${esc(r.kind || "lock")}</span>
+                  <code style="font-size:12.5px;font-weight:600;overflow-wrap:anywhere">${esc(r.key || r.resource)}</code>
+                </div>
+                <span class="pill pill-prio">${esc(ttlText)}</span>
+              </div>
+              ${r.note ? `<div class="board-res-note">${esc(r.note)}</div>` : ""}
+              <div class="board-res-meta">
+                <span>Held by <strong>${esc(r.agent)}</strong></span>
+                ${r.host ? `<span>· ${esc(r.host)}</span>` : ""}
+                ${r.expires_at ? `<span>· expires ${esc(r.expires_at)}</span>` : ""}
+              </div>
+            </div>`;
+          })
+          .join("")
+      : "";
+
+    const msgCards = filteredMsgs.length
+      ? filteredMsgs
+          .map((m) => {
+            const kind = String(m.kind || "note").toLowerCase();
+            const isReply = Boolean(m.reply_to);
+            const tid = m.thread_id || m.id;
+            const tCount = threadCounts.get(tid) || 1;
+            const parentMsg = isReply ? byMsgId.get(m.reply_to) : null;
+            const cardUid = findItemUidByCardRef(m.epic, m.card);
+            const cardPill = m.card
+              ? cardUid
+                ? `<button type="button" class="btn btn-sm" data-open-item="${esc(cardUid)}">${esc(m.card)}</button>`
+                : `<span class="pill pill-mono">${esc(m.card)}</span>`
+              : "";
+            const pathsRow = (m.paths || []).length
+              ? `<div class="meta-chip-list" style="margin-top:4px">${m.paths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}</div>`
+              : "";
+            return `<article class="board-msg-card is-kind-${esc(kind)}${isReply ? " is-reply" : ""}">
+              <div class="board-msg-head">
+                <div class="board-msg-meta">
+                  <span class="pill pill-kind-${esc(kind)}">${esc(kind)}</span>
+                  <strong>${esc(m.from_agent)}</strong>
+                  <span style="color:var(--text-muted)">→</span>
+                  <span class="pill pill-mono">${esc(m.to || "@all")}</span>
+                  ${isReply ? `<span class="pill pill-mono" title="Replying to ${esc(m.reply_to)}">↳ reply to ${esc(parentMsg ? parentMsg.from_agent : m.reply_to)}</span>` : ""}
+                  ${tCount > 1 && !isReply ? `<span class="pill">Thread · ${tCount} msgs</span>` : ""}
+                  ${cardPill}
+                </div>
+                <div class="board-msg-meta">
+                  <span>${esc(m.ts || "")}</span>
+                  ${m.from_tool ? `<span class="pill pill-mono">${esc(m.from_tool)}</span>` : ""}
+                  ${m.from_host ? `<span>${esc(m.from_host)}</span>` : ""}
+                  ${
+                    RUNTIME.writable && RUNTIME.board_post_api
+                      ? `<button type="button" class="btn btn-sm" data-board-reply-id="${esc(m.id)}" data-board-reply-to="@${esc(m.from_agent)}">Reply</button>`
+                      : ""
+                  }
+                </div>
+              </div>
+              <div class="board-msg-body">${esc(m.message)}</div>
+              ${pathsRow}
+            </article>`;
+          })
+          .join("")
+      : '<div class="empty-state">No cross-session messages match this filter.</div>';
+
+    const agentSuggestions = Array.from(new Set(["@all", ...pres.map((p) => `@${p.agent}`)]));
+    const composeHtml =
+      RUNTIME.writable && RUNTIME.board_post_api
+        ? `<div class="panel">
+            <h2 class="section-heading">
+              <span>Post Cross-Session Message</span>
+              <span class="pill pill-writable">Writable</span>
+            </h2>
+            <form id="boardTabPostForm" class="board-compose-form">
+              <div class="board-compose-row">
+                <label>To
+                  <input id="boardComposeTo" name="to" type="text" list="boardAgentOptions" value="${esc(state.boardComposeTo || "@all")}" placeholder="@all or @agent">
+                  <datalist id="boardAgentOptions">
+                    ${agentSuggestions.map((a) => `<option value="${esc(a)}"></option>`).join("")}
+                  </datalist>
+                </label>
+                <label>Kind
+                  <select id="boardComposeKind" name="kind">
+                    <option value="note">note</option>
+                    <option value="handoff">handoff</option>
+                    <option value="question">question</option>
+                    <option value="answer">answer</option>
+                    <option value="proposal">proposal</option>
+                    <option value="debug">debug</option>
+                    <option value="warning">warning</option>
+                    <option value="request">request</option>
+                    <option value="reservation">reservation</option>
+                  </select>
+                </label>
+                <label>Reply To (optional)
+                  <input id="boardComposeReplyTo" name="reply_to" type="text" value="${esc(state.boardReplyTo || "")}" placeholder="MSG-… (optional)">
+                </label>
+              </div>
+              <label>Message
+                <textarea id="boardComposeMsg" name="message" required placeholder="Coordinate handoffs, ask another coordinator a question, flag a shared-DB test run, or propose an interface change…"></textarea>
+              </label>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <span style="font-size:11.5px;color:var(--text-muted)">Persisted atomically in gitignored <code>.eos-board/</code> · sync across devices via <code>epic.py board sync</code></span>
+                <button type="submit" class="btn btn-primary btn-sm">Post Message</button>
+              </div>
+            </form>
+          </div>`
+        : `<div class="panel">
+            <h2 class="section-heading">
+              <span>Cross-Session Coordination CLI</span>
+              <span class="pill">Read-Only View</span>
+            </h2>
+            <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-secondary)">Restart with <code>epic.py site serve --writable</code> to compose directly from the Dashboard, or post from any terminal/IDE:</p>
+            <pre style="margin:0;padding:10px 12px;border-radius:var(--radius-sm);background:#0f172a;color:#e2e8f0;font-size:11.5px;overflow-x:auto"><code>python eos/epic.py board post --from coordinator-a --to @coordinator-b --kind question --message "Ready to merge OTLP schema?"
+python eos/epic.py board reserve epic --agent coordinator-a --note "Next telemetry epic"
+python eos/epic.py board sync</code></pre>
+          </div>`;
+
+    el.innerHTML = `
+      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+        ${kpis
+          .map(
+            (k) => `<div class="kpi-card" style="cursor:default">
+              <div class="kpi-label">${esc(k.label)}</div>
+              <div class="kpi-value" style="${k.color ? "color:" + k.color : ""}">${esc(k.val)}</div>
+              <div class="kpi-sub">${esc(k.sub)}</div>
+            </div>`
+          )
+          .join("")}
+      </div>
+
+      <div class="panel" style="margin-bottom:16px">
+        <h2 class="section-heading">
+          <span>Active Sessions &amp; Presence Roster</span>
+          <span class="pill pill-claimed">${filteredPres.length} active</span>
+        </h2>
+        <div class="board-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Role</th>
+                <th>IDE / Tool</th>
+                <th>User @ Host</th>
+                <th>Card</th>
+                <th>Owned Paths</th>
+                <th>Worktree / Branch</th>
+                <th>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody>${rosterRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="board-section-grid">
+        <div class="panel">
+          <h2 class="section-heading">
+            <span>Cross-Session Message Stream</span>
+            <span class="pill">${filteredMsgs.length} of ${msgs.length}</span>
+          </h2>
+          <div class="chip-bar" style="margin-top:0">
+            ${filterDefs
+              .map((f) => {
+                const cnt = msgs.filter(f.match).length;
+                const active = f.key === activeFilter.key;
+                return `<button type="button" class="filter-chip" data-board-kind="${esc(f.key)}" aria-pressed="${active ? "true" : "false"}">${esc(f.label)} <span class="tab-count">${cnt}</span></button>`;
+              })
+              .join("")}
+          </div>
+          <div class="board-msg-list">${msgCards}</div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:16px">
+          ${
+            filteredRes.length
+              ? `<div class="panel" style="border-color:color-mix(in srgb, var(--purple) 45%, var(--border))">
+                  <h2 class="section-heading">
+                    <span>Active Reservations</span>
+                    <span class="pill pill-prio">${filteredRes.length} active</span>
+                  </h2>
+                  <div class="board-res-list">${resCards}</div>
+                </div>`
+              : ""
+          }
+          ${composeHtml}
+        </div>
+      </div>
+    `;
+
+    el.querySelectorAll("[data-board-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.boardKindFilter = btn.dataset.boardKind;
+        renderBoard();
+      });
+    });
+
+    el.querySelectorAll("[data-board-reply-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.boardReplyTo = btn.dataset.boardReplyId || "";
+        state.boardComposeTo = btn.dataset.boardReplyTo || "@all";
+        const replyIn = el.querySelector("#boardComposeReplyTo");
+        const toIn = el.querySelector("#boardComposeTo");
+        const kindSel = el.querySelector("#boardComposeKind");
+        const msgIn = el.querySelector("#boardComposeMsg");
+        if (replyIn) replyIn.value = state.boardReplyTo;
+        if (toIn) toIn.value = state.boardComposeTo;
+        if (kindSel && kindSel.value === "note") kindSel.value = "answer";
+        if (msgIn) msgIn.focus();
+      });
+    });
+
+    const postForm = el.querySelector("#boardTabPostForm");
+    if (postForm && RUNTIME.board_post_api) {
+      postForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(postForm);
+        const text = String(fd.get("message") || "").trim();
+        if (!text) return;
+        const toVal = String(fd.get("to") || "@all").trim() || "@all";
+        const kindVal = String(fd.get("kind") || "note").trim() || "note";
+        const replyVal = String(fd.get("reply_to") || "").trim();
+        try {
+          const res = await fetch(RUNTIME.board_post_api, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-EOS-CSRF": RUNTIME.csrf_token || "",
+            },
+            body: JSON.stringify({
+              from_agent: "owner",
+              to: toVal,
+              kind: kindVal,
+              reply_to: replyVal || null,
+              message: text,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.message || data.error || "Failed to post message.", "error");
+            return;
+          }
+          if (data.board) {
+            SNAP.board = data.board;
+          }
+          state.boardReplyTo = "";
+          state.boardComposeTo = "@all";
+          updateHeader();
+          renderBoard();
+          showToast(`Posted ${kindVal} message to ${toVal}.`, "ok");
+        } catch (err) {
+          showToast("Could not reach local EOS board endpoint.", "error");
+        }
+      });
+    }
+  }
+
   // --- Tab 1: Overview ---
   function renderOverview() {
     const el = document.getElementById("panel-overview");
@@ -1417,24 +1854,29 @@
 
       ${
         (() => {
-          const b = SNAP.board || { active_count: 0, presence: [], messages: [] };
+          const b = SNAP.board || { active_count: 0, presence: [], messages: [], reservations: [] };
           const pres = Array.isArray(b.presence) ? b.presence : [];
           const msgs = Array.isArray(b.messages) ? b.messages : [];
-          if (!pres.length && !msgs.length) return "";
+          const res = Array.isArray(b.reservations) ? b.reservations : [];
+          if (!pres.length && !msgs.length && !res.length) return "";
           return `<div class="panel" style="border-color:color-mix(in srgb, var(--accent) 55%, var(--border));margin-bottom:18px">
               <h2 class="section-heading">
                 <span>Cross-Session Presence &amp; Message Board</span>
-                <span class="pill">${pres.length} active · ${msgs.length} msg${msgs.length === 1 ? "" : "s"}</span>
+                <span class="toolbar-group">
+                  <span class="pill">${pres.length} active · ${res.length} lock${res.length === 1 ? "" : "s"} · ${msgs.length} msg${msgs.length === 1 ? "" : "s"}</span>
+                  <button type="button" class="btn btn-sm" data-kpi-jump="board">Open Board &amp; Presence →</button>
+                </span>
               </h2>
               ${
                 pres.length
-                  ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:${msgs.length || RUNTIME.board_post_api ? "12px" : "0"}">
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:${msgs.length ? "10px" : "0"}">
                       ${pres
                         .map((p) => {
                           const paths = (p.owns_paths || []).slice(0, 2).join(", ");
+                          const roleTag = p.role && p.role !== "standalone" ? `[${p.role}] ` : "";
                           return `<span class="pill pill-claimed" title="${esc((p.owns_paths || []).join(", "))}">
                             <span class="pulse-dot"></span>
-                            <strong>${esc(p.agent)}</strong> (${esc(p.tool || "cli")} · ${esc(p.user || "")}@${esc(p.host || "")})${p.card ? " · " + esc(p.card) : ""}${paths ? " [" + esc(paths) + "]" : ""}
+                            <strong>${esc(roleTag + p.agent)}</strong> (${esc(p.tool || "cli")} · ${esc(p.user || "")}@${esc(p.host || "")})${p.card ? " · " + esc(p.card) : ""}${paths ? " [" + esc(paths) + "]" : ""}
                           </span>`;
                         })
                         .join("")}
@@ -1443,29 +1885,20 @@
               }
               ${
                 msgs.length
-                  ? `<div class="list-stack" style="margin-bottom:${RUNTIME.board_post_api ? "10px" : "0"}">
+                  ? `<div class="list-stack">
                       ${msgs
-                        .slice(-6)
+                        .slice(-3)
                         .reverse()
                         .map(
                           (m) => `<div class="list-row" style="cursor:default">
                             <div>
-                              <div class="list-row-title"><span class="pill pill-mono">${esc(m.from_agent)} → ${esc(m.to)}</span> ${esc(m.message)}</div>
-                              <div class="list-row-meta">${esc(m.ts)} · ${esc(m.kind || "note")}${m.card ? " · " + esc(m.card) : ""}${m.from_host ? " · " + esc(m.from_host) : ""}</div>
+                              <div class="list-row-title"><span class="pill pill-kind-${esc(m.kind || "note")}">${esc(m.kind || "note")}</span> <span class="pill pill-mono">${esc(m.from_agent)} → ${esc(m.to)}</span> ${esc(m.message)}</div>
+                              <div class="list-row-meta">${esc(m.ts)}${m.card ? " · " + esc(m.card) : ""}${m.from_host ? " · " + esc(m.from_host) : ""}${m.reply_to ? " · reply" : ""}</div>
                             </div>
                           </div>`
                         )
                         .join("")}
                     </div>`
-                  : ""
-              }
-              ${
-                RUNTIME.writable && RUNTIME.board_post_api
-                  ? `<form id="eosBoardPostForm" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                      <input id="eosBoardTo" type="text" value="@all" placeholder="@all or @agent" style="width:140px;padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12.5px">
-                      <input id="eosBoardMsg" type="text" placeholder="Post cross-session note to active IDEs/coordinators…" style="flex:1;min-width:200px;padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12.5px">
-                      <button type="submit" class="btn btn-primary btn-sm">Post</button>
-                    </form>`
                   : ""
               }
             </div>`;
@@ -1632,37 +2065,6 @@
         </div>
       </div>
     `;
-    const boardForm = panel.querySelector("#eosBoardPostForm");
-    if (boardForm && RUNTIME.board_post_api) {
-      boardForm.addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const toEl = panel.querySelector("#eosBoardTo");
-        const msgEl = panel.querySelector("#eosBoardMsg");
-        const text = (msgEl && msgEl.value || "").trim();
-        if (!text) return;
-        try {
-          const res = await fetch(RUNTIME.board_post_api, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-EOS-CSRF": RUNTIME.csrf_token || "",
-            },
-            body: JSON.stringify({
-              from_agent: "owner",
-              to: ((toEl && toEl.value) || "@all").trim() || "@all",
-              message: text,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok && data.board) {
-            SNAP.board = data.board;
-            renderOverview();
-          }
-        } catch (err) {
-          console.error("EOS board post failed:", err);
-        }
-      });
-    }
   }
 
   // --- Tab 2: Kanban ---
@@ -4059,6 +4461,9 @@
       }
       if (LIVE_API) {
         actions.push({ badge: "action", title: "Refresh Live Snapshot", sub: "Reload latest EOS state from disk", run: () => refreshSnapshot(true) });
+      }
+      if (hasBoardTab()) {
+        actions.push({ badge: "action", title: "Open Board & Presence", sub: "Active cross-IDE sessions, reservations & message stream", run: () => setTab("board") });
       }
 
       actions.forEach((a) => {

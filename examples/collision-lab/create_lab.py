@@ -19,6 +19,7 @@ EOS_ROOT = Path(__file__).resolve().parents[2]
 
 GITIGNORE = """.eos-site/
 .eos-chat/
+.eos-board/
 **/.eos.lock
 eos/eos_local_streams.yaml
 __pycache__/

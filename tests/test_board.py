@@ -267,3 +267,275 @@ def test_dashboard_board_api_get_and_csrf_protected_post(tmp_path: Path) -> None
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_atomic_reserve_epic_card_and_unreserve(tmp_path: Path) -> None:
+    repo, epic_dir = _setup_repo(tmp_path, "reserve_ids")
+    epic_py = str(repo / "eos" / "epic.py")
+
+    # Existing EPIC_001_BRD -> next epic prefix is EPIC_002, then EPIC_003
+    r1 = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "epic", "--agent", "claude-1", "--note", "Auth epic"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    assert r1.stdout.strip() == "EPIC_002"
+
+    r2 = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "epic", "--agent", "codex-1", "--note", "Billing epic"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    assert r2.stdout.strip() == "EPIC_003"
+
+    # Existing S1-01 and S1-02 -> next S1 card is S1-03, then S1-04; BUG starts at BUG-01
+    c1 = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "card", "--epic", str(epic_dir), "--stage", "S1", "--agent", "claude-1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    assert c1.stdout.strip() == "S1-03"
+    c2 = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "card", "--epic", str(epic_dir), "--stage", "S1", "--agent", "codex-1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    assert c2.stdout.strip() == "S1-04"
+    b1 = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "card", "--epic", str(epic_dir), "--stage", "BUG", "--agent", "codex-1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    assert b1.stdout.strip() == "BUG-01"
+
+    # List active reservations
+    listed = subprocess.run(
+        [sys.executable, epic_py, "board", "reservations", "--json"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    res_data = json.loads(listed.stdout)
+    keys = {r["key"] for r in res_data["reservations"]}
+    assert {"epic:002", "epic:003", "card:EPIC_001_BRD/S1-03", "card:EPIC_001_BRD/S1-04", "card:EPIC_001_BRD/BUG-01"}.issubset(keys)
+
+    # Wrong agent cannot unreserve without --force
+    bad_un = subprocess.run(
+        [sys.executable, epic_py, "board", "unreserve", "epic:002", "--agent", "codex-1"],
+        cwd=repo, capture_output=True, text=True, check=False,
+    )
+    assert bad_un.returncode == 1
+    assert "held by claude-1" in bad_un.stderr
+
+    # Holder can unreserve cleanly
+    ok_un = subprocess.run(
+        [sys.executable, epic_py, "board", "unreserve", "epic:002", "--agent", "claude-1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    assert "unreserved epic:002" in ok_un.stdout
+
+
+def test_reserve_path_overlap_and_claim_enforcement(tmp_path: Path) -> None:
+    repo, epic_dir = _setup_repo(tmp_path, "reserve_paths")
+    epic_py = str(repo / "eos" / "epic.py")
+
+    # Agent A reserves a not-yet-created directory tree
+    subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "path", "app/new_mod/**", "--agent", "claude-1", "--note", "New module"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+
+    # Agent B trying to reserve an overlapping file inside app/new_mod/ -> refused
+    clash = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "path", "app/new_mod/worker.py", "--agent", "codex-1"],
+        cwd=repo, capture_output=True, text=True, check=False,
+    )
+    assert clash.returncode == 1
+    assert "overlaps active reservation" in clash.stderr
+
+    # Agent B creates S1-03 owning app/new_mod/worker.py and tries to claim on shared tree -> hard refused!
+    subprocess.run(
+        [sys.executable, epic_py, "new", "S1-03", "--epic", str(epic_dir), "--stage", "S1", "--title", "Worker", "--owns-paths", "app/new_mod/worker.py"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    claim_clash = subprocess.run(
+        [sys.executable, epic_py, "claim", "S1-03", "--agent", "codex-1", "--epic", str(epic_dir)],
+        cwd=repo, capture_output=True, text=True, check=False,
+    )
+    assert claim_clash.returncode == 1
+    assert "overlaps active path reservation" in claim_clash.stderr
+
+    # Claim succeeds when --allow-overlap is passed explicitly
+    subprocess.run(
+        [sys.executable, epic_py, "claim", "S1-03", "--agent", "codex-1", "--epic", str(epic_dir), "--allow-overlap"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+
+    # Agent A claims S1-01 (owns app/a.py); Agent B trying to reserve app/a.py -> refused against active claimed card!
+    subprocess.run(
+        [sys.executable, epic_py, "claim", "S1-01", "--agent", "claude-1", "--epic", str(epic_dir)],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    card_clash = subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "path", "app/a.py", "--agent", "codex-1"],
+        cwd=repo, capture_output=True, text=True, check=False,
+    )
+    assert card_clash.returncode == 1
+    assert "overlaps active claimed card" in card_clash.stderr
+
+    # After claude-1 unreserves path:app/new_mod/**, codex-1 can reserve app/new_mod/worker.py cleanly
+    subprocess.run(
+        [sys.executable, epic_py, "board", "unreserve", "path:app/new_mod/**", "--agent", "claude-1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    subprocess.run(
+        [sys.executable, epic_py, "board", "reserve", "path", "app/new_mod/worker.py", "--agent", "codex-1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+
+
+def test_sync_git_ref_merges_reservations_and_surfaces_offline_conflicts(tmp_path: Path) -> None:
+    bare = tmp_path / "origin_res.git"
+    bare.mkdir()
+    _git(bare, "init", "--bare", "-b", "main")
+
+    seed, _ = _setup_repo(tmp_path, "seed_res")
+    _git(seed, "remote", "add", "origin", str(bare))
+    _git(seed, "push", "-u", "origin", "main")
+
+    laptop_a = tmp_path / "laptop_res_a"
+    laptop_b = tmp_path / "laptop_res_b"
+    subprocess.run(["git", "clone", str(bare), str(laptop_a)], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "clone", str(bare), str(laptop_b)], check=True, capture_output=True, text=True)
+    _git(laptop_a, "config", "user.email", "alice@example.com")
+    _git(laptop_a, "config", "user.name", "Alice")
+    _git(laptop_b, "config", "user.email", "bob@example.com")
+    _git(laptop_b, "config", "user.name", "Bob")
+
+    # Both laptops reserve epic:002 offline before syncing!
+    res_a = eos_board.reserve_epic(laptop_a, agent="alice-coord", host="mac-alice", note="Alice telemetry epic")
+    res_b = eos_board.reserve_epic(laptop_b, agent="bob-coord", host="linux-bob", note="Bob billing epic")
+    assert res_a["key"] == "epic:002"
+    assert res_b["key"] == "epic:002"
+    # Bob also reserves a unique path
+    eos_board.reserve_paths(laptop_b, paths=["src/billing/ledger.py"], agent="bob-coord", host="linux-bob")
+
+    sync_a1 = eos_board.sync_git_ref(laptop_a)
+    assert sync_a1["pushed"] is True
+    assert sync_a1["reservations"] == 1
+    assert sync_a1["reservation_conflicts"] == []
+
+    # Bob syncs: merges Alice's epic:002 and surfaces the duplicate offline reservation conflict!
+    sync_b = eos_board.sync_git_ref(laptop_b)
+    assert sync_b["fetched"] is True
+    assert sync_b["pushed"] is True
+    assert sync_b["reservations"] == 2
+    assert len(sync_b["reservation_conflicts"]) == 1
+    conflict = sync_b["reservation_conflicts"][0]
+    assert conflict["type"] == "duplicate_reservation"
+    assert conflict["key"] == "epic:002"
+    assert {conflict["local_agent"], conflict["remote_agent"]} == {"alice-coord", "bob-coord"}
+    assert conflict["winner"] in {"alice-coord", "bob-coord"}
+
+    # Alice pulls and sees Bob's non-conflicting path reservation too
+    sync_a2 = eos_board.sync_git_ref(laptop_a, pull_only=True)
+    assert sync_a2["fetched"] is True
+    keys_a = {r["key"] for r in eos_board.list_reservations(laptop_a)}
+    assert {"epic:002", "path:src/billing/ledger.py"}.issubset(keys_a)
+
+
+def test_threaded_messages_roles_and_kind_filtering(tmp_path: Path) -> None:
+    repo, _ = _setup_repo(tmp_path, "threaded_board")
+    epic_py = str(repo / "eos" / "epic.py")
+
+    # Role on presence via heartbeat
+    subprocess.run(
+        [sys.executable, epic_py, "board", "heartbeat", "--agent", "coord-a", "--role", "coordinator", "--note", "Leading wave 1"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    )
+    pres = json.loads(
+        subprocess.run([sys.executable, epic_py, "board", "presence", "--json"], cwd=repo, capture_output=True, text=True, check=True).stdout
+    )
+    assert pres["sessions"][0]["role"] == "coordinator"
+
+    # Question -> Answer thread linkage + debug/proposal kinds
+    q_entry = eos_board.post_message(repo, from_agent="coord-a", to="@coord-b", kind="question", role="coordinator", message="Freeze API v2?")
+    a_entry = eos_board.post_message(repo, from_agent="coord-b", to="@coord-a", kind="answer", role="program-lead", reply_to=q_entry["id"], message="Yes, frozen.")
+    d_entry = eos_board.post_message(repo, from_agent="coord-b", to="@all", kind="debug", message="Traceparent stripped on 503 retry")
+    eos_board.post_message(repo, from_agent="coord-a", to="@all", kind="proposal", message="Adopt ring buffer v2")
+
+    assert a_entry["reply_to"] == q_entry["id"]
+    assert a_entry["thread_id"] == q_entry["id"]
+    assert d_entry["thread_id"] == d_entry["id"]
+
+    # CLI --kind filtering on board read
+    ans_out = json.loads(
+        subprocess.run([sys.executable, epic_py, "board", "read", "--kind", "answer", "--json"], cwd=repo, capture_output=True, text=True, check=True).stdout
+    )
+    assert ans_out["count"] == 1
+    assert ans_out["messages"][0]["id"] == a_entry["id"]
+    assert ans_out["messages"][0]["reply_to"] == q_entry["id"]
+
+    dbg_out = json.loads(
+        subprocess.run([sys.executable, epic_py, "board", "read", "--kind", "debug", "--json"], cwd=repo, capture_output=True, text=True, check=True).stdout
+    )
+    assert dbg_out["count"] == 1
+    assert "Traceparent" in dbg_out["messages"][0]["message"]
+
+
+def test_dashboard_board_tab_reservations_and_threaded_post(tmp_path: Path) -> None:
+    repo, _ = _setup_repo(tmp_path, "dash_board_v061")
+    eos_board.record_presence(repo, agent="coord-1", role="coordinator", tool="antigravity", card="S1-01", owns_paths=["app/a.py"])
+    eos_board.reserve_epic(repo, agent="coord-1", note="Next epic")
+    q = eos_board.post_message(repo, from_agent="coord-1", to="@all", kind="question", message="Ready for freeze?")
+
+    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic_mod)
+    port = server.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    token = server.eos_csrf_token
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        # POST /api/board/post with kind=answer & reply_to
+        req = urllib.request.Request(
+            f"{base}/api/board/post",
+            data=json.dumps({
+                "from_agent": "owner",
+                "to": "@coord-1",
+                "kind": "answer",
+                "reply_to": q["id"],
+                "message": "Approved for freeze.",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": base, "X-EOS-CSRF": token},
+            method="POST",
+        )
+        with opener.open(req, timeout=5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            assert payload["ok"] is True
+            assert payload["entry"]["kind"] == "answer"
+            assert payload["entry"]["reply_to"] == q["id"]
+            assert payload["entry"]["thread_id"] == q["id"]
+            assert len(payload["board"]["reservations"]) == 1
+            assert payload["board"]["reservations"][0]["key"] == "epic:002"
+            assert payload["board"]["presence"][0]["role"] in ("coordinator", "standalone")
+
+        # Rendered HTML contains the dynamic Board & Presence tab builder
+        with opener.open(f"{base}/", timeout=5) as resp:
+            html_doc = resp.read().decode("utf-8")
+            assert "function syncBoardTab" in html_doc
+            assert "function renderBoard" in html_doc
+            assert "Active Reservations" in html_doc
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_meridian_showcase_board_seed_snapshot() -> None:
+    import streams as streams_mod
+
+    demo_root = ROOT / "examples" / "showcase-demo"
+    snap = streams_mod.collect_repo_snapshot(
+        demo_root,
+        config_path=demo_root / "eos" / "eos_repo_config.yaml",
+        epic_mod=epic_mod,
+    )
+    board = snap["board"]
+    assert board["active_count"] == 4
+    assert len(board["reservations"]) == 2
+    assert len(board["messages"]) == 5
+    assert any(m["reply_to"] for m in board["messages"])
