@@ -28,6 +28,20 @@ When installing EOS into a repository, replace these placeholders in your projec
 
 > **Watch Your Always-On Rule Context Limit (Avoid Silent Eviction):** Many AI IDEs and CLIs (including Antigravity, Grok Build / Cursor, Claude Code, and Codex) enforce a **fixed character/token budget on always-on injected rules**—rules past that cap are **silently truncated or evicted** without warning, so agents never see them. Always check your tool's always-on rule budget, keep your always-on file lean and crisp (trim prose without losing substance), and use the **Always-On Index pattern**: put only core standing invariants in your always-on rule and point to separate on-demand files (like `<EOS_DIR>/EOS_AGENT_RULES.md` and `<EOS_DIR>/EPIC_DEVELOPMENT_DISCIPLINE.md`) with clear *"when to read"* triggers.
 
+### Core EOS Vocabulary & Prompt Triggers
+
+Agents and humans share one compact vocabulary: **Epic** (initiative/backlog folder), **Spec** (design truth, zero status checkboxes), **Card** (`_eos/work/<ID>.md`, live state + dependencies + evidence), **Decision** (append-only `D-YYYYMMDD-NN`), and **Stream** (unlimited named lanes in `eos_repo_config.yaml` or gitignored `eos_local_streams.yaml`—e.g. epics, ideas, sales/marketing, advisory, CRM, watchlists for external companies/repos/standards, notes, or research). Combine stages (`S1..S7`, `BUG`, `IDE`, `NOT`, `CRM`, `WCH`, `PAP`), `kind:`, and open-ended `tags:` to model any domain archetype:
+
+| Owner Phrase / Verb | Expected EOS Action |
+| :--- | :--- |
+| *"card an epic"* / *"card this spec"* | Initialize epic (`epic.py init`) or create compact `S1..S7` cards pointing `spec:` at the design doc with `depends_on:` wired. |
+| *"card this idea"* / *"remember this idea"* / *"defer"* | Create a `status: deferred` card (`stage: IDE` or `D`) with `tags:` and a concrete revisit trigger. |
+| *"promote this idea"* | Create the active card, close the original via `status <ID> moved --moved-to <EPIC>/<CARD>` (never delete), update catalog, and checkpoint. |
+| *"card a bug"* | File a first-class bug via `epic.py bug --title "..." --severity P0..P3 --epic <EPIC>`. |
+| *"card a note"* / *"card a follow-up"* / *"track this in CRM/watchlist"* | Create a standing card (`stage: NOT`, `CRM` with `next_due`, or `WCH` with `tags:`/`related:`; keep private CRM in `<PRIVATE_DIR>`). |
+| *"card a follow-on"* | Queue a new card with `depends_on: [<claimed_id>]` (or append `_eos/OWNER_INBOX.md`) instead of editing a locked `in_progress` card. |
+| *"run a crucible"* / *"cold-eye & align"* / *"cross-seam bug hunt"* / *"harden & formally verify"* | Follow the corresponding workflow in `<EOS_DIR>/EPIC_DEVELOPMENT_DISCIPLINE.md` (parallel specialist review, fresh-context + spec-vs-code audits, boundary sweep, or CAS + TLA+/Lean/fuzzing + AST ratchets). |
+
 ---
 
 ## 2. Start & Resume (Rehydrate From Files, Never Chat Memory)

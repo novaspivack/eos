@@ -21,6 +21,21 @@ Anyone building real software or research projects with AI coding agents (**Anti
 
 ---
 
+## How EOS Thinks: Core Vocabulary
+
+EOS uses a small, consistent vocabulary shared by both humans and AI agents:
+
+- **Epic** (`EPIC_<EEE>_<XXX>`) — A cohesive initiative, phase, research track, or standing backlog with its own charter (`_eos/EPIC.md`), dependency graph, and append-only decision log (`_eos/DECISIONS.md`).
+- **Spec** (`specs/*.md` or existing PRDs/RFCs/ADRs) — Detailed design truth (*what* to build or test). Specs never duplicate live status checkboxes.
+- **Card** (`_eos/work/<ID>.md`) — The single source of truth for live state: status (`todo`, `in_progress`, `blocked`, `done`, `deferred`, `moved`, `dropped`), dependencies, agent locks, spec pointers, history, and hash-bound **Evidence**.
+- **Stream** (`streams:` in `eos_repo_config.yaml`) — Any named lane of cards or docs shown in the Dashboard. Streams are unlimited and customizable: engineering epics, deferred ideas, sales & marketing, strategic advisory, CRM & follow-ups (including gitignored private streams), watchlists for external companies/repos/standards, or living research notes.
+- **"Card it"** — The everyday EOS verb: turn anything that shouldn't vanish into chat history into a durable card—*card an epic*, *card a spec*, *card a bug* (`P0–P3`), *card an idea* (`status: deferred`, promoted later via `moved`), *card a note*, or *card a follow-up / CRM item*. You can define new card archetypes freely using built-in stages (`S1..S7`, `BUG`, `IDE`, `NOT`, `CRM`, `WCH`, `PAP`), `kind:`, and open-ended `tags:`.
+- **Core Practices** — Named high-rigor workflows you can invoke directly with your agents: **run a Crucible** (parallel specialist design/security review), **pre-code adversarial spec review**, **Cold-Eye & Align audits**, **Cross-Seam Bug Hunts**, and **Architectural Hardening & Formal Verification** (TLA+, Lean 4, property/chaos fuzzing, AST CI ratchets).
+
+> See **[docs/VOCABULARY.md](docs/VOCABULARY.md)** for the full EOS Dictionary, card lifecycle, stream examples, and natural-language prompt phrasebook.
+
+---
+
 ## What Makes EOS Different
 
 | Capability | How EOS Handles It |
@@ -287,6 +302,7 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 ## Documentation
 
 - [QUICKSTART.md](QUICKSTART.md) — 5-minute CLI walkthrough
+- [docs/VOCABULARY.md](docs/VOCABULARY.md) — EOS Dictionary & Primer: nouns, card types, custom streams, "card it" verbs, and engineering/research practices
 - [instructions/EOS_AGENT_RULES.md](instructions/EOS_AGENT_RULES.md) — Required agent operating contract & localization checklist
 - [instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) — Recommended spec-first discipline, formal verification & fuzzing toolchain, MIT Axiomatic Design, and 3-layer agent rule architecture
 - [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) — 3-phase prompt for adopting EOS in an existing repo

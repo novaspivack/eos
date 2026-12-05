@@ -86,13 +86,14 @@ For high-stakes decisions — new architectures, pricing/unit economics, multi-t
 
 ---
 
-## 5. Cold-Eye Audits, Align Checks & Architectural Hardening
+## 5. Cold-Eye Audits, Align Checks, Cross-Seam Bug Hunts & Architectural Hardening
 
-### Milestone Gates: Cold-Eye & Align Audits
-Before closing a major phase gate or cutting a release *(skip on routine edits)*, run two complementary fresh-context read-only audits:
+### Milestone Gates: Cold-Eye, Align & Cross-Seam Audits
+Before closing a major phase gate or cutting a release *(skip on routine edits)*, run complementary fresh-context read-only audits:
 
 - **Cold-Eye Audit:** A fresh-context reviewer walks the repository strictly as a first-time engineer/user starting from tracked `README.md`, `docs/`, and the live UI/CLI. Catches onboarding blind spots, broken commands, undocumented env vars, and UX friction insiders stop seeing.
 - **Align Check:** Compares implemented code, migrations, config, and tests directly against the owning specs, card acceptance criteria, and `_eos/DECISIONS.md` to catch silent scope drift or half-wired surfaces.
+- **Cross-Seam Bug Hunt:** Systematically inverts checks across subsystem boundaries (new invariants vs. legacy readers, auth/RLS role asymmetry, frontend↔backend JSON contracts, cache/lifecycle leaks, and outbound/AI boundaries), sweeps any discovered defect class repo-wide, and ratchets it in CI.
 
 ### Architectural Hardening, Formal Verification & CI Ratchets (Optional, Post-Wave / Pre-Launch)
 After major feature waves stabilize, before Beta / real-money / enterprise launch, or when recurring state/concurrency/UI-stuck bugs appear, run a closed-loop **Architectural Hardening & Surgical Formal Verification** pass *(never formalize trivial CRUD or write disconnected toy models)*:
