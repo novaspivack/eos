@@ -155,6 +155,88 @@ _NON_EMPTY_PLACEHOLDER_RE = re.compile(
     re.IGNORECASE,
 )
 _SEVERITY_RANK: dict[str, int] = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+_GIT_REF_RE = re.compile(r"\A[A-Za-z0-9._/-]{1,128}\Z")
+
+
+def _validate_git_ref(branch: Any) -> str | None:
+    """Strictly validate a Git branch/ref name to prevent option or shell injection."""
+    if not isinstance(branch, str) or not branch:
+        return None
+    if not _GIT_REF_RE.fullmatch(branch):
+        return None
+    if (
+        branch.startswith("-")
+        or branch.startswith("/")
+        or branch.endswith("/")
+        or branch.endswith(".")
+        or branch.endswith(".lock")
+        or ".." in branch
+        or "//" in branch
+        or "@{" in branch
+    ):
+        return None
+    return branch
+
+
+def _validate_worktree_path(repo_root: Path, worktree: Any) -> Path | None:
+    """Validate ``worktree`` lies inside ``repo_root`` or is a verified linked worktree."""
+    if not worktree or not str(worktree).strip():
+        return None
+    raw = str(worktree).strip()
+    if "\x00" in raw or ".." in Path(raw).parts:
+        return None
+    root_resolved = Path(repo_root).expanduser().resolve()
+    cand = Path(raw).expanduser()
+    wt_resolved = cand.resolve() if cand.is_absolute() else (root_resolved / cand).resolve()
+    if not wt_resolved.is_dir():
+        return None
+    if wt_resolved.is_relative_to(root_resolved):
+        return wt_resolved
+    try:
+        wt_list = subprocess.run(
+            ["git", "-C", str(root_resolved), "worktree", "list", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if wt_list.returncode != 0:
+            return None
+        registered: set[Path] = set()
+        for line in wt_list.stdout.splitlines():
+            if line.startswith("worktree "):
+                wt_str = line[len("worktree ") :].strip()
+                if wt_str:
+                    registered.add(Path(wt_str).resolve())
+        if wt_resolved not in registered:
+            return None
+        root_common = subprocess.run(
+            ["git", "-C", str(root_resolved), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        wt_common = subprocess.run(
+            ["git", "-C", str(wt_resolved), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if root_common.returncode != 0 or wt_common.returncode != 0:
+            return None
+        rc_raw = root_common.stdout.strip()
+        wc_raw = wt_common.stdout.strip()
+        if not rc_raw or not wc_raw:
+            return None
+        rc_path = (root_resolved / rc_raw).resolve() if not Path(rc_raw).is_absolute() else Path(rc_raw).resolve()
+        wc_path = (wt_resolved / wc_raw).resolve() if not Path(wc_raw).is_absolute() else Path(wc_raw).resolve()
+        if rc_path != wc_path:
+            return None
+        return wt_resolved
+    except Exception:
+        return None
 
 
 def _utc_iso() -> str:
@@ -262,14 +344,38 @@ def effective_policy(
     parent_policy: dict[str, Any] | None = None,
     project_cfg: dict[str, Any] | None = None,
     master_policy_path: Path | str | None = None,
+    _visited: set[Path] | None = None,
 ) -> dict[str, Any]:
     """Compute effective monotonic orchestrator policy for ``repo_root``.
 
     Applies strict monotonic ceiling inheritance:
-      ``Master Policy (~/.eos/master_policy.yaml) -> Parent Policy -> Project Policy``
+      ``Master Policy (~/.eos/master_policy.yaml) -> Parent Policy (recursive) -> Project Policy``
     and pins all non-delegable Root Human Escapes to ``escalate_and_wait``.
     """
+    policy, _meta = _effective_policy_impl(
+        repo_root,
+        master_policy=master_policy,
+        parent_policy=parent_policy,
+        project_cfg=project_cfg,
+        master_policy_path=master_policy_path,
+        _visited=_visited,
+    )
+    return policy
+
+
+def _effective_policy_impl(
+    repo_root: Path | str,
+    *,
+    master_policy: dict[str, Any] | None = None,
+    parent_policy: dict[str, Any] | None = None,
+    project_cfg: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+    _visited: set[Path] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     root = Path(repo_root).expanduser().resolve()
+    visited = set(_visited or set())
+    visited_next = visited | {root}
+
     eff_cfg = project_cfg if project_cfg is not None else epic_mod._effective_repo_config(root)
     proj_orch = eos_config.load_orchestrator_config(eff_cfg)
     team_cfg = eos_config.load_team_config(eff_cfg)
@@ -284,16 +390,24 @@ def effective_policy(
         master_src = str(mp_path) if mp_path.is_file() else ""
 
     parent_repo_resolved = _resolve_parent_repo_path(root, proj_orch.get("parent_repo"))
+    parent_meta: dict[str, Any] | None = None
     if parent_policy is not None:
         parent_raw = _load_layer_raw(parent_policy)
     elif (
-        proj_orch.get("escalation_target") == "parent_orchestrator"
+        root not in visited
+        and proj_orch.get("escalation_target") == "parent_orchestrator"
         and parent_repo_resolved is not None
         and parent_repo_resolved != root
+        and parent_repo_resolved not in visited_next
         and parent_repo_resolved.is_dir()
     ):
-        parent_cfg = eos_config.load_repo_config(repo_root=parent_repo_resolved)
-        parent_raw = _load_layer_raw(parent_cfg.get("orchestrator") if isinstance(parent_cfg, dict) else {})
+        parent_eff, parent_meta = _effective_policy_impl(
+            parent_repo_resolved,
+            master_policy=master_policy,
+            master_policy_path=master_policy_path,
+            _visited=visited_next,
+        )
+        parent_raw = parent_eff
     else:
         parent_raw = {}
 
@@ -337,16 +451,17 @@ def effective_policy(
 
     # 3. Authority matrix monotonic meet
     matrix: dict[str, str] = dict(DEFAULT_AUTHORITY_MATRIX)
+    eff_default_ceiling: str | None = None
 
     def _apply_ceiling(layer_name: str, layer_raw: dict[str, Any], *, is_master: bool) -> None:
-        nonlocal matrix
+        nonlocal matrix, eff_default_ceiling
         raw_ceil = str(layer_raw.get("default_ceiling") or "").strip().lower()
         if raw_ceil and raw_ceil in AUTHORITY_RANK:
+            eff_default_ceiling = (
+                raw_ceil if eff_default_ceiling is None else min_authority(eff_default_ceiling, raw_ceil)
+            )
             for k in list(matrix):
-                new_val = min_authority(matrix[k], raw_ceil)
-                if new_val != matrix[k] and not is_master:
-                    pass
-                matrix[k] = new_val
+                matrix[k] = min_authority(matrix[k], raw_ceil)
         raw_mat = layer_raw.get("authority_matrix")
         if isinstance(raw_mat, dict):
             for raw_k, raw_v in raw_mat.items():
@@ -389,8 +504,11 @@ def effective_policy(
                     matrix[norm_k] = eff_child
 
     _apply_ceiling("master", master_raw, is_master=True)
-    if parent_raw:
-        _apply_ceiling("parent", parent_raw, is_master=False)
+    if parent_raw or (parent_meta and parent_meta.get("default_ceiling")):
+        parent_layer = dict(parent_raw)
+        if parent_meta and parent_meta.get("default_ceiling") and not parent_layer.get("default_ceiling"):
+            parent_layer["default_ceiling"] = parent_meta["default_ceiling"]
+        _apply_ceiling("parent", parent_layer, is_master=False)
     _apply_ceiling("project", proj_orch, is_master=False)
 
     # Final unconditional pass: guarantee every Root Human Escape is escalate_and_wait
@@ -400,10 +518,11 @@ def effective_policy(
 
     # 4. Circuit-breaker & skeptic thresholds (monotonic stricter bounds)
     cb = dict(DEFAULT_CIRCUIT_BREAKER)
-    for src in (master_raw, parent_raw, proj_orch):
-        raw_cb = src.get("circuit_breaker")
+    locked_true: set[str] = set()
+
+    def _merge_cb_layer(layer_name: str, raw_cb: Any, *, locked_from_meta: bool | None = None) -> None:
         if not isinstance(raw_cb, dict):
-            continue
+            raw_cb = {}
         if "max_consecutive_ci_failures" in raw_cb:
             cb["max_consecutive_ci_failures"] = min(
                 cb["max_consecutive_ci_failures"],
@@ -421,33 +540,145 @@ def effective_policy(
             )
         if raw_cb.get("protected_path_edit_tripwire") is True:
             cb["protected_path_edit_tripwire"] = True
-        if raw_cb.get("auto_pause_on_trip") is False:
-            cb["auto_pause_on_trip"] = False
+
+        ap_key = "circuit_breaker.auto_pause_on_trip"
+        if locked_from_meta is not None:
+            if locked_from_meta:
+                cb["auto_pause_on_trip"] = True
+                locked_true.add(ap_key)
+            elif raw_cb.get("auto_pause_on_trip") is False and ap_key not in locked_true:
+                cb["auto_pause_on_trip"] = False
+            return
+
+        if "auto_pause_on_trip" in raw_cb and raw_cb["auto_pause_on_trip"] is not None:
+            ap_val = bool(eos_config._coerce_opt_bool(raw_cb["auto_pause_on_trip"]))
+            if ap_val:
+                cb["auto_pause_on_trip"] = True
+                locked_true.add(ap_key)
+            elif ap_key in locked_true:
+                clamps.append(
+                    {
+                        "field": ap_key,
+                        "layer": layer_name,
+                        "requested": False,
+                        "effective": True,
+                        "reason": f"{layer_name} cannot disable auto_pause_on_trip enabled by Master or Parent",
+                    }
+                )
+                cb["auto_pause_on_trip"] = True
+            else:
+                cb["auto_pause_on_trip"] = False
+
+    _merge_cb_layer("master", master_raw.get("circuit_breaker"))
+    if parent_meta is not None:
+        _merge_cb_layer(
+            "parent",
+            parent_raw.get("circuit_breaker"),
+            locked_from_meta="circuit_breaker.auto_pause_on_trip" in parent_meta.get("locked_true", ()),
+        )
+    elif parent_raw:
+        _merge_cb_layer("parent", parent_raw.get("circuit_breaker"))
+    _merge_cb_layer("project", proj_orch.get("circuit_breaker"))
 
     skeptic = dict(DEFAULT_SKEPTIC_CONFIG)
-    for src in (master_raw, parent_raw, proj_orch):
-        raw_sk = src.get("skeptic")
-        if not isinstance(raw_sk, dict):
-            continue
-        for k in ("reopen_on_defect", "open_bug_on_defect", "require_acceptance_section", "require_test_run_record", "require_fresh_evidence"):
-            if k in raw_sk and raw_sk[k] is not None:
-                # Safety checks can only tighten unless master explicitly relaxed
-                if src is master_raw:
-                    skeptic[k] = bool(raw_sk[k])
-                elif bool(raw_sk[k]):
-                    skeptic[k] = True
-                elif k in ("reopen_on_defect", "open_bug_on_defect"):
-                    # Execution toggles can be disabled by project if desired
-                    skeptic[k] = bool(raw_sk[k])
-
-    root_human = (
-        proj_orch.get("root_human_handle")
-        or str(master_raw.get("root_human_handle") or "").strip()
-        or str(team_cfg.get("leader") or "").strip()
-        or "owner"
+    _SKEPTIC_KEYS = (
+        "reopen_on_defect",
+        "open_bug_on_defect",
+        "require_acceptance_section",
+        "require_test_run_record",
+        "require_fresh_evidence",
     )
+    _SKEPTIC_TOGGLE_KEYS = ("reopen_on_defect", "open_bug_on_defect")
 
-    return {
+    def _merge_skeptic_layer(
+        layer_name: str,
+        raw_sk: Any,
+        *,
+        is_master: bool = False,
+        meta_locked: set[str] | None = None,
+    ) -> None:
+        if not isinstance(raw_sk, dict):
+            raw_sk = {}
+        for k in _SKEPTIC_KEYS:
+            sk_key = f"skeptic.{k}"
+            if meta_locked is not None:
+                if sk_key in meta_locked:
+                    skeptic[k] = True
+                    locked_true.add(sk_key)
+                elif k in raw_sk and raw_sk[k] is False and sk_key not in locked_true:
+                    skeptic[k] = False
+                continue
+            if k not in raw_sk or raw_sk[k] is None:
+                continue
+            val = bool(eos_config._coerce_opt_bool(raw_sk[k]))
+            if is_master:
+                skeptic[k] = val
+                if val:
+                    locked_true.add(sk_key)
+            elif val:
+                skeptic[k] = True
+                locked_true.add(sk_key)
+            elif k in _SKEPTIC_TOGGLE_KEYS:
+                if sk_key in locked_true:
+                    clamps.append(
+                        {
+                            "field": sk_key,
+                            "layer": layer_name,
+                            "requested": False,
+                            "effective": True,
+                            "reason": f"{layer_name} cannot disable {sk_key} enabled by Master or Parent",
+                        }
+                    )
+                    skeptic[k] = True
+                else:
+                    skeptic[k] = False
+            elif sk_key not in locked_true and skeptic[k]:
+                clamps.append(
+                    {
+                        "field": sk_key,
+                        "layer": layer_name,
+                        "requested": False,
+                        "effective": True,
+                        "reason": f"{layer_name} cannot relax {sk_key}",
+                    }
+                )
+
+    _merge_skeptic_layer("master", master_raw.get("skeptic"), is_master=True)
+    if parent_meta is not None:
+        _merge_skeptic_layer(
+            "parent",
+            parent_raw.get("skeptic"),
+            meta_locked=set(parent_meta.get("locked_true", ())),
+        )
+    elif parent_raw:
+        _merge_skeptic_layer("parent", parent_raw.get("skeptic"))
+    _merge_skeptic_layer("project", proj_orch.get("skeptic"))
+
+    master_handle = str(master_raw.get("root_human_handle") or "").strip()
+    parent_handle = str(
+        (
+            parent_meta.get("explicit_root_human_handle")
+            if parent_meta is not None
+            else parent_raw.get("root_human_handle")
+        )
+        or ""
+    ).strip()
+    proj_handle = str(proj_orch.get("root_human_handle") or "").strip()
+    team_handle = str(team_cfg.get("leader") or "").strip()
+    root_human = master_handle or parent_handle or proj_handle or team_handle or "owner"
+    if proj_handle and (master_handle or parent_handle) and proj_handle != root_human:
+        clamps.append(
+            {
+                "field": "root_human_handle",
+                "layer": "project",
+                "requested": proj_handle,
+                "effective": root_human,
+                "reason": "Cannot override Master or Parent root_human_handle",
+            }
+        )
+    explicit_root_human = master_handle or parent_handle or proj_handle
+
+    pol = {
         "ok": True,
         "repo_root": str(root),
         "mode": mode,
@@ -468,6 +699,12 @@ def effective_policy(
         "skeptic": skeptic,
         "clamped_overrides": clamps,
     }
+    meta = {
+        "locked_true": locked_true,
+        "explicit_root_human_handle": explicit_root_human,
+        "default_ceiling": eff_default_ceiling,
+    }
+    return pol, meta
 
 
 def action_authority(policy: dict[str, Any], action: str) -> str:
@@ -532,9 +769,15 @@ def route_escalation(
     ) -> dict[str, Any]:
         delivered_entry = None
         if deliver:
+            ep_list: list[epic_mod.Epic] = []
             try:
                 ep_list = _resolve_target_epics(root, epic)
-                if ep_list:
+            except epic_mod.EosError:
+                ep_list = _discover_epics(root) if (epic and out_depth > 0) else []
+            if not ep_list and out_depth > 0:
+                ep_list = _discover_epics(root)
+            if ep_list:
+                try:
                     msg = f"[Master Orchestrator -> Root Human ({norm_action})] {reason or term_reason}"
                     delivered_entry = epic_mod.append_owner_inbox(
                         ep_list[0],
@@ -543,8 +786,8 @@ def route_escalation(
                         card_id=card_id,
                         author="master-orchestrator",
                     )
-            except Exception:
-                delivered_entry = None
+                except Exception:
+                    delivered_entry = None
         return {
             "action": norm_action,
             "reason": reason,
@@ -972,6 +1215,7 @@ def skeptic_audit(
                         epic=ep.name,
                         details={"defects": defects},
                         master_policy_path=master_policy_path,
+                        deliver=apply,
                     )
                     escalations.append(esc)
                     continue
@@ -1045,19 +1289,24 @@ def skeptic_audit(
 
 
 def _compute_git_blast_radius(repo_root: Path, branch: str | None, worktree: str | None) -> int | None:
-    target_dir = Path(worktree) if worktree and Path(worktree).is_dir() else repo_root
     try:
-        if worktree and Path(worktree).is_dir():
+        if worktree and str(worktree).strip():
+            wt_dir = _validate_worktree_path(repo_root, worktree)
+            if wt_dir is None:
+                return None
             proc = subprocess.run(
-                ["git", "-C", str(target_dir), "diff", "--numstat", "HEAD"],
+                ["git", "-C", str(wt_dir), "diff", "--numstat", "HEAD"],
                 capture_output=True,
                 text=True,
                 check=False,
                 timeout=5,
             )
         elif branch:
+            safe_branch = _validate_git_ref(branch)
+            if safe_branch is None:
+                return None
             proc = subprocess.run(
-                ["git", "-C", str(repo_root), "diff", "--numstat", f"HEAD...{branch}"],
+                ["git", "-C", str(repo_root), "diff", "--numstat", f"HEAD...{safe_branch}", "--"],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -1223,7 +1472,7 @@ def adjudicate_conflict(
         blast = c.get("diff_blast_radius")
         if blast is None:
             computed = _compute_git_blast_radius(root, c.get("branch"), c.get("worktree"))
-            blast_rank = computed if computed is not None else 0
+            blast_rank = computed if computed is not None else 999_999
         else:
             blast_rank = int(blast)
         claim_ts = _parse_claim_ts(c.get("claimed_at"))
@@ -1299,6 +1548,10 @@ def adjudicate_conflict(
 
     lead_branch = str(winner.get("branch") or winner.get("card_id") or "lead-branch")
     runner_branch = str(runner_up.get("branch") or runner_up.get("card_id") or "runner-branch")
+    safe_lead_branch = _validate_git_ref(lead_branch)
+    safe_runner_branch = _validate_git_ref(runner_branch)
+    branches_valid = (safe_lead_branch is not None) and (safe_runner_branch is not None)
+
     directive_payload = {
         "lead_card": winner.get("card_id"),
         "lead_branch": lead_branch,
@@ -1314,16 +1567,18 @@ def adjudicate_conflict(
     digest = hashlib.sha256(
         json.dumps(directive_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()[:16]
+    rebase_cmd = f"git fetch origin && git rebase {safe_lead_branch}" if branches_valid else None
     directive = {
         **directive_payload,
         "directive_id": f"ADJ-{digest}",
         "digest": digest,
         "authority_used": merge_auth,
-        "rebase_command": f"git fetch origin && git rebase {lead_branch}",
+        "rebase_command": rebase_cmd,
+        "invalid_branch": not branches_valid,
         "posted": False,
     }
 
-    if apply:
+    if apply and branches_valid:
         target_agent = str(runner_up.get("agent") or "all").strip() or "all"
         to_addr = f"@{target_agent}" if not target_agent.startswith("@") else target_agent
         try:
@@ -1338,7 +1593,7 @@ def adjudicate_conflict(
                 paths=overlapping_paths or None,
                 message=(
                     f"[{directive['directive_id']}] Merge-order adjudication: {winner.get('card_id')} "
-                    f"({lead_branch}) lands first. Please rebase {runner_branch} onto {lead_branch} "
+                    f"({safe_lead_branch}) lands first. Please rebase {safe_runner_branch} onto {safe_lead_branch} "
                     f"(`{directive['rebase_command']}`)."
                 ),
                 update_presence=False,
