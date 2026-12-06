@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -779,25 +780,62 @@ def _read_optional_json_dict(path: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
-_GIT_EMAIL_CACHE: dict[str, tuple[tuple[int, int, int, int], str]] = {}
+_GIT_EMAIL_CACHE_LOCK = threading.Lock()
+_GIT_EMAIL_CACHE: dict[str, tuple[tuple[Any, ...], str]] = {}
 
 
-def _git_config_sig(repo_root: Path) -> tuple[int, int, int, int]:
-    def _m(p: Path) -> tuple[int, int]:
+def _git_config_sig(repo_root: Path) -> tuple[Any, ...]:
+    def _m(p: Path) -> tuple[int, int, int]:
         try:
             st = p.stat()
-            return (st.st_mtime_ns, st.st_size)
+            return (st.st_mtime_ns, st.st_size, st.st_ino)
         except OSError:
-            return (0, 0)
-    a, b = _m(repo_root / ".git" / "config")
-    c, d = _m(Path.home() / ".gitconfig")
-    return (a, b, c, d)
+            return (0, 0, 0)
+
+    git_entry = repo_root / ".git"
+    repo_cfgs: list[tuple[int, int, int]] = []
+    if git_entry.is_dir():
+        repo_cfgs.append(_m(git_entry / "config"))
+    elif git_entry.is_file():
+        repo_cfgs.append(_m(git_entry))
+        try:
+            first = git_entry.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+            if first.lower().startswith("gitdir:"):
+                raw_gd = first.split(":", 1)[1].strip()
+                gd = Path(raw_gd)
+                if not gd.is_absolute():
+                    gd = (repo_root / gd).resolve()
+                repo_cfgs.append(_m(gd / "config"))
+                commondir_file = gd / "commondir"
+                if commondir_file.is_file():
+                    cd_raw = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+                    if cd_raw:
+                        cd = Path(cd_raw)
+                        if not cd.is_absolute():
+                            cd = (gd / cd).resolve()
+                        repo_cfgs.append(_m(cd / "config"))
+        except (OSError, IndexError):
+            pass
+
+    xdg_cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "git" / "config"
+    git_global_env = os.environ.get("GIT_CONFIG_GLOBAL", "")
+    global_sig = _m(Path(git_global_env)) if git_global_env else (0, 0, 0)
+    env_sig = (
+        git_global_env,
+        os.environ.get("GIT_CONFIG_SYSTEM", ""),
+        os.environ.get("GIT_CONFIG_NOSYSTEM", ""),
+        os.environ.get("GIT_CONFIG_PARAMETERS", ""),
+        os.environ.get("GIT_CONFIG_COUNT", ""),
+        os.environ.get("HOME", ""),
+    )
+    return (tuple(repo_cfgs), _m(Path.home() / ".gitconfig"), _m(xdg_cfg), global_sig, env_sig)
 
 
 def _read_git_email(repo_root: Path) -> str:
     key = str(repo_root)
     sig = _git_config_sig(repo_root)
-    hit = _GIT_EMAIL_CACHE.get(key)
+    with _GIT_EMAIL_CACHE_LOCK:
+        hit = _GIT_EMAIL_CACHE.get(key)
     if hit is not None and hit[0] == sig:
         return hit[1]
     email = ""
@@ -813,9 +851,10 @@ def _read_git_email(repo_root: Path) -> str:
             email = proc.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         email = ""
-    if len(_GIT_EMAIL_CACHE) > 256:
-        _GIT_EMAIL_CACHE.clear()
-    _GIT_EMAIL_CACHE[key] = (sig, email)
+    with _GIT_EMAIL_CACHE_LOCK:
+        if len(_GIT_EMAIL_CACHE) > 256:
+            _GIT_EMAIL_CACHE.clear()
+        _GIT_EMAIL_CACHE[key] = (sig, email)
     return email
 
 

@@ -265,9 +265,10 @@
     const hashPrefix = (SNAP.meta && SNAP.meta.snapshot_hash) || "";
     const cacheKey = `${hashPrefix}:${selector.uid || selector.path || ""}`;
     if (docCache.has(cacheKey)) return docCache.get(cacheKey);
-    const param = selector.uid
-      ? `uid=${encodeURIComponent(selector.uid)}`
-      : `path=${encodeURIComponent(selector.path || "")}`;
+    const params = [];
+    if (selector.uid) params.push(`uid=${encodeURIComponent(selector.uid)}`);
+    if (selector.path) params.push(`path=${encodeURIComponent(selector.path)}`);
+    const param = params.join("&");
     try {
       const res = await fetch(`${RUNTIME.doc_api}?${param}`, { cache: "no-store" });
       const data = await res.json();
@@ -4774,7 +4775,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   const limit = state.kanbanColLimits[col.key] || 80;
                   const visibleItems = col.items.slice(0, limit);
                   const remaining = Math.max(0, col.items.length - visibleItems.length);
-                  return `<div class="kanban-col">
+                  let savedWidth = 0;
+                  try {
+                    const widths = JSON.parse(localStorage.getItem("eos_kanban_col_widths") || "{}");
+                    const w = Number(widths[col.key]);
+                    if (Number.isFinite(w) && w >= 260 && w <= 720) savedWidth = w;
+                  } catch (e) {}
+                  const widthAttr = savedWidth ? ` style="width:${Math.round(savedWidth)}px"` : "";
+                  return `<div class="kanban-col" data-kcol-key="${esc(col.key)}"${widthAttr}>
             <div class="kanban-col-header" style="--col-color:${esc(col.color)}">
               <span class="kanban-col-title">${esc(col.title)}</span>
               <span class="pill">${col.items.length}</span>
@@ -4789,6 +4797,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   : '<div class="empty-state">No matching items.</div>'
               }
             </div>
+            <div class="kanban-col-resizer" data-kcol-resize="${esc(col.key)}" title="Drag to resize column (double-click to reset)" role="separator" aria-orientation="vertical" aria-label="Resize ${esc(col.title)} column"></div>
           </div>`;
                 })
                 .join("")
@@ -4796,6 +4805,54 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
       </div>
     `;
+
+    // Drag-to-resize Kanban columns (persisted in localStorage, double-click resets to 360px default)
+    el.querySelectorAll(".kanban-col-resizer[data-kcol-resize]").forEach((handle) => {
+      const colKey = handle.dataset.kcolResize;
+      const colEl = handle.closest(".kanban-col");
+      if (!colEl || !colKey) return;
+      const saveWidth = (w) => {
+        try {
+          const widths = JSON.parse(localStorage.getItem("eos_kanban_col_widths") || "{}");
+          if (w === null) delete widths[colKey];
+          else widths[colKey] = Math.round(w);
+          localStorage.setItem("eos_kanban_col_widths", JSON.stringify(widths));
+        } catch (e) {}
+      };
+      handle.addEventListener("dblclick", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        colEl.style.width = "";
+        saveWidth(null);
+      });
+      handle.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const startX = ev.clientX;
+        const startW = colEl.getBoundingClientRect().width;
+        colEl.classList.add("is-resizing");
+        state.isDragging = true;
+        if (typeof handle.setPointerCapture === "function") {
+          try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+        }
+        const onMove = (mv) => {
+          const nextW = Math.max(260, Math.min(720, startW + (mv.clientX - startX)));
+          colEl.style.width = `${Math.round(nextW)}px`;
+        };
+        const onUp = (up) => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onUp);
+          colEl.classList.remove("is-resizing");
+          state.isDragging = false;
+          const finalW = Math.max(260, Math.min(720, startW + (up.clientX - startX)));
+          saveWidth(finalW);
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onUp);
+      });
+    });
 
     el.querySelectorAll("[data-kmode]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -4860,7 +4917,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const specTabs = [];
     if (active.master_doc) {
-      specTabs.push({ key: "master", label: `Master: ${active.master_doc.title.slice(0, 32)}`, doc: active.master_doc });
+      const mTitle = String(active.master_doc.title || "Master").trim();
+      specTabs.push({ key: "master", label: `Master: ${mTitle}`, doc: active.master_doc });
     }
     (active.specs || []).forEach((sp, idx) => {
       specTabs.push({ key: `spec-${idx}`, label: sp.id, doc: sp });
@@ -4882,9 +4940,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         pendingSpecDoc = doc;
       }
       readerHtml = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <code style="font-size:12px">${esc(doc.rel_path)}</code>
-          <button type="button" class="btn btn-sm" data-copy-path="${esc(doc.path)}">Copy Path</button>
+        <div class="epic-doc-pathbar">
+          <code>${esc(doc.rel_path)}</code>
         </div>
         <div class="md-body" id="epicSpecMdBody">${
           hasDocMd
@@ -4976,16 +5033,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               <h2 style="margin:0 0 6px;font-size:19px">${esc(active.title)}</h2>
               ${active.scope ? `<p style="margin:0;color:var(--text-secondary);font-size:13px">${esc(active.scope)}</p>` : ""}
             </div>
-            <div class="toolbar-group">
-              <button type="button" class="btn btn-sm" data-jump-dag="${esc(active.id)}">View DAG</button>
-              <button type="button" class="btn btn-sm" data-jump-kanban-epic="${esc(active.id)}">Open in Kanban</button>
+            <div class="epic-action-bar">
+              <button type="button" class="btn btn-sm btn-action" data-jump-dag="${esc(active.id)}">⑂ View DAG</button>
+              <button type="button" class="btn btn-sm btn-action" data-jump-kanban-epic="${esc(active.id)}">▦ Open in Kanban</button>
+              ${currentSpecTab.doc ? `<button type="button" class="btn btn-sm btn-action" data-copy-path="${esc(currentSpecTab.doc.path)}">📋 Copy Path</button>` : ""}
             </div>
           </div>
 
-          <div class="spec-pills">
+          <div class="spec-pills" role="tablist" aria-label="Epic documents and views">
             ${specTabs
               .map(
-                (t) => `<button type="button" class="spec-pill ${t.key === currentSpecTab.key ? "active" : ""}" data-select-spec="${esc(t.key)}">${esc(t.label)}</button>`
+                (t) => `<button type="button" class="spec-pill ${t.key === currentSpecTab.key ? "active" : ""}" data-select-spec="${esc(t.key)}" title="${esc(t.label)}">${esc(t.label)}</button>`
               )
               .join("")}
           </div>
@@ -5017,10 +5075,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (pendingSpecDoc && RUNTIME.doc_api) {
       const specUid = pendingSpecDoc.id ? `spec/${active.id}/${pendingSpecDoc.id}` : "";
       loadDocMarkdown({ uid: specUid, path: pendingSpecDoc.rel_path || pendingSpecDoc.path }).then((docData) => {
-        if (!docData || state.selectedEpicId !== active.id) return;
-        pendingSpecDoc.markdown = docData.markdown;
+        if (state.selectedEpicId !== active.id) return;
         const bodyEl = document.getElementById("epicSpecMdBody");
-        if (bodyEl) bodyEl.innerHTML = renderMarkdown(docData.markdown, pendingSpecDoc);
+        if (docData && typeof docData.markdown === "string") {
+          pendingSpecDoc.markdown = docData.markdown;
+          if (bodyEl) bodyEl.innerHTML = renderMarkdown(docData.markdown, pendingSpecDoc);
+        } else if (bodyEl) {
+          bodyEl.innerHTML = renderMarkdown(pendingSpecDoc.summary || "_Specification preview unavailable._", pendingSpecDoc);
+        }
       });
     }
   }

@@ -303,12 +303,36 @@ def _dir_entries_sig(directory: Path, *, suffix: str = ".md") -> tuple[tuple[str
         return ()
 
 
+def _recursive_md_sig(directory: Path) -> tuple[tuple[str, int, int, int], ...]:
+    if not directory.is_dir():
+        return ()
+    entries: list[tuple[str, int, int, int]] = []
+    base_str = str(directory)
+    for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        for fn in filenames:
+            if not fn.endswith(".md"):
+                continue
+            full = os.path.join(dirpath, fn)
+            try:
+                st = os.lstat(full)
+                rel = full[len(base_str) + 1:] if full.startswith(base_str + os.sep) else fn
+                entries.append((rel, st.st_mtime_ns, st.st_size, st.st_ino))
+            except OSError:
+                continue
+    entries.sort()
+    return tuple(entries)
+
+
 def _epic_fingerprint(ep_dir: Path, root: Path, today_str: str) -> tuple[Any, ...]:
     eos_dir = ep_dir / "_eos"
     return (
         today_str,
+        _dir_entries_sig(ep_dir),
         _dir_entries_sig(eos_dir / "work"),
-        _dir_entries_sig(ep_dir / "specs"),
+        _recursive_md_sig(ep_dir / "specs"),
+        _recursive_md_sig(ep_dir / "evidence"),
+        _dir_entries_sig(eos_dir / "audit", suffix=""),
         _stat_sig(eos_dir / "EPIC.md"),
         _stat_sig(eos_dir / "DECISIONS.md"),
         _stat_sig(eos_dir / "STATE.md"),
@@ -1157,10 +1181,31 @@ def collect_repo_snapshot(
             return 0
         seen_epic_dirs.add(resolved)
 
+        has_audit_claims = (resolved / "_eos" / "audit" / "claims.yaml").is_file() or (resolved / "_eos" / "audit" / "AUTHORITY.json").is_file()
         ep_fp = _epic_fingerprint(resolved, root, today.isoformat() if today is not None else date.today().isoformat())
-        ingest_key = (str(root), str(resolved), stream_id, stream_title, category, is_private, lite)
-        with _STREAM_CACHE_LOCK:
-            cached_ing = _EPIC_INGEST_CACHE.get(ingest_key)
+        cfg_sig = json.dumps(
+            {
+                "local_handle": local_handle,
+                "team": repo_full_cfg.get("team") if isinstance(repo_full_cfg, dict) else None,
+            },
+            sort_keys=True,
+            default=str,
+        )
+        ingest_key = (
+            str(root),
+            str(resolved),
+            stream_id,
+            stream_title,
+            category,
+            is_private,
+            lite,
+            tracked_only,
+            cfg_sig,
+        )
+        cached_ing = None
+        if not has_audit_claims:
+            with _STREAM_CACHE_LOCK:
+                cached_ing = _EPIC_INGEST_CACHE.get(ingest_key)
         if cached_ing is not None and cached_ing[0] == ep_fp:
             ev_sigs: tuple[tuple[str, tuple[int, int, int] | None], ...] = cached_ing[1]
             if all(_stat_sig(Path(p)) == sig for p, sig in ev_sigs):
@@ -1182,20 +1227,20 @@ def collect_repo_snapshot(
                     c_inbox,
                     c_chron,
                 ) = cached_ing
-                epics_out.extend(c_epics)
-                items_out.extend(c_items)
-                decisions_out.extend(c_decs)
-                dag_nodes.extend(c_dnodes)
-                dag_edges.extend(c_dedges)
+                epics_out.extend(dict(e) for e in c_epics)
+                items_out.extend(dict(it) for it in c_items)
+                decisions_out.extend(dict(d) for d in c_decs)
+                dag_nodes.extend(dict(dn) for dn in c_dnodes)
+                dag_edges.extend(dict(de) for de in c_dedges)
                 for kn_id, kn_val in c_kgnodes:
-                    kg_nodes.setdefault(kn_id, kn_val)
-                kg_edges.extend(c_kgedges)
-                stale_evidence_out.extend(c_stale)
-                awaiting_owner_out.extend(c_await)
-                overdue_ledger_out.extend(c_overdue)
+                    kg_nodes.setdefault(kn_id, dict(kn_val))
+                kg_edges.extend(dict(ke) for ke in c_kgedges)
+                stale_evidence_out.extend(dict(se) for se in c_stale)
+                awaiting_owner_out.extend(dict(aw) for aw in c_await)
+                overdue_ledger_out.extend(dict(ov) for ov in c_overdue)
                 parse_errors.extend(c_errs)
-                owner_inbox_out.extend(c_inbox)
-                chronology_static_out.extend(c_chron)
+                owner_inbox_out.extend(dict(oi) for oi in c_inbox)
+                chronology_static_out.extend(dict(ch) for ch in c_chron)
                 return c_count
 
         snap_idx = (
@@ -1833,35 +1878,39 @@ def collect_repo_snapshot(
             "stale_evidence_count": epic_stale_cards + epic_stale_claims,
             "health": health,
         })
-        ev_paths_seen: set[str] = set()
-        for c in valid_cards.values():
-            for ev_ref in c.lst("evidence"):
-                raw_ev = str(ev_ref).split("@", 1)[0].strip()
-                if raw_ev:
-                    ev_p = (root / raw_ev) if not Path(raw_ev).is_absolute() else Path(raw_ev)
-                    ev_paths_seen.add(str(ev_p))
-        ev_sigs_tuple = tuple((p, _stat_sig(Path(p))) for p in sorted(ev_paths_seen))
-        new_kg_nodes = [(k, kg_nodes[k]) for k in kg_nodes if k not in kg_keys_before]
-        with _STREAM_CACHE_LOCK:
-            _trim_cache(_EPIC_INGEST_CACHE)
-            _EPIC_INGEST_CACHE[ingest_key] = (
-                ep_fp,
-                ev_sigs_tuple,
-                len(valid_cards),
-                list(epics_out[snap_idx[0]:]),
-                list(items_out[snap_idx[1]:]),
-                list(decisions_out[snap_idx[2]:]),
-                list(dag_nodes[snap_idx[3]:]),
-                list(dag_edges[snap_idx[4]:]),
-                new_kg_nodes,
-                list(kg_edges[snap_idx[5]:]),
-                list(stale_evidence_out[snap_idx[6]:]),
-                list(awaiting_owner_out[snap_idx[7]:]),
-                list(overdue_ledger_out[snap_idx[8]:]),
-                list(parse_errors[snap_idx[9]:]),
-                list(owner_inbox_out[snap_idx[10]:]),
-                list(chronology_static_out[snap_idx[11]:]),
-            )
+        if not has_audit_claims and not moved_map:
+            ev_paths_seen: set[str] = set()
+            for c in valid_cards.values():
+                for ev_ref in c.lst("evidence"):
+                    raw_ev = str(ev_ref).split("@", 1)[0].strip()
+                    if raw_ev:
+                        if Path(raw_ev).is_absolute():
+                            ev_paths_seen.add(raw_ev)
+                        else:
+                            ev_paths_seen.add(str(resolved / raw_ev))
+                            ev_paths_seen.add(str(root / raw_ev))
+            ev_sigs_tuple = tuple((p, _stat_sig(Path(p))) for p in sorted(ev_paths_seen))
+            new_kg_nodes = [(k, kg_nodes[k]) for k in kg_nodes if k not in kg_keys_before]
+            with _STREAM_CACHE_LOCK:
+                _trim_cache(_EPIC_INGEST_CACHE)
+                _EPIC_INGEST_CACHE[ingest_key] = (
+                    ep_fp,
+                    ev_sigs_tuple,
+                    len(valid_cards),
+                    list(epics_out[snap_idx[0]:]),
+                    list(items_out[snap_idx[1]:]),
+                    list(decisions_out[snap_idx[2]:]),
+                    list(dag_nodes[snap_idx[3]:]),
+                    list(dag_edges[snap_idx[4]:]),
+                    new_kg_nodes,
+                    list(kg_edges[snap_idx[5]:]),
+                    list(stale_evidence_out[snap_idx[6]:]),
+                    list(awaiting_owner_out[snap_idx[7]:]),
+                    list(overdue_ledger_out[snap_idx[8]:]),
+                    list(parse_errors[snap_idx[9]:]),
+                    list(owner_inbox_out[snap_idx[10]:]),
+                    list(chronology_static_out[snap_idx[11]:]),
+                )
         return len(valid_cards)
 
     # Process each configured/discovered stream

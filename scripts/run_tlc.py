@@ -96,9 +96,10 @@ def find_java() -> str | None:
 
 def find_tla2tools_jar(explicit_jar: str | None = None, repo_root: pathlib.Path = REPO_ROOT) -> pathlib.Path | None:
     """Locate ``tla2tools.jar`` from CLI flag, env var, or standard local paths."""
-    candidates: list[pathlib.Path] = []
     if explicit_jar:
-        candidates.append(pathlib.Path(explicit_jar).expanduser())
+        cand = pathlib.Path(explicit_jar).expanduser()
+        return cand.resolve() if cand.is_file() else None
+    candidates: list[pathlib.Path] = []
     env_jar = os.environ.get("TLA2TOOLS_JAR", "").strip()
     if env_jar:
         candidates.append(pathlib.Path(env_jar).expanduser())
@@ -179,8 +180,8 @@ def run_single_config(
             combined = f"{proc.stdout}\n{proc.stderr}"
             viol_match = re.search(r"Invariant\s+([A-Za-z0-9_]+)\s+is violated", combined)
             violated = viol_match.group(1) if viol_match else None
-            distinct_match = re.search(r"(\d+)\s+distinct states found", combined)
-            distinct_states = int(distinct_match.group(1)) if distinct_match else None
+            distinct_matches = re.findall(r"(\d+)\s+distinct states found", combined)
+            distinct_states = int(distinct_matches[-1]) if distinct_matches else None
 
             if expected == "pass":
                 ok = proc.returncode == 0 and violated is None and "Error:" not in combined

@@ -4,12 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Formalize concurrent EOS protocols in TLA+ (claim/reorder/pause/sync) with TLC runner & failing _Buggy configs
-- [S1-02](../work/S1-02.md) — Formalize finite Governance, Card Lifecycle & Control Merge matrices in Lean 4 (auto-exported, 0 sorry)
+_None._
 
 ## In progress
 
@@ -25,27 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S2-01 (todo) → S2-02 (todo) → S2-03 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Formalize concurrent EOS protocols in TLA+ (claim/reorder/p…"]:::todo
-    S1_02["S1-02 · Formalize finite Governance, Card Lifecycle & Control Merge…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Add AST CI ratchets, Hypothesis/property chaos fuzzing & mu…"]:::todo
-    S2_02["S2-02 · Wire optional Formal Verification GitHub Actions job & docu…"]:::todo
-    S2_03["S2-03 · Final README.md Information Architecture, clickable TOC, Ba…"]:::todo
-  end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S2_01 --> S2_02
-  S2_02 --> S2_03
-```
+_No open cards._

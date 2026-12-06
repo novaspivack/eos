@@ -28,32 +28,36 @@
           </div>
         </div>
         <div class="topbar-controls">
-          <div class="search-box">
-            <label for="globalSearch" class="visually-hidden">Search across all EOS streams</label>
-            <input id="globalSearch" type="search" placeholder="Search epics, cards, specs…" autocomplete="off">
-            <button id="globalSearchClear" type="button" class="search-clear" aria-label="Clear search" hidden>×</button>
-            <span class="search-kbd" id="globalSearchKbd" aria-hidden="true">/</span>
+          <div class="topbar-group topbar-group-primary">
+            <div class="search-box">
+              <label for="globalSearch" class="visually-hidden">Search across all EOS streams</label>
+              <input id="globalSearch" type="search" placeholder="Search epics, cards, specs…" autocomplete="off">
+              <button id="globalSearchClear" type="button" class="search-clear" aria-label="Clear search" hidden>×</button>
+              <span class="search-kbd" id="globalSearchKbd" aria-hidden="true">/</span>
+            </div>
+            <button id="cmdPaletteBtn" type="button" class="btn btn-quiet" title="Open Command Palette (⌘K / Ctrl+K)" aria-label="Open Command Palette">
+              <span class="cmd-kbd">⌘K</span>
+            </button>
+            <button id="quickAddBtn" type="button" class="btn btn-primary" hidden>+ Quick Add</button>
+            <button id="topInboxBtn" type="button" class="btn btn-inbox" title="Jump directly to your Human Attention Inbox on Board &amp; Presence">Inbox <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
+            <div class="export-menu-wrap" id="exportMenuWrap">
+              <button id="exportMenuBtn" type="button" class="btn btn-quiet" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
+              <div id="exportDropdown" class="export-dropdown" role="menu" aria-label="Export current view" hidden></div>
+            </div>
           </div>
-          <button id="cmdPaletteBtn" type="button" class="btn" title="Open Command Palette (⌘K / Ctrl+K)" aria-label="Open Command Palette">
-            <span class="cmd-kbd">⌘K</span>
-          </button>
-          <div class="export-menu-wrap" id="exportMenuWrap">
-            <button id="exportMenuBtn" type="button" class="btn" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
-            <div id="exportDropdown" class="export-dropdown" role="menu" aria-label="Export current view" hidden></div>
-          </div>
-          <button id="quickAddBtn" type="button" class="btn btn-primary" hidden>+ Quick Add</button>
-          <button id="topInboxBtn" type="button" class="btn btn-inbox" title="Jump directly to your Human Attention Inbox on Board &amp; Presence">Inbox <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
-          <button id="chatToggleBtn" type="button" class="btn">EOS Chat</button>
-          <button id="settingsBtn" type="button" class="btn" hidden>Settings</button>
-          <label id="autoRefreshWrap" class="auto-refresh-toggle" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
-            <input id="autoRefreshChk" type="checkbox" checked>
-            <span>Auto-Refresh</span>
-          </label>
-          <button id="refreshBtn" type="button" class="btn" hidden>Refresh</button>
-          <div class="segmented" role="group" aria-label="Color theme">
-            <button type="button" data-theme="system" aria-pressed="true">System</button>
-            <button type="button" data-theme="light" aria-pressed="false">Light</button>
-            <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+          <div class="topbar-group topbar-group-utility">
+            <button id="chatToggleBtn" type="button" class="btn btn-quiet">EOS Chat</button>
+            <button id="settingsBtn" type="button" class="btn btn-quiet" hidden>Settings</button>
+            <label id="autoRefreshWrap" class="auto-refresh-toggle" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
+              <input id="autoRefreshChk" type="checkbox" checked>
+              <span>Auto-Refresh</span>
+            </label>
+            <button id="refreshBtn" type="button" class="btn btn-quiet" hidden>Refresh</button>
+            <div class="segmented" role="group" aria-label="Color theme">
+              <button type="button" data-theme="system" aria-pressed="true">System</button>
+              <button type="button" data-theme="light" aria-pressed="false">Light</button>
+              <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+            </div>
           </div>
         </div>
       </div>

@@ -15,7 +15,7 @@ created: "2026-11-21"
 
 ## Goal and north star
 
-Give Meridian operators real-time visibility into 10,000+ spans/sec across multi-agent DAGs with sub-2% overhead and strict PII redaction.
+Give Demo Project operators real-time visibility into 10,000+ spans/sec across multi-agent DAGs with sub-2% overhead and strict PII redaction.
 
 ## Scope and non-goals
 

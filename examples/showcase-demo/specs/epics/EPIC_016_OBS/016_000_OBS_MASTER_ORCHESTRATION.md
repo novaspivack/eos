@@ -1,6 +1,6 @@
 # 016_000_OBS — Distributed Tracing, Live Topology & Observability v2
 
-> **Meridian Orchestration Master** · Scope: OpenTelemetry OTLP span ingestion, live multi-agent topology streaming, adaptive tail sampling, cost flamegraphs, and SLO alerting.
+> **Demo Project Orchestration Master** · Scope: OpenTelemetry OTLP span ingestion, live multi-agent topology streaming, adaptive tail sampling, cost flamegraphs, and SLO alerting.
 
 ## Architecture Overview
 

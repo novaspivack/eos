@@ -705,3 +705,72 @@ def test_metaswarm_sim_smoke() -> None:
     assert payload["rounds"] == 10
     assert payload["pause_claim_refusals"] == 4
     assert payload["pause_checkins"] == 4
+
+
+def test_perf_cache_invalidation_and_worktree_git_email(tmp_path: Path) -> None:
+    """Verify _EPIC_INGEST_CACHE invalidates cleanly on tracked_only, top-level docs, dag_nodes isolation, and worktree git email."""
+    import eos_config
+    import streams
+
+    streams.clear_caches()
+    repo = tmp_path / "cache_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Alice"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "alice@example.com"], cwd=repo, check=True, capture_output=True)
+
+    ep_dir = repo / "specs" / "IN-PROCESS" / "EPIC_001_TST"
+    epic.init_epic(ep_dir, "EPIC_001_TST", "Test Epic")
+    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+        "---\nid: S1-01\ntitle: Card 1\nstage: S1\nstatus: todo\npriority: 100\n"
+        "evidence: [evidence/proof.md]\ncreated: '2026-12-05'\nupdated: '2026-12-05'\n---\n# S1-01\n## Scope\nTest.\n",
+        encoding="utf-8",
+    )
+    (ep_dir / "evidence").mkdir(exist_ok=True)
+    (ep_dir / "evidence" / "proof.md").write_text("proof\n", encoding="utf-8")
+    master_md = ep_dir / "001_000_TST_MASTER_ORCHESTRATION.md"
+    master_md.write_text("# Master V1\n", encoding="utf-8")
+    cfg = repo / "eos" / "eos_repo_config.yaml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(
+        "repo_id: cache-test\n"
+        "epic_id:\n  pattern: '^EPIC_(?P<num>\\d+)_(?P<suffix>[A-Z0-9]{3})$'\n"
+        "streams:\n  - id: epics\n    title: Epics\n    kind: epics_dir\n    path: specs/IN-PROCESS\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    # 1. Warm snapshot + verify dag_nodes are NOT shared mutable references across calls
+    snap1 = streams.collect_repo_snapshot(repo, config_path=cfg, epic_mod=epic, lite=True)
+    assert len(snap1["epics"]) == 1
+    assert snap1["epics"][0]["master_doc"]["title"] == "Master V1"
+    snap1["dag"]["nodes"][0]["depth"] = 9999
+    snap2 = streams.collect_repo_snapshot(repo, config_path=cfg, epic_mod=epic, lite=True)
+    assert snap2["dag"]["nodes"][0]["depth"] != 9999
+
+    # 2. tracked_only=False vs tracked_only=True uses distinct cache keys (gitignored missing evidence)
+    (repo / ".gitignore").write_text("*.ignored.md\n", encoding="utf-8")
+    (ep_dir / "_eos" / "work" / "S1-01.md").write_text(
+        "---\nid: S1-01\ntitle: Card 1\nstage: S1\nstatus: done\npriority: 100\n"
+        "evidence: [evidence/missing.ignored.md]\ncreated: '2026-12-05'\nupdated: '2026-12-05'\n---\n# S1-01\n## Scope\nTest.\n",
+        encoding="utf-8",
+    )
+    snap_loose = streams.collect_repo_snapshot(repo, config_path=cfg, epic_mod=epic, lite=True, tracked_only=False)
+    snap_strict = streams.collect_repo_snapshot(repo, config_path=cfg, epic_mod=epic, lite=True, tracked_only=True)
+    assert len(snap_loose["audit"]["stale_evidence"]) == 1
+    assert snap_strict["audit"]["stale_evidence"] == []
+
+    # 3. Mutating top-level master doc invalidates _EPIC_INGEST_CACHE
+    time.sleep(0.02)
+    master_md.write_text("# Master V2 Updated\n", encoding="utf-8")
+    snap3 = streams.collect_repo_snapshot(repo, config_path=cfg, epic_mod=epic, lite=True)
+    assert snap3["epics"][0]["master_doc"]["title"] == "Master V2 Updated"
+
+    # 4. Linked git worktree email change invalidates _GIT_EMAIL_CACHE
+    wt = tmp_path / "wt_linked"
+    subprocess.run(["git", "worktree", "add", "-b", "wt-branch", str(wt)], cwd=repo, check=True, capture_output=True)
+    assert eos_config._read_git_email(wt) == "alice@example.com"
+    time.sleep(0.02)
+    subprocess.run(["git", "config", "user.email", "bob@example.com"], cwd=wt, check=True, capture_output=True)
+    assert eos_config._read_git_email(wt) == "bob@example.com"

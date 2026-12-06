@@ -1,38 +1,88 @@
-# Quick start
+# EOS Quick Start (2 Minutes — `v0.7.0`)
 
-Run the setup commands in README.md. Inspect the clean example without changing it:
+Get **EOS (Epic Operating System)** running in your Git repository in under two minutes — with zero databases, zero API keys, and crash-safe multi-agent coordination.
 
-```sh
-python framework/epic.py ready --epic examples/EPIC_001_DEM
-python framework/epic.py brief S2-01 --epic examples/EPIC_001_DEM
-python framework/audit_state.py lookup --epic examples/EPIC_001_DEM --query example
-```
+> **Prerequisite:** Your project must be a **Git repository** (`git init`) with **Python 3.10+** and `PyYAML` on macOS or Linux.
 
-Create a disposable instance, complete its draft, then inspect the newly ready review:
+---
 
-```sh
-python scripts/create_example.py --output scratch/EPIC_001_DEM
-python framework/epic.py status S1-01 done --epic scratch/EPIC_001_DEM --note "Synthetic draft checked locally"
-python framework/epic.py ready --epic scratch/EPIC_001_DEM
-python framework/epic.py checkpoint --epic scratch/EPIC_001_DEM
-```
+## 1. Try the Bundled Showcase Locally (No Changes to Your Repo)
 
-The review card and claim remain open. Completing a card does not establish a claim
-or authorize release. Edit the finding text in `evidence/example.md`, then validate:
+Run tests and explore the synthetic 16-epic **Demo Project** Dashboard on loopback (`127.0.0.1`):
 
 ```sh
-python framework/epic.py validate --strict --epic scratch/EPIC_001_DEM
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+
+# Inspect the Demo Project or launch its interactive Dashboard (loopback 127.0.0.1 only)
+python3 framework/epic.py stale --strict --repo examples/showcase-demo
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 ```
 
-This should fail on the stale section binding. Review the change before recording a
-new evidence hash; do not simply refresh hashes to regain a green result.
+*(Add `--writable` to explore drag-to-prioritize, universal card actions, and claimed-card immutability locks.)*
 
-Install into another project only after reviewing its existing instructions:
+---
+
+## 2. Install EOS Into Your Own Project (`--with-starter`)
+
+From your EOS checkout, install the zero-dependency runtime (`eos/`) plus a 4-card onboarding epic (`specs/EPIC_000_EOS` and `specs/EOS_HOME.md`):
 
 ```sh
-python scripts/install.py --destination /path/to/your-project
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
 ```
 
-The installer creates `eos/` and `AGENTS.eos.example.md`; it never overwrites existing
-files or `AGENTS.md`. Review the example and merge relevant guidance yourself. See
-[installation details](docs/INSTALLATION.md).
+This never overwrites your existing `AGENTS.md` and never copies EOS's own `specs/` or `examples/`. Add local generated files to your repo's `.gitignore`:
+
+```gitignore
+.eos-site/
+.eos-chat/
+.eos-board/
+.eos-local/
+**/.eos.lock
+eos/eos_local_streams.yaml
+```
+
+Then wire `eos/EOS_AGENT_RULES.md` (Section 1 Localization Checklist) and `AGENTS.eos.example.md` into your tool's instructions (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`).
+
+---
+
+## 3. Core Day-1 Workflow (Dashboard, Claim/Release, Comments & Metaswarms)
+
+Inside your target repository:
+
+```sh
+# Launch the writable local Dashboard & Human Control Plane
+python eos/epic.py site serve --writable --port 8765
+
+# Atomic claim, comment, and release across concurrent IDEs/agents
+python eos/epic.py ready --epic specs/EPIC_000_EOS
+python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_000_EOS --owns-paths src/app.py
+python eos/epic.py comment S1-01 --epic specs/EPIC_000_EOS --by antigravity-1 --message "API contract verified"
+python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_000_EOS
+
+# Metaswarm board coordination & emergency Pause / Resume
+python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python eos/epic.py board pause --message "Hold for schema review"
+python eos/epic.py board resume --message "Schema approved"
+
+# Strict validation & cross-epic evidence freshness check
+python eos/epic.py validate --strict --epic specs/EPIC_000_EOS
+python eos/epic.py stale --strict
+```
+
+---
+
+## 4. Safe Upgrades & Existing-Repo Onboarding
+
+- **Already have PRDs, RFCs, ADRs, or `ROADMAP.md`?** Install EOS, then paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent to map existing docs into EOS without renaming them.
+- **Upgrade an existing install (during a quiet window):**
+
+```sh
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+```
+
+`--upgrade` checks `eos/EOS_MANIFEST.json` against local edits and active `in_progress` claims (pass `--force` to override) while strictly preserving `eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`, custom `eos/footers/`, and `AGENTS.md`.
+
+See [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) for full details.

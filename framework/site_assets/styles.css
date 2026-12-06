@@ -165,11 +165,10 @@ button, input, select {
 
 .topbar-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding-bottom: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding-bottom: 10px;
 }
 
 .brand {
@@ -213,8 +212,53 @@ button, input, select {
 .topbar-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 16px;
   flex-wrap: wrap;
+  width: 100%;
+}
+
+.topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.topbar-group-utility {
+  margin-left: auto;
+}
+
+.btn-quiet {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-secondary);
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+.btn-quiet:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.topbar-controls .btn {
+  padding: 5px 11px;
+  font-size: 12.5px;
+}
+
+.topbar-controls .auto-refresh-toggle {
+  padding: 4px 9px;
+  font-size: 12px;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+.topbar-controls .segmented button {
+  padding: 4px 9px;
+  font-size: 12px;
 }
 
 .search-box {
@@ -394,14 +438,21 @@ button, input, select {
   }
 }
 
+.tabs {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  gap: 4px;
+}
+
 .tab-btn {
   flex: none;
   scroll-snap-align: start;
   position: relative;
   border: 0;
   background: transparent;
-  padding: 9px 14px;
-  font-size: 13px;
+  padding: 10px 15px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
@@ -409,6 +460,7 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .tab-btn:focus-visible {
@@ -419,31 +471,34 @@ button, input, select {
 
 .tab-btn:hover {
   color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
 }
 
 .tab-btn[aria-selected="true"] {
-  color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .tab-btn[aria-selected="true"]::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  border-block-end: 2.5px solid var(--accent);
+  border-block-end: 3px solid var(--accent);
 }
 
 .tab-count {
   font-size: 11px;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--text-secondary);
 }
 
 .tab-btn[aria-selected="true"] .tab-count {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent);
+  color: #fff;
 }
 
 /* Main workspace container */
@@ -586,9 +641,13 @@ button, input, select {
 
 .radar-card-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+
+.radar-card-head > :last-child {
+  flex-shrink: 0;
 }
 
 .radar-card-title {
@@ -1154,13 +1213,51 @@ button.kpi-card:focus-visible {
 }
 
 .kanban-col {
-  flex: 0 0 315px;
+  flex: 0 0 auto;
+  width: 360px;
+  min-width: 260px;
+  max-width: 720px;
+  position: relative;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 230px);
+}
+
+.kanban-col-resizer {
+  position: absolute;
+  top: 6px;
+  right: -5px;
+  bottom: 6px;
+  width: 10px;
+  cursor: col-resize;
+  z-index: 6;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kanban-col-resizer::after {
+  content: "";
+  width: 3px;
+  height: 36px;
+  border-radius: 3px;
+  background: transparent;
+  transition: background 0.14s ease, height 0.14s ease;
+}
+
+.kanban-col-resizer:hover::after,
+.kanban-col.is-resizing .kanban-col-resizer::after {
+  background: var(--accent);
+  height: 64px;
+}
+
+.kanban-col.is-resizing {
+  border-color: var(--accent);
+  user-select: none;
 }
 
 .kanban-col-header {
@@ -1219,10 +1316,22 @@ button.kpi-card:focus-visible {
 
 .k-card-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
   margin-bottom: 5px;
+}
+
+.k-card-top > :first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.k-card-top > :last-child {
+  flex-shrink: 0;
 }
 
 .k-card-title {
@@ -1253,7 +1362,7 @@ button.kpi-card:focus-visible {
 /* Epics & Specs Split Explorer */
 .split-explorer {
   display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-columns: 400px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -1307,21 +1416,67 @@ button.kpi-card:focus-visible {
   border-radius: 999px;
 }
 
+.epic-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.btn-action {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-strong));
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.btn-action:hover {
+  background: color-mix(in srgb, var(--accent) 26%, var(--bg-surface));
+  border-color: var(--accent);
+}
+
+.epic-doc-pathbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-x: auto;
+}
+
 .spec-pills {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin: 12px 0;
+  margin: 14px 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
 .spec-pill {
-  padding: 5px 10px;
+  padding: 6px 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
 }
 
 .spec-pill.active {
@@ -1979,10 +2134,14 @@ dialog.inspector-dialog::backdrop {
 
 .board-msg-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.board-msg-head > :last-child {
+  flex-shrink: 0;
 }
 
 .board-msg-meta {
@@ -2424,11 +2583,15 @@ dialog.inspector-dialog::backdrop {
 
 .attention-item-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12px;
+}
+
+.attention-item-head > :last-child {
+  flex-shrink: 0;
 }
 
 .attention-item-actions {
@@ -2592,30 +2755,38 @@ dialog.inspector-dialog::backdrop {
 .k-card-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: wrap;
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--border);
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 1px dashed transparent;
   opacity: 0;
   pointer-events: none;
   max-height: 0;
   overflow: hidden;
-  transition: opacity 0.12s ease, max-height 0.12s ease;
+  transition: opacity 0.14s ease, max-height 0.16s ease, margin-top 0.14s ease, padding-top 0.14s ease;
 }
 
 .k-card:hover .k-card-actions,
 .k-card:focus-within .k-card-actions {
   opacity: 1;
   pointer-events: auto;
-  max-height: 44px;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top-color: var(--border);
+  max-height: 240px;
+  overflow: visible;
 }
 
 @media (hover: none) {
   .k-card-actions {
     opacity: 1;
     pointer-events: auto;
-    max-height: 44px;
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top-color: var(--border);
+    max-height: 240px;
+    overflow: visible;
   }
 }
 
@@ -2752,10 +2923,14 @@ dialog.inspector-dialog::backdrop {
 
 .chronology-event-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.chronology-event-head > :last-child {
+  flex-shrink: 0;
 }
 
 .chronology-event-meta {

@@ -15,7 +15,7 @@ created: "2026-11-14"
 
 ## Goal and north star
 
-Run Meridian agent workflows seamlessly across us-east, eu-central, and ap-northeast regions with sub-30s failover.
+Run Demo Project agent workflows seamlessly across us-east, eu-central, and ap-northeast regions with sub-30s failover.
 
 ## Scope and non-goals
 

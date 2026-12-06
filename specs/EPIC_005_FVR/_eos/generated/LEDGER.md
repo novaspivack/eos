@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **5** | **0** | **0** | **0** | **0** | **0** | **0** | **5** |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| **Total** | **0** | **0** | **0** | **5** | **0** | **0** | **0** | **5** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 005_000_FVR_MASTER_ORCHESTRATION | 005_000_FVR_MASTER_ORCHESTRATION: 0 of 5 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03 |
+| 005_000_FVR_MASTER_ORCHESTRATION | 005_000_FVR_MASTER_ORCHESTRATION: 5 of 5 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03 |
 
 ## Cards
 
@@ -24,13 +24,13 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Formalize concurrent EOS protocols in TLA+ (claim/reorder/pause/sync) with TLC runner & failing _Buggy configs | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Formalize finite Governance, Card Lifecycle & Control Merge matrices in Lean 4 (auto-exported, 0 sorry) | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Formalize concurrent EOS protocols in TLA+ (claim/reorder/pause/sync) with TLC runner & failing _Buggy configs | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Formalize finite Governance, Card Lifecycle & Control Merge matrices in Lean 4 (auto-exported, 0 sorry) | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add AST CI ratchets, Hypothesis/property chaos fuzzing & multi-swarm concurrency simulator | todo | — | — | — | — | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Wire optional Formal Verification GitHub Actions job & document formal proofs in README and VERIFICATION.md | todo | — | — | — | — | S2-01 |
-| [S2-03](../work/S2-03.md) | Final README.md Information Architecture, clickable TOC, Back-to-Top links & modernized QUICKSTART.md sync pass | todo | — | — | — | — | S2-02 |
+| [S2-01](../work/S2-01.md) | Add AST CI ratchets, Hypothesis/property chaos fuzzing & multi-swarm concurrency simulator | done | — | — | — | — | S1-01, S1-02 |
+| [S2-02](../work/S2-02.md) | Wire optional Formal Verification GitHub Actions job & document formal proofs in README and VERIFICATION.md | done | — | — | — | — | S2-01 |
+| [S2-03](../work/S2-03.md) | Final README.md Information Architecture, clickable TOC, Back-to-Top links & modernized QUICKSTART.md sync pass | done | — | — | — | — | S2-02 |

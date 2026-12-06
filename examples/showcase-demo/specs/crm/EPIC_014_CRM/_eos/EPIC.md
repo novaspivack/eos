@@ -15,7 +15,7 @@ created: "2026-11-03"
 
 ## Goal and north star
 
-Track Meridian design partners, telemetry integrations, and cloud marketplace alliances in Git-native CRM cards.
+Track Demo Project design partners, telemetry integrations, and cloud marketplace alliances in Git-native CRM cards.
 
 ## Scope and non-goals
 

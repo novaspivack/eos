@@ -2,7 +2,7 @@
 
 ## 0.7.0 — 2026-12-05
 
-Ships **EOS v0.7.0** across three major epics (`EPIC_002_SEC` Metaswarm Security & Multi-User Sovereignty, `EPIC_003_SYN` Live Queue-Sync, Pause Watch & Recovery, and `EPIC_004_UXG` Dashboard UX, Chronology, Scale & Upgrade Safety):
+Ships **EOS v0.7.0** across four major epics (`EPIC_002_SEC` Metaswarm Security & Multi-User Sovereignty, `EPIC_003_SYN` Live Queue-Sync, Pause Watch & Recovery, `EPIC_004_UXG` Dashboard UX, Chronology, Scale & Upgrade Safety, and `EPIC_005_FVR` Formal Verification, Chaos Fuzzing & Release Polish):
 
 ### Added
 - **Prompt-Injection Fencing & Local Execution Sovereignty (`framework/eos_security.py`, `epic.py trust`):**
@@ -27,6 +27,11 @@ Ships **EOS v0.7.0** across three major epics (`EPIC_002_SEC` Metaswarm Security
   - Adds **Chronology** tab (`#tab-chronology`, `ET`→`UTC` normalized timeline with filters and JSON/Markdown export), zero-CDN **Copy Screenshot (PNG)** / **Download SVG**, and uniform **`Export ▾`** menu (`Tab JSON`, `Tab Markdown`, `Full Snapshot JSON`) + `⌘K` actions.
 - **Fork-Safe Upgrades & Community PR Infrastructure:**
   - Adds `eos/EOS_MANIFEST.json` SHA-256 upgrade drift & active-claim guard to `scripts/install.py --upgrade` (`--force` override), strictly opt-in `epic.py upgrade-check` (`updates.check_enabled: false` default), `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `SECURITY.md`, and issue/PR templates.
+- **Formal Verification, AST Ratchets, Chaos Fuzzing & Finalized Docs (`EPIC_005_FVR`):**
+  - Adds dual-config TLA+ / TLC concurrency models (`formal/tla/EOSClaimReorder.tla` `11,448` states PASS / `_Buggy` `78` states; `EOSControlSync.tla` `2,922,408` states PASS / `_Buggy` `1,941` states) and `scripts/run_tlc.py`.
+  - Adds zero-`sorry`, zero-`axiom`, zero-Mathlib Lean 4 finite decision & causal lattice proofs (`formal/lean/`) auto-exported from live Python via `scripts/export_eos_tables_to_lean.py --check`.
+  - Adds `<1s` static AST & repository-hygiene ratchets (`scripts/check_eos_invariants.py`), 256-op stateful chaos fuzzer + Node UI XSS/reducer fuzzer (`tests/test_chaos_and_sim.py`), 6-coordinator multi-process Metaswarm simulator (`examples/collision-lab/metaswarm_sim.py`, `623` ops, `0` violations), 50-epic / 1,500-card `--scale-bench`, and `.github/workflows/formal.yml`.
+  - Reorganizes `README.md` with a clickable Table of Contents, `[↑ Back to Top](#table-of-contents)` navigation, and a dedicated Formal Verification & Engineering Guardrails section; modernizes `QUICKSTART.md` for `v0.7.0`; adds `tests/test_readme_and_quickstart.py` anchor/link/parity checks.
 
 ### Security Hardening & Fixes
 - Allowlists custom `board.transport` and validate/render plugins exclusively via gitignored `.eos-local/policy.json` / `~/.eos/local_policy.json` (`0600`).

@@ -66,6 +66,13 @@
 9. **Board Archives, Search & Fork-Safe Upgrades:**
    - `epic.py board archives`, `board read --offset N --archive board-NNN`, `board search "<query>"`, and `board archive --confirm` (blocked while paused or unread escalations/moderation exist unless `--force`, persisting `archive_watermark_ts` so sync never resurrects archived messages).
    - `eos/EOS_MANIFEST.json` protects local forks during `scripts/install.py --upgrade` (refusing if shipped files were modified or cards are `in_progress` unless `--force`); `epic.py upgrade-check` is strictly opt-in (`updates.check_enabled: false` default).
+10. **Formal Verification & Engineering Guardrails (`EPIC_005_FVR` — EOS Source Repo):**
+   - Installed consumer `eos/` copies stay strictly zero-dependency (`Python 3.10+` stdlib + `PyYAML`), while the EOS source repo verifies concurrency, RBAC, and hygiene via `.github/workflows/formal.yml`:
+     - `python3 scripts/check_eos_invariants.py` — `<1s` static AST & hygiene ratchets (zero-dep imports, dangerous APIs, zero nested `epic_lock`+`board_lock`, zero CDN/XSS assets, Unicode tags, rule isolation, public secret/path hygiene, TLA+/Lean sync).
+     - `python3 scripts/run_tlc.py --jar /path/to/tla2tools.jar --workers auto` — TLA+ / TLC checks (`EOSClaimReorder.tla` `11,448` states PASS / `_Buggy` `78` states; `EOSControlSync.tla` `2,922,408` states PASS / `_Buggy` `1,941` states).
+     - `python3 scripts/export_eos_tables_to_lean.py --check` — auto-exports live Python governance (`45`-arm `evaluateMessaging`, RBAC) & causal control/lifecycle matrices to zero-`sorry` Lean 4 `decide` proofs (`formal/lean/`).
+     - `python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json` (6-process Metaswarm race, `623` ops, `0` violations) and `--scale-bench --json` (50 epics / 1,500 cards, `claim p95 19.6ms`, `warm snapshot p95 25.8ms`, `board poll p95 0.36ms`, `archive search p95 4.9ms`).
+   - Documentation & onboarding parity is maintained across `README.md` (clickable TOC + `[↑ Back to Top](#table-of-contents)` + Formal Verification guide) and `QUICKSTART.md` (`--with-starter`, writable Dashboard, `claim`/`release`/`comment`, Metaswarm `board post`/`pause`/`resume`, `validate --strict`), enforced by `tests/test_readme_and_quickstart.py`.
 
 ## EOS Dashboard Features (`epic.py site serve --writable`)
 - **Tabs:** Overview, Kanban (single-lock sparse drag-to-prioritize + hover-reveal quick actions), Epics & Specs, Dependency Graph (DAG), Knowledge Graph, Decisions & Audit, **Chronology** (`#tab-chronology`, normalized `ET`→`UTC` timeline with filters & JSON/Markdown export), and **Board & Presence**.

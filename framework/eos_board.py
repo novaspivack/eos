@@ -3547,10 +3547,18 @@ def _scan_active_card_path_owners(root: Path) -> list[tuple[str, str, list[str]]
                         parts = raw.split("\n---", 1)
                         if len(parts) >= 2:
                             fm_text = parts[0].lstrip("-").lstrip("\r\n")
-                            if "owns_paths:" in fm_text and "owns_paths: []" not in fm_text:
+                            fm_lines = fm_text.splitlines()
+                            has_owns_line = False
+                            for fm_line in fm_lines:
+                                if fm_line.startswith("owns_paths:"):
+                                    val_o = fm_line.split(":", 1)[1].strip()
+                                    if val_o != "[]":
+                                        has_owns_line = True
+                                        break
+                            if has_owns_line:
                                 check_yaml = "in_progress" in fm_text
                                 if not check_yaml:
-                                    for fm_line in fm_text.splitlines():
+                                    for fm_line in fm_lines:
                                         if fm_line.startswith("agent:"):
                                             val = fm_line.split(":", 1)[1].strip().strip("\"'").lower()
                                             if val and val not in ("null", "~", "none"):

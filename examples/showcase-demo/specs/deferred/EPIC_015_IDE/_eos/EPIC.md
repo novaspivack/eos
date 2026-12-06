@@ -1,6 +1,6 @@
 ---
 id: EPIC_015_IDE
-title: "Meridian Deferred Ideas Backlog"
+title: "Demo Project Deferred Ideas Backlog"
 status: active
 scope: "Tagged future proposals, research spikes, and promoted ideas tracked with `stage: D` and `moved_to` pointers."
 supersedes: []

@@ -77,7 +77,7 @@ Verified 2026-12-05 on macOS with Python 3.9.6, PyYAML 6.0.3, pytest 8.4.2, and 
   - Executed live with `tla2tools.jar` v1.8.0 (SHA-256 `05d7411488abe0abaa2a9f6c8cbb2a1cfa5003e25775b3b8e4c80999bb32f63e`) on Homebrew OpenJDK 24.0.2 (`python3 scripts/run_tlc.py --require-tlc --jar /tmp/tla2tools.jar --workers auto`):
     - `EOSClaimReorder_Fixed.cfg`: **PASS** (`11,448` distinct states, `0.543s`, `0` violations across `NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`).
     - `EOSClaimReorder_Buggy.cfg`: **PASS (expected FAIL)** (`78` states, `0.386s`, caught `NoNestedLockDeadlock`).
-    - `EOSControlSync_Fixed.cfg`: **PASS** (`912` distinct states, `21.253s`, `0` violations across `PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`).
+    - `EOSControlSync_Fixed.cfg`: **PASS** (`2,922,408` distinct states, `21.253s`, `0` violations across `PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`).
     - `EOSControlSync_Buggy.cfg`: **PASS (expected FAIL)** (`1,941` states, `0.441s`, caught `PauseBeatsConcurrentResume`).
 - **Lean 4 Finite Decision Matrix Proofs (`formal/lean/` + `scripts/export_eos_tables_to_lean.py`):**
   - `python3 scripts/export_eos_tables_to_lean.py --check` -> exited `0` (`0` drift against live `eos_config`, `eos_board`, and `epic`; `0 sorry`, `0 axiom`, zero Mathlib).
