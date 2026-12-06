@@ -184,6 +184,43 @@ def _substitute_str(text: str, variables: dict[str, str]) -> str:
     return VAR_PLACEHOLDER_RE.sub(_repl, text)
 
 
+def _coerce_extra_meta(
+    extra_meta: dict[str, Any],
+    module_schema: dict[str, str],
+) -> dict[str, Any]:
+    """Coerce string-substituted template ``extra_meta`` values to active ``CARD_SCHEMA`` scalar types."""
+    out: dict[str, Any] = {}
+    for k, v in extra_meta.items():
+        if not isinstance(v, str):
+            out[k] = v
+            continue
+        spec = str(module_schema.get(k) or "").strip()
+        raw = v.strip()
+        if spec == "int":
+            try:
+                out[k] = int(raw)
+                continue
+            except ValueError as exc:
+                raise BlueprintError(f"Invalid integer value {v!r} for extra_meta[{k!r}]") from exc
+        if spec == "float":
+            try:
+                out[k] = float(raw)
+                continue
+            except ValueError as exc:
+                raise BlueprintError(f"Invalid float value {v!r} for extra_meta[{k!r}]") from exc
+        if spec == "bool":
+            low = raw.lower()
+            if low in ("true", "yes", "1"):
+                out[k] = True
+                continue
+            if low in ("false", "no", "0"):
+                out[k] = False
+                continue
+            raise BlueprintError(f"Invalid boolean value {v!r} for extra_meta[{k!r}]")
+        out[k] = v
+    return out
+
+
 def _substitute_value(value: Any, variables: dict[str, str]) -> Any:
     if isinstance(value, str):
         return _substitute_str(value, variables)
@@ -247,6 +284,16 @@ def render_card_from_template(
     _check_required_modules(req_mods, repo_root=repo_root)
     resolved_vars = _resolve_variables(tpl, variables)
 
+    raw_extra = _substitute_value(
+        dict(tpl.get("extra_meta") or {}) if isinstance(tpl.get("extra_meta"), dict) else {},
+        resolved_vars,
+    )
+    try:
+        mod_schema = eos_config.module_card_schema(repo_root=repo_root)
+    except eos_config.EosConfigError:
+        mod_schema = {}
+    coerced_extra = _coerce_extra_meta(raw_extra, mod_schema)
+
     out: dict[str, Any] = {
         "template": tpl.get("name", template_name),
         "source": str(tpl.get("_source") or "builtin"),
@@ -261,10 +308,7 @@ def render_card_from_template(
         "scope": _substitute_str(str(tpl.get("scope") or ""), resolved_vars).strip(),
         "acceptance": _substitute_str(str(tpl.get("acceptance") or ""), resolved_vars).strip(),
         "key_facts": _substitute_str(str(tpl.get("key_facts") or ""), resolved_vars).strip(),
-        "extra_meta": _substitute_value(
-            dict(tpl.get("extra_meta") or {}) if isinstance(tpl.get("extra_meta"), dict) else {},
-            resolved_vars,
-        ),
+        "extra_meta": coerced_extra,
     }
     if overrides:
         for k, v in overrides.items():
@@ -453,7 +497,10 @@ def apply_blueprint(
                 "session_tool", "session_id", "chat_title", "worktree", "branch", "started",
             }))
             allowed_extra = (set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())) - set(forbidden_extra)
-            filtered_extra = {k: v for k, v in extra_meta.items() if k in allowed_extra}
+            filtered_extra = _coerce_extra_meta(
+                {k: v for k, v in extra_meta.items() if k in allowed_extra},
+                module_schema,
+            )
 
             planned_specs.append({
                 "key": key,

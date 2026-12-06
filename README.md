@@ -131,7 +131,7 @@ Copy-ready runbooks covering every core EOS mode (full step-by-step commands in 
 2. **Local Multi-IDE Swarm:** Run Antigravity `/swarm`, Claude Code, Codex, and Cursor concurrently on one checkout — `/swarm` coordinators run `epic.py claim <ID>` on the primary checkout *before* dispatching isolated worker branches/worktrees so live locks and Dashboard Subway Map trains update in real time (`board reserve`, `board post`, `check-rules --strict`, `sentinel set`).
 3. **Distributed / Community Team Swarm + Embeddable Portal:** Install `~/.eos/bin/eos` (`scripts/install_global.py`), `verify-repo --strict`, `team join` + `sandbox shell` + `usage show`, opt-in SSH proof-of-possession applications (`team apply` / `accept-application` / `leave`), and allowlist-only zero-PII export (`epic.py site export-public --with-embed`) with Shadow-DOM `<eos-progress-map>`.
 4. **Lean 4 Proof Swarm (`--with-module lean`):** `blueprint apply lean-proof-campaign` → `epic.py lean sync` (disjoint `LN-*` DAG with frozen `*Defs.lean`/`*Stmt.lean` locks) → `epic.py lean status` → `epic.py lean audit --strict` (`#print axioms` + anti-vacuity).
-5. **Generalized AutoResearch / Eval Ratchet (`--with-module experiments`):** `blueprint apply autoresearch` → `epic.py exp evaluate --strategy beam --beam-keep 3` (locked `eval_script_sha256`, append-only `_eos/experiments/ledger.jsonl`) → `epic.py exp leaderboard`.
+5. **Generalized AutoResearch / Eval Ratchet (`--with-module experiments`):** `blueprint apply autoresearch` → `epic.py exp evaluate --epic specs/EPIC_001_EXP --wave 1 --strategy beam --beam-width 3` (locked `eval_script_sha256`, append-only `_eos/experiments/ledger.jsonl`) → `epic.py exp leaderboard`.
 6. **Metaswarm Master Orchestrator / Chief of Staff:** `~/.eos/bin/eos mcp config --profile cos --client openclaw|claude|antigravity|cursor|vscode`, `epic.py orchestrator tick | adjudicate | skeptic`, Multi-Repo Portfolio (`epic.py site serve --repos ... --writable-repos ...`), plus **`🔔 Alerts`** browser desktop notifications and OpenClaw mobile/email alert bridges (`cos_daily_briefing`, `eos_ops_due`).
 7. **Demo + Collision Lab:** Tour the 16-epic **Demo Project** (`epic.py site serve --repo examples/showcase-demo`), spin up a 30-second multi-IDE Collision Lab (`examples/collision-lab/create_lab.py`), and run the 6-process OS Metaswarm simulator (`examples/collision-lab/metaswarm_sim.py`).
 
@@ -309,7 +309,7 @@ Every `tools/call` passes through `evaluate_mcp_tool_gate(profile, tool_tier)` �
 
 | Profile | Permitted Tool Tiers | Intended Role |
 | :--- | :--- | :--- |
-| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`) | Status dashboards, morning briefings, rule-conflict, sentinel & Master Orchestrator watchdog audits, and read-only checks |
+| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due`) | Status dashboards, morning briefings, rule-conflict, sentinel & Master Orchestrator watchdog audits, CRM/ops due checks, and read-only checks |
 | **`cos`** *(default)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) | Chief of Staff orchestration — carding work, inbox directives, board coordination, pause/resume, overnight swarm chaining sentinels, conflict adjudication, Skeptic QA |
 | **`full`** | `read` + `cos_write` + `execution_claim` (`eos_claim`, `eos_release`) | Execution agents inside an authorized workspace (still enforces every claim gate) |
 
@@ -516,7 +516,7 @@ python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-m
 python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
 
 # Apply a multi-card loop blueprint or query theory relations
-python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric=val_loss
+python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss
 REL="python eos/modules/theory/relations.py"
 $REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1"
 $REL contested

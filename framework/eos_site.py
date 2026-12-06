@@ -161,6 +161,31 @@ def is_allowed_loopback_host(host_header: str) -> bool:
     return hostname.lower() in LOOPBACK_HOSTS
 
 
+def is_allowed_loopback_origin(origin: str, *, expected_port: int | None = None) -> bool:
+    """Return True iff an HTTP ``Origin`` header names a same-port loopback origin."""
+    raw = str(origin or "").strip()
+    if not raw or any(ch.isspace() for ch in raw):
+        return False
+    try:
+        parsed_o = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return False
+    if parsed_o.scheme not in ("http", "https"):
+        return False
+    if parsed_o.username is not None or parsed_o.password is not None:
+        return False
+    hostname = (parsed_o.hostname or "").lower()
+    if hostname not in LOOPBACK_HOSTS:
+        return False
+    if parsed_o.path not in ("", "/") or parsed_o.query or parsed_o.fragment:
+        return False
+    if expected_port is not None:
+        origin_port = parsed_o.port or (443 if parsed_o.scheme == "https" else 80)
+        if origin_port != expected_port:
+            return False
+    return True
+
+
 def _safe_json_for_script(data: Any) -> str:
     """Serialize JSON safely for embedding inside an inline ``<script>`` tag."""
     raw = json.dumps(data, ensure_ascii=False)
@@ -1589,8 +1614,12 @@ def create_live_server(
 
         def _check_host(self, *, head_only: bool = False) -> bool:
             host_header = self.headers.get("Host") or ""
+            command = str(getattr(self, "command", "") or "").upper()
+            is_get_head = command in ("GET", "HEAD")
+            http_method = "get_head" if is_get_head else ("post" if command == "POST" else "other")
+            endpoint_cls = "read_query" if is_get_head else "mutating"
             if not is_allowed_loopback_host(host_header):
-                gate = evaluate_portfolio_http_gate("trusted", False, "get_head", "read_query", True, False)
+                gate = evaluate_portfolio_http_gate("trusted", False, http_method, endpoint_cls, True, False)
                 status_code = 403 if gate == "deny_403" else 405
                 self._send_json(
                     status_code,
@@ -1601,6 +1630,37 @@ def create_live_server(
                     head_only=head_only,
                 )
                 return False
+            parsed = urllib.parse.urlsplit(getattr(self, "path", "") or "/")
+            req_path = parsed.path or "/"
+            is_api_path = req_path == "/api" or req_path.startswith("/api/")
+            sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                if (not is_get_head) or is_api_path:
+                    gate = evaluate_portfolio_http_gate("trusted", False, http_method, endpoint_cls, True, False)
+                    self._send_json(
+                        403 if gate == "deny_403" else 405,
+                        {
+                            "error": "invalid_origin",
+                            "message": f"Cross-origin Sec-Fetch-Site ({sec_fetch_site!r}) refused.",
+                        },
+                        head_only=head_only,
+                    )
+                    return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin:
+                host_port = _extract_host_port(host_header)
+                expected_port = host_port if host_port is not None else int(self.server.server_address[1])
+                if not is_allowed_loopback_origin(origin, expected_port=expected_port):
+                    gate = evaluate_portfolio_http_gate("trusted", False, http_method, endpoint_cls, True, False)
+                    self._send_json(
+                        403 if gate == "deny_403" else 405,
+                        {
+                            "error": "invalid_origin",
+                            "message": "Cross-origin requests are refused.",
+                        },
+                        head_only=head_only,
+                    )
+                    return False
             return True
 
         def _send_json(
@@ -2356,6 +2416,8 @@ def create_live_server(
                 except (eos_community.CommunityError, ValueError) as exc:
                     self._send_json(400, {"error": "invalid_application", "message": str(exc)})
                     return
+                if isinstance(res, dict) and "welcome_message" in res and "reply_markdown" not in res:
+                    res = {**res, "reply_markdown": res["welcome_message"]}
                 ctx.invalidate_cache()
                 fresh = ctx.get_snapshot(force=True, lite=True)
                 self._send_json(
@@ -3265,6 +3327,23 @@ def create_live_server(
                         payload["severity"] = rendered_tpl["severity"]
                     if not str(payload.get("scope") or "").strip() and rendered_tpl.get("scope"):
                         payload["scope"] = rendered_tpl["scope"]
+                    if not str(payload.get("awaiting") or "").strip() and rendered_tpl.get("awaiting"):
+                        payload["awaiting"] = rendered_tpl["awaiting"]
+                    if not str(payload.get("question") or "").strip() and rendered_tpl.get("question"):
+                        payload["question"] = rendered_tpl["question"]
+                    if not str(payload.get("acceptance") or "").strip() and rendered_tpl.get("acceptance"):
+                        payload["acceptance"] = rendered_tpl["acceptance"]
+                    if not str(payload.get("key_facts") or "").strip() and rendered_tpl.get("key_facts"):
+                        payload["key_facts"] = rendered_tpl["key_facts"]
+                    tpl_extra = rendered_tpl.get("extra_meta")
+                    user_extra = payload.get("extra_meta")
+                    if isinstance(tpl_extra, dict) or isinstance(user_extra, dict):
+                        merged_extra: dict[str, Any] = {}
+                        if isinstance(tpl_extra, dict):
+                            merged_extra.update(tpl_extra)
+                        if isinstance(user_extra, dict):
+                            merged_extra.update(user_extra)
+                        payload["extra_meta"] = merged_extra
                     tpl_tags = [str(t).strip() for t in (rendered_tpl.get("tags") or []) if str(t).strip()]
                     raw_user_tags = payload.get("tags")
                     if isinstance(raw_user_tags, str):
@@ -3349,6 +3428,12 @@ def create_live_server(
             self._send_json(403 if gate == "deny_403" else 405, {"error": "method_not_allowed"})
 
         def do_DELETE(self) -> None:
+            if not self._check_host():
+                return
+            gate = evaluate_portfolio_http_gate("trusted", False, "other", "mutating", True, True)
+            self._send_json(403 if gate == "deny_403" else 405, {"error": "method_not_allowed"})
+
+        def do_PATCH(self) -> None:
             if not self._check_host():
                 return
             gate = evaluate_portfolio_http_gate("trusted", False, "other", "mutating", True, True)

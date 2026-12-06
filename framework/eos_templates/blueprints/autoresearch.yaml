@@ -16,14 +16,22 @@ cards:
     acceptance: "Baseline SHA, oracle SHA-256, and baseline {{metric_name}} recorded cleanly."
   - key: run_a
     template: autoresearch-run
-    stage: S2
+    stage: EXP
     title: "AutoResearch Wave {{wave}} Candidate A ({{campaign}})"
     depends_on: [baseline]
+    extra_meta:
+      wave: "{{wave}}"
+      metric_name: "{{metric_name}}"
+      metric_direction: "{{metric_direction}}"
   - key: run_b
     template: autoresearch-run
-    stage: S2
+    stage: EXP
     title: "AutoResearch Wave {{wave}} Candidate B ({{campaign}})"
     depends_on: [baseline]
+    extra_meta:
+      wave: "{{wave}}"
+      metric_name: "{{metric_name}}"
+      metric_direction: "{{metric_direction}}"
   - key: ratchet
     stage: S3
     title: "Evaluate Wave {{wave}} Ratchet & Frontier Update ({{campaign}})"

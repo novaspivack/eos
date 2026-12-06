@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import shlex
+import shutil
 import sys
 from pathlib import Path
 
@@ -314,3 +316,80 @@ def test_core_docs_have_no_broken_anchors_relative_links_or_list_errors() -> Non
                             f"{rel_doc}:{idx + 1} list item needs a preceding blank line: {line!r} (after {prev!r})"
                         )
         assert not in_fence, f"{rel_doc} has an unclosed fenced code block"
+
+
+def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -> None:
+    import epic
+    import eos_blueprints
+    import eos_config
+    import eos_mcp
+
+    # Build full parser with all 5 optional modules enabled so lean/exp/rel/ops subcommands parse too
+    mod_repo = tmp_path / "doc_cli_repo"
+    (mod_repo / "eos" / "modules").mkdir(parents=True)
+    for mod in ("theory", "lean", "experiments", "releases", "ops"):
+        shutil.copytree(
+            ROOT / "modules" / mod,
+            mod_repo / "eos" / "modules" / mod,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+    (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
+        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops]\n",
+        encoding="utf-8",
+    )
+    eos_config.clear_module_hook_cache()
+    parser = epic.build_parser(_pre_repo_root=mod_repo)
+
+    checked_cmds = 0
+    checked_bp_vars = 0
+    for doc_rel in ("README.md", "QUICKSTART.md", "docs/handbooks/README.md"):
+        text = (ROOT / doc_rel).read_text(encoding="utf-8")
+        in_fence = False
+        for lineno, raw_line in enumerate(text.splitlines(), 1):
+            stripped = raw_line.strip()
+            if stripped.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            # Check fenced CLI invocations as well as inline exp/lean/team snippets with flags
+            candidates: list[str] = []
+            if in_fence:
+                m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", stripped)
+                if m:
+                    candidates.append(m.group(1))
+            elif "exp evaluate" in stripped:
+                for inline in re.findall(r"`(epic\.py\s+[^`]+)`", stripped):
+                    if "--" not in inline or " | " in inline or "<" in inline or "..." in inline or "ID" in inline:
+                        continue
+                    candidates.append(inline[len("epic.py "):])
+            for rest in candidates:
+                argv = shlex.split(rest)
+                try:
+                    ns = parser.parse_args(argv)
+                except SystemExit as exc:
+                    raise AssertionError(f"{doc_rel}:{lineno} failed argparse ({exc}): {rest!r}") from exc
+                checked_cmds += 1
+                if getattr(ns, "cmd", None) == "blueprint" and getattr(ns, "blueprint_cmd", None) == "apply":
+                    bp = eos_blueprints.load_blueprint(ns.name)
+                    known_vars = set((bp.get("vars") or {}).keys()) | set(bp.get("required_vars") or [])
+                    parsed_vars = eos_blueprints.parse_var_assignments(getattr(ns, "bp_vars", None))
+                    unknown = sorted(k for k in parsed_vars if k not in known_vars)
+                    assert not unknown, (
+                        f"{doc_rel}:{lineno} passes unknown --var {unknown} to blueprint {ns.name!r} "
+                        f"(known: {sorted(known_vars)})"
+                    )
+                    checked_bp_vars += 1
+
+    assert checked_cmds >= 40
+    assert checked_bp_vars >= 4
+
+    # README readonly MCP profile table must enumerate every read-tier tool (13 total, including eos_ops_due)
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    readonly_row = next(
+        (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
+        "",
+    )
+    assert readonly_row, "README.md missing **`readonly`** MCP profile row"
+    read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
+    assert len(read_tools) == 13
+    for tool_name in read_tools:
+        assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
