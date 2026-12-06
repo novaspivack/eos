@@ -1,0 +1,332 @@
+# EOS — Frequently Asked Questions (FAQ)
+
+Practical, code-grounded answers to the most common questions about **EOS (Epic Operating System)** — covering collisions, crash recovery, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, cost, and licensing.
+
+## Table of Contents
+
+**Swarms, Metaswarms & Collisions**
+1. [How does EOS guarantee that agents don't collide or overwrite each other's work?](#1-how-does-eos-guarantee-that-agents-dont-collide-or-overwrite-each-others-work)
+2. [If I run two chats (or two different AI tools) on my own computer on the same epic, do I need to invite myself?](#2-if-i-run-two-chats-or-two-different-ai-tools-on-my-own-computer-on-the-same-epic-do-i-need-to-invite-myself)
+3. [How does coordination work across two of my own devices vs. with other people?](#3-how-does-coordination-work-across-two-of-my-own-devices-vs-with-other-people)
+4. [What happens if someone's laptop goes down or an agent crashes mid-task? Does it block the whole swarm?](#4-what-happens-if-someones-laptop-goes-down-or-an-agent-crashes-mid-task-does-it-block-the-whole-swarm)
+5. [Can another agent work on the same files while a card is claimed or stalled?](#5-can-another-agent-work-on-the-same-files-while-a-card-is-claimed-or-stalled)
+6. [How is a Metaswarm different from a single-app Swarm or Teamwork mode?](#6-how-is-a-metaswarm-different-from-a-single-app-swarm-or-teamwork-mode)
+
+**Security, Zero-Trust & Joining Someone Else's Swarm**
+7. [How safe is it to join someone else's swarm, and how can I verify a repo before trusting it?](#7-how-safe-is-it-to-join-someone-elses-swarm-and-how-can-i-verify-a-repo-before-trusting-it)
+8. [Can a malicious teammate's card or board message hijack my laptop or edit my `AGENTS.md` / `.git/`?](#8-can-a-malicious-teammates-card-or-board-message-hijack-my-laptop-or-edit-my-agentsmd--git)
+9. [How do I keep someone else's Metaswarm from burning all my AI tokens or maxing out my CPU/RAM?](#9-how-do-i-keep-someone-elses-metaswarm-from-burning-all-my-ai-tokens-or-maxing-out-my-cpuram)
+10. [Do all these multi-user security checks slow me down when I'm working solo?](#10-do-all-these-multi-user-security-checks-slow-me-down-when-im-working-solo)
+11. [How can I independently verify EOS's concurrency and security guarantees?](#11-how-can-i-independently-verify-eoss-concurrency-and-security-guarantees)
+
+**Chief of Staff (CoS) Agents & MCP**
+12. [What is a Chief of Staff agent, and how do I connect mine (OpenClaw, Claude Desktop, Antigravity, etc.) to EOS?](#12-what-is-a-chief-of-staff-agent-and-how-do-i-connect-mine-openclaw-claude-desktop-antigravity-etc-to-eos)
+13. [Can one Chief of Staff agent coordinate multiple EOS repositories at the same time?](#13-can-one-chief-of-staff-agent-coordinate-multiple-eos-repositories-at-the-same-time)
+14. [Is giving a Chief of Staff agent MCP access safe? Can it bypass human security controls?](#14-is-giving-a-chief-of-staff-agent-mcp-access-safe-can-it-bypass-human-security-controls)
+
+**Everyday Workflow, Cost, Adoption & Licensing**
+15. [Does core EOS cost money, call an LLM, or require a database or SaaS account?](#15-does-core-eos-cost-money-call-an-llm-or-require-a-database-or-saas-account)
+16. [Why can't I edit a card while an agent is working on it — and how do I steer a running agent?](#16-why-cant-i-edit-a-card-while-an-agent-is-working-on-it--and-how-do-i-steer-a-running-agent)
+17. [What stops an agent from claiming "done" when later commits break or invalidate the evidence?](#17-what-stops-an-agent-from-claiming-done-when-later-commits-break-or-invalidate-the-evidence)
+18. [How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?](#18-how-do-i-adopt-eos-in-an-existing-repo-without-rewriting-my-prds-rfcs-or-roadmaps)
+19. [Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?](#19-does-eos-work-with-cloud-agents-cursor-cloud-codex-cloud-codespaces-and-cloud-gpudocker-nodes)
+20. [Does using EOS in my private or commercial repository make my software AGPL-3.0?](#20-does-using-eos-in-my-private-or-commercial-repository-make-my-software-agpl-30)
+
+---
+
+## Swarms, Metaswarms & Collisions
+
+### 1. How does EOS guarantee that agents don't collide or overwrite each other's work?
+
+EOS enforces four layers of mechanical collision prevention rather than relying on LLM politeness:
+
+1. **Advisory POSIX `flock` + crash-safe atomic writes (`framework/_atomic.py`):** Every `epic.py claim`, `release`, Kanban reorder, and board write acquires an OS-level lock and writes via same-directory `mkstemp` + `fsync` + `os.replace`. Even if two agents race on the same card at the exact same millisecond, only one wins.
+2. **Monotonic compare-and-swap (`claim_epoch` & `expected_queue_rev`):** Stale claims or stale Kanban drag-reorders fail closed instead of silently overwriting newer state.
+3. **Active file-scope reservations (`owns_paths`):** Claiming a card automatically registers its declared file/directory paths on the shared `.eos-board/`. Any second agent trying to claim a card with overlapping `owns_paths` is blocked by default.
+4. **Claimed-card immutability:** Once a card is `in_progress` with an active `agent:`, humans and other agents cannot overwrite its scope mid-flight (Dashboard returns `HTTP 409`; CLI refuses direct edits).
+
+On a single machine (including across multiple `git worktree`s), these invariants are machine-checked in TLA+ (`EOSClaimReorder.tla`, `11,448` distinct states, `0` violations) and stress-tested by a 6-process OS chaos simulator. **Honest boundary:** across *separate* machines over Git-ref sync (see [#3](#3-how-does-coordination-work-across-two-of-my-own-devices-vs-with-other-people)), locking is asynchronous/eventual — offline duplicate claims are detected and surfaced deterministically on the next sync rather than silently clobbering work.
+
+---
+
+### 2. If I run two chats (or two different AI tools) on my own computer on the same epic, do I need to invite myself?
+
+**No — zero invites and zero extra setup.**
+
+On a single device, every chat and every tool (for example, two Antigravity `/swarm` chats, plus Claude Code, Codex, and Cursor) points at the same local repository checkout on disk. Even if they work in separate `git worktree`s, EOS resolves `.eos-board/` via `git rev-parse --git-common-dir` so all of them share **one unified live board and lock space**:
+
+- **Chat A** runs `eos ready`, picks the top unblocked card (e.g., `S1-01`), and runs `eos claim S1-01`. That marks `S1-01` as `in_progress` and reserves its `owns_paths`.
+- **Chat B** runs `eos ready`, immediately sees `S1-01` is taken and its paths are reserved, and automatically pulls the **next available, non-overlapping ready card** (`S1-02`).
+
+*(Tip: if two swarms edit code simultaneously on one machine, give their cards disjoint `owns_paths` or run them in isolated `git worktree`s — Antigravity `/swarm` handles worktree isolation automatically.)*
+
+---
+
+### 3. How does coordination work across two of my own devices vs. with other people?
+
+POSIX `flock` only works on one machine's filesystem, so cross-device coordination uses your **existing Git remote** as a zero-infrastructure sync bus:
+
+- **Your own second device or cloud worker node (no invite needed):** Run `eos board sync`. EOS pushes and fetches lightweight presence, active claims, `owns_paths` reservations, messages, and pause state onto **hidden orphan sibling Git refs** (`refs/eos/board`, `refs/eos/users/<handle>`, `refs/eos/control`) — without ever touching or cluttering `main` commit history. Device B fetches Device A's hidden ref and immediately sees which cards and paths are locked on Device A.
+- **Another human / teammate on their own device (use an Invite):** Invites aren't what physically transmit locks — they establish **identity, authorization, and zero-trust safety** in `multi_user` mode:
+  1. The Team Leader runs `eos team invite --role member` to mint a 10-minute signed token.
+  2. The teammate runs `eos team join <token>`, which verifies repo integrity (`verify-repo --strict`), enrolls their handle/key onto their own per-user sibling ref (`refs/eos/users/<handle>`), turns on mandatory joiner sandboxing, and configures local contribution quotas.
+  3. From then on, `eos board sync` merges everyone's signed refs while preventing any participant from spoofing another user's shard or bypassing Leader pause/governance controls.
+
+For teams that need millisecond real-time cross-host locking instead of Git-ref sync, EOS also provides a pluggable `BoardTransport` interface (for Redis, NATS, or an HTTP relay) without adding dependencies to core EOS.
+
+---
+
+### 4. What happens if someone's laptop goes down or an agent crashes mid-task? Does it block the whole swarm?
+
+**No — it never blocks the whole swarm.**
+
+Only the specific card that agent claimed (and its declared `owns_paths`) is held while that session is silent. Every other agent on the swarm continues picking up all other unblocked cards in the queue normally.
+
+To recover the orphaned card cleanly without losing work or race-corrupting a still-running agent, EOS uses **4-signal stall detection** (`epic.py reclaim`):
+
+1. **Claim age** (how long ago the card was claimed)
+2. **Board presence heartbeat** (how long since that agent checked in on `.eos-board/`)
+3. **Transcript activity** (freshness of the agent's linked IDE/CLI session log, if local)
+4. **OS process liveness (`owner_pid`)** (whether the claiming local process is still alive)
+
+In addition, `.eos-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes). When a card is confirmed stalled (or a teammate's laptop went offline):
+- A human or coordinator can run `epic.py reclaim <CARD_ID> --by <handle> --reason "..."` (or click **Reclaim** in the Dashboard), which cleanly returns the card to `todo`, clears its stale owner/reservations, bumps `claim_epoch` (fencing out the dead agent if it ever wakes up later), and records the full handoff in `## History`.
+- Teams can also enable `reclaim.auto_reclaim_enabled: true` in `eos_repo_config.yaml` (or Dashboard Governance) so expired claims are swept automatically before the next `claim`.
+
+---
+
+### 5. Can another agent work on the same files while a card is claimed or stalled?
+
+- **While actively claimed:** **No by default.** `eos claim` checks active `.eos-board/` reservations and rejects overlapping `owns_paths` so two agents don't produce conflicting edits on the same files. Unrelated cards touching other files continue in parallel without waiting.
+- **Once finished, reclaimed, or TTL-expired:** The reservation is released automatically and another agent can immediately claim work on those paths.
+- **Explicit override:** If a human intentionally wants two cards to touch overlapping paths (for example, in separate branches/worktrees with a planned manual merge), `epic.py claim <CARD_ID> --allow-overlap` explicitly overrides the overlap block and logs it.
+
+---
+
+### 6. How is a Metaswarm different from a single-app Swarm or Teamwork mode?
+
+| Mode | Scope | Where State Lives |
+| :--- | :--- | :--- |
+| **Single-app Swarm / Teamwork** *(e.g., Antigravity `/swarm` or `/teamwork`)* | Multiple subagents inside **one chat session** in **one tool** | Ephemeral in-memory session context |
+| **EOS Metaswarm** | A **swarm of swarms** coordinating across **separate chats**, **different coding tools** (Antigravity, Claude Code, Codex, Cursor), **multiple devices / cloud nodes**, and **multiple humans** | Durable Git-versioned Markdown/YAML (`_eos/`) + live `.eos-board/` + hidden Git sibling refs |
+
+EOS does **not** replace Antigravity `/swarm`, Claude Code subagents, or Cursor agents — it gives them a shared, crash-safe, Git-native nervous system so multiple independent swarms can run side by side without amnesia or collisions. See [docs/VOCABULARY.md](VOCABULARY.md) for the full glossary.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Security, Zero-Trust & Joining Someone Else's Swarm
+
+### 7. How safe is it to join someone else's swarm, and how can I verify a repo before trusting it?
+
+Never blindly open an untrusted repository in an AI IDE — malicious repos can hide traps in `.git/config`, `.vscode/tasks.json`, `.mcp.json`, `.devcontainer/`, or repo-local agent rules.
+
+EOS `v0.8.0+` gives you an **out-of-repo Trusted Base** so you can inspect any external repo *before* running a single line of its code or opening it in an editor:
+
+1. **Install the global read-only CLI once** (stored outside all repos at `~/.eos/trusted/` (`0444`) with launcher `~/.eos/bin/eos`):
+   ```sh
+   python3 /path/to/eos/scripts/install_global.py
+   ```
+2. **Clone with hooks disabled and verify the repo strictly:**
+   ```sh
+   git clone -c core.hooksPath=/dev/null <repo-url> target-repo
+   ~/.eos/bin/eos verify-repo --repo target-repo --strict
+   ```
+3. **What `verify-repo --strict` checks (fail-closed, exit code `3` = `TamperedRepoError`):**
+   - Cross-verifies every vendored `eos/*.py` file's SHA-256 hash in `EOS_MANIFEST.json` against your trusted `~/.eos/trusted/OFFICIAL_MANIFEST.json` (detects both modified files and deleted manifests).
+   - Scans `.git/config` (`core.fsmonitor`, `core.hooksPath`, `[include*]`, `credential.helper`, custom filters), executable `.git/hooks/*`, and `.gitattributes` custom drivers.
+   - Scans `.vscode/tasks.json` (`folderOpen` autoruns, including JSONC comments and `\u` escapes), `.devcontainer/devcontainer.json` (`initializeCommand`, `privileged: true`, `docker.sock`, `$HOME`/`~/.ssh` mounts), and repo-local MCP configs (`.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`, `.claude/settings.local.json`).
+   - Scans repo instruction files for rule-override directives and invisible Unicode tag characters (`U+E0000..U+E007F`).
+
+See [SECURITY.md](../SECURITY.md) for the full threat model.
+
+---
+
+### 8. Can a malicious teammate's card or board message hijack my laptop or edit my `AGENTS.md` / `.git/`?
+
+EOS layers **five independent barriers** against hostile peer content in `multi_user` mode:
+
+1. **Mandatory-by-default Joiner Container Sandbox:** Non-leader joiners cannot claim cards on bare metal (`SandboxRequiredError`) unless running inside a verified OCI container (`eos sandbox shell` / `run` with `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--network=none`, `--pids-limit=256`, and `.eos-local/` mounted **read-only**) or explicitly opting out via human-only CLI (`eos trust allow-unsandboxed --ack-host-risk`).
+2. **`DangerousCardError` hard block:** Cards targeting any of 23 protected paths (`AGENTS.md`, `CLAUDE.md`, `.cursor/`, `.git/`, `.github/workflows/`, `eos/`, `eos_repo_config.yaml`, etc.) or containing high-risk shell patterns are blocked automatically at claim time.
+3. **Strict-authorship card approvals:** Under `multi_user`, peer-authored cards (and forged YAML `created_by:` fields) require local human review/approval pinned to the card's canonical SHA-256 hash before claiming — if a peer edits the card after approval, the hash breaks and claim refuses.
+4. **Prompt-injection fencing:** Every peer board message, peer card, moderation item, and peer decision returned to an agent is wrapped in explicit `<untrusted_peer_content>` / `<untrusted_card_content>` delimiters with `peer_cannot_authorize_execution: true` and raw unfenced text stripped.
+5. **No remote security escapes:** No peer message, card, or MCP tool can ever toggle sandbox opt-out, protected-path overrides, quota overrides, or `team kick`.
+
+---
+
+### 9. How do I keep someone else's Metaswarm from burning all my AI tokens or maxing out my CPU/RAM?
+
+EOS includes **SETI@home-style local contribution quotas** and **OS-level compute throttles** — you decide locally how much compute and token budget you're willing to donate to any external repo:
+
+- **Rolling 24h Contribution Quotas (`eos usage` + Dashboard → Governance):** Configure hard local caps (stored outside Git in `0600` `.eos-local/usage_ledger.json`) on:
+  - `max_concurrent_agents` (default `1` for joiners)
+  - `max_subagents_per_card` (default `2`)
+  - `max_cards_per_day` (default `5`)
+  - `max_daily_tokens` and `max_daily_cost_usd`
+  When any cap is reached, `eos claim` raises `QuotaExceededError` (only a human in local CLI can pass `--override-quota`).
+- **Hard CPU, Memory & Thread-Pool Caps (`eos sandbox`):** Enforces kernel CFS `--cpus` and `--memory` container limits plus `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `RAYON_NUM_THREADS`, and `GOMAXPROCS` so runaway builds or ML jobs cannot freeze your workstation.
+
+---
+
+### 10. Do all these multi-user security checks slow me down when I'm working solo?
+
+**No — zero friction in `solo` mode and for `team.leader`.**
+
+EOS's zero-trust joiner controls are intentionally **asymmetric**:
+- In `solo` mode (the default) and for the repository's `team.leader`, joiner container sandboxing, peer card approval prompts, and invite checks stay completely out of your way.
+- You still get all core protections automatically: POSIX `flock`, `owns_paths` collision guards, Claimed-Card Immutability, append-only decision checks, stale evidence detection, and `validate --strict`.
+
+---
+
+### 11. How can I independently verify EOS's concurrency and security guarantees?
+
+Don't take our word for it — every proof, fuzzer, and security check is open source and runnable locally in minutes:
+
+```sh
+# 1. Full unit, integration, security & MCP test suite (473+ tests)
+python3 -m pytest -q
+
+# 2. <1s static AST & hygiene ratchets (zero-dep imports, banned APIs, lock ordering, XSS, Unicode tags)
+python3 scripts/check_eos_invariants.py
+
+# 3. Lean 4 formal proof sync & build (39 zero-sorry, zero-axiom theorems across 4 modules)
+python3 scripts/export_eos_tables_to_lean.py --check
+lake -d formal/lean build
+
+# 4. TLA+ / TLC concurrency model checker (2.9M+ states + intentional _Buggy counterexamples)
+python3 scripts/run_tlc.py --jar /path/to/tla2tools.jar --workers auto
+
+# 5. 6-process OS Metaswarm collision simulator + 50-epic / 1,500-card scale benchmark
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
+```
+
+Full recorded results and explicit untested limits live in [docs/VERIFICATION.md](VERIFICATION.md).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Chief of Staff (CoS) Agents & MCP
+
+### 12. What is a Chief of Staff agent, and how do I connect mine (OpenClaw, Claude Desktop, Antigravity, etc.) to EOS?
+
+A **Chief of Staff (CoS) agent** is a persistent executive-orchestrator agent that sits *above* your coding sessions — giving you morning briefings, triaging ideas/bugs ("card it"), dropping Owner Inbox directives, and steering priorities across your tools rather than writing low-level code itself.
+
+EOS `v0.9.0` includes a **native, zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0. It works out of the box with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, and custom frameworks (**LangGraph, CrewAI, PydanticAI**).
+
+Generate a ready-to-paste user config in one command:
+
+```sh
+# OpenClaw (~/.openclaw/openclaw.json -> mcp.servers)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+
+# Claude Desktop, Antigravity, Claude Code, Cursor, Windsurf, generic (mcpServers)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client claude
+
+# VS Code / GitHub Copilot (servers)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+```
+
+For OpenClaw, verify the connection with `openclaw mcp doctor --probe`. Never commit repo-local `.mcp.json` files — always register EOS in your **user-level** client config pointing at `~/.eos/bin/eos`.
+
+---
+
+### 13. Can one Chief of Staff agent coordinate multiple EOS repositories at the same time?
+
+**Yes.** Register multiple named server entries in your CoS client (for example, `eos-web`, `eos-api`, and `eos-research`), each pointing to its own `--repo /path/to/repo`:
+
+```json
+{
+  "mcpServers": {
+    "eos-web": {
+      "command": "~/.eos/bin/eos",
+      "args": ["--repo", "/path/to/web-app", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
+    },
+    "eos-api": {
+      "command": "~/.eos/bin/eos",
+      "args": ["--repo", "/path/to/api-service", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
+    }
+  }
+}
+```
+
+Your CoS agent can then inspect live Metaswarm status, file bugs, queue follow-on cards, or hit `eos_pause` across your entire portfolio from one conversation (including via Telegram/WhatsApp/Slack when hosted on OpenClaw).
+
+---
+
+### 14. Is giving a Chief of Staff agent MCP access safe? Can it bypass human security controls?
+
+Every MCP tool call is gated by `evaluate_mcp_tool_gate(profile, tool_tier)` — formally verified in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
+
+- **`readonly` (9 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`. Zero writes.
+- **`cos` (19 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, and Pause/Resume — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
+- **`full` (21 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
+- **Human-only security escapes are NEVER exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, and `sandbox shell/run` are absent from `tools/list` and unconditionally denied (`deny_human_only`).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Everyday Workflow, Cost, Adoption & Licensing
+
+### 15. Does core EOS cost money, call an LLM, or require a database or SaaS account?
+
+**No — `$0` to run, zero LLM calls, zero database, zero SaaS.**
+
+Core EOS (`eos/epic.py` + local Dashboard + MCP server) is pure **Python 3.10+ stdlib + `PyYAML`** operating directly on plain Git-versioned Markdown and YAML files inside your repository. Your existing coding agents use their own models and subscriptions. Even the Dashboard's built-in Assistant Chat defaults to a **`$0` offline local mode** (with optional BYO-LLM support for Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, or Gemini via environment-variable references only).
+
+---
+
+### 16. Why can't I edit a card while an agent is working on it — and how do I steer a running agent?
+
+If a human silently edits a card's scope or priority while an agent is mid-flight, the agent finishes the *old* spec while the tracker says something else — causing silent corruption and wasted work.
+
+EOS makes actively claimed cards **immutable** (highlighted in cyan in the Dashboard; edits return `HTTP 409`). Instead, you steer running work safely through four non-destructive channels:
+1. **Owner Inbox (`_eos/OWNER_INBOX.md` / Dashboard Human Attention Inbox):** Drop a directive that the agent picks up cleanly at its next checkpoint.
+2. **Board Direct Message (`Message @<agent>`):** Send an in-thread note or course correction on `.eos-board/`.
+3. **Queue a Follow-On Card (`depends_on`):** Create the next card wired to run immediately after the current card finishes.
+4. **Pause Switch (`eos board pause` / Dashboard Pause / MCP `eos_pause`):** Pause new claims and require running agents to check in before continuing.
+
+---
+
+### 17. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
+
+EOS binds card evidence to **content SHA-256 hashes** of the underlying artifacts/source files and verifies them mechanically:
+- Running `epic.py validate --strict` and `epic.py stale --strict` checks dependency cycles, broken spec/decision references, missing standing rules, **append-only `DECISIONS.md` integrity** (diffed against `git HEAD` so past rulings cannot be silently rewritten), and **evidence hash drift**.
+- The moment an underlying file changes three commits later, EOS automatically flags the bound evidence as **stale** so phantom "done" claims can't hide.
+
+---
+
+### 18. How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?
+
+You don't have to rename or rewrite any existing documentation:
+
+1. Install EOS into your repo:
+   ```sh
+   python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+   ```
+2. Wire `eos/EOS_AGENT_RULES.md` into your agent instructions (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`).
+3. Paste [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent. Its 3-phase workflow inventories your existing PRDs, RFCs, ADRs, and roadmaps in place and maps active work into EOS epics and cards without breaking existing file paths.
+
+---
+
+### 19. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
+
+**Yes.** EOS automatically recognizes native Cloud Agents (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker/GPU worker containers via root-owned container environment markers — satisfying the multi-user joiner sandbox requirement seamlessly while still respecting `verify-repo`, `DangerousCardError`, and local quotas. See [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md) for the container image and cloud worker node runbook.
+
+---
+
+### 20. Does using EOS in my private or commercial repository make my software AGPL-3.0?
+
+**No.** EOS is licensed under **AGPL-3.0**, which applies to **EOS itself** — not to the code, data, or research you manage with it.
+
+- **Personal & commercial repos are completely free:** Installing and running `eos/epic.py` inside a private or proprietary commercial repository does **not** make your application AGPL.
+- **Copyleft applies only to EOS derivatives / hosted EOS SaaS:** If you distribute a modified version of EOS or operate a modified hosted/SaaS service built on EOS, you must release your modifications to EOS under AGPL-3.0 (or obtain a separate commercial dual license from the copyright holder).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions) or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

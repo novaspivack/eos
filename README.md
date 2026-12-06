@@ -5,7 +5,8 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
 
 **A Git-native operating system for AI coding agents and humans.**  
-*End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*
+*End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
+[Quick Start](QUICKSTART.md) · [**FAQ (20 Q&A)**](docs/FAQ.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
@@ -488,6 +489,7 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 
 ## Documentation & Examples
 
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (20 Q&A covering collisions, laptop crashes/reclaim, local vs. cross-device Metaswarms, zero-trust security, Chief of Staff MCP, cost & licensing)
 - [QUICKSTART.md](QUICKSTART.md) — 2-minute standalone CLI & Dashboard walkthrough
 - [docs/VOCABULARY.md](docs/VOCABULARY.md) — EOS Dictionary & Primer: nouns, card types, custom streams, `"card it"` verbs, and practices
 - [docs/INSTALLATION.md](docs/INSTALLATION.md) — Fresh install, `--with-starter`, rule wiring, and safe `--upgrade`
