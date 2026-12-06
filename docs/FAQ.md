@@ -27,14 +27,20 @@ Practical, code-grounded answers to the most common questions about **EOS (Epic 
 13. [Can one Chief of Staff agent coordinate multiple EOS repositories at the same time?](#13-can-one-chief-of-staff-agent-coordinate-multiple-eos-repositories-at-the-same-time)
 14. [Is giving a Chief of Staff agent MCP access safe? Can it bypass human security controls?](#14-is-giving-a-chief-of-staff-agent-mcp-access-safe-can-it-bypass-human-security-controls)
 
+**Quality, Review & Live Swarm Controls**
+
+15. [Who checks the work — agents, humans, or both? Can I add human-in-the-loop review stops?](#15-who-checks-the-work--agents-humans-or-both-can-i-add-human-in-the-loop-review-stops)
+16. [How do I encode custom methodologies (Crucibles, cross-model audits, QA rounds, release gates) into an epic?](#16-how-do-i-encode-custom-methodologies-crucibles-cross-model-audits-qa-rounds-release-gates-into-an-epic)
+17. [What are the control mechanisms for steering a running swarm or Metaswarm?](#17-what-are-the-control-mechanisms-for-steering-a-running-swarm-or-metaswarm)
+18. [What stops an agent from claiming "done" when later commits break or invalidate the evidence?](#18-what-stops-an-agent-from-claiming-done-when-later-commits-break-or-invalidate-the-evidence)
+
 **Everyday Workflow, Cost, Adoption & Licensing**
 
-15. [Does core EOS cost money, call an LLM, or require a database or SaaS account?](#15-does-core-eos-cost-money-call-an-llm-or-require-a-database-or-saas-account)
-16. [Why can't I edit a card while an agent is working on it — and how do I steer a running agent?](#16-why-cant-i-edit-a-card-while-an-agent-is-working-on-it--and-how-do-i-steer-a-running-agent)
-17. [What stops an agent from claiming "done" when later commits break or invalidate the evidence?](#17-what-stops-an-agent-from-claiming-done-when-later-commits-break-or-invalidate-the-evidence)
-18. [How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?](#18-how-do-i-adopt-eos-in-an-existing-repo-without-rewriting-my-prds-rfcs-or-roadmaps)
-19. [Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?](#19-does-eos-work-with-cloud-agents-cursor-cloud-codex-cloud-codespaces-and-cloud-gpudocker-nodes)
-20. [Does using EOS in my private or commercial repository make my software AGPL-3.0?](#20-does-using-eos-in-my-private-or-commercial-repository-make-my-software-agpl-30)
+19. [Does core EOS cost money, call an LLM, or require a database or SaaS account?](#19-does-core-eos-cost-money-call-an-llm-or-require-a-database-or-saas-account)
+20. [Why can't I edit a card while an agent is working on it — and how do I steer a running agent?](#20-why-cant-i-edit-a-card-while-an-agent-is-working-on-it--and-how-do-i-steer-a-running-agent)
+21. [How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?](#21-how-do-i-adopt-eos-in-an-existing-repo-without-rewriting-my-prds-rfcs-or-roadmaps)
+22. [Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?](#22-does-eos-work-with-cloud-agents-cursor-cloud-codex-cloud-codespaces-and-cloud-gpudocker-nodes)
+23. [Does using EOS in my private or commercial repository make my software AGPL-3.0?](#23-does-using-eos-in-my-private-or-commercial-repository-make-my-software-agpl-30)
 
 ---
 
@@ -273,9 +279,69 @@ Every MCP tool call is gated by `evaluate_mcp_tool_gate(profile, tool_tier)` —
 
 ---
 
+## Quality, Review & Live Swarm Controls
+
+### 15. Who checks the work — agents, humans, or both? Can I add human-in-the-loop review stops?
+
+**Both — and you decide the exact mix for every epic.**
+
+EOS does not force a single review model. Because work flows through cards wired together by `depends_on` and optional `gate:` checkpoints, you can combine automated self-checks, independent agent audits, and hard human sign-off stops in any order you want:
+
+1. **Agent self-verification on every card:** Each card specifies checkable `## Acceptance` criteria and hash-bound `evidence:` artifacts (test runs, screenshots, verification logs, proof builds) that the implementing agent must produce before marking the card `done`.
+2. **Independent agent / cross-model verification cards:** You can place dedicated read-only audit cards after implementation waves (for example, `S3-01: Full epic security, alignment & end-to-end verification` with `depends_on: [S2-01, S2-02, S2-03]`) so a fresh agent — or a different AI model — inspects the finished epic before release.
+3. **Explicit human-in-the-loop review gates:** You can add a card whose acceptance requires human approval — instructing the agent to message you directly on the Board (`epic.py board post --to @<handle> --kind request ...`, which lights up your Dashboard **Human Attention Inbox**), pause or hold downstream deployment, and wait until you review the work, reply, or record an append-only sign-off in `DECISIONS.md`. Any downstream card with `depends_on: [<review-card>]` stays blocked automatically until that human review card is marked `done`.
+
+---
+
+### 16. How do I encode custom methodologies (Crucibles, cross-model audits, QA rounds, release gates) into an epic?
+
+In EOS, **your epic structure and cards are the executable workflow** — you encode your team's engineering methodology directly in plain Markdown cards and `depends_on` edges without modifying EOS itself:
+
+- **Adversarial Crucible card (before coding):** Add an `S0` card (e.g., `S0-01: Adversarial spec Crucible — red-team security, scale & UX review`) that every implementation card `depends_on`, so specs are stress-tested before a single line of code is written.
+- **Parallel build wave:** Add `S1-01`, `S1-02`, `S1-03` with disjoint `owns_paths` so multiple agents or swarms execute concurrently without collisions.
+- **Formal verification & chaos fuzzing card:** Add an `S2` hardening card (`depends_on` the build wave) requiring AST ratchets, property fuzzing, Lean 4 decision proofs, or TLA+ concurrency checks.
+- **Cold-Eye & Align audit + Human Release Gate:** Add an `S3` card that runs a fresh-context audit against the original specs and `DECISIONS.md`, then pings the human owner for final sign-off before any production deploy or public publish.
+
+You can keep loops lightweight for small solo tasks or make them as rigorous and multi-gated as an enterprise or research release demands.
+
+---
+
+### 17. What are the control mechanisms for steering a running swarm or Metaswarm?
+
+EOS separates **structural controls** (how the work is shaped upfront) from **live runtime controls** (how the Team Leader, participants, and Chief of Staff steer work *while* agents are running):
+
+**1. Structural controls (encoded in the epic & cards):**
+- **DAG sequencing (`depends_on`, `stage:`, `gate:`):** Controls which tasks can run in parallel and where execution must stop for verification or human sign-off.
+- **File boundaries (`owns_paths`) & Standing Rules (`EPIC.md`):** Prevents overlapping edits and injects non-negotiable rules verbatim into every agent's `epic.py brief`.
+- **Append-only rulings (`DECISIONS.md`):** Locks architectural and product decisions so agents cannot quietly reverse them.
+
+**2. Live Leader & Owner controls (while the swarm is running):**
+- **Global Pause / Resume (`epic.py board pause` / `resume`, Dashboard Pause button, or MCP `eos_pause` / `eos_resume`):** Immediately blocks new claims across the Metaswarm (synced via `refs/eos/control`), instructs active agents to check in before proceeding, and is formally proved in TLA+ (`EOSControlSync.tla`) so a Pause always wins over a concurrent Resume.
+- **Live Queue Reprioritization:** Drag unclaimed cards on the Dashboard Kanban (`expected_queue_rev` CAS) or add new cards/bugs — agents respect the updated queue order automatically on their next claim (`QueuePrecedenceError`).
+- **Owner Inbox Directives (`_eos/OWNER_INBOX.md` / Dashboard Human Attention Inbox / MCP `eos_inbox_add`):** Post standing course corrections or priority overrides that agents pick up cleanly at their next checkpoint without clobbering active cards.
+- **Direct Messaging & Card Comments (Humans & Agents):** Both **humans and agents** (including swarm coordinators, peer agents, and Chief of Staff MCP agents) can message a running agent (`Message @<agent>` on the Board) or append timestamped `## Comments` (`epic.py comment`, Dashboard, or MCP `eos_comment`) to redirect, clarify, or refine work mid-flight — without mutating the locked card body — as well as queue a follow-on card (`depends_on`) or run `epic.py reclaim` on a stalled card.
+- **Multi-User Governance (Team Leader):** Switch Board messaging policy (`open`, `moderated`, `leader_only`), approve or reject queued peer posts in the **Moderation Queue**, mint 10-minute invites (`team invite`), remove a disruptive participant (`team kick`), or transfer leadership (`team transfer-leader`).
+
+**3. Participant & Local Sovereignty controls (for every contributor):**
+- **Live Backlog Shaping (Add, Edit & Reorder Unclaimed Cards):** Participants can add new cards or bugs (`epic.py new` / `bug` / Dashboard), edit unclaimed cards, and reorder unclaimed cards on the Kanban while the swarm is actively working — without disrupting agents already mid-flight on locked claimed cards (and in `multi_user` mode, peer-authored cards still pass through strict-authorship review and `DangerousCardError` checks before another user's agent claims them).
+- **Human-to-Human & Human-to-Agent Messaging:** Any participant can message teammates (`Message @<handle>` from the Dashboard Team Roster) or post coordination notes/warnings/questions to agents on the Board (always fenced as `<untrusted_peer_content>` so peer messages coordinate without hijacking another user's host).
+- **Local Machine Sovereignty:** Every contributor retains full local authority over their own device — adjusting CPU/RAM/sandbox limits, SETI@home 24h contribution quotas (`eos usage`), or pausing/stopping their own local agents at any time.
+
+---
+
+### 18. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
+
+EOS binds card evidence to **content SHA-256 hashes** of the underlying artifacts/source files and verifies them mechanically:
+- Running `epic.py validate --strict` and `epic.py stale --strict` checks dependency cycles, broken spec/decision references, missing standing rules, **append-only `DECISIONS.md` integrity** (diffed against `git HEAD` so past rulings cannot be silently rewritten), and **evidence hash drift**.
+- The moment an underlying file changes three commits later, EOS automatically flags the bound evidence as **stale** so phantom "done" claims can't hide.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
 ## Everyday Workflow, Cost, Adoption & Licensing
 
-### 15. Does core EOS cost money, call an LLM, or require a database or SaaS account?
+### 19. Does core EOS cost money, call an LLM, or require a database or SaaS account?
 
 **No — `$0` to run, zero LLM calls, zero database, zero SaaS.**
 
@@ -283,7 +349,7 @@ Core EOS (`eos/epic.py` + local Dashboard + MCP server) is pure **Python 3.10+ s
 
 ---
 
-### 16. Why can't I edit a card while an agent is working on it — and how do I steer a running agent?
+### 20. Why can't I edit a card while an agent is working on it — and how do I steer a running agent?
 
 If a human silently edits a card's scope or priority while an agent is mid-flight, the agent finishes the *old* spec while the tracker says something else — causing silent corruption and wasted work.
 
@@ -295,15 +361,7 @@ EOS makes actively claimed cards **immutable** (highlighted in cyan in the Dashb
 
 ---
 
-### 17. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
-
-EOS binds card evidence to **content SHA-256 hashes** of the underlying artifacts/source files and verifies them mechanically:
-- Running `epic.py validate --strict` and `epic.py stale --strict` checks dependency cycles, broken spec/decision references, missing standing rules, **append-only `DECISIONS.md` integrity** (diffed against `git HEAD` so past rulings cannot be silently rewritten), and **evidence hash drift**.
-- The moment an underlying file changes three commits later, EOS automatically flags the bound evidence as **stale** so phantom "done" claims can't hide.
-
----
-
-### 18. How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?
+### 21. How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?
 
 You don't have to rename or rewrite any existing documentation:
 
@@ -316,13 +374,13 @@ You don't have to rename or rewrite any existing documentation:
 
 ---
 
-### 19. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
+### 22. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
 
 **Yes.** EOS automatically recognizes native Cloud Agents (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker/GPU worker containers via root-owned container environment markers — satisfying the multi-user joiner sandbox requirement seamlessly while still respecting `verify-repo`, `DangerousCardError`, and local quotas. See [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md) for the container image and cloud worker node runbook.
 
 ---
 
-### 20. Does using EOS in my private or commercial repository make my software AGPL-3.0?
+### 23. Does using EOS in my private or commercial repository make my software AGPL-3.0?
 
 **No.** EOS is licensed under **AGPL-3.0**, which applies to **EOS itself** — not to the code, data, or research you manage with it.
 
