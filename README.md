@@ -10,11 +10,10 @@
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in v0.8 (`v0.8.0`)**
-> - **Out-of-Repo Global Trusted CLI & Supply-Chain Trap Scanner (`EPIC_006_TRB`):** Install `~/.eos/bin/eos` and read-only `~/.eos/trusted/` (`0444`) from official `novaspivack/eos` via `scripts/install_global.py` (never execute vendored `<repo>/eos/epic.py` on external repos), install [`instructions/EOS_GLOBAL_SAFETY_RULE.md`](instructions/EOS_GLOBAL_SAFETY_RULE.md) into global agent rules, and run `eos verify-repo --strict` to catch tampered manifests, Git hooks/filters, `.vscode/tasks.json` `folderOpen` auto-run, `.devcontainer` host `initializeCommand` / `$HOME` mounts, rogue MCP servers, and rule-override or invisible Unicode tag injections (`TamperedRepoError`, exit `3`).
-> - **Mandatory-by-Default Joiner Container Sandbox, Kernel Cgroup Throttling & Cloud Nodes (`eos sandbox`):** `solo` mode and `team.leader` keep zero friction; non-leader collaborators joining a `multi_user` Metaswarm run inside an isolated container (`SandboxRequiredError` by default; `eos sandbox shell | run | init-devcontainer`, [`examples/zero-trust-sandbox/`](examples/zero-trust-sandbox/README.md)) enforcing `--cap-drop=ALL`, `--network=none`, kernel CFS `--cpus`/`--memory`, and BLAS/OpenMP/MKL/Rayon/Go thread throttles so even hardcoded `multiprocessing.Pool(64)` cannot crash host machines (explicit human opt-out via `eos trust allow-unsandboxed --ack-host-risk`). Native **Cloud Agents (Grok Build / Cursor Cloud, Codex Cloud, Codespaces)** and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are recognized automatically via root-owned container markers.
-> - **Provenance-Hardened Invites, Peer Firewall & SETI@home Anti-Freeloading Quotas (`eos usage`):** `team join` runs `verify_repo_security()`, sets conservative `standard` caps and `require_sandbox: true`, and disables `--accept-remote-card`. `DangerousCardError` blocks high-risk/protected-path peer cards, peer board messages carry a non-authoritative firewall banner (`peer_cannot_authorize_execution: true`), and `.eos-local/usage_ledger.json` + Dashboard Governance enforce rolling 24h contribution quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd` -> `QuotaExceededError`).
-> - **Built on v0.7 Foundations:** Loopback-only zero-CDN Dashboard, signed sibling Git refs (`refs/eos/users/<handle>` + `refs/eos/control`), `QueuePrecedenceError` + `claim_epoch` CAS, 4-signal `reclaim`, Chronology, Perf-3 caching, and TLA+ / Lean 4 / AST formal verification. See [CHANGELOG.md](CHANGELOG.md).
+> **What's New in v0.9 (`v0.9.0`)**
+> - **Native Zero-Dependency MCP Server for Chief of Staff & Agentic Orchestrators (`EPIC_007_MCP`):** Connect a Chief of Staff (CoS) agent in **Claude Desktop, Antigravity, Claude Code, Codex, Grok Build (Cursor)**, or any MCP client directly to any EOS repo over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) with **zero new dependencies**. Generate user client config in one command (`~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos`), read live Metaswarm status/presence, "card it" (tasks, bugs, ideas, CRM follow-ups), drop non-blocking Owner Inbox directives, post to the Board, or hit emergency Pause (`eos_pause` / `eos_resume`).
+> - **Least-Privilege Profiles & Formally Verified Zero-Trust Boundaries:** Three profiles (`readonly`, `cos` default, `full`) governed by `evaluate_mcp_tool_gate` and exported to the 4th Lean 4 proof module (`McpProfileMatrix.lean`, `0 sorry`). Register via user-local `~/.eos/bin/eos` (never untrusted repo `.mcp.json`); human-only security escapes (`trust approve --allow-protected-paths`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) are **never** exposed over MCP, and `<untrusted_peer_content>` fencing stays enforced.
+> - **Built on v0.8 Zero-Trust & v0.7 Foundations:** Out-of-repo `~/.eos/bin/eos` + `verify-repo --strict`, mandatory-by-default joiner OCI sandboxing (`eos sandbox`) + kernel CFS/thread throttles, SETI@home quotas (`eos usage`), loopback-only zero-CDN Dashboard, signed sibling Git refs, `QueuePrecedenceError` + `claim_epoch` CAS, and TLA+ / Lean 4 / AST formal verification. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -24,14 +23,15 @@
 2. [Quick Start (2 Minutes)](#quick-start-2-minutes)
 3. [Core Vocabulary & Operating Model](#core-vocabulary--operating-model)
 4. [Metaswarms, Multi-IDE & Multi-User Security](#metaswarms-multi-ide--multi-user-security)
-5. [Dashboard Tour & Live Interactive Showcase](#dashboard-tour--live-interactive-showcase)
-6. [Formal Verification & Engineering Guardrails](#formal-verification--engineering-guardrails)
-7. [Agent Instructions, Operating Rules & Dashboard Chat](#agent-instructions-operating-rules--dashboard-chat)
-8. [Optional Theory & Reasoning Module](#optional-theory--reasoning-module)
-9. [Documentation & Examples](#documentation--examples)
-10. [Operational Boundaries](#operational-boundaries)
-11. [Contributing, Security & Multi-Agent Credits](#contributing-security--multi-agent-credits)
-12. [License](#license)
+5. [Native MCP Server for Chief of Staff & Agentic Orchestrators (v0.9.0)](#native-mcp-server-for-chief-of-staff--agentic-orchestrators-v090)
+6. [Dashboard Tour & Live Interactive Showcase](#dashboard-tour--live-interactive-showcase)
+7. [Formal Verification & Engineering Guardrails](#formal-verification--engineering-guardrails)
+8. [Agent Instructions, Operating Rules & Dashboard Chat](#agent-instructions-operating-rules--dashboard-chat)
+9. [Optional Theory & Reasoning Module](#optional-theory--reasoning-module)
+10. [Documentation & Examples](#documentation--examples)
+11. [Operational Boundaries](#operational-boundaries)
+12. [Contributing, Security & Multi-Agent Credits](#contributing-security--multi-agent-credits)
+13. [License](#license)
 
 ---
 
@@ -147,7 +147,8 @@ EOS uses a compact vocabulary shared by humans and AI agents:
 | **Zero Database, Zero Lock-In** | Pure Python 3.10+ stdlib + `PyYAML`. Every epic, card, decision, and inbox directive is plain text committed alongside your code. |
 | **Cross-Chat, Cross-Tool & Cross-Device Metaswarms** | Independent agent swarms running in **separate chats inside the same app** (e.g., multiple Antigravity `/swarm` chats), across **different coding tools** (Antigravity, Claude Code, Codex, Grok Build), or across **teammates' devices and cloud container nodes** collaborate live via atomic file-scope reservations, threaded board messaging, signed Git refs, prompt-injection fencing, and Leader invites/kick — with zero cloud backend. |
 | **Zero-Trust Supply Chain, Joiner Sandboxing & SETI@home Quotas** | Zero friction in `solo` mode or for `team.leader`; when joining an external multi-user Metaswarm, EOS protects your host and token budget via an out-of-repo global CLI (`~/.eos/bin/eos`), `verify-repo` cryptographic hash + Git/IDE/MCP/DevContainer/Unicode trap scanning, mandatory-by-default hardened OCI/Cloud-Agent container sandboxing (`--cap-drop=ALL`, read-only `.eos-local/`, kernel CFS `--cpus`/`--memory` + thread-pool caps), `DangerousCardError` hard blocks, non-authoritative peer message firewalls, and rolling 24h **SETI@home** contribution quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd`). |
-| **Formally Verified Concurrency & Security Gates** | Machine-checked **TLA+ / TLC** models (`2.9M+` states proving zero nested-lock deadlocks and fail-safe pause dominance), **33 zero-`sorry` Lean 4 theorems** auto-exported directly from live Python (governance RBAC, control-merge lattice, and the 384-state Zero-Trust Claim Gate), `<1s` static AST hygiene ratchets, and 6-process chaos simulation — with zero runtime dependencies added to consumer `eos/` installs. |
+| **Native Zero-Dependency MCP Server (`v0.9.0`)** | Connect Chief of Staff (CoS) and orchestrator agents in Claude Desktop, Antigravity, Claude Code, Codex, or Grok Build (Cursor) over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) using pure Python stdlib + `PyYAML`, governed by three least-privilege profiles (`readonly`, `cos` default, `full`) and out-of-repo `~/.eos/bin/eos` user registration. |
+| **Formally Verified Concurrency & Security Gates** | Machine-checked **TLA+ / TLC** models (`2.9M+` states proving zero nested-lock deadlocks and fail-safe pause dominance), **zero-`sorry` Lean 4 theorems** across four auto-exported modules (`GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, and the v0.9.0 `McpProfileMatrix.lean`), `<1s` static AST hygiene ratchets, and 6-process chaos simulation — with zero runtime dependencies added to consumer `eos/` installs. |
 | **Model-Agnostic & Zero API Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent runs on its own model and operates directly on EOS files via `eos/epic.py`. |
 | **Mechanical Guardrails (`validate --strict`)** | Catches dependency cycles, broken spec/decision references, stale hash-bound evidence, missing standing rulings, and edited append-only decisions before checkpointing. |
 | **Crash-Safe Atomic Writes & Single-Lock CAS** | `framework/_atomic.py` uses same-directory `mkstemp` + `fsync` + `os.replace` with advisory POSIX `flock` locking, strict non-nested lock ordering (`epic_lock` never nested with `board_lock`), and `expected_queue_rev` Kanban CAS. |
@@ -227,6 +228,58 @@ python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 - **Mandatory-by-Default Joiner Container Sandbox & Kernel Core/RAM Throttling (`eos sandbox` + [`examples/zero-trust-sandbox/`](examples/zero-trust-sandbox/README.md)):** Non-leader collaborators in `joined_multi_user` repositories trigger `SandboxRequiredError` outside verified containers unless a human explicitly opts out (`eos trust allow-unsandboxed --ack-host-risk`, reversible with `eos trust require-sandbox`; inspect via `eos trust status`). `build_docker_run_args()` enforces `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--pids-limit=256`, `--network=none`, kernel CFS `--cpus` and `--memory` limits from `.eos-local/device_profile.json`, and BLAS/OpenMP/MKL/Rayon/Go thread-pool throttles so hardcoded `multiprocessing.Pool(64)` cannot starve or crash your laptop (`--local-nice` applies `nice -n 10` for opted-out local runs).
 - **Cloud Agents & Elastic Cloud Docker / GPU Metaswarm Worker Nodes:** Because **Grok Build (Cursor Cloud Agents)**, **OpenAI Codex Cloud**, **GitHub Codespaces**, and **cloud Docker / Kubernetes GPU pods** run inside Linux OCI containers, `detect_sandbox_environment()` recognizes their root-owned container markers natively (`/.eos-sandbox-verified`, `/.dockerenv`, `/run/.containerenv`, Linux cgroups) while rejecting spoofable env vars (`DEVCONTAINER=1`). Elastic cloud or GPU containers can run `eos verify-repo --strict`, `eos team join`, and `eos device detect` to contribute `heavy`/`gpu` capacity safely over per-node sibling Git refs (`refs/eos/users/<node-handle>`).
 - **Non-Authoritative Peer Firewall, `DangerousCardError` & SETI@home Anti-Freeloading Quotas:** Peer board messages carry `peer_cannot_authorize_execution: true` and a non-authoritative banner inside `<untrusted_peer_content>`, `DangerousCardError` blocks protected-path or high-risk peer cards (human-only `--allow-protected-paths` / `--allow-high-risk`), and `.eos-local/usage_ledger.json` (`0600`) + Dashboard Governance enforce rolling 24h caps (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd` -> `QuotaExceededError`, human-only `--override-quota`).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Native MCP Server for Chief of Staff & Agentic Orchestrators (v0.9.0)
+
+EOS v0.9.0 (`EPIC_007_MCP`) ships a **native, zero-dependency Model Context Protocol (MCP) server** (`framework/eos_mcp.py`, invoked via `eos mcp serve`) over local `stdio` JSON-RPC 2.0. Any MCP-capable assistant — **Claude Desktop**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, or a custom orchestrator — can serve as your **Chief of Staff (CoS)** across active repositories without installing Node, Docker, or any third-party MCP SDK.
+
+### What Your Chief of Staff Agent Can Do Over MCP
+
+- **Read live Metaswarm status & presence:** Inspect active epics, ready cards, blockers, live multi-IDE sessions, trust status, and rolling 24h usage via tools (`eos_overview`, `eos_ready`, `eos_board_snapshot`, `eos_trust_status`, `eos_usage_show`) or MCP resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`).
+- **"Card it" cleanly in one call:** Turn decisions, follow-ups, ideas, CRM items, or bugs into durable cards (`eos_new_card`, `eos_bug`, `eos_comment`) without touching raw YAML.
+- **Steer running swarms without clobbering locks:** Drop non-blocking Owner Inbox directives (`eos_inbox_add`, `eos_inbox_ack`), message coordinators on the Cross-Session Board (`eos_board_post`), or hit emergency Pause/Resume (`eos_pause`, `eos_resume`) and run `eos_checkpoint`.
+- **Start fast with built-in CoS prompts:** Request `cos_daily_briefing` or `cos_triage_queue` via `prompts/get` to synthesize overnight swarm output into an actionable morning briefing.
+
+### 1-Command Client Setup
+
+Generate a ready-to-paste client configuration pointing to your out-of-repo Global Trusted CLI (`~/.eos/bin/eos`):
+
+```sh
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+```
+
+Paste the generated block into your user MCP client configuration (for example Claude Desktop, Antigravity, Claude Code, or Cursor):
+
+```json
+{
+  "mcpServers": {
+    "eos": {
+      "command": "~/.eos/bin/eos",
+      "args": ["--repo", "/path/to/repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
+    }
+  }
+}
+```
+
+*(Pass `--client claude|antigravity|cursor|generic` to tailor formatting; if `~/.eos/bin/eos` is not installed yet, `mcp config` falls back to `python3 <tool_path>` for your trusted local checkout.)*
+
+### Least-Privilege Profiles & Zero-Trust Boundaries
+
+Every `tools/call` passes through `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/` → `McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
+
+| Profile | Permitted Tool Tiers | Intended Role |
+| :--- | :--- | :--- |
+| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`) | Status dashboards, morning briefings, and read-only audits |
+| **`cos`** *(default)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`) | Chief of Staff orchestration — carding work, inbox directives, board coordination, pause/resume |
+| **`full`** | `read` + `cos_write` + `execution_claim` (`eos_claim`, `eos_release`) | Execution agents inside an authorized workspace (still enforces every claim gate) |
+
+- **User-registered, never repo-auto-run:** Register EOS MCP in your **user-level** client config pointing at `~/.eos/bin/eos`. Never auto-run MCP servers from an untrusted repository's `.mcp.json` (which `eos verify-repo` flags as a supply-chain trap).
+- **Human-only escapes are NEVER exposed over MCP:** Security overrides (`trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) never appear in `tools/list` and are unconditionally denied in `tools/call` (`deny_human_only`).
+- **Prompt-injection fencing & claim gates stay intact:** Peer board messages and peer-authored cards returned by `eos_board_snapshot` and `eos_card_read` retain `<untrusted_peer_content>` delimiters and `peer_cannot_authorize_execution: true`, and `eos_claim` keeps `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` 100% enforced.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -342,7 +395,7 @@ Two independent Antigravity `/swarm` sessions (`S4-01` and `S4-02`) launched wit
 | Layer | Scope & Proof Artifact | Verified Result |
 | :--- | :--- | :--- |
 | **TLA+ / TLC Concurrency Models** | [`formal/tla/`](formal/tla/) + [`scripts/run_tlc.py`](scripts/run_tlc.py) (`EOSClaimReorder.tla`, `EOSControlSync.tla`) | **`EOSClaimReorder_Fixed.cfg`:** `11,448` distinct states **PASS** (`0` violations across `NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`); `_Buggy` catches `NoNestedLockDeadlock` in `78` states.<br>**`EOSControlSync_Fixed.cfg`:** `2,922,408` distinct states **PASS** (`0` violations across `PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`); `_Buggy` catches `PauseBeatsConcurrentResume` in `1,941` states. |
-| **Lean 4 Finite Decision Matrix Proofs** | [`formal/lean/`](formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](scripts/export_eos_tables_to_lean.py) | Auto-exports live Python governance (`45`-arm `evaluateMessaging`, moderation/pause/team RBAC), causal control-merge / card-lifecycle lattices (`ControlLattice.lean`), and the v0.8.0 **Zero-Trust Claim Gate** (`384`-arm `ZeroTrustClaimMatrix.lean`: asymmetric joiner sandboxing, `DangerousCardError`, consent non-bypassability, and SETI@home quotas) directly from `framework/` with `--check` CI drift gate and **33 machine-checked `decide` theorems** (**`0 sorry`**, **`0 axiom`**, zero Mathlib). |
+| **Lean 4 Finite Decision Matrix Proofs** | [`formal/lean/`](formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](scripts/export_eos_tables_to_lean.py) | Auto-exports live Python governance (`45`-arm `evaluateMessaging`, moderation/pause/team RBAC), causal control-merge / card-lifecycle lattices (`ControlLattice.lean`), the v0.8.0 **Zero-Trust Claim Gate** (`384`-arm `ZeroTrustClaimMatrix.lean`), and the v0.9.0 **MCP Profile Gate** (`McpProfileMatrix.lean` via `evaluate_mcp_tool_gate`) directly from `framework/` with `--check` CI drift gate and machine-checked `decide` theorems (**`0 sorry`**, **`0 axiom`**, zero Mathlib). |
 | **Static AST & Hygiene Ratchets** | [`scripts/check_eos_invariants.py`](scripts/check_eos_invariants.py) | `<1s` pure-stdlib AST checks on every PR enforcing zero-dep imports, dangerous API bans (`eval`/`exec`/`pickle`/shell=`True`/unsafe `yaml.load`), zero nested `epic_lock` + `board_lock`, zero CDN/XSS UI assets, invisible Unicode tag bans (`U+E0000..U+E007F`), core instruction rule isolation, public secret/local-path hygiene, and TLA+/Lean sync. |
 | **Stateful Chaos Fuzzing & 6-Coordinator Metaswarm Sim** | [`tests/test_chaos_and_sim.py`](tests/test_chaos_and_sim.py) + [`examples/collision-lab/metaswarm_sim.py`](examples/collision-lab/metaswarm_sim.py) | `256`-op deterministic trace fuzzer (`seed=17` & `seed=42`) + Node UI reducer/XSS/chronology fuzzer (`120` XSS/URL payloads, `200` `fetchSeq` checks, `120` chronology merges) + **6 real OS worker processes** concurrently racing claims/reorders/pause/sync (`623` ops, `0` violations) + **50-epic / 1,500-card `--scale-bench`** (`claim p95 19.6ms`, `warm snapshot p95 25.8ms`, `board poll p95 0.36ms`, `archive search p95 4.9ms`). |
 
@@ -430,7 +483,7 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 - [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md) — Zero-trust container sandbox image, kernel CFS throttling & cloud GPU worker node guide
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
 - [.github/workflows/formal.yml](.github/workflows/formal.yml) — Formal Verification & Metaswarm Chaos CI workflow
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.8.0`)
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.9.0`)
 
 [↑ Back to Top](#table-of-contents)
 
@@ -452,7 +505,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 EOS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using EOS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, EOS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v0.8.0 (core engine, Dashboard, security hardening, queue-sync, formal verification, and zero-trust joiner sandboxing).
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v0.9.0 (core engine, Dashboard, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, and native MCP server).
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

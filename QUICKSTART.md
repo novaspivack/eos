@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v0.8.0`)
+# EOS Quick Start (2 Minutes — `v0.9.0`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes — with zero databases, zero API keys, and crash-safe multi-agent coordination.
 
@@ -108,5 +108,31 @@ python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/conf
 ```
 
 - Native **Cloud Agents** (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are recognized automatically via root-owned container markers. See [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md) and [SECURITY.md](SECURITY.md).
+
+---
+
+## 6. Connect a Chief of Staff Agent via MCP (`eos mcp serve` — `v0.9.0`)
+
+Connect **Claude Desktop**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, or any MCP client to an EOS repo over local `stdio` JSON-RPC 2.0 with zero new dependencies:
+
+```sh
+# Print a ready-to-paste client config using the default least-privilege 'cos' profile
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+```
+
+Paste the generated block into your **user** MCP client config (never commit a repo-local `.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "eos": {
+      "command": "~/.eos/bin/eos",
+      "args": ["--repo", "/path/to/repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
+    }
+  }
+}
+```
+
+- **Profiles:** `readonly` (status/search/verify only), `cos` *(default — carding tasks/bugs/comments, Owner Inbox directives, Board posts, pause/resume, checkpoints)*, or `full` (adds `eos_claim` / `eos_release` with all zero-trust gates enforced). Human-only security escapes (`trust allow-unsandboxed`, `--allow-protected-paths`, `--override-quota`) are never exposed over MCP.
 
 See [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) for full details.

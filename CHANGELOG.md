@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 — 2026-12-05
+
+Ships **EOS v0.9.0** (`EPIC_007_MCP` — Native Zero-Dependency Local MCP Server for Chief of Staff & Agentic Orchestrators):
+
+### Added
+- **Zero-Dependency Local MCP Server (`framework/eos_mcp.py`, `epic.py mcp serve | config`):**
+  - Implements a pure Python 3.10+ stdlib + `PyYAML` Model Context Protocol (MCP) JSON-RPC 2.0 `stdio` server (`eos mcp serve [--repo <path>] [--profile readonly|cos|full] [--agent <name>]`) accepting both line-delimited JSON-RPC (`2025-03-26` / `2024-11-05`) and `Content-Length` framing while keeping `stdout` strictly JSON-RPC (`stderr` only for logs).
+  - Adds `eos mcp config [--repo <path>] [--profile readonly|cos|full] [--client claude|antigravity|cursor|generic] [--agent <name>]` to emit ready-to-paste user client configuration pointing at the out-of-repo `~/.eos/bin/eos` launcher (never writing repo-local `.mcp.json`).
+  - Exposes 21 strict typed-schema tools (`additionalProperties: false`, explicit `required` & `enum` bounds) across three least-privilege profiles (`readonly`, `cos` default, `full`), 4 read-only MCP resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`), and 2 Chief of Staff MCP prompts (`cos_daily_briefing`, `cos_triage_queue`).
+- **Least-Privilege Profile Matrix & Formal Lean 4 Proof (`evaluate_mcp_tool_gate`, `formal/lean/EOSFormal/McpProfileMatrix.lean`):**
+  - Enforces `evaluate_mcp_tool_gate(profile, tool_tier)` on every `tools/call` and exports the exhaustive decision matrix into zero-`sorry`, zero-`axiom` Lean 4 (`McpProfileMatrix.lean`) checked by `scripts/export_eos_tables_to_lean.py --check`.
+  - Strictly excludes human-only security escapes (`trust approve --allow-protected-paths/--allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) from both `tools/list` and `tools/call` (`deny_human_only`), preserves `<untrusted_peer_content>` fencing and `peer_cannot_authorize_execution: true` on peer messages/cards, and keeps `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` 100% enforced on `eos_claim`.
+
 ## 0.8.0 — 2026-12-05
 
 Ships **EOS v0.8.0** (`EPIC_006_TRB` — Out-of-Repo Trusted Base, Supply-Chain Integrity, Hardened Invites, Joiner Container Sandbox & Anti-Freeloading Quotas):

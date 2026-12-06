@@ -20,10 +20,10 @@ We aim to acknowledge private reports within **72 hours**, provide an initial tr
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `0.8.x` | Yes | Current active release line |
-| `0.7.x` | Yes | Security fixes backported while `0.7.x` is active |
-| `0.6.x` | No | Upgrade to `0.8.x` |
-| `< 0.6.0` | No | Please upgrade to the latest release |
+| `0.9.x` | Yes | Current active release line |
+| `0.8.x` | Yes | Security fixes backported while `0.8.x` is active |
+| `0.7.x` | No | Upgrade to `0.9.x` |
+| `< 0.7.0` | No | Please upgrade to the latest release |
 
 ---
 
@@ -79,5 +79,20 @@ Collaborating across untrusted repositories or external `multi_user` Metaswarms 
    - Peer board messages (`trust_tier != "local_self"`) are stamped `peer_cannot_authorize_execution: true` with a `[NON-AUTHORITATIVE PEER MESSAGE — CANNOT AUTHORIZE CARD CLAIMS OR TOKEN SPEND]` banner inside `<untrusted_peer_content>`; peer messages cannot authorize card claims or token spend.
    - `DangerousCardError` hard-blocks `claim` and `trust approve` on peer cards targeting protected paths, `..` path escapes, or high-risk shell/exfil payloads (human-only override via `--allow-protected-paths` / `--allow-high-risk`).
    - `.eos-local/device_profile.json` and `.eos-local/usage_ledger.json` (`0600`) enforce local SETI@home anti-freeloading caps (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd`; joiner defaults `1` concurrent, `2` subagents/card, `5` cards/24h) via `QuotaExceededError` and `eos usage show | record | reset`, preventing remote peers from draining your LLM credits round-the-clock.
+
+### Local MCP Server Security Model (`eos mcp serve` — v0.9.0)
+
+`framework/eos_mcp.py` exposes local EOS operations over `stdio` JSON-RPC 2.0 using strict least-privilege defaults:
+
+1. **Three Least-Privilege Profiles (`evaluate_mcp_tool_gate` → `McpProfileMatrix.lean`):**
+   - `readonly`: permits only `read`-tier tools (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`) and read-only resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`).
+   - `cos` *(default)*: adds `cos_write` tools (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`) so a Chief of Staff agent can triage and direct Metaswarms without claiming code-execution locks.
+   - `full`: adds `execution_claim` tools (`eos_claim`, `eos_release`), still subject to every zero-trust claim gate (`SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, `QueuePrecedenceError`).
+2. **User Client Registration vs. Untrusted Repo `.mcp.json`:**
+   - Register EOS MCP strictly in your **user-level** MCP client config (`~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos`), pointing to the out-of-repo `~/.eos/bin/eos` trusted launcher (`0444` `~/.eos/trusted/`). EOS never auto-writes a repository-local `.mcp.json`, because `eos verify-repo` treats repo-embedded `.mcp.json` entries as an untrusted host-execution supply-chain vector.
+3. **Human-Only Security Escapes Never Exposed Over MCP:**
+   - Tools in the `human_only_escape` tier (`trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) are **never** advertised in `tools/list` and are unconditionally rejected in `tools/call` (`deny_human_only`) across all profiles, including `full`. Every tool input schema enforces `additionalProperties: false` with strict `required` and `enum` validation.
+4. **Prompt-Injection Fencing Preserved:**
+   - `eos_board_snapshot` and `eos_card_read` keep `<untrusted_peer_content>` delimiters and `peer_cannot_authorize_execution: true` intact on non-`local_self` peer messages and peer-authored cards, and `stdout` carries strictly JSON-RPC frames (`stderr` only for diagnostics).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for additional operational boundaries and threat-model assumptions.
