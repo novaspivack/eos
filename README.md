@@ -6,7 +6,7 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**FAQ (30 Q&A)**](docs/FAQ.md) · [**Handbooks (13 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**FAQ (32 Q&A)**](docs/FAQ.md) · [**Handbooks (13 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
@@ -256,7 +256,8 @@ EOS v0.9.0 (`EPIC_007_MCP`) ships a **native, zero-dependency Model Context Prot
 - **Read live Metaswarm status & presence:** Inspect active epics, ready cards, blockers, live multi-IDE sessions, trust status, and rolling 24h usage via tools (`eos_overview`, `eos_ready`, `eos_board_snapshot`, `eos_trust_status`, `eos_usage_show`) or MCP resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`).
 - **"Card it" cleanly in one call:** Turn decisions, follow-ups, ideas, CRM items, or bugs into durable cards (`eos_new_card`, `eos_bug`, `eos_comment`) without touching raw YAML.
 - **Steer running swarms without clobbering locks:** Drop non-blocking Owner Inbox directives (`eos_inbox_add`, `eos_inbox_ack`), message coordinators on the Cross-Session Board (`eos_board_post`), or hit emergency Pause/Resume (`eos_pause`, `eos_resume`) and run `eos_checkpoint`.
-- **Start fast with built-in CoS prompts:** Request `cos_daily_briefing` or `cos_triage_queue` via `prompts/get` to synthesize overnight swarm output into an actionable morning briefing.
+- **Start fast with built-in CoS prompts:** Request `cos_daily_briefing`, `cos_triage_queue`, `cos_metaswarm_watchdog`, or `cos_adjudicate_conflict` via `prompts/get` to synthesize overnight swarm output into an actionable briefing or conflict adjudication plan.
+- **Outer-loop Master Orchestrator (`epic.py orchestrator`):** Zero-overhead in `solo` mode (`enabled: false` default, 1-line opt-in) and active by default in `multi_user` mode (`enabled: true`), enforcing monotonic `Master (~/.eos/master_policy.yaml) -> Parent -> Project` policy ceilings, recursive agent-leader escalation trees terminating at Root Human Owner Inbox, deterministic worktree conflict adjudication, circuit-breaker auto-pauses, and Skeptic QA audits. See [Metaswarm Master Orchestrator Handbook](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 ### 1-Command Client Setup
 
@@ -294,12 +295,12 @@ Every `tools/call` passes through `evaluate_mcp_tool_gate(profile, tool_tier)` �
 
 | Profile | Permitted Tool Tiers | Intended Role |
 | :--- | :--- | :--- |
-| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`) | Status dashboards, morning briefings, rule-conflict & sentinel audits, and read-only checks |
-| **`cos`** *(default)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`) | Chief of Staff orchestration — carding work, inbox directives, board coordination, pause/resume, overnight swarm chaining sentinels |
+| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`) | Status dashboards, morning briefings, rule-conflict, sentinel & Master Orchestrator watchdog audits, and read-only checks |
+| **`cos`** *(default)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) | Chief of Staff orchestration — carding work, inbox directives, board coordination, pause/resume, overnight swarm chaining sentinels, conflict adjudication, Skeptic QA |
 | **`full`** | `read` + `cos_write` + `execution_claim` (`eos_claim`, `eos_release`) | Execution agents inside an authorized workspace (still enforces every claim gate) |
 
 - **User-registered, never repo-auto-run:** Register EOS MCP in your **user-level** client config pointing at `~/.eos/bin/eos`. Never auto-run MCP servers from an untrusted repository's `.mcp.json` (which `eos verify-repo` flags as a supply-chain trap).
-- **Human-only escapes are NEVER exposed over MCP:** Security overrides (`trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) never appear in `tools/list` and are unconditionally denied in `tools/call` (`deny_human_only`).
+- **Human-only escapes are NEVER exposed over MCP:** Security overrides (`trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, `sandbox shell/run`) never appear in `tools/list` and are unconditionally denied in `tools/call` (`deny_human_only`).
 - **Prompt-injection fencing & claim gates stay intact:** Peer board messages and peer-authored cards returned by `eos_board_snapshot` and `eos_card_read` retain `<untrusted_peer_content>` delimiters and `peer_cannot_authorize_execution: true`, and `eos_claim` keeps `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` 100% enforced.
 
 [↑ Back to Top](#table-of-contents)
@@ -501,9 +502,9 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 
 ## Documentation & Examples
 
-- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (30 Q&A covering collisions, laptop crashes/reclaim, local vs. cross-device Metaswarms, optional vs. invited multi-user workflows, `MASTER_ORCHESTRATION.md`/`DECISIONS.md`/`STATE.md`, review gates, live controls & overnight chaining sentinels, agentic memory & multi-user rule conflict resolution, zero-trust security, Chief of Staff MCP, cost & licensing)
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (32 Q&A covering collisions, soft vs. strict worktree locks & merge conflict adjudication, Master Orchestrator & recursive swarm trees, laptop crashes/reclaim, local vs. cross-device Metaswarms, optional vs. invited multi-user workflows, `MASTER_ORCHESTRATION.md`/`DECISIONS.md`/`STATE.md`, review gates, live controls & overnight chaining sentinels, agentic memory & multi-user rule conflict resolution, zero-trust security, Chief of Staff MCP, public status widgets, cost & licensing)
 - **[docs/handbooks/README.md](docs/handbooks/README.md)** — **Operational Handbooks & Runbooks (13 step-by-step guides):**
-  - [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Metaswarm Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
+  - [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Metaswarm Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Metaswarm Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
   - [EOS Best Practices & Crucibles](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification (TLA+ / Lean 4)](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery Runbook](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Rules & Conflict Linter Deep Dive](docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [Demo Project & Collision Lab](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
   - [Research & Theory Module](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [CRM, Outreach & Ops](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Knowledge Base & Non-Code Repos](docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)
 - [QUICKSTART.md](QUICKSTART.md) — 2-minute standalone CLI & Dashboard walkthrough

@@ -1,0 +1,1704 @@
+"""Pure-stdlib Metaswarm Master Orchestrator, Monotonic Policy Engine & Recursive Escalation Tree.
+
+Implements ``EPIC_014_ORC`` using ONLY Python 3.10+ stdlib, PyYAML (via ``eos_config``),
+and sibling EOS modules:
+
+1. **Tool-agnostic defaults & kill-switch:**
+   - ``multi_user`` mode: ``orchestrator.enabled`` defaults to ``True`` with conservative defaults.
+   - ``solo`` mode: ``orchestrator.enabled`` defaults to ``False`` (zero overhead, 1-line opt-in).
+   - Explicit ``orchestrator.enabled: false`` acts as an immediate 1-switch kill-switch.
+
+2. **Monotonic Policy Inheritance (``Master -> Parent -> Project``):**
+   - Optional user-level Master Policy (``~/.eos/master_policy.yaml``, env override
+     ``EOS_MASTER_POLICY_PATH``) merged with optional Parent Policy and repo-level
+     Project Policy (``orchestrator:`` in ``eos_repo_config.yaml``).
+   - Strict monotonic meet on the authority lattice
+     ``escalate_and_wait < decide_and_notify < auto_decide``.
+   - Non-delegable Root Human Escapes (``accept-application``, ``decline-application``,
+     ``team kick``, ``team leave``, ``trust revoke``, ``trust approve``,
+     ``allow-unsandboxed``, ``override-quota``, ``sandbox_shell``, ``sandbox_run``,
+     destructive deletes, external spend/deploys) are ALWAYS pinned to
+     ``escalate_and_wait`` and bypass all intermediate agents straight to Root Human.
+
+3. **Recursive Hierarchical Tree of Swarms & Metaswarms:**
+   - Supports ``leader_type: human | agent`` and ``escalation_target: human | parent_orchestrator``.
+   - Parent agent sub-leaders may resolve escalations ONLY within their own effective
+     monotonic ceiling (``min_authority(master, parent_project)``); otherwise items bubble up.
+   - Enforces ``max_escalation_depth`` (default ``3``) and cycle detection via visited
+     ``escalation_chain`` IDs, guaranteeing termination at the Root Human Owner Inbox.
+
+4. **Watchdog Tick, Deterministic Worktree Adjudication & Skeptic QA:**
+   - ``orchestrator_status``, ``effective_policy``, ``orchestrator_tick``
+   - ``adjudicate_conflict`` (``dependency order -> priority -> diff blast radius -> claim age``,
+     escalating semantic ties)
+   - ``skeptic_audit`` (fresh evidence, acceptance criteria, closed remaining, recorded test runs)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+try:
+    import eos_board
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_board
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+try:
+    import eos_sentinel
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_sentinel
+
+try:
+    import eos_trust
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_trust
+
+try:
+    import epic as epic_mod
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import epic as epic_mod
+
+try:
+    import streams as streams_mod
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import streams as streams_mod
+
+
+AUTHORITY_LEVELS: tuple[str, ...] = (
+    "escalate_and_wait",
+    "decide_and_notify",
+    "auto_decide",
+)
+AUTHORITY_RANK: dict[str, int] = {
+    "escalate_and_wait": 0,
+    "decide_and_notify": 1,
+    "auto_decide": 2,
+}
+
+# Canonical non-delegable Root Human Escapes (normalized with underscores).
+_CANONICAL_HUMAN_ONLY_ESCAPES: frozenset[str] = frozenset(
+    {
+        "accept_application",
+        "decline_application",
+        "team_kick",
+        "team_leave",
+        "trust_revoke",
+        "trust_approve",
+        "allow_unsandboxed",
+        "override_quota",
+        "sandbox_shell",
+        "sandbox_run",
+        "destructive_delete",
+        "destructive_deletes",
+        "external_spend",
+        "external_deploy",
+        "external_spend_deploy",
+        "external_spend_deploys",
+    }
+)
+
+DEFAULT_AUTHORITY_MATRIX: dict[str, str] = {
+    # Tier 1: auto_decide
+    "priority_tiebreak": "auto_decide",
+    "stale_claim_reclaim": "auto_decide",
+    "worktree_merge_order": "auto_decide",
+    "skeptic_spot_check": "auto_decide",
+    "resequence_unblocked": "auto_decide",
+    "emit_sentinel": "auto_decide",
+    # Tier 2: decide_and_notify
+    "circuit_breaker_pause": "decide_and_notify",
+    "regression_bug_card": "decide_and_notify",
+    "draft_decision_amendment": "decide_and_notify",
+    # Tier 3: escalate_and_wait
+    "semantic_merge_tie": "escalate_and_wait",
+    "scope_change": "escalate_and_wait",
+    "locked_lean_stmt": "escalate_and_wait",
+    "membership_security": "escalate_and_wait",
+    "spend_quota_breach": "escalate_and_wait",
+}
+
+DEFAULT_CIRCUIT_BREAKER: dict[str, Any] = {
+    "max_consecutive_ci_failures": 3,
+    "protected_path_edit_tripwire": True,
+    "max_tamper_alerts": 2,
+    "stall_timeout_minutes": 60,
+    "auto_pause_on_trip": True,
+}
+
+DEFAULT_SKEPTIC_CONFIG: dict[str, Any] = {
+    "reopen_on_defect": True,
+    "open_bug_on_defect": True,
+    "require_acceptance_section": True,
+    "require_test_run_record": True,
+    "require_fresh_evidence": True,
+}
+
+_TEST_SIGNAL_RE = re.compile(
+    r"\b(?:pytest|unittest|test(?:s|ed|ing)?|pass(?:ed|ing)?|verified|verify|"
+    r"check_eos_invariants|lake\s+build|exit\s+0|cleanly|audit\s+pass)\b",
+    re.IGNORECASE,
+)
+_UNCHECKED_BOX_RE = re.compile(r"^\s*[-*]\s*\[\s\]\s+", re.MULTILINE)
+_NON_EMPTY_PLACEHOLDER_RE = re.compile(
+    r"^(?:none|n/a|na|tbd|todo|complete|completed|done|_none\._|-|_)\.?$",
+    re.IGNORECASE,
+)
+_SEVERITY_RANK: dict[str, int] = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _normalize_action_name(action: str) -> str:
+    clean = re.sub(r"[\s\-/]+", "_", str(action or "").strip().lower())
+    clean = re.sub(r"_+", "_", clean).strip("_")
+    if clean.startswith("eos_") and clean[4:] in _CANONICAL_HUMAN_ONLY_ESCAPES:
+        return clean[4:]
+    return clean
+
+
+def is_root_human_escape(action: str) -> bool:
+    """Return True iff ``action`` is a non-delegable Root Human Escape."""
+    norm = _normalize_action_name(action)
+    if norm in _CANONICAL_HUMAN_ONLY_ESCAPES:
+        return True
+    for esc in ("destructive_delete", "external_spend", "external_deploy"):
+        if norm.startswith(esc):
+            return True
+    return False
+
+
+def _normalize_authority(raw: Any, *, default: str = "escalate_and_wait") -> str:
+    val = str(raw or "").strip().lower()
+    if val in AUTHORITY_RANK:
+        return val
+    return default
+
+
+def min_authority(a: str, b: str) -> str:
+    """Monotonic meet on ``escalate_and_wait < decide_and_notify < auto_decide`` (fail-closed)."""
+    na = _normalize_authority(a, default="escalate_and_wait")
+    nb = _normalize_authority(b, default="escalate_and_wait")
+    return na if AUTHORITY_RANK[na] <= AUTHORITY_RANK[nb] else nb
+
+
+def _pos_int(raw: Any, default: int) -> int:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        parsed = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(1, parsed)
+
+
+def _discover_epics(repo_root: Path) -> list[epic_mod.Epic]:
+    root = Path(repo_root).expanduser().resolve()
+    epics: list[epic_mod.Epic] = []
+    seen: set[Path] = set()
+    if (root / "_eos" / "work").is_dir():
+        try:
+            root_ep = epic_mod.load_epic(root)
+            seen.add(root_ep.root.resolve())
+            epics.append(root_ep)
+        except Exception:
+            pass
+    for ep in epic_mod._iter_repo_epics_for_board(root):
+        resolved = ep.root.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            epics.append(ep)
+    return epics
+
+
+def _resolve_target_epics(repo_root: Path, epic_arg: str | Path | None = None) -> list[epic_mod.Epic]:
+    root = Path(repo_root).expanduser().resolve()
+    if not epic_arg:
+        return _discover_epics(root)
+    raw = str(epic_arg).strip()
+    cand = Path(raw).expanduser()
+    resolved = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
+    if (resolved / "_eos").is_dir() or (resolved.name == "_eos" and resolved.is_dir()):
+        return [epic_mod.load_epic(resolved)]
+    norm = raw.rstrip("/")
+    for ep in _discover_epics(root):
+        if ep.name == norm or ep.root.name == norm or ep.display(ep.root).rstrip("/") == norm:
+            return [ep]
+    raise epic_mod.EosError(f"Epic {raw!r} not found under {root}")
+
+
+def _resolve_parent_repo_path(repo_root: Path, raw_parent: str | None) -> Path | None:
+    if not raw_parent or not str(raw_parent).strip():
+        return None
+    cand = Path(str(raw_parent).strip()).expanduser()
+    resolved = cand.resolve() if cand.is_absolute() else (Path(repo_root).expanduser().resolve() / cand).resolve()
+    return resolved
+
+
+def _load_layer_raw(raw: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    if isinstance(raw.get("orchestrator"), dict) and "authority_matrix" not in raw and "enabled" not in raw:
+        return dict(raw["orchestrator"])
+    return dict(raw)
+
+
+def effective_policy(
+    repo_root: Path | str,
+    *,
+    master_policy: dict[str, Any] | None = None,
+    parent_policy: dict[str, Any] | None = None,
+    project_cfg: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Compute effective monotonic orchestrator policy for ``repo_root``.
+
+    Applies strict monotonic ceiling inheritance:
+      ``Master Policy (~/.eos/master_policy.yaml) -> Parent Policy -> Project Policy``
+    and pins all non-delegable Root Human Escapes to ``escalate_and_wait``.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    eff_cfg = project_cfg if project_cfg is not None else epic_mod._effective_repo_config(root)
+    proj_orch = eos_config.load_orchestrator_config(eff_cfg)
+    team_cfg = eos_config.load_team_config(eff_cfg)
+    mode = proj_orch["mode"]
+
+    if master_policy is not None:
+        master_raw = _load_layer_raw(master_policy)
+        master_src = "<inline>"
+    else:
+        mp_path = Path(master_policy_path).expanduser().resolve() if master_policy_path else eos_config.master_policy_path()
+        master_raw = eos_config.load_master_policy(mp_path)
+        master_src = str(mp_path) if mp_path.is_file() else ""
+
+    parent_repo_resolved = _resolve_parent_repo_path(root, proj_orch.get("parent_repo"))
+    if parent_policy is not None:
+        parent_raw = _load_layer_raw(parent_policy)
+    elif (
+        proj_orch.get("escalation_target") == "parent_orchestrator"
+        and parent_repo_resolved is not None
+        and parent_repo_resolved != root
+        and parent_repo_resolved.is_dir()
+    ):
+        parent_cfg = eos_config.load_repo_config(repo_root=parent_repo_resolved)
+        parent_raw = _load_layer_raw(parent_cfg.get("orchestrator") if isinstance(parent_cfg, dict) else {})
+    else:
+        parent_raw = {}
+
+    clamps: list[dict[str, Any]] = []
+
+    # 1. Enabled boolean meet (kill-switch & solo/multi_user defaults)
+    master_enabled = True
+    if "enabled" in master_raw and master_raw["enabled"] is not None:
+        master_enabled = bool(eos_config._coerce_opt_bool(master_raw["enabled"]))
+    parent_enabled = True
+    if "enabled" in parent_raw and parent_raw["enabled"] is not None:
+        parent_enabled = bool(eos_config._coerce_opt_bool(parent_raw["enabled"]))
+    proj_enabled = bool(proj_orch["enabled"])
+
+    effective_enabled = bool(master_enabled and parent_enabled and proj_enabled)
+    if proj_orch.get("explicit_enabled") is True and not effective_enabled:
+        clamps.append(
+            {
+                "field": "enabled",
+                "requested": True,
+                "effective": False,
+                "reason": "Disabled by Master or Parent orchestrator ceiling",
+            }
+        )
+
+    # 2. Max escalation depth monotonic meet (smaller = stricter)
+    m_depth = _pos_int(master_raw.get("max_escalation_depth"), 3) if "max_escalation_depth" in master_raw else 3
+    p_depth = _pos_int(parent_raw.get("max_escalation_depth"), m_depth) if "max_escalation_depth" in parent_raw else m_depth
+    parent_depth_cap = min(m_depth, p_depth)
+    proj_depth = _pos_int(proj_orch.get("max_escalation_depth"), parent_depth_cap)
+    effective_depth = min(parent_depth_cap, proj_depth)
+    if proj_depth > parent_depth_cap:
+        clamps.append(
+            {
+                "field": "max_escalation_depth",
+                "requested": proj_depth,
+                "effective": effective_depth,
+                "reason": f"Clamped to Master/Parent max_escalation_depth={parent_depth_cap}",
+            }
+        )
+
+    # 3. Authority matrix monotonic meet
+    matrix: dict[str, str] = dict(DEFAULT_AUTHORITY_MATRIX)
+
+    def _apply_ceiling(layer_name: str, layer_raw: dict[str, Any], *, is_master: bool) -> None:
+        nonlocal matrix
+        raw_ceil = str(layer_raw.get("default_ceiling") or "").strip().lower()
+        if raw_ceil and raw_ceil in AUTHORITY_RANK:
+            for k in list(matrix):
+                new_val = min_authority(matrix[k], raw_ceil)
+                if new_val != matrix[k] and not is_master:
+                    pass
+                matrix[k] = new_val
+        raw_mat = layer_raw.get("authority_matrix")
+        if isinstance(raw_mat, dict):
+            for raw_k, raw_v in raw_mat.items():
+                norm_k = _normalize_action_name(str(raw_k))
+                if not norm_k:
+                    continue
+                req_val = _normalize_authority(raw_v, default="escalate_and_wait")
+                if is_root_human_escape(norm_k):
+                    if req_val != "escalate_and_wait":
+                        clamps.append(
+                            {
+                                "field": f"authority_matrix.{norm_k}",
+                                "layer": layer_name,
+                                "requested": req_val,
+                                "effective": "escalate_and_wait",
+                                "reason": "Non-delegable Root Human Escape cannot be widened",
+                            }
+                        )
+                    matrix[norm_k] = "escalate_and_wait"
+                    continue
+                if is_master:
+                    # Master policy defines the user's ceiling; apply default_ceiling if set
+                    eff_m = min_authority(req_val, raw_ceil) if raw_ceil in AUTHORITY_RANK else req_val
+                    matrix[norm_k] = eff_m
+                else:
+                    ceiling_val = matrix.get(norm_k, DEFAULT_AUTHORITY_MATRIX.get(norm_k, "escalate_and_wait"))
+                    if raw_ceil in AUTHORITY_RANK:
+                        ceiling_val = min_authority(ceiling_val, raw_ceil)
+                    eff_child = min_authority(ceiling_val, req_val)
+                    if AUTHORITY_RANK[req_val] > AUTHORITY_RANK[ceiling_val]:
+                        clamps.append(
+                            {
+                                "field": f"authority_matrix.{norm_k}",
+                                "layer": layer_name,
+                                "requested": req_val,
+                                "effective": eff_child,
+                                "reason": f"{layer_name} cannot widen {norm_k!r} beyond ceiling ({ceiling_val})",
+                            }
+                        )
+                    matrix[norm_k] = eff_child
+
+    _apply_ceiling("master", master_raw, is_master=True)
+    if parent_raw:
+        _apply_ceiling("parent", parent_raw, is_master=False)
+    _apply_ceiling("project", proj_orch, is_master=False)
+
+    # Final unconditional pass: guarantee every Root Human Escape is escalate_and_wait
+    for k in list(matrix):
+        if is_root_human_escape(k):
+            matrix[k] = "escalate_and_wait"
+
+    # 4. Circuit-breaker & skeptic thresholds (monotonic stricter bounds)
+    cb = dict(DEFAULT_CIRCUIT_BREAKER)
+    for src in (master_raw, parent_raw, proj_orch):
+        raw_cb = src.get("circuit_breaker")
+        if not isinstance(raw_cb, dict):
+            continue
+        if "max_consecutive_ci_failures" in raw_cb:
+            cb["max_consecutive_ci_failures"] = min(
+                cb["max_consecutive_ci_failures"],
+                _pos_int(raw_cb["max_consecutive_ci_failures"], cb["max_consecutive_ci_failures"]),
+            )
+        if "max_tamper_alerts" in raw_cb:
+            cb["max_tamper_alerts"] = min(
+                cb["max_tamper_alerts"],
+                _pos_int(raw_cb["max_tamper_alerts"], cb["max_tamper_alerts"]),
+            )
+        if "stall_timeout_minutes" in raw_cb:
+            cb["stall_timeout_minutes"] = min(
+                cb["stall_timeout_minutes"],
+                _pos_int(raw_cb["stall_timeout_minutes"], cb["stall_timeout_minutes"]),
+            )
+        if raw_cb.get("protected_path_edit_tripwire") is True:
+            cb["protected_path_edit_tripwire"] = True
+        if raw_cb.get("auto_pause_on_trip") is False:
+            cb["auto_pause_on_trip"] = False
+
+    skeptic = dict(DEFAULT_SKEPTIC_CONFIG)
+    for src in (master_raw, parent_raw, proj_orch):
+        raw_sk = src.get("skeptic")
+        if not isinstance(raw_sk, dict):
+            continue
+        for k in ("reopen_on_defect", "open_bug_on_defect", "require_acceptance_section", "require_test_run_record", "require_fresh_evidence"):
+            if k in raw_sk and raw_sk[k] is not None:
+                # Safety checks can only tighten unless master explicitly relaxed
+                if src is master_raw:
+                    skeptic[k] = bool(raw_sk[k])
+                elif bool(raw_sk[k]):
+                    skeptic[k] = True
+                elif k in ("reopen_on_defect", "open_bug_on_defect"):
+                    # Execution toggles can be disabled by project if desired
+                    skeptic[k] = bool(raw_sk[k])
+
+    root_human = (
+        proj_orch.get("root_human_handle")
+        or str(master_raw.get("root_human_handle") or "").strip()
+        or str(team_cfg.get("leader") or "").strip()
+        or "owner"
+    )
+
+    return {
+        "ok": True,
+        "repo_root": str(root),
+        "mode": mode,
+        "enabled": effective_enabled,
+        "master_policy_source": master_src,
+        "has_master_policy": bool(master_raw),
+        "has_parent_policy": bool(parent_raw),
+        "leader_type": proj_orch["leader_type"],
+        "leader_id": proj_orch.get("leader_id") or "",
+        "escalation_target": proj_orch["escalation_target"],
+        "parent_repo": str(parent_repo_resolved) if parent_repo_resolved is not None else None,
+        "parent_channel": proj_orch.get("parent_channel"),
+        "parent_agent_id": proj_orch.get("parent_agent_id"),
+        "max_escalation_depth": effective_depth,
+        "root_human_handle": root_human,
+        "authority_matrix": matrix,
+        "circuit_breaker": cb,
+        "skeptic": skeptic,
+        "clamped_overrides": clamps,
+    }
+
+
+def action_authority(policy: dict[str, Any], action: str) -> str:
+    """Return effective authority tier for ``action`` under ``policy``."""
+    norm = _normalize_action_name(action)
+    if is_root_human_escape(norm):
+        return "escalate_and_wait"
+    matrix = policy.get("authority_matrix") or {}
+    return _normalize_authority(matrix.get(norm), default="escalate_and_wait")
+
+
+def route_escalation(
+    repo_root: Path | str,
+    action: str,
+    *,
+    reason: str = "",
+    card_id: str | None = None,
+    epic: str | None = None,
+    details: dict[str, Any] | None = None,
+    escalation_chain: list[str] | None = None,
+    depth: int = 0,
+    max_depth_ceiling: int | None = None,
+    master_policy: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+    deliver: bool = False,
+) -> dict[str, Any]:
+    """Route an escalated action through the recursive Metaswarm escalation tree.
+
+    Guarantees:
+      1. Non-delegable Root Human Escapes unconditionally bypass intermediate agents
+         straight to ``root_human``.
+      2. Agent sub-leaders (``leader_type: agent``) may resolve an item ONLY if it lies
+         within their own effective monotonic ceiling (``auto_decide`` or ``decide_and_notify``).
+      3. Cycle detection (``escalation_chain``) and ``max_escalation_depth`` (default ``3``)
+         guarantee clean termination at the Root Human Owner Inbox.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    node_id = str(root)
+    norm_action = _normalize_action_name(action)
+    chain = list(escalation_chain or [])
+
+    pol = effective_policy(
+        root,
+        master_policy=master_policy,
+        master_policy_path=master_policy_path,
+    )
+    eff_max_depth = (
+        min(int(max_depth_ceiling), int(pol["max_escalation_depth"]))
+        if max_depth_ceiling is not None
+        else int(pol["max_escalation_depth"])
+    )
+
+    def _finish_root_human(
+        *,
+        term_reason: str,
+        out_chain: list[str],
+        out_depth: int,
+        cycle_detected: bool = False,
+        depth_limit_reached: bool = False,
+        bypassed_intermediate: bool = False,
+        non_delegable: bool = False,
+    ) -> dict[str, Any]:
+        delivered_entry = None
+        if deliver:
+            try:
+                ep_list = _resolve_target_epics(root, epic)
+                if ep_list:
+                    msg = f"[Master Orchestrator -> Root Human ({norm_action})] {reason or term_reason}"
+                    delivered_entry = epic_mod.append_owner_inbox(
+                        ep_list[0],
+                        message=msg,
+                        kind="directive",
+                        card_id=card_id,
+                        author="master-orchestrator",
+                    )
+            except Exception:
+                delivered_entry = None
+        return {
+            "action": norm_action,
+            "reason": reason,
+            "epic": epic,
+            "card_id": card_id,
+            "details": dict(details or {}),
+            "final_target": "root_human",
+            "root_human_handle": pol["root_human_handle"],
+            "resolved": False,
+            "resolved_by": None,
+            "resolved_by_type": "human",
+            "authority_used": "escalate_and_wait",
+            "termination_reason": term_reason,
+            "cycle_detected": cycle_detected,
+            "depth_limit_reached": depth_limit_reached,
+            "bypassed_intermediate_agents": bypassed_intermediate,
+            "non_delegable_escape": non_delegable,
+            "depth": out_depth,
+            "max_escalation_depth": eff_max_depth,
+            "escalation_chain": out_chain,
+            "inbox_entry": delivered_entry,
+        }
+
+    # 1. Unconditional Root Human Escape bypass
+    if is_root_human_escape(norm_action):
+        return _finish_root_human(
+            term_reason="root_human_escape_bypass",
+            out_chain=[*chain, node_id, "root_human"],
+            out_depth=depth,
+            bypassed_intermediate=True,
+            non_delegable=True,
+        )
+
+    # 2. Cycle detection
+    if node_id in chain:
+        return _finish_root_human(
+            term_reason="cycle_detected",
+            out_chain=[*chain, node_id, "root_human"],
+            out_depth=depth,
+            cycle_detected=True,
+        )
+
+    new_chain = [*chain, node_id]
+
+    # 3. Depth cap termination
+    if depth >= eff_max_depth:
+        return _finish_root_human(
+            term_reason="max_escalation_depth_exceeded",
+            out_chain=[*new_chain, "root_human"],
+            out_depth=depth,
+            depth_limit_reached=True,
+        )
+
+    # 4. If we arrived at a parent node (depth > 0), inspect whether parent handles it
+    if depth > 0:
+        if pol["leader_type"] == "human":
+            return _finish_root_human(
+                term_reason="parent_is_human_leader",
+                out_chain=[*new_chain, "root_human"],
+                out_depth=depth,
+            )
+        parent_auth = action_authority(pol, norm_action)
+        if pol["enabled"] and parent_auth in ("auto_decide", "decide_and_notify"):
+            agent_id = pol.get("leader_id") or pol.get("parent_agent_id") or f"orchestrator@{root.name}"
+            return {
+                "action": norm_action,
+                "reason": reason,
+                "epic": epic,
+                "card_id": card_id,
+                "details": dict(details or {}),
+                "final_target": "parent_orchestrator",
+                "root_human_handle": pol["root_human_handle"],
+                "resolved": True,
+                "resolved_by": agent_id,
+                "resolved_by_type": "agent",
+                "authority_used": parent_auth,
+                "termination_reason": "resolved_by_parent_agent",
+                "parent_repo": str(root),
+                "parent_channel": pol.get("parent_channel"),
+                "parent_agent_id": agent_id,
+                "cycle_detected": False,
+                "depth_limit_reached": False,
+                "bypassed_intermediate_agents": False,
+                "non_delegable_escape": False,
+                "depth": depth,
+                "max_escalation_depth": eff_max_depth,
+                "escalation_chain": new_chain,
+                "inbox_entry": None,
+            }
+
+    # 5. Bubble upward if parent_orchestrator is configured and reachable
+    if pol["escalation_target"] == "parent_orchestrator" and pol.get("parent_repo"):
+        parent_path = Path(pol["parent_repo"]).resolve()
+        if str(parent_path) in new_chain:
+            return _finish_root_human(
+                term_reason="cycle_detected",
+                out_chain=[*new_chain, str(parent_path), "root_human"],
+                out_depth=depth + 1,
+                cycle_detected=True,
+            )
+        if not parent_path.is_dir():
+            return _finish_root_human(
+                term_reason="unreachable_parent_fallback_to_human",
+                out_chain=[*new_chain, "root_human"],
+                out_depth=depth,
+            )
+        return route_escalation(
+            parent_path,
+            norm_action,
+            reason=reason,
+            card_id=card_id,
+            epic=epic,
+            details=details,
+            escalation_chain=new_chain,
+            depth=depth + 1,
+            max_depth_ceiling=eff_max_depth,
+            master_policy=master_policy,
+            master_policy_path=master_policy_path,
+            deliver=deliver,
+        )
+
+    # Default termination at Root Human Owner Inbox
+    return _finish_root_human(
+        term_reason="human_escalation_target",
+        out_chain=[*new_chain, "root_human"],
+        out_depth=depth,
+    )
+
+
+def orchestrator_status(
+    repo_root: Path | str,
+    *,
+    master_policy_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Return non-mutating Master Orchestrator status and policy summary."""
+    root = Path(repo_root).expanduser().resolve()
+    pol = effective_policy(root, master_policy_path=master_policy_path)
+    if not pol["enabled"]:
+        return {
+            "ok": True,
+            "repo_root": str(root),
+            "enabled": False,
+            "mode": pol["mode"],
+            "zero_overhead": True,
+            "policy": pol,
+        }
+
+    board_snap = eos_board.collect_board_snapshot(root, message_limit=10)
+    control = board_snap.get("control") or {}
+    epics = _discover_epics(root)
+    pending_inbox = 0
+    for ep in epics:
+        try:
+            pending_inbox += sum(1 for e in epic_mod.load_effective_owner_inbox(ep) if e.get("status") == "pending")
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "repo_root": str(root),
+        "enabled": True,
+        "mode": pol["mode"],
+        "zero_overhead": False,
+        "epics_count": len(epics),
+        "active_sessions": int(board_snap.get("active_count") or 0),
+        "paused": bool(control.get("paused", False)),
+        "pause_epoch": int(control.get("pause_epoch") or 0),
+        "pause_reason": str(control.get("reason") or ""),
+        "pending_inbox_count": pending_inbox,
+        "policy": pol,
+    }
+
+
+def _find_active_card_collisions(epics: list[epic_mod.Epic]) -> list[dict[str, Any]]:
+    active_rows: list[dict[str, Any]] = []
+    for ep in epics:
+        cards, _ = epic_mod.load_cards(ep)
+        for c in cards.values():
+            if c.error or c.status != "in_progress":
+                continue
+            owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
+            if not owns:
+                continue
+            active_rows.append(
+                {
+                    "epic": ep.name,
+                    "epic_root": str(ep.root),
+                    "card_id": c.id,
+                    "agent": epic_mod.claimed_by(c) or "",
+                    "branch": c.opt("branch") or "",
+                    "worktree": c.opt("worktree") or "",
+                    "owns_paths": owns,
+                    "priority": epic_mod.card_priority(c),
+                    "severity": epic_mod.bug_severity(c),
+                    "depends_on": list(c.deps),
+                    "claimed_at": c.opt("claimed_at") or c.opt("started") or c.opt("updated") or "",
+                    "claim_epoch": epic_mod.card_claim_epoch(c),
+                }
+            )
+
+    collisions: list[dict[str, Any]] = []
+    for i in range(len(active_rows)):
+        for j in range(i + 1, len(active_rows)):
+            a = active_rows[i]
+            b = active_rows[j]
+            if a["agent"] and b["agent"] and a["agent"] == b["agent"]:
+                continue
+            overlaps = eos_board.find_path_overlaps(a["owns_paths"], b["owns_paths"])
+            if overlaps:
+                collisions.append(
+                    {
+                        "card_a": a,
+                        "card_b": b,
+                        "overlapping_paths": overlaps,
+                    }
+                )
+    return collisions
+
+
+def _card_has_test_run_signal(card: epic_mod.Card) -> bool:
+    for section_name in ("History", "Key facts", "Verification", "Evidence"):
+        sec = epic_mod.section_text(card.body, section_name) or ""
+        if _TEST_SIGNAL_RE.search(sec):
+            return True
+    return False
+
+
+def _audit_single_done_card(
+    ep: epic_mod.Epic,
+    card: epic_mod.Card,
+    all_cards: dict[str, epic_mod.Card],
+    stale_uids: set[str],
+    pol: dict[str, Any],
+) -> list[dict[str, Any]]:
+    defects: list[dict[str, Any]] = []
+    sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
+    repo_root = ep.repo_root or ep.root
+    uid = f"{ep.name}/{card.id}"
+
+    # 1. Open dependency check
+    for dep in card.deps:
+        dc = all_cards.get(dep)
+        if dc is not None and not dc.error and dc.status not in ("done", "moved"):
+            defects.append(
+                {
+                    "code": "done_with_open_dependency",
+                    "severity": "high",
+                    "message": f"Card {card.id} is marked done while dependency {dep} is still {dc.status!r}.",
+                }
+            )
+
+    # 2. Acceptance criteria satisfied
+    acc_text = (epic_mod.section_text(card.body, "Acceptance") or "").strip()
+    if sk_cfg.get("require_acceptance_section", True):
+        if not acc_text or _NON_EMPTY_PLACEHOLDER_RE.fullmatch(acc_text):
+            defects.append(
+                {
+                    "code": "missing_acceptance_criteria",
+                    "severity": "medium",
+                    "message": f"Card {card.id} has empty or placeholder ## Acceptance criteria.",
+                }
+            )
+    if _UNCHECKED_BOX_RE.search(acc_text):
+        defects.append(
+            {
+                "code": "unchecked_acceptance_box",
+                "severity": "high",
+                "message": f"Card {card.id} still has unchecked '- [ ]' items in ## Acceptance.",
+            }
+        )
+
+    # 3. Remaining section closed
+    rem_text = (epic_mod.section_text(card.body, "Remaining") or "").strip()
+    if rem_text:
+        if _UNCHECKED_BOX_RE.search(rem_text):
+            defects.append(
+                {
+                    "code": "unclosed_remaining_items",
+                    "severity": "high",
+                    "message": f"Card {card.id} still has unchecked '- [ ]' items in ## Remaining.",
+                }
+            )
+        else:
+            open_bullets = [
+                ln.strip()
+                for ln in rem_text.splitlines()
+                if ln.strip().startswith(("-", "*"))
+                and not _NON_EMPTY_PLACEHOLDER_RE.fullmatch(ln.strip().lstrip("-* ").strip())
+            ]
+            if open_bullets:
+                defects.append(
+                    {
+                        "code": "unclosed_remaining_items",
+                        "severity": "medium",
+                        "message": f"Card {card.id} still lists {len(open_bullets)} open item(s) under ## Remaining.",
+                    }
+                )
+
+    # 4. Fresh non-stale evidence
+    ev_list = card.lst("evidence")
+    missing_ev: list[str] = []
+    for raw_ev in ev_list:
+        clean_ev = str(raw_ev or "").strip()
+        if not clean_ev or "://" in clean_ev:
+            continue
+        cand = Path(clean_ev)
+        resolved = cand if cand.is_absolute() else (Path(repo_root) / cand)
+        if not resolved.exists():
+            missing_ev.append(clean_ev)
+    if missing_ev:
+        defects.append(
+            {
+                "code": "missing_evidence_artifact",
+                "severity": "high",
+                "message": f"Declared evidence file(s) missing on disk: {', '.join(missing_ev[:5])}",
+            }
+        )
+    if sk_cfg.get("require_fresh_evidence", True) and uid in stale_uids:
+        defects.append(
+            {
+                "code": "stale_evidence",
+                "severity": "high",
+                "message": f"Evidence for {uid} is flagged stale by repository hash/mtime audit.",
+            }
+        )
+
+    # 5. Recorded test run / verification signal (or valid non-missing evidence)
+    has_fresh_declared_ev = bool(ev_list) and not missing_ev and uid not in stale_uids
+    if sk_cfg.get("require_test_run_record", True):
+        if not _card_has_test_run_signal(card) and not has_fresh_declared_ev:
+            defects.append(
+                {
+                    "code": "missing_test_run_record",
+                    "severity": "high",
+                    "message": f"Card {card.id} has no recorded test/verification run in History/Key facts and no declared fresh evidence.",
+                }
+            )
+
+    return defects
+
+
+def skeptic_audit(
+    repo_root: Path | str,
+    *,
+    epic: str | Path | None = None,
+    apply: bool = False,
+    reopen_on_defect: bool | None = None,
+    open_bugs: bool | None = None,
+    by: str = "skeptic-orchestrator",
+    master_policy_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Run Skeptical QA audit over ``done`` cards for fresh evidence, acceptance, and test runs."""
+    root = Path(repo_root).expanduser().resolve()
+    pol = effective_policy(root, master_policy_path=master_policy_path)
+    if not pol["enabled"]:
+        return {
+            "ok": True,
+            "enabled": False,
+            "repo_root": str(root),
+            "audited_count": 0,
+            "flagged_count": 0,
+            "findings": [],
+            "reopened_cards": [],
+            "bug_cards_created": [],
+            "escalations": [],
+        }
+
+    epics = _resolve_target_epics(root, epic)
+    try:
+        stale_items = streams_mod.scan_repo_stale_evidence(
+            root,
+            config_path=(root / "eos" / "eos_repo_config.yaml")
+            if (root / "eos" / "eos_repo_config.yaml").is_file()
+            else None,
+            epic_mod=epic_mod,
+        )
+    except Exception:
+        stale_items = []
+    stale_uids = {str(it.get("uid") or "") for it in stale_items if it.get("uid")}
+
+    sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
+    do_reopen = sk_cfg.get("reopen_on_defect", True) if reopen_on_defect is None else bool(reopen_on_defect)
+    do_bugs = sk_cfg.get("open_bug_on_defect", True) if open_bugs is None else bool(open_bugs)
+    skeptic_auth = action_authority(pol, "skeptic_spot_check")
+    bug_auth = action_authority(pol, "regression_bug_card")
+
+    findings: list[dict[str, Any]] = []
+    audited_count = 0
+    reopened_cards: list[dict[str, Any]] = []
+    bug_cards_created: list[dict[str, Any]] = []
+    escalations: list[dict[str, Any]] = []
+    ledger_stages = eos_config.all_ledger_stages(repo_root=root)
+
+    for ep in epics:
+        cards, _ = epic_mod.load_cards(ep)
+        for cid in sorted(cards, key=lambda x: epic_mod.card_sort_key(x)):
+            card = cards[cid]
+            if card.error or card.status != "done" or card.stage in ledger_stages:
+                continue
+            audited_count += 1
+            defects = _audit_single_done_card(ep, card, cards, stale_uids, pol)
+            if not defects:
+                continue
+            defect_summary = "; ".join(d["message"] for d in defects)
+            finding = {
+                "epic": ep.name,
+                "epic_path": ep.display(ep.root),
+                "card_id": card.id,
+                "uid": f"{ep.name}/{card.id}",
+                "title": card.title,
+                "author": card.opt("created_by") or "",
+                "defects": defects,
+                "summary": defect_summary,
+                "authority": skeptic_auth,
+            }
+            findings.append(finding)
+
+            if apply:
+                if skeptic_auth == "escalate_and_wait":
+                    esc = route_escalation(
+                        root,
+                        "skeptic_spot_check",
+                        reason=f"Skeptic QA flagged {ep.name}/{card.id}: {defect_summary}",
+                        card_id=card.id,
+                        epic=ep.name,
+                        details={"defects": defects},
+                        master_policy_path=master_policy_path,
+                    )
+                    escalations.append(esc)
+                    continue
+
+                if do_reopen:
+                    reopen_note = f"[Skeptic QA ({by}) reopened to todo: {defect_summary}]"
+                    epic_mod.set_status(ep, card.id, "todo", note=reopen_note, clear_agent=bool(card.opt("agent")))
+                    epic_mod.add_card_comment_epic(
+                        ep,
+                        card.id,
+                        author=by,
+                        message=f"Skeptic QA reopened card from done -> todo. Defects: {defect_summary}",
+                    )
+                    reopened_cards.append(
+                        {"epic": ep.name, "card_id": card.id, "new_status": "todo", "defects": defects}
+                    )
+
+                if do_bugs and bug_auth in ("auto_decide", "decide_and_notify"):
+                    with epic_mod.epic_lock(ep):
+                        cur_cards, _ = epic_mod.load_cards(ep)
+                        bug_id = epic_mod._next_card_id_unlocked(ep, "BUG", cards=cur_cards, repo_root=root)
+                        bug_path = epic_mod.new_card(
+                            ep,
+                            bug_id,
+                            f"Skeptic QA defect on {card.id}: {defects[0]['code']}",
+                            "BUG",
+                            scope=f"Skeptic QA audit found corner-cut defect(s) on {card.id}:\n- "
+                            + "\n- ".join(d["message"] for d in defects),
+                            kind="bug",
+                            severity="P1",
+                            related=[card.id],
+                            tags=["skeptic-qa", "regression"],
+                            _locked=True,
+                            auto_approve_dangerous=False,
+                        )
+                        bug_cards_created.append(
+                            {
+                                "epic": ep.name,
+                                "bug_id": bug_id,
+                                "related_card": card.id,
+                                "path": ep.display(bug_path),
+                            }
+                        )
+
+    if apply and findings and skeptic_auth == "decide_and_notify":
+        try:
+            eos_board.post_message(
+                root,
+                from_agent=by,
+                to=f"@{pol['root_human_handle']}",
+                kind="warning",
+                priority="high",
+                message=f"Skeptic QA flagged {len(findings)} done card(s); reopened {len(reopened_cards)}.",
+                update_presence=False,
+            )
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "enabled": True,
+        "repo_root": str(root),
+        "audited_count": audited_count,
+        "flagged_count": len(findings),
+        "clean": len(findings) == 0,
+        "findings": findings,
+        "reopened_cards": reopened_cards,
+        "bug_cards_created": bug_cards_created,
+        "escalations": escalations,
+    }
+
+
+def _compute_git_blast_radius(repo_root: Path, branch: str | None, worktree: str | None) -> int | None:
+    target_dir = Path(worktree) if worktree and Path(worktree).is_dir() else repo_root
+    try:
+        if worktree and Path(worktree).is_dir():
+            proc = subprocess.run(
+                ["git", "-C", str(target_dir), "diff", "--numstat", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+        elif branch:
+            proc = subprocess.run(
+                ["git", "-C", str(repo_root), "diff", "--numstat", f"HEAD...{branch}"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+        else:
+            return None
+        if proc.returncode != 0:
+            return None
+        total = 0
+        for line in proc.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2:
+                add_s, del_s = parts[0].strip(), parts[1].strip()
+                total += (int(add_s) if add_s.isdigit() else 10) + (int(del_s) if del_s.isdigit() else 10)
+        return total
+    except Exception:
+        return None
+
+
+def _parse_claim_ts(raw: Any) -> float:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    text = str(raw or "").strip()
+    if not text:
+        return float("inf")
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            continue
+    return float("inf")
+
+
+def adjudicate_conflict(
+    repo_root: Path | str,
+    *,
+    candidates: list[dict[str, Any]] | None = None,
+    epic: str | Path | None = None,
+    card_a: str | None = None,
+    card_b: str | None = None,
+    apply: bool = False,
+    by: str = "master-orchestrator",
+    master_policy_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Deterministically adjudicate overlapping worktree/branch conflicts.
+
+    Ranking cascade:
+      1. Dependency order (if B depends on A, A must land first)
+      2. Priority (lower integer P0..P3 / priority wins)
+      3. Diff blast radius (smaller blast radius wins)
+      4. Claim age (earlier claim timestamp wins)
+
+    Semantic/architectural ties (or unbreakable exact ties) are escalated upward via
+    ``route_escalation(..., "semantic_merge_tie")`` without guessing a winner.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    pol = effective_policy(root, master_policy_path=master_policy_path)
+    if not pol["enabled"]:
+        return {
+            "ok": True,
+            "enabled": False,
+            "status": "disabled",
+            "repo_root": str(root),
+            "winner": None,
+            "runner_up": None,
+            "directive": None,
+            "escalation": None,
+        }
+
+    resolved_candidates: list[dict[str, Any]] = []
+    overlapping_paths: list[str] = []
+
+    if candidates:
+        resolved_candidates = [dict(c) for c in candidates]
+    elif card_a and card_b:
+        ep_list = _resolve_target_epics(root, epic)
+        if not ep_list:
+            raise epic_mod.EosError(f"No EOS epics found under {root}")
+        ep = ep_list[0]
+        cards, _ = epic_mod.load_cards(ep)
+        for cid in (card_a, card_b):
+            c = cards.get(cid)
+            if c is None:
+                raise epic_mod.EosError(f"Card {cid!r} not found in {ep.name}")
+            owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
+            resolved_candidates.append(
+                {
+                    "epic": ep.name,
+                    "card_id": c.id,
+                    "agent": epic_mod.claimed_by(c) or c.opt("owner") or "",
+                    "branch": c.opt("branch") or "",
+                    "worktree": c.opt("worktree") or "",
+                    "owns_paths": owns,
+                    "priority": epic_mod.card_priority(c),
+                    "severity": epic_mod.bug_severity(c),
+                    "depends_on": list(c.deps),
+                    "claimed_at": c.opt("claimed_at") or c.opt("started") or c.opt("updated") or "",
+                }
+            )
+    else:
+        epics = _resolve_target_epics(root, epic)
+        collisions = _find_active_card_collisions(epics)
+        if not collisions:
+            return {
+                "ok": True,
+                "enabled": True,
+                "status": "no_conflicts",
+                "repo_root": str(root),
+                "winner": None,
+                "runner_up": None,
+                "directive": None,
+                "escalation": None,
+            }
+        first = collisions[0]
+        resolved_candidates = [first["card_a"], first["card_b"]]
+        overlapping_paths = list(first["overlapping_paths"])
+
+    if len(resolved_candidates) < 2:
+        return {
+            "ok": True,
+            "enabled": True,
+            "status": "no_conflicts",
+            "repo_root": str(root),
+            "winner": None,
+            "runner_up": None,
+            "directive": None,
+            "escalation": None,
+        }
+
+    if not overlapping_paths:
+        owns_a = eos_board.normalize_owned_paths(resolved_candidates[0].get("owns_paths"))
+        owns_b = eos_board.normalize_owned_paths(resolved_candidates[1].get("owns_paths"))
+        overlapping_paths = eos_board.find_path_overlaps(owns_a, owns_b)
+
+    # Detect explicit semantic conflict or mutual dependency cycle
+    id_set = {str(c.get("card_id") or "") for c in resolved_candidates if c.get("card_id")}
+    dep_counts_against_other: dict[str, int] = {}
+    for c in resolved_candidates:
+        cid = str(c.get("card_id") or "")
+        deps = [str(d) for d in (c.get("depends_on") or []) if str(d) in id_set and str(d) != cid]
+        dep_counts_against_other[cid] = len(deps)
+
+    has_mutual_dep = False
+    for i in range(len(resolved_candidates)):
+        for j in range(i + 1, len(resolved_candidates)):
+            ca_id = str(resolved_candidates[i].get("card_id") or "")
+            cb_id = str(resolved_candidates[j].get("card_id") or "")
+            deps_a = set(str(d) for d in (resolved_candidates[i].get("depends_on") or []))
+            deps_b = set(str(d) for d in (resolved_candidates[j].get("depends_on") or []))
+            if ca_id in deps_b and cb_id in deps_a:
+                has_mutual_dep = True
+
+    semantic_flagged = any(bool(c.get("semantic_conflict")) for c in resolved_candidates) or has_mutual_dep
+
+    def _rank_tuple(c: dict[str, Any]) -> tuple[int, int, int, int, float]:
+        cid = str(c.get("card_id") or "")
+        dep_rank = dep_counts_against_other.get(cid, 0)
+        raw_prio = c.get("priority")
+        prio_rank = int(raw_prio) if raw_prio is not None and not isinstance(raw_prio, bool) else 999
+        sev = str(c.get("severity") or "").strip().upper()
+        sev_rank = _SEVERITY_RANK.get(sev, 9)
+        blast = c.get("diff_blast_radius")
+        if blast is None:
+            computed = _compute_git_blast_radius(root, c.get("branch"), c.get("worktree"))
+            blast_rank = computed if computed is not None else 0
+        else:
+            blast_rank = int(blast)
+        claim_ts = _parse_claim_ts(c.get("claimed_at"))
+        return (dep_rank, prio_rank, sev_rank, blast_rank, claim_ts)
+
+    scored: list[tuple[tuple[int, int, int, int, float], dict[str, Any]]] = [
+        (_rank_tuple(c), c) for c in resolved_candidates
+    ]
+    scored.sort(key=lambda item: item[0])
+
+    top_rank, winner = scored[0]
+    second_rank, runner_up = scored[1]
+    exact_tie = top_rank == second_rank
+
+    if semantic_flagged or exact_tie:
+        esc_reason = (
+            "Semantic/architectural merge tie flagged across conflicting worktrees"
+            if semantic_flagged
+            else "Deterministic tie-break (dep/priority/blast-radius/claim-age) could not separate candidates"
+        )
+        esc = route_escalation(
+            root,
+            "semantic_merge_tie",
+            reason=esc_reason,
+            card_id=str(winner.get("card_id") or ""),
+            epic=str(winner.get("epic") or "") or None,
+            details={
+                "candidates": [c.get("card_id") for c in resolved_candidates],
+                "overlapping_paths": overlapping_paths,
+                "semantic_flagged": semantic_flagged,
+                "exact_tie": exact_tie,
+            },
+            master_policy_path=master_policy_path,
+            deliver=apply,
+        )
+        return {
+            "ok": True,
+            "enabled": True,
+            "status": "escalated",
+            "semantic_tie": True,
+            "repo_root": str(root),
+            "overlapping_paths": overlapping_paths,
+            "winner": None,
+            "runner_up": None,
+            "directive": None,
+            "escalation": esc,
+        }
+
+    merge_auth = action_authority(pol, "worktree_merge_order")
+    if merge_auth == "escalate_and_wait":
+        esc = route_escalation(
+            root,
+            "worktree_merge_order",
+            reason=f"Policy requires escalation for merge order ({winner.get('card_id')} vs {runner_up.get('card_id')})",
+            card_id=str(winner.get("card_id") or ""),
+            epic=str(winner.get("epic") or "") or None,
+            details={"winner": winner.get("card_id"), "runner_up": runner_up.get("card_id"), "overlapping_paths": overlapping_paths},
+            master_policy_path=master_policy_path,
+            deliver=apply,
+        )
+        return {
+            "ok": True,
+            "enabled": True,
+            "status": "escalated",
+            "semantic_tie": False,
+            "repo_root": str(root),
+            "overlapping_paths": overlapping_paths,
+            "winner": winner,
+            "runner_up": runner_up,
+            "directive": None,
+            "escalation": esc,
+        }
+
+    lead_branch = str(winner.get("branch") or winner.get("card_id") or "lead-branch")
+    runner_branch = str(runner_up.get("branch") or runner_up.get("card_id") or "runner-branch")
+    directive_payload = {
+        "lead_card": winner.get("card_id"),
+        "lead_branch": lead_branch,
+        "lead_agent": winner.get("agent"),
+        "runner_up_card": runner_up.get("card_id"),
+        "runner_up_branch": runner_branch,
+        "runner_up_agent": runner_up.get("agent"),
+        "overlapping_paths": overlapping_paths,
+        "winner_rank": list(top_rank),
+        "runner_up_rank": list(second_rank),
+        "issued_by": by,
+    }
+    digest = hashlib.sha256(
+        json.dumps(directive_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:16]
+    directive = {
+        **directive_payload,
+        "directive_id": f"ADJ-{digest}",
+        "digest": digest,
+        "authority_used": merge_auth,
+        "rebase_command": f"git fetch origin && git rebase {lead_branch}",
+        "posted": False,
+    }
+
+    if apply:
+        target_agent = str(runner_up.get("agent") or "all").strip() or "all"
+        to_addr = f"@{target_agent}" if not target_agent.startswith("@") else target_agent
+        try:
+            eos_board.post_message(
+                root,
+                from_agent=by,
+                to=to_addr,
+                kind="directive",
+                priority="high",
+                epic=str(winner.get("epic") or "") or None,
+                card=str(runner_up.get("card_id") or "") or None,
+                paths=overlapping_paths or None,
+                message=(
+                    f"[{directive['directive_id']}] Merge-order adjudication: {winner.get('card_id')} "
+                    f"({lead_branch}) lands first. Please rebase {runner_branch} onto {lead_branch} "
+                    f"(`{directive['rebase_command']}`)."
+                ),
+                update_presence=False,
+            )
+            directive["posted"] = True
+        except Exception:
+            directive["posted"] = False
+
+        if merge_auth == "decide_and_notify":
+            try:
+                eos_board.post_message(
+                    root,
+                    from_agent=by,
+                    to=f"@{pol['root_human_handle']}",
+                    kind="note",
+                    priority="normal",
+                    message=(
+                        f"[{directive['directive_id']}] Adjudicated {winner.get('card_id')} ahead of "
+                        f"{runner_up.get('card_id')} on {', '.join(overlapping_paths) or 'overlapping paths'}."
+                    ),
+                    update_presence=False,
+                )
+            except Exception:
+                pass
+
+    return {
+        "ok": True,
+        "enabled": True,
+        "status": "adjudicated",
+        "semantic_tie": False,
+        "repo_root": str(root),
+        "overlapping_paths": overlapping_paths,
+        "winner": winner,
+        "runner_up": runner_up,
+        "directive": directive,
+        "escalation": None,
+    }
+
+
+def orchestrator_tick(
+    repo_root: Path | str,
+    *,
+    epic: str | Path | None = None,
+    apply: bool = False,
+    signals: dict[str, Any] | None = None,
+    by: str = "master-orchestrator",
+    master_policy_path: Path | str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Evaluate active Metaswarm state and emit a deterministic Watchdog Action Plan JSON.
+
+    When ``orchestrator.enabled`` is ``False`` (default in ``solo`` mode unless opted in,
+    or via kill-switch), returns immediately with zero repo scanning or overhead.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    pol = effective_policy(root, master_policy_path=master_policy_path)
+    if not pol["enabled"]:
+        return {
+            "ok": True,
+            "enabled": False,
+            "mode": pol["mode"],
+            "repo_root": str(root),
+            "generated_at": _utc_iso(),
+            "zero_overhead": True,
+            "policy_summary": {
+                "enabled": False,
+                "mode": pol["mode"],
+                "leader_type": pol["leader_type"],
+                "escalation_target": pol["escalation_target"],
+                "max_escalation_depth": pol["max_escalation_depth"],
+                "clamped_overrides": pol["clamped_overrides"],
+            },
+            "signals": {},
+            "circuit_breakers": {"tripped": False, "reasons": []},
+            "actions": [],
+            "escalations": [],
+            "applied_results": [],
+        }
+
+    # 1. Read board state & trust report OUTSIDE epic_lock (zero nested locks)
+    board_snap = eos_board.collect_board_snapshot(root, message_limit=20)
+    control = board_snap.get("control") or {}
+    sec_report = eos_trust.verify_repo_security(root)
+    sentinels = eos_sentinel.list_sentinels(root)
+    blocked_sentinels = [s for s in sentinels if str(s.get("status") or "").upper() == "BLOCKED"]
+
+    epics = _resolve_target_epics(root, epic)
+    collisions = _find_active_card_collisions(epics)
+
+    stale_claims: list[dict[str, Any]] = []
+    pending_inbox_items: list[dict[str, Any]] = []
+    ready_tie_epics: list[dict[str, Any]] = []
+    for ep in epics:
+        try:
+            assessments = epic_mod.sweep_stale_claims(ep, repo_root=root, dry_run=True, now=now)
+            for row in assessments:
+                if row.get("stalled"):
+                    stale_claims.append(row)
+        except Exception:
+            pass
+        try:
+            for item in epic_mod.load_effective_owner_inbox(ep):
+                if item.get("status") == "pending":
+                    pending_inbox_items.append({"epic": ep.name, **item})
+        except Exception:
+            pass
+        try:
+            cards, _ = epic_mod.load_cards(ep)
+            valid_cards = {k: c for k, c in cards.items() if not c.error}
+            follow = epic_mod.moved_follow(ep, valid_cards)
+            rc = epic_mod.ready_cards(valid_cards, None, None, follow, repo_root=root)
+            if len(rc) >= 2:
+                p0 = epic_mod.card_priority(rc[0])
+                p1 = epic_mod.card_priority(rc[1])
+                if p0 == p1:
+                    ready_tie_epics.append(
+                        {"epic": ep.name, "top_card": rc[0].id, "tied_with": [c.id for c in rc[1:3] if epic_mod.card_priority(c) == p0]}
+                    )
+        except Exception:
+            pass
+
+    skeptic_res = skeptic_audit(
+        root,
+        epic=epic,
+        apply=False,
+        by=by,
+        master_policy_path=master_policy_path,
+    )
+
+    # 2. Circuit-breaker tripwire evaluation
+    sig = dict(signals or {})
+    ci_failures = int(sig.get("ci_failures") or 0)
+    tamper_alerts = int(sig.get("tamper_alerts") or 0) + len(sec_report.get("critical") or [])
+    protected_path_edits = list(sig.get("protected_path_edits") or [])
+    max_stall_minutes = max(
+        [float(sig.get("max_stall_minutes") or 0.0)]
+        + [float(s.get("presence_age_minutes") or s.get("claimed_age_minutes") or 0.0) for s in stale_claims]
+    )
+
+    cb_cfg = pol["circuit_breaker"]
+    cb_reasons: list[str] = []
+    if ci_failures >= int(cb_cfg["max_consecutive_ci_failures"]):
+        cb_reasons.append(
+            f"consecutive_ci_failures={ci_failures} >= {cb_cfg['max_consecutive_ci_failures']}"
+        )
+    if cb_cfg.get("protected_path_edit_tripwire", True) and protected_path_edits:
+        cb_reasons.append(f"protected_path_edits detected: {', '.join(str(p) for p in protected_path_edits[:5])}")
+    if tamper_alerts >= int(cb_cfg["max_tamper_alerts"]):
+        cb_reasons.append(f"tamper_alerts={tamper_alerts} >= {cb_cfg['max_tamper_alerts']}")
+    if stale_claims and max_stall_minutes >= float(cb_cfg["stall_timeout_minutes"]):
+        cb_reasons.append(f"stall_timeout={max_stall_minutes:.1f}m >= {cb_cfg['stall_timeout_minutes']}m")
+    if blocked_sentinels:
+        cb_reasons.append(
+            f"blocked_sentinels: {', '.join(str(s.get('slug') or '') for s in blocked_sentinels[:5])}"
+        )
+
+    actions: list[dict[str, Any]] = []
+    escalations: list[dict[str, Any]] = []
+    applied_results: list[dict[str, Any]] = []
+
+    def _add_action(
+        action_name: str,
+        summary: str,
+        *,
+        epic_name: str | None = None,
+        card_id: str | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        auth = action_authority(pol, action_name)
+        item: dict[str, Any] = {
+            "id": f"ACT-{len(actions) + 1:03d}",
+            "action": action_name,
+            "authority": auth,
+            "epic": epic_name,
+            "card_id": card_id,
+            "summary": summary,
+            "auto_executable": auth in ("auto_decide", "decide_and_notify"),
+            "executed": False,
+            "payload": dict(payload or {}),
+            "escalation": None,
+        }
+        if auth == "escalate_and_wait":
+            esc = route_escalation(
+                root,
+                action_name,
+                reason=summary,
+                card_id=card_id,
+                epic=epic_name,
+                details=payload,
+                master_policy_path=master_policy_path,
+                deliver=apply,
+            )
+            item["escalation"] = esc
+            escalations.append(esc)
+        actions.append(item)
+        return item
+
+    # Circuit breaker action first
+    if cb_reasons:
+        cb_item = _add_action(
+            "circuit_breaker_pause",
+            f"Circuit breaker tripped: {'; '.join(cb_reasons)}",
+            payload={"reasons": cb_reasons},
+        )
+        if apply and cb_item["auto_executable"] and cb_cfg.get("auto_pause_on_trip", True):
+            try:
+                pause_res = eos_board.pause_board(
+                    root,
+                    message=f"[Master Orchestrator Circuit Breaker] {'; '.join(cb_reasons)}",
+                    by=by,
+                )
+                cb_item["executed"] = True
+                applied_results.append({"action": "circuit_breaker_pause", "result": pause_res})
+            except Exception as exc:
+                applied_results.append({"action": "circuit_breaker_pause", "error": str(exc)})
+
+    # Worktree path collisions
+    for col in collisions:
+        ca, cb = col["card_a"], col["card_b"]
+        act = _add_action(
+            "worktree_merge_order",
+            f"Overlapping owns_paths between {ca['card_id']} ({ca['agent']}) and {cb['card_id']} ({cb['agent']}): "
+            f"{', '.join(col['overlapping_paths'])}",
+            epic_name=ca["epic"],
+            card_id=ca["card_id"],
+            payload={"card_a": ca["card_id"], "card_b": cb["card_id"], "overlapping_paths": col["overlapping_paths"]},
+        )
+        if apply and act["auto_executable"]:
+            adj = adjudicate_conflict(
+                root,
+                candidates=[ca, cb],
+                apply=True,
+                by=by,
+                master_policy_path=master_policy_path,
+            )
+            act["executed"] = adj.get("status") == "adjudicated"
+            if adj.get("escalation"):
+                act["escalation"] = adj["escalation"]
+                escalations.append(adj["escalation"])
+            applied_results.append({"action": "worktree_merge_order", "result": adj})
+
+    # Stale claims
+    for st in stale_claims:
+        act = _add_action(
+            "stale_claim_reclaim",
+            f"Stale claim {st['epic']}/{st['card_id']} (holder={st.get('holder')}): {st.get('reason')}",
+            epic_name=st["epic"],
+            card_id=st["card_id"],
+            payload={"holder": st.get("holder"), "recommended_status": st.get("recommended_status")},
+        )
+        if apply and act["auto_executable"]:
+            try:
+                ep_target = _resolve_target_epics(root, st["epic"])[0]
+                rec_res = epic_mod.reclaim_card(
+                    ep_target,
+                    st["card_id"],
+                    by_handle=by,
+                    reason=str(st.get("reason") or "Watchdog stale claim reclaim"),
+                    repo_root=root,
+                    now=now,
+                )
+                act["executed"] = True
+                applied_results.append({"action": "stale_claim_reclaim", "result": rec_res})
+            except Exception as exc:
+                applied_results.append({"action": "stale_claim_reclaim", "error": str(exc)})
+
+    # Skeptic findings
+    for sf in skeptic_res.get("findings") or []:
+        act = _add_action(
+            "skeptic_spot_check",
+            f"Skeptic QA flagged {sf['uid']}: {sf['summary']}",
+            epic_name=sf["epic"],
+            card_id=sf["card_id"],
+            payload={"defects": sf["defects"]},
+        )
+        if apply and act["auto_executable"]:
+            sk_apply = skeptic_audit(
+                root,
+                epic=sf["epic"],
+                apply=True,
+                by=by,
+                master_policy_path=master_policy_path,
+            )
+            act["executed"] = True
+            applied_results.append({"action": "skeptic_spot_check", "result": sk_apply})
+            break  # already applied across target epic
+
+    # Priority tie-break notifications
+    for tie in ready_tie_epics:
+        _add_action(
+            "priority_tiebreak",
+            f"Deterministic priority tie in {tie['epic']}: select {tie['top_card']} ahead of {', '.join(tie['tied_with'])}",
+            epic_name=tie["epic"],
+            card_id=tie["top_card"],
+            payload=tie,
+        )
+
+    # Pending Owner Inbox items escalate to human/parent
+    for ib in pending_inbox_items:
+        _add_action(
+            "scope_change" if ib.get("kind") == "directive" else "semantic_merge_tie",
+            f"Pending Owner Inbox {ib.get('id')}: {ib.get('message')}",
+            epic_name=ib.get("epic"),
+            card_id=ib.get("card"),
+            payload={"inbox_id": ib.get("id"), "kind": ib.get("kind")},
+        )
+
+    return {
+        "ok": True,
+        "enabled": True,
+        "mode": pol["mode"],
+        "repo_root": str(root),
+        "generated_at": _utc_iso(),
+        "zero_overhead": False,
+        "policy_summary": {
+            "enabled": True,
+            "mode": pol["mode"],
+            "leader_type": pol["leader_type"],
+            "escalation_target": pol["escalation_target"],
+            "max_escalation_depth": pol["max_escalation_depth"],
+            "root_human_handle": pol["root_human_handle"],
+            "clamped_overrides": pol["clamped_overrides"],
+        },
+        "signals": {
+            "epics_count": len(epics),
+            "active_sessions": int(board_snap.get("active_count") or 0),
+            "paused": bool(control.get("paused", False)),
+            "pause_epoch": int(control.get("pause_epoch") or 0),
+            "path_collisions_count": len(collisions),
+            "stale_claims_count": len(stale_claims),
+            "unverified_done_count": int(skeptic_res.get("flagged_count") or 0),
+            "pending_inbox_count": len(pending_inbox_items),
+            "ci_failures": ci_failures,
+            "tamper_alerts": tamper_alerts,
+            "protected_path_edits_count": len(protected_path_edits),
+            "blocked_sentinels_count": len(blocked_sentinels),
+        },
+        "circuit_breakers": {
+            "tripped": bool(cb_reasons),
+            "reasons": cb_reasons,
+        },
+        "actions": actions,
+        "escalations": escalations,
+        "applied_results": applied_results,
+    }
+
+
+__all__ = [
+    "AUTHORITY_LEVELS",
+    "AUTHORITY_RANK",
+    "DEFAULT_AUTHORITY_MATRIX",
+    "DEFAULT_CIRCUIT_BREAKER",
+    "DEFAULT_SKEPTIC_CONFIG",
+    "action_authority",
+    "adjudicate_conflict",
+    "effective_policy",
+    "is_root_human_escape",
+    "min_authority",
+    "orchestrator_status",
+    "orchestrator_tick",
+    "route_escalation",
+    "skeptic_audit",
+]

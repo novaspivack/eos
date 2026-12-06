@@ -1395,3 +1395,178 @@ def load_updates_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         if _UPSTREAM_REPO_RE.fullmatch(repo):
             out["upstream_repo"] = repo
     return out
+
+
+# ---------------------------------------------------------------------------
+# Metaswarm Master Orchestrator configuration & Master Policy loading
+# ---------------------------------------------------------------------------
+
+MASTER_POLICY_ENV_VAR = "EOS_MASTER_POLICY_PATH"
+VALID_ORCHESTRATOR_LEADER_TYPES = ("human", "agent")
+VALID_ORCHESTRATOR_ESCALATION_TARGETS = ("human", "parent_orchestrator")
+VALID_AUTHORITY_LEVELS = ("escalate_and_wait", "decide_and_notify", "auto_decide")
+
+
+def master_policy_path() -> Path:
+    """Return path to optional user-level Master Policy YAML (``~/.eos/master_policy.yaml``)."""
+    override = os.environ.get(MASTER_POLICY_ENV_VAR, "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if global_home:
+        return (Path(global_home).expanduser().resolve() / "master_policy.yaml").resolve()
+    return (Path.home() / ".eos" / "master_policy.yaml").resolve()
+
+
+def load_master_policy(path: Path | str | None = None) -> dict[str, Any]:
+    """Load optional user-level Master Policy YAML (``~/.eos/master_policy.yaml``).
+
+    Returns ``{}`` when the file is absent; raises ``EosConfigError`` when malformed.
+    """
+    target = Path(path).expanduser().resolve() if path is not None else master_policy_path()
+    if not target.is_file():
+        return {}
+    try:
+        raw_text = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise EosConfigError(f"Failed to read Master Policy at {target}: {exc}") from exc
+    if not raw_text.strip():
+        return {}
+    try:
+        loaded = yaml_safe_load(raw_text)
+    except yaml.YAMLError as exc:
+        raise EosConfigError(f"Invalid YAML in Master Policy {target}: {exc}") from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise EosConfigError(f"Master Policy {target} must be a YAML mapping, got {type(loaded).__name__}")
+    # Support either top-level fields or nested under `orchestrator:`
+    nested = loaded.get("orchestrator")
+    if isinstance(nested, dict) and len(loaded) == 1:
+        return dict(nested)
+    merged = dict(loaded)
+    if isinstance(nested, dict):
+        for k, v in nested.items():
+            merged.setdefault(k, v)
+    return merged
+
+
+def _coerce_opt_bool(val: Any) -> bool | None:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+    return bool(val)
+
+
+def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Parse optional ``orchestrator:`` block with tool-agnostic solo/multi_user defaults.
+
+    - ``multi_user`` mode: ``enabled`` defaults to ``True`` (conservative safe defaults).
+    - ``solo`` mode: ``enabled`` defaults to ``False`` (zero overhead, 1-line opt-in ``enabled: true``).
+    - 1-switch kill-switch: explicit ``orchestrator.enabled: false`` always disables orchestration.
+    """
+    multi_user = is_multi_user_mode(cfg)
+    default_enabled = True if multi_user else False
+    raw_orch = cfg.get("orchestrator") if isinstance(cfg, dict) else None
+    raw = dict(raw_orch) if isinstance(raw_orch, dict) else {}
+
+    explicit_enabled = _coerce_opt_bool(raw.get("enabled")) if "enabled" in raw else None
+    enabled = explicit_enabled if explicit_enabled is not None else default_enabled
+
+    leader_type = str(raw.get("leader_type") or "human").strip().lower()
+    if leader_type not in VALID_ORCHESTRATOR_LEADER_TYPES:
+        leader_type = "human"
+
+    escalation_target = str(raw.get("escalation_target") or "human").strip().lower()
+    if escalation_target not in VALID_ORCHESTRATOR_ESCALATION_TARGETS:
+        escalation_target = "human"
+
+    depth_raw = raw.get("max_escalation_depth", 3)
+    try:
+        max_depth = max(1, int(depth_raw)) if depth_raw is not None and not isinstance(depth_raw, bool) else 3
+    except (TypeError, ValueError):
+        max_depth = 3
+
+    return {
+        "enabled": enabled,
+        "explicit_enabled": explicit_enabled,
+        "mode": "multi_user" if multi_user else "solo",
+        "leader_type": leader_type,
+        "leader_id": str(raw.get("leader_id") or "").strip(),
+        "escalation_target": escalation_target,
+        "parent_repo": str(raw.get("parent_repo") or "").strip() or None,
+        "parent_channel": str(raw.get("parent_channel") or "").strip() or None,
+        "parent_agent_id": str(raw.get("parent_agent_id") or "").strip() or None,
+        "max_escalation_depth": max_depth,
+        "root_human_handle": str(raw.get("root_human_handle") or "").strip() or None,
+        "default_ceiling": str(raw.get("default_ceiling") or "").strip().lower() or None,
+        "authority_matrix": dict(raw.get("authority_matrix") or {}) if isinstance(raw.get("authority_matrix"), dict) else {},
+        "circuit_breaker": dict(raw.get("circuit_breaker") or {}) if isinstance(raw.get("circuit_breaker"), dict) else {},
+        "skeptic": dict(raw.get("skeptic") or {}) if isinstance(raw.get("skeptic"), dict) else {},
+    }
+
+
+def validate_orchestrator_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``orchestrator:`` block and return human-readable error strings."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("orchestrator")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["orchestrator must be a mapping"]
+
+    errors: list[str] = []
+    if "enabled" in raw and raw["enabled"] is not None and not isinstance(raw["enabled"], bool):
+        errors.append("orchestrator.enabled must be a boolean")
+
+    if "leader_type" in raw and raw["leader_type"] is not None:
+        lt = str(raw["leader_type"]).strip().lower()
+        if lt not in VALID_ORCHESTRATOR_LEADER_TYPES:
+            errors.append(
+                f"orchestrator.leader_type {lt!r} is invalid (expected {', '.join(VALID_ORCHESTRATOR_LEADER_TYPES)})"
+            )
+
+    if "escalation_target" in raw and raw["escalation_target"] is not None:
+        et = str(raw["escalation_target"]).strip().lower()
+        if et not in VALID_ORCHESTRATOR_ESCALATION_TARGETS:
+            errors.append(
+                f"orchestrator.escalation_target {et!r} is invalid "
+                f"(expected {', '.join(VALID_ORCHESTRATOR_ESCALATION_TARGETS)})"
+            )
+
+    if "max_escalation_depth" in raw and raw["max_escalation_depth"] is not None:
+        val = raw["max_escalation_depth"]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            errors.append("orchestrator.max_escalation_depth must be an integer >= 1")
+
+    if "default_ceiling" in raw and raw["default_ceiling"] is not None:
+        dc = str(raw["default_ceiling"]).strip().lower()
+        if dc and dc not in VALID_AUTHORITY_LEVELS:
+            errors.append(
+                f"orchestrator.default_ceiling {dc!r} is invalid "
+                f"(expected {', '.join(VALID_AUTHORITY_LEVELS)})"
+            )
+
+    matrix = raw.get("authority_matrix")
+    if matrix is not None:
+        if not isinstance(matrix, dict):
+            errors.append("orchestrator.authority_matrix must be a mapping")
+        else:
+            for k, v in matrix.items():
+                lvl = str(v or "").strip().lower()
+                if lvl not in VALID_AUTHORITY_LEVELS:
+                    errors.append(
+                        f"orchestrator.authority_matrix[{k!r}] = {v!r} is invalid "
+                        f"(expected {', '.join(VALID_AUTHORITY_LEVELS)})"
+                    )
+    return errors
