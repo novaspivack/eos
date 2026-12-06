@@ -761,18 +761,40 @@ if __name__ == '__main__':
                 f"restart it and reload your browser tab so the new v{res['to_version']} UI & backend take effect."
             )
             try:
-                import eos_doctor  # noqa: E402
-                doc_report = eos_doctor.run_doctor(
-                    args.destination,
-                    include_global=True,
-                    check_epics=True,
-                    fix_gitignore=args.fix_gitignore,
-                    from_version=res['from_version'],
+                dest_resolved = Path(args.destination).expanduser().resolve()
+                target_epic = Path(res['target']) / 'epic.py'
+                doc_cmd = [sys.executable, str(target_epic), 'doctor', '--repo', str(dest_resolved)]
+                if args.fix_gitignore:
+                    doc_cmd.append('--fix-gitignore')
+                if res.get('from_version'):
+                    doc_cmd.extend(['--from-version', str(res['from_version'])])
+                doc_proc = subprocess.run(
+                    doc_cmd,
+                    cwd=str(dest_resolved),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=120,
                 )
-                print("")
-                print(eos_doctor.format_doctor_report(doc_report))
+                if doc_proc.stdout.strip():
+                    print("")
+                    print(doc_proc.stdout.rstrip())
+                else:
+                    import eos_doctor  # noqa: E402
+                    doc_report = eos_doctor.run_doctor(
+                        args.destination,
+                        include_global=True,
+                        check_epics=False,
+                        fix_gitignore=args.fix_gitignore,
+                        from_version=res['from_version'],
+                    )
+                    print("")
+                    print(eos_doctor.format_doctor_report(doc_report))
+                    err_tail = (doc_proc.stderr or '').strip().splitlines()
+                    if err_tail:
+                        print(f"Note: target epic validation skipped ({err_tail[-1]}); run `eos/epic.py doctor` with your project's Python.")
             except Exception as exc:  # noqa: BLE001
-                print(f"Note: post-upgrade doctor check skipped ({exc}); run `python3 eos/epic.py doctor` manually.")
+                print(f"Note: post-upgrade doctor check skipped ({exc}); run `eos/epic.py doctor` manually.")
         else:
             result = install(args.destination, with_starter=args.with_starter, modules=args.with_module)
             extra = ' and starter onboarding epic specs/EPIC_000_EOS' if args.with_starter else ''

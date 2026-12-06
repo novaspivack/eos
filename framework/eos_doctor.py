@@ -19,6 +19,8 @@ import inspect
 import json
 import os
 import re
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -500,7 +502,76 @@ def run_doctor(
                     em = _epic_mod
                 except ImportError:
                     em = None
-        if em is not None:
+
+        target_epic = root / "eos" / "epic.py"
+        use_target_subproc = False
+        if (
+            target_epic.is_file()
+            and not target_epic.is_symlink()
+            and os.environ.get("EOS_DOCTOR_IN_TARGET_SUBPROC") != "1"
+        ):
+            if em is None:
+                use_target_subproc = True
+            else:
+                try:
+                    em_file = Path(getattr(em, "__file__", "") or "").resolve()
+                    use_target_subproc = em_file != target_epic.resolve()
+                except OSError:
+                    use_target_subproc = True
+
+        if use_target_subproc:
+            sub_env = dict(os.environ)
+            sub_env["EOS_DOCTOR_IN_TARGET_SUBPROC"] = "1"
+            try:
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(target_epic),
+                        "doctor",
+                        "--repo",
+                        str(root),
+                        "--no-global",
+                        "--json",
+                    ],
+                    cwd=str(root),
+                    env=sub_env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=120,
+                )
+                parsed = json.loads(proc.stdout) if proc.stdout.strip() else None
+                if isinstance(parsed, dict) and isinstance(parsed.get("epic_summary"), dict):
+                    epic_summary = parsed["epic_summary"]
+                else:
+                    err_hint = (proc.stderr or "").strip().splitlines()
+                    reason = err_hint[-1] if err_hint else f"exit code {proc.returncode}"
+                    epic_summary["skipped_reason"] = reason
+                    _add(
+                        code="DOC-05",
+                        category="legacy_epics",
+                        severity="info",
+                        path="specs/",
+                        summary=(
+                            f"Skipped cross-repo epic validation via {sys.executable} ({reason})."
+                        ),
+                        recommendation=(
+                            "Run `eos/epic.py doctor` directly with the project's Python environment (e.g. Conda/venv with PyYAML)."
+                        ),
+                    )
+            except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+                epic_summary["skipped_reason"] = str(exc)
+                _add(
+                    code="DOC-05",
+                    category="legacy_epics",
+                    severity="info",
+                    path="specs/",
+                    summary=f"Skipped cross-repo epic validation via {sys.executable} ({exc}).",
+                    recommendation=(
+                        "Run `eos/epic.py doctor` directly with the project's Python environment (e.g. Conda/venv with PyYAML)."
+                    ),
+                )
+        elif em is not None:
             try:
                 epics = em._iter_repo_epics_for_board(root)
             except Exception:
@@ -518,22 +589,23 @@ def run_doctor(
                     epic_summary["failing"].append(
                         {"epic": ep.name, "error_count": len(rep.errors), "sample": rep.errors[:3]}
                     )
-            if epic_summary["epics_failing"] > 0:
-                sample_names = ", ".join(x["epic"] for x in epic_summary["failing"][:5])
-                _add(
-                    code="DOC-05",
-                    category="legacy_epics",
-                    severity="warning",
-                    path="specs/",
-                    summary=(
-                        f"{epic_summary['epics_failing']} of {epic_summary['epics_checked']} epic(s) "
-                        f"failed `validate --strict` ({sample_names})."
-                    ),
-                    recommendation=(
-                        "Run `python3 eos/epic.py validate --strict --epic <EPIC_DIR>` to inspect legacy epic errors."
-                    ),
-                    details={"failing": epic_summary["failing"][:10]},
-                )
+
+        if epic_summary.get("epics_failing", 0) > 0:
+            sample_names = ", ".join(x["epic"] for x in epic_summary["failing"][:5])
+            _add(
+                code="DOC-05",
+                category="legacy_epics",
+                severity="warning",
+                path="specs/",
+                summary=(
+                    f"{epic_summary['epics_failing']} of {epic_summary['epics_checked']} epic(s) "
+                    f"failed `validate --strict` ({sample_names})."
+                ),
+                recommendation=(
+                    "Run `python3 eos/epic.py validate --strict --epic <EPIC_DIR>` to inspect legacy epic errors."
+                ),
+                details={"failing": epic_summary["failing"][:10]},
+            )
 
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]

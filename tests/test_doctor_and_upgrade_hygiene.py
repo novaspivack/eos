@@ -360,3 +360,57 @@ def test_clean_repo_silently_auto_advances_watermark_with_zero_noise(tmp_path: P
     seen = eos_doctor.load_seen_version(repo)
     assert seen.get("seen_version") == EOS_VERSION
     assert seen.get("reason") == "auto_clean"
+
+
+def test_install_upgrade_and_cross_repo_doctor_use_target_config_and_sys_executable(tmp_path: Path) -> None:
+    """Cross-repo doctor and `install.py --upgrade` must run the target repo's eos/epic.py via sys.executable."""
+    repo = tmp_path / "target_conda_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test User"], check=True, capture_output=True)
+    (repo / ".gitignore").write_text("\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
+
+    # Fresh install with starter epic (uses target repo's own eos/eos_repo_config.yaml with tool_path: eos/epic.py)
+    install_res = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "install.py"), "--destination", str(repo), "--with-starter"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert install_res.returncode == 0, install_res.stderr
+
+    # Customize target repo config so validating against EOS's own framework/eos_repo_config.yaml would fail
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_txt = cfg_path.read_text(encoding="utf-8")
+    cfg_path.write_text(cfg_txt.replace("approval_authority: Project Owner", "approval_authority: Custom Target Owner"), encoding="utf-8")
+    # Render starter epic under target repo's own eos/epic.py
+    render_res = subprocess.run(
+        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(repo / "specs" / "EPIC_000_EOS")],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert render_res.returncode == 0, render_res.stderr
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "init eos target repo"], check=True, capture_output=True)
+
+    # 1. Cross-repo eos_doctor.run_doctor() delegates epic validation to target eos/epic.py via sys.executable
+    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True)
+    assert rep["epic_summary"]["epics_checked"] >= 1
+    assert rep["epic_summary"]["epics_failing"] == 0, rep["epic_summary"]
+    assert not any(f["code"] == "DOC-05" for f in rep["findings"])
+
+    # 2. `install.py --upgrade` invokes target eos/epic.py doctor via sys.executable (zero false DOC-05 failures)
+    upg = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "install.py"), "--destination", str(repo), "--upgrade"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert upg.returncode == 0, upg.stderr
+    assert "EOS Doctor (" in upg.stdout
+    assert "DOC-05" not in upg.stdout

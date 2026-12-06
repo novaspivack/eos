@@ -8393,6 +8393,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     doc.add_argument("--ack", action="store_true", help="record current EOS version in .eos-local/last_seen_eos_version.json to clear the post-upgrade notice on this machine")
     doc.add_argument("--no-global", dest="no_global", action="store_true", help="skip scanning personal global IDE rule folders")
     doc.add_argument("--no-epics", dest="no_epics", action="store_true", help="skip running validate --strict across repo epics")
+    doc.add_argument("--from-version", dest="from_version", default=None, help="optional previous EOS version for upgrade report header")
     doc.add_argument("--strict", action="store_true", help="exit 1 on warnings as well as errors")
     doc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -8740,6 +8741,7 @@ def main(argv: list[str] | None = None) -> int:
                 check_epics=not bool(args.no_epics),
                 fix_gitignore=bool(args.fix_gitignore),
                 clean_junk=bool(args.clean_junk),
+                from_version=getattr(args, "from_version", None),
                 epic_mod=sys.modules[__name__],
             )
             if args.ack:
