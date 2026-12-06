@@ -84,7 +84,15 @@ VALID_MCP_GATE_DECISIONS: tuple[str, ...] = (
     "deny_profile",
     "deny_human_only",
 )
-VALID_MCP_CLIENTS: tuple[str, ...] = ("claude", "antigravity", "cursor", "generic")
+VALID_MCP_CLIENTS: tuple[str, ...] = (
+    "claude",
+    "antigravity",
+    "cursor",
+    "openclaw",
+    "vscode",
+    "windsurf",
+    "generic",
+)
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 
@@ -2342,6 +2350,29 @@ def build_mcp_client_config(
         command = "python3"
         args = [str(tool_path), *serve_args]
 
+    if client == "openclaw":
+        return {
+            "mcp": {
+                "servers": {
+                    "eos": {
+                        "transport": "stdio",
+                        "command": command,
+                        "args": args,
+                        "disabled": False,
+                    }
+                }
+            }
+        }
+    if client == "vscode":
+        return {
+            "servers": {
+                "eos": {
+                    "type": "stdio",
+                    "command": command,
+                    "args": args,
+                }
+            }
+        }
     return {
         "mcpServers": {
             "eos": {

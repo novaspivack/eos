@@ -8029,7 +8029,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_cfg.add_argument(
         "--client",
         default="generic",
-        choices=("claude", "antigravity", "cursor", "generic"),
+        choices=("claude", "antigravity", "cursor", "openclaw", "vscode", "windsurf", "generic"),
         help="target MCP client format (default: generic)",
     )
     mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")

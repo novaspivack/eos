@@ -13,7 +13,7 @@
 > **What's New (`v0.8.0` → `v0.9.0`)**
 > - **Zero-Trust Multi-User Metaswarm Security & Supply-Chain Verification (`v0.8.0`):** Out-of-repo Global Trusted CLI (`~/.eos/bin/eos` via `scripts/install_global.py`), pre-open `verify-repo --strict` cryptographic manifest + Git/IDE/MCP/DevContainer/Unicode-tag trap scanner, provenance-hardened Leader invites & fail-closed `team join`, non-authoritative peer message firewall, and `DangerousCardError` hard blocks — with **zero friction for `solo` mode and `team.leader`**.
 > - **Mandatory-by-Default Joiner Container Sandbox, SETI@home Contribution Quotas & Cloud Worker Nodes (`v0.8.0`):** Hardened OCI container sandboxing (`eos sandbox` + `examples/zero-trust-sandbox/`: `--cap-drop=ALL`, read-only `.eos-local/`, kernel CFS `--cpus`/`--memory` + BLAS/OpenMP/MKL/Rayon/Go thread-pool caps), rolling 24h anti-freeloading quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd` in Dashboard Governance + `eos usage`), and native support for **Cloud Agents** (Cursor Cloud, Codex Cloud, Codespaces) and elastic **cloud Docker / GPU worker nodes**.
-> - **Native Zero-Dependency MCP Server for Chief of Staff & Agentic Orchestrators (`v0.9.0`):** Connect a Chief of Staff (CoS) agent in **Claude Desktop, Antigravity, Claude Code, Codex, Grok Build (Cursor)**, or any MCP client directly to any EOS repo over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) with **zero new dependencies**. Generate user client config in one command (`~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos`), choose from 3 least-privilege profiles (`readonly`, `cos` default, `full`, formally verified in `McpProfileMatrix.lean`), and keep human-only security escapes strictly out of MCP reach while preserving `<untrusted_peer_content>` fencing.
+> - **Native Zero-Dependency MCP Server for Chief of Staff & Agentic Orchestrators (`v0.9.0`):** Connect a Chief of Staff (CoS) agent or orchestrator in **OpenClaw, Claude Desktop / Cowork, Antigravity, Claude Code, Codex, Grok Build (Cursor), VS Code / GitHub Copilot, Windsurf, Cline, Zed**, or any custom MCP framework (**LangGraph, CrewAI, PydanticAI, OpenAI/Anthropic Agent SDKs**) directly to one or more EOS repos over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) with **zero new dependencies**. Generate user client config in one command (`~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw|claude|antigravity|cursor|vscode|windsurf|generic`), choose from 3 least-privilege profiles (`readonly`, `cos` default, `full`, formally verified in `McpProfileMatrix.lean`), and keep human-only security escapes strictly out of MCP reach while preserving `<untrusted_peer_content>` fencing.
 > - **Built on v0.7 Foundations:** Loopback-only zero-CDN Mission Control Dashboard, signed sibling Git refs (`refs/eos/users/<handle>` + `refs/eos/control`), `QueuePrecedenceError` + `claim_epoch` CAS, 4-signal `reclaim`, Chronology, Perf-3 caching, and TLA+ / 39 zero-`sorry` Lean 4 / AST formal verification. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
@@ -148,7 +148,7 @@ EOS uses a compact vocabulary shared by humans and AI agents:
 | **Zero Database, Zero Lock-In** | Pure Python 3.10+ stdlib + `PyYAML`. Every epic, card, decision, and inbox directive is plain text committed alongside your code. |
 | **Cross-Chat, Cross-Tool & Cross-Device Metaswarms** | Independent agent swarms running in **separate chats inside the same app** (e.g., multiple Antigravity `/swarm` chats), across **different coding tools** (Antigravity, Claude Code, Codex, Grok Build), or across **teammates' devices and cloud container nodes** collaborate live via atomic file-scope reservations, threaded board messaging, signed Git refs, prompt-injection fencing, and Leader invites/kick — with zero cloud backend. |
 | **Zero-Trust Supply Chain, Joiner Sandboxing & SETI@home Quotas** | Zero friction in `solo` mode or for `team.leader`; when joining an external multi-user Metaswarm, EOS protects your host and token budget via an out-of-repo global CLI (`~/.eos/bin/eos`), `verify-repo` cryptographic hash + Git/IDE/MCP/DevContainer/Unicode trap scanning, mandatory-by-default hardened OCI/Cloud-Agent container sandboxing (`--cap-drop=ALL`, read-only `.eos-local/`, kernel CFS `--cpus`/`--memory` + thread-pool caps), `DangerousCardError` hard blocks, non-authoritative peer message firewalls, and rolling 24h **SETI@home** contribution quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd`). |
-| **Native Zero-Dependency MCP Server (`v0.9.0`)** | Connect Chief of Staff (CoS) and orchestrator agents in Claude Desktop, Antigravity, Claude Code, Codex, or Grok Build (Cursor) over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) using pure Python stdlib + `PyYAML`, governed by three least-privilege profiles (`readonly`, `cos` default, `full`) and out-of-repo `~/.eos/bin/eos` user registration. |
+| **Native Zero-Dependency MCP Server (`v0.9.0`)** | Connect Chief of Staff (CoS) agents and orchestrators in **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or any MCP framework (**LangGraph, CrewAI, PydanticAI**, custom agents) over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) using pure Python stdlib + `PyYAML`, governed by three least-privilege profiles (`readonly`, `cos` default, `full`) and out-of-repo `~/.eos/bin/eos` user registration. |
 | **Formally Verified Concurrency & Security Gates** | Machine-checked **TLA+ / TLC** models (`2.9M+` states proving zero nested-lock deadlocks and fail-safe pause dominance), **39 zero-`sorry` Lean 4 theorems** across four auto-exported modules (`GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, and the v0.9.0 `McpProfileMatrix.lean`), `<1s` static AST hygiene ratchets, and 6-process chaos simulation — with zero runtime dependencies added to consumer `eos/` installs. |
 | **Model-Agnostic & Zero API Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent runs on its own model and operates directly on EOS files via `eos/epic.py`. |
 | **Mechanical Guardrails (`validate --strict`)** | Catches dependency cycles, broken spec/decision references, stale hash-bound evidence, missing standing rulings, and edited append-only decisions before checkpointing. |
@@ -236,7 +236,19 @@ python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 ## Native MCP Server for Chief of Staff & Agentic Orchestrators (v0.9.0)
 
-EOS v0.9.0 (`EPIC_007_MCP`) ships a **native, zero-dependency Model Context Protocol (MCP) server** (`framework/eos_mcp.py`, invoked via `eos mcp serve`) over local `stdio` JSON-RPC 2.0. Any MCP-capable assistant — **Claude Desktop**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, or a custom orchestrator — can serve as your **Chief of Staff (CoS)** across active repositories without installing Node, Docker, or any third-party MCP SDK.
+EOS v0.9.0 (`EPIC_007_MCP`) ships a **native, zero-dependency Model Context Protocol (MCP) server** (`framework/eos_mcp.py`, invoked via `eos mcp serve`) over local `stdio` JSON-RPC 2.0. Any MCP-capable assistant or agent hub — **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, or custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs**) — can serve as your **Chief of Staff (CoS)** across one or many active repositories without installing Node, Docker, or any third-party MCP SDK.
+
+### Supported MCP Clients & Orchestrators
+
+| Category | Compatible Clients & Hubs | Config Preset / Target |
+| :--- | :--- | :--- |
+| **Always-On Chief of Staff Hubs** | **OpenClaw** *(drive EOS 24/7 via Telegram, WhatsApp, Slack, Discord, or web UI)* | `--client openclaw` → `~/.openclaw/openclaw.json` (`mcp.servers`) |
+| **Desktop Executive Assistants** | **Claude Desktop / Claude Cowork**, **Antigravity** *(ops chat + `/schedule`)* | `--client claude` or `--client antigravity` (`mcpServers`) |
+| **Agentic Coding IDEs & CLIs** | **Claude Code**, **Grok Build (Cursor)**, **Windsurf**, **Cline**, **Zed**, **VS Code / GitHub Copilot**, **OpenAI Codex** | `--client claude\|cursor\|windsurf\|vscode` (`servers` for VS Code; `[mcp_servers.eos]` in `~/.codex/config.toml` for Codex) |
+| **Custom Agent Frameworks** | **LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs**, internal orchestrators | `--client generic` (standard local `stdio` JSON-RPC 2.0) |
+
+> [!TIP]
+> **Multi-Repo Chief of Staff Control Plane:** Register multiple named MCP server entries in the same client (e.g., `eos-app`, `eos-api`, `eos-research`), each pointing to its own `--repo /path/to/repo`, so one CoS agent can synthesize status, file bugs, and coordinate Metaswarms across your entire portfolio from a single conversation.
 
 ### What Your Chief of Staff Agent Can Do Over MCP
 
@@ -250,10 +262,17 @@ EOS v0.9.0 (`EPIC_007_MCP`) ships a **native, zero-dependency Model Context Prot
 Generate a ready-to-paste client configuration pointing to your out-of-repo Global Trusted CLI (`~/.eos/bin/eos`):
 
 ```sh
+# Standard mcpServers JSON (Claude Desktop, Antigravity, Claude Code, Cursor, Windsurf, generic)
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+
+# OpenClaw (~/.openclaw/openclaw.json -> mcp.servers with transport: "stdio")
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+
+# VS Code / GitHub Copilot (user mcp.json -> servers with type: "stdio")
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 ```
 
-Paste the generated block into your user MCP client configuration (for example Claude Desktop, Antigravity, Claude Code, or Cursor):
+Paste the generated block into your user MCP client configuration:
 
 ```json
 {
@@ -266,7 +285,7 @@ Paste the generated block into your user MCP client configuration (for example C
 }
 ```
 
-*(Pass `--client claude|antigravity|cursor|generic` to tailor formatting; if `~/.eos/bin/eos` is not installed yet, `mcp config` falls back to `python3 <tool_path>` for your trusted local checkout.)*
+*(Supported `--client` presets: `claude`, `antigravity`, `cursor`, `openclaw`, `vscode`, `windsurf`, `generic`; for OpenClaw run `openclaw mcp doctor --probe` after pasting into `~/.openclaw/openclaw.json`, and for Codex CLI add `[mcp_servers.eos]` to `~/.codex/config.toml`. If `~/.eos/bin/eos` is not installed yet, `mcp config` falls back to `python3 <tool_path>` for your trusted local checkout.)*
 
 ### Least-Privilege Profiles & Zero-Trust Boundaries
 

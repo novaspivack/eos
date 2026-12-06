@@ -113,11 +113,15 @@ python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/conf
 
 ## 6. Connect a Chief of Staff Agent via MCP (`eos mcp serve` — `v0.9.0`)
 
-Connect **Claude Desktop**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, or any MCP client to an EOS repo over local `stdio` JSON-RPC 2.0 with zero new dependencies:
+Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or any MCP agent framework (**LangGraph, CrewAI, PydanticAI**) to one or more EOS repos over local `stdio` JSON-RPC 2.0 with zero new dependencies:
 
 ```sh
 # Print a ready-to-paste client config using the default least-privilege 'cos' profile
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+
+# OpenClaw (~/.openclaw/openclaw.json) or VS Code / GitHub Copilot formats
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 ```
 
 Paste the generated block into your **user** MCP client config (never commit a repo-local `.mcp.json`):

@@ -877,7 +877,7 @@ def test_mcp_config_cli_emits_valid_json_and_never_writes_repo_mcp_json(
     assert not (repo / ".mcp.json").exists()
 
     # 1. Without ~/.eos/bin/eos installed -> falls back to python3 <framework/epic.py>
-    for client in ("claude", "antigravity", "cursor", "generic"):
+    for client in ("claude", "antigravity", "cursor", "windsurf", "generic"):
         rc = epic_mod.main(
             [
                 "mcp",
@@ -908,6 +908,32 @@ def test_mcp_config_cli_emits_valid_json_and_never_writes_repo_mcp_json(
         ]
         assert not (repo / ".mcp.json").exists()
         assert not (repo / ".cursor" / "mcp.json").exists()
+
+    # 1b. Client-specific schemas: OpenClaw (mcp.servers) and VS Code / GitHub Copilot (servers)
+    rc_oc = epic_mod.main(
+        ["mcp", "config", "--repo", str(repo), "--profile", "cos", "--client", "openclaw"]
+    )
+    assert rc_oc == 0
+    cfg_oc = json.loads(capsys.readouterr().out)
+    oc_entry = cfg_oc["mcp"]["servers"]["eos"]
+    assert oc_entry["transport"] == "stdio"
+    assert oc_entry["disabled"] is False
+    assert oc_entry["command"] == "python3"
+    assert oc_entry["args"][1:] == [
+        "--repo", str(repo.resolve()), "mcp", "serve", "--profile", "cos", "--agent", "cos-agent",
+    ]
+
+    rc_vs = epic_mod.main(
+        ["mcp", "config", "--repo", str(repo), "--profile", "cos", "--client", "vscode"]
+    )
+    assert rc_vs == 0
+    cfg_vs = json.loads(capsys.readouterr().out)
+    vs_entry = cfg_vs["servers"]["eos"]
+    assert vs_entry["type"] == "stdio"
+    assert vs_entry["command"] == "python3"
+    assert vs_entry["args"][1:] == [
+        "--repo", str(repo.resolve()), "mcp", "serve", "--profile", "cos", "--agent", "cos-agent",
+    ]
 
     # 2. With out-of-repo ~/.eos/bin/eos launcher installed -> prefers global launcher
     global_bin = eos_trust.global_eos_home() / "bin" / "eos"
