@@ -310,8 +310,8 @@ Long chats degrade. Mid-task automatic compaction summarizes away file paths, ex
 
 Because the project's full state lives on disk in Git-versioned Markdown and YAML, a brand-new session picks up at 100% fidelity in seconds.
 
-### Chaining Sequential Overnight Swarms
+### Chaining Sequential Overnight Swarms (2–3+ Fresh Chats)
 
-If you want a second chat (Series B) to launch unattended right after Series A finishes, pushes, and passes CI green — with zero `main` branch collisions — use EOS's native **Swarm Chaining Sentinels** (`python3 eos/epic.py sentinel set <slug> --status READY --ci-green --hwm ...` and `sentinel check <slug> --require-ci --verify-head`). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels).
+For small or tightly coupled tasks, keep work in **one chat**. For larger multi-wave roadmaps (`>= 3` epics or distinct foundation → feature → UI/QA → formal verification/release phases), structure and chain **2–3 (or more) fresh chats** using EOS's native **Swarm Chaining Sentinels** (`python3 eos/epic.py sentinel set <slug> --status READY --ci-green --hwm ...` and `sentinel check <slug> --require-ci --verify-head`) so each chat keeps a compact context window and hands off cleanly after `git push` + green CI. Users can always override and paste all wave prompts into a single chat to run everything sequentially in one session. See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels).
 
 [↑ Back to Top](#table-of-contents)

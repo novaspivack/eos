@@ -212,9 +212,10 @@ These turn-end engineering habits prevent doc rot, missed integration ripples, a
    - (c) any unrelated pre-existing bugs noticed — or explicitly state `None — checked and found no follow-ons`.
    When a coordinator receives a subagent report, every item must be acted on or carded in EOS so nothing silently drops.
 5. **Consolidate Open Tradeoffs Under `## Decisions for you`:** Resolve genuinely yourself first using context, data, and precedent. Surface true judgment calls, spend/external approvals, and tradeoffs in a single numbered `## Decisions for you` section at the end of your reply — each with a concise recommendation. Carry unresolved items forward until answered.
-6. **Interrupt Continuity & Session Phase Handoffs:**
+6. **Interrupt Continuity, Session Phase Handoffs & Sentinel-Chained Chats:**
    - Treat mid-task clarifications or additions as **amendments**, not scope resets — complete the original checklist alongside the addition unless explicitly told to drop it.
    - At major phase boundaries (research/design → implementation → release) or long threads, **checkpoint EOS (`STATE.md`, `DECISIONS.md`, `EOS_HOME.md`) and start a clean fresh session from files** rather than relying on lossy mid-task chat compaction.
+   - **Proactively recommend 2–3+ Sentinel-chained `/swarm` chats for large multi-wave roadmaps:** Keep small or tightly coupled tasks in one chat, but when a roadmap spans multiple major waves (e.g., foundation + modules → UI + visual QA → formal verification + release), recommend splitting across 2–3 fresh chats chained by `epic.py sentinel` (`READY`/`BLOCKED` + CI verification) to keep each chat's context small and crisp — while always offering a 1-chat fallback so the user can override and run all prompts in a single chat anytime.
 
 ---
 
