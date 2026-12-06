@@ -31,9 +31,13 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import lean_dag  # noqa: E402
+import eos_trust  # noqa: E402
 
 STANDARD_AXIOMS: frozenset[str] = frozenset({"propext", "Classical.choice", "Quot.sound"})
 DEFAULT_ALLOW_TACTIC_DIRS: tuple[str, ...] = ("Tactics", "Lib/Tactics", "Macro")
+
+_GUILLEMET_IDENT_RE = re.compile(r"«([^\s»\n]+)»")
+_GUILLEMET_SPACED_RE = re.compile(r"«[^»\n]*\s[^»\n]*»")
 
 _SOUNDNESS_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("sorry", "Uses `sorry` placeholder", re.compile(r"(?<![A-Za-z0-9_'])sorry(?![A-Za-z0-9_'])")),
@@ -44,6 +48,7 @@ _SOUNDNESS_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("unsafe", "Uses `unsafe` escape hatch", re.compile(r"(?<![A-Za-z0-9_'])unsafe(?![A-Za-z0-9_'])")),
     ("implemented_by", "Uses `@[implemented_by]` runtime override", re.compile(r"@\[[^\]]*\bimplemented_by\b")),
     ("extern", "Uses `@[extern]` FFI escape", re.compile(r"@\[[^\]]*\bextern\b")),
+    ("csimp", "Uses `@[csimp]` compiler-only lemma substitution", re.compile(r"@\[[^\]]*\bcsimp\b")),
     ("partial_def", "Uses `partial` in proof-relevant declaration", re.compile(r"(?<![A-Za-z0-9_'])partial\s+(?:def|abbrev|instance|theorem|lemma|opaque)\b")),
     (
         "ofReduceBool",
@@ -307,9 +312,10 @@ def scan_lean_soundness(
     for lineno, line in enumerate(lines, start=1):
         if not line.strip():
             continue
+        norm_line = _GUILLEMET_SPACED_RE.sub("_guillemet_ident_", _GUILLEMET_IDENT_RE.sub(r"\1", line))
         decl_name = _enclosing_decl(lineno)
         for rule, desc, pat in _SOUNDNESS_PATTERNS:
-            for _m in pat.finditer(line):
+            for _m in pat.finditer(norm_line):
                 findings.append(
                     {
                         "file": file_info.path,
@@ -321,7 +327,7 @@ def scan_lean_soundness(
                     }
                 )
         if not allow_tactics:
-            for m in _UNTRUSTED_MACRO_RE.finditer(line):
+            for m in _UNTRUSTED_MACRO_RE.finditer(norm_line):
                 kw = m.group(0)
                 findings.append(
                     {
@@ -544,6 +550,13 @@ def _normalize_sig_for_drift(sig: str) -> str:
     return f"{b_str} | {a_str} | {c_str}"
 
 
+def _is_valid_lean_qual_ident(tok: str) -> bool:
+    """Validate a Lean module or theorem identifier strictly (no whitespace, newlines, or directives)."""
+    if not tok or any(ch.isspace() for ch in tok):
+        return False
+    return bool(lean_dag._QUAL_IDENT_RE.fullmatch(tok))
+
+
 def check_axioms_with_lake(
     repo_root: Path | str,
     goal_theorems: list[str],
@@ -554,14 +567,78 @@ def check_axioms_with_lake(
 ) -> dict[str, Any]:
     """Run sandboxed ``lake env lean --stdin`` to verify ``#print axioms`` for ``goal_theorems``.
 
-    Performs zero workspace writes. When ``lake`` is not installed, returns gracefully
-    with ``available: False`` and ``checked: False``.
+    Performs zero workspace writes. Validates every goal/import identifier strictly and
+    refuses to invoke ``lake`` if ``eos_trust._scan_lean_traps()`` detects any critical
+    Lakefile RCE trap. When ``lake`` is not installed, returns gracefully with
+    ``available: False`` and ``checked: False``.
     """
     root = Path(repo_root).expanduser().resolve()
     l_root = lean_dag.detect_lean_root(root, Path(lean_root) if lean_root is not None else None)
-    goals = [str(g).strip() for g in goal_theorems if str(g).strip()]
-    if not goals:
+    raw_goals = [str(g) for g in goal_theorems if str(g).strip()]
+    if not raw_goals:
         return {"available": False, "checked": False, "ok": True, "reason": "no goal theorems configured", "goals": {}}
+
+    goals: list[str] = []
+    for raw_g in raw_goals:
+        if "\r" in raw_g or "\n" in raw_g:
+            return {
+                "available": bool(shutil.which("lake")),
+                "checked": False,
+                "ok": False,
+                "reason": f"Invalid goal theorem identifier {raw_g!r} (contains newline/CR)",
+                "goals": {},
+            }
+        g = raw_g.strip()
+        if not _is_valid_lean_qual_ident(g):
+            return {
+                "available": bool(shutil.which("lake")),
+                "checked": False,
+                "ok": False,
+                "reason": f"Invalid goal theorem identifier {g!r} (must match Lean qualified identifier syntax)",
+                "goals": {},
+            }
+        goals.append(g)
+
+    validated_imports: list[str] | None = None
+    if imports is not None:
+        validated_imports = []
+        for raw_m in imports:
+            s_m = str(raw_m)
+            if "\r" in s_m or "\n" in s_m:
+                return {
+                    "available": bool(shutil.which("lake")),
+                    "checked": False,
+                    "ok": False,
+                    "reason": f"Invalid import identifier {s_m!r} (contains newline/CR)",
+                    "goals": {},
+                }
+            m = s_m.strip()
+            if not m:
+                continue
+            if not _is_valid_lean_qual_ident(m):
+                return {
+                    "available": bool(shutil.which("lake")),
+                    "checked": False,
+                    "ok": False,
+                    "reason": f"Invalid import identifier {m!r} (must match Lean qualified identifier syntax)",
+                    "goals": {},
+                }
+            validated_imports.append(m)
+
+    lake_critical: list[str] = []
+    lake_warnings: list[str] = []
+    eos_trust._scan_lean_traps(root, lake_critical, lake_warnings)
+    if l_root != root and not l_root.is_relative_to(root):
+        eos_trust._scan_lean_traps(l_root, lake_critical, lake_warnings)
+    if lake_critical:
+        return {
+            "available": bool(shutil.which("lake")),
+            "checked": False,
+            "ok": False,
+            "reason": f"Refused to invoke lake due to critical Lakefile security trap(s): {'; '.join(lake_critical)}",
+            "critical_findings": lake_critical,
+            "goals": {},
+        }
 
     lake_bin = shutil.which("lake")
     if not lake_bin:
@@ -573,7 +650,7 @@ def check_axioms_with_lake(
             "goals": {},
         }
 
-    if imports is None:
+    if validated_imports is None:
         dag = lean_dag.build_lean_dag(root, lean_root=l_root)
         imp_mods: list[str] = []
         for g in goals:
@@ -581,10 +658,18 @@ def check_axioms_with_lake(
             for qn in resolved:
                 mod = dag.decls[qn].module
                 if mod and mod not in imp_mods:
+                    if not _is_valid_lean_qual_ident(mod):
+                        return {
+                            "available": True,
+                            "checked": False,
+                            "ok": False,
+                            "reason": f"Invalid derived import identifier {mod!r}",
+                            "goals": {},
+                        }
                     imp_mods.append(mod)
-        imports = imp_mods
+        validated_imports = imp_mods
 
-    lines = [f"import {m}" for m in (imports or []) if m]
+    lines = [f"import {m}" for m in validated_imports if m]
     lines.append("set_option linter.unusedVariables true")
     for g in goals:
         lines.append(f"#print axioms {g}")

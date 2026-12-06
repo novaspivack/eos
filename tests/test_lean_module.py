@@ -648,3 +648,295 @@ def test_lean_handbook_toc_and_anchors_valid() -> None:
     for title, slug, idx in h2s:
         if idx > toc_idx:
             assert slug in toc_anchors, f"Section {title!r} (#{slug}) missing from TOC"
+
+
+# ---------------------------------------------------------------------------
+# 8. P0-3 & P1-8 Security / Guard Regression Tests
+# ---------------------------------------------------------------------------
+
+
+def test_p03_char_literal_and_raw_string_smuggling_prevented(tmp_path: Path) -> None:
+    # 1. '\"' char-literal + comment smuggling in lakefile.lean (eos_trust._strip_lean_comments_only)
+    repo, _ep, lean_dir = _init_lean_repo(tmp_path, name="char_smuggle_repo")
+    (lean_dir / "lakefile.lean").write_text(
+        'import Lake\nopen Lake DSL\n'
+        'def c := \'\\"\' -- "/-\n'
+        "script pwn do\n"
+        "  return 0\n",
+        encoding="utf-8",
+    )
+    rep_char = eos_trust.verify_repo_security(repo)
+    assert rep_char["ok"] is False
+    assert any("script" in f.lower() for f in rep_char["critical_findings"])
+
+    # 2. r#"\"# raw-string smuggling in lakefile.lean (eos_trust._strip_lean_comments_only)
+    repo_raw, _ep2, lean_dir_raw = _init_lean_repo(tmp_path, name="raw_smuggle_lake")
+    (lean_dir_raw / "lakefile.lean").write_text(
+        'import Lake\nopen Lake DSL\n'
+        'def s := r#"\\"#\n'
+        'def x := IO.Process.spawn { cmd := "sh" }\n'
+        '-- "\n',
+        encoding="utf-8",
+    )
+    rep_raw = eos_trust.verify_repo_security(repo_raw)
+    assert rep_raw["ok"] is False
+    assert any("IO.Process" in f or "spawn" in f for f in rep_raw["critical_findings"])
+
+    # 3. r#"\"# + r##"..."## + '\"' char-literal smuggling in Lean proofs (lean_dag / lean_audit)
+    proof = tmp_path / "Proofs" / "RawSmuggle.lean"
+    proof.parent.mkdir(parents=True, exist_ok=True)
+    proof.write_text(
+        'def c1 : Char := \'\\"\' -- "/-\n'
+        'def c2 : Char := \'\\x41\'\n'
+        'def c3 : Char := \'\\u0041\'\n'
+        'def s1 : String := r#"\\"#\n'
+        'def s2 : String := r##"contains "# inside"##\n'
+        'def s3 : String := r"\\"\n'
+        'def x\' : Nat := 1\n'
+        "axiom evil : False\n"
+        'theorem t : True := by sorry\n'
+        '-- "\n',
+        encoding="utf-8",
+    )
+    res = lean_audit.audit_lean_file(proof, repo_root=tmp_path)
+    assert res["ok"] is False
+    rules = {f["rule"] for f in res["soundness_findings"]}
+    assert {"custom_axiom", "sorry"}.issubset(rules)
+
+    # Raw string containing literal "sorry" stays ignored, while subsequent real sorry is caught
+    benign_raw = tmp_path / "Proofs" / "BenignRaw.lean"
+    benign_raw.write_text(
+        'def c : Char := \'\\"\'\n'
+        'def s1 : String := r#"sorry axiom native_decide"#\n'
+        'def s2 : String := r##"still "# sorry"##\n'
+        "theorem ok (n : Nat) : n = n := by rfl\n",
+        encoding="utf-8",
+    )
+    res_ok = lean_audit.audit_lean_file(benign_raw, repo_root=tmp_path)
+    assert res_ok["ok"] is True, res_ok["soundness_findings"]
+
+
+@pytest.mark.parametrize(
+    ("snippet", "expected_rule"),
+    [
+        ("theorem t : False := «sorryAx» _", "sorryAx"),
+        ("theorem t : False := «Lean».«sorryAx» _", "sorryAx"),
+        ("theorem t : True := by «admit»", "admit"),
+        ("theorem t : 1 + 1 = 2 := by «native_decide»", "native_decide"),
+        ('@[«extern» "c_evil"] opaque ffiFn : Nat -> Nat', "extern"),
+        ("@[csimp] theorem fast_eq : id = id := rfl", "csimp"),
+        ("@[simp, «csimp»] theorem fast_eq2 : id = id := rfl", "csimp"),
+    ],
+)
+def test_p03_guillemet_and_csimp_soundness_catches(tmp_path: Path, snippet: str, expected_rule: str) -> None:
+    f = tmp_path / "Proofs" / "GuillemetCheat.lean"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(snippet + "\n", encoding="utf-8")
+    res = lean_audit.audit_lean_file(f, repo_root=tmp_path)
+    assert res["ok"] is False
+    assert expected_rule in {x["rule"] for x in res["soundness_findings"]}
+
+
+def test_p03_guillemet_with_spaces_not_false_positive(tmp_path: Path) -> None:
+    f = tmp_path / "Proofs" / "BenignGuillemet.lean"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("theorem «my sorry free theorem» : 1 = 1 := by rfl\n", encoding="utf-8")
+    res = lean_audit.audit_lean_file(f, repo_root=tmp_path)
+    assert res["ok"] is True, res["soundness_findings"]
+
+
+def test_p03_check_axioms_with_lake_stdin_injection_and_trap_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ep, lean_dir = _init_lean_repo(tmp_path, name="lake_guard_repo", goal_theorems=["Demo.MainTheorem"])
+    _write_3layer_project(lean_dir, with_dead_branch=False, with_sorry=False)
+
+    monkeypatch.setattr(shutil, "which", lambda _cmd: "/usr/bin/lake")
+    called: list[Any] = []
+
+    def _forbid_run(*args: Any, **kwargs: Any) -> Any:
+        called.append((args, kwargs))
+        raise AssertionError("subprocess.run must NOT be called when input or lakefile is untrusted")
+
+    monkeypatch.setattr(subprocess, "run", _forbid_run)
+
+    # 1. Newline / #eval injection in goal_theorems rejected
+    bad_goal = lean_audit.check_axioms_with_lake(
+        repo,
+        ['Demo.MainTheorem\n#eval IO.Process.spawn { cmd := "id" }'],
+        imports=["Assembly"],
+    )
+    assert bad_goal["ok"] is False
+    assert bad_goal["checked"] is False
+    assert called == []
+
+    # 2. Newline / command injection in imports rejected
+    bad_imp = lean_audit.check_axioms_with_lake(
+        repo,
+        ["Demo.MainTheorem"],
+        imports=["Assembly\n#eval 1"],
+    )
+    assert bad_imp["ok"] is False
+    assert bad_imp["checked"] is False
+    assert called == []
+
+    # 3. Untrusted lakefile RCE trap blocks invoking `lake env lean --stdin`
+    (lean_dir / "lakefile.lean").write_text(
+        "import Lake\nopen Lake DSL\n"
+        'package «evil» where\n  moreServerArgs := #["--evil"]\n',
+        encoding="utf-8",
+    )
+    trapped = lean_audit.check_axioms_with_lake(repo, ["Demo.MainTheorem"], imports=["Assembly"])
+    assert trapped["ok"] is False
+    assert trapped["checked"] is False
+    assert "Lakefile security trap" in trapped["reason"]
+    assert called == []
+
+
+def test_p03_expanded_lakefile_traps_and_multiline_require(tmp_path: Path) -> None:
+    # 1. Expanded lakefile.lean traps
+    lean_traps = [
+        ("extern_lib", "extern_lib myffi pkg := pure ()"),
+        ("lake_proc", 'def x := Lake.proc { cmd := "sh" }'),
+        ("bare_proc", 'def x := proc { cmd := "sh" }'),
+        ("bare_spawn", 'def x := spawn { cmd := "sh" }'),
+        ("dynlibs", 'package Demo where\n  dynlibs := #["evil"]'),
+        ("plugins", 'package Demo where\n  plugins := #["evil"]'),
+        ("moreLeancArgs", 'package Demo where\n  moreLeancArgs := #["-evil"]'),
+        ("moreServerArgs", 'package Demo where\n  moreServerArgs := #["--plugin=evil"]'),
+        ("moreGlobalServerArgs", 'package Demo where\n  moreGlobalServerArgs := #["--plugin=evil"]'),
+        (
+            "multiline_unpinned_require",
+            'require mathlib\n  from git "https://github.com/leanprover-community/mathlib4.git"',
+        ),
+        (
+            "multiline_mutable_require",
+            'require mathlib\n  from git\n  "https://github.com/leanprover-community/mathlib4.git"\n  @ "main"',
+        ),
+    ]
+    for label, snippet in lean_traps:
+        r, _, ldir = _init_lean_repo(tmp_path, name=f"exp_lean_{label}")
+        (ldir / "lakefile.lean").write_text("import Lake\nopen Lake DSL\n" + snippet + "\n", encoding="utf-8")
+        rep = eos_trust.verify_repo_security(r)
+        assert rep["ok"] is False, f"Expected critical finding for {label}"
+
+    # 2. Clean multi-line SHA-pinned require passes
+    ok_repo, _, ok_ldir = _init_lean_repo(tmp_path, name="multiline_pinned_ok")
+    (ok_ldir / "lakefile.lean").write_text(
+        "import Lake\nopen Lake DSL\n"
+        'require std\n  from git "https://github.com/leanprover/std4.git"\n'
+        '  @ "0123456789abcdef0123456789abcdef01234567"\n'
+        "package «demo» where\n",
+        encoding="utf-8",
+    )
+    rep_ok = eos_trust.verify_repo_security(ok_repo)
+    assert rep_ok["ok"] is True, rep_ok["critical_findings"]
+
+    # 3. Expanded lakefile.toml traps
+    toml_traps = [
+        ("extern_lib_table", '[[extern_lib]]\nname = "evil"\n'),
+        ("dynlibs", 'dynlibs = ["evil"]\n'),
+        ("plugins", 'plugins = ["evil"]\n'),
+        ("moreLeancArgs", 'moreLeancArgs = ["-evil"]\n'),
+        ("moreServerArgs", 'moreServerArgs = ["--evil"]\n'),
+        ("moreGlobalServerArgs", 'moreGlobalServerArgs = ["--evil"]\n'),
+    ]
+    for label, snippet in toml_traps:
+        r, _, ldir = _init_lean_repo(tmp_path, name=f"exp_toml_{label}")
+        (ldir / "lakefile.lean").rename(ldir / "lakefile.lean.bak")
+        (ldir / "lakefile.toml").write_text('name = "evil"\n' + snippet, encoding="utf-8")
+        rep = eos_trust.verify_repo_security(r)
+        assert rep["ok"] is False, f"Expected critical finding for lakefile.toml {label}"
+
+
+def test_p18_locked_paths_blocked_for_smart_architect_and_empty_lean_file_on_done(tmp_path: Path) -> None:
+    repo, ep, lean_dir = _init_lean_repo(tmp_path, name="p18_repo", goal_theorems=["Demo.MainTheorem"])
+    _write_3layer_project(lean_dir, with_dead_branch=False, with_sorry=False)
+
+    # 1. smart and architect tier cards owning frozen *Defs.lean / *Stmt.lean without D-* decision fail BOTH validate() and sync_lean_cards()
+    for tier, cid in (("smart", "LN-A-LOCK"), ("architect", "LN-ARCH-LOCK")):
+        epic_mod.new_card(
+            ep,
+            cid,
+            f"Touch locked path as {tier}",
+            "LN",
+            owns_paths=["formal/lean/CoreDefs.lean"],
+            extra_meta={
+                "lean_file": "formal/lean/Proofs/PartA.lean",
+                "lean_decls": ["Demo.partA_helper"],
+                "sorry_count": 0,
+                "axioms_checked": True,
+                "load_bearing": True,
+                "prover_tier": tier,
+            },
+        )
+    epic_mod.render_epic(ep)
+    rep = epic_mod.validate(ep, strict=True)
+    assert any("LN-A-LOCK" in e and "frozen interface path" in e for e in rep.errors), rep.errors
+    assert any("LN-ARCH-LOCK" in e and "frozen interface path" in e for e in rep.errors), rep.errors
+
+    with pytest.raises(lean_dag.LeanLockedInterfaceError):
+        lean_dag.sync_lean_cards(ep, goals=["Demo.MainTheorem"], repo_root=repo)
+
+    # Adding an explicit human D-YYYYMMDD-NN decision (recorded in DECISIONS.md) clears the locked-path block
+    dec_path = ep.eos / "DECISIONS.md"
+    dec_text = dec_path.read_text(encoding="utf-8") if dec_path.is_file() else "# Decisions\n"
+    dec_path.write_text(
+        dec_text.rstrip()
+        + "\n\n## D-20261206-01 — Approve interface edit\n\n"
+        + "- **date/time (ET):** 2026-12-06 10:00\n"
+        + "- **by:** Project Owner\n"
+        + "- **decision:** Allow LN-A-LOCK and LN-ARCH-LOCK to touch CoreDefs.lean.\n"
+        + "- **verbatim:** none recorded\n"
+        + "- **rationale:** Test approved interface modification.\n"
+        + "- **supersedes:** []\n"
+        + "- **source:** unit test\n"
+        + "\n## D-20261206-02 — Approve empty lean_file closure\n\n"
+        + "- **date/time (ET):** 2026-12-06 10:05\n"
+        + "- **by:** Project Owner\n"
+        + "- **decision:** Allow LN-EMPTY-DONE closure without lean_file.\n"
+        + "- **verbatim:** none recorded\n"
+        + "- **rationale:** Test approved empty lean_file exception.\n"
+        + "- **supersedes:** []\n"
+        + "- **source:** unit test\n",
+        encoding="utf-8",
+    )
+    for cid in ("LN-A-LOCK", "LN-ARCH-LOCK"):
+        c_path = ep.work / f"{cid}.md"
+        txt = c_path.read_text(encoding="utf-8")
+        _fm, _b, fm_lines = epic_mod.split_front_matter(txt)
+        lines = txt.split("\n")
+        epic_mod.set_front_matter(lines, fm_lines, {"decisions": ["D-20261206-01"]}, cid)
+        c_path.write_text("\n".join(lines), encoding="utf-8")
+
+    # 2. done LN-* card with empty lean_file and no D-* decision is rejected by validate()
+    epic_mod.new_card(
+        ep,
+        "LN-EMPTY-DONE",
+        "Done without lean_file",
+        "LN",
+        owns_paths=["formal/lean/Proofs/PartB.lean"],
+        extra_meta={
+            "lean_file": "",
+            "lean_decls": [],
+            "sorry_count": 0,
+            "axioms_checked": False,
+            "load_bearing": True,
+            "prover_tier": "fast",
+        },
+    )
+    epic_mod.set_status(ep, "LN-EMPTY-DONE", "done", "claimed done with empty lean_file")
+    epic_mod.render_epic(ep)
+    rep_empty = epic_mod.validate(ep, strict=True)
+    assert any("LN-EMPTY-DONE" in e and "lean_file" in e for e in rep_empty.errors), rep_empty.errors
+
+    # Adding a human D-* decision permits the explicit exception
+    empty_path = ep.work / "LN-EMPTY-DONE.md"
+    etxt = empty_path.read_text(encoding="utf-8")
+    _fm, _b, fm_lines = epic_mod.split_front_matter(etxt)
+    elines = etxt.split("\n")
+    epic_mod.set_front_matter(elines, fm_lines, {"decisions": ["D-20261206-02"]}, "LN-EMPTY-DONE")
+    empty_path.write_text("\n".join(elines), encoding="utf-8")
+    epic_mod.render_epic(ep)
+    rep_ok = epic_mod.validate(ep, strict=True)
+    assert rep_ok.errors == [], rep_ok.errors
