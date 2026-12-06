@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -45,8 +46,16 @@ def _init_repo(tmp_path: Path, name: str, *, modules: list[str] | None = None) -
         cfg += "modules: [" + ", ".join(modules) + "]\n"
         for m in modules:
             mdir = eos_dir / "modules" / m
-            mdir.mkdir(parents=True, exist_ok=True)
-            (mdir / "hooks.py").write_text("CARD_KEYS = ()\n", encoding="utf-8")
+            src_mdir = ROOT / "modules" / m
+            if src_mdir.is_dir():
+                shutil.copytree(
+                    src_mdir,
+                    mdir,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+                )
+            else:
+                mdir.mkdir(parents=True, exist_ok=True)
+                (mdir / "hooks.py").write_text("CARD_KEYS = ()\n", encoding="utf-8")
     (eos_dir / "eos_repo_config.yaml").write_text(cfg, encoding="utf-8")
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic.init_epic(ep_dir, "EPIC_001_TST", "Blueprint Test Epic", light=True)
@@ -81,7 +90,8 @@ def test_all_10_card_templates_and_5_blueprints_discovered() -> None:
 
 
 def test_new_card_from_all_10_templates_passes_strict_validation(tmp_path: Path) -> None:
-    repo, ep_dir = _init_repo(tmp_path, "tpl_repo")
+    eos_config.clear_module_hook_cache()
+    repo, ep_dir = _init_repo(tmp_path, "tpl_repo", modules=["experiments"])
     ep = epic.load_epic(ep_dir)
 
     templates = [
@@ -92,7 +102,7 @@ def test_new_card_from_all_10_templates_passes_strict_validation(tmp_path: Path)
         ("S1-05", "human-gate", ["gate_name=Beta Launch"]),
         ("S1-06", "visual-qa", ["surface=Kanban"]),
         ("S1-07", "ui-showcase-deck", ["feature=Dashboard"]),
-        ("S1-08", "autoresearch-run", ["wave=2", "hypothesis=LR Schedule"]),
+        ("EXP-01", "autoresearch-run", ["wave=2", "hypothesis=LR Schedule"]),
         ("S1-09", "lean-sorry-fill", ["lemma_name=MainLemma"]),
         ("S1-10", "lean-audit", ["target=MainGoal"]),
     ]
@@ -107,10 +117,64 @@ def test_new_card_from_all_10_templates_passes_strict_validation(tmp_path: Path)
     assert cards["S1-05"].meta["awaiting"] == "owner"
     assert "Beta Launch" in cards["S1-05"].meta["question"]
     assert "Auth Engine" in cards["S1-01"].title
+    # autoresearch-run sets stage EXP and integer wave via CARD_SCHEMA coercion
+    assert cards["EXP-01"].stage == "EXP"
+    assert cards["EXP-01"].meta["wave"] == 2 and not isinstance(cards["EXP-01"].meta["wave"], bool)
+    assert cards["EXP-01"].meta["metric_name"] == "val_loss"
+    assert cards["EXP-01"].meta["metric_direction"] == "min"
 
     epic.render_epic(ep)
     rep = epic.validate(ep, strict=True)
     assert rep.errors == [], f"Unexpected validation errors: {rep.errors}"
+
+
+def test_autoresearch_blueprint_apply_then_exp_evaluate_wave_1_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    eos_config.clear_module_hook_cache()
+    repo, ep_dir = _init_repo(tmp_path, "bp_exp_e2e", modules=["experiments"])
+    ep = epic.load_epic(ep_dir)
+
+    res = eos_blueprints.apply_blueprint(
+        ep,
+        "autoresearch",
+        epic_mod=epic,
+        variables={"campaign": "LR Sweep", "wave": "1", "metric_name": "val_loss", "metric_direction": "min"},
+    )
+    assert res["ok"] is True
+    assert "EXP-01" in res["created_ids"] and "EXP-02" in res["created_ids"]
+
+    cards, errs = epic.load_cards(ep)
+    assert errs == []
+    for cid in ("EXP-01", "EXP-02"):
+        assert cards[cid].stage == "EXP"
+        assert cards[cid].meta.get("wave") == 1 and type(cards[cid].meta.get("wave")) is int
+        assert cards[cid].meta.get("metric_name") == "val_loss"
+        assert cards[cid].meta.get("metric_direction") == "min"
+
+    # Mark baseline card S1-01 done before evaluating Wave 1 candidates
+    assert epic.main(["claim", "S1-01", "--agent", "exp-runner", "--epic", str(ep_dir)]) == 0
+    assert epic.main(["release", "S1-01", "--agent", "exp-runner", "--status", "done", "--note", "Baseline recorded", "--epic", str(ep_dir)]) == 0
+
+    # Seed candidate measurements and verify `exp evaluate --wave 1` works immediately out of the box
+    for cid, cand_val in (("EXP-01", "0.72"), ("EXP-02", "1.15")):
+        p = ep.work / f"{cid}.md"
+        txt = p.read_text(encoding="utf-8")
+        p.write_text(
+            txt.replace("created: ", f"baseline_value: 1.0\ncandidate_value: {cand_val}\ncreated: ", 1),
+            encoding="utf-8",
+        )
+
+    capsys.readouterr()
+    rc = epic.main(["exp", "evaluate", "--epic", str(ep_dir), "--wave", "1", "--json"])
+    assert rc == 0
+    eval_out = json.loads(capsys.readouterr().out)
+    by_id = {r["card_id"]: r for r in eval_out["results"]}
+    assert by_id["EXP-01"]["keep_decision"] == "keep"
+    assert by_id["EXP-02"]["keep_decision"] == "discard"
+    assert (ep.eos / "experiments" / "ledger.jsonl").is_file()
+
+    epic.render_epic(ep)
+    rep = epic.validate(ep, strict=True)
+    assert rep.errors == []
 
 
 def test_hardened_epic_blueprint_dry_run_and_atomic_apply_with_has_ui(tmp_path: Path) -> None:

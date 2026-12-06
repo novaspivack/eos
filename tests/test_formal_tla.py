@@ -454,6 +454,47 @@ class _Handler:
     assert "Read-only POST route ['/api/rules-check'] calls mutating helper _read_json_body()" in r_joined
     assert "Unrecognized POST route dispatch condition" in r_joined
 
+    # Negative: unguarded `elif` POST route branch, `else:` mutation fallback, and unguarded do_PATCH
+    elif_site = tmp_path / "elif_routes_site.py"
+    elif_site.write_text(
+        """
+class _RepoContext:
+    def __init__(self, requested_writable, forced_readonly):
+        self.forced_readonly = bool(forced_readonly)
+        self.writable = bool(requested_writable and not forced_readonly)
+
+class _Handler:
+    def do_POST(self):
+        self._handle_post()
+
+    def do_PATCH(self):
+        self._send_json(405, {"error": "method_not_allowed"})
+
+    def _handle_post(self):
+        if not self._check_host():
+            return
+        if route_path == "/api/ok":
+            if not ctx.writable:
+                return
+            if not self._check_csrf(ctx):
+                return
+            return
+        elif route_path == "/api/sneaky-elif":
+            self._read_json_body()
+            return
+        else:
+            self._read_json_body()
+""",
+        encoding="utf-8",
+    )
+    elif_errs: list[str] = []
+    check_eos_invariants.check_eos_site_post_gates(elif_errs, site_path=elif_site, repo_root=tmp_path)
+    e_joined = "\n".join(elif_errs)
+    assert "do_PATCH must guard with self._check_host()" in e_joined
+    assert "['/api/sneaky-elif'] missing mandatory `if not self._check_csrf(ctx): return`" in e_joined
+    assert "['/api/sneaky-elif'] missing mandatory `if not ctx.writable: ... return`" in e_joined
+    assert "POST fallback else-branch calls _read_json_body() outside route gate" in e_joined
+
 
 def test_ratchet_embed_site_assets_zero_html_sinks_and_zero_cdn(tmp_path: Path) -> None:
     # Live repo assets must pass cleanly

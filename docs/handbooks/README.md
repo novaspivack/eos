@@ -80,7 +80,7 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_LEN
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
-python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var target=train.py --var eval_cmd="python3 eval.py"
+python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss --var metric_direction=min
 python3 eos/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3 --restore-discard
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
 ```

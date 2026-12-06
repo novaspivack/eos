@@ -641,7 +641,7 @@ def check_eos_site_post_gates(
                 do_post_fn = node
             elif node.name == "_handle_post":
                 handle_post_fn = node
-            elif node.name in ("do_PUT", "do_DELETE"):
+            elif node.name in ("do_PUT", "do_DELETE", "do_PATCH"):
                 other_write_handlers[node.name] = node
 
     if repo_ctx_init is None:
@@ -693,59 +693,80 @@ def check_eos_site_post_gates(
         return
 
     route_count = 0
-    for idx, stmt in enumerate(body):
-        if not isinstance(stmt, ast.If):
-            continue
-        if _is_early_self_check_guard(stmt, "_check_host"):
-            continue
-        if _is_repo_prefix_dispatch_if(stmt.test):
-            if idx < host_guard_idx:
-                errors.append(f"Portfolio path dispatch precedes _check_host() in {rel}:{stmt.lineno}")
-            continue
-        routes = _extract_route_literals(stmt.test)
-        if routes is None:
-            # Reject any hidden route_path / parsed.path dispatch that bypasses literal routing
-            test_text_names = {n.id for n in ast.walk(stmt.test) if isinstance(n, ast.Name)}
-            if "route_path" in test_text_names or (
-                isinstance(stmt.test, ast.Call)
-                and any(isinstance(n, ast.Name) and n.id in ("route_path", "parsed") for n in ast.walk(stmt.test))
-            ):
-                errors.append(f"Unrecognized POST route dispatch condition in {rel}:{stmt.lineno}")
-            continue
 
-        if idx < host_guard_idx:
-            errors.append(f"POST route {routes} precedes _check_host() in {rel}:{stmt.lineno}")
-        route_count += 1
+    def _validate_post_stmts(stmts: list[ast.stmt], *, top_level: bool) -> None:
+        nonlocal route_count
+        for idx, stmt in enumerate(stmts):
+            if not isinstance(stmt, ast.If):
+                if not top_level:
+                    for cname in _stmt_call_names(stmt):
+                        if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
+                            errors.append(
+                                f"POST fallback else-branch calls {cname}() outside route gate in {rel}:{stmt.lineno}"
+                            )
+                continue
+            if top_level and _is_early_self_check_guard(stmt, "_check_host"):
+                continue
+            if _is_repo_prefix_dispatch_if(stmt.test):
+                if top_level and idx < host_guard_idx:
+                    errors.append(f"Portfolio path dispatch precedes _check_host() in {rel}:{stmt.lineno}")
+                # Still inspect any elif chain attached to repo prefix dispatch (plain `else:` is allowed)
+                if stmt.orelse and all(isinstance(s, ast.If) for s in stmt.orelse):
+                    _validate_post_stmts(stmt.orelse, top_level=False)
+                continue
+            routes = _extract_route_literals(stmt.test)
+            if routes is None:
+                # Reject any hidden route_path / parsed.path dispatch that bypasses literal routing
+                test_text_names = {n.id for n in ast.walk(stmt.test) if isinstance(n, ast.Name)}
+                if "route_path" in test_text_names or (
+                    isinstance(stmt.test, ast.Call)
+                    and any(isinstance(n, ast.Name) and n.id in ("route_path", "parsed") for n in ast.walk(stmt.test))
+                ):
+                    errors.append(f"Unrecognized POST route dispatch condition in {rel}:{stmt.lineno}")
+                if stmt.body:
+                    _validate_post_stmts([s for s in stmt.body if isinstance(s, ast.If)], top_level=False)
+                if stmt.orelse:
+                    _validate_post_stmts(stmt.orelse, top_level=False)
+                continue
 
-        csrf_idx = next((i for i, s in enumerate(stmt.body) if _is_early_self_check_guard(s, "_check_csrf")), None)
-        writable_idx = next((i for i, s in enumerate(stmt.body) if _is_early_writable_guard(s)), None)
+            if top_level and idx < host_guard_idx:
+                errors.append(f"POST route {routes} precedes _check_host() in {rel}:{stmt.lineno}")
+            route_count += 1
 
-        if csrf_idx is None:
-            errors.append(f"POST route {routes} missing mandatory `if not self._check_csrf(ctx): return` in {rel}:{stmt.lineno}")
+            csrf_idx = next((i for i, s in enumerate(stmt.body) if _is_early_self_check_guard(s, "_check_csrf")), None)
+            writable_idx = next((i for i, s in enumerate(stmt.body) if _is_early_writable_guard(s)), None)
 
-        all_readonly = all(r in READONLY_POST_ROUTES for r in routes)
-        if all_readonly:
-            for sub in stmt.body:
+            if csrf_idx is None:
+                errors.append(f"POST route {routes} missing mandatory `if not self._check_csrf(ctx): return` in {rel}:{stmt.lineno}")
+
+            all_readonly = all(r in READONLY_POST_ROUTES for r in routes)
+            if all_readonly:
+                for sub in stmt.body:
+                    for cname in _stmt_call_names(sub):
+                        if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
+                            errors.append(
+                                f"Read-only POST route {routes} calls mutating helper {cname}() without ctx.writable in {rel}:{sub.lineno}"
+                            )
+            else:
+                if writable_idx is None:
+                    errors.append(f"Mutating POST route {routes} missing mandatory `if not ctx.writable: ... return` in {rel}:{stmt.lineno}")
+
+            gate_limit = max(i for i in (csrf_idx, writable_idx) if i is not None) if (csrf_idx is not None or writable_idx is not None) else 0
+            for i, sub in enumerate(stmt.body):
+                if i >= gate_limit:
+                    break
+                if i in (csrf_idx, writable_idx):
+                    continue
                 for cname in _stmt_call_names(sub):
                     if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
                         errors.append(
-                            f"Read-only POST route {routes} calls mutating helper {cname}() without ctx.writable in {rel}:{sub.lineno}"
+                            f"POST route {routes} calls {cname}() BEFORE _check_csrf/writable gate in {rel}:{sub.lineno}"
                         )
-        else:
-            if writable_idx is None:
-                errors.append(f"Mutating POST route {routes} missing mandatory `if not ctx.writable: ... return` in {rel}:{stmt.lineno}")
 
-        gate_limit = max(i for i in (csrf_idx, writable_idx) if i is not None) if (csrf_idx is not None or writable_idx is not None) else 0
-        for i, sub in enumerate(stmt.body):
-            if i >= gate_limit:
-                break
-            if i in (csrf_idx, writable_idx):
-                continue
-            for cname in _stmt_call_names(sub):
-                if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
-                    errors.append(
-                        f"POST route {routes} calls {cname}() BEFORE _check_csrf/writable gate in {rel}:{sub.lineno}"
-                    )
+            if stmt.orelse:
+                _validate_post_stmts(stmt.orelse, top_level=False)
+
+    _validate_post_stmts(body, top_level=True)
 
     if route_count == 0:
         errors.append(f"No POST routes discovered in _handle_post in {rel}")

@@ -142,8 +142,9 @@ python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/conf
 ~/.eos/bin/eos usage show --repo /path/to/external-repo
 
 # 4. Community contributor applications (opt-in) & allowlist-only zero-PII embed portal
-python3 eos/epic.py team apply --handle contributor-1 --github octocat --statement "Proof worker" --ssh-key ~/.ssh/id_ed25519.pub
-python3 eos/epic.py team applications --pending
+python3 eos/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
+python3 eos/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
+python3 eos/epic.py team applications --status pending
 python3 eos/epic.py site export-public --out .eos-public --with-embed
 ```
 
@@ -155,8 +156,8 @@ Scale 5–100+ agents across a Lean 4 formalization campaign with frozen `*Defs.
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
-python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var target=TheoremA
-python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --roots src/Main.lean
+python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
+python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
 python3 eos/epic.py lean status --epic specs/EPIC_001_PRV
 python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
 ```
@@ -167,8 +168,8 @@ Run Karpathy-style mechanical-oracle optimization loops (`greedy` or top-$k$ `be
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
-python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric=val_loss
-python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --strategy beam --beam-keep 3
+python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
+python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 ```
 

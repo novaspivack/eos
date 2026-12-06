@@ -1463,6 +1463,11 @@ def quick_capture_card(
     org: str | None = None,
     pipeline_stage: str | None = None,
     next_due: str | None = None,
+    awaiting: str | None = None,
+    question: str | None = None,
+    acceptance: str | None = None,
+    key_facts: str | None = None,
+    extra_meta: dict[str, Any] | None = None,
     epic_mod: Any | None = None,
     snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1488,7 +1493,8 @@ def quick_capture_card(
         eff_stage = "BUG"
     else:
         eff_stage = str(stage or default_stage).strip().upper()
-    if eff_stage not in em.STAGES:
+    eff_stages = em._effective_stages(root) if hasattr(em, "_effective_stages") else em.STAGES
+    if eff_stage not in eff_stages:
         eff_stage = default_stage
 
     default_status = "deferred" if eff_stage == "IDE" else "todo"
@@ -1614,6 +1620,16 @@ def quick_capture_card(
         }
         if "priority" in new_card_sig and assigned_priority is not None:
             new_card_kwargs["priority"] = assigned_priority
+        if "awaiting" in new_card_sig and awaiting is not None and str(awaiting).strip():
+            new_card_kwargs["awaiting"] = str(awaiting).strip()
+        if "question" in new_card_sig and question is not None and str(question).strip():
+            new_card_kwargs["question"] = str(question).strip()
+        if "acceptance" in new_card_sig and acceptance is not None and str(acceptance).strip():
+            new_card_kwargs["acceptance"] = str(acceptance).strip()
+        if "key_facts" in new_card_sig and key_facts is not None and str(key_facts).strip():
+            new_card_kwargs["key_facts"] = str(key_facts).strip()
+        if "extra_meta" in new_card_sig and isinstance(extra_meta, dict) and extra_meta:
+            new_card_kwargs["extra_meta"] = dict(extra_meta)
 
         path = em.new_card(
             ep,
@@ -1773,6 +1789,11 @@ def execute_action(
                 scope=str(payload.get("scope") or "").strip() or None,
                 tags=tags_list,
                 card_id=str(payload.get("card_id") or "").strip() or None,
+                awaiting=str(payload.get("awaiting") or "").strip() or None,
+                question=str(payload.get("question") or "").strip() or None,
+                acceptance=str(payload.get("acceptance") or "").strip() or None,
+                key_facts=str(payload.get("key_facts") or "").strip() or None,
+                extra_meta=payload.get("extra_meta") if isinstance(payload.get("extra_meta"), dict) else None,
                 epic_mod=epic_mod,
                 snapshot=snapshot,
             )
@@ -1822,6 +1843,11 @@ def execute_action(
                 priority=None if payload.get("priority") in (None, "") else payload.get("priority"),
                 insert_position=str(payload.get("insert_position") or "").strip() or None,
                 card_id=str(payload.get("card_id") or "").strip() or None,
+                awaiting=str(payload.get("awaiting") or "").strip() or None,
+                question=str(payload.get("question") or "").strip() or None,
+                acceptance=str(payload.get("acceptance") or "").strip() or None,
+                key_facts=str(payload.get("key_facts") or "").strip() or None,
+                extra_meta=payload.get("extra_meta") if isinstance(payload.get("extra_meta"), dict) else None,
                 entity_type=str(payload.get("entity_type") or "").strip() or None,
                 contact=str(payload.get("contact") or "").strip() or None,
                 org=str(payload.get("org") or "").strip() or None,

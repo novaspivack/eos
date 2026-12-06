@@ -6598,9 +6598,9 @@
             <label>
               <div class="meta-cell-label" style="margin-bottom:4px">Assigned Role</div>
               <select name="role">
-                <option value="contributor" ${app.role_requested === "contributor" ? "selected" : ""}>contributor</option>
-                <option value="worker" ${app.role_requested === "worker" ? "selected" : ""}>worker</option>
-                <option value="reviewer" ${app.role_requested === "reviewer" ? "selected" : ""}>reviewer</option>
+                <option value="contributor" ${(app.role_requested || "contributor") === "contributor" ? "selected" : ""}>contributor</option>
+                <option value="member" ${app.role_requested === "member" ? "selected" : ""}>member</option>
+                <option value="observer" ${app.role_requested === "observer" ? "selected" : ""}>observer</option>
               </select>
             </label>
             <label>
@@ -6640,17 +6640,132 @@
       `,
     });
 
+    const renderAcceptedInviteResult = (resObj) => {
+      const invObj = (resObj && resObj.invite) || {};
+      const inviteUri = String(invObj.invite_uri || invObj.token || "");
+      const replyMd = String((resObj && (resObj.reply_markdown || resObj.welcome_message)) || invObj.email_snippet || "");
+      const ttlMin = Math.max(1, Math.round((Number(invObj.ttl_seconds) || 600) / 60));
+
+      while (inspectorBody.firstChild) {
+        inspectorBody.removeChild(inspectorBody.firstChild);
+      }
+
+      const box = document.createElement("div");
+      box.className = "gov-invite-box";
+      box.id = "appAcceptedResultBox";
+
+      const titleEl = document.createElement("strong");
+      titleEl.textContent = `✓ Accepted @${app.github_handle || "applicant"} — Single-Use Invite Minted (${ttlMin} min TTL)`;
+      box.appendChild(titleEl);
+
+      const warnEl = document.createElement("div");
+      warnEl.style.fontSize = "12px";
+      warnEl.style.marginTop = "4px";
+      warnEl.textContent = "Copy and send this single-use invite now — only its SHA-256 hash is stored on disk, so closing this modal discards the URI permanently.";
+      box.appendChild(warnEl);
+
+      const uriWrap = document.createElement("div");
+      uriWrap.style.marginTop = "10px";
+      const uriLabel = document.createElement("div");
+      uriLabel.className = "meta-cell-label";
+      uriLabel.textContent = "Single-Use Invite URI";
+      uriWrap.appendChild(uriLabel);
+
+      const uriInput = document.createElement("input");
+      uriInput.type = "text";
+      uriInput.id = "appAcceptedInviteUri";
+      uriInput.readOnly = true;
+      uriInput.value = inviteUri;
+      uriInput.textContent = inviteUri;
+      uriInput.setAttribute("readonly", "readonly");
+      uriInput.style.width = "100%";
+      uriInput.style.fontFamily = "var(--font-mono, monospace)";
+      uriInput.style.fontSize = "12px";
+      uriInput.style.marginTop = "4px";
+      uriWrap.appendChild(uriInput);
+
+      const uriCopyBtn = document.createElement("button");
+      uriCopyBtn.type = "button";
+      uriCopyBtn.id = "appCopyInviteUriBtn";
+      uriCopyBtn.className = "btn btn-sm";
+      uriCopyBtn.style.marginTop = "6px";
+      uriCopyBtn.dataset.copyText = inviteUri;
+      uriCopyBtn.textContent = "Copy Invite URI";
+      uriWrap.appendChild(uriCopyBtn);
+      box.appendChild(uriWrap);
+
+      if (replyMd) {
+        const replyWrap = document.createElement("div");
+        replyWrap.style.marginTop = "12px";
+        const replyLabel = document.createElement("div");
+        replyLabel.className = "meta-cell-label";
+        replyLabel.textContent = "Reply / Welcome Markdown";
+        replyWrap.appendChild(replyLabel);
+
+        const replyArea = document.createElement("textarea");
+        replyArea.id = "appAcceptedReplyMarkdown";
+        replyArea.readOnly = true;
+        replyArea.rows = 5;
+        replyArea.value = replyMd;
+        replyArea.textContent = replyMd;
+        replyArea.setAttribute("readonly", "readonly");
+        replyArea.style.width = "100%";
+        replyArea.style.fontFamily = "var(--font-mono, monospace)";
+        replyArea.style.fontSize = "12px";
+        replyArea.style.marginTop = "4px";
+        replyWrap.appendChild(replyArea);
+
+        const replyCopyBtn = document.createElement("button");
+        replyCopyBtn.type = "button";
+        replyCopyBtn.id = "appCopyReplyBtn";
+        replyCopyBtn.className = "btn btn-sm";
+        replyCopyBtn.style.marginTop = "6px";
+        replyCopyBtn.dataset.copyText = replyMd;
+        replyCopyBtn.textContent = "Copy Reply Markdown";
+        replyWrap.appendChild(replyCopyBtn);
+        box.appendChild(replyWrap);
+      }
+
+      const actionsRow = document.createElement("div");
+      actionsRow.style.display = "flex";
+      actionsRow.style.gap = "8px";
+      actionsRow.style.marginTop = "14px";
+      const doneBtn = document.createElement("button");
+      doneBtn.type = "button";
+      doneBtn.id = "appDoneCloseBtn";
+      doneBtn.className = "btn btn-primary btn-sm";
+      doneBtn.textContent = "Done / Close";
+      doneBtn.addEventListener("click", () => {
+        if (inspectorDialog.open) inspectorDialog.close();
+      });
+      actionsRow.appendChild(doneBtn);
+      box.appendChild(actionsRow);
+
+      inspectorBody.appendChild(box);
+    };
+
     const handleDecision = async (action) => {
       const form = document.getElementById("appReviewForm");
       if (!form) return;
-      const fd = new FormData(form);
+      let roleVal = String(app.role_requested || "contributor");
+      let msgVal = "";
+      if (typeof FormData === "function" && typeof HTMLFormElement !== "undefined" && form instanceof HTMLFormElement) {
+        const fd = new FormData(form);
+        roleVal = String(fd.get("role") || roleVal);
+        msgVal = String(fd.get("message") || "").trim();
+      } else {
+        const roleEl = form.querySelector('select[name="role"]') || form.querySelector("[name='role']");
+        const msgEl = form.querySelector('input[name="message"]') || form.querySelector("[name='message']");
+        if (roleEl && roleEl.value) roleVal = String(roleEl.value);
+        if (msgEl && msgEl.value) msgVal = String(msgEl.value).trim();
+      }
       const ident = getLocalIdentity();
       const payload = {
         action,
         application_id: app.application_id,
-        role: String(fd.get("role") || app.role_requested || "contributor"),
-        message: String(fd.get("message") || "").trim(),
-        reason: String(fd.get("message") || "").trim(),
+        role: roleVal,
+        message: msgVal,
+        reason: msgVal,
         by_handle: ident.handle,
       };
       try {
@@ -6660,10 +6775,17 @@
           return;
         }
         state.boardApplicationsData = null;
+        if (action === "accept") {
+          renderAcceptedInviteResult((data && data.result) || {});
+          showToast(`Accepted @${app.github_handle}. Copy the single-use invite URI before closing.`, "ok");
+          void fetchBoardApplications(false);
+          void refreshSnapshot(true);
+          return;
+        }
         if (inspectorDialog.open) inspectorDialog.close();
         await fetchBoardApplications(false);
         await refreshSnapshot(true);
-        showToast(action === "accept" ? `Accepted @${app.github_handle}.` : `Declined @${app.github_handle}.`, action === "accept" ? "ok" : "warn");
+        showToast(`Declined @${app.github_handle}.`, "warn");
       } catch (err) {
         showToast("Could not reach applications endpoint.", "error");
       }

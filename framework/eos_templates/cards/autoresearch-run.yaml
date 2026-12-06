@@ -1,7 +1,7 @@
 name: autoresearch-run
 title: "AutoResearch Candidate Run (Wave {{wave}}): {{hypothesis}}"
 description: "Karpathy-style mechanical-oracle experiment run over declared editable_paths with append-only ledger tracking."
-stage: S2
+stage: EXP
 kind: task
 tags: [autoresearch, experiments]
 vars:
@@ -9,6 +9,10 @@ vars:
   hypothesis: "Candidate Experiment"
   metric_name: "val_loss"
   metric_direction: "min"
+extra_meta:
+  wave: "{{wave}}"
+  metric_name: "{{metric_name}}"
+  metric_direction: "{{metric_direction}}"
 scope: |
   Execute an isolated AutoResearch candidate run for Wave {{wave}} testing {{hypothesis}}:
   1. Verify locked mechanical oracle SHA-256 before running evaluation.

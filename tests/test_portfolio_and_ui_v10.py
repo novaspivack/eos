@@ -797,6 +797,149 @@ def test_api_templates_apply_blueprint_and_quick_add_template(tmp_path: Path) ->
         srv.server_close()
 
 
+def test_p2_01_http_gate_cross_origin_get_readonly_post_and_other_verbs(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "gate_repo", repo_id="gate-repo")
+    epic.init_epic(repo / "specs" / "EPIC_001_GAT", "EPIC_001_GAT", "HTTP Gate", light=True)
+
+    # Read-only server (writable=False)
+    srv_ro = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, epic_mod=epic)
+    try:
+        tok = srv_ro.eos_csrf_token
+        # 1. Cross-origin GET /api/settings/detect-models -> 403 (blocks blind loopback SSRF probe)
+        st_sfs, d_sfs = _dispatch(
+            srv_ro,
+            "GET",
+            "/api/settings/detect-models?base_url=http://127.0.0.1:11434/v1",
+            headers={"Sec-Fetch-Site": "cross-site"},
+        )
+        assert st_sfs == 403 and d_sfs["error"] == "invalid_origin"
+
+        st_orig, d_orig = _dispatch(
+            srv_ro,
+            "GET",
+            "/api/settings/detect-models?base_url=http://127.0.0.1:11434/v1",
+            headers={"Origin": "https://evil.example"},
+        )
+        assert st_orig == 403 and d_orig["error"] == "invalid_origin"
+
+        # Cross-port loopback Origin on GET /api/snapshot.json -> 403
+        st_port, d_port = _dispatch(
+            srv_ro,
+            "GET",
+            "/api/snapshot.json",
+            headers={"Origin": "http://127.0.0.1:1"},
+        )
+        assert st_port == 403 and d_port["error"] == "invalid_origin"
+
+        # 2. Top-level browser navigation GET / with Sec-Fetch-Site: cross-site (no Origin) still returns 200
+        st_nav, _ = _dispatch(srv_ro, "GET", "/", headers={"Sec-Fetch-Site": "cross-site"})
+        assert st_nav == 200
+
+        # GET / with non-loopback Origin -> 403
+        st_nav_orig, d_nav_orig = _dispatch(srv_ro, "GET", "/", headers={"Origin": "https://evil.example"})
+        assert st_nav_orig == 403 and d_nav_orig["error"] == "invalid_origin"
+
+        # 3. Cross-origin POST on read-only repo -> 403 (precedes 405 read_only_server)
+        st_ro_orig, d_ro_orig = _dispatch(
+            srv_ro,
+            "POST",
+            "/api/sentinels",
+            body={"action": "set", "slug": "x", "status": "READY"},
+            headers={"X-EOS-CSRF": tok, "Origin": "https://evil.example"},
+        )
+        assert st_ro_orig == 403 and d_ro_orig["error"] == "invalid_origin"
+
+        st_ro_sfs, d_ro_sfs = _dispatch(
+            srv_ro,
+            "POST",
+            "/api/sentinels",
+            body={"action": "set", "slug": "x", "status": "READY"},
+            headers={"X-EOS-CSRF": tok, "Sec-Fetch-Site": "same-site"},
+        )
+        assert st_ro_sfs == 403 and d_ro_sfs["error"] == "invalid_origin"
+
+        # 4. Cross-origin PUT / DELETE / PATCH -> 403; same-origin/no-Origin PUT / DELETE / PATCH -> 405
+        for verb in ("PUT", "DELETE", "PATCH"):
+            st_v_bad, d_v_bad = _dispatch(srv_ro, verb, "/api/sentinels", headers={"Origin": "https://evil.example"})
+            assert st_v_bad == 403 and d_v_bad["error"] == "invalid_origin"
+            st_v_sfs, d_v_sfs = _dispatch(srv_ro, verb, "/api/sentinels", headers={"Sec-Fetch-Site": "cross-site"})
+            assert st_v_sfs == 403 and d_v_sfs["error"] == "invalid_origin"
+            st_v_ok, d_v_ok = _dispatch(srv_ro, verb, "/api/sentinels")
+            assert st_v_ok == 405 and d_v_ok["error"] == "method_not_allowed"
+    finally:
+        srv_ro.server_close()
+
+
+def test_p2_03_quick_add_template_forwards_awaiting_question_acceptance_key_facts_extra_meta(tmp_path: Path) -> None:
+    import shutil
+    import eos_config
+
+    eos_config.clear_module_hook_cache()
+    repo = _init_repo(tmp_path / "qa_tpl_repo", repo_id="qa-tpl-repo", extra_cfg="modules: [experiments]\n")
+    shutil.copytree(
+        ROOT / "modules" / "experiments",
+        repo / "eos" / "modules" / "experiments",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    eos_config.clear_module_hook_cache()
+
+    ep_dir = repo / "specs" / "EPIC_001_QAT"
+    epic.init_epic(ep_dir, "EPIC_001_QAT", "Quick Add Template Fields", light=True)
+
+    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    try:
+        tok = srv.eos_csrf_token
+        # 1. human-gate via POST /api/card/quick-add preserves awaiting, question, acceptance, key_facts
+        st_hg, d_hg = _dispatch(
+            srv,
+            "POST",
+            "/api/card/quick-add",
+            body={
+                "epic_id": "EPIC_001_QAT",
+                "template": "human-gate",
+                "variables": {"gate_name": "v1.0 Release"},
+            },
+            headers={"X-EOS-CSRF": tok},
+        )
+        assert st_hg == 200 and d_hg["ok"] is True
+        hg_id = d_hg["result"]["card_id"]
+
+        # 2. autoresearch-run via POST /api/card/quick-add preserves stage EXP and extra_meta (wave as int)
+        st_exp, d_exp = _dispatch(
+            srv,
+            "POST",
+            "/api/card/quick-add",
+            body={
+                "epic_id": "EPIC_001_QAT",
+                "template": "autoresearch-run",
+                "variables": {"wave": "3", "hypothesis": "Cosine LR", "metric_name": "val_loss", "metric_direction": "min"},
+            },
+            headers={"X-EOS-CSRF": tok},
+        )
+        assert st_exp == 200 and d_exp["ok"] is True
+        exp_id = d_exp["result"]["card_id"]
+        assert exp_id == "EXP-01"
+
+        ep = epic.load_epic(ep_dir)
+        cards, errs = epic.load_cards(ep)
+        assert errs == []
+        hg = cards[hg_id]
+        assert hg.meta.get("awaiting") == "owner"
+        assert hg.meta.get("question") == "Approve v1.0 Release for release / next wave?"
+        assert "Project Owner has reviewed evidence" in hg.body
+        assert "Template: human-gate (awaiting: owner)" in hg.body
+        assert epic.PLACEHOLDER_ACCEPTANCE not in hg.body
+        assert epic.PLACEHOLDER_KEY_FACTS not in hg.body
+
+        exp_c = cards[exp_id]
+        assert exp_c.stage == "EXP"
+        assert exp_c.meta.get("wave") == 3 and type(exp_c.meta.get("wave")) is int
+        assert exp_c.meta.get("metric_name") == "val_loss"
+        assert exp_c.meta.get("metric_direction") == "min"
+    finally:
+        srv.server_close()
+
+
 # ---------------------------------------------------------------------------
 # 3. Frontend HTML/JS/CSS Invariants & Node Routing/Escaping Verification
 # ---------------------------------------------------------------------------
@@ -1649,3 +1792,310 @@ console.log("NODE_HELPERS_OK");
 '''
     out = _run_node(script)
     assert "NODE_HELPERS_OK" in out
+
+
+def test_p1_03_node_application_inspector_roles_and_invite_uri_preserved() -> None:
+    script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const XSS = '<img src=x onerror=alert(9)>';
+const byId = new Map();
+
+function makeEl(tag, attrs = {}) {
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: attrs.id || "",
+    className: attrs.className || "",
+    dataset: { ...(attrs.dataset || {}) },
+    attrs: { ...attrs },
+    children: [],
+    parentNode: null,
+    style: {},
+    hidden: Boolean(attrs.hidden),
+    value: attrs.value || "",
+    readOnly: false,
+    rows: 0,
+    type: attrs.type || "",
+    checked: false,
+    open: false,
+    _html: "",
+    _text: "",
+    _listeners: new Map(),
+    get firstChild() { return this.children[0] || null; },
+    get textContent() { return this._text; },
+    set textContent(v) { this._text = String(v == null ? "" : v); },
+    get innerHTML() { return this._html; },
+    set innerHTML(v) {
+      this._html = String(v || "");
+      this.children = [];
+      const re = /<([a-z0-9]+)([^>]*)>/gi;
+      let m;
+      while ((m = re.exec(this._html)) !== null) {
+        const c = makeEl(m[1]);
+        const attrText = m[2] || "";
+        const attrRe = /\b([a-z0-9-]+)="([^"]*)"/gi;
+        let am;
+        while ((am = attrRe.exec(attrText)) !== null) {
+          c.attrs[am[1]] = am[2];
+          if (am[1] === "id") { c.id = am[2]; byId.set(c.id, c); }
+          if (am[1] === "class") { c.className = am[2]; }
+          if (am[1] === "value") { c.value = am[2]; }
+          if (am[1].startsWith("data-")) {
+            const camel = am[1].slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            c.dataset[camel] = am[2];
+          }
+        }
+        c.parentNode = this;
+        this.children.push(c);
+      }
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      if (k === "id") { this.id = String(v); byId.set(this.id, this); }
+      if (k.startsWith("data-")) {
+        const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        this.dataset[camel] = String(v);
+      }
+    },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    appendChild(c) { c.parentNode = this; this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+    insertBefore(c) { return this.appendChild(c); },
+    removeChild(c) {
+      const idx = this.children.indexOf(c);
+      if (idx >= 0) this.children.splice(idx, 1);
+      c.parentNode = null;
+      return c;
+    },
+    remove() {},
+    contains: () => false,
+    addEventListener(t, fn) { if (!this._listeners.has(t)) this._listeners.set(t, []); this._listeners.get(t).push(fn); },
+    dispatchEvent(ev) { for (const fn of (this._listeners.get(ev.type) || [])) fn(ev); },
+    click() { this.dispatchEvent({ type: "click", target: this, stopPropagation() {} }); },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    focus() {},
+    scrollIntoView() {},
+    getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600, width: 200, height: 80 }; },
+    closest(sel) {
+      if (sel.includes("[data-copy-text]") && ("copyText" in this.dataset || "data-copy-text" in this.attrs)) return this;
+      return null;
+    },
+    querySelectorAll(sel) {
+      const out = [];
+      const tagAttrM = sel.match(/^([a-z0-9]+)?\[([a-z0-9-]+)(?:=["']([^"']*)["'])?\]$/i);
+      const walk = (n) => {
+        for (const c of n.children) {
+          const idM = sel.startsWith("#") && c.id === sel.slice(1);
+          const clsM = sel.startsWith(".") && String(c.className || "").split(/\s+/).includes(sel.slice(1));
+          const tagM = /^[a-z0-9]+$/i.test(sel) && c.tagName === sel.toUpperCase();
+          let taM = false;
+          if (tagAttrM) {
+            const wantTag = tagAttrM[1] ? tagAttrM[1].toUpperCase() : null;
+            const attrName = tagAttrM[2];
+            const wantVal = tagAttrM[3];
+            const hasAttr = attrName in c.attrs || (attrName.startsWith("data-") && attrName.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase()) in c.dataset);
+            taM = (!wantTag || c.tagName === wantTag) && hasAttr && (wantVal === undefined || String(c.attrs[attrName]) === wantVal);
+          }
+          if (idM || clsM || tagM || taM) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    classList: {
+      add(c) { const s = new Set(String(el.className || "").split(/\s+/).filter(Boolean)); s.add(c); el.className = Array.from(s).join(" "); },
+      remove(c) { const s = new Set(String(el.className || "").split(/\s+/).filter(Boolean)); s.delete(c); el.className = Array.from(s).join(" "); },
+      toggle(c, force) {
+        const s = new Set(String(el.className || "").split(/\s+/).filter(Boolean));
+        const on = force !== undefined ? Boolean(force) : !s.has(c);
+        if (on) s.add(c); else s.delete(c);
+        el.className = Array.from(s).join(" ");
+        return on;
+      },
+      contains: (c) => String(el.className || "").split(/\s+/).includes(c),
+    },
+  };
+  if (el.id) byId.set(el.id, el);
+  return el;
+}
+
+const body = makeEl("body");
+const tabsBar = makeEl("div", { className: "tabs-bar" });
+const navTabs = makeEl("nav", { className: "tabs" });
+for (const t of ["overview", "kanban", "epics", "graphs", "audit", "chronology", "board"]) {
+  navTabs.appendChild(makeEl("button", { id: `tab-${t}`, className: "tab-btn", dataset: { tab: t } }));
+  body.appendChild(makeEl("section", { id: `panel-${t}`, className: "tab-panel" }));
+}
+tabsBar.appendChild(navTabs);
+body.appendChild(tabsBar);
+for (const id of [
+  "repoTitle", "repoMeta", "count-kanban", "count-epics", "count-graphs", "count-audit", "count-chronology",
+  "globalSearch", "globalSearchClear", "globalSearchKbd", "refreshBtn", "autoRefreshWrap", "autoRefreshChk",
+  "quickAddBtn", "alertsToggleBtn", "settingsBtn", "chatToggleBtn", "chatCloseBtn", "chatForm", "chatInput",
+  "inspectorDialog", "inspectorTitle", "inspectorBadges", "inspectorBody", "cmdPalette", "cmdPaletteInput",
+  "cmdPaletteList", "cmdPaletteBtn", "exportMenuWrap", "exportMenuBtn", "exportDropdown", "toastStack",
+  "topInboxBtn", "topInboxUnreadBadge", "portfolioControlsWrap", "portfolioRepoSelect", "portfolioDrawerBtn",
+  "portfolioCountBadge", "globalTrustAlertBanner", "serverReloadBtn", "serverRestartBanner", "tabCollapseAllBtn"
+]) {
+  if (!byId.has(id)) body.appendChild(makeEl("div", { id }));
+}
+
+const postedPayloads = [];
+const snap = {
+  meta: { repo_id: "r1", repo_name: "Repo 1", counts: { items: 1, epics: 1 }, enabled_modules: [] },
+  streams: [{ id: "specs", title: "Specs" }],
+  epics: [{ id: "EPIC_001_X", title: "Epic X", stream_id: "specs", status_summary: { total: 1, done: 0 } }],
+  items: [{ uid: "EPIC_001_X/S1-01", id: "S1-01", epic_id: "EPIC_001_X", title: "Card 1", status: "todo", effective_status: "ready", item_kind: "card", depends_on: [] }],
+  community: { applications_enabled: true, pending_applications: 1, total_applications: 1 },
+  board: {
+    active_count: 1,
+    human_roster: [{ handle: "alice", role: "leader", uid: "u-alice" }],
+    messages: [],
+    human_attention_items: [],
+    unread_human_count: 0,
+  },
+  decisions: [],
+  owner_inbox: [],
+  audit: {},
+};
+
+const metaTheme = makeEl("meta", { name: "color-scheme", content: "system" });
+const ctx = {
+  history: { replaceState() {} },
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  window: {
+    location: { hash: "#board", search: "", pathname: "/" },
+    history: { replaceState() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    addEventListener() {},
+    matchMedia: () => ({ matches: false }),
+    innerWidth: 1280,
+    innerHeight: 800,
+    __EOS_SNAPSHOT__: snap,
+    __EOS_LIVE_API__: "/api/snapshot.json",
+    __EOS_RUNTIME__: {
+      writable: true,
+      csrf_token: "csrf-1",
+      repo_id: "r1",
+      applications_api: "/api/board/applications",
+    },
+  },
+  document: {
+    body,
+    documentElement: makeEl("html"),
+    hidden: false,
+    activeElement: body,
+    getElementById: (id) => byId.get(id) || null,
+    querySelector: (s) => (s === 'meta[name="color-scheme"]' ? metaTheme : s === ".tabs-bar" ? tabsBar : s === "main.main" ? body : body.querySelector(s)),
+    querySelectorAll: (s) => body.querySelectorAll(s),
+    createElement: (t) => makeEl(t),
+    addEventListener() {},
+  },
+  fetch: async (url, opts = {}) => {
+    if (String(url).includes("/api/board/applications")) {
+      if ((opts.method || "GET") === "POST") {
+        postedPayloads.push(JSON.parse(opts.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            result: {
+              accepted: true,
+              invite: {
+                invite_uri: "eos-invite://v1/SINGLE_USE_SECRET_TOKEN",
+                ttl_seconds: 600,
+              },
+              reply_markdown: `Welcome @applicant ${XSS}! Run eos team join eos-invite://v1/SINGLE_USE_SECRET_TOKEN`,
+            },
+            applications: [],
+            snapshot: snap,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          enabled: true,
+          is_leader: true,
+          applications: [{
+            application_id: "APP-42",
+            github_handle: `applicant${XSS}`,
+            role_requested: "member",
+            status: "pending",
+            ssh_key_fingerprint: "SHA256:abc",
+            ssh_pop_verified: true,
+            submitted_at: "2026-12-06T12:00:00Z",
+          }],
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => snap };
+  },
+  HTMLDialogElement: function () {},
+  AbortController,
+  URL,
+  Blob,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 1,
+  clearInterval: () => {},
+  console,
+  Intl,
+};
+ctx.HTMLDialogElement.prototype = { closedBy: "any" };
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), ctx);
+
+(async () => {
+  byId.get("tab-board").click();
+  await new Promise((r) => setTimeout(r, 40));
+  const openBtn = byId.get("panel-board").querySelector('[data-open-application="APP-42"]');
+  assert(openBtn, "Application row button must exist");
+  openBtn.click();
+
+  const dlg = byId.get("inspectorDialog");
+  assert.strictEqual(dlg.open, true, "Inspector modal must open");
+  const inspBody = byId.get("inspectorBody");
+  const opts = inspBody.querySelectorAll("option").map((o) => o.attrs.value);
+  assert.deepStrictEqual(opts, ["contributor", "member", "observer"], "Role options must match VALID_APPLICATION_ROLES");
+  assert(!opts.includes("worker") && !opts.includes("reviewer"), "Invalid roles worker/reviewer must not appear");
+
+  const roleSel = inspBody.querySelector('select[name="role"]');
+  roleSel.value = "member";
+  byId.get("appAcceptBtn").click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.strictEqual(postedPayloads.length, 1);
+  assert.strictEqual(postedPayloads[0].action, "accept");
+  assert.strictEqual(postedPayloads[0].role, "member");
+
+  // Modal MUST stay open after accept and display invite_uri + reply_markdown via safe DOM nodes
+  assert.strictEqual(dlg.open, true, "Inspector modal must NOT close immediately on accept");
+  const uriInput = byId.get("appAcceptedInviteUri");
+  const replyArea = byId.get("appAcceptedReplyMarkdown");
+  const copyUriBtn = byId.get("appCopyInviteUriBtn");
+  const copyReplyBtn = byId.get("appCopyReplyBtn");
+  const doneBtn = byId.get("appDoneCloseBtn");
+  assert(uriInput && uriInput.value === "eos-invite://v1/SINGLE_USE_SECRET_TOKEN", "Single-use invite_uri must be preserved in modal");
+  assert(replyArea && replyArea.value.includes("Welcome @applicant") && replyArea.value.includes(XSS), "reply_markdown must be preserved in textarea.value");
+  assert(copyUriBtn && copyUriBtn.dataset.copyText === "eos-invite://v1/SINGLE_USE_SECRET_TOKEN");
+  assert(copyReplyBtn && copyReplyBtn.dataset.copyText.includes("Welcome @applicant"));
+  // Verify safe DOM construction did NOT inject unescaped XSS into inspectorBody children
+  assert(!inspBody.innerHTML.includes("<img src=x"), "Accept result must not inject unescaped HTML");
+
+  // Clicking explicit Done/Close closes modal
+  doneBtn.click();
+  assert.strictEqual(dlg.open, false, "Explicit Done/Close button must close modal");
+  console.log("P1_03_INSPECTOR_OK");
+})();
+'''
+    out = _run_node(script)
+    assert "P1_03_INSPECTOR_OK" in out
