@@ -741,11 +741,16 @@ def test_audit_claims_evaluate_cleanly_and_detect_drifted_hashes(tmp_path):
 
 
 def test_eos_repo_root_snapshot_has_zero_parse_errors_with_example_audit_claims():
-    """Auto-discovering the EOS repository itself (including examples/EPIC_001_DEM/_eos/audit) has 0 parse errors."""
+    """Auto-discovering the EOS repository root excludes examples/ (BUG-01), while explicit examples/EPIC_001_DEM loads its audit claim with 0 parse errors."""
     snap = streams.collect_repo_snapshot(ROOT, epic_mod=epic)
     assert snap["audit"]["parse_errors"] == []
     assert snap["audit"]["stale_evidence"] == []
-    assert any(n["id"] == "claim/EPIC_001_DEM/DEMO-001" and not n["stale"] for n in snap["knowledge"]["nodes"])
+    assert not any(e["id"] == "EPIC_001_DEM" for e in snap["epics"])
+
+    demo_snap = streams.collect_repo_snapshot(ROOT / "examples" / "EPIC_001_DEM", epic_mod=epic)
+    assert demo_snap["audit"]["parse_errors"] == []
+    assert demo_snap["audit"]["stale_evidence"] == []
+    assert any(n["id"] == "claim/EPIC_001_DEM/DEMO-001" and not n["stale"] for n in demo_snap["knowledge"]["nodes"])
 
 
 

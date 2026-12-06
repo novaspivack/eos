@@ -360,7 +360,9 @@ def enabled_modules(*, repo_root: Path | None = None, config: dict[str, Any] | N
     if not raw:
         return []
     if isinstance(raw, dict):
-        return [str(k) for k, v in raw.items() if v]
+        if "enabled" in raw and isinstance(raw["enabled"], (list, tuple)):
+            return [str(x) for x in raw["enabled"] if x]
+        return [str(k) for k, v in raw.items() if v and str(k) != "enabled"]
     if isinstance(raw, (list, tuple)):
         return [str(x) for x in raw if x]
     raise EosConfigError("repo config 'modules' must be a list of module names, e.g. modules: [theory]")

@@ -4098,9 +4098,10 @@
       queryParts.push(`apply=${encodeURIComponent(safeApply)}`);
     }
     const iframeSrc = `${baseUrl}/embed.html?${queryParts.join("&")}`;
+    const safeIframeAttr = String(iframeSrc).replace(/["<>]/g, "");
     const iframeHtml = [
       `<iframe`,
-      `  src="${esc(iframeSrc)}"`,
+      `  src="${safeIframeAttr}"`,
       `  title="EOS Live Progress Map"`,
       `  width="100%"`,
       `  height="540"`,
@@ -4119,7 +4120,7 @@
       widgetAttrs.push(`  apply-url="${esc(safeApply)}"`);
     }
     const widgetHtml = [
-      `<script src="${esc(baseUrl)}/eos-widget.js"></script>`,
+      `<script src="${esc(baseUrl)}/eos-widget.js"><` + `/script>`,
       `<eos-progress-map`,
       ...widgetAttrs,
       `></eos-progress-map>`,

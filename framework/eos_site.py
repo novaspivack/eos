@@ -773,18 +773,42 @@ def _evaluate_repo_trust(repo_root: Path, *, is_multi_repo: bool) -> tuple[bool,
     trust_warnings = [*critical, *warnings]
     trust_pol = eos_trust.load_local_trust_policy(repo_root)
     has_vendored_eos_code = (repo_root / "eos" / "epic.py").is_file()
+    trusted_runtime = os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
+    is_mu = False
+    try:
+        is_mu = eos_config.is_multi_user_mode(eos_config.load_repo_config(repo_root=repo_root))
+    except Exception:  # noqa: BLE001
+        is_mu = False
+
+    # In single-repo solo local mode (outside EOS_TRUSTED_RUNTIME=1), a digest difference
+    # solely against the user's global ~/.eos/trusted/OFFICIAL_MANIFEST.json (e.g. during
+    # local EOS development ahead of a version bump) surfaces as a warning without locking
+    # out `site serve --writable`, whereas ANY local trap, manifest corruption, self-hash
+    # tamper, multi-repo portfolio entry, multi-user repo, or trusted-runtime run still
+    # enforces fail-closed read-only isolation.
+    def _is_only_local_ref_manifest_skew(findings: list[str]) -> bool:
+        return bool(findings) and all(
+            "official local reference manifest" in f.lower() for f in findings
+        )
+
     forced_ro = False
     if not report.get("ok", True) or trust_status == "critical_failed" or critical:
-        forced_ro = True
+        if (
+            not is_multi_repo
+            and not is_mu
+            and not trusted_runtime
+            and not bool(trust_pol.get("untrusted"))
+            and _is_only_local_ref_manifest_skew(critical)
+        ):
+            forced_ro = False
+        else:
+            forced_ro = True
     elif is_multi_repo:
         if bool(trust_pol.get("untrusted")):
             forced_ro = True
         elif has_vendored_eos_code and not bool(report.get("manifest_verified")):
             forced_ro = True
-        elif (
-            os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
-            and not bool(trust_pol.get("repo_verified_ok"))
-        ):
+        elif trusted_runtime and not bool(trust_pol.get("repo_verified_ok")):
             forced_ro = True
     return (forced_ro, trust_status, trust_warnings)
 

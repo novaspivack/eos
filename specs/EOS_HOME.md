@@ -14,12 +14,12 @@ Execution wave order (strictly acyclic — recommended as a **3-chat Sentinel ch
     3. **`specs/EPIC_010_LEN`** (`specs/EPIC_010_LEN/010_000_LEN_MASTER_ORCHESTRATION.md`, 5/5 done) — *Large-Scale Lean 4 Proof Swarm Module (`modules/lean/`: Interface-First DAG Partitioning, Anti-Vacuity/Axiom/Load-Bearing Auditor, Fast-Prover/Smart-Reviewer Pipeline & Lakefile RCE Scanner)*.
     4. **`specs/EPIC_011_COM`** (`specs/EPIC_011_COM/011_000_COM_MASTER_ORCHESTRATION.md`, 4/4 done) — *Community Swarm Applications, Allowlist-Only Public Progress Export & Zero-CDN Embeddable Widget Bundle (`eos-widget.js` `<eos-progress-map>` + `embed.html` + Apply Button)*.
     5. **`specs/EPIC_014_ORC`** (`specs/EPIC_014_ORC/014_000_ORC_MASTER_ORCHESTRATION.md`, 4/4 done) — *Metaswarm Master Orchestrator, Monotonic Policy Engine (`~/.eos/master_policy.yaml` → Parent → Project), Worktree Conflict Adjudication, Skeptical QA & Recursive Agent-Leader Escalation Trees*.
-- **Chat 2 — Wave 3 (NEXT — gated on Sentinel `v10-core-waves` READY & CI-Green):**
-  6. **`specs/EPIC_012_UIV`** (`specs/EPIC_012_UIV/012_000_UIV_MASTER_ORCHESTRATION.md`, 5 cards `S1-01..S2-02` + `BUG-01`) — *Dashboard IA Overhaul (6 Core Tabs + Dynamic Modules Dropdown), 3-Mode Live Visual Progress Map (`Subway Map` | `Completion Grid` | `Gantt Timeline`) + 1-Click Embed Dialog, Multi-Repo Portfolio, Sentinels/Orchestrator/Rules/Applications/Template Picker, Cost/Time Rollup & `1440x900 @2x` Chrome Visual QA + UI Highlight Deck*.
-- **Chat 3 — Wave 4 (After Sentinel `v10-dashboard-qa` is `READY` & CI-Green):**
+- **Chat 2 — Wave 3 (COMPLETE — visually verified & CI-green):**
+  6. **`specs/EPIC_012_UIV`** (`specs/EPIC_012_UIV/012_000_UIV_MASTER_ORCHESTRATION.md`, 6/6 done: `BUG-01`, `S1-01..S2-02`) — *Dashboard IA Overhaul (6 Core Tabs + Dynamic Modules Dropdown), 3-Mode Live Visual Progress Map (`Subway Map` | `Completion Grid` | `Gantt Timeline`) + 1-Click Embed Dialog, Multi-Repo Portfolio, Sentinels/Orchestrator/Rules/Applications/Template Picker, Cost/Time Rollup & `1440x900 @2x` Chrome Visual QA + UI Highlight Deck*.
+- **Chat 3 — Wave 4 (NEXT — gated on Sentinel `v10-dashboard-qa` READY & CI-Green):**
   7. **`specs/EPIC_013_V10`** (`specs/EPIC_013_V10/013_000_V10_MASTER_ORCHESTRATION.md`, 4 cards `S1-01..S2-02`) — *Formal Verification (5 New Zero-`sorry` Lean 4 Matrices + 2 New TLA+ Models with Buggy/Fixed CFGs), Extended AST Ratchets, Independent Carbon Audit, `EOS_VERSION = "1.0.0"` Sync & Release*.
 
-**Next authorized action:** Execute Wave 3 (`specs/EPIC_012_UIV`, starting with `BUG-01` then `S1-01..S2-02`) once Sentinel `v10-core-waves` is `READY` and CI-green on `origin/main`.
+**Next authorized action:** Execute Wave 4 (`specs/EPIC_013_V10`, `S1-01..S2-02`) once Sentinel `v10-dashboard-qa` is `READY` and CI-green on `origin/main`.
 
 ## Completed Roadmap Epics
 

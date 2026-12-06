@@ -484,9 +484,9 @@
           d: dAttr,
           fill: "none",
           stroke: ed.cross_epic ? "#f59e0b" : "#94a3b8",
-          "stroke-width": ed.cross_epic ? 2 : 1.75,
-          "stroke-dasharray": ed.cross_epic ? "5 3" : "none",
-          "stroke-opacity": 0.75
+          "stroke-width": ed.cross_epic ? 1.25 : 1.75,
+          "stroke-dasharray": ed.cross_epic ? "4 3" : "none",
+          "stroke-opacity": ed.cross_epic ? 0.30 : 0.65
         }));
       }
 

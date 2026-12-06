@@ -3904,6 +3904,8 @@ dialog.inspector-dialog::backdrop {
 }
 
 .pm-live-tile {
+  transform-box: fill-box;
+  transform-origin: center;
   animation: pmLivePulse 1.8s ease-in-out infinite;
 }
 
@@ -4110,12 +4112,20 @@ dialog.embed-dialog {
     width: 180px;
     min-width: 140px;
   }
+  .tabs {
+    gap: 2px;
+  }
   .tab-btn {
-    padding: 9px 11px;
-    font-size: 13px;
+    padding: 8px 8px;
+    font-size: 12.5px;
+    gap: 4px;
+  }
+  .tab-count {
+    padding: 1px 5px;
+    font-size: 10.5px;
   }
   .pm-controls {
-    width: 100%;
+    width: auto;
   }
 }
 

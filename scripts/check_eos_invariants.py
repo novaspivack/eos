@@ -330,6 +330,10 @@ def check_site_assets(errors: list[str]) -> None:
             errors.append(f"Unsafe window.open('file:...') found in {rel}")
         if asset.suffix in (".html", ".htm") and cdn_re.search(text):
             errors.append(f"External CDN <script>/<link> tag found in {rel}")
+        if asset.suffix == ".js" and re.search(r"</script\b", text, re.IGNORECASE):
+            errors.append(f"Raw </script> closing tag found in inline JS asset {rel} (breaks inline <script> parsing)")
+        if asset.suffix == ".css" and re.search(r"</style\b", text, re.IGNORECASE):
+            errors.append(f"Raw </style> closing tag found in inline CSS asset {rel} (breaks inline <style> parsing)")
 
 
 def check_unicode_tags(errors: list[str]) -> None:
