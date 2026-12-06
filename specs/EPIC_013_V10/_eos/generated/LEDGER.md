@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| **Total** | **3** | **0** | **0** | **1** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 013_000_V10_MASTER_ORCHESTRATION | 013_000_V10_MASTER_ORCHESTRATION: 0 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
+| 013_000_V10_MASTER_ORCHESTRATION | 013_000_V10_MASTER_ORCHESTRATION: 1 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
 
 ## Cards
 
@@ -24,7 +24,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Export & prove 5 new zero-sorry Lean 4 matrices, 2 TLA+ models & extended AST ratchets | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Export & prove 5 new zero-sorry Lean 4 matrices, 2 TLA+ models & extended AST ratchets | done | — | — | — | — | — |
 | [S1-02](../work/S1-02.md) | Bump EOS_VERSION to 1.0.0 & run full-read holistic docs, README, FAQ, handbooks & runbooks pass | todo | — | — | — | — | S1-01 |
 
 ### S2

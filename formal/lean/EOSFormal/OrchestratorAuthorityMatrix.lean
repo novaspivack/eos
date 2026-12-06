@@ -1431,7 +1431,7 @@ theorem disabled_never_executes
     evaluateOrchestratorAuthorityGate m p pr a esc l dep false ≠ OrchestratorDecision.auto_decide ∧
     evaluateOrchestratorAuthorityGate m p pr a esc l dep false ≠ OrchestratorDecision.decide_and_notify := by
   rw [table_matches_model]
-  cases esc <;> decide
+  cases esc <;> (dsimp [evalAuthorityModel]; decide)
 
 /-- Bounded-depth / cycle termination: `DepthExceeded = true` terminates at `escalate_root_human` when enabled. -/
 theorem depth_exceeded_terminates_at_root_human
@@ -1449,8 +1449,8 @@ theorem depth_exceeded_never_auto_or_parent
     evaluateOrchestratorAuthorityGate m p pr a esc l true en ≠ OrchestratorDecision.escalate_parent := by
   rw [table_matches_model]
   cases esc
-  · cases en <;> decide
-  · decide
+  · cases en <;> (dsimp [evalAuthorityModel]; decide)
+  · dsimp [evalAuthorityModel]; decide
 
 /-- Monotonic inheritance (`escalate_and_wait`): if Master, Parent, Project, or ActionTier is `escalate_and_wait`,
     neither `auto_decide` nor `decide_and_notify` is ever permitted. -/
@@ -1463,11 +1463,11 @@ theorem monotonic_ceiling_escalate_blocks_execution
   rw [table_matches_model]
   cases esc
   · cases en
-    · intro _; decide
+    · intro _; dsimp [evalAuthorityModel]; decide
     · cases dep
       · cases m <;> cases p <;> cases pr <;> cases a <;> cases l <;> decide
-      · intro _; decide
-  · intro _; decide
+      · intro _; dsimp [evalAuthorityModel]; decide
+  · intro _; dsimp [evalAuthorityModel]; decide
 
 /-- Monotonic inheritance (`decide_and_notify`): if Master, Parent, Project, or ActionTier is `decide_and_notify`,
     child/project can never widen execution to `auto_decide`. -/
@@ -1479,11 +1479,11 @@ theorem monotonic_ceiling_notify_blocks_auto_decide
   rw [table_matches_model]
   cases esc
   · cases en
-    · intro _; decide
+    · intro _; dsimp [evalAuthorityModel]; decide
     · cases dep
       · cases m <;> cases p <;> cases pr <;> cases a <;> cases l <;> decide
-      · intro _; decide
-  · intro _; decide
+      · intro _; dsimp [evalAuthorityModel]; decide
+  · intro _; dsimp [evalAuthorityModel]; decide
 
 /-- Agent sub-leaders can resolve escalations (`auto_decide` / `decide_and_notify`) iff every layer
     in the monotonic Master -> Parent -> Project -> Action chain permits it. -/

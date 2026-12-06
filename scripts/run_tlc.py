@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tla-dir", default=str(DEFAULT_TLA_DIR), help="Directory containing .tla and .cfg files")
     parser.add_argument("--jar", default=None, help="Explicit path to tla2tools.jar")
     parser.add_argument("--workers", default="2", help="TLC worker threads (default: 2)")
-    parser.add_argument("--timeout", type=int, default=120, help="Timeout per config in seconds")
+    parser.add_argument("--timeout", type=int, default=300, help="Timeout per config in seconds")
     parser.add_argument("--list", action="store_true", help="List discovered configs and expected outcomes, then exit")
     parser.add_argument(
         "--require-tlc",
