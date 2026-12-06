@@ -81,7 +81,9 @@ import yaml
 from _atomic import atomic_write_text
 import eos_config
 import eos_device
+import eos_sandbox
 import eos_security
+import eos_trust
 from eos_version import EOS_VERSION
 
 ET = ZoneInfo("America/New_York")
@@ -3172,8 +3174,19 @@ def _pause_blocks_local_claim(
     return True
 
 
-def approve_card(epic: Epic, card_id: str) -> dict[str, Any]:
-    """Compute canonical execution SHA-256 for ``card_id`` and record local approval in ``.eos-local/approvals.json``."""
+def approve_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    allow_protected_paths: bool = False,
+    allow_high_risk: bool = False,
+) -> dict[str, Any]:
+    """Compute canonical execution SHA-256 for ``card_id`` and record local approval in ``.eos-local/approvals.json``.
+
+    Raises ``eos_trust.DangerousCardError`` if the card touches protected paths or contains
+    high-risk patterns without the corresponding explicit ``allow_protected_paths`` or
+    ``allow_high_risk`` flag.
+    """
     target_epic = resolve_shared_epic_for_claim(epic)
     repo_root = target_epic.repo_root or target_epic.root
     cfg = _effective_repo_config(repo_root)
@@ -3183,10 +3196,25 @@ def approve_card(epic: Epic, card_id: str) -> dict[str, Any]:
     card = parse_card(path)
     if card.error:
         raise EosError(f"{path.name}: {card.error}")
+    card_uid = f"{target_epic.name}/{card.id}"
+    protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+        card.meta,
+        card.body,
+        protected_paths=eos_config.get_protected_paths(cfg),
+    )
+    missing_prot = protected_hits if (protected_hits and not allow_protected_paths) else []
+    missing_risk = risk_hits if (risk_hits and not allow_high_risk) else []
+    if missing_prot or missing_risk:
+        raise eos_trust.DangerousCardError(
+            card_uid,
+            protected_hits=missing_prot,
+            risk_hits=missing_risk,
+            epic_hint=target_epic.display(target_epic.root),
+            card_id=card.id,
+        )
     local_id = eos_config.resolve_local_identity(repo_root, cfg)
     local_uid = str(local_id.get("uid") or "").strip()
     local_handle = str(local_id.get("handle") or "").strip()
-    card_uid = f"{target_epic.name}/{card.id}"
     canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
     rec = eos_security.record_card_approval(
         repo_root,
@@ -3194,6 +3222,8 @@ def approve_card(epic: Epic, card_id: str) -> dict[str, Any]:
         canonical_sha,
         approved_by=local_handle,
         actor_uid=local_uid,
+        allow_protected_paths=bool(allow_protected_paths),
+        allow_high_risk=bool(allow_high_risk),
     )
     out = dict(rec)
     out["approvals_path"] = str(eos_security.approvals_path(repo_root))
@@ -3243,6 +3273,134 @@ def _inbox_entry_blocks_claim(entry: dict[str, Any], card_id: str) -> bool:
     return False
 
 
+def _agent_matches_user_tokens(agent_str: str, tokens: set[str]) -> bool:
+    low = str(agent_str or "").strip().lower()
+    if not low or not tokens:
+        return False
+    if low in tokens:
+        return True
+    return any(
+        low.startswith(f"{tok}/") or low.startswith(f"{tok}-") or low.startswith(f"{tok}@")
+        for tok in tokens
+    )
+
+
+def _count_active_local_claims(
+    board_root: Path,
+    all_cards: dict[str, Card],
+    *,
+    multi_user: bool,
+    clean_agent: str,
+    local_identity: dict[str, Any],
+    team_cfg: dict[str, Any],
+) -> int:
+    """Count active ``in_progress`` cards in ``all_cards`` owned by the local user."""
+    if not multi_user:
+        return sum(1 for c in all_cards.values() if not c.error and c.status == "in_progress")
+
+    local_tokens: set[str] = set()
+    for raw_val in (local_identity.get("uid"), local_identity.get("handle")):
+        tok = str(raw_val or "").strip().lower()
+        if tok:
+            local_tokens.add(tok)
+    member = eos_config.find_team_member(
+        team_cfg,
+        uid=str(local_identity.get("uid") or ""),
+        handle=str(local_identity.get("handle") or ""),
+    )
+    if member is not None:
+        for tok in (member.get("uid"), member.get("handle"), *(member.get("aliases") or [])):
+            s = str(tok or "").strip().lower()
+            if s:
+                local_tokens.add(s)
+
+    other_member_tokens: set[str] = set()
+    for m in team_cfg.get("members") or []:
+        if not isinstance(m, dict):
+            continue
+        m_tokens = {
+            str(x or "").strip().lower()
+            for x in (m.get("uid"), m.get("handle"), *(m.get("aliases") or []))
+            if str(x or "").strip()
+        }
+        if m_tokens & local_tokens:
+            continue
+        other_member_tokens.update(m_tokens)
+
+    ledger_actors: set[str] = set()
+    try:
+        ledger = eos_device.load_usage_ledger(board_root)
+        for ev in ledger.get("events") or []:
+            act = str(ev.get("actor") or "").strip().lower()
+            if act:
+                ledger_actors.add(act)
+    except ValueError:
+        pass
+
+    clean_low = clean_agent.strip().lower()
+    count = 0
+    for c in all_cards.values():
+        if c.error or c.status != "in_progress":
+            continue
+        holder = (claimed_by(c) or "").strip()
+        holder_low = holder.lower()
+        if not holder_low:
+            continue
+        if holder_low == clean_low or _agent_matches_user_tokens(holder, local_tokens):
+            count += 1
+        elif not _agent_matches_user_tokens(holder, other_member_tokens) and holder_low in ledger_actors:
+            count += 1
+    return count
+
+
+def _sibling_card_is_in_progress(board_root: Path, other_uid: str) -> bool:
+    """Return True only when cross-epic sibling card ``other_uid`` has ``status == 'in_progress'``."""
+    if "/" not in other_uid:
+        return True
+    ep_name, other_cid = other_uid.split("/", 1)
+    ep_dir = find_epic_folder(board_root, ep_name)
+    if ep_dir is None:
+        for ep_obj in _iter_repo_epics_for_board(board_root):
+            if ep_obj.name == ep_name:
+                ep_dir = ep_obj.root
+                break
+    if ep_dir is None:
+        return True
+    card_file = ep_dir / "_eos" / "work" / f"{other_cid}.md"
+    if not card_file.is_file():
+        return False
+    parsed = parse_card(card_file)
+    if parsed.error:
+        return True
+    return parsed.status == "in_progress"
+
+
+def _profile_has_quota_cap(profile: dict[str, Any] | None) -> bool:
+    if not isinstance(profile, dict):
+        return False
+    return any(profile.get(k) is not None for k in eos_device.CONTRIBUTION_QUOTA_KEYS)
+
+
+def _maybe_record_claim_usage(
+    board_root: Path,
+    *,
+    multi_user: bool,
+    device_profile: dict[str, Any] | None,
+    was_already_claimed: bool,
+    card_uid: str,
+    actor: str,
+) -> None:
+    if was_already_claimed:
+        return
+    if multi_user or _profile_has_quota_cap(device_profile):
+        eos_device.record_usage_event(
+            board_root,
+            kind="claim",
+            card_uid=card_uid,
+            actor=actor,
+        )
+
+
 def claim_card(
     epic: Epic,
     card_id: str,
@@ -3258,6 +3416,7 @@ def claim_card(
     strict_paths: bool = False,
     allow_overlap: bool = False,
     override_capacity: bool = False,
+    override_quota: bool = False,
     accept_remote_card: bool = False,
     expected_queue_rev: str | None = None,
     ack_precedence: str | None = None,
@@ -3310,6 +3469,12 @@ def claim_card(
         local_uid = str(local_identity.get("uid") or "").strip()
         local_handle = str(local_identity.get("handle") or "").strip()
         local_policy = eos_config.load_local_policy(board_root)
+        eff_actor = local_handle or local_uid or clean_agent
+        if (
+            eos_trust.is_sandbox_required_for_actor(board_root, team_cfg=team_cfg, actor_handle=eff_actor)
+            and not eos_trust.detect_sandbox_environment()["is_sandboxed"]
+        ):
+            raise eos_trust.SandboxRequiredError(board_root, handle=eff_actor)
 
     was_already_claimed = False
     effective_owns: list[str] = []
@@ -3324,14 +3489,19 @@ def claim_card(
     pending_consent_sha: str | None = None
     verify_pause_in_board = True
 
-    # Fast path (outside epic_lock): load device_profile only when resources: exists,
-    # and check .eos-local/approvals.json FIRST before any git log fallback on cache miss.
+    # Fast path (outside epic_lock): load device_profile only when resources:, multi_user,
+    # or local/global device config exists, and check .eos-local/approvals.json FIRST.
     card_path = target_epic.work / f"{card_id}.md"
     device_profile: dict[str, Any] | None = None
+    has_device_cfg = (
+        multi_user
+        or eos_device.local_profile_path(board_root).is_file()
+        or eos_device.global_profile_path().is_file()
+    )
     if card_path.is_file():
         pre_card = parse_card(card_path)
         if not pre_card.error:
-            if _has_resources(pre_card.resources):
+            if _has_resources(pre_card.resources) or has_device_cfg:
                 device_profile = eos_device.load_effective_device_profile(
                     board_root, allow_detect=False
                 )
@@ -3345,6 +3515,10 @@ def claim_card(
                     if not pre_author:
                         pre_author = _git_card_author(board_root, card_path)
                     author_by_sha[pre_sha] = pre_author
+    elif has_device_cfg:
+        device_profile = eos_device.load_effective_device_profile(
+            board_root, allow_detect=False
+        )
 
     updated_path: Path | None = None
     for _attempt in range(5):
@@ -3417,49 +3591,89 @@ def claim_card(
 
             if multi_user:
                 canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-                is_approved = (
+                has_basic_approval = (
                     canonical_sha in approved_shas
                     or eos_security.is_card_approved(board_root, card_uid, canonical_sha, actor_uid=local_uid)
                 )
-                if not is_approved:
-                    raw_author = (card.opt("created_by") or "").strip()
+                raw_author = (card.opt("created_by") or "").strip()
+                is_local_author = False
+                if raw_author and _author_matches_local(
+                    raw_author,
+                    local_identity,
+                    team_cfg,
+                    local_git_email=local_git_email,
+                ):
+                    is_local_author = True
+                elif not has_basic_approval:
                     if not raw_author:
                         if canonical_sha in author_by_sha:
                             raw_author = author_by_sha[canonical_sha]
                         else:
                             need_git_authors.append((canonical_sha, path))
                     if not need_git_authors:
-                        if not _author_matches_local(
+                        is_local_author = _author_matches_local(
                             raw_author,
                             local_identity,
                             team_cfg,
                             local_git_email=local_git_email,
-                        ):
-                            display_author = raw_author
-                            if "@" in raw_author and team_cfg.get("members"):
-                                matched = eos_config.find_team_member(team_cfg, email=raw_author)
-                                if matched is not None and matched.get("handle"):
-                                    display_author = str(matched["handle"])
-                            if not accept_remote_card:
-                                existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
+                        )
+                if not need_git_authors and not is_local_author:
+                    protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+                        card.meta,
+                        card.body,
+                        protected_paths=eos_config.get_protected_paths(repo_cfg),
+                    )
+                    if protected_hits or risk_hits:
+                        has_full_approval = eos_security.is_card_approved(
+                            board_root,
+                            card_uid,
+                            canonical_sha,
+                            actor_uid=local_uid,
+                            require_protected_approval=bool(protected_hits),
+                            require_high_risk_approval=bool(risk_hits),
+                        )
+                        if not has_full_approval:
+                            raise eos_trust.DangerousCardError(
+                                card_uid,
+                                protected_hits=protected_hits,
+                                risk_hits=risk_hits,
+                                epic_hint=target_epic.display(target_epic.root),
+                                card_id=card_id,
+                            )
+                    if not has_basic_approval:
+                        display_author = raw_author
+                        if "@" in raw_author and team_cfg.get("members"):
+                            matched = eos_config.find_team_member(team_cfg, email=raw_author)
+                            if matched is not None and matched.get("handle"):
+                                display_author = str(matched["handle"])
+                        trust_pol = eos_trust.load_local_trust_policy(board_root)
+                        joined_mu = trust_pol.get("joined_multi_user") is True
+                        if not accept_remote_card or joined_mu:
+                            existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
+                            if accept_remote_card and joined_mu:
+                                reason = (
+                                    "--accept-remote-card is disabled for joined multi-user collaborators; "
+                                    f"approve each peer card explicitly via `eos trust approve {card_id}`"
+                                )
+                            else:
                                 reason = (
                                     "execution payload changed since approval"
                                     if card_uid in existing_approvals
                                     else "peer-authored card requires local approval"
                                 )
-                                raise eos_security.ConsentRequiredError(
-                                    card_id,
-                                    card_uid=card_uid,
-                                    canonical_sha=canonical_sha,
-                                    author=display_author,
-                                    epic_hint=target_epic.display(target_epic.root),
-                                    reason=reason,
-                                )
-                            pending_consent_sha = canonical_sha
-                            effective_note = (
-                                f"{effective_note.strip()} "
-                                f"[accepted remote card sha256:{canonical_sha[:12]} by {local_handle or 'local'}]"
+                            raise eos_security.ConsentRequiredError(
+                                card_id,
+                                card_uid=card_uid,
+                                canonical_sha=canonical_sha,
+                                author=display_author,
+                                epic_hint=target_epic.display(target_epic.root),
+                                reason=reason,
                             )
+                        pending_consent_sha = canonical_sha
+                        effective_note = (
+                            f"{effective_note.strip()} "
+                            f"[accepted remote card sha256:{canonical_sha[:12]} by {local_handle or 'local'}]"
+                        )
 
             if not need_git_authors and _has_resources(card.resources):
                 if device_profile is None:
@@ -3573,6 +3787,31 @@ def claim_card(
 
             if not need_profile_reload and not need_git_authors:
                 assert all_cards is not None
+                if not was_already_claimed and device_profile is not None:
+                    active_local_cnt = _count_active_local_claims(
+                        board_root,
+                        all_cards,
+                        multi_user=multi_user,
+                        clean_agent=clean_agent,
+                        local_identity=local_identity,
+                        team_cfg=team_cfg,
+                    )
+                    quota_ok, quota_reasons = eos_device.check_contribution_quotas(
+                        board_root,
+                        device_profile,
+                        active_local_claims=active_local_cnt,
+                    )
+                    if not quota_ok:
+                        if not override_quota:
+                            raise eos_device.QuotaExceededError(
+                                card_id,
+                                quota_reasons,
+                                profile=device_profile,
+                                usage=eos_device.summarize_rolling_24h_usage(board_root),
+                            )
+                        effective_note = (
+                            f"{effective_note.strip()} [quota override: {'; '.join(quota_reasons)}]"
+                        )
                 effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
                 effective_wt = worktree or card.opt("worktree")
                 card_branch = card.opt("branch")
@@ -3624,6 +3863,8 @@ def claim_card(
                             continue
                         overlaps = _find_path_overlaps(effective_owns, other_owns)
                         if not overlaps:
+                            continue
+                        if not _sibling_card_is_in_progress(board_root, other_uid):
                             continue
                         overlap_desc = ", ".join(
                             a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
@@ -3790,6 +4031,14 @@ def claim_card(
                             transport=transport,
                             update_presence=False,
                         )
+                    _maybe_record_claim_usage(
+                        board_root,
+                        multi_user=multi_user,
+                        device_profile=device_profile,
+                        was_already_claimed=was_already_claimed,
+                        card_uid=card_uid,
+                        actor=local_handle or clean_agent,
+                    )
                     return updated_path
             raise exc
         if ack_reason and not was_already_claimed:
@@ -3812,6 +4061,14 @@ def claim_card(
         raise CardClaimedError(card_id, "another agent", str(exc)) from exc
     except Exception:  # noqa: BLE001 — presence/transport is advisory; card claim already succeeded
         pass
+    _maybe_record_claim_usage(
+        board_root,
+        multi_user=multi_user,
+        device_profile=device_profile,
+        was_already_claimed=was_already_claimed,
+        card_uid=card_uid,
+        actor=local_handle or clean_agent,
+    )
     return updated_path
 
 
@@ -7243,6 +7500,7 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--strict-paths", action="store_true", help="refuse overlapping owns_paths even across separate git worktrees")
     cl.add_argument("--allow-overlap", action="store_true", help="explicitly allow claiming despite overlapping owns_paths")
     cl.add_argument("--override-capacity", action="store_true", help="allow claiming even when card resources: exceed local device capacity")
+    cl.add_argument("--override-quota", action="store_true", help="allow claiming even when local contribution quota is exceeded (human override only)")
     cl.add_argument("--accept-remote-card", action="store_true", help="one-shot local approval for a peer-authored card in multi_user mode")
     cl.add_argument("--session-tool", help="override auto-detected AI tool (antigravity, cursor, claude-code, codex)")
     cl.add_argument("--session-id", help="override auto-detected conversation/session ID")
@@ -7496,11 +7754,63 @@ def build_parser() -> argparse.ArgumentParser:
     dev_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     dev_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    tr = sub.add_parser("trust", help="manage local execution consent approvals (.eos-local/approvals.json)")
+    tr = sub.add_parser("trust", help="manage repository verification, sandbox policy, and card approvals (.eos-local/)")
     tr_sub = tr.add_subparsers(dest="trust_cmd", required=True)
+    tr_st = tr_sub.add_parser("status", help="show repo verification status, local trust policy, sandbox status, and approved card count")
+    tr_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    tr_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     tr_app = tr_sub.add_parser("approve", parents=[common], help="record local canonical SHA-256 execution approval for a card")
     tr_app.add_argument("id", help="card ID to approve")
+    tr_app.add_argument("--allow-protected-paths", action="store_true", help="explicitly allow approving a peer card targeting protected paths")
+    tr_app.add_argument("--allow-high-risk", action="store_true", help="explicitly allow approving a peer card with high-risk shell/override patterns")
     tr_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tr_unsb = tr_sub.add_parser("allow-unsandboxed", help="opt out of mandatory container sandbox for bare-metal runs (requires --ack-host-risk)")
+    tr_unsb.add_argument("--ack-host-risk", action="store_true", help="explicitly acknowledge bare-metal host execution risk")
+    tr_unsb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    tr_unsb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tr_req = tr_sub.add_parser("require-sandbox", help="enable mandatory container sandbox enforcement for non-leader multi_user execution")
+    tr_req.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    tr_req.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    vr = sub.add_parser("verify-repo", help="verify repository EOS manifest, Git config, IDE traps, and instruction files")
+    vr.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    vr.add_argument("--strict", action="store_true", help="fail (exit 3) on warnings as well as critical findings")
+    vr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    usg = sub.add_parser("usage", help="inspect or record rolling 24h contribution usage (.eos-local/usage_ledger.json)")
+    usg_sub = usg.add_subparsers(dest="usage_cmd", required=True)
+    usg_show = usg_sub.add_parser("show", help="show rolling 24h claims, tokens, cost, and configured quota caps")
+    usg_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    usg_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    usg_rec = usg_sub.add_parser("record", help="record token/cost usage event in .eos-local/usage_ledger.json")
+    usg_rec.add_argument("--tokens", type=int, required=True, help="non-negative integer token count")
+    usg_rec.add_argument("--cost-usd", dest="cost_usd", type=float, default=0.0, help="non-negative USD cost (default: 0.0)")
+    usg_rec.add_argument("--card", default="", help="optional card ID or epic/card UID")
+    usg_rec.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    usg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    usg_rst = usg_sub.add_parser("reset", help="reset .eos-local/usage_ledger.json to an empty ledger")
+    usg_rst.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    usg_rst.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sb = sub.add_parser("sandbox", help="zero-trust container sandbox & DevContainer tools (.eos-local/devcontainer)")
+    sb_sub = sb.add_subparsers(dest="sandbox_cmd", required=True)
+    sb_status = sb_sub.add_parser("status", help="show container sandbox status, Docker availability, device caps, and throttle env")
+    sb_status.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sb_status.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    sb_init = sb_sub.add_parser("init-devcontainer", help="write hardened DevContainer config to .eos-local/devcontainer/")
+    sb_init.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sb_init.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    sb_shell = sb_sub.add_parser("shell", help="open an interactive shell inside the container sandbox")
+    sb_shell.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sb_shell.add_argument("--local-nice", action="store_true", help="run locally with nice -n 10 and thread throttles")
+    sb_shell.add_argument("--network", default="none", choices=("none", "bridge"), help="container network mode (default: none)")
+    sb_shell.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    sb_run = sb_sub.add_parser("run", help="run a command inside the container sandbox")
+    sb_run.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sb_run.add_argument("--local-nice", action="store_true", help="run locally with nice -n 10 and thread throttles")
+    sb_run.add_argument("--network", default="none", choices=("none", "bridge"), help="container network mode (default: none)")
+    sb_run.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    sb_run.add_argument("cmd_args", nargs=argparse.REMAINDER, help="command and arguments to run inside the sandbox")
 
     rec = sub.add_parser("reclaim", parents=[common], help="inspect or reclaim stalled, offline, or blocking-locked claimed cards")
     rec.add_argument("id", nargs="?", default=None, help="card ID to reclaim (omit when using --check-stalls or --sweep)")
@@ -7538,6 +7848,9 @@ def build_parser() -> argparse.ArgumentParser:
     tm_join.add_argument("--handle", default=None, help="optional handle override")
     tm_join.add_argument("--ssh-pub", dest="ssh_pub", type=Path, default=None, help="optional SSH public key file path")
     tm_join.add_argument("--github", default=None, help="optional GitHub username verification")
+    tm_join.add_argument("--opt-out-sandbox", action="store_true", help="opt out of mandatory joiner container sandbox (requires --ack-host-risk)")
+    tm_join.add_argument("--ack-host-risk", action="store_true", help="explicitly acknowledge bare-metal host execution risk when opting out of sandbox")
+    tm_join.add_argument("--allow-unverified-repo", action="store_true", help="allow joining even if verify-repo reports critical findings (unsafe)")
     tm_join.add_argument("--repo", type=Path, default=None, help="repository root")
     tm_join.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     tm_acc = tm_sub.add_parser("accept-join", help="leader-only: finalize a redeemed invite into user registry & allowed_signers")
@@ -8034,8 +8347,11 @@ def main(argv: list[str] | None = None) -> int:
                         print(json.dumps(res, indent=2))
                     else:
                         print(f"invited @{res['github_username']} ({res['handle']}, role={res['role']}, ttl={res['ttl_seconds']}s)")
-                        print(res["invite_uri"])
-                        print(res["cli_command"])
+                        if res.get("email_snippet"):
+                            print(res["email_snippet"])
+                        else:
+                            print(res["invite_uri"])
+                            print(res["cli_command"])
                     return 0
                 if args.team_cmd == "invites":
                     rows = _eos_board.list_invites(t_repo, include_expired=args.include_expired)
@@ -8063,6 +8379,9 @@ def main(argv: list[str] | None = None) -> int:
                         handle=args.handle,
                         ssh_pub_key=ssh_pub_text,
                         github_username=args.github,
+                        opt_out_sandbox=args.opt_out_sandbox,
+                        ack_host_risk=args.ack_host_risk,
+                        allow_unverified_repo=args.allow_unverified_repo,
                     )
                     if args.as_json:
                         print(json.dumps(res, indent=2))
@@ -8071,6 +8390,9 @@ def main(argv: list[str] | None = None) -> int:
                             f"joined as {res.get('redeemed_handle') or res.get('handle')} "
                             f"(invite={res.get('invite_id')}, status={res.get('status')}) -> {res.get('identity_path')}"
                         )
+                        if res.get("security_warning"):
+                            print("\nMULTI-USER METASWARM SECURITY, CONSENT & SANDBOX NOTICE:")
+                            print(res["security_warning"])
                     return 0
                 if args.team_cmd == "accept-join":
                     res = _eos_board.accept_invite_join(
@@ -8238,6 +8560,241 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
             return 2
+        if args.cmd == "verify-repo":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            report = eos_trust.verify_repo_security(repo_root)
+            clean_ok = bool(report.get("ok")) and (not args.strict or not report.get("warnings"))
+            if args.as_json:
+                payload = dict(report)
+                payload["strict"] = bool(args.strict)
+                payload["strict_ok"] = clean_ok
+                print(json.dumps(payload, indent=2))
+            else:
+                crit_list = report.get("critical_findings") or []
+                warn_list = report.get("warnings") or []
+                print(
+                    f"verify-repo ({report.get('repo_root', repo_root)}): "
+                    f"status={report.get('status')} | critical={len(crit_list)} | warnings={len(warn_list)}"
+                )
+                if report.get("origin_url"):
+                    print(f"  origin:       {report['origin_url']}")
+                print(f"  official_eos: {report.get('official_eos_url', eos_trust.OFFICIAL_SOURCE_URL)}")
+                for finding in crit_list:
+                    print(f"  CRITICAL: {finding}")
+                for warn in warn_list:
+                    print(f"  WARNING:  {warn}")
+            return 0 if clean_ok else 3
+        if args.cmd == "trust":
+            if args.trust_cmd == "approve":
+                epic = load_epic(args.epic)
+                rec = approve_card(
+                    epic,
+                    args.id,
+                    allow_protected_paths=args.allow_protected_paths,
+                    allow_high_risk=args.allow_high_risk,
+                )
+                if args.as_json:
+                    print(json.dumps(rec, indent=2))
+                else:
+                    who = rec.get("approved_by") or rec.get("actor_uid") or "local"
+                    print(
+                        f"approved {rec['card_uid']} (sha256:{rec['canonical_sha'][:12]}) "
+                        f"for {who} -> {rec['approvals_path']}"
+                    )
+                return 0
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.trust_cmd == "status":
+                sec_report = eos_trust.verify_repo_security(repo_root)
+                pol = eos_trust.load_local_trust_policy(repo_root)
+                sandbox_env = eos_trust.detect_sandbox_environment()
+                approvals_data = eos_security.load_local_approvals(repo_root)
+                approved_count = len(approvals_data.get("approvals") or {})
+                policy_summary = {
+                    "joined_multi_user": bool(pol.get("joined_multi_user", False)),
+                    "require_sandbox": pol.get("require_sandbox"),
+                    "allow_unsandboxed": bool(pol.get("allow_unsandboxed", False)),
+                    "block_high_risk_cards": pol.get("block_high_risk_cards"),
+                }
+                payload = {
+                    "repo_root": str(repo_root),
+                    "verification_status": sec_report.get("status"),
+                    "verification_ok": bool(sec_report.get("ok")),
+                    "verification": sec_report,
+                    "policy": policy_summary,
+                    "sandbox": sandbox_env,
+                    "approved_card_count": approved_count,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    sb_txt = "YES" if sandbox_env.get("is_sandboxed") else "NO (bare metal)"
+                    print(f"EOS Trust Status ({repo_root})")
+                    print(f"  verification:      {sec_report.get('status')} (ok={sec_report.get('ok')})")
+                    print(f"  joined_multi_user: {policy_summary['joined_multi_user']}")
+                    print(f"  require_sandbox:   {policy_summary['require_sandbox']}")
+                    print(f"  allow_unsandboxed: {policy_summary['allow_unsandboxed']}")
+                    print(f"  sandboxed:         {sb_txt}")
+                    print(f"  approved_cards:    {approved_count}")
+                return 0
+            if args.trust_cmd == "allow-unsandboxed":
+                if not args.ack_host_risk:
+                    print(
+                        "ERROR: `trust allow-unsandboxed` requires explicit `--ack-host-risk` "
+                        "(bare-metal execution exposes host files and credentials).",
+                        file=sys.stderr,
+                    )
+                    return 2
+                pol = eos_trust.update_local_trust_policy(
+                    repo_root,
+                    allow_unsandboxed=True,
+                    require_sandbox=False,
+                )
+                if args.as_json:
+                    print(json.dumps({"repo_root": str(repo_root), "policy_path": str(eos_trust.local_policy_path(repo_root)), "policy": pol}, indent=2))
+                else:
+                    print(
+                        f"WARN: bare-metal sandbox opt-out active (allow_unsandboxed=True, require_sandbox=False) "
+                        f"-> {eos_trust.local_policy_path(repo_root)}"
+                    )
+                return 0
+            if args.trust_cmd == "require-sandbox":
+                pol = eos_trust.update_local_trust_policy(
+                    repo_root,
+                    allow_unsandboxed=False,
+                    require_sandbox=True,
+                )
+                if args.as_json:
+                    print(json.dumps({"repo_root": str(repo_root), "policy_path": str(eos_trust.local_policy_path(repo_root)), "policy": pol}, indent=2))
+                else:
+                    print(
+                        f"sandbox required (allow_unsandboxed=False, require_sandbox=True) "
+                        f"-> {eos_trust.local_policy_path(repo_root)}"
+                    )
+                return 0
+            return 2
+        if args.cmd == "usage":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.usage_cmd == "show":
+                summary = eos_device.summarize_rolling_24h_usage(repo_root)
+                ledger = eos_device.load_usage_ledger(repo_root)
+                profile = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+                quotas = {k: profile.get(k) for k in eos_device.CONTRIBUTION_QUOTA_KEYS}
+                payload = {
+                    "repo_root": str(repo_root),
+                    "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
+                    "claims_24h": summary["claims_24h"],
+                    "tokens_24h": summary["tokens_24h"],
+                    "cost_usd_24h": summary["cost_usd_24h"],
+                    "events_24h": summary["events_24h"],
+                    "total_events": len(ledger.get("events") or []),
+                    "quotas": quotas,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"EOS Rolling 24h Usage ({repo_root})")
+                    print(f"  claims_24h:   {summary['claims_24h']} (cap={quotas.get('max_cards_per_day') or 'unlimited'})")
+                    print(f"  tokens_24h:   {summary['tokens_24h']} (cap={quotas.get('max_daily_tokens') or 'unlimited'})")
+                    print(f"  cost_usd_24h: ${summary['cost_usd_24h']:g} (cap={quotas.get('max_daily_cost_usd') or 'unlimited'})")
+                    print(f"  events_24h:   {summary['events_24h']} (ledger={payload['ledger_path']})")
+                return 0
+            if args.usage_cmd == "record":
+                actor_name = ""
+                try:
+                    u_cfg = _effective_repo_config(repo_root)
+                    actor_name = str(eos_config.resolve_local_identity(repo_root, u_cfg).get("handle") or "").strip()
+                except eos_config.EosConfigError:
+                    actor_name = ""
+                try:
+                    ev = eos_device.record_usage_event(
+                        repo_root,
+                        kind="usage",
+                        card_uid=args.card or "",
+                        tokens=args.tokens,
+                        cost_usd=args.cost_usd,
+                        actor=actor_name,
+                    )
+                except ValueError as exc:
+                    raise EosError(str(exc)) from exc
+                summary = eos_device.summarize_rolling_24h_usage(repo_root)
+                payload = {
+                    "repo_root": str(repo_root),
+                    "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
+                    "event": ev,
+                    "rolling_24h": summary,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(
+                        f"recorded usage: tokens={ev['tokens']} cost_usd=${ev['cost_usd']:g} "
+                        f"(24h totals: tokens={summary['tokens_24h']}, cost=${summary['cost_usd_24h']:g})"
+                    )
+                return 0
+            if args.usage_cmd == "reset":
+                res = eos_device.reset_usage_ledger(repo_root)
+                payload = {
+                    "ok": True,
+                    "repo_root": str(repo_root),
+                    "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
+                    **res,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"reset usage ledger -> {payload['ledger_path']}")
+                return 0
+            return 2
+        if args.cmd == "sandbox":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            try:
+                if args.sandbox_cmd == "status":
+                    st = eos_sandbox.sandbox_status(repo_root)
+                    if args.as_json:
+                        print(json.dumps(st, indent=2))
+                    else:
+                        print(eos_sandbox.format_sandbox_status(st))
+                    return 0
+                if args.sandbox_cmd == "init-devcontainer":
+                    res = eos_sandbox.write_safe_devcontainer(repo_root)
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"initialized zero-trust DevContainer at {res['devcontainer_json']} "
+                            f"(Dockerfile: {res['dockerfile']})"
+                        )
+                    return 0
+                if args.sandbox_cmd == "shell":
+                    rc = eos_sandbox.run_in_sandbox(
+                        repo_root,
+                        None,
+                        interactive=not args.as_json,
+                        local_nice=args.local_nice,
+                        network=args.network,
+                    )
+                    if args.as_json:
+                        print(json.dumps({"returncode": rc, "repo_root": str(repo_root), "local_nice": bool(args.local_nice), "network": args.network}, indent=2))
+                    return int(rc)
+                if args.sandbox_cmd == "run":
+                    cmd_parts = list(args.cmd_args or [])
+                    if cmd_parts and cmd_parts[0] == "--":
+                        cmd_parts = cmd_parts[1:]
+                    if not cmd_parts:
+                        raise EosError("command is required for `sandbox run`")
+                    rc = eos_sandbox.run_in_sandbox(
+                        repo_root,
+                        cmd_parts,
+                        interactive=False,
+                        local_nice=args.local_nice,
+                        network=args.network,
+                    )
+                    if args.as_json:
+                        print(json.dumps({"returncode": rc, "repo_root": str(repo_root), "command": cmd_parts, "local_nice": bool(args.local_nice), "network": args.network}, indent=2))
+                    return int(rc)
+            except (ValueError, FileNotFoundError, NotADirectoryError, OSError) as exc:
+                raise EosError(str(exc)) from exc
+            return 2
         epic = load_epic(args.epic)
         if args.cmd == "validate":
             rep = validate(epic, args.decisions_base, strict=args.strict)
@@ -8372,6 +8929,7 @@ def main(argv: list[str] | None = None) -> int:
                 strict_paths=args.strict_paths,
                 allow_overlap=args.allow_overlap,
                 override_capacity=args.override_capacity,
+                override_quota=args.override_quota,
                 accept_remote_card=args.accept_remote_card,
                 expected_queue_rev=args.expected_queue_rev,
                 ack_precedence=args.ack_precedence,
@@ -8649,19 +9207,6 @@ def main(argv: list[str] | None = None) -> int:
                     f"(siblings={len(res['updated_sibling_cards'])}, inbox={res['updated_inbox_entries']})"
                 )
             return 0
-        if args.cmd == "trust":
-            if args.trust_cmd == "approve":
-                rec = approve_card(epic, args.id)
-                if args.as_json:
-                    print(json.dumps(rec, indent=2))
-                else:
-                    who = rec.get("approved_by") or rec.get("actor_uid") or "local"
-                    print(
-                        f"approved {rec['card_uid']} (sha256:{rec['canonical_sha'][:12]}) "
-                        f"for {who} -> {rec['approvals_path']}"
-                    )
-                return 0
-            return 2
         if args.cmd == "ledger":
             cards, _ = load_cards(epic)
             matched = query_ledger_cards(
@@ -8702,7 +9247,16 @@ def main(argv: list[str] | None = None) -> int:
     except QueuePrecedenceError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    except (EosError, eos_config.EosConfigError, eos_device.CapacityExceededError, eos_security.ConsentRequiredError) as exc:
+    except (
+        EosError,
+        eos_config.EosConfigError,
+        eos_device.CapacityExceededError,
+        eos_device.QuotaExceededError,
+        eos_security.ConsentRequiredError,
+        eos_trust.DangerousCardError,
+        eos_trust.SandboxRequiredError,
+        eos_trust.TamperedRepoError,
+    ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     return 2
