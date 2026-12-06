@@ -43,14 +43,21 @@ preservation tests; there is no automatic schema conversion.
 
 - Individual `epic.py` Markdown/YAML/HTML writes route through `framework/_atomic.py`
   (same-directory `mkstemp` + `flush` + `os.fsync` + `os.replace`) so a crash mid-write
-  does not truncate an existing file to zero bytes. Multi-file checkpoints remain
-  coordinated single-writer updates, not multi-file ACID transactions; coordinate one
-  writer per epic and keep backups.
-- `epic.py site build` and `epic.py site serve` are strictly read-only projections of
+  does not truncate an existing file to zero bytes, guarded by local advisory POSIX
+  `flock` with strict non-nested lock ordering (`epic_lock` and `board_lock` never nest).
+  Multi-file checkpoints remain coordinated single-writer updates, not multi-file ACID
+  transactions; coordinate one writer per epic and keep backups.
+- `epic.py site build` and `epic.py site serve` are read-only by default projections of
   Git-native EOS files, Markdown tables/notes, and `knowledge.py` inventories. The live
-  server refuses non-loopback bind hosts (`127.0.0.1` / `localhost` / `::1` only) and
-  rejects mutating HTTP verbs (`405`). Always output static builds to a gitignored path
-  (default `.eos-site/`) and use `--exclude-private` before sharing snapshots externally.
+  server refuses non-loopback bind hosts (`127.0.0.1` / `localhost` / `::1` only),
+  validates `Host`/`Origin`/`Sec-Fetch-Site`, and rejects mutating HTTP verbs (`405`)
+  unless `--writable` (or per-repo `--writable-repos` in multi-repo `--repos` Portfolio
+  mode) is explicitly passed with per-repo HMAC-SHA256 `X-EOS-CSRF` tokens and frozen
+  `MappingProxyType` repo routing. Startup `eos_trust.verify_repo_security()` forces
+  critical-failed or unverified multi-repo targets into `untrusted_forced_readonly`.
+  Always output static builds to a gitignored path (default `.eos-site/`) and use
+  `--exclude-private` (or `site export-public --with-embed` for allowlist-only public
+  bundles) before sharing snapshots externally.
 - Generated files may be rebuilt, but concurrent manual edits to authoritative Markdown
   still require coordination. No process survival or pod-replacement runtime is
   implemented here.
@@ -73,8 +80,30 @@ preservation tests; there is no automatic schema conversion.
   termination at the Root Human Owner Inbox, unconditional bypass of non-delegable
   Root Human Escapes, and strict non-nested lock ordering (`board_lock` is never nested
   with `epic_lock`).
+- `eos_mcp.py` implements a local `stdio` JSON-RPC 2.0 MCP server (`readonly`, `cos`,
+  `full` profiles) using stdlib + PyYAML only; remote HTTP/SSE MCP transports are
+  intentionally absent.
+- `eos_trust.py`, `eos_sandbox.py`, and `eos_community.py` enforce out-of-repo trusted
+  execution (`~/.eos/trusted/`), repository supply-chain & Lakefile trap scanning,
+  asymmetric OCI container sandboxing for non-leader multi-user joiners, rolling 24h
+  usage quotas, and SSH proof-of-possession community applications.
+- `eos_sentinel.py` and `eos_rules_lint.py` store crash-safe Swarm Chaining Sentinels
+  in gitignored `.eos-board/sentinels/` and run read-only 4-layer rule-conflict linting.
 
 ## Extending EOS
+
+### Composable Optional Modules (`modules/` & `eos_config.KNOWN_MODULES`)
+Core EOS stays strictly independent of optional domain modules (`check_eos_invariants.py`
+enforces zero `framework/ -> modules/` imports and zero cross-module `modules/A -> modules/B`
+imports). Five official modules ship under `modules/` (`theory`, `lean`, `experiments`,
+`releases`, `ops`), all off by default until installed via `install.py --with-module <name>`.
+Module hooks (`CARD_SCHEMA`, `EXTRA_STAGES`, `validate`, `register_cli`, `card_kg_edges`,
+`site_snapshot`) are cached per `(resolved_module_dir, name)` for multi-repo isolation; under
+`EOS_TRUSTED_RUNTIME=1`, modules load exclusively from `0444` `~/.eos/trusted/modules/` after
+SHA-256 verification. `eos_blueprints.py` and `eos_showcase.py` provide pure-YAML card
+templates, atomic loop blueprints, and optional zero-CDN UI Highlight Decks.
+
+### Legacy Audit & Lifecycle Plugins
 
 Plugins provide `run`, `generated_files`, and `brief_section` hooks. The default
 optional audit adapter activates only when an `_eos/audit/` directory is installed;

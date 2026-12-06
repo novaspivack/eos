@@ -20,10 +20,10 @@ We aim to acknowledge private reports within **72 hours**, provide an initial tr
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `0.9.x` | Yes | Current active release line |
-| `0.8.x` | Yes | Security fixes backported while `0.8.x` is active |
-| `0.7.x` | No | Upgrade to `0.9.x` |
-| `< 0.7.0` | No | Please upgrade to the latest release |
+| `1.0.x` | Yes | Current active release line |
+| `0.9.x` | Yes | Security fixes backported while `0.9.x` is active |
+| `0.8.x` | No | Upgrade to `1.0.x` |
+| `<= 0.7.x` | No | Please upgrade to `1.0.x` |
 
 ---
 
@@ -80,19 +80,36 @@ Collaborating across untrusted repositories or external `multi_user` Metaswarms 
    - `DangerousCardError` hard-blocks `claim` and `trust approve` on peer cards targeting protected paths, `..` path escapes, or high-risk shell/exfil payloads (human-only override via `--allow-protected-paths` / `--allow-high-risk`).
    - `.eos-local/device_profile.json` and `.eos-local/usage_ledger.json` (`0600`) enforce local SETI@home anti-freeloading caps (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd`; joiner defaults `1` concurrent, `2` subagents/card, `5` cards/24h) via `QuotaExceededError` and `eos usage show | record | reset`, preventing remote peers from draining your LLM credits round-the-clock.
 
-### Local MCP Server Security Model (`eos mcp serve` — v0.9.0)
+### Local MCP Server Security Model (`eos mcp serve` — v0.9.0+)
 
 `framework/eos_mcp.py` exposes local EOS operations over `stdio` JSON-RPC 2.0 using strict least-privilege defaults:
 
 1. **Three Least-Privilege Profiles (`evaluate_mcp_tool_gate` → `McpProfileMatrix.lean`):**
-   - `readonly`: permits only `read`-tier tools (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`) and read-only resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`).
-   - `cos` *(default)*: adds `cos_write` tools (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`) so a Chief of Staff agent can triage and direct Metaswarms without claiming code-execution locks.
-   - `full`: adds `execution_claim` tools (`eos_claim`, `eos_release`), still subject to every zero-trust claim gate (`SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, `QueuePrecedenceError`).
+   - `readonly` (`13` tools): permits only `read`-tier tools (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due` with `readonly` PII redaction) and read-only resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`).
+   - `cos` *(default, `26` tools)*: adds `cos_write` tools (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) so a Chief of Staff agent can triage and direct Metaswarms without claiming code-execution locks.
+   - `full` (`28` tools): adds `execution_claim` tools (`eos_claim`, `eos_release`), still subject to every zero-trust claim gate (`SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, `QueuePrecedenceError`).
 2. **User Client Registration vs. Untrusted Repo `.mcp.json`:**
    - Register EOS MCP strictly in your **user-level** MCP client config (`~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos`), pointing to the out-of-repo `~/.eos/bin/eos` trusted launcher (`0444` `~/.eos/trusted/`). EOS never auto-writes a repository-local `.mcp.json`, because `eos verify-repo` treats repo-embedded `.mcp.json` entries as an untrusted host-execution supply-chain vector.
 3. **Human-Only Security Escapes Never Exposed Over MCP:**
-   - Tools in the `human_only_escape` tier (`trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) are **never** advertised in `tools/list` and are unconditionally rejected in `tools/call` (`deny_human_only`) across all profiles, including `full`. Every tool input schema enforces `additionalProperties: false` with strict `required` and `enum` validation.
+   - Tools in the `human_only_escape` tier (`trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, `trust revoke`, `sandbox shell/run`) are **never** advertised in `tools/list` and are unconditionally rejected in `tools/call` (`deny_human_only`) across all profiles, including `full`. Every tool input schema enforces `additionalProperties: false` with strict `required` and `enum` validation.
 4. **Prompt-Injection Fencing Preserved:**
-   - `eos_board_snapshot` and `eos_card_read` keep `<untrusted_peer_content>` delimiters and `peer_cannot_authorize_execution: true` intact on non-`local_self` peer messages and peer-authored cards, and `stdout` carries strictly JSON-RPC frames (`stderr` only for diagnostics).
+   - `eos_board_snapshot`, `eos_search`, and `eos_card_read` keep `<untrusted_peer_content>` delimiters and `peer_cannot_authorize_execution: true` intact on non-`local_self` peer messages and peer-authored cards, and `stdout` carries strictly JSON-RPC frames (`stderr` only for diagnostics).
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for additional operational boundaries and threat-model assumptions.
+---
+
+## v1.0.0 Portfolio, Community, Module & Orchestrator Security Controls
+
+1. **Multi-Repo Portfolio Isolation (`framework/eos_site.py`, `PortfolioHttpGateMatrix.lean`, `EOSPortfolioCsrfIsolation.tla`):**
+   - Multi-repo serving (`epic.py site serve --repos ... --writable-repos ...`) freezes the repo registry in a boot-time `MappingProxyType` keyed by canonical `repo_id` slugs, returning `404 unknown_repo` on unknown IDs or traversal attempts with zero dynamic filesystem path joining.
+   - Each repo receives its own per-repo HMAC-SHA256 CSRF token (`eos_repo_csrf_tokens`; cross-repo tokens return `403 invalid_csrf`), explicit `--writable-repos` opt-in (`405 read_only_server` otherwise), and startup `eos_trust.verify_repo_security()` downgrading tampered/unverified repos to `untrusted_forced_readonly` with an alert banner.
+   - `eos_site.py` also enforces fail-closed `403` multi-user actor matching (`_resolve_local_actor`), `405` read-only guards on `/api/chat`, `/api/chat/new-phase`, and `/api/settings`, `403` global-settings blocking in joined/untrusted repos, strict loopback `Origin` hostname+port and `Sec-Fetch-Site` checks, `/api/doc` blocking on `.eos-board`, `.eos-chat`, `.env*`, `.private-provenance`, `eos_local_streams.yaml`, private streams, and symlinks, and inline `</script>`/`</style>` breakout escaping. Every `POST` route is gated by AST verification in `scripts/check_eos_invariants.py`.
+2. **Community Swarm Portal & Zero-CDN Embed Isolation (`framework/eos_community.py`, `CommunityMembershipMatrix.lean`, `PublicExportFilterMatrix.lean`, `EOSCommunityApplicationFlow.tla`):**
+   - Opt-in contributor applications (`community.applications_enabled: true`) wrap submissions in `<untrusted_application>` fences, enforce anti-DoS bounds (`<=512 KB`, `<=100` pending, `<=2 KB` statement, handle+key dedup), bind invites via `ssh-keygen -Y verify` (`eos-apply` proof-of-possession + `ssh_key_fingerprint`), restrict accept/decline/kick to `team.leader`, and ensure non-leader `team leave` revokes membership and prunes `allowed_signers`.
+   - `epic.py site export-public --with-embed` emits allowlist-only `public-status.json` (verified to strip `repo_root`, `board`, `owner_inbox`, `ops`, PII, and private streams with fail-closed secret/PII checks), plus zero-CDN Shadow-DOM `eos-widget.js` (`<eos-progress-map>`, zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`) and CSP-hardened `embed.html` (`https://`-only Apply URLs).
+3. **Composable Module Core, Lean Lakefile Scanner & `ops` PII Gate (`EPIC_008_BPL`..`EPIC_010_LEN`, `LeanProofAuditMatrix.lean`):**
+   - `EOS_TRUSTED_RUNTIME=1` loads modules strictly from `0444` `~/.eos/trusted/modules/` after SHA-256 verification against `OFFICIAL_MANIFEST.json`. `scripts/check_eos_invariants.py` verifies `modules/**/*.py` stdlib+PyYAML purity, zero `framework/ -> modules/` or cross-module `modules/A -> modules/B` imports, and allowlisted `spec_from_file_location`.
+   - `modules/ops` + `check_eos_invariants.py` block unredacted PII/secrets in Git-tracked `CRM-*` cards; `eos_trust._scan_lean_traps()` scans `lakefile.lean` / `lakefile.toml` / `lean-toolchain` for RCE/escape traps before opening Lean projects; and `modules/lean` enforces human `D-*` decision locks on `*Defs.lean`/`*Stmt.lean`/`lean.locked_paths` plus anti-vacuity / `#print axioms` checks.
+4. **Master Orchestrator Monotonic Ceilings (`framework/eos_orchestrator.py`, `OrchestratorAuthorityMatrix.lean`):**
+   - Enforces monotonic `Master (~/.eos/master_policy.yaml) -> Parent -> Project` policy inheritance (`escalate_and_wait < decide_and_notify < auto_decide`), bounded escalation depth + cycle termination at the Root Human Owner Inbox, and unconditional bypass/denial of `_HUMAN_ONLY_ESCAPE_NAMES` across every depth.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for additional operational boundaries and threat-model assumptions, and [docs/VERIFICATION.md](docs/VERIFICATION.md) for formal proof results (`9` Lean 4 modules / `74` `decide` theorems, `4` TLA+ models / `8` configs).

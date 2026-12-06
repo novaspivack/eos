@@ -6,16 +6,16 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**FAQ (32 Q&A)**](docs/FAQ.md) · [**Handbooks (13 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**FAQ (32 Q&A)**](docs/FAQ.md) · [**Handbooks (20 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New (`v0.8.0` → `v0.9.0`)**
-> - **Zero-Trust Multi-User Metaswarm Security & Supply-Chain Verification (`v0.8.0`):** Out-of-repo Global Trusted CLI (`~/.eos/bin/eos` via `scripts/install_global.py`), pre-open `verify-repo --strict` cryptographic manifest + Git/IDE/MCP/DevContainer/Unicode-tag trap scanner, provenance-hardened Leader invites & fail-closed `team join`, non-authoritative peer message firewall, and `DangerousCardError` hard blocks — with **zero friction for `solo` mode and `team.leader`**.
-> - **Mandatory-by-Default Joiner Container Sandbox, SETI@home Contribution Quotas & Cloud Worker Nodes (`v0.8.0`):** Hardened OCI container sandboxing (`eos sandbox` + `examples/zero-trust-sandbox/`: `--cap-drop=ALL`, read-only `.eos-local/`, kernel CFS `--cpus`/`--memory` + BLAS/OpenMP/MKL/Rayon/Go thread-pool caps), rolling 24h anti-freeloading quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd` in Dashboard Governance + `eos usage`), and native support for **Cloud Agents** (Cursor Cloud, Codex Cloud, Codespaces) and elastic **cloud Docker / GPU worker nodes**.
-> - **Native Zero-Dependency MCP Server for Chief of Staff & Agentic Orchestrators (`v0.9.0`):** Connect a Chief of Staff (CoS) agent or orchestrator in **OpenClaw, Claude Desktop / Cowork, Antigravity, Claude Code, Codex, Grok Build (Cursor), VS Code / GitHub Copilot, Windsurf, Cline, Zed**, or any custom MCP framework (**LangGraph, CrewAI, PydanticAI, OpenAI/Anthropic Agent SDKs**) directly to one or more EOS repos over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) with **zero new dependencies**. Generate user client config in one command (`~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw|claude|antigravity|cursor|vscode|windsurf|generic`), choose from 3 least-privilege profiles (`readonly`, `cos` default, `full`, formally verified in `McpProfileMatrix.lean`), and keep human-only security escapes strictly out of MCP reach while preserving `<untrusted_peer_content>` fencing.
-> - **Built on v0.7 Foundations:** Loopback-only zero-CDN Mission Control Dashboard, signed sibling Git refs (`refs/eos/users/<handle>` + `refs/eos/control`), `QueuePrecedenceError` + `claim_epoch` CAS, 4-signal `reclaim`, Chronology, Perf-3 caching, and TLA+ / 39 zero-`sorry` Lean 4 / AST formal verification. See [CHANGELOG.md](CHANGELOG.md).
+> **What's New (`v0.9.0` → `v1.0.0`)**
+> - **Dashboard IA Overhaul, 3-Mode Live Progress Map & Multi-Repo Portfolio (`v1.0.0`):** Streamlined **6 Core Tabs** (`Overview`, `Kanban`, `Epics & Specs`, `Graphs`, `Audit & Rules`, `Chronology`) + conditional `Board & Swarms` + unclipped **`Modules ▾`** dropdown; collapsible **3-Mode Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline` × `Color by Status | Color by Agent / User`) + 1-click **`Embed`** dialog; **Multi-Repo Portfolio** (`--repos ... --writable-repos ...`) with frozen `MappingProxyType` routing, per-repo HMAC-SHA256 CSRF tokens, and trust-enforced read-only isolation; plus **`🔔 Alerts`** browser desktop notifications, `FYI` vs. `Decision / Reply Needed` inbox triage, Cost/Time telemetry rollups, and `+ Quick Add` Template/Blueprint picker.
+> - **Composable Modules, Pure-YAML Blueprints & UI Highlight Decks (`v1.0.0`):** Five zero-dep optional modules (`theory`, `lean` for 5–100+ agent Lean 4 proof swarms, `experiments` for Karpathy-style AutoResearch eval ratchets, `releases` for `REL-*`/`INC-*` release gates & postmortems, `ops` for CRM outreach & hard PII-commit guards), **10 built-in card templates**, **5 atomic multi-card loop blueprints** (`hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`), and zero-CDN **UI Highlight Decks** (`epic.py showcase build`).
+> - **Community Swarm Portal & Metaswarm Master Orchestrator (`v1.0.0`):** Opt-in zero-HTTP contributor applications (`epic.py team apply | accept-application | leave`) with SSH proof-of-possession, allowlist-only zero-PII public export (`epic.py site export-public --with-embed`) + Shadow-DOM `<eos-progress-map>` widget, and tool-agnostic **Master Orchestrator** (`epic.py orchestrator tick | adjudicate | skeptic`) with monotonic `Master -> Parent -> Project` ceilings, recursive escalation trees, and expanded Chief of Staff MCP (`13` / `26` / `28` tools + mobile/email alert bridges).
+> - **Machine-Checked Formal Verification (`v1.0.0`):** Expanded to **9 zero-`sorry` Lean 4 modules / 74 public `decide` theorems**, **4 TLA+ / TLC concurrency models (8 configs: 4 Fixed PASS, 4 Buggy FAIL)**, extended `<1s` static AST & HTTP `POST`/XSS/`ops`-PII ratchets (`scripts/check_eos_invariants.py`), and 6-process chaos simulation. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -25,11 +25,11 @@
 2. [Quick Start (2 Minutes)](#quick-start-2-minutes)
 3. [Core Vocabulary & Operating Model](#core-vocabulary--operating-model)
 4. [Metaswarms, Multi-IDE & Multi-User Security](#metaswarms-multi-ide--multi-user-security)
-5. [Native MCP Server for Chief of Staff & Agentic Orchestrators (v0.9.0)](#native-mcp-server-for-chief-of-staff--agentic-orchestrators-v090)
+5. [Native MCP Server, Master Orchestrator & Alert Bridges](#native-mcp-server-master-orchestrator--alert-bridges)
 6. [Dashboard Tour & Live Interactive Showcase](#dashboard-tour--live-interactive-showcase)
 7. [Formal Verification & Engineering Guardrails](#formal-verification--engineering-guardrails)
 8. [Agent Instructions, Operating Rules & Dashboard Chat](#agent-instructions-operating-rules--dashboard-chat)
-9. [Optional Theory & Reasoning Module](#optional-theory--reasoning-module)
+9. [Composable Optional Modules & Pure-YAML Blueprints](#composable-optional-modules--pure-yaml-blueprints)
 10. [Documentation & Examples](#documentation--examples)
 11. [Operational Boundaries](#operational-boundaries)
 12. [Contributing, Security & Multi-Agent Credits](#contributing-security--multi-agent-credits)
@@ -123,6 +123,18 @@ python eos/epic.py stale --strict
 - **Existing repository:** Already have PRDs, RFCs, ADRs, `ROADMAP.md`, or GitHub Issues? Install EOS, then paste **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into your coding agent to scaffold epics non-destructively without renaming existing docs.
 - **Safe upgrades (quiet window):** Run `python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade`. `--upgrade` checks `EOS_MANIFEST.json` against local edits and active `in_progress` claims (pass `--force` to override), atomically updates framework code/rules, and **strictly preserves** `eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`, custom `eos/footers/`, and `AGENTS.md`.
 
+### 5. Quick-Start Runbooks (7 Major Workflows)
+
+Copy-ready runbooks covering every core EOS mode (full step-by-step commands in **[QUICKSTART.md](QUICKSTART.md)**):
+
+1. **Solo Coding:** `scripts/install.py --with-starter` → `epic.py site serve --writable` → `ready` / `claim` / `release` / `checkpoint` / `stale --strict`.
+2. **Local Multi-IDE Swarm:** Run Antigravity `/swarm`, Claude Code, Codex, and Cursor concurrently on one checkout — `/swarm` coordinators run `epic.py claim <ID>` on the primary checkout *before* dispatching isolated worker branches/worktrees so live locks and Dashboard Subway Map trains update in real time (`board reserve`, `board post`, `check-rules --strict`, `sentinel set`).
+3. **Distributed / Community Team Swarm + Embeddable Portal:** Install `~/.eos/bin/eos` (`scripts/install_global.py`), `verify-repo --strict`, `team join` + `sandbox shell` + `usage show`, opt-in SSH proof-of-possession applications (`team apply` / `accept-application` / `leave`), and allowlist-only zero-PII export (`epic.py site export-public --with-embed`) with Shadow-DOM `<eos-progress-map>`.
+4. **Lean 4 Proof Swarm (`--with-module lean`):** `blueprint apply lean-proof-campaign` → `epic.py lean sync` (disjoint `LN-*` DAG with frozen `*Defs.lean`/`*Stmt.lean` locks) → `epic.py lean status` → `epic.py lean audit --strict` (`#print axioms` + anti-vacuity).
+5. **Generalized AutoResearch / Eval Ratchet (`--with-module experiments`):** `blueprint apply autoresearch` → `epic.py exp evaluate --strategy beam --beam-keep 3` (locked `eval_script_sha256`, append-only `_eos/experiments/ledger.jsonl`) → `epic.py exp leaderboard`.
+6. **Metaswarm Master Orchestrator / Chief of Staff:** `~/.eos/bin/eos mcp config --profile cos --client openclaw|claude|antigravity|cursor|vscode`, `epic.py orchestrator tick | adjudicate | skeptic`, Multi-Repo Portfolio (`epic.py site serve --repos ... --writable-repos ...`), plus **`🔔 Alerts`** browser desktop notifications and OpenClaw mobile/email alert bridges (`cos_daily_briefing`, `eos_ops_due`).
+7. **Demo + Collision Lab:** Tour the 16-epic **Demo Project** (`epic.py site serve --repo examples/showcase-demo`), spin up a 30-second multi-IDE Collision Lab (`examples/collision-lab/create_lab.py`), and run the 6-process OS Metaswarm simulator (`examples/collision-lab/metaswarm_sim.py`).
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -149,13 +161,13 @@ EOS uses a compact vocabulary shared by humans and AI agents:
 | **Zero Database, Zero Lock-In** | Pure Python 3.10+ stdlib + `PyYAML`. Every epic, card, decision, and inbox directive is plain text committed alongside your code. |
 | **Cross-Chat, Cross-Tool & Cross-Device Metaswarms** | Independent agent swarms running in **separate chats inside the same app** (e.g., multiple Antigravity `/swarm` chats), across **different coding tools** (Antigravity, Claude Code, Codex, Grok Build), or across **teammates' devices and cloud container nodes** collaborate live via atomic file-scope reservations, threaded board messaging, signed Git refs, prompt-injection fencing, and Leader invites/kick — with zero cloud backend. |
 | **Zero-Trust Supply Chain, Joiner Sandboxing & SETI@home Quotas** | Zero friction in `solo` mode or for `team.leader`; when joining an external multi-user Metaswarm, EOS protects your host and token budget via an out-of-repo global CLI (`~/.eos/bin/eos`), `verify-repo` cryptographic hash + Git/IDE/MCP/DevContainer/Unicode trap scanning, mandatory-by-default hardened OCI/Cloud-Agent container sandboxing (`--cap-drop=ALL`, read-only `.eos-local/`, kernel CFS `--cpus`/`--memory` + thread-pool caps), `DangerousCardError` hard blocks, non-authoritative peer message firewalls, and rolling 24h **SETI@home** contribution quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd`). |
-| **Native Zero-Dependency MCP Server (`v0.9.0`)** | Connect Chief of Staff (CoS) agents and orchestrators in **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or any MCP framework (**LangGraph, CrewAI, PydanticAI**, custom agents) over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) using pure Python stdlib + `PyYAML`, governed by three least-privilege profiles (`readonly`, `cos` default, `full`) and out-of-repo `~/.eos/bin/eos` user registration. |
-| **Formally Verified Concurrency & Security Gates** | Machine-checked **TLA+ / TLC** models (`2.9M+` states proving zero nested-lock deadlocks and fail-safe pause dominance), **39 zero-`sorry` Lean 4 theorems** across four auto-exported modules (`GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, and the v0.9.0 `McpProfileMatrix.lean`), `<1s` static AST hygiene ratchets, and 6-process chaos simulation — with zero runtime dependencies added to consumer `eos/` installs. |
+| **Native Zero-Dependency MCP Server & Master Orchestrator (`v1.0.0`)** | Connect Chief of Staff (CoS) agents and orchestrators in **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or any MCP framework over local `stdio` JSON-RPC 2.0 (`eos mcp serve`) using pure Python stdlib + `PyYAML`, governed by three least-privilege profiles (`readonly`, `cos` default, `full`) plus outer-loop `epic.py orchestrator` (monotonic `Master -> Parent -> Project` policy ceilings, recursive escalations, conflict adjudication, Skeptic QA) and mobile/email alert bridges. |
+| **Formally Verified Concurrency & Security Gates (`v1.0.0`)** | Machine-checked **TLA+ / TLC** models (`4` models / `8` configs: `4` Fixed PASS + `4` Buggy FAIL counterexamples), **74 public zero-`sorry` Lean 4 theorems** across **9 auto-exported modules**, `<1s` static AST & HTTP `POST`/XSS/`ops`-PII hygiene ratchets, and 6-process chaos simulation — with zero runtime dependencies added to consumer `eos/` installs. |
 | **Model-Agnostic & Zero API Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent runs on its own model and operates directly on EOS files via `eos/epic.py`. |
 | **Mechanical Guardrails (`validate --strict`)** | Catches dependency cycles, broken spec/decision references, stale hash-bound evidence, missing standing rulings, and edited append-only decisions before checkpointing. |
 | **Crash-Safe Atomic Writes & Single-Lock CAS** | `framework/_atomic.py` uses same-directory `mkstemp` + `fsync` + `os.replace` with advisory POSIX `flock` locking, strict non-nested lock ordering (`epic_lock` never nested with `board_lock`), and `expected_queue_rev` Kanban CAS. |
 | **Claimed-Card Immutability Lock** | Actively claimed cards (`in_progress` with `agent:`) are **locked mid-flight** (`HTTP 409`). Humans see them highlighted in cyan and can queue a **Follow-On Task** (`depends_on`), **Message @\<agent\>**, or post to the **Human Attention Inbox** without clobbering running work. |
-| **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `site serve --writable`): **Overview**, **Kanban** (drag-resizable columns, type-ahead filter, sparse drag-to-prioritize + hover actions), **Epics & Specs** (`460px` sidebar with type-ahead + progressive loading), **Dependency Graph (DAG)** (newest active epic default, All-Epics atlas, 5%–250% zoom, minimap), **Knowledge Graph**, **Decisions & Audit** (type-ahead + progressive loading), **Chronology** (`ET`→`UTC` timeline with type-ahead + progressive loading), **Board & Presence** (**Team Members (Humans)** with `★ Leader` badge & 1-click contact, copyable `MSG-...` IDs, Human Attention Inbox, Governance & editable Device Capacity), collapsible panes + per-tab **`Collapse All / Expand All`**, and **`⌘K` / `Ctrl+K` Command Palette**. |
+| **Multi-Stream, Multi-Repo Visual Dashboard (`v1.0.0`)** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `site serve --writable --repos ...`): **6 Core Tabs** (`Overview` with 3-mode **Live Visual Progress Map** `Subway Map \| Completion Grid \| Gantt Timeline` + 1-click `Embed` dialog, `Kanban`, `Epics & Specs` with Cost/Time telemetry, `Graphs` uniting Dependency DAG & Knowledge Graph, `Audit & Rules` with `RL-01`..`RL-09` Rule Health, and `Chronology`), conditional `Board & Swarms` (Sentinels, Master Orchestrator, `FYI` vs. `Decision / Reply Needed` inbox, **`🔔 Alerts`** browser desktop notifications, Community Applications), unclipped **`Modules ▾`** dropdown, **Portfolio** multi-repo switcher, per-tab `Collapse All / Expand All`, and **`⌘K` / `Ctrl+K`** Command Palette. |
 | **First-Class Git-Native Bugs & Comments** | File bugs via `epic.py bug --title "..." --severity P1` (`BUG-NN`) and discuss any card persistently under `## Comments` (`epic.py comment`) or directly from Dashboard card actions. |
 | **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim` / `status` auto-captures the active IDE/CLI session (`session_tool`, `session_id`) so clicking a claimed card exposes jump/copy links and a secret-redacted live activity tail. |
 | **Fast, Fork-Safe Scaling** | `CSafeLoader` (~8.9× faster YAML), zero-subprocess primary-checkout fast paths, Perf-3 `(mtime_ns, size, ino)` caches + `ETag`/`304` + `gzip` + `lite` payloads, and `EOS_MANIFEST.json` upgrade protection. |
@@ -235,9 +247,11 @@ python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 ---
 
-## Native MCP Server for Chief of Staff & Agentic Orchestrators (v0.9.0)
+## Native MCP Server, Master Orchestrator & Alert Bridges
 
-EOS v0.9.0 (`EPIC_007_MCP`) ships a **native, zero-dependency Model Context Protocol (MCP) server** (`framework/eos_mcp.py`, invoked via `eos mcp serve`) over local `stdio` JSON-RPC 2.0. Any MCP-capable assistant or agent hub — **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, or custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs**) — can serve as your **Chief of Staff (CoS)** across one or many active repositories without installing Node, Docker, or any third-party MCP SDK.
+EOS `v1.0.0` ships a **native, zero-dependency Model Context Protocol (MCP) server** (`framework/eos_mcp.py`, invoked via `eos mcp serve`) over local `stdio` JSON-RPC 2.0, paired with the outer-loop **Metaswarm Master Orchestrator** (`framework/eos_orchestrator.py`). Any MCP-capable assistant or agent hub — **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, or custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs**) — can serve as your **Chief of Staff (CoS)** across one or many active repositories without installing Node, Docker, or any third-party MCP SDK.
+
+- **Real-Time Alert Bridges (Desktop + Mobile/Email):** Enable **`🔔 Alerts`** in the Dashboard header for native browser desktop notifications (decisions needed, sentinel state changes, pauses, and 100% epic completions), and pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or scheduled email digests with `cos_daily_briefing` and `eos_ops_due` for mobile and inbox briefings.
 
 ### Supported MCP Clients & Orchestrators
 
@@ -319,13 +333,26 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 *(Add `--writable` to test the local Human Control Plane, sparse drag-to-prioritize, universal card actions, and claimed-card immutability locks.)*
 
-### Overview (Collapsible Panes, Active Epics Radar, Open Bugs, Multi-IDE Claimed Locks & KPIs)
+### Overview (3-Mode Live Progress Map, Collapsible Panes, Active Epics Radar, Open Bugs & KPIs)
 ![EOS Dashboard Overview — Dark Mode](docs/images/dashboard-overview.png)
 
 <details>
-<summary>Preview Overview in Light Mode</summary>
+<summary>Preview Overview in Light Mode, Completion Grid, Gantt Timeline, 1-Click Embed Dialog &amp; Standalone Embed</summary>
 
 ![EOS Dashboard Overview — Light Mode](docs/images/dashboard-overview-light.png)
+![EOS Dashboard Progress Map — Completion Grid](docs/images/dashboard-progress-grid.png)
+![EOS Dashboard Progress Map — Gantt Timeline](docs/images/dashboard-progress-gantt.png)
+![EOS Dashboard 1-Click Embed Dialog](docs/images/dashboard-embed-dialog.png)
+![EOS Standalone Embed Widget](docs/images/dashboard-embed-standalone.png)
+
+</details>
+
+### Multi-Repo Portfolio Switcher & Dynamic `Modules ▾` Menu
+<details>
+<summary>Preview Multi-Repo Portfolio Drawer &amp; Unclipped Modules Dropdown</summary>
+
+![EOS Dashboard Multi-Repo Portfolio](docs/images/dashboard-portfolio.png)
+![EOS Dashboard Modules Dropdown](docs/images/dashboard-modules-dropdown.png)
 
 </details>
 
@@ -342,16 +369,15 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 ### Epics & Specs Reader (Wide `460px` Collapsible Sidebar, Type-Ahead Filter, Master Tables & Code Contracts)
 ![EOS Dashboard Epics and Specs](docs/images/dashboard-epics.png)
 
-### Dependency Graph — Latest Active Epic (Critical Path & Multi-IDE Status Rings)
+### Graphs — Dependency DAG (Latest Active Epic & All-Epics Cluster Atlas)
 ![EOS Dashboard Dependency Graph — Latest Epic](docs/images/dashboard-dag-latest.png)
 
-### Dependency Graph — All Epics Cluster Atlas (152 Cards Across 16 Epics + Minimap)
 ![EOS Dashboard Dependency Graph — All Epics Cluster Atlas](docs/images/dashboard-dag.png)
 
-### Knowledge Graph & Universal Search (353 Nodes · 944 Edges + Interactive Neighborhood)
+### Graphs — Knowledge Graph & Universal Search (353 Nodes · 944 Edges + Interactive Neighborhood)
 ![EOS Dashboard Knowledge Graph](docs/images/dashboard-knowledge.png)
 
-### Decisions, Follow-Ups & Evidence Audit (Collapsible Sections, Type-Ahead Decisions Ledger & Progressive Loading)
+### Audit & Rules — Decisions, Follow-Ups, Evidence Audit & 4-Layer Rule Health (`check-rules`)
 ![EOS Dashboard Decisions and Audit — Dark Mode](docs/images/dashboard-audit.png)
 
 <details>
@@ -364,14 +390,14 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 ### Chronology Timeline (Collapsible UTC Day Groups, Type-Ahead Filter, Progressive Loading & One-Click Export)
 ![EOS Dashboard Chronology Timeline](docs/images/dashboard-chronology.png)
 
-### Cross-Session Presence & Message Board (Human Team Roster with `★ Leader` & 1-Click Contact, Multi-IDE Sessions, Copyable `MSG-...` IDs & Human Inbox)
-![EOS Dashboard Board and Presence](docs/images/dashboard-board.png)
+### Board & Swarms (Human Roster with `★ Leader`, Sentinels, Master Orchestrator, `🔔 Alerts` & Action-Intent Inbox)
+![EOS Dashboard Board and Swarms](docs/images/dashboard-board.png)
 
 ### Human Inbox & Spacious Message Reader / Reply Tray
 ![EOS Dashboard Human Inbox Reader Tray](docs/images/dashboard-inbox-tray.png)
 
 ### Identity, Leader-Controlled Invites, Supply-Chain Trust, Team Governance & SETI@home Contribution Quotas
-The Team Leader manages the Metaswarm roster from **Identity & Team Governance** (accessible from **`👥 Team & Invites`** on **Board & Presence** or inside **Settings**): issue single-use 10-minute expiring invite tokens (`eos-invite://v1/...`) with provenance-hardened email/chat invite snippets (repository URL, official `novaspivack/eos` warning, and consent notice), accept join requests, transfer leadership, kick revoked members (auto-reclaiming their locks), and configure messaging (`all_authorized` / `moderated` / `leader_only`) and stall auto-reclaim policies. The modal also displays live **Supply-Chain, Trust & Joiner Sandbox** verification status, and every collaborator can cap both machine hardware (**CPU cores, RAM, disk, GPU, Docker, and `max_tier`**) and **SETI@home Contribution Quotas** (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd` with rolling 24h usage tracking) locally in gitignored `.eos-local/device_profile.json` (with 1-click **Reset to Auto-Detected**).
+The Team Leader manages the Metaswarm roster from **Identity & Team Governance** (accessible from **`👥 Team & Invites`** on **Board & Swarms** or inside **Settings**): issue single-use 10-minute expiring invite tokens (`eos-invite://v1/...`) with provenance-hardened email/chat invite snippets (repository URL, official `novaspivack/eos` warning, and consent notice), accept join requests, transfer leadership, kick revoked members (auto-reclaiming their locks), and configure messaging (`all_authorized` / `moderated` / `leader_only`) and stall auto-reclaim policies. The modal also displays live **Supply-Chain, Trust & Joiner Sandbox** verification status, and every collaborator can cap both machine hardware (**CPU cores, RAM, disk, GPU, Docker, and `max_tier`**) and **SETI@home Contribution Quotas** (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd` with rolling 24h usage tracking) locally in gitignored `.eos-local/device_profile.json` (with 1-click **Reset to Auto-Detected**).
 
 ![EOS Dashboard Identity and Team Governance](docs/images/dashboard-governance.png)
 
@@ -416,9 +442,9 @@ Two independent Antigravity `/swarm` sessions (`S4-01` and `S4-02`) launched wit
 
 | Layer | Scope & Proof Artifact | Verified Result |
 | :--- | :--- | :--- |
-| **TLA+ / TLC Concurrency Models** | [`formal/tla/`](formal/tla/) + [`scripts/run_tlc.py`](scripts/run_tlc.py) (`EOSClaimReorder.tla`, `EOSControlSync.tla`) | **`EOSClaimReorder_Fixed.cfg`:** `11,448` distinct states **PASS** (`0` violations across `NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`); `_Buggy` catches `NoNestedLockDeadlock` in `78` states.<br>**`EOSControlSync_Fixed.cfg`:** `2,922,408` distinct states **PASS** (`0` violations across `PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`); `_Buggy` catches `PauseBeatsConcurrentResume` in `1,941` states. |
-| **Lean 4 Finite Decision Matrix Proofs** | [`formal/lean/`](formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](scripts/export_eos_tables_to_lean.py) | Auto-exports live Python governance (`45`-arm `evaluateMessaging`, moderation/pause/team RBAC), causal control-merge / card-lifecycle lattices (`ControlLattice.lean`), the v0.8.0 **Zero-Trust Claim Gate** (`384`-arm `ZeroTrustClaimMatrix.lean`), and the v0.9.0 **MCP Profile Gate** (`12`-arm `McpProfileMatrix.lean` via `evaluate_mcp_tool_gate`) directly from `framework/` with `--check` CI drift gate and **39 machine-checked `decide` theorems** (**`0 sorry`**, **`0 axiom`**, zero Mathlib). |
-| **Static AST & Hygiene Ratchets** | [`scripts/check_eos_invariants.py`](scripts/check_eos_invariants.py) | `<1s` pure-stdlib AST checks on every PR enforcing zero-dep imports, dangerous API bans (`eval`/`exec`/`pickle`/shell=`True`/unsafe `yaml.load`), zero nested `epic_lock` + `board_lock`, zero CDN/XSS UI assets, invisible Unicode tag bans (`U+E0000..U+E007F`), core instruction rule isolation, public secret/local-path hygiene, and TLA+/Lean sync. |
+| **TLA+ / TLC Concurrency Models** | [`formal/tla/`](formal/tla/) + [`scripts/run_tlc.py`](scripts/run_tlc.py) (`EOSClaimReorder.tla`, `EOSControlSync.tla`, `EOSCommunityApplicationFlow.tla`, `EOSPortfolioCsrfIsolation.tla`) | **`EOSClaimReorder_Fixed.cfg`:** `11,448` states **PASS** (`0` violations across `NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`); `_Buggy` catches `NoNestedLockDeadlock` in `22` states.<br>**`EOSControlSync_Fixed.cfg`:** `2,922,408` states **PASS** (`0` violations across `PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`); `_Buggy` catches `PauseBeatsConcurrentResume` in `1,822` states.<br>**`EOSCommunityApplicationFlow_Fixed.cfg`:** `401` states **PASS**; `_Buggy` catches `RevokedNeverReplaysInvite` in `200` states.<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`:** `270` states **PASS**; `_Buggy` catches `NoCrossRepoCsrfMutation` in `39` states. |
+| **Lean 4 Finite Decision Matrix Proofs** | [`formal/lean/`](formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](scripts/export_eos_tables_to_lean.py) (`9` modules, `lake build` `22` jobs) | Auto-exports live Python decision tables directly from `framework/` and `modules/lean/` with `--check` CI drift gate (`0` drift) and **74 public machine-checked `decide` theorems** (**`0 sorry`**, **`0 axiom`**, zero Mathlib): `GovernanceMatrix.lean` (`10`), `ControlLattice.lean` (`14`), `ZeroTrustClaimMatrix.lean` (`9`, `384` states), `McpProfileMatrix.lean` (`6`, `12` states), `CommunityMembershipMatrix.lean` (`7`, `288` states), `PublicExportFilterMatrix.lean` (`8`, `216` states), `PortfolioHttpGateMatrix.lean` (`5`, `144` states), `LeanProofAuditMatrix.lean` (`5`, `48` states), and `OrchestratorAuthorityMatrix.lean` (`10` public theorems + `9` private bridge lemmas, `1,296` gate states). |
+| **Static AST & Hygiene Ratchets** | [`scripts/check_eos_invariants.py`](scripts/check_eos_invariants.py) | `<1s` pure-stdlib AST checks on every PR enforcing stdlib+PyYAML purity across `framework/`, `scripts/`, and `modules/`, zero `framework/ -> modules/` or cross-module `modules/A -> modules/B` imports, `spec_from_file_location` allowlist, dangerous API bans, zero nested `epic_lock` + `board_lock`, mandatory `_check_host` / `_check_csrf` / `writable` AST gate on every `eos_site.py` `POST` route, zero CDN/XSS assets & zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write` in `eos-widget.js` & `embed.html`, `ops` PII/secret tracked-file gate, Unicode tag bans (`U+E0000..U+E007F`), core instruction isolation, public secret/local-path hygiene, and TLA+/Lean sync. |
 | **Stateful Chaos Fuzzing & 6-Coordinator Metaswarm Sim** | [`tests/test_chaos_and_sim.py`](tests/test_chaos_and_sim.py) + [`examples/collision-lab/metaswarm_sim.py`](examples/collision-lab/metaswarm_sim.py) | `256`-op deterministic trace fuzzer (`seed=17` & `seed=42`) + Node UI reducer/XSS/chronology fuzzer (`120` XSS/URL payloads, `200` `fetchSeq` checks, `120` chronology merges) + **6 real OS worker processes** concurrently racing claims/reorders/pause/sync (`623` ops, `0` violations) + **50-epic / 1,500-card `--scale-bench`** (`claim p95 19.6ms`, `warm snapshot p95 25.8ms`, `board poll p95 0.36ms`, `archive search p95 4.9ms`). |
 
 Run the verification suite locally (see [docs/VERIFICATION.md](docs/VERIFICATION.md) and [.github/workflows/formal.yml](.github/workflows/formal.yml)):
@@ -472,29 +498,31 @@ Full deep dive: **[Rules Deep Dive & Conflict Linter Handbook](docs/handbooks/RU
 
 ---
 
-## Optional Theory & Reasoning Module
+## Composable Optional Modules & Pure-YAML Blueprints
 
-EOS works out of the box for ordinary software projects. The optional **`theory` module** is for repositories where theoretical reasoning happens — research programmes, mathematics, physics, model building, or proof work alongside code. It turns EOS records into **semantic agentic memory** so agents can query the latest version of a result, what it rests on, where a derivation ends, and whether any premise upstream was refuted.
+EOS works out of the box for ordinary software projects with zero optional modules installed. When a repository needs specialized domain workflows, EOS ships **five composable zero-dep optional modules** (`KNOWN_MODULES` — all **off by default**, isolated by `check_eos_invariants.py`, and SHA-256 verified under `~/.eos/trusted/modules/`):
 
-**It is optional and invisible unless installed.** A plain install or upgrade never copies it; core EOS never imports it (`check_eos_invariants.py` verifies isolation); and code-only repositories never see it.
+- **`theory` (`--with-module theory`):** Semantic agentic memory relations (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`), dynamic `undermined` / `stale_premise` review signals, and a declarative **Theory** module view.
+- **`lean` (`--with-module lean`, `LN-*`):** Large-scale Lean 4 proof swarms (`epic.py lean sync | audit | status | prune`) with lexical import/declaration DAGs, frozen `*Defs.lean`/`*Stmt.lean`/`lean.locked_paths` human `D-*` locks, `#print axioms` & anti-vacuity auditing, dead-branch pruning, and Lakefile RCE scanning.
+- **`experiments` (`--with-module experiments`, `EXP-*`):** Generalized mechanical-oracle Karpathy AutoResearch optimization ratchet (`epic.py exp evaluate | compare | leaderboard`) supporting `greedy` and top-$k$ `beam` (`beam_keep`) strategies, locked `eval_script_sha256`, append-only `ledger.jsonl`, and safe discard restoration.
+- **`releases` (`--with-module releases`, `REL-*`, `INC-*`):** Release engineering (`epic.py rel draft | gate-check | postmortem`), auto-changelog from `done` cards, cross-epic & P0/P1/SEV0/SEV1/rollback release gates, and blameless postmortems.
+- **`ops` (`--with-module ops`, `CRM-*`):** Founder/team CRM cadence (`epic.py ops due | touch | pii-scan`), read-tier MCP `eos_ops_due`, and a hard PII/secret commit guard on Git-tracked `CRM-*` cards.
 
-- **Five reasoning relations:** `supersedes`, `supports`, `derives_from`, `refutes`, and `contradicts` on cards and claims, visualized as colored edges in the Knowledge Graph and a dedicated **Reasoning** Dashboard tab.
-- **Validation & derived review signals:** `epic.py validate` / `checkpoint` flag dangling links, cycles, supersession forks, circular derivations, and verdict mismatches; queries compute `refuted`, `superseded`, `contested`, `undermined`, and `stale_premise` dynamically without propagating proofs automatically.
+Plus **10 pure-YAML card templates** (`epic.py template list`, `epic.py new <ID> --template <name>`) and **5 atomic multi-card loop blueprints** (`epic.py blueprint apply`: `hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`) — also available directly from the Dashboard **`+ Quick Add`** picker!
 
 ```sh
-# Fresh install or upgrade with the optional theory module
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module theory
+# Fresh install or upgrade with composable optional modules
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory --with-module lean
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
 
-# Query supersession heads, premise chains, and contested items
+# Apply a multi-card loop blueprint or query theory relations
+python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric=val_loss
 REL="python eos/modules/theory/relations.py"
 $REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1"
-$REL latest S2-V1 --epic specs/EPIC_001_THY
-$REL chain S2-T1 --epic specs/EPIC_001_THY
 $REL contested
 ```
 
-Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); module overview: [modules/README.md](modules/README.md).
+See [modules/README.md](modules/README.md) and [docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md](docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -503,10 +531,11 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 ## Documentation & Examples
 
 - **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (32 Q&A covering collisions, soft vs. strict worktree locks & merge conflict adjudication, Master Orchestrator & recursive swarm trees, laptop crashes/reclaim, local vs. cross-device Metaswarms, optional vs. invited multi-user workflows, `MASTER_ORCHESTRATION.md`/`DECISIONS.md`/`STATE.md`, review gates, live controls & overnight chaining sentinels, agentic memory & multi-user rule conflict resolution, zero-trust security, Chief of Staff MCP, public status widgets, cost & licensing)
-- **[docs/handbooks/README.md](docs/handbooks/README.md)** — **Operational Handbooks & Runbooks (13 step-by-step guides):**
-  - [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Metaswarm Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Metaswarm Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
+- **[docs/handbooks/README.md](docs/handbooks/README.md)** — **Operational Handbooks & Runbooks (20 step-by-step guides):**
+  - [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Metaswarm Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Metaswarm Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Community Swarm Portal](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - [EOS Best Practices & Crucibles](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification (TLA+ / Lean 4)](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery Runbook](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Rules & Conflict Linter Deep Dive](docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [Demo Project & Collision Lab](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
-  - [Research & Theory Module](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [CRM, Outreach & Ops](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Knowledge Base & Non-Code Repos](docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)
+  - [Templates, Blueprints & UI Highlight Decks](docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Custom Modules Development](docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [Releases & Postmortems](docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)
+  - [Research & Theory Module](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [Experiments & AutoResearch](docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 Proof Swarms](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM, Outreach & Ops](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Knowledge Base & Non-Code Repos](docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)
 - [QUICKSTART.md](QUICKSTART.md) — 2-minute standalone CLI & Dashboard walkthrough
 - [docs/VOCABULARY.md](docs/VOCABULARY.md) — EOS Dictionary & Primer: nouns, card types, custom streams, `"card it"` verbs, and practices
 - [docs/INSTALLATION.md](docs/INSTALLATION.md) — Fresh install, `--with-starter`, rule wiring, and safe `--upgrade`
@@ -522,7 +551,7 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 - [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md) — Zero-trust container sandbox image, kernel CFS throttling & cloud GPU worker node guide
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
 - [.github/workflows/formal.yml](.github/workflows/formal.yml) — Formal Verification & Metaswarm Chaos CI workflow
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.9.0`)
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v1.0.0`)
 
 [↑ Back to Top](#table-of-contents)
 
@@ -544,7 +573,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 EOS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using EOS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, EOS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v0.9.0 (core engine, Dashboard, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, and native MCP server).
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v1.0.0 (core engine, Dashboard IA & 3-Mode Progress Map, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, composable modules, Community Portal, Master Orchestrator, and native MCP server).
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.
