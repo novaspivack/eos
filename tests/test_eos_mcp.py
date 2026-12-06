@@ -1215,6 +1215,29 @@ def test_orchestrator_mcp_tools_prompts_and_multi_user_fencing(
     assert adj_data["status"] == "adjudicated"
     assert adj_data["winner"]["card_id"] == "S1-01"
     assert "<untrusted_peer_content" in adj_data["winner"]["branch"]
+    assert adj_data["directive"]["peer_cannot_authorize_execution"] is True
+    assert "<untrusted_peer_content" in adj_data["directive"]["lead_branch"]
+    assert "<untrusted_peer_content" in adj_data["directive"]["runner_up_branch"]
+    assert "<untrusted_peer_content" in adj_data["directive"]["rebase_command"]
+
+    # Direct check of _fence_orchestrator_result on directive with winner_branch & message
+    fenced_custom = eos_mcp._fence_orchestrator_result(
+        {
+            "directive": {
+                "lead_agent": "alice",
+                "runner_up_agent": "charlie",
+                "lead_branch": "feat/a",
+                "winner_branch": "feat/a",
+                "runner_up_branch": "feat/b",
+                "rebase_command": "git fetch origin && git rebase feat/a",
+                "message": "Rebase feat/b onto feat/a",
+            }
+        },
+        eos_mcp._security_context(repo),
+    )
+    assert fenced_custom["peer_cannot_authorize_execution"] is True
+    for k in ("lead_branch", "winner_branch", "runner_up_branch", "rebase_command", "message"):
+        assert "<untrusted_peer_content" in fenced_custom["directive"][k]
 
     # 4. Prompts cos_metaswarm_watchdog & cos_adjudicate_conflict work cleanly
     for p_name in ("cos_metaswarm_watchdog", "cos_adjudicate_conflict"):
@@ -1224,3 +1247,150 @@ def test_orchestrator_mcp_tools_prompts_and_multi_user_fencing(
         assert p_resp is not None and "result" in p_resp
         p_text = p_resp["result"]["messages"][0]["content"]["text"]
         assert "<untrusted_*>" in p_text
+
+
+def test_ops_due_mcp_key_parity_privacy_and_readonly_pii_redaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify P1-10: due_soon_count key parity, exclude_private defaults, and readonly PII masking."""
+    eos_config.clear_module_hook_cache()
+
+    # 1. Disabled ops module returns due_soon_count (not upcoming_count)
+    plain_repo, _ = _create_repo(tmp_path, name="ops_disabled_mcp")
+    plain_ro = eos_mcp.EosMcpServer(plain_repo, profile="readonly", agent="ro-client")
+    is_err, disabled_res = _call_tool(plain_ro, "eos_ops_due", {})
+    assert is_err is False
+    assert disabled_res["enabled"] is False
+    assert disabled_res["due_soon_count"] == 0
+    assert "upcoming_count" not in disabled_res
+
+    # 2. Solo repo with ops enabled, public CRM card + gitignored private CRM card
+    solo_repo, _ = _create_repo(tmp_path, name="ops_solo_mcp")
+    cfg_path = solo_repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8").rstrip()
+        + "\n\nmodules:\n  - ops\n\nstreams:\n  - id: private-crm\n    path: internal/private-crm/EPIC_002_PRV\n    private: true\n",
+        encoding="utf-8",
+    )
+    (solo_repo / ".gitignore").write_text("internal/private-crm/\n", encoding="utf-8")
+    pub_ep = epic_mod.load_epic(solo_repo / "specs" / "EPIC_001_MCP")
+    epic_mod.new_card(
+        pub_ep,
+        "CRM-01",
+        "Follow up with partner@public-corp.com at 555-234-5678",
+        "CRM",
+        scope="Public outreach",
+        contact="Jane Doe <jane@public-corp.com>",
+        org="Public Corp",
+        account="Acct-Public-42",
+        pipeline_stage="awaiting_reply",
+        last_touch="2026-12-01",
+        next_due="2026-12-05",
+    )
+    priv_dir = solo_repo / "internal" / "private-crm" / "EPIC_002_PRV"
+    epic_mod.init_epic(priv_dir, "EPIC_002_PRV", "Private CRM", scope="Private outreach")
+    priv_ep = epic_mod.load_epic(priv_dir)
+    epic_mod.new_card(
+        priv_ep,
+        "CRM-02",
+        "Secret investor call",
+        "CRM",
+        scope="Private outreach",
+        contact="Investor <vip@secret-vc.com>",
+        org="Secret VC",
+        account="VIP-Fund",
+        pipeline_stage="negotiating",
+        last_touch="2026-12-01",
+        next_due="2026-12-05",
+    )
+    eos_config.clear_module_hook_cache()
+    ops_hooks = dict(eos_config.module_hooks_by_name(repo_root=solo_repo))["ops"]
+    monkeypatch.setattr(
+        ops_hooks.ops,
+        "_is_epic_private",
+        lambda ep_root, priv_paths: any(
+            ep_root.resolve() == p or ep_root.resolve().is_relative_to(p) for p in priv_paths
+        ),
+    )
+
+    # Solo readonly: exclude_private=True (even if exclude_private=False is passed) + PII redacted
+    solo_ro = eos_mcp.EosMcpServer(solo_repo, profile="readonly", agent="ro-client")
+    is_err, ro_res = _call_tool(solo_ro, "eos_ops_due", {"days": 30, "exclude_private": False})
+    assert is_err is False
+    assert ro_res["enabled"] is True
+    assert "due_soon_count" in ro_res and "upcoming_count" not in ro_res
+    assert ro_res["pii_redacted"] is True
+    assert [it["id"] for it in ro_res["items"]] == ["CRM-01"]
+    ro_item = ro_res["items"][0]
+    ro_blob = json.dumps(ro_item)
+    assert "jane@public-corp.com" not in ro_blob
+    assert "555-234-5678" not in ro_blob
+    assert "Jane Doe" not in ro_blob
+    assert "Public Corp" not in ro_blob
+    assert "Acct-Public-42" not in ro_blob
+    assert ro_item["contact"] == "[REDACTED]"
+    assert ro_item["org"] == "[REDACTED]"
+    assert ro_item["account"] == "[REDACTED]"
+    assert "[REDACTED_EMAIL]" in ro_item["title"]
+    assert "[REDACTED_PHONE]" in ro_item["title"]
+
+    # Solo cos: default exclude_private=False shows private stream; explicit exclude_private=True excludes it
+    solo_cos = eos_mcp.EosMcpServer(solo_repo, profile="cos", agent="cos-chief")
+    is_err, cos_all = _call_tool(solo_cos, "eos_ops_due", {"days": 30})
+    assert is_err is False
+    assert {it["id"] for it in cos_all["items"]} == {"CRM-01", "CRM-02"}
+    is_err, cos_pub = _call_tool(solo_cos, "eos_ops_due", {"days": 30, "exclude_private": True})
+    assert is_err is False
+    assert [it["id"] for it in cos_pub["items"]] == ["CRM-01"]
+
+    # Multi-user cos: exclude_private=True by default (cannot bypass with exclude_private=False) + fenced
+    mu_repo, mu_ep = _setup_joined_collaborator(tmp_path, monkeypatch, name="ops_mu_mcp", sandboxed=True)
+    mu_cfg = mu_repo / "eos" / "eos_repo_config.yaml"
+    mu_cfg.write_text(
+        mu_cfg.read_text(encoding="utf-8").rstrip()
+        + "\n\nmodules:\n  - ops\n\nstreams:\n  - id: private-crm\n    path: internal/private-crm/EPIC_002_PRV\n    private: true\n",
+        encoding="utf-8",
+    )
+    (mu_repo / ".gitignore").write_text("internal/private-crm/\n", encoding="utf-8")
+    epic_mod.new_card(
+        mu_ep,
+        "CRM-10",
+        "Public multi-user lead",
+        "CRM",
+        scope="Public lead",
+        contact="Lead <lead@example.com>",
+        org="Example Org",
+        account="Acct-10",
+        last_touch="2026-12-01",
+        next_due="2026-12-05",
+        created_by="alice",
+    )
+    mu_priv_dir = mu_repo / "internal" / "private-crm" / "EPIC_002_PRV"
+    epic_mod.init_epic(mu_priv_dir, "EPIC_002_PRV", "Private MU CRM", scope="Private")
+    epic_mod.new_card(
+        epic_mod.load_epic(mu_priv_dir),
+        "CRM-11",
+        "Private MU lead",
+        "CRM",
+        scope="Private",
+        contact="Hidden <hidden@secret.com>",
+        last_touch="2026-12-01",
+        next_due="2026-12-05",
+    )
+    eos_config.clear_module_hook_cache()
+    mu_ops_hooks = dict(eos_config.module_hooks_by_name(repo_root=mu_repo))["ops"]
+    monkeypatch.setattr(
+        mu_ops_hooks.ops,
+        "_is_epic_private",
+        lambda ep_root, priv_paths: any(
+            ep_root.resolve() == p or ep_root.resolve().is_relative_to(p) for p in priv_paths
+        ),
+    )
+    _set_local_identity(mu_repo, uid="bob", handle="bob", role="member")
+    mu_cos = eos_mcp.EosMcpServer(mu_repo, profile="cos", agent="bob-cos")
+    is_err, mu_res = _call_tool(mu_cos, "eos_ops_due", {"days": 30, "exclude_private": False})
+    assert is_err is False
+    assert [it["id"] for it in mu_res["items"]] == ["CRM-10"]
+    assert mu_res["peer_cannot_authorize_execution"] is True
+    assert "<untrusted_card_content" in mu_res["items"][0]["contact"]
+

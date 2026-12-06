@@ -1729,6 +1729,51 @@ def _fence_orchestrator_result(
             author = str(cand.get("agent") or "peer")
             out[cand_key] = _fence_item(cand, author, ("branch", "worktree"))
 
+    if isinstance(out.get("directive"), dict):
+        d = dict(out["directive"])
+        lead_agent = str(d.get("lead_agent") or "peer")
+        runner_agent = str(d.get("runner_up_agent") or "peer")
+        lead_tier = eos_security.compute_trust_tier(
+            lead_agent or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+        )
+        runner_tier = eos_security.compute_trust_tier(
+            runner_agent or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+        )
+        if sec_ctx["strict_authorship"]:
+            if lead_tier == "local_self":
+                lead_tier = "unverified_peer"
+            if runner_tier == "local_self":
+                runner_tier = "unverified_peer"
+
+        if lead_tier != "local_self":
+            d["trust_tier"] = lead_tier
+            d["peer_cannot_authorize_execution"] = True
+            peer_flagged = True
+            for fname in ("lead_branch", "winner_branch", "rebase_command"):
+                if isinstance(d.get(fname), str) and d[fname]:
+                    d[fname] = eos_security.fence_untrusted(
+                        d[fname], kind="peer_content", author=lead_agent, trust_tier=lead_tier
+                    )
+        if runner_tier != "local_self":
+            d.setdefault("trust_tier", runner_tier)
+            d["peer_cannot_authorize_execution"] = True
+            peer_flagged = True
+            if isinstance(d.get("runner_up_branch"), str) and d["runner_up_branch"]:
+                d["runner_up_branch"] = eos_security.fence_untrusted(
+                    d["runner_up_branch"], kind="peer_content", author=runner_agent, trust_tier=runner_tier
+                )
+        if (
+            isinstance(d.get("message"), str)
+            and d["message"]
+            and (lead_tier != "local_self" or runner_tier != "local_self")
+        ):
+            msg_author = lead_agent if lead_tier != "local_self" else runner_agent
+            msg_tier = lead_tier if lead_tier != "local_self" else runner_tier
+            d["message"] = eos_security.fence_untrusted(
+                d["message"], kind="peer_content", author=msg_author, trust_tier=msg_tier
+            )
+        out["directive"] = d
+
     if isinstance(out.get("escalation"), dict):
         out["escalation"] = _fence_item(out["escalation"], "peer", ("reason",))
 
@@ -1742,7 +1787,11 @@ def _tool_ops_due(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
     if days < 0 or days > 3650:
         raise ValueError("days must be between 0 and 3650")
     include_closed = bool(args.get("include_closed", False))
-    exclude_private = bool(args.get("exclude_private", False))
+    sec_ctx = _security_context(server.repo_root)
+    if server.profile == "readonly" or sec_ctx["multi_user"]:
+        exclude_private = True
+    else:
+        exclude_private = bool(args.get("exclude_private", False))
     ops_mod = None
     try:
         for mod_name, mod in eos_config.module_hooks_by_name(repo_root=server.repo_root):
@@ -1750,14 +1799,14 @@ def _tool_ops_due(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
                 ops_mod = mod
                 break
     except eos_config.EosConfigError as exc:
-        return {"enabled": False, "error": str(exc), "items": [], "overdue_count": 0, "upcoming_count": 0}
+        return {"enabled": False, "error": str(exc), "items": [], "overdue_count": 0, "due_soon_count": 0}
     if ops_mod is None:
         return {
             "enabled": False,
             "message": "Optional module 'ops' is not enabled in this repository.",
             "items": [],
             "overdue_count": 0,
-            "upcoming_count": 0,
+            "due_soon_count": 0,
         }
     res = ops_mod.ops_due(
         server.repo_root,
@@ -1767,21 +1816,33 @@ def _tool_ops_due(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
     )
     out = dict(res) if isinstance(res, dict) else {"items": []}
     out["enabled"] = True
-    sec_ctx = _security_context(server.repo_root)
+    items = [dict(item) for item in (out.get("items") or []) if isinstance(item, dict)]
+
+    if server.profile == "readonly":
+        inner_ops = getattr(ops_mod, "ops", ops_mod)
+        mask_fn = getattr(ops_mod, "_mask_pii_text", None) or getattr(inner_ops, "_mask_pii_text", None)
+        addr_re = getattr(ops_mod, "_ADDRESS_RE", None) or getattr(inner_ops, "_ADDRESS_RE", None)
+        for row in items:
+            for pii_field in ("contact", "account", "org"):
+                if isinstance(row.get(pii_field), str) and row[pii_field]:
+                    row[pii_field] = "[REDACTED]"
+            if isinstance(row.get("title"), str) and row["title"]:
+                masked_title = mask_fn(row["title"]) if callable(mask_fn) else row["title"]
+                if addr_re is not None and isinstance(masked_title, str):
+                    masked_title = addr_re.sub("[REDACTED_ADDRESS]", masked_title)
+                row["title"] = masked_title
+        out["pii_redacted"] = True
+
     if sec_ctx["multi_user"]:
-        fenced_items = []
-        for item in out.get("items") or []:
-            if not isinstance(item, dict):
-                continue
-            row = dict(item)
+        for row in items:
             for field in ("title", "contact", "org", "account"):
                 if isinstance(row.get(field), str) and row[field]:
                     row[field] = eos_security.fence_untrusted(
                         row[field], kind="card_content", author="peer", trust_tier="unverified_peer"
                     )
-            fenced_items.append(row)
-        out["items"] = fenced_items
         out["peer_cannot_authorize_execution"] = True
+
+    out["items"] = items
     return out
 
 
@@ -2045,7 +2106,10 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 {
                     "days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Lookahead window in days (default: 7)."},
                     "include_closed": {"type": "boolean", "description": "Include closed CRM cards (default: false)."},
-                    "exclude_private": {"type": "boolean", "description": "Exclude private streams (default: false)."},
+                    "exclude_private": {
+                        "type": "boolean",
+                        "description": "Exclude private streams (default: true in readonly/multi_user; false in solo cos/full).",
+                    },
                 }
             ),
             handler=_tool_ops_due,
