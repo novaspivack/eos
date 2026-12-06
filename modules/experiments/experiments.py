@@ -31,6 +31,8 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
         break
 
 import eos_config  # noqa: E402
+import eos_security  # noqa: E402
+import eos_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "experiments"
@@ -55,7 +57,10 @@ CARD_SCHEMA: dict[str, str] = {
 }
 
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 _D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
+_INLINE_EXEC_FLAG_RE = re.compile(r"^-(?:[cm].*|[A-Za-z]*[cm][A-Za-z]*)$")
 _GOODHART_RE = re.compile(
     r"(?i)\b(?:llm[_ -]?as[_ -]?judge|llm[_ -]?judge|judge[_ -]?prompt|"
     r"gpt[_ -]?score|claude[_ -]?score|subjective[_ -]?score|rubric[_ -]?llm)\b"
@@ -89,23 +94,24 @@ def resolve_eval_script(eval_cmd: str, repo_root: Path, epic_root: Path | None =
         return None
     try:
         tokens = shlex.split(raw)
-    except ValueError:
+    except ValueError as exc:
+        raise epic_mod.EosError(f"invalid eval_cmd syntax: {exc}") from exc
+    if not tokens:
         return None
     root = repo_root.resolve()
     ep_root = epic_root.resolve() if epic_root is not None else root
 
     for idx, tok in enumerate(tokens):
-        if idx == 0 and "=" in tok and not tok.startswith("-"):
-            continue
-        if tok in ("-c", "-m"):
-            # Inline Python code / module invocation has no following file script.
-            break
+        if _ENV_ASSIGN_RE.fullmatch(tok):
+            raise epic_mod.EosError(f"Environment variable override {tok!r} is forbidden in eval_cmd")
+        base_name = Path(tok).name
+        if base_name == "env":
+            raise epic_mod.EosError("env wrapper is forbidden in eval_cmd")
+        if tok in ("-c", "-m", "--command", "--module") or _INLINE_EXEC_FLAG_RE.fullmatch(tok):
+            raise epic_mod.EosError(f"Inline interpreter flag {tok!r} is forbidden in eval_cmd")
         if tok.startswith("-"):
             continue
-        base_name = Path(tok).name
         if idx == 0 and base_name in _INTERPRETERS:
-            continue
-        if idx > 0 and tokens[idx - 1] == "env" and base_name in _INTERPRETERS:
             continue
         looks_like_script = Path(tok).suffix.lower() in _SCRIPT_EXTS or "/" in tok or "\\" in tok
         for base in (root, ep_root):
@@ -136,6 +142,8 @@ def verify_locked_oracle(card_meta: dict[str, Any], repo_root: Path, epic_root: 
     """
     eval_cmd = str(card_meta.get("eval_cmd") or "").strip()
     pinned_sha = str(card_meta.get("eval_script_sha256") or "").strip()
+    oracle_type = str(card_meta.get("oracle_type") or "").strip()
+    strict_locked = bool(pinned_sha or oracle_type)
     if pinned_sha and not _SHA256_RE.fullmatch(pinned_sha):
         return None, None, f"eval_script_sha256 {pinned_sha!r} must be a 64-character hex digest"
 
@@ -147,6 +155,8 @@ def verify_locked_oracle(card_meta: dict[str, Any], repo_root: Path, epic_root: 
     if script_path is None:
         if pinned_sha:
             return None, None, "eval_script_sha256 is pinned, but no readable script path was found in eval_cmd"
+        if eval_cmd and strict_locked:
+            return None, None, "locked oracle requires eval_cmd to resolve to a repo-contained script file"
         return None, None, None
 
     if not script_path.is_file():
@@ -300,6 +310,10 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
         parent_exp = str(meta.get("parent_exp") or "").strip()
         if parent_exp and "/" not in parent_exp and parent_exp not in cards:
             rep.errors.append(f"experiments: {card.id}: parent_exp {parent_exp!r} does not exist in {epic.name}")
+
+        base_sha = str(meta.get("baseline_sha") or "").strip()
+        if base_sha and not _GIT_SHA_RE.fullmatch(base_sha):
+            rep.errors.append(f"experiments: {card.id}: baseline_sha {base_sha!r} must be a 7-40 character hex commit SHA")
 
         script_path, _actual_sha, oracle_err = verify_locked_oracle(meta, repo_root, epic_root)
         if oracle_err:
@@ -456,15 +470,25 @@ def safe_discard_restore(
 ) -> dict[str, Any]:
     """Restore discarded candidate changes safely without ever running ``git reset --hard``.
 
-    When ``baseline_sha`` is provided in a Git repo, restores only the declared
-    ``editable_paths`` via targeted ``git checkout <baseline_sha> -- <path>``;
-    otherwise falls back to the pre-eval in-memory snapshot. Never resets branches
-    or touches unrelated files.
+    On protected checkouts (``main``/``master``/detached ``HEAD``), refuses ``git checkout``
+    and only restores declared ``editable_paths`` from the pre-eval in-memory snapshot.
+    On non-protected experiment branches/worktrees, restores declared ``editable_paths`` via
+    targeted ``git checkout <baseline_sha> -- <path>`` when ``baseline_sha`` is valid
+    (7-40 hex chars), falling back to ``snapshot``.
     """
     root = repo_root.resolve()
     protected, branch = is_protected_checkout(root)
     ref = (baseline_sha or "").strip()
-    if ref:
+    if ref and not _GIT_SHA_RE.fullmatch(ref):
+        raise epic_mod.EosError(f"Invalid baseline_sha {ref!r}; expected 7-40 hex commit SHA")
+
+    if ref and protected and snapshot is None:
+        raise epic_mod.EosError(
+            f"Refusing git checkout on protected checkout ({branch!r}); "
+            "run experiments in a disposable exp/* branch/worktree or pass an in-memory snapshot"
+        )
+
+    if ref and not protected:
         restored: list[str] = []
         missing_in_git: dict[str, bytes | None] = {}
         for raw in editable_paths:
@@ -559,11 +583,164 @@ def _run_eval_cmd(eval_cmd: str, repo_root: Path, timeout_sec: int, metric_name:
 
 
 def _format_exp_fm_value(val: Any) -> str:
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    if isinstance(val, (int, float)):
-        return str(val)
     return epic_mod._format_fm_value(val)
+
+
+def _enforce_eval_cmd_trust_gate(
+    card: Any,
+    repo_root: Path,
+    epic: Any,
+    *,
+    eval_cmd: str,
+    editable_paths: list[str],
+    accept_remote_card: bool = False,
+) -> None:
+    """Enforce zero-trust sandbox + peer-card approval gates before running ``eval_cmd`` in ``multi_user`` mode."""
+    repo_cfg = epic_mod._effective_repo_config(repo_root)
+    if not eos_config.is_multi_user_mode(repo_cfg):
+        return
+
+    team_cfg = eos_config.load_team_config(repo_cfg)
+    local_identity = eos_config.resolve_local_identity(repo_root, repo_cfg)
+    local_uid = str(local_identity.get("uid") or "").strip()
+    local_handle = str(local_identity.get("handle") or "").strip()
+    trust_pol = eos_trust.load_local_trust_policy(repo_root)
+    joined_mu = trust_pol.get("joined_multi_user") is True
+    strict_authorship = joined_mu or bool(team_cfg.get("require_signed_board"))
+    eff_actor = local_handle or local_uid or str(card.opt("agent") or "").strip()
+
+    sandbox_req = eos_trust.is_sandbox_required_for_actor(
+        repo_root,
+        team_cfg=team_cfg,
+        actor_handle=eff_actor,
+    )
+    is_sandboxed_now = bool(eos_trust.detect_sandbox_environment()["is_sandboxed"])
+    if sandbox_req:
+        gate_actor_class = "joiner_default"
+    elif joined_mu or trust_pol.get("require_sandbox") is True:
+        gate_actor_class = "joiner_opted_out"
+    else:
+        gate_actor_class = "leader"
+
+    if (
+        eos_trust.evaluate_zero_trust_claim_gate(
+            gate_actor_class,
+            is_sandboxed_now,
+            "local_author",
+            "normal",
+            False,
+            "within_quota",
+        )
+        == "deny_sandbox_required"
+    ):
+        raise eos_trust.SandboxRequiredError(repo_root, handle=eff_actor)
+
+    card_uid = f"{epic.name}/{card.id}"
+    canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
+    has_basic_approval = eos_security.is_card_approved(
+        repo_root,
+        card_uid,
+        canonical_sha,
+        actor_uid=local_uid,
+    )
+
+    local_git_email = eos_config._read_git_email(repo_root)
+    raw_author = (card.opt("created_by") or "").strip()
+    is_local_author = False
+    if not strict_authorship:
+        if raw_author and epic_mod._author_matches_local(
+            raw_author,
+            local_identity,
+            team_cfg,
+            local_git_email=local_git_email,
+        ):
+            is_local_author = True
+        elif not has_basic_approval:
+            if not raw_author:
+                raw_author = epic_mod._git_card_author(repo_root, Path(card.path))
+            is_local_author = epic_mod._author_matches_local(
+                raw_author,
+                local_identity,
+                team_cfg,
+                local_git_email=local_git_email,
+            )
+
+    if is_local_author:
+        return
+
+    safety_meta = dict(card.meta)
+    combined_paths = list(card.lst("owns_paths"))
+    for ep_p in editable_paths:
+        if ep_p not in combined_paths:
+            combined_paths.append(ep_p)
+    if combined_paths:
+        safety_meta["owns_paths"] = combined_paths
+    safety_body = f"{card.body}\n{eval_cmd}".strip()
+    protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+        safety_meta,
+        safety_body,
+        protected_paths=eos_config.get_protected_paths(repo_cfg),
+    )
+    has_danger = bool(protected_hits or risk_hits)
+    has_full_approval = bool(has_basic_approval) and (
+        not has_danger
+        or eos_security.is_card_approved(
+            repo_root,
+            card_uid,
+            canonical_sha,
+            actor_uid=local_uid,
+            require_protected_approval=bool(protected_hits),
+            require_high_risk_approval=bool(risk_hits),
+        )
+    )
+    gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
+        gate_actor_class,
+        is_sandboxed_now,
+        (
+            "peer_full_approved"
+            if has_full_approval
+            else "peer_basic_approved"
+            if has_basic_approval
+            else "peer_unapproved"
+        ),
+        "dangerous" if has_danger else "normal",
+        bool(accept_remote_card),
+        "within_quota",
+    )
+    if gate_decision == "deny_dangerous_card":
+        raise eos_trust.DangerousCardError(
+            card_uid,
+            protected_hits=protected_hits,
+            risk_hits=risk_hits,
+            epic_hint=epic.display(epic.root),
+            card_id=card.id,
+        )
+    if gate_decision == "deny_consent_required":
+        display_author = raw_author
+        if "@" in raw_author and team_cfg.get("members"):
+            matched = eos_config.find_team_member(team_cfg, email=raw_author)
+            if matched is not None and matched.get("handle"):
+                display_author = str(matched["handle"])
+        existing_approvals = eos_security.load_local_approvals(repo_root).get("approvals") or {}
+        if accept_remote_card and gate_actor_class in ("joiner_default", "joiner_opted_out"):
+            reason = (
+                "--accept-remote-card is disabled for joined multi-user collaborators; "
+                f"approve each peer card explicitly via `eos trust approve {card.id}`"
+            )
+        else:
+            reason = (
+                "execution payload changed since approval"
+                if card_uid in existing_approvals
+                else "peer-authored card requires local approval"
+            )
+        raise eos_security.ConsentRequiredError(
+            card.id,
+            card_uid=card_uid,
+            canonical_sha=canonical_sha,
+            author=display_author,
+            epic_hint=epic.display(epic.root),
+            reason=reason,
+        )
 
 
 def _mutate_exp_card_unlocked(
@@ -630,6 +807,7 @@ def evaluate_wave(
     strategy: str | None = None,
     beam_width: int = 3,
     restore_discard: bool = False,
+    accept_remote_card: bool = False,
 ) -> dict[str, Any]:
     """Evaluate all ``EXP-*`` cards in ``wave``, apply greedy/beam selection, and append to ``ledger.jsonl``."""
     if beam_width < 1:
@@ -648,6 +826,17 @@ def evaluate_wave(
     if not wave_cards:
         raise epic_mod.EosError(f"No EXP-* cards found in {ep.name} for wave={wave}")
 
+    wave_metrics = {str(c.meta.get("metric_name") or "metric").strip() for c in wave_cards}
+    if len(wave_metrics) > 1:
+        raise epic_mod.EosError(
+            f"wave {wave} mixes metric_name values {sorted(wave_metrics)}; all cards in a wave must share one metric_name"
+        )
+    wave_dirs = {str(c.meta.get("metric_direction") or "min").strip() for c in wave_cards}
+    if len(wave_dirs) > 1:
+        raise epic_mod.EosError(
+            f"wave {wave} mixes metric_direction values {sorted(wave_dirs)}; all cards in a wave must share one metric_direction"
+        )
+
     eff_strategy = (strategy or "").strip().lower()
     if not eff_strategy:
         card_strats = [str(c.meta.get("strategy") or "").strip().lower() for c in wave_cards if c.meta.get("strategy")]
@@ -659,12 +848,25 @@ def evaluate_wave(
     commit_sha = _git_head_sha(repo_root)
     lpath = ledger_path_for_epic(ep)
 
+    pre_wave_snapshot: dict[str, bytes | None] = {}
+    if restore_discard:
+        all_editable: list[str] = []
+        for c in wave_cards:
+            for p in c.lst("editable_paths"):
+                if p not in all_editable:
+                    all_editable.append(p)
+        if all_editable:
+            pre_wave_snapshot = snapshot_editable_paths(repo_root, all_editable)
+
     for c in wave_cards:
         meta = c.meta
         metric_name = str(meta.get("metric_name") or "metric").strip()
         direction = str(meta.get("metric_direction") or "min").strip()
         if direction not in ("min", "max"):
             raise epic_mod.EosError(f"{c.id}: metric_direction must be 'min' or 'max' (got {direction!r})")
+        card_base_sha = str(meta.get("baseline_sha") or "").strip()
+        if card_base_sha and not _GIT_SHA_RE.fullmatch(card_base_sha):
+            raise epic_mod.EosError(f"{c.id}: invalid baseline_sha {card_base_sha!r}; expected 7-40 hex commit SHA")
         editable = c.lst("editable_paths")
         script_path, oracle_sha, oracle_err = verify_locked_oracle(meta, repo_root, epic_root)
         if oracle_err:
@@ -675,16 +877,34 @@ def evaluate_wave(
 
         bval_raw = meta.get("baseline_value")
         baseline_val = float(bval_raw) if bval_raw is not None and not isinstance(bval_raw, bool) else None
+        if baseline_val is not None and not math.isfinite(baseline_val):
+            raise epic_mod.EosError(f"{c.id}: non-finite baseline_value {baseline_val!r}")
         cval_raw = meta.get("candidate_value")
         cand_val = float(cval_raw) if cval_raw is not None and not isinstance(cval_raw, bool) else None
+        if cand_val is not None and not math.isfinite(cand_val):
+            raise epic_mod.EosError(f"{c.id}: non-finite candidate_value {cand_val!r}")
         eval_cmd = str(meta.get("eval_cmd") or "").strip()
         timeout_sec = int(meta.get("timeout_sec") or 120)
 
-        snapshot = snapshot_editable_paths(repo_root, editable) if (restore_discard and editable) else None
+        card_snapshot: dict[str, bytes | None] | None = None
+        if restore_discard and editable:
+            card_rels = {
+                _safe_resolve_under_root(repo_root, p).relative_to(repo_root).as_posix()
+                for p in editable
+            }
+            card_snapshot = {k: v for k, v in pre_wave_snapshot.items() if k in card_rels}
         wall_sec = 0.0
         run_err: str | None = None
 
         if eval_cmd and (meta.get("keep_decision") in (None, "pending") or cand_val is None):
+            _enforce_eval_cmd_trust_gate(
+                c,
+                repo_root,
+                ep,
+                eval_cmd=eval_cmd,
+                editable_paths=editable,
+                accept_remote_card=accept_remote_card,
+            )
             cand_val, wall_sec, run_err = _run_eval_cmd(eval_cmd, repo_root, timeout_sec, metric_name)
 
         delta: float | None = None
@@ -703,11 +923,11 @@ def evaluate_wave(
                 "wall_time_sec": wall_sec,
                 "oracle_type": str(meta.get("oracle_type") or "mechanical"),
                 "oracle_sha256": oracle_sha or str(meta.get("eval_script_sha256") or ""),
-                "baseline_sha": str(meta.get("baseline_sha") or commit_sha),
+                "baseline_sha": card_base_sha or commit_sha,
                 "commit_sha": commit_sha,
                 "editable_paths": editable,
                 "parent_exp": str(meta.get("parent_exp") or ""),
-                "snapshot": snapshot,
+                "snapshot": card_snapshot,
                 "error": run_err,
             }
         )
@@ -746,6 +966,12 @@ def evaluate_wave(
         for r in eval_results:
             decisions_by_id[r["card_id"]] = "beam_keep" if r["card_id"] in kept_ids else "discard"
 
+    winning_paths: list[Path] = []
+    for r in eval_results:
+        if decisions_by_id.get(r["card_id"]) in ("keep", "beam_keep"):
+            for raw_p in r["editable_paths"]:
+                winning_paths.append(_safe_resolve_under_root(repo_root, raw_p))
+
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     out_rows: list[dict[str, Any]] = []
     with epic_mod.epic_lock(ep):
@@ -756,6 +982,9 @@ def evaluate_wave(
                 "strategy": eff_strategy,
                 "keep_decision": dec,
                 "status": "done",
+                "agent": None,
+                "claimed_at": None,
+                "owner_pid": None,
             }
             if eff_strategy == "beam":
                 updates["beam_width"] = beam_width
@@ -774,12 +1003,28 @@ def evaluate_wave(
 
             restored_info = None
             if restore_discard and dec == "discard" and r["editable_paths"]:
-                restored_info = safe_discard_restore(
-                    repo_root,
-                    r["editable_paths"],
-                    baseline_sha=r["baseline_sha"] or None,
-                    snapshot=r["snapshot"],
-                )
+                safe_paths: list[str] = []
+                safe_rels: set[str] = set()
+                for raw_p in r["editable_paths"]:
+                    resolved_p = _safe_resolve_under_root(repo_root, raw_p)
+                    if any(_paths_overlap(resolved_p, wp) for wp in winning_paths):
+                        continue
+                    safe_paths.append(raw_p)
+                    safe_rels.add(resolved_p.relative_to(repo_root).as_posix())
+                if safe_paths:
+                    filtered_snap = (
+                        {k: v for k, v in r["snapshot"].items() if k in safe_rels}
+                        if r["snapshot"] is not None
+                        else None
+                    )
+                    restored_info = safe_discard_restore(
+                        repo_root,
+                        safe_paths,
+                        baseline_sha=r["baseline_sha"] or None,
+                        snapshot=filtered_snap,
+                    )
+                else:
+                    restored_info = {"method": "skipped_winner_overlap", "restored_paths": []}
 
             ledger_rec: dict[str, Any] = {
                 "timestamp": ts,
@@ -970,6 +1215,7 @@ def _handle_exp_evaluate(args: argparse.Namespace, _epic_mod: Any) -> int:
         strategy=args.strategy,
         beam_width=args.beam_width,
         restore_discard=args.restore_discard,
+        accept_remote_card=getattr(args, "accept_remote_card", False),
     )
     if args.as_json:
         print(json.dumps(res, indent=2))
@@ -1023,6 +1269,7 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     ev.add_argument("--strategy", choices=("greedy", "beam"), default=None, help="selection strategy (default: card strategy or greedy)")
     ev.add_argument("--beam-width", dest="beam_width", type=int, default=3, help="top-k frontier width in beam mode (default: 3)")
     ev.add_argument("--restore-discard", dest="restore_discard", action="store_true", help="safely restore declared editable_paths on discard without git reset --hard")
+    ev.add_argument("--accept-remote-card", dest="accept_remote_card", action="store_true", help="leader-only consent override for non-dangerous peer cards")
     ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     ev.set_defaults(_module_handler=_handle_exp_evaluate)
 

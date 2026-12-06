@@ -22,6 +22,8 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 import eos_config  # noqa: E402
+import eos_security  # noqa: E402
+import eos_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as installer  # noqa: E402
 import install_global as install_global_mod  # noqa: E402
@@ -209,7 +211,8 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
             "wave: 2",
         ],
     )
-    res_w2 = _run_py(
+    # Protected checkout (main/master) refuses git checkout and uses snapshot_restore only.
+    res_w2_prot = _run_py(
         repo,
         "eos/epic.py",
         "exp",
@@ -221,8 +224,49 @@ def test_experiments_greedy_ratchet_ledger_oracle_sha_and_safe_discard(tmp_path:
         "--restore-discard",
         "--json",
     )
-    p_w2 = json.loads(res_w2.stdout)
-    assert p_w2["results"][0]["keep_decision"] == "discard"
+    p_w2_prot = json.loads(res_w2_prot.stdout)
+    assert p_w2_prot["results"][0]["keep_decision"] == "discard"
+    assert p_w2_prot["results"][0]["discard_restore"]["method"] == "snapshot_restore"
+    assert p_w2_prot["results"][0]["discard_restore"]["protected_checkout"] is True
+    assert target_file.read_text(encoding="utf-8") == "COEFF = 999.0 # candidate dirty edit\n"
+    assert unrelated.read_text(encoding="utf-8") == "user local edit preserved\n"
+
+    # On a non-protected experiment branch, safe_discard_restore restores editable_paths to baseline_sha.
+    _git(repo, "checkout", "-qb", "exp/wave-2")
+    _run_py(repo, "eos/epic.py", "new", "EXP-04", "--epic", ep_rel, "--title", "Branch discarded candidate", "--stage", "EXP")
+    _add_fm(
+        repo,
+        ep_rel,
+        "EXP-04",
+        [
+            "metric_name: val_loss",
+            "metric_direction: min",
+            "strategy: greedy",
+            "oracle_type: mechanical",
+            'eval_cmd: "python3 eval_oracle.py 0.91"',
+            f"eval_script_sha256: {eval_sha}",
+            "editable_paths: [target_ansatz.py]",
+            f"baseline_sha: {base_sha}",
+            "baseline_value: 0.5",
+            "keep_decision: pending",
+            "wave: 3",
+        ],
+    )
+    res_w3 = _run_py(
+        repo,
+        "eos/epic.py",
+        "exp",
+        "evaluate",
+        "--wave",
+        "3",
+        "--epic",
+        ep_rel,
+        "--restore-discard",
+        "--json",
+    )
+    p_w3 = json.loads(res_w3.stdout)
+    assert p_w3["results"][0]["keep_decision"] == "discard"
+    assert p_w3["results"][0]["discard_restore"]["method"] == "git_path_checkout"
     # Unrelated file and HEAD were NOT reset; target_ansatz.py was restored to baseline_sha!
     assert _git(repo, "rev-parse", "HEAD").stdout.strip() == base_sha
     assert unrelated.read_text(encoding="utf-8") == "user local edit preserved\n"
@@ -578,3 +622,397 @@ def test_install_global_trusted_modules_and_ast_invariants(tmp_path: Path, monke
     invariants_mod.check_dangerous_apis(inv_errors)
     invariants_mod.check_lock_ordering(inv_errors)
     assert inv_errors == [], inv_errors
+
+
+# ---------------------------------------------------------------------------
+# 5. Wave-2 Security & Hardening Regressions (P0-2, P2-14, P1-9, P1-10)
+# ---------------------------------------------------------------------------
+
+
+def _set_local_identity(repo: Path, *, uid: str, handle: str, role: str) -> None:
+    ident_path = repo / ".eos-local" / "identity.json"
+    ident_path.parent.mkdir(parents=True, exist_ok=True)
+    ident_path.write_text(
+        json.dumps({"uid": uid, "handle": handle, "role": role}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_experiments_multi_user_zero_trust_eval_cmd_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eos_config.clear_module_hook_cache()
+    monkeypatch.setattr(
+        eos_trust,
+        "detect_sandbox_environment",
+        lambda: {"is_sandboxed": False, "platform": "darwin", "reasons": []},
+    )
+
+    repo, ep_rel = _init_repo(tmp_path, "exp_mu", modules=("experiments",), epic_id="EPIC_001_EMU")
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + "\nteam:\n  mode: multi_user\n  leader: alice\n  members:\n    - uid: u-alice\n      handle: alice\n      role: leader\n    - uid: u-bob\n      handle: bob\n      role: member\n",
+        encoding="utf-8",
+    )
+    eval_script = repo / "eval_mu.py"
+    eval_script.write_text(
+        "from pathlib import Path\n"
+        "Path('ran_eval.marker').write_text('RAN', encoding='utf-8')\n"
+        "print('0.25')\n",
+        encoding="utf-8",
+    )
+    eval_sha = hashlib.sha256(eval_script.read_bytes()).hexdigest()
+    ep_obj = epic_mod.load_epic(repo / ep_rel)
+
+    # 1. Leader running locally-authored card stays zero-friction on bare metal.
+    _set_local_identity(repo, uid="u-alice", handle="alice", role="leader")
+    epic_mod.new_card(
+        ep_obj, "EXP-01", "Leader local exp", "EXP",
+        scope="Test", created_by="alice",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "oracle_type": "mechanical",
+            "eval_cmd": "python3 eval_mu.py",
+            "eval_script_sha256": eval_sha,
+            "baseline_value": 0.5,
+            "keep_decision": "pending",
+            "wave": 1,
+        },
+    )
+    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["experiments"]
+    exp_mod = hooks_mod.experiments
+    res_leader = exp_mod.evaluate_wave(ep_obj.root, wave=1)
+    assert res_leader["results"][0]["keep_decision"] == "keep"
+    assert (repo / "ran_eval.marker").is_file()
+    (repo / "ran_eval.marker").unlink()
+
+    # 2. Unsandboxed joined collaborator hits SandboxRequiredError before eval_cmd runs.
+    _set_local_identity(repo, uid="u-bob", handle="bob", role="member")
+    eos_trust.update_local_trust_policy(repo, joined_multi_user=True, require_sandbox=True)
+    epic_mod.new_card(
+        ep_obj, "EXP-02", "Peer exp", "EXP",
+        scope="Peer run", created_by="alice",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "oracle_type": "mechanical",
+            "eval_cmd": "python3 eval_mu.py",
+            "eval_script_sha256": eval_sha,
+            "baseline_value": 0.5,
+            "keep_decision": "pending",
+            "wave": 2,
+        },
+    )
+    with pytest.raises(eos_trust.SandboxRequiredError):
+        exp_mod.evaluate_wave(ep_obj.root, wave=2)
+    assert not (repo / "ran_eval.marker").exists()
+
+    # 3. Inside sandbox, unapproved peer card hits ConsentRequiredError before eval_cmd runs.
+    monkeypatch.setattr(
+        eos_trust,
+        "detect_sandbox_environment",
+        lambda: {"is_sandboxed": True, "platform": "linux", "reasons": ["container"]},
+    )
+    with pytest.raises(eos_security.ConsentRequiredError):
+        exp_mod.evaluate_wave(ep_obj.root, wave=2)
+    assert not (repo / "ran_eval.marker").exists()
+
+    # 4. Dangerous peer card (protected editable_paths or high-risk eval_cmd) hits DangerousCardError.
+    epic_mod.new_card(
+        ep_obj, "EXP-03", "Dangerous peer exp", "EXP",
+        scope="Dangerous", created_by="alice",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "oracle_type": "mechanical",
+            "eval_cmd": "python3 eval_mu.py",
+            "eval_script_sha256": eval_sha,
+            "editable_paths": [".env"],
+            "baseline_value": 0.5,
+            "keep_decision": "pending",
+            "wave": 3,
+        },
+    )
+    with pytest.raises(eos_trust.DangerousCardError):
+        exp_mod.evaluate_wave(ep_obj.root, wave=3)
+    assert not (repo / "ran_eval.marker").exists()
+
+    # 5. Approving safe peer card EXP-02 unlocks execution for sandboxed joiner.
+    epic_mod.approve_card(ep_obj, "EXP-02")
+    res_joiner = exp_mod.evaluate_wave(ep_obj.root, wave=2)
+    assert res_joiner["results"][0]["keep_decision"] == "keep"
+    assert (repo / "ran_eval.marker").is_file()
+
+
+def test_experiments_oracle_lock_bypasses_and_unsafe_restore_and_p2_14(tmp_path: Path) -> None:
+    eos_config.clear_module_hook_cache()
+    repo, ep_rel = _init_repo(tmp_path, "exp_lock", modules=("experiments",), epic_id="EPIC_001_ELK")
+    eval_script = repo / "eval_ok.py"
+    eval_script.write_text("print('0.2')\n", encoding="utf-8")
+    eval_sha = hashlib.sha256(eval_script.read_bytes()).hexdigest()
+    shared_file = repo / "shared.py"
+    shared_file.write_text("VAL = 'baseline'\n", encoding="utf-8")
+    loser_file = repo / "loser_only.py"
+    loser_file.write_text("LOSER = 'baseline'\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "add eval and targets")
+    base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["experiments"]
+    exp_mod = hooks_mod.experiments
+    ep_obj = epic_mod.load_epic(repo / ep_rel)
+
+    # 1. Oracle lock bypasses blocked: -c, -m, env/PYTHONPATH overrides, and non-script cmds.
+    for bad_cmd in (
+        "python3 -c 'print(0.0)'",
+        "python3 -m http.server",
+        "env PYTHONPATH=. python3 eval_ok.py",
+        "PYTHONPATH=. python3 eval_ok.py",
+        "echo 0.0",
+    ):
+        _p, _s, err = exp_mod.verify_locked_oracle(
+            {"oracle_type": "mechanical", "eval_cmd": bad_cmd},
+            repo,
+            ep_obj.root,
+        )
+        assert err is not None, f"Expected error for locked eval_cmd={bad_cmd!r}"
+        _p2, _s2, err2 = exp_mod.verify_locked_oracle(
+            {"eval_script_sha256": eval_sha, "eval_cmd": bad_cmd},
+            repo,
+            ep_obj.root,
+        )
+        assert err2 is not None, f"Expected error for sha-pinned eval_cmd={bad_cmd!r}"
+
+    # 2. Protected checkout refuses git checkout when snapshot is absent, and rejects bad baseline_sha.
+    for bad_ref in ("-f", "--force", "main", "HEAD~1", "not-hex"):
+        with pytest.raises(epic_mod.EosError, match="Invalid baseline_sha"):
+            exp_mod.safe_discard_restore(repo, ["shared.py"], baseline_sha=bad_ref)
+    with pytest.raises(epic_mod.EosError, match="Refusing git checkout on protected checkout"):
+        exp_mod.safe_discard_restore(repo, ["shared.py"], baseline_sha=base_sha)
+
+    # 3. Winner overlap protection + claim key clearing + _format_exp_fm_value finite float check.
+    _git(repo, "checkout", "-qb", "exp/winner-overlap")
+    shared_file.write_text("VAL = 'winner'\n", encoding="utf-8")
+    loser_file.write_text("LOSER = 'dirty'\n", encoding="utf-8")
+
+    epic_mod.new_card(
+        ep_obj, "EXP-01", "Winner", "EXP",
+        scope="Win",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "strategy": "greedy",
+            "oracle_type": "mechanical",
+            "editable_paths": ["shared.py"],
+            "baseline_sha": base_sha,
+            "baseline_value": 0.5,
+            "candidate_value": 0.2,
+            "keep_decision": "pending",
+            "wave": 1,
+        },
+    )
+    epic_mod.claim_card(ep_obj, "EXP-01", agent="worker-a", owner_pid=os.getpid())
+    epic_mod.new_card(
+        ep_obj, "EXP-02", "Loser overlapping winner", "EXP",
+        scope="Lose",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "strategy": "greedy",
+            "oracle_type": "mechanical",
+            "editable_paths": ["shared.py", "loser_only.py"],
+            "baseline_sha": base_sha,
+            "baseline_value": 0.5,
+            "candidate_value": 0.9,
+            "keep_decision": "pending",
+            "wave": 1,
+        },
+    )
+    res = exp_mod.evaluate_wave(ep_obj.root, wave=1, restore_discard=True)
+    by_id = {r["card_id"]: r for r in res["results"]}
+    assert by_id["EXP-01"]["keep_decision"] == "keep"
+    assert by_id["EXP-02"]["keep_decision"] == "discard"
+    # Winner's shared.py MUST NOT be clobbered by EXP-02's discard restore; loser_only.py IS restored!
+    assert shared_file.read_text(encoding="utf-8") == "VAL = 'winner'\n"
+    assert loser_file.read_text(encoding="utf-8") == "LOSER = 'baseline'\n"
+
+    # Active claim keys cleared when transitioning EXP-01 to done.
+    done_cards, _ = epic_mod.load_cards(ep_obj)
+    c1 = done_cards["EXP-01"]
+    assert c1.status == "done"
+    for k in ("agent", "claimed_at", "owner_pid"):
+        assert k not in c1.meta
+
+    # _format_exp_fm_value enforces finite floats.
+    with pytest.raises(epic_mod.EosError):
+        exp_mod._format_exp_fm_value(float("nan"))
+    with pytest.raises(epic_mod.EosError):
+        exp_mod._format_exp_fm_value(float("inf"))
+
+    # 4. Mixed metric_name / metric_direction in a wave fails loudly.
+    epic_mod.new_card(
+        ep_obj, "EXP-03", "Metric A", "EXP",
+        scope="A",
+        extra_meta={"metric_name": "loss", "metric_direction": "min", "wave": 2},
+    )
+    epic_mod.new_card(
+        ep_obj, "EXP-04", "Metric B", "EXP",
+        scope="B",
+        extra_meta={"metric_name": "acc", "metric_direction": "max", "wave": 2},
+    )
+    with pytest.raises(epic_mod.EosError, match="mixes metric_name"):
+        exp_mod.evaluate_wave(ep_obj.root, wave=2)
+
+    epic_mod.new_card(
+        ep_obj, "EXP-05", "Same metric min", "EXP",
+        scope="C",
+        extra_meta={"metric_name": "loss", "metric_direction": "min", "wave": 3},
+    )
+    epic_mod.new_card(
+        ep_obj, "EXP-06", "Same metric max", "EXP",
+        scope="D",
+        extra_meta={"metric_name": "loss", "metric_direction": "max", "wave": 3},
+    )
+    with pytest.raises(epic_mod.EosError, match="mixes metric_direction"):
+        exp_mod.evaluate_wave(ep_obj.root, wave=3)
+
+    # 5. Beam-mode winner overlap also protects beam_keep editable_paths.
+    beam_win = repo / "beam_win.py"
+    beam_win.write_text("BEAM = 'winner'\n", encoding="utf-8")
+    epic_mod.new_card(
+        ep_obj, "EXP-07", "Beam winner", "EXP",
+        scope="BeamKeep",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "strategy": "beam",
+            "beam_width": 1,
+            "editable_paths": ["beam_win.py"],
+            "baseline_sha": base_sha,
+            "baseline_value": 0.5,
+            "candidate_value": 0.4,
+            "keep_decision": "pending",
+            "wave": 4,
+        },
+    )
+    epic_mod.new_card(
+        ep_obj, "EXP-08", "Beam loser", "EXP",
+        scope="BeamDiscard",
+        extra_meta={
+            "metric_name": "val_loss",
+            "metric_direction": "min",
+            "strategy": "beam",
+            "beam_width": 1,
+            "editable_paths": ["beam_win.py"],
+            "baseline_sha": base_sha,
+            "baseline_value": 0.5,
+            "candidate_value": 0.9,
+            "keep_decision": "pending",
+            "wave": 4,
+        },
+    )
+    res_b = exp_mod.evaluate_wave(ep_obj.root, wave=4, strategy="beam", beam_width=1, restore_discard=True)
+    b_by_id = {r["card_id"]: r for r in res_b["results"]}
+    assert b_by_id["EXP-07"]["keep_decision"] == "beam_keep"
+    assert b_by_id["EXP-08"]["keep_decision"] == "discard"
+    assert beam_win.read_text(encoding="utf-8") == "BEAM = 'winner'\n"
+
+
+def test_releases_cross_epic_depends_on_and_git_ref_injection(tmp_path: Path) -> None:
+    eos_config.clear_module_hook_cache()
+    repo, ep1_rel = _init_repo(tmp_path, "rel_xepic", modules=("releases",), epic_id="EPIC_001_REL")
+    ep2_rel = "specs/EPIC_002_DEP"
+    _run_py(repo, "eos/epic.py", "init", "--epic", ep2_rel, "--id", "EPIC_002_DEP", "--title", "Dep Epic")
+    _run_py(repo, "eos/epic.py", "new", "S1-01", "--epic", ep2_rel, "--title", "Upstream dep", "--stage", "S1")
+    _run_py(repo, "eos/epic.py", "new", "REL-01", "--epic", ep1_rel, "--title", "Cross-epic release", "--stage", "REL", "--depends-on", "EPIC_002_DEP/S1-01")
+    _add_fm(repo, ep1_rel, "REL-01", ['rollback_plan: "Revert tag"'])
+
+    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["releases"]
+    rel_mod = hooks_mod.releases
+
+    # Blocked while EPIC_002_DEP/S1-01 is todo
+    ep1 = epic_mod.load_epic(repo / ep1_rel)
+    cards1, _ = epic_mod.load_cards(ep1)
+    gate_blocked = rel_mod.evaluate_release_gates(ep1, cards1, cards1["REL-01"])
+    assert gate_blocked["ready"] is False
+    assert any("EPIC_002_DEP/S1-01" in b and "status=todo" in b for b in gate_blocked["blockers"])
+
+    # Ready once EPIC_002_DEP/S1-01 is done
+    _set_status(repo, ep2_rel, "S1-01", "done")
+    gate_ready = rel_mod.evaluate_release_gates(ep1, cards1, cards1["REL-01"])
+    assert gate_ready["ready"] is True, gate_ready["blockers"]
+
+    # Leading-dash since_ref rejected in git helpers
+    for bad_ref in ("--output=/tmp/evil", "-n", "--all"):
+        with pytest.raises(epic_mod.EosError, match="Invalid git ref"):
+            rel_mod._git_changed_files_since(repo, bad_ref)
+        with pytest.raises(epic_mod.EosError, match="Invalid git ref"):
+            rel_mod._git_tag_date(repo, bad_ref)
+
+
+def test_ops_modern_tokens_and_snapshot_masks_title_org_addresses(tmp_path: Path) -> None:
+    eos_config.clear_module_hook_cache()
+    repo, ep_rel = _init_repo(tmp_path, "ops_p1_10", modules=("ops",), epic_id="EPIC_001_OPS")
+    hooks_mod = dict(eos_config.module_hooks_by_name(repo_root=repo))["ops"]
+    ops_mod = hooks_mod.ops
+
+    tok_ant = "sk-ant-" + "A1b2C3d4E5f6G7h8I9j0"
+    tok_proj = "sk-proj-" + "Z9y8X7w6V5u4T3s2R1q0"
+    tok_pat = "github_pat_" + "1234567890abcdefghijkl"
+    tok_ghu = "ghu_" + "AbCdEfGhIjKlMnOpQrStUv"
+    tok_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+
+    for tok in (tok_ant, tok_proj, tok_pat, tok_ghu, tok_jwt):
+        findings = ops_mod.scan_text_for_pii(f"token: {tok}")
+        assert any(f["kind"] == "secret_token" for f in findings), f"Missed token {tok}"
+        assert "[REDACTED_TOKEN]" in ops_mod._mask_pii_text(f"token: {tok}")
+
+    # Create CRM card with PII in title, org, contact, and account (due today).
+    today_str = epic_mod.now_et().strftime("%Y-%m-%d")
+    _run_py(
+        repo,
+        "eos/epic.py",
+        "new",
+        "CRM-01",
+        "--epic",
+        ep_rel,
+        "--title",
+        f"Call ceo@leak.example at 742 Evergreen Street {tok_ant}",
+        "--stage",
+        "CRM",
+        "--contact",
+        "555-234-5678",
+        "--pipeline-stage",
+        "active",
+        "--last-touch",
+        today_str,
+        "--next-due",
+        today_str,
+    )
+    _add_fm(
+        repo,
+        ep_rel,
+        "CRM-01",
+        [
+            'org: "Acme 123-45-6789 org@acme.example"',
+            f'account: "acct {tok_pat}"',
+            "cadence_days: 7",
+        ],
+    )
+    snap = ops_mod.site_snapshot(repo)
+    assert len(snap["due_items"]) == 1
+    row = snap["due_items"][0]
+    assert "ceo@leak.example" not in row["title"]
+    assert "742 Evergreen Street" not in row["title"]
+    assert tok_ant not in row["title"]
+    assert "123-45-6789" not in row["org"]
+    assert "org@acme.example" not in row["org"]
+    assert "555-234-5678" not in row["contact"]
+    assert tok_pat not in row["account"]
+    assert "[REDACTED_EMAIL]" in row["title"]
+    assert "[REDACTED_ADDRESS]" in row["title"]
+    assert "[REDACTED_TOKEN]" in row["title"]
+    assert "[REDACTED_SSN]" in row["org"]
+    assert "[REDACTED_EMAIL]" in row["org"]

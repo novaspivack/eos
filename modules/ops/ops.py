@@ -42,12 +42,13 @@ _ADDRESS_RE = re.compile(
     r"(?i)\b\d{1,5}\s+(?:[A-Z][a-zA-Z0-9]+\s+){1,3}(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|Way|Court|Ct\.?)\b"
 )
 _SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("secret_token", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
-    ("secret_token", re.compile(r"\bgh[po]_[A-Za-z0-9]{20,}\b")),
+    ("secret_token", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    ("secret_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
     ("secret_token", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("secret_token", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("secret_token", re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----")),
     ("secret_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("secret_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
 )
 
 
@@ -62,6 +63,7 @@ def _mask_pii_text(text: str | None) -> str | None:
     out = _SSN_RE.sub("[REDACTED_SSN]", out)
     out = _PHONE_US_RE.sub("[REDACTED_PHONE]", out)
     out = _PHONE_INTL_RE.sub("[REDACTED_PHONE]", out)
+    out = _ADDRESS_RE.sub("[REDACTED_ADDRESS]", out)
     for _lbl, pat in _SECRET_RES:
         out = pat.sub("[REDACTED_TOKEN]", out)
     return out
@@ -150,12 +152,19 @@ def _private_epic_paths(repo_root: Path) -> set[Path]:
     return priv
 
 
-def _is_epic_private(ep_root: Path, priv_paths: set[Path]) -> bool:
+def _is_epic_private(ep_root: Path, priv_paths: set[Path], repo_root: Path | None = None) -> bool:
     res = ep_root.resolve()
     for p in priv_paths:
         if res == p or res.is_relative_to(p):
             return True
-    parts_low = {part.lower() for part in res.parts}
+    if repo_root is not None:
+        try:
+            rel_parts = res.relative_to(repo_root.resolve()).parts
+        except ValueError:
+            rel_parts = res.parts
+    else:
+        rel_parts = res.parts
+    parts_low = {part.lower() for part in rel_parts}
     return "founder-private" in parts_low or "private" in parts_low
 
 
@@ -181,7 +190,7 @@ def _discover_epics_with_privacy(repo_root: Path, epic_path: str | Path | None =
     priv_paths = _private_epic_paths(root)
     if epic_path is not None:
         ep = epic_mod.load_epic(epic_path)
-        return [(ep, _is_epic_private(Path(ep.root), priv_paths))]
+        return [(ep, _is_epic_private(Path(ep.root), priv_paths, root))]
 
     epics: list[Any] = []
     seen: set[Path] = set()
@@ -208,7 +217,7 @@ def _discover_epics_with_privacy(repo_root: Path, epic_path: str | Path | None =
                 seen.add(p)
             except epic_mod.EosError:
                 pass
-    return [(ep, _is_epic_private(Path(ep.root), priv_paths)) for ep in epics]
+    return [(ep, _is_epic_private(Path(ep.root), priv_paths, root)) for ep in epics]
 
 
 def pii_scan(
@@ -449,8 +458,8 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
     safe_items = []
     for item in due["items"]:
         safe_row = dict(item)
-        safe_row["contact"] = _mask_pii_text(safe_row.get("contact"))
-        safe_row["account"] = _mask_pii_text(safe_row.get("account"))
+        for field in ("title", "contact", "org", "account"):
+            safe_row[field] = _mask_pii_text(safe_row.get(field))
         safe_items.append(safe_row)
     return {
         "summary": {
