@@ -3720,7 +3720,6 @@
       const idLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
       const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
       parts.push(`<g class="pm-node pm-station" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
-      parts.push(`<title>${esc(tipText)}</title>`);
       if (n.critical_path) {
         parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r + 4}" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-opacity="0.55" />`);
       }
@@ -3815,7 +3814,6 @@
         const isOpen = bucket === "todo" || bucket === "ready";
         const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
         parts.push(`<g class="pm-node pm-tile" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
-        parts.push(`<title>${esc(tipText)}</title>`);
         if (bucket === "active") {
           parts.push(`<rect class="pm-live-tile" x="${tx - 1.5}" y="${ty - 1.5}" width="${TILE + 3}" height="${TILE + 3}" rx="5" fill="none" stroke="${col}" stroke-width="1.8" />`);
           parts.push(`<rect x="${tx}" y="${ty}" width="${TILE}" height="${TILE}" rx="4" fill="${col}" />`);
@@ -3957,7 +3955,6 @@
 
         const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
         parts.push(`<g class="pm-node pm-gantt-item" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
-        parts.push(`<title>${esc(tipText)}</title>`);
         if (row.isActive) {
           parts.push(`<rect class="pm-gantt-inflight" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" stroke="var(--claimed)" stroke-width="1.6" />`);
           parts.push(`<circle class="pm-live-halo" cx="${(clampedBx + clampedBw).toFixed(1)}" cy="${(by + BAR_H / 2).toFixed(1)}" r="5" fill="${col}" stroke="#ffffff" stroke-width="1.5" />`);
@@ -4036,7 +4033,6 @@
         const chipLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
         const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}] · Unscheduled (no timestamps)`;
         parts.push(`<g class="pm-node pm-unscheduled-chip" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
-        parts.push(`<title>${esc(tipText)}</title>`);
         parts.push(`<rect x="${cx}" y="${cy}" width="${CHIP_W}" height="${CHIP_H}" rx="6" fill="var(--bg-surface)" stroke="${col}" stroke-width="1.5" />`);
         parts.push(`<circle cx="${cx + 12}" cy="${cy + CHIP_H / 2}" r="4" fill="${col}" />`);
         parts.push(`<text x="${cx + 22}" y="${cy + 15.5}" fill="var(--text-primary)" font-size="10.5" font-weight="700" font-family="var(--font-mono)">${esc(chipLbl)}</text>`);
