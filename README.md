@@ -12,7 +12,8 @@
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New (`v0.9.0` → `v1.0.1`)**
+> **What's New (`v0.9.0` → `v1.0.2`)**
+> - **Post-Upgrade Doctor, Legacy Migration & Scanner Hardening (`v1.0.2`):** Automatic read-only **Post-Upgrade Doctor** (`epic.py doctor [--fix-gitignore] [--clean-junk] [--ack]` + auto-run on `install.py --upgrade` with Dashboard restart reminder & optional health-automation tip), universal per-machine upgrade notice (`.eos-local/last_seen_eos_version.json` across CLI, MCP `eos_overview`, and Dashboard Overview), clean pre-manifest `--migrate-legacy` upgrades, OS junk separation (`.DS_Store`) in `verify-repo`, zero false-positive `.env` alerts on defensive `AGENTS.md` docs, sandbox-safe `check-rules --include-global` + gitignore-aware `RL-09`, and `S8+` legacy closed-epic stage compatibility.
 > - **Per-Card Token, Cost & Wall-Time Budgets (`v1.0.1`):** Optional card YAML `budget: { max_tokens, max_cost_usd, max_wall_minutes, on_exceed: pause_and_escalate|warn|block }` plus monotonic local/repo per-card caps (`max_tokens_per_card`, `max_cost_usd_per_card`, `max_wall_minutes_per_card`) enforced across `epic.py claim`, `epic.py usage record`, `epic.py usage show --card <ID>`, MCP (`eos_claim` / `eos_usage_record`, non-bypassable), Master Orchestrator `tick` (`spend_quota_breach`), and a live Card Inspector budget progress bar (`>=80%` amber warning, `>=100%` fail-closed + automatic Owner Inbox escalation).
 > - **Dashboard IA Overhaul, 3-Mode Live Progress Map & Multi-Repo Portfolio (`v1.0.0`):** Streamlined **6 Core Tabs** (`Overview`, `Kanban`, `Epics & Specs`, `Graphs`, `Audit & Rules`, `Chronology`) + conditional `Board & Swarms` + unclipped **`Modules ▾`** dropdown; collapsible **3-Mode Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline` × `Color by Status | Color by Agent / User`) + 1-click **`Embed`** dialog; **Multi-Repo Portfolio** (`--repos ... --writable-repos ...`) with frozen `MappingProxyType` routing, per-repo HMAC-SHA256 CSRF tokens, and trust-enforced read-only isolation; plus **`🔔 Alerts`** browser desktop notifications, `FYI` vs. `Decision / Reply Needed` inbox triage, Cost/Time telemetry rollups, and `+ Quick Add` Template/Blueprint picker.
 > - **Composable Modules, Pure-YAML Blueprints & UI Highlight Decks (`v1.0.0`):** Five zero-dep optional modules (`theory`, `lean` for 5–100+ agent Lean 4 proof swarms, `experiments` for Karpathy-style AutoResearch eval ratchets, `releases` for `REL-*`/`INC-*` release gates & postmortems, `ops` for CRM outreach & hard PII-commit guards), **10 built-in card templates**, **5 atomic multi-card loop blueprints** (`hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`), and zero-CDN **UI Highlight Decks** (`epic.py showcase build`).
@@ -554,7 +555,7 @@ See [modules/README.md](modules/README.md) and [docs/handbooks/TEMPLATES_BLUEPRI
 - [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md) — Zero-trust container sandbox image, kernel CFS throttling & cloud GPU worker node guide
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
 - [.github/workflows/formal.yml](.github/workflows/formal.yml) — Formal Verification & Metaswarm Chaos CI workflow
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v1.0.1`)
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v1.0.2`)
 
 [↑ Back to Top](#table-of-contents)
 
@@ -586,7 +587,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 EOS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using EOS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, EOS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v1.0.1 (core engine, Dashboard IA & 3-Mode Progress Map, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, per-card budgets, composable modules, Community Portal, Master Orchestrator, and native MCP server).
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v1.0.2 (core engine, Dashboard IA & 3-Mode Progress Map, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, per-card budgets, post-upgrade doctor, composable modules, Community Portal, Master Orchestrator, and native MCP server).
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

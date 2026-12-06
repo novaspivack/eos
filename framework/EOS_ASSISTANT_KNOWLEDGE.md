@@ -1,6 +1,6 @@
 # EOS Assistant Knowledge Base
 
-- **EOS Version:** `1.0.1`
+- **EOS Version:** `1.0.2`
 - **Maintainer Rule:** Whenever any EOS feature, CLI command, Dashboard control, or coordination safeguard is added or changed, update this file and keep `EOS Version` synchronized with `framework/eos_version.py` and `CHANGELOG.md`.
 
 ## What EOS Is
@@ -27,6 +27,7 @@
   - `.eos-local/identity.json` — local user identity (`uid`, `handle`, `display_name`, `role`).
   - `~/.eos/device_profile.json` & `.eos-local/device_profile.json` — auto-detected local hardware capacity (`epic.py device detect | show`) plus optional user-editable offered-capacity caps (CPU cores, RAM GB, free disk GB, `max_tier`, Allow GPU, Allow Docker) and SETI@home contribution quotas (`max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_day`, `max_daily_tokens`, `max_daily_cost_usd`, plus per-card ceilings `max_tokens_per_card`, `max_cost_usd_per_card`, `max_wall_minutes_per_card`) configurable in the Dashboard **Identity & Team Governance** modal (`POST /api/board/device`).
   - `.eos-local/usage_ledger.json` (`0600`) — rolling 24h & per-card claim, token, and cost ledger (`epic.py usage show [--card <ID>] | record | reset`).
+  - `.eos-local/last_seen_eos_version.json` (`0600`) — per-machine EOS version watermark driving the universal `⬆️ EOS POST-UPGRADE CHECK` banner (`epic.py doctor [--fix-gitignore] [--clean-junk] [--ack]`).
   - `~/.eos/trusted/`, `~/.eos/trusted/modules/`, & `~/.eos/bin/eos` — out-of-repo Global Trusted CLI (`scripts/install_global.py`), `OFFICIAL_MANIFEST.json` (`0444`), and non-overridable global agent rule (`eos-global-safety.md`).
   - `~/.eos/master_policy.yaml` — optional Master Orchestrator policy ceiling (`EOS_MASTER_POLICY_PATH` override).
 - **Archived Board History (non-destructive rolling archive — nothing is silently dropped):**
@@ -38,7 +39,7 @@
   - `eos/EOS_MANIFEST.json` — shipped file SHA-256 manifest for fork-safe `--upgrade` drift detection.
 - **Operating rules & knowledge:** `eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `eos/EOS_ASSISTANT_KNOWLEDGE.md` (this file).
 
-## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.0.1`)
+## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.0.2`)
 1. **Atomic Card Claiming, Pre-Dispatch Claiming, Precedence Gate & `claim_epoch` (`epic.py claim` / `release`):**
    - Uses POSIX `flock` + compare-and-swap writes on the primary checkout (`git rev-parse --git-common-dir`) so concurrent IDEs or worktrees cannot double-claim cards.
    - **Pre-Dispatch Claim Rule for Swarm Coordinators:** `/swarm` coordinators (and multi-subagent orchestrators) run `epic.py claim <ID>` on the primary checkout *before* dispatching isolated worker branches/worktrees (and `release --status done` on merge) so live locks, `.eos-board/presence.json`, and Dashboard Subway Map trains reflect active work in real time.
@@ -72,7 +73,7 @@
    - **Serverless 10-Min Invites & Kick (`epic.py team invite|invites|join|accept-join|kick`):** Leader issues single-use `eos-invite://v1/...` links storing only SHA-256 `token_hash` in `refs/eos/control`; `team kick` revokes the member, strips `eos/allowed_signers`, and auto-reclaims their locks/reservations.
 9. **Board Archives, Search & Fork-Safe Upgrades:**
    - `epic.py board archives`, `board read --offset N --archive board-NNN`, `board search "<query>"`, and `board archive --confirm` (blocked while paused or unread escalations/moderation exist unless `--force`, persisting `archive_watermark_ts` so sync never resurrects archived messages).
-   - `eos/EOS_MANIFEST.json` protects local forks during `scripts/install.py --upgrade` (refusing if shipped files were modified or cards are `in_progress` unless `--force`); `epic.py upgrade-check` is strictly opt-in (`updates.check_enabled: false` default).
+   - `eos/EOS_MANIFEST.json` protects local forks during `scripts/install.py --upgrade` (distinguishing clean pre-manifest multi-version upgrades & `--migrate-legacy` from local fork edits while still blocking active `in_progress` cards unless `--force`); `--upgrade` automatically runs the read-only **Post-Upgrade Doctor** (`framework/eos_doctor.py`, `epic.py doctor [--fix-gitignore] [--clean-junk] [--ack]`), prints a Dashboard server restart reminder, and surfaces a universal per-machine `⬆️ EOS POST-UPGRADE CHECK` notice (`.eos-local/last_seen_eos_version.json`) across CLI, MCP `eos_overview`, and Dashboard Overview whenever actionable drift exists after an upgrade or `git pull`. `eos_trust.py` classifies OS metadata junk (`.DS_Store`, `Thumbs.db`, `._*`) separately from supply-chain warnings; `eos_security.py` narrows `.env` high-risk checks to shell read/exfiltration context excluding template files; `eos_rules_lint.py` handles sandboxed `PermissionError` on global rules and skips gitignored/backup paths in `RL-09`; and `validate` accepts numeric `S[1-9][0-9]*` stages (zero errors on closed legacy epics; soft warning on open `S8+` cards). `epic.py upgrade-check` remains strictly opt-in (`updates.check_enabled: false` default).
 10. **Formal Verification & Engineering Guardrails (`EPIC_005_FVR` & `EPIC_013_V10` — EOS Source Repo):**
    - Installed consumer `eos/` copies stay strictly zero-dependency (`Python 3.10+` stdlib + `PyYAML`), while the EOS source repo verifies concurrency, RBAC, and hygiene via `.github/workflows/formal.yml`:
      - `python3 scripts/check_eos_invariants.py` — `<1s` static AST & hygiene ratchets: zero-dep stdlib+PyYAML purity across `framework/`, `scripts/`, and `modules/`; zero `framework/ -> modules/` or cross-module `modules/A -> modules/B` imports; `spec_from_file_location` allowlist; dangerous API bans (`eval`/`exec`/`pickle`/shell=`True`/unsafe `yaml.load`); zero nested `epic_lock`+`board_lock`; mandatory `_check_host` / `_check_csrf` / `ctx.writable` AST gate on every `eos_site.py` `POST` route; zero CDN/XSS assets & zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write` in `eos-widget.js` & `embed.html`; `ops` PII/secret tracked-file gate; Unicode tag bans; rule isolation; public secret/path hygiene; and TLA+/Lean sync.

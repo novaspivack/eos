@@ -125,13 +125,13 @@ def test_schema_validation_catches_bad_cards(tmp_path: Path) -> None:
     eos.new_card(epic, "S1-01", "Fine", "S1")
     bad = epic.work / "S1-02.md"
     bad.write_text(
-        "---\nid: S1-03\ntitle: \"\"\nstage: S9\nstatus: finished\nlane: 3\ngate: null\nowner: null\n"
+        "---\nid: S1-03\ntitle: \"\"\nstage: BADSTAGE\nstatus: finished\nlane: 3\ngate: null\nowner: null\n"
         "depends_on: S1-01\ndecisions: []\nspec: []\nevidence: []\ncreated: yesterday\nupdated: \"2026-10-09\"\nbogus: 1\n---\n\n# x\n\n## Scope\n",
         encoding="utf-8",
     )
     (epic.work / "Q-1.md").write_text("no front matter\n", encoding="utf-8")
     rep = eos.validate(epic)
-    for needle in ("does not match the file name", "title must be", "stage 'S9'", "status 'finished'", "'lane' must be",
+    for needle in ("does not match the file name", "title must be", "stage 'BADSTAGE'", "status 'finished'", "'lane' must be",
                    "'depends_on' must be a list", "'created' must be", "unknown front-matter keys", "missing the '## Acceptance'",
                    "Q-1.md: no YAML front matter"):
         assert errors_matching(rep, needle), (needle, rep.errors)

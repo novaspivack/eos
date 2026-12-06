@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.2 — 2026-12-06
+
+Ships **EOS v1.0.2** — **Post-Upgrade Doctor**, universal per-machine upgrade hygiene checks, clean legacy pre-manifest migrations, and real-world scanner refinements:
+
+### Added
+- **Post-Upgrade Doctor & Universal Per-Machine Upgrade Notice (`framework/eos_doctor.py`, `epic.py doctor`):**
+  - Automatically runs read-only diagnostics at the end of `scripts/install.py --upgrade` (printing the `from_version -> to_version` jump, a reminder to restart any running `epic.py site serve` browser server, and an optional recurring health-check automation tip) and as a standalone command: `epic.py doctor [--fix-gitignore] [--clean-junk] [--ack] [--no-global] [--no-epics] [--strict] [--json]`.
+  - Audits `.gitignore` drift (with opt-in append-only `--fix-gitignore`), stale EOS version callouts & `RL-08` bloat in repo and global IDE rules, stale `~/.eos/trusted/` runtime, OS metadata junk / leftover files inside `eos/` (with opt-in `--clean-junk` for verified OS metadata files only), and legacy epic `validate --strict` compatibility.
+  - Adds a gitignored per-machine watermark (`.eos-local/last_seen_eos_version.json`, `0600`) so any user or agent pulling an EOS upgrade via `git pull` or another terminal automatically sees a concise 2-line `⬆️ EOS POST-UPGRADE CHECK` banner (CLI stderr, MCP `eos_overview`, and Dashboard Overview) if actionable drift exists — and clean repos silently auto-advance with zero noise.
+- **Clean Pre-Manifest Legacy Upgrade Migration (`scripts/install.py --migrate-legacy`):**
+  - Distinguishes clean multi-version pre-manifest EOS installs (`eos/epic.py` + `eos/eos_repo_config.yaml` without `EOS_MANIFEST.json`, zero uncommitted edits) from custom local fork edits, and adds `--migrate-legacy` (still blocking uncommitted edits, active `in_progress` work cards, and tampered manifests) plus `--fix-gitignore`.
+
+### Security & Scanner Fixes
+- **OS Junk Separation (`framework/eos_trust.py`):** Classifies benign OS metadata files (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`) into informational `os_junk_files` instead of raising ambiguous supply-chain `Un-manifested file` warnings in `verify-repo --strict`, while flagging them cleanly in `epic.py doctor`.
+- **Eliminated `.env` False-Positive `CRITICAL` on `AGENTS.md` (`framework/eos_security.py`):** Excludes safe template filenames (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.schema`) and requires shell read/exfiltration/command context (`cat`, `grep`, `source`, `curl`, `base64`, `< .env`, `open(".env")`, etc.) before flagging `CRITICAL` on instruction files, while keeping `.env` protected in `DEFAULT_PROTECTED_PATHS`.
+- **Sandbox-Resilient Global Rules & Gitignore-Aware `RL-09` (`framework/eos_rules_lint.py`):** Catches `PermissionError` / `OSError` per global rule folder (`skipped_global_paths` + info note) instead of crashing `check-rules --include-global`, and skips gitignored paths (`git check-ignore --stdin`) plus backup directories (`backups/`, `backup/`, `.backups/`) when checking `RL-09` cross-epic duplicate spec filenames.
+- **Legacy `S8..S99+` Stage Compatibility (`framework/epic.py`):** Aligns stage validation with `CARD_ID_RE` (`S[1-9][0-9]*`) so closed historical epics with `S8+` stages pass `validate --strict` with zero errors (emitting a non-blocking warning only on open `S8+` cards).
+
 ## 1.0.1 — 2026-12-06
 
 Ships **EOS v1.0.1** — community-requested **Per-Card Budgets**, orphan-lock recovery FAQ clarity, and README polish:

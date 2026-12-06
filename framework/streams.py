@@ -2665,6 +2665,14 @@ def collect_repo_snapshot(
     ).encode("utf-8")
     snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
 
+    post_upgrade_notice = None
+    try:
+        import eos_doctor as _eos_doctor
+
+        post_upgrade_notice = _eos_doctor.check_post_upgrade_notice(root, auto_ack_if_clean=False)
+    except Exception:  # noqa: BLE001
+        post_upgrade_notice = None
+
     snapshot_out: dict[str, Any] = {
         "schema_version": 1,
         "meta": {
@@ -2673,6 +2681,7 @@ def collect_repo_snapshot(
             "repo_name": str((cfg.get("site") or {}).get("title") or cfg.get("repo_id") or root.name),
             "approval_authority": cfg.get("approval_authority") or "Project Owner",
             "repo_root": str(root),
+            "post_upgrade_notice": post_upgrade_notice,
             "generated_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
             "exclude_private": exclude_private,
             "private_streams_omitted": private_streams_omitted,

@@ -8281,6 +8281,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </button>`
       : "";
 
+    const postUpgradeNotice = SNAP.meta && SNAP.meta.post_upgrade_notice ? SNAP.meta.post_upgrade_notice : null;
+    const postUpgradePillHtml = postUpgradeNotice
+      ? `<button type="button" class="overview-sentinel-alert" data-kpi-jump="audit" title="Run python3 eos/epic.py doctor to review post-upgrade hygiene items">
+          <span>
+            <span class="pill pill-sentinel-pending">EOS UPGRADED · v${esc(postUpgradeNotice.installed_version || "")}</span>
+            <strong>${esc(postUpgradeNotice.actionable_count || 0)} post-upgrade hygiene item(s)</strong>
+            — run <code>python3 eos/epic.py doctor</code> (${esc((postUpgradeNotice.categories || []).slice(0, 4).join(", "))})
+          </span>
+          <span class="pill">Open Audit &amp; Rules →</span>
+        </button>`
+      : "";
+
     const kpis = [
       { label: "Streams", val: c.streams || 0, sub: `${c.epics || 0} epics · ${c.specs || 0} specs`, jump: "epics" },
       { label: "Claimed (Locked)", val: c.claimed || 0, sub: `Active agent work · ${c.held || 0} held`, color: c.claimed ? "var(--claimed)" : "", jump: "kanban-status" },
@@ -8305,6 +8317,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           .join("")}
       </div>
       ${overviewSentinelPillHtml}
+      ${postUpgradePillHtml}
       <section id="overviewProgressMapHost"></section>
 
       ${

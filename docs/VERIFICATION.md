@@ -1,5 +1,16 @@
 # Verification
 
+## v1.0.2 verification (Post-Upgrade Doctor, Universal Upgrade Watermark, Legacy Pre-Manifest Migration & Scanner Fixes)
+
+Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest):
+
+- **Full test suite (Python 3.12.16):** `630 passed, 1 skipped` (`tests/test_epic_os.py` updated invalid-stage fixture from `S9` to `BADSTAGE` matching numeric `S[1-9][0-9]*` compatibility; the 1 skipped test is the explicitly disabled core worktree integration). Adds **8 dedicated tests** in `tests/test_doctor_and_upgrade_hygiene.py` covering `eos_trust.py` OS metadata junk separation (`.DS_Store`, `._*`, `Thumbs.db`), `eos_security.py` narrowed `.env` shell-context high-risk regex (eliminating `AGENTS.md` false positives on `.env.example` / defensive docs while blocking real exfiltration), `eos_rules_lint.py` sandboxed `PermissionError` resilience and gitignore/backup skipping in `RL-09`, legacy `S8..S99+` stage compatibility (zero errors on closed epics, soft warning on open `S8+` cards), `scripts/install.py` clean pre-manifest multi-upgrade detection + `--migrate-legacy` (still blocking uncommitted edits and active `in_progress` cards), `eos_doctor.py` read-only audit + opt-in `--fix-gitignore` / `--clean-junk` + Dashboard server restart reminder + optional automation tip, and universal per-machine `.eos-local/last_seen_eos_version.json` upgrade notice across CLI, MCP `eos_overview`, and Dashboard Overview (silently auto-advancing on clean repos).
+- **Static AST, hygiene & Lean export sync:** `scripts/check_eos_invariants.py` and `scripts/export_eos_tables_to_lean.py --check` both exited `0`.
+- **Rule linter, stale evidence, doc/version sync & strict validation:** `EOS_VERSION = "1.0.2"` synchronized across `framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`, `README.md`, and `QUICKSTART.md`; `framework/epic.py check-rules --strict` (`0` errors, `0` warnings across 15 epics), `framework/epic.py stale --strict` (`0` stale paths), and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.1 verification (Per-Card Budgets, Orphan-Lock FAQ & README Polish)
 
 Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest):

@@ -678,7 +678,7 @@ def _tool_overview(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
     board_snap = eos_board.collect_board_snapshot(server.repo_root, message_limit=10)
     control = board_snap.get("control") or {}
     inbox_items = [_fence_inbox_entry(e, sec_ctx) for e in (snap.get("owner_inbox") or []) if e.get("status") == "pending"]
-    return {
+    payload = {
         "repo_name": meta.get("repo_name") or server.repo_root.name,
         "repo_root": str(server.repo_root),
         "eos_version": EOS_VERSION,
@@ -706,6 +706,15 @@ def _tool_overview(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
         },
         "pending_owner_inbox": inbox_items[:20],
     }
+    try:
+        import eos_doctor as _eos_doctor
+
+        pu_notice = _eos_doctor.check_post_upgrade_notice(server.repo_root)
+        if pu_notice is not None:
+            payload["post_upgrade_notice"] = pu_notice
+    except Exception:  # noqa: BLE001
+        pass
+    return payload
 
 
 def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:

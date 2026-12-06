@@ -38,6 +38,13 @@ OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
 OFFICIAL_SOURCE_URL = "https://github.com/novaspivack/eos"
 MANIFEST_FILENAME = "EOS_MANIFEST.json"
 MANIFEST_SIG_FILENAME = "EOS_MANIFEST.json.sig"
+OS_JUNK_FILENAMES: frozenset[str] = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
+
+
+def is_os_junk_filename(name: str) -> bool:
+    """Return True for benign OS metadata files (macOS Finder .DS_Store / AppleDouble ._* / Windows Thumbs.db)."""
+    clean = str(name or "").strip()
+    return clean in OS_JUNK_FILENAMES or clean.startswith("._")
 OFFICIAL_SIGNERS_FILENAME = "OFFICIAL_SIGNERS"
 SANDBOX_MARKER_PATH = Path("/.eos-sandbox-verified")
 
@@ -701,6 +708,7 @@ def _verify_eos_manifest_and_files(
     check_signature: bool,
     critical: list[str],
     warnings: list[str],
+    os_junk: list[str] | None = None,
 ) -> tuple[bool, str]:
     eos_dir = repo_root / "eos"
     if not eos_dir.exists():
@@ -808,6 +816,10 @@ def _verify_eos_manifest_and_files(
             continue
         rel_in_eos = disk_file.relative_to(eos_dir).as_posix()
         if rel_in_eos in PRESERVED_UNHASHED_EOS_FILES or rel_in_eos.startswith("footers/"):
+            continue
+        if is_os_junk_filename(disk_file.name):
+            if os_junk is not None:
+                os_junk.append(f"eos/{rel_in_eos}")
             continue
         if rel_in_eos not in file_hashes:
             if disk_file.suffix.lower() in EXECUTABLE_CODE_SUFFIXES:
@@ -1166,6 +1178,7 @@ def verify_repo_security(
     root = Path(repo_root).expanduser().resolve()
     critical: list[str] = []
     warnings: list[str] = []
+    os_junk: list[str] = []
 
     manifest_ok, eos_ver = _verify_eos_manifest_and_files(
         root,
@@ -1173,6 +1186,7 @@ def verify_repo_security(
         check_signature=check_signature,
         critical=critical,
         warnings=warnings,
+        os_junk=os_junk,
     )
     _scan_git_config_traps(root, critical, warnings)
     _scan_ide_and_mcp_traps(root, critical, warnings)
@@ -1198,6 +1212,7 @@ def verify_repo_security(
         "manifest_verified": manifest_ok,
         "critical_findings": critical,
         "warnings": warnings,
+        "os_junk_files": os_junk,
         "sandbox": detect_sandbox_environment(),
         "checked_at": _utc_iso(),
     }

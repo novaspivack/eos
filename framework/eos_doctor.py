@@ -1,0 +1,688 @@
+"""Read-only Post-Upgrade Doctor, Hygiene Auditor, and Per-Machine Upgrade Notice for EOS.
+
+Pure Python 3.10+ stdlib + sibling EOS modules (zero third-party runtime dependencies).
+Inspects a repository after an EOS install, ``--upgrade``, or ``git pull`` and surfaces
+actionable migration & hygiene items without mutating repository files unless the user
+explicitly passes opt-in remediation flags (``--fix-gitignore``, ``--clean-junk``).
+
+Universal per-machine watermark:
+  ``.eos-local/last_seen_eos_version.json`` (gitignored, mode ``0o600``) tracks the last
+  EOS version acknowledged on *this* machine for *this* repository. Because it is
+  gitignored, every teammate/machine automatically receives a crisp 2-line post-upgrade
+  notice on their next routine EOS command if actionable drift exists — and clean repos
+  silently auto-advance the watermark with zero noise.
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+try:
+    from _atomic import atomic_write_text
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_text
+
+try:
+    import eos_rules_lint
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_rules_lint
+
+try:
+    import eos_trust
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_trust
+
+try:
+    from eos_version import EOS_VERSION
+except ImportError:  # pragma: no cover - package-relative fallback
+    from .eos_version import EOS_VERSION
+
+
+REQUIRED_GITIGNORE_ENTRIES: tuple[str, ...] = (
+    ".eos-site/",
+    ".eos-chat/",
+    ".eos-board/",
+    ".eos-local/",
+    "**/.eos.lock",
+    "eos/eos_local_streams.yaml",
+)
+
+WATERMARK_FILENAME = "last_seen_eos_version.json"
+
+OPTIONAL_AUTOMATION_TIP = (
+    "Optional Automation Tip: Set up a lightweight daily or weekly read-only health check "
+    "(recorded in `_eos/AUTOMATIONS.md` if you want it tracked): "
+    "`python3 eos/epic.py doctor && python3 eos/epic.py check-rules --strict && python3 eos/epic.py stale --strict` "
+    "(add `python3 eos/epic.py upgrade-check` if you opt into `updates.check_enabled: true`)."
+)
+
+# Matches explicit EOS version callouts like "EOS v0.4.0", "EOS v0.2-v0.4.1", "EOS 0.6.2"
+_EOS_VERSION_REF_RE = re.compile(
+    r"\bEOS\b[^\n]{0,28}?\bv?(\d+\.\d+(?:\.\d+)?)\b",
+    re.IGNORECASE,
+)
+# Matches version range tails like "v0.2-v0.4.1" so we compare the HIGHEST version in a range
+_RANGE_VERSION_RE = re.compile(r"\bv?(\d+\.\d+(?:\.\d+)?)\b")
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def parse_semver(raw: str | None) -> tuple[int, int, int] | None:
+    """Parse ``X.Y`` or ``X.Y.Z`` (with optional leading ``v``) into a 3-tuple."""
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if s.startswith(("v", "V")):
+        s = s[1:]
+    parts = s.split(".")
+    if len(parts) not in (2, 3):
+        return None
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return None
+    if len(nums) == 2:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def watermark_path(repo_root: Path | str) -> Path:
+    """Return the gitignored per-machine EOS version watermark path."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / WATERMARK_FILENAME
+
+
+def _write_json_0600(path: Path, payload: dict[str, Any]) -> None:
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    kwargs: dict[str, Any] = {}
+    if "mode" in inspect.signature(atomic_write_text).parameters:
+        kwargs["mode"] = 0o600
+    atomic_write_text(path, text, **kwargs)
+    if "mode" not in kwargs:
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+
+def load_seen_version(repo_root: Path | str) -> dict[str, Any]:
+    """Read ``.eos-local/last_seen_eos_version.json`` (returns empty dict if missing/unreadable)."""
+    path = watermark_path(repo_root)
+    if not path.is_file():
+        return {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return dict(loaded) if isinstance(loaded, dict) else {}
+
+
+def detect_installed_eos_version(repo_root: Path | str) -> str:
+    """Detect the installed EOS version in ``repo_root/eos/`` (falling back to runtime ``EOS_VERSION``)."""
+    root = Path(repo_root).expanduser().resolve()
+    eos_dir = root / "eos"
+    manifest = eos_dir / "EOS_MANIFEST.json"
+    if manifest.is_file():
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            ver = str(data.get("eos_version") or "").strip()
+            if ver:
+                return ver
+        except (OSError, json.JSONDecodeError):
+            pass
+    ver_py = eos_dir / "eos_version.py"
+    if ver_py.is_file():
+        try:
+            m = re.search(r'EOS_VERSION\s*=\s*["\']([^"\']+)["\']', ver_py.read_text(encoding="utf-8", errors="replace"))
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    kb = eos_dir / "EOS_ASSISTANT_KNOWLEDGE.md"
+    if kb.is_file():
+        try:
+            m = re.search(r"\*\*EOS Version:\*\*\s*`([^`]+)`", kb.read_text(encoding="utf-8", errors="replace"))
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    return EOS_VERSION
+
+
+def ack_doctor_version(
+    repo_root: Path | str,
+    *,
+    version: str | None = None,
+    reason: str = "acked",
+) -> dict[str, Any]:
+    """Record ``seen_version`` in gitignored ``.eos-local/last_seen_eos_version.json`` (0600)."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_ver = str(version or detect_installed_eos_version(root) or EOS_VERSION).strip()
+    record = {
+        "schema_version": 1,
+        "seen_version": eff_ver,
+        "reason": str(reason or "acked"),
+        "acked_at_utc": _utc_iso(),
+    }
+    _write_json_0600(watermark_path(root), record)
+    return record
+
+
+def _norm_gitignore_line(raw: str) -> str:
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        return ""
+    if line.startswith("./"):
+        line = line[2:]
+    return line
+
+
+def _find_missing_gitignore_entries(repo_root: Path) -> list[str]:
+    gi = repo_root / ".gitignore"
+    present: set[str] = set()
+    if gi.is_file() and not gi.is_symlink():
+        try:
+            for raw in gi.read_text(encoding="utf-8", errors="replace").splitlines():
+                norm = _norm_gitignore_line(raw)
+                if norm:
+                    present.add(norm)
+                    present.add(norm.rstrip("/"))
+                    if norm.startswith("/"):
+                        present.add(norm.lstrip("/"))
+                        present.add(norm.lstrip("/").rstrip("/"))
+        except OSError:
+            pass
+    missing: list[str] = []
+    for entry in REQUIRED_GITIGNORE_ENTRIES:
+        stripped = entry.rstrip("/")
+        if entry in present or stripped in present:
+            continue
+        # Also accept `.eos.lock` covering `**/.eos.lock`
+        if entry == "**/.eos.lock" and (".eos.lock" in present or "*.eos.lock" in present):
+            continue
+        missing.append(entry)
+    return missing
+
+
+def _apply_gitignore_fix(repo_root: Path, missing: list[str]) -> list[str]:
+    if not missing:
+        return []
+    gi = repo_root / ".gitignore"
+    existing = ""
+    if gi.is_file() and not gi.is_symlink():
+        existing = gi.read_text(encoding="utf-8", errors="replace")
+    prefix = existing
+    if prefix and not prefix.endswith("\n"):
+        prefix += "\n"
+    if prefix and not prefix.endswith("\n\n"):
+        prefix += "\n"
+    block = "# EOS local generated artifacts\n" + "\n".join(missing) + "\n"
+    atomic_write_text(gi, prefix + block)
+    return list(missing)
+
+
+def _find_stale_eos_version_refs(
+    path: Path,
+    current_version: str,
+) -> list[tuple[int, str, str]]:
+    """Return ``[(lineno, stale_ver, excerpt), ...]`` for outdated EOS version callouts in a rule file."""
+    cur_sv = parse_semver(current_version)
+    if cur_sv is None:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+
+    hits: list[tuple[int, str, str]] = []
+    in_fence = False
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        stripped = raw_line.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not stripped:
+            continue
+        if not _EOS_VERSION_REF_RE.search(raw_line):
+            continue
+        # Compare the highest version mentioned on this line (handles ranges like "v0.2-v0.4.1"
+        # or "v0.9.0 -> v1.0.2" without false positives on the "from" side of a range).
+        vers_on_line = [
+            (m.group(1), parse_semver(m.group(1)))
+            for m in _RANGE_VERSION_RE.finditer(raw_line)
+        ]
+        valid = [(raw_v, sv) for raw_v, sv in vers_on_line if sv is not None]
+        if not valid:
+            continue
+        best_raw, best_sv = max(valid, key=lambda pair: pair[1])
+        # Flag stale major/minor version drift (e.g. v0.x when on v1.x, or v1.0 when on v1.1).
+        # Don't nag on patch-only differences like "v1.0" / "v1.0.0" when running v1.0.2!
+        if (best_sv[0], best_sv[1]) < (cur_sv[0], cur_sv[1]):
+            excerpt = " ".join(raw_line.strip().split())
+            if len(excerpt) > 120:
+                excerpt = excerpt[:117] + "..."
+            hits.append((lineno, best_raw, excerpt))
+            if len(hits) >= 3:
+                break
+    return hits
+
+
+def run_doctor(
+    repo_root: Path | str,
+    *,
+    include_global: bool = True,
+    check_epics: bool = True,
+    fix_gitignore: bool = False,
+    clean_junk: bool = False,
+    from_version: str | None = None,
+    global_home: Path | None = None,
+    trusted_manifest_path: Path | None = None,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Run read-only EOS post-upgrade & repository hygiene diagnostics (with opt-in safe fixes)."""
+    root = Path(repo_root).expanduser().resolve()
+    installed_ver = detect_installed_eos_version(root)
+    seen_rec = load_seen_version(root)
+    findings: list[dict[str, Any]] = []
+    applied_fixes: list[str] = []
+
+    def _add(
+        *,
+        code: str,
+        category: str,
+        severity: str,
+        path: str,
+        summary: str,
+        recommendation: str,
+        auto_fixable: bool = False,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        item: dict[str, Any] = {
+            "code": code,
+            "category": category,
+            "severity": severity,
+            "path": path,
+            "summary": summary,
+            "recommendation": recommendation,
+            "auto_fixable": auto_fixable,
+        }
+        if details:
+            item["details"] = details
+        findings.append(item)
+
+    # 1. .gitignore drift (DOC-01)
+    missing_gi = _find_missing_gitignore_entries(root)
+    if missing_gi and fix_gitignore:
+        added_gi = _apply_gitignore_fix(root, missing_gi)
+        applied_fixes.append(f"Appended {len(added_gi)} missing EOS entries to .gitignore: {', '.join(added_gi)}")
+        missing_gi = []
+    if missing_gi:
+        _add(
+            code="DOC-01",
+            category="gitignore",
+            severity="warning",
+            path=".gitignore",
+            summary=f".gitignore is missing {len(missing_gi)} EOS local artifact pattern(s): {', '.join(missing_gi)}",
+            recommendation=(
+                "Run `python3 eos/epic.py doctor --fix-gitignore` (append-only) or add those lines to `.gitignore`."
+            ),
+            auto_fixable=True,
+            details={"missing_entries": missing_gi},
+        )
+
+    # 2. Repo & global rule files (DOC-02 & DOC-03)
+    lint_report = eos_rules_lint.lint_repo_rules(
+        root,
+        include_global=include_global,
+        global_home=global_home,
+    )
+    for f in lint_report.get("findings") or []:
+        sev = str(f.get("severity") or "info")
+        if sev not in ("error", "warning"):
+            continue
+        _add(
+            code=str(f.get("code") or "RL-00"),
+            category="rules",
+            severity=sev,
+            path=f"{f.get('file')}:{f.get('line', 1)}",
+            summary=str(f.get("summary") or ""),
+            recommendation=str(f.get("recommendation") or ""),
+            details={"excerpt": f.get("excerpt", ""), "layer": f.get("layer", "")},
+        )
+
+    # Check repo instruction files for stale EOS version strings (major/minor behind current)
+    for rf in eos_rules_lint._discover_repo_rule_files(root):
+        rel = rf.relative_to(root).as_posix()
+        stale_hits = _find_stale_eos_version_refs(rf, installed_ver)
+        for lineno, stale_v, excerpt in stale_hits:
+            _add(
+                code="DOC-02",
+                category="stale_repo_rules",
+                severity="warning",
+                path=f"{rel}:{lineno}",
+                summary=f"Repo rule file references older EOS v{stale_v} (installed: v{installed_ver}).",
+                recommendation=(
+                    f"Review {rel} against `eos/EOS_AGENT_RULES.md` and `AGENTS.eos.example.md` "
+                    f"(or run `scripts/install.py --destination . --upgrade --refresh-guide`) and update stale v{stale_v} clauses."
+                ),
+                details={"stale_version": stale_v, "excerpt": excerpt},
+            )
+
+    # Check accessible global IDE rule files for stale EOS version strings (never crashes on PermissionError)
+    skipped_global: list[str] = list(lint_report.get("skipped_global_paths") or [])
+    if include_global:
+        global_files = eos_rules_lint._discover_global_rule_files(global_home)
+        for gf in global_files:
+            # Only inspect global rule files that mention EOS
+            try:
+                gtext = gf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if "eos" not in gtext.lower():
+                continue
+            stale_ghits = _find_stale_eos_version_refs(gf, installed_ver)
+            for lineno, stale_v, excerpt in stale_ghits:
+                _add(
+                    code="DOC-03",
+                    category="stale_global_rules",
+                    severity="warning",
+                    path=f"global:{gf.name}:{lineno}",
+                    summary=f"Global IDE rule {gf} references older EOS v{stale_v} (installed: v{installed_ver}).",
+                    recommendation=(
+                        f"Ask the user before updating personal global rule {gf} to reflect EOS v{installed_ver}."
+                    ),
+                    details={"full_path": str(gf), "stale_version": stale_v, "excerpt": excerpt},
+                )
+
+    # Check global trusted runtime (~/.eos/trusted/OFFICIAL_MANIFEST.json) staleness
+    eff_trusted = (
+        Path(trusted_manifest_path)
+        if trusted_manifest_path is not None
+        else eos_trust.trusted_manifest_default_path()
+    )
+    if eff_trusted.is_file():
+        try:
+            ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+            ref_ver = str(ref_manifest.get("eos_version") or "").strip()
+            ref_sv = parse_semver(ref_ver)
+            cur_sv = parse_semver(installed_ver)
+            if ref_sv is not None and cur_sv is not None and ref_sv < cur_sv:
+                _add(
+                    code="DOC-03",
+                    category="stale_global_trusted",
+                    severity="warning",
+                    path=str(eff_trusted),
+                    summary=f"Global trusted CLI (~/.eos/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
+                    recommendation="Run `python3 /path/to/eos/scripts/install_global.py --upgrade` to refresh `~/.eos/trusted/`.",
+                )
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    # 3. Un-manifested files, OS junk, and supply-chain verification inside eos/ (DOC-04)
+    sec_report = eos_trust.verify_repo_security(
+        root,
+        trusted_manifest_path=trusted_manifest_path,
+    )
+    eos_dir = root / "eos"
+    os_junk_files = list(sec_report.get("os_junk_files") or [])
+    if os_junk_files and clean_junk and eos_dir.is_dir() and not eos_dir.is_symlink():
+        removed_junk: list[str] = []
+        eos_res = eos_dir.resolve()
+        for rel_j in os_junk_files:
+            cand = (root / rel_j)
+            try:
+                if (
+                    cand.is_file()
+                    and not cand.is_symlink()
+                    and eos_trust.is_os_junk_filename(cand.name)
+                    and cand.resolve().is_relative_to(eos_res)
+                ):
+                    cand.unlink()
+                    removed_junk.append(rel_j)
+            except OSError:
+                pass
+        if removed_junk:
+            applied_fixes.append(f"Removed {len(removed_junk)} OS metadata file(s) inside eos/: {', '.join(removed_junk)}")
+            os_junk_files = [p for p in os_junk_files if p not in removed_junk]
+
+    if os_junk_files:
+        _add(
+            code="DOC-04",
+            category="eos_os_junk",
+            severity="warning",
+            path=", ".join(os_junk_files[:5]),
+            summary=f"Found {len(os_junk_files)} benign OS metadata file(s) inside eos/: {', '.join(os_junk_files[:5])}",
+            recommendation=(
+                "Run `python3 eos/epic.py doctor --clean-junk` to remove OS metadata files inside `eos/` "
+                "(and consider adding `.DS_Store` to your global gitignore)."
+            ),
+            auto_fixable=True,
+            details={"files": os_junk_files},
+        )
+
+    for w in sec_report.get("warnings") or []:
+        _add(
+            code="DOC-04",
+            category="eos_hygiene",
+            severity="warning",
+            path="eos/",
+            summary=str(w),
+            recommendation="Inspect the file inside `eos/`; remove deprecated leftover files or re-run `install.py --upgrade`.",
+        )
+    for crit in sec_report.get("critical_findings") or []:
+        _add(
+            code="DOC-04",
+            category="security",
+            severity="error",
+            path=str(root),
+            summary=str(crit),
+            recommendation="Run `eos verify-repo --strict` and resolve all critical security/integrity findings before claiming cards.",
+        )
+
+    # 4. Legacy epic compatibility summary (DOC-05)
+    epic_summary: dict[str, Any] = {"epics_checked": 0, "epics_failing": 0, "failing": []}
+    if check_epics:
+        em = epic_mod
+        if em is None:
+            try:
+                import epic as _epic_mod  # type: ignore[import-not-found]
+                em = _epic_mod
+            except ImportError:
+                try:
+                    from . import epic as _epic_mod  # type: ignore[no-redef]
+                    em = _epic_mod
+                except ImportError:
+                    em = None
+        if em is not None:
+            try:
+                epics = em._iter_repo_epics_for_board(root)
+            except Exception:
+                epics = []
+            epic_summary["epics_checked"] = len(epics)
+            for ep in epics:
+                try:
+                    rep = em.validate(ep, strict=True)
+                except Exception as exc:
+                    epic_summary["epics_failing"] += 1
+                    epic_summary["failing"].append({"epic": ep.name, "errors": [str(exc)]})
+                    continue
+                if not rep.ok:
+                    epic_summary["epics_failing"] += 1
+                    epic_summary["failing"].append(
+                        {"epic": ep.name, "error_count": len(rep.errors), "sample": rep.errors[:3]}
+                    )
+            if epic_summary["epics_failing"] > 0:
+                sample_names = ", ".join(x["epic"] for x in epic_summary["failing"][:5])
+                _add(
+                    code="DOC-05",
+                    category="legacy_epics",
+                    severity="warning",
+                    path="specs/",
+                    summary=(
+                        f"{epic_summary['epics_failing']} of {epic_summary['epics_checked']} epic(s) "
+                        f"failed `validate --strict` ({sample_names})."
+                    ),
+                    recommendation=(
+                        "Run `python3 eos/epic.py validate --strict --epic <EPIC_DIR>` to inspect legacy epic errors."
+                    ),
+                    details={"failing": epic_summary["failing"][:10]},
+                )
+
+    errors = [f for f in findings if f["severity"] == "error"]
+    warnings = [f for f in findings if f["severity"] == "warning"]
+    actionable_count = len(errors) + len(warnings)
+
+    return {
+        "ok": len(errors) == 0,
+        "clean": actionable_count == 0,
+        "repo_root": str(root),
+        "installed_version": installed_ver,
+        "from_version": from_version,
+        "previous_seen_version": seen_rec.get("seen_version"),
+        "watermark_path": str(watermark_path(root)),
+        "counts": {
+            "errors": len(errors),
+            "warnings": len(warnings),
+            "actionable": actionable_count,
+            "applied_fixes": len(applied_fixes),
+        },
+        "applied_fixes": applied_fixes,
+        "missing_gitignore": missing_gi,
+        "os_junk_files": os_junk_files,
+        "skipped_global_paths": skipped_global,
+        "epic_summary": epic_summary,
+        "findings": findings,
+        "automation_tip": OPTIONAL_AUTOMATION_TIP,
+    }
+
+
+def check_post_upgrade_notice(
+    repo_root: Path | str,
+    *,
+    auto_ack_if_clean: bool = True,
+    global_home: Path | None = None,
+    trusted_manifest_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Return a concise post-upgrade notice dict if EOS upgraded on this machine and hygiene drift exists.
+
+    Fast-paths in <1ms when ``.eos-local/last_seen_eos_version.json`` already matches the
+    installed version, or when the repo does not vendor ``eos/epic.py``.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    if not (root / "eos" / "epic.py").is_file():
+        return None
+    installed_ver = detect_installed_eos_version(root)
+    seen_rec = load_seen_version(root)
+    prev_seen = str(seen_rec.get("seen_version") or "").strip()
+    if prev_seen == installed_ver:
+        return None
+
+    report = run_doctor(
+        root,
+        include_global=True,
+        check_epics=False,
+        global_home=global_home,
+        trusted_manifest_path=trusted_manifest_path,
+    )
+    actionable = int(report["counts"]["actionable"])
+    if actionable == 0:
+        if auto_ack_if_clean:
+            try:
+                ack_doctor_version(root, version=installed_ver, reason="auto_clean")
+            except OSError:
+                pass
+        return None
+
+    cats = sorted({str(f.get("category") or "hygiene") for f in report["findings"] if f.get("severity") in ("error", "warning")})
+    ver_span = f"v{prev_seen} -> v{installed_ver}" if prev_seen else f"v{installed_ver}"
+    banner_lines = [
+        f"⬆️ EOS POST-UPGRADE CHECK ({ver_span}): {actionable} hygiene item(s) need review ({', '.join(cats[:5])}).",
+        "   Run `python3 eos/epic.py doctor` to review with the owner before fixing, then `epic.py doctor --ack` to clear.",
+    ]
+    return {
+        "installed_version": installed_ver,
+        "previous_seen_version": prev_seen or None,
+        "actionable_count": actionable,
+        "categories": cats,
+        "banner_lines": banner_lines,
+        "command": "python3 eos/epic.py doctor",
+        "ack_command": "python3 eos/epic.py doctor --ack",
+    }
+
+
+def format_doctor_report(report: dict[str, Any]) -> str:
+    """Format a human- and agent-readable EOS Doctor & Post-Upgrade Checklist."""
+    ver_hdr = f"v{report['installed_version']}"
+    if report.get("from_version") and report["from_version"] != report["installed_version"]:
+        ver_hdr = f"v{report['from_version']} -> v{report['installed_version']}"
+    c = report["counts"]
+    lines = [
+        f"EOS Doctor ({ver_hdr}) — {report['repo_root']}",
+        f"Summary: {c['errors']} error(s), {c['warnings']} warning(s), {c['applied_fixes']} fix(es) applied",
+    ]
+    if report.get("applied_fixes"):
+        lines.append("")
+        lines.append("Applied fixes:")
+        for fx in report["applied_fixes"]:
+            lines.append(f"  [FIXED] {fx}")
+
+    if not report["findings"]:
+        lines.append("")
+        lines.append("OK: repository `.gitignore`, rules, `eos/` manifest, and epics look clean!")
+    else:
+        lines.append("")
+        lines.append("Post-Upgrade & Hygiene Findings (read-only — ask owner before modifying rules/files):")
+        for f in report["findings"]:
+            sev = str(f["severity"]).upper()
+            fix_tag = " [auto-fixable]" if f.get("auto_fixable") else ""
+            lines.append(f"  [{sev}] {f['code']} ({f['category']}) {f['path']}{fix_tag}")
+            lines.append(f"    Issue: {f['summary']}")
+            lines.append(f"    Fix:   {f['recommendation']}")
+
+    if report.get("missing_gitignore"):
+        lines.append("")
+        lines.append("Copy-ready .gitignore snippet (or run `python3 eos/epic.py doctor --fix-gitignore`):")
+        for pat in report["missing_gitignore"]:
+            lines.append(f"  {pat}")
+
+    if report.get("skipped_global_paths"):
+        lines.append("")
+        lines.append(
+            f"Note: skipped {len(report['skipped_global_paths'])} unreadable global rule path(s) "
+            f"(e.g. sandboxed PermissionError)."
+        )
+
+    lines.append("")
+    lines.append(
+        f"Reminder: If your local EOS Dashboard server (`epic.py site serve`) is running, "
+        f"restart it and reload your browser tab to pick up EOS v{report['installed_version']}."
+    )
+    lines.append(report["automation_tip"])
+    if c["actionable"] > 0:
+        lines.append(
+            "When finished reviewing/applying fixes, run `python3 eos/epic.py doctor --ack` "
+            "to silence the post-upgrade notice for this version on this machine."
+        )
+    return "\n".join(lines)
+
+
+__all__ = [
+    "OPTIONAL_AUTOMATION_TIP",
+    "REQUIRED_GITIGNORE_ENTRIES",
+    "WATERMARK_FILENAME",
+    "ack_doctor_version",
+    "check_post_upgrade_notice",
+    "detect_installed_eos_version",
+    "format_doctor_report",
+    "load_seen_version",
+    "parse_semver",
+    "run_doctor",
+    "watermark_path",
+]

@@ -310,6 +310,16 @@ def natural_key(s: str) -> tuple[Any, ...]:
     return tuple(int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s))
 
 
+_NUMERIC_STAGE_RE = re.compile(r"^S[1-9][0-9]*$")
+
+
+def _is_valid_stage(stage: Any, eff_stages: tuple[str, ...]) -> bool:
+    """Return True when ``stage`` is in ``eff_stages`` or a valid numeric ``S<N>`` stage (matching CARD_ID_RE)."""
+    if not isinstance(stage, str):
+        return False
+    return stage in eff_stages or bool(_NUMERIC_STAGE_RE.match(stage))
+
+
 def _effective_stages(repo_root: Path | None = None) -> tuple[str, ...]:
     try:
         return eos_config.all_stages(repo_root=repo_root)
@@ -1330,8 +1340,8 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         errs.append(f"{name}: id {cid!r} is not a card id (stage prefix {', '.join(eff_stages)}, then '-' and letters/digits)")
     if "title" in meta and (not isinstance(meta["title"], str) or not meta["title"].strip()):
         errs.append(f"{name}: title must be a non-empty string")
-    if "stage" in meta and meta["stage"] not in eff_stages:
-        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(eff_stages)}")
+    if "stage" in meta and not _is_valid_stage(meta["stage"], eff_stages):
+        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(eff_stages)} (or numeric S1..S99+)")
     if "status" in meta and meta["status"] not in STATUSES:
         errs.append(f"{name}: status {meta['status']!r} not in {', '.join(STATUSES)}")
     for k in LIST_KEYS:
@@ -1520,8 +1530,19 @@ def validate(
     if follow is None:
         follow = moved_follow(epic, cards)
 
+    eff_stages_for_val = _effective_stages(epic.repo_root or epic.root)
     for c in cards.values():
         rep.errors.extend(validate_card_schema(c, repo_root=epic.repo_root or epic.root))
+        if (
+            not c.error
+            and c.is_open
+            and c.stage
+            and c.stage not in eff_stages_for_val
+            and _NUMERIC_STAGE_RE.match(c.stage)
+        ):
+            rep.warnings.append(
+                f"{c.id}: open card uses high numeric stage {c.stage!r} (recommended S1..S7 for new epics; closed legacy epics with S8+ remain valid)"
+            )
     # A card whose History records a cleared agent has had its agent finish (`status --clear-agent`); it is not an undispatched card.
     no_agent = [c.id for c in cards.values() if not c.error and c.status == "in_progress" and not c.opt("agent")
                 and "; cleared agent " not in c.body]
@@ -8362,6 +8383,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cr.add_argument("--extra-file", dest="extra_files", action="append", default=[], help="additional rule file to scan (repeatable)")
     cr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    doc = sub.add_parser(
+        "doctor",
+        help="read-only post-upgrade & repository hygiene audit (.gitignore, stale repo/global rules, eos/ OS junk, legacy epics)",
+    )
+    doc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    doc.add_argument("--fix-gitignore", dest="fix_gitignore", action="store_true", help="opt-in: append missing EOS entries to .gitignore (never overwrites)")
+    doc.add_argument("--clean-junk", dest="clean_junk", action="store_true", help="opt-in: remove benign OS metadata files (.DS_Store, Thumbs.db, ._*) inside eos/")
+    doc.add_argument("--ack", action="store_true", help="record current EOS version in .eos-local/last_seen_eos_version.json to clear the post-upgrade notice on this machine")
+    doc.add_argument("--no-global", dest="no_global", action="store_true", help="skip scanning personal global IDE rule folders")
+    doc.add_argument("--no-epics", dest="no_epics", action="store_true", help="skip running validate --strict across repo epics")
+    doc.add_argument("--strict", action="store_true", help="exit 1 on warnings as well as errors")
+    doc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     sn = sub.add_parser(
         "sentinel",
         help="manage gitignored Swarm Chaining Sentinels (.eos-board/sentinels/<slug>.json) for sequential overnight/multi-chat handoffs",
@@ -8695,6 +8729,35 @@ def main(argv: list[str] | None = None) -> int:
                 print(_eos_rules_lint.format_lint_report(report))
             if args.strict:
                 return 0 if report["strict_ok"] else 1
+            return 0 if report["ok"] else 1
+        if args.cmd == "doctor":
+            import eos_doctor as _eos_doctor
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            report = _eos_doctor.run_doctor(
+                repo_root,
+                include_global=not bool(args.no_global),
+                check_epics=not bool(args.no_epics),
+                fix_gitignore=bool(args.fix_gitignore),
+                clean_junk=bool(args.clean_junk),
+                epic_mod=sys.modules[__name__],
+            )
+            if args.ack:
+                ack_rec = _eos_doctor.ack_doctor_version(repo_root, reason="cli_ack")
+                report["acknowledged"] = ack_rec
+            elif report.get("clean"):
+                try:
+                    report["acknowledged"] = _eos_doctor.ack_doctor_version(repo_root, reason="auto_clean")
+                except OSError:
+                    pass
+            if args.as_json:
+                print(json.dumps(report, indent=2))
+            else:
+                print(_eos_doctor.format_doctor_report(report))
+                if args.ack:
+                    print(f"Acknowledged EOS v{report['installed_version']} -> {report['watermark_path']}")
+            if args.strict:
+                return 0 if report["clean"] else 1
             return 0 if report["ok"] else 1
         if args.cmd == "orchestrator":
             import eos_orchestrator as _eos_orch
@@ -10193,6 +10256,15 @@ def main(argv: list[str] | None = None) -> int:
             eff_inbox_ready = load_effective_owner_inbox(epic, repo_root=repo_root, cfg=repo_cfg)
             banners = _format_active_banners(epic, repo_root=repo_root, eff_inbox=eff_inbox_ready)
             if not args.as_json:
+                try:
+                    import eos_doctor as _eos_doctor
+
+                    _pu_notice = _eos_doctor.check_post_upgrade_notice(repo_root)
+                    if _pu_notice:
+                        for _ln in _pu_notice.get("banner_lines") or []:
+                            print(_ln, file=sys.stderr)
+                except Exception:  # noqa: BLE001
+                    pass
                 for banner in banners:
                     print(banner)
                 try:

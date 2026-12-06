@@ -194,24 +194,43 @@ def _discover_repo_rule_files(repo_root: Path) -> list[Path]:
     return found
 
 
-def _discover_global_rule_files(home_dir: Path | None = None) -> list[Path]:
+def _discover_global_rule_files(
+    home_dir: Path | None = None,
+    *,
+    skipped: list[str] | None = None,
+) -> list[Path]:
     home = (home_dir or Path.home()).expanduser().resolve()
     candidates: list[Path] = []
     for single in (
         home / ".claude" / "CLAUDE.md",
         home / ".codex" / "AGENTS.md",
     ):
-        if _is_safe_regular_file(single):
-            candidates.append(single)
+        try:
+            if _is_safe_regular_file(single):
+                candidates.append(single)
+        except OSError as exc:
+            if skipped is not None:
+                skipped.append(f"{single} ({type(exc).__name__})")
     for folder in (
         home / ".gemini" / "config" / "rules",
         home / ".cursor" / "rules",
     ):
-        if folder.is_dir() and not folder.is_symlink():
-            for p in sorted(folder.glob("*")):
+        try:
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            entries = sorted(folder.glob("*"))
+        except OSError as exc:
+            if skipped is not None:
+                skipped.append(f"{folder} ({type(exc).__name__})")
+            continue
+        for p in entries:
+            try:
                 if p.suffix.lower() in (".md", ".mdc", ".txt") and _is_safe_regular_file(p):
                     if p.name not in _SKIP_EOS_SHIPPED_BASENAMES:
                         candidates.append(p)
+            except OSError as exc:
+                if skipped is not None:
+                    skipped.append(f"{p} ({type(exc).__name__})")
     return candidates
 
 
@@ -427,24 +446,63 @@ def _lint_single_file(
     return mentions_eos, char_count
 
 
+def _git_ignored_paths(repo_root: Path, rel_paths: list[str]) -> set[str]:
+    """Return the subset of ``rel_paths`` ignored by Git (empty set outside Git or on error)."""
+    if not rel_paths:
+        return set()
+    if not (repo_root / ".git").exists():
+        return set()
+    try:
+        import subprocess
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "check-ignore", "--stdin"],
+            input="\n".join(rel_paths) + "\n",
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if proc.returncode not in (0, 1):
+        return set()
+    return {line.strip().replace("\\", "/") for line in proc.stdout.splitlines() if line.strip()}
+
+
 def _lint_epic_and_spec_naming(repo_root: Path, findings: list[RuleLintFinding]) -> dict[str, Any]:
     """Inspect discovered epics for duplicate non-unique spec filenames or unkeyed epic directories."""
-    epics_found: list[Path] = []
-    skip_top = {".git", "node_modules", ".venv", "venv", "examples", "formal", "tests"}
+    raw_epics: list[Path] = []
+    skip_top = {
+        ".git",
+        "node_modules",
+        ".venv",
+        "venv",
+        "examples",
+        "formal",
+        "tests",
+        "backups",
+        "backup",
+        ".backups",
+    }
     for eos_dir in sorted(repo_root.rglob("_eos")):
-        if not eos_dir.is_dir() or eos_dir.is_symlink():
-            continue
         try:
+            if not eos_dir.is_dir() or eos_dir.is_symlink():
+                continue
             rel_parts = eos_dir.relative_to(repo_root).parts
-        except ValueError:
+        except (ValueError, OSError):
             continue
         if any(part in skip_top or part.startswith(".eos-") for part in rel_parts):
             continue
         if (eos_dir / "EPIC.md").is_file():
-            epics_found.append(eos_dir.parent)
+            raw_epics.append(eos_dir.parent)
+
+    epic_rel_map = {ep.relative_to(repo_root).as_posix(): ep for ep in raw_epics}
+    ignored_epics = _git_ignored_paths(repo_root, list(epic_rel_map.keys()))
+    epics_found = [ep for rel, ep in epic_rel_map.items() if rel not in ignored_epics]
 
     spec_basenames: dict[str, list[str]] = {}
     non_unique_epics: list[str] = []
+    raw_spec_rels: list[tuple[str, str]] = []
 
     for epic_dir in epics_found:
         rel_epic = epic_dir.relative_to(repo_root).as_posix()
@@ -454,9 +512,12 @@ def _lint_epic_and_spec_naming(repo_root: Path, findings: list[RuleLintFinding])
         if specs_sub.is_dir() and not specs_sub.is_symlink():
             for sp in sorted(specs_sub.glob("*.md")):
                 if sp.is_file() and not sp.is_symlink():
-                    spec_basenames.setdefault(sp.name.lower(), []).append(
-                        sp.relative_to(repo_root).as_posix()
-                    )
+                    raw_spec_rels.append((sp.name.lower(), sp.relative_to(repo_root).as_posix()))
+
+    ignored_specs = _git_ignored_paths(repo_root, [r for _, r in raw_spec_rels])
+    for lower_name, rel_sp in raw_spec_rels:
+        if rel_sp not in ignored_specs:
+            spec_basenames.setdefault(lower_name, []).append(rel_sp)
 
     for rel_epic in non_unique_epics:
         findings.append(
@@ -521,11 +582,28 @@ def lint_repo_rules(
         if mentions_eos:
             any_repo_mentions_eos = True
 
+    skipped_global_paths: list[str] = []
     if include_global:
-        for gp in _discover_global_rule_files(global_home):
+        for gp in _discover_global_rule_files(global_home, skipped=skipped_global_paths):
             disp = f"global:{gp.name}"
             scanned_files.append(disp)
             _lint_single_file(gp, display_path=disp, is_global=True, findings=findings)
+        for skipped_desc in skipped_global_paths:
+            findings.append(
+                RuleLintFinding(
+                    code="RL-09",
+                    severity="info",
+                    layer="L4_personal",
+                    file=skipped_desc,
+                    line=1,
+                    excerpt=skipped_desc,
+                    summary="Skipped unreadable global rule path (e.g. sandboxed PermissionError).",
+                    recommendation=(
+                        "Run `check-rules --include-global` outside a restricted sandbox if you "
+                        "want this personal rule directory audited."
+                    ),
+                )
+            )
 
     for ef in extra_files or []:
         ep = Path(ef).expanduser().resolve()
@@ -571,6 +649,7 @@ def lint_repo_rules(
         "strict_ok": len(errors) == 0 and len(warnings) == 0,
         "repo_root": str(root),
         "scanned_files": scanned_files,
+        "skipped_global_paths": skipped_global_paths,
         "epics_scanned": naming_stats["epics_scanned"],
         "counts": {
             "errors": len(errors),

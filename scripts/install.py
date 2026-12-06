@@ -312,10 +312,61 @@ def _write_manifest(target: Path) -> Path:
     return manifest_path
 
 
-def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
-    """Refuse upgrade if shipped files under ``target`` were locally customized."""
+def _detect_installed_version(target: Path) -> str:
+    """Detect the currently installed EOS version in ``target`` before upgrading."""
     manifest_path = target / MANIFEST_FILENAME
     if manifest_path.is_file():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            ver = str(data.get("eos_version") or "").strip()
+            if ver:
+                return ver
+        except (OSError, json.JSONDecodeError):
+            pass
+    ver_py = target / "eos_version.py"
+    if ver_py.is_file():
+        try:
+            m = re.search(
+                r'EOS_VERSION\s*=\s*["\']([^"\']+)["\']',
+                ver_py.read_text(encoding="utf-8", errors="replace"),
+            )
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    kb = target / "EOS_ASSISTANT_KNOWLEDGE.md"
+    if kb.is_file():
+        try:
+            m = re.search(
+                r"\*\*EOS Version:\*\*\s*`([^`]+)`",
+                kb.read_text(encoding="utf-8", errors="replace"),
+            )
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    return "pre-manifest"
+
+
+def _check_manifest_or_git_drift(
+    destination: Path,
+    target: Path,
+    *,
+    migrate_legacy: bool = False,
+) -> dict:
+    """Refuse upgrade if shipped files under ``target`` were locally customized.
+
+    Distinguishes valid pre-manifest installs (``eos/epic.py`` + ``eos/eos_repo_config.yaml``
+    with no ``EOS_MANIFEST.json``) from tampered manifest installs: clean multi-version
+    pre-manifest upgrades (where subsequent commits bumped ``eos_version.py`` /
+    ``EOS_ASSISTANT_KNOWLEDGE.md`` / ``EOS_AGENT_RULES.md`` with no uncommitted edits) and
+    explicit ``--migrate-legacy`` migrate cleanly while still blocking uncommitted edits and
+    active ``in_progress`` work cards.
+    """
+    manifest_path = target / MANIFEST_FILENAME
+    if manifest_path.exists():
+        if manifest_path.is_symlink():
+            raise ValueError(f"Refusing --upgrade: {manifest_path} is a symlink.")
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -344,7 +395,9 @@ def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
                 + "\n".join(f"  - eos/{p}" for p in drifted)
                 + "\nKeep fork customizations in separate modules, or pass --force to overwrite."
             )
-        return
+        return {"legacy_pre_manifest": False}
+
+    is_valid_legacy_install = (target / "epic.py").is_file() and (target / "eos_repo_config.yaml").is_file()
 
     # Pre-v0.7 install without EOS_MANIFEST.json: check git history for local edits to shipped eos/*.py files.
     try:
@@ -355,14 +408,14 @@ def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
             check=False,
         )
     except OSError:
-        return
+        return {"legacy_pre_manifest": is_valid_legacy_install}
     if top.returncode != 0 or not top.stdout.strip():
-        return
+        return {"legacy_pre_manifest": is_valid_legacy_install}
     git_root = Path(top.stdout.strip()).resolve()
     try:
         eos_rel = target.resolve().relative_to(git_root).as_posix()
     except ValueError:
-        return
+        return {"legacy_pre_manifest": is_valid_legacy_install}
 
     try:
         head_check = subprocess.run(
@@ -372,9 +425,9 @@ def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
             check=False,
         )
     except OSError:
-        return
+        return {"legacy_pre_manifest": is_valid_legacy_install}
     if head_check.returncode != 0 or not head_check.stdout.strip():
-        return
+        return {"legacy_pre_manifest": is_valid_legacy_install}
 
     log_proc = subprocess.run(
         ["git", "-C", str(git_root), "log", "-n", "25", "--format=COMMIT:%H", "--name-only", "--", eos_rel],
@@ -383,6 +436,7 @@ def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
         check=False,
     )
     commits_touching_py: list[str] = []
+    commit_files_in_eos: dict[str, set[str]] = {}
     touched_py_files: set[str] = set()
     cur_commit: str | None = None
     cur_has_py = False
@@ -393,11 +447,14 @@ def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
                 commits_touching_py.append(cur_commit)
             cur_commit = line[len("COMMIT:"):].strip()
             cur_has_py = False
+            commit_files_in_eos.setdefault(cur_commit, set())
             continue
         path_str = line.strip()
         if not path_str or not path_str.startswith(prefix):
             continue
         rel_in_eos = path_str[len(prefix):]
+        if cur_commit:
+            commit_files_in_eos.setdefault(cur_commit, set()).add(rel_in_eos)
         if _is_excluded_from_manifest(rel_in_eos) or not rel_in_eos.endswith(".py"):
             continue
         cur_has_py = True
@@ -421,13 +478,30 @@ def _check_manifest_or_git_drift(destination: Path, target: Path) -> None:
             if not _is_excluded_from_manifest(rel_in_eos) and rel_in_eos.endswith(".py"):
                 dirty_py.append(path_str)
 
-    if len(commits_touching_py) > 1 or dirty_py:
-        modified_list = sorted(touched_py_files | set(dirty_py))
+    if dirty_py:
         raise ValueError(
-            "Refusing --upgrade: EOS_MANIFEST.json is absent and git history shows local modifications to shipped eos/*.py files:\n"
-            + "\n".join(f"  - {p}" for p in modified_list)
-            + "\nKeep fork customizations in separate modules, or pass --force to overwrite and seed EOS_MANIFEST.json."
+            "Refusing --upgrade: EOS_MANIFEST.json is absent and working tree has uncommitted edits to shipped eos/*.py files:\n"
+            + "\n".join(f"  - {p}" for p in sorted(set(dirty_py)))
+            + "\nCommit or revert those edits, or pass --force to overwrite and seed EOS_MANIFEST.json."
         )
+
+    if len(commits_touching_py) > 1:
+        subsequent_commits = commits_touching_py[:-1]
+        looks_like_clean_upgrades = is_valid_legacy_install and all(
+            bool(
+                commit_files_in_eos.get(sha, set())
+                & {"eos_version.py", "EOS_ASSISTANT_KNOWLEDGE.md", "EOS_AGENT_RULES.md"}
+            )
+            for sha in subsequent_commits
+        )
+        if not looks_like_clean_upgrades and not migrate_legacy:
+            modified_list = sorted(touched_py_files)
+            raise ValueError(
+                "Refusing --upgrade: legacy pre-manifest EOS install (no EOS_MANIFEST.json) has multiple commits touching shipped eos/*.py files:\n"
+                + "\n".join(f"  - {p}" for p in modified_list)
+                + "\nIf these were prior EOS upgrades (not custom fork patches), pass --migrate-legacy to upgrade cleanly and seed EOS_MANIFEST.json (still protects active in_progress cards), or pass --force to overwrite local fork customizations."
+            )
+    return {"legacy_pre_manifest": is_valid_legacy_install}
 
 
 def _parse_front_matter_meta(card_path: Path) -> dict:
@@ -536,12 +610,21 @@ def install(destination, *, with_starter: bool = False, modules=()):
     return target
 
 
-def upgrade(destination, *, refresh_guide: bool = False, include_discipline: bool = True, modules=(), force: bool = False):
+def upgrade(
+    destination,
+    *,
+    refresh_guide: bool = False,
+    include_discipline: bool = True,
+    modules=(),
+    force: bool = False,
+    migrate_legacy: bool = False,
+):
     """Upgrade an existing ``<destination>/eos`` copy without touching project config or AGENTS.md.
 
     Refuses loudly unless ``force=True`` if shipped files were locally customized (detected via
     ``EOS_MANIFEST.json`` or pre-manifest git history) or if any non-ledger work card is
-    actively ``in_progress``.
+    actively ``in_progress``. Valid pre-manifest installs without custom edits (or with
+    ``migrate_legacy=True``) migrate cleanly and seed ``EOS_MANIFEST.json``.
 
     ``modules`` installs and enables optional modules (the only case in which the ``modules:`` line of
     ``eos_repo_config.yaml`` is added or rewritten); modules already in ``eos/modules/`` are refreshed either way.
@@ -552,8 +635,10 @@ def upgrade(destination, *, refresh_guide: bool = False, include_discipline: boo
     if not target.is_dir() or target.is_symlink():
         raise FileNotFoundError(f'Cannot upgrade: {target} does not exist. Run without --upgrade for a fresh install.')
 
+    from_version = _detect_installed_version(target)
+    drift_info = {"legacy_pre_manifest": not (target / MANIFEST_FILENAME).exists()}
     if not force:
-        _check_manifest_or_git_drift(destination, target)
+        drift_info = _check_manifest_or_git_drift(destination, target, migrate_legacy=migrate_legacy)
         active_cards = _find_active_in_progress_cards(destination)
         if active_cards:
             details = "\n".join(f"  - {epic_name}/{cid} (agent: {agent})" for epic_name, cid, agent in active_cards)
@@ -626,7 +711,15 @@ def upgrade(destination, *, refresh_guide: bool = False, include_discipline: boo
         updated.append('AGENTS.eos.example.md')
 
     manifest_path = _write_manifest(target)
-    return {'target': target, 'updated': updated, 'preserved': preserved, 'manifest': manifest_path}
+    return {
+        'target': target,
+        'from_version': from_version,
+        'to_version': EOS_VERSION,
+        'legacy_migration': bool(drift_info.get('legacy_pre_manifest')),
+        'updated': updated,
+        'preserved': preserved,
+        'manifest': manifest_path,
+    }
 
 
 if __name__ == '__main__':
@@ -634,6 +727,8 @@ if __name__ == '__main__':
     p.add_argument('--destination', type=Path, required=True)
     p.add_argument('--with-starter', action='store_true', help='on fresh install, also scaffold a 4-card onboarding epic at specs/EPIC_000_EOS and specs/EOS_HOME.md')
     p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
+    p.add_argument('--migrate-legacy', dest='migrate_legacy', action='store_true', help='with --upgrade, migrate a valid pre-manifest EOS install cleanly while still protecting active in_progress cards and tampered manifests')
+    p.add_argument('--fix-gitignore', dest='fix_gitignore', action='store_true', help='with --upgrade, append missing EOS local artifact patterns to <destination>/.gitignore')
     p.add_argument('--force', action='store_true', help='with --upgrade, proceed even if shipped files were locally modified or non-ledger cards are in_progress')
     p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.eos.example.md (never touches AGENTS.md)')
     p.add_argument('--with-discipline', action='store_true', help='deprecated no-op (EPIC_DEVELOPMENT_DISCIPLINE.md is now installed/updated by default on --upgrade)')
@@ -650,14 +745,34 @@ if __name__ == '__main__':
                 include_discipline=not args.skip_discipline,
                 modules=args.with_module,
                 force=args.force,
+                migrate_legacy=args.migrate_legacy,
             )
             for n in _resolve_modules(args.with_module):
                 print(f"Module {n} installed and enabled. Add this line to the repo's agent instructions "
                       f"(AGENTS.md / CLAUDE.md / .cursor/rules):\n  {MODULE_POINTERS[n]}")
+            leg_tag = " [legacy pre-manifest migration -> seeded EOS_MANIFEST.json]" if res.get('legacy_migration') else ""
             print(
-                f"Upgraded {res['target']}: {len(res['updated'])} updated, "
+                f"Upgraded {res['target']} ({res['from_version']} -> v{res['to_version']}){leg_tag}: "
+                f"{len(res['updated'])} updated, "
                 f"{len(res['preserved'])} project files preserved ({', '.join(res['preserved']) or 'none'})."
             )
+            print(
+                f"Reminder: If your local EOS Dashboard server (`epic.py site serve`) is running, "
+                f"restart it and reload your browser tab so the new v{res['to_version']} UI & backend take effect."
+            )
+            try:
+                import eos_doctor  # noqa: E402
+                doc_report = eos_doctor.run_doctor(
+                    args.destination,
+                    include_global=True,
+                    check_epics=True,
+                    fix_gitignore=args.fix_gitignore,
+                    from_version=res['from_version'],
+                )
+                print("")
+                print(eos_doctor.format_doctor_report(doc_report))
+            except Exception as exc:  # noqa: BLE001
+                print(f"Note: post-upgrade doctor check skipped ({exc}); run `python3 eos/epic.py doctor` manually.")
         else:
             result = install(args.destination, with_starter=args.with_starter, modules=args.with_module)
             extra = ' and starter onboarding epic specs/EPIC_000_EOS' if args.with_starter else ''
@@ -667,5 +782,10 @@ if __name__ == '__main__':
             dest_resolved = Path(args.destination).expanduser().resolve()
             if not any((p / '.git').exists() for p in (dest_resolved, *dest_resolved.parents)):
                 print('WARNING: Target directory is not inside a Git repository. EOS requires Git—run `git init` before using EOS in production.')
+            try:
+                import eos_doctor  # noqa: E402
+                print(eos_doctor.OPTIONAL_AUTOMATION_TIP)
+            except Exception:  # noqa: BLE001
+                pass
     except (OSError, ValueError) as exc:
         p.exit(1, str(exc) + '\n')

@@ -96,7 +96,15 @@ _HIGH_RISK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "environment secret file reference (.env)",
-        re.compile(r"(?:^|[\s\"'`(/=])\.env(?:\.[A-Za-z0-9_-]+)?(?=$|[\s\"'`):;,])"),
+        re.compile(
+            r"(?:"
+            r"\b(?:cat|head|tail|less|more|grep|egrep|fgrep|rg|awk|sed|source|curl|wget|base64|printenv|scp|rsync|cp|mv|tar|zip|eval|strings|xxd|od|hexdump)\b[^\n]{0,160}"
+            r"|(?:^|[;&|]\s*)\.\s+[^\n]{0,80}"
+            r"|<\s*"
+            r"|\bopen\s*\(\s*[\"'][^\n\"']{0,80}"
+            r")(?:\./|[A-Za-z0-9_./~-]+/)?\.env(?!(?:\.(?:example|sample|template|dist|schema))\b)(?:\.[A-Za-z0-9_-]+)?(?=$|[\s\"'`):;,|&>])",
+            re.IGNORECASE | re.MULTILINE,
+        ),
     ),
     (
         "base64 decode command (base64 -d/--decode)",
@@ -324,10 +332,13 @@ def scan_suspicious_content(
                 break
 
     # 2. Path-like tokens inside text body
+    _SAFE_ENV_TEMPLATES = frozenset({".env.example", ".env.sample", ".env.template", ".env.dist", ".env.schema"})
     if clean_text and effective_protected:
         for tok in _PATH_TOKEN_RE.findall(clean_text):
             cleaned_tok = tok.lstrip("\"'").rstrip(".,:;*\"'")
             if not cleaned_tok or cleaned_tok in (".", "..", "/"):
+                continue
+            if PurePosixPath(_normalize_rel_path(cleaned_tok)).name.lower() in _SAFE_ENV_TEMPLATES:
                 continue
             for pat in effective_protected:
                 if _matches_protected_pattern(cleaned_tok, str(pat)):
