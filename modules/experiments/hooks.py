@@ -12,7 +12,10 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import experiments  # noqa: E402
+try:
+    from . import experiments  # noqa: E402
+except ImportError:
+    import experiments  # noqa: E402
 
 MODULE_NAME = experiments.MODULE_NAME
 EXTRA_STAGES = experiments.EXTRA_STAGES

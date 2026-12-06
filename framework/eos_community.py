@@ -699,6 +699,21 @@ def apply_contributor(
     resolved_cid = str(raw_cid or "").strip()
     resolved_ctext = str(raw_ctext or "").strip()
     with eos_board.board_lock(root) as bdir:
+        rev_tokens, rev_fps = eos_board._collect_revoked_identities_unlocked(bdir)
+        is_revoked = eos_board._is_identity_revoked(
+            rev_tokens,
+            rev_fps,
+            handle=clean_gh,
+            github_username=norm_gh,
+            uid=norm_gh,
+            ssh_key_fingerprint=ssh_fp,
+        )
+        if is_revoked:
+            pop_gate = evaluate_community_membership_gate("revoked", "none", "apply", "unsigned")
+            if pop_gate == "deny_revoked":
+                raise CommunityPolicyError(
+                    f"Applicant @{clean_gh} (key {ssh_fp}) is revoked and cannot apply to this team"
+                )
         data = _load_applications_unlocked(bdir)
         challenges = data["challenges"]
         chal_rec: dict[str, Any] | None = None
@@ -737,15 +752,31 @@ def apply_contributor(
             verifier_fn=verifier_fn,
         )
         pop_gate = evaluate_community_membership_gate(
-            "unknown",
+            "revoked" if is_revoked else "unknown",
             "none",
             "apply",
             "signed" if pop_result.get("verified") else "unsigned",
         )
+        if pop_gate == "deny_revoked":
+            raise CommunityPolicyError(
+                f"Applicant @{clean_gh} (key {ssh_fp}) is revoked and cannot apply to this team"
+            )
         if pop_gate != "allow":
             raise CommunityAuthError("SSH proof-of-possession required for contributor application")
     else:
         pop_result = {"verified": False, "method": "disabled"}
+        pop_gate = evaluate_community_membership_gate(
+            "revoked" if is_revoked else "unknown",
+            "none",
+            "apply",
+            "signed",
+        )
+        if pop_gate == "deny_revoked":
+            raise CommunityPolicyError(
+                f"Applicant @{clean_gh} (key {ssh_fp}) is revoked and cannot apply to this team"
+            )
+        if pop_gate != "allow":
+            raise CommunityPolicyError("Contributor application rejected by membership policy gate")
 
     suspicious_warnings = eos_security.scan_suspicious_content(
         "\n".join(part for part in (clean_gh, clean_hw, clean_exp, clean_stmt) if part)
@@ -776,6 +807,19 @@ def apply_contributor(
     record["fenced_summary"] = fence_application(record)
 
     with eos_board.board_lock(root) as bdir:
+        rev_tokens_2, rev_fps_2 = eos_board._collect_revoked_identities_unlocked(bdir)
+        if eos_board._is_identity_revoked(
+            rev_tokens_2,
+            rev_fps_2,
+            handle=clean_gh,
+            github_username=norm_gh,
+            uid=norm_gh,
+            ssh_key_fingerprint=ssh_fp,
+        ):
+            evaluate_community_membership_gate("revoked", "none", "apply", "unsigned")
+            raise CommunityPolicyError(
+                f"Applicant @{clean_gh} (key {ssh_fp}) is revoked and cannot apply to this team"
+            )
         data = _load_applications_unlocked(bdir)
         apps = data["applications"]
         challenges = data["challenges"]
@@ -886,6 +930,27 @@ def accept_application(
             raise CommunityPolicyError(f"Actor {actor_handle!r} (role={actor_role!r}) cannot accept applications")
         if gate != "allow" or st != "pending":
             raise CommunityError(f"Application {clean_id!r} cannot be accepted (status={st!r})")
+
+        app_gh = str(app.get("github_handle") or "").strip()
+        app_fp = str(app.get("ssh_key_fingerprint") or "").strip()
+        if not app_fp and app.get("ssh_pub_key"):
+            app_fp = eos_board.compute_ssh_key_fingerprint(str(app["ssh_pub_key"]))
+        rev_tokens, rev_fps = eos_board._collect_revoked_identities_unlocked(bdir)
+        if eos_board._is_identity_revoked(
+            rev_tokens,
+            rev_fps,
+            handle=app_gh,
+            github_username=app_gh,
+            uid=app_gh,
+            ssh_key_fingerprint=app_fp,
+        ) or (
+            handle
+            and eos_board._is_identity_revoked(rev_tokens, rev_fps, handle=handle, uid=handle)
+        ):
+            evaluate_community_membership_gate("revoked", eff_app_state, "accept", "signed")
+            raise CommunityPolicyError(
+                f"Applicant @{app_gh or clean_id} (key {app_fp}) is revoked and cannot be accepted"
+            )
 
     eff_role = str(role or app.get("role_requested") or comm_cfg["default_role"]).strip().lower()
     if eff_role not in VALID_APPLICATION_ROLES:
@@ -1174,6 +1239,8 @@ def leave_team(
         reg = eos_board._load_user_registry_unlocked(bdir)
         users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
         reg_dirty = False
+        leave_gh = str(ident.get("github_username") or "").strip()
+        leave_fp = str(ident.get("ssh_key_fingerprint") or "").strip()
         for _uk, urec in users_map.items():
             if not isinstance(urec, dict):
                 continue
@@ -1184,6 +1251,10 @@ def leave_team(
                 urec["status"] = "left"
                 urec["revoked"] = True
                 urec["left_at"] = now_str
+                if not leave_gh and urec.get("github_username"):
+                    leave_gh = str(urec["github_username"]).strip()
+                if not leave_fp and urec.get("ssh_key_fingerprint"):
+                    leave_fp = str(urec["ssh_key_fingerprint"]).strip()
                 reg_dirty = True
         if reg_dirty:
             eos_board._save_user_registry_unlocked(bdir, reg)
@@ -1209,17 +1280,31 @@ def leave_team(
             for entry in (ctrl.get("revoked_members") or [])
             if isinstance(entry, dict) and str(entry.get("handle") or "").strip().lower() != local_handle.lower()
         ]
-        revoked_list.append(
-            {
-                "uid": local_uid,
-                "handle": local_handle,
-                "revoked_at": now_str,
-                "reason": f"voluntary_leave: {clean_reason}",
-            }
-        )
+        leave_rev_entry: dict[str, Any] = {
+            "uid": local_uid,
+            "handle": local_handle,
+            "revoked_at": now_str,
+            "reason": f"voluntary_leave: {clean_reason}",
+        }
+        if leave_gh:
+            leave_rev_entry["github_username"] = leave_gh
+        if leave_fp:
+            leave_rev_entry["ssh_key_fingerprint"] = leave_fp
+        revoked_list.append(leave_rev_entry)
         ctrl["revoked_members"] = revoked_list
         ctrl["updated_at"] = now_str
         eos_board._save_control_unlocked(bdir, ctrl)
+
+        # Sweep any open invites for the departing member
+        inv_data = eos_board._load_invites_unlocked(bdir)
+        sweep_fps = {leave_fp} if leave_fp else set()
+        if eos_board._sweep_revoked_invites_map(
+            inv_data["invites"],
+            leave_tokens | ({leave_gh.lstrip("@").lower()} if leave_gh else set()),
+            sweep_fps,
+            now_str=now_str,
+        ):
+            eos_board._save_invites_unlocked(bdir, inv_data)
 
     # 3. Post departure notice on board BEFORE revoking local identity (best-effort)
     try:

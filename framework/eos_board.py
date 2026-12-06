@@ -5024,11 +5024,148 @@ def _revoked_tokens_from_control(control: dict[str, Any] | None) -> set[str]:
     for item in control.get("revoked_members") or []:
         if not isinstance(item, dict):
             continue
-        for key in ("uid", "handle"):
-            val = str(item.get(key) or "").strip().lower()
+        for key in ("uid", "handle", "github_username", "github_handle"):
+            val = str(item.get(key) or "").strip().lstrip("@").lower()
             if val:
                 tokens.add(val)
     return tokens
+
+
+def _revoked_fingerprints_from_control(control: dict[str, Any] | None) -> set[str]:
+    if not isinstance(control, dict):
+        return set()
+    fps: set[str] = set()
+    for item in control.get("revoked_members") or []:
+        if not isinstance(item, dict):
+            continue
+        fp = str(item.get("ssh_key_fingerprint") or "").strip()
+        if fp:
+            fps.add(fp)
+    return fps
+
+
+def _collect_revoked_identities_unlocked(
+    bdir: Path,
+    *,
+    control: dict[str, Any] | None = None,
+    users_reg: dict[str, Any] | None = None,
+) -> tuple[set[str], set[str]]:
+    """Return ``(revoked_tokens_lower, revoked_ssh_fingerprints)`` from control.json and users.json."""
+    ctrl = control if control is not None else _load_control_unlocked(bdir)
+    reg = users_reg if users_reg is not None else _load_user_registry_unlocked(bdir)
+    tokens = _revoked_tokens_from_control(ctrl)
+    fingerprints = _revoked_fingerprints_from_control(ctrl)
+    users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
+
+    def _user_tokens(rec_uid: str, rec: dict[str, Any]) -> set[str]:
+        out: set[str] = set()
+        for val in (
+            rec_uid,
+            rec.get("uid"),
+            rec.get("handle"),
+            rec.get("github_username"),
+            rec.get("github_handle"),
+            *(rec.get("aliases") or []),
+            *(rec.get("previous_handles") or []),
+        ):
+            tok = str(val or "").strip().lstrip("@").lower()
+            if tok:
+                out.add(tok)
+        return out
+
+    for rec_uid, rec in users_map.items():
+        if not isinstance(rec, dict):
+            continue
+        is_rev = bool(rec.get("revoked")) or str(rec.get("status") or "").strip().lower() in ("revoked", "left")
+        if is_rev:
+            tokens.update(_user_tokens(str(rec_uid), rec))
+            fp = str(rec.get("ssh_key_fingerprint") or "").strip()
+            if fp:
+                fingerprints.add(fp)
+
+    if tokens:
+        for rec_uid, rec in users_map.items():
+            if not isinstance(rec, dict):
+                continue
+            rec_toks = _user_tokens(str(rec_uid), rec)
+            if rec_toks & tokens:
+                tokens.update(rec_toks)
+                fp = str(rec.get("ssh_key_fingerprint") or "").strip()
+                if fp:
+                    fingerprints.add(fp)
+    return tokens, fingerprints
+
+
+def _is_identity_revoked(
+    tokens: set[str],
+    fingerprints: set[str],
+    *,
+    handle: str | None = None,
+    github_username: str | None = None,
+    uid: str | None = None,
+    ssh_key_fingerprint: str | None = None,
+) -> bool:
+    for val in (handle, github_username, uid):
+        tok = str(val or "").strip().lstrip("@").lower()
+        if tok and tok in tokens:
+            return True
+    fp = str(ssh_key_fingerprint or "").strip()
+    if fp and fp in fingerprints:
+        return True
+    return False
+
+
+def _sweep_revoked_invites_map(
+    invites_map: dict[str, dict[str, Any]],
+    revoked_tokens: set[str],
+    revoked_fps: set[str],
+    *,
+    now_str: str | None = None,
+    revoked_by: str | None = None,
+) -> int:
+    """Sweep any ``pending`` or ``join_requested`` invite for a revoked identity to ``revoked``."""
+    if not revoked_tokens and not revoked_fps:
+        return 0
+    swept = 0
+    ts = now_str or _utc_iso()
+    for inv_id, inv_rec in list(invites_map.items()):
+        if not isinstance(inv_rec, dict):
+            continue
+        st = str(inv_rec.get("status") or "").strip().lower()
+        if st not in ("pending", "join_requested"):
+            continue
+        inv_fp = str(inv_rec.get("ssh_key_fingerprint") or "").strip()
+        if not inv_fp and inv_rec.get("ssh_pub_key"):
+            try:
+                inv_fp = compute_ssh_key_fingerprint(str(inv_rec["ssh_pub_key"]))
+            except Exception:
+                inv_fp = ""
+        matched = _is_identity_revoked(
+            revoked_tokens,
+            revoked_fps,
+            handle=inv_rec.get("handle"),
+            github_username=inv_rec.get("github_username"),
+            uid=inv_rec.get("handle"),
+            ssh_key_fingerprint=inv_fp,
+        ) or (
+            bool(inv_rec.get("redeemed_handle"))
+            and _is_identity_revoked(
+                revoked_tokens,
+                revoked_fps,
+                handle=inv_rec.get("redeemed_handle"),
+                uid=inv_rec.get("redeemed_handle"),
+            )
+        )
+        if matched:
+            updated = dict(inv_rec)
+            updated["status"] = "revoked"
+            if not updated.get("revoked_at"):
+                updated["revoked_at"] = ts
+            if revoked_by and not updated.get("revoked_by"):
+                updated["revoked_by"] = revoked_by
+            invites_map[inv_id] = updated
+            swept += 1
+    return swept
 
 
 def _is_record_from_revoked(
@@ -6225,6 +6362,12 @@ def _sync_per_user_refs(
                             elif cur_st == "pending" and inv_st == "join_requested":
                                 invites_map[inv_id] = dict(inv_rec)
 
+                    # Sweep pending/join_requested invites matching any merged revocation before processing user shards
+                    ctrl_rev_tokens, ctrl_rev_fps = _collect_revoked_identities_unlocked(
+                        bdir, control=local_control, users_reg=users_reg
+                    )
+                    _sweep_revoked_invites_map(invites_map, ctrl_rev_tokens, ctrl_rev_fps)
+
                     # Process leader moderation receipts from refs/eos/control
                     for mk, mitem in r_mods.items():
                         st = str(mitem.get("approval_state") or "").strip().lower()
@@ -6375,6 +6518,28 @@ def _sync_per_user_refs(
                             continue
                         if str(inv_rec.get("token_hash") or "") != str(cur_inv.get("token_hash") or ""):
                             continue
+                        cur_fp = str(cur_inv.get("ssh_key_fingerprint") or "").strip()
+                        if not cur_fp and inv_rec.get("ssh_pub_key"):
+                            try:
+                                cur_fp = compute_ssh_key_fingerprint(str(inv_rec["ssh_pub_key"]))
+                            except Exception:
+                                cur_fp = ""
+                        if _is_identity_revoked(
+                            revoked_tokens,
+                            _revoked_fingerprints_from_control(local_control),
+                            handle=cur_inv.get("handle"),
+                            github_username=cur_inv.get("github_username"),
+                            uid=cur_inv.get("handle"),
+                            ssh_key_fingerprint=cur_fp,
+                        ):
+                            invites_map[inv_id] = {**cur_inv, "status": "revoked", "revoked_at": _utc_iso()}
+                            attempt_quarantine.append({
+                                "kind": "revoked_member_invite_join",
+                                "ref": logical_ref,
+                                "invite_id": inv_id,
+                                "reason": "Invite target is revoked in control.revoked_members",
+                            })
+                            continue
                         updated_inv = dict(cur_inv)
                         updated_inv["status"] = "join_requested"
                         if inv_rec.get("ssh_pub_key"):
@@ -6441,6 +6606,10 @@ def _sync_per_user_refs(
                 _save_verified_refs_unlocked(bdir, verified_refs_data)
                 final_verified_refs = dict(verified_refs_map)
 
+            final_rev_tokens, final_rev_fps = _collect_revoked_identities_unlocked(
+                bdir, control=local_control, users_reg=users_reg
+            )
+            _sweep_revoked_invites_map(invites_map, final_rev_tokens, final_rev_fps)
             local_invites_data["invites"] = invites_map
             _save_invites_unlocked(bdir, local_invites_data)
             local_mod["items"] = mod_items
@@ -7085,6 +7254,18 @@ def create_invite(
     if clean_fp:
         record["ssh_key_fingerprint"] = clean_fp
     with board_lock(root) as bdir:
+        rev_tokens, rev_fps = _collect_revoked_identities_unlocked(bdir)
+        if _is_identity_revoked(
+            rev_tokens,
+            rev_fps,
+            handle=eff_handle,
+            github_username=clean_gh,
+            uid=eff_handle,
+            ssh_key_fingerprint=clean_fp,
+        ):
+            raise InviteError(
+                f"Refusing to create invite for revoked member @{clean_gh} (handle={eff_handle!r})"
+            )
         data = _load_invites_unlocked(bdir)
         data["invites"][invite_id] = record
         _save_invites_unlocked(bdir, data)
@@ -7266,6 +7447,29 @@ def redeem_invite(
 
         expected_fp = str(inv.get("ssh_key_fingerprint") or payload.get("fp") or "").strip()
         actual_fp = compute_ssh_key_fingerprint(clean_ssh) if clean_ssh else ""
+
+        rev_tokens, rev_fps = _collect_revoked_identities_unlocked(bdir)
+        if _is_identity_revoked(
+            rev_tokens,
+            rev_fps,
+            handle=inv.get("handle"),
+            github_username=inv.get("github_username"),
+            uid=inv.get("handle"),
+            ssh_key_fingerprint=expected_fp or actual_fp,
+        ) or _is_identity_revoked(
+            rev_tokens,
+            rev_fps,
+            handle=handle or inv.get("redeemed_handle"),
+            github_username=clean_gh_override,
+            uid=handle,
+            ssh_key_fingerprint=actual_fp,
+        ):
+            inv["status"] = "revoked"
+            inv["revoked_at"] = _utc_iso(now)
+            invites[invite_id] = inv
+            _save_invites_unlocked(bdir, data)
+            raise InviteError(f"Invite {invite_id!r} cannot be redeemed: target member is revoked")
+
         if expected_fp:
             if not clean_ssh:
                 raise InviteError(
@@ -7401,6 +7605,30 @@ def accept_invite_join(
                 _save_invites_unlocked(bdir, data)
                 raise InviteError(f"Invite {clean_id!r} has expired")
 
+        inv_fp = str(inv.get("ssh_key_fingerprint") or "").strip()
+        if not inv_fp and inv.get("ssh_pub_key"):
+            try:
+                inv_fp = compute_ssh_key_fingerprint(str(inv["ssh_pub_key"]))
+            except Exception:
+                inv_fp = ""
+        rev_tokens, rev_fps = _collect_revoked_identities_unlocked(bdir)
+        if _is_identity_revoked(
+            rev_tokens,
+            rev_fps,
+            handle=inv.get("redeemed_handle") or inv.get("handle"),
+            github_username=inv.get("github_username"),
+            uid=inv.get("redeemed_handle") or inv.get("handle"),
+            ssh_key_fingerprint=inv_fp,
+        ) or (
+            inv.get("handle")
+            and _is_identity_revoked(rev_tokens, rev_fps, handle=inv.get("handle"), uid=inv.get("handle"))
+        ):
+            inv["status"] = "revoked"
+            inv["revoked_at"] = now_str
+            invites[clean_id] = inv
+            _save_invites_unlocked(bdir, data)
+            raise InviteError(f"Invite {clean_id!r} cannot be accepted: target member is revoked")
+
         eff_handle = eos_config.validate_handle(str(inv.get("redeemed_handle") or inv.get("handle") or ""))
         eff_uid = eff_handle
         inv["status"] = "accepted"
@@ -7413,7 +7641,7 @@ def accept_invite_join(
         users = reg["users"]
         if eff_uid not in users:
             _check_handle_collisions(eff_handle, self_uid=eff_uid, reg_users=users, team_cfg=team_cfg)
-            users[eff_uid] = {
+            user_rec: dict[str, Any] = {
                 "uid": eff_uid,
                 "handle": eff_handle,
                 "display_name": eff_handle,
@@ -7424,6 +7652,9 @@ def accept_invite_join(
                 "created_at": now_str,
                 "updated_at": now_str,
             }
+            if inv_fp:
+                user_rec["ssh_key_fingerprint"] = inv_fp
+            users[eff_uid] = user_rec
             _save_user_registry_unlocked(bdir, reg)
 
         ssh_pub = str(inv.get("ssh_pub_key") or "").strip()
@@ -7490,25 +7721,69 @@ def revoke_member(
         target_uid = str(
             (team_member or {}).get("uid") or (reg_member or {}).get("uid") or eff_target_handle
         ).strip()
-        target_tokens = {clean_target.lower(), eff_target_handle.lower(), target_uid.lower()}
+        target_tokens = {clean_target.lstrip("@").lower(), eff_target_handle.lstrip("@").lower(), target_uid.lower()}
         for src in (team_member, reg_member):
             if isinstance(src, dict):
+                gh_val = str(src.get("github_username") or src.get("github_handle") or "").strip().lstrip("@").lower()
+                if gh_val:
+                    target_tokens.add(gh_val)
                 for val in (*(src.get("aliases") or []), *(src.get("previous_handles") or [])):
                     s = str(val or "").strip().lower()
                     if s:
                         target_tokens.add(s)
         target_tokens.discard("")
 
+        inv_data = _load_invites_unlocked(bdir)
+        target_fps: set[str] = set()
+        target_gh = str((reg_member or {}).get("github_username") or "").strip()
+        if isinstance(reg_member, dict) and reg_member.get("ssh_key_fingerprint"):
+            target_fps.add(str(reg_member["ssh_key_fingerprint"]).strip())
+        for inv_rec in inv_data["invites"].values():
+            if not isinstance(inv_rec, dict):
+                continue
+            inv_toks = {
+                str(inv_rec.get("handle") or "").strip().lstrip("@").lower(),
+                str(inv_rec.get("redeemed_handle") or "").strip().lstrip("@").lower(),
+                str(inv_rec.get("github_username") or "").strip().lstrip("@").lower(),
+            } - {""}
+            if inv_toks & target_tokens:
+                if not target_gh and inv_rec.get("github_username"):
+                    target_gh = str(inv_rec["github_username"]).strip()
+                if inv_rec.get("ssh_key_fingerprint"):
+                    target_fps.add(str(inv_rec["ssh_key_fingerprint"]).strip())
+
+        reg_dirty = False
+        users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
+        for _uk, urec in users_map.items():
+            if not isinstance(urec, dict):
+                continue
+            utoks = {
+                str(urec.get("uid") or "").strip().lower(),
+                str(urec.get("handle") or "").strip().lstrip("@").lower(),
+                str(urec.get("github_username") or "").strip().lstrip("@").lower(),
+            } - {""}
+            if utoks & target_tokens:
+                urec["status"] = "revoked"
+                urec["revoked"] = True
+                urec["revoked_at"] = now_str
+                reg_dirty = True
+        if reg_dirty:
+            _save_user_registry_unlocked(bdir, reg)
+
         ctrl = _load_control_unlocked(bdir)
         new_epoch = int(ctrl.get("pause_epoch") or 0) + 1
         prev_id = str(ctrl.get("control_id") or "")
-        rev_entry = {
+        rev_entry: dict[str, Any] = {
             "uid": target_uid,
             "handle": eff_target_handle,
             "revoked_at": now_str,
             "revoked_by": actor_handle,
             "reason": clean_reason,
         }
+        if target_gh:
+            rev_entry["github_username"] = target_gh
+        if target_fps:
+            rev_entry["ssh_key_fingerprint"] = sorted(target_fps)[0]
         existing_rev = [
             r
             for r in (ctrl.get("revoked_members") or [])
@@ -7527,19 +7802,15 @@ def revoke_member(
         })
         _save_control_unlocked(bdir, ctrl)
 
-        # Revoke any open invites for this handle/uid
-        inv_data = _load_invites_unlocked(bdir)
-        inv_dirty = False
-        for inv_id, inv_rec in inv_data["invites"].items():
-            ih = str(inv_rec.get("handle") or "").strip().lower()
-            irh = str(inv_rec.get("redeemed_handle") or "").strip().lower()
-            ist = str(inv_rec.get("status") or "").strip().lower()
-            if ist in ("pending", "join_requested") and (ih in target_tokens or irh in target_tokens):
-                inv_rec["status"] = "revoked"
-                inv_rec["revoked_by"] = actor_handle
-                inv_rec["revoked_at"] = now_str
-                inv_dirty = True
-        if inv_dirty:
+        # Revoke any open invites for this handle/uid/github/fingerprint
+        swept_cnt = _sweep_revoked_invites_map(
+            inv_data["invites"],
+            target_tokens,
+            target_fps,
+            now_str=now_str,
+            revoked_by=actor_handle,
+        )
+        if swept_cnt:
             _save_invites_unlocked(bdir, inv_data)
 
         # Strip target key lines from allowed_signers and bust verified_refs cache

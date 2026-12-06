@@ -940,3 +940,74 @@ def test_p18_locked_paths_blocked_for_smart_architect_and_empty_lean_file_on_don
     epic_mod.render_epic(ep)
     rep_ok = epic_mod.validate(ep, strict=True)
     assert rep_ok.errors == [], rep_ok.errors
+
+
+def test_p2_02_direct_locked_spec_edit_fails_audit_and_validate_with_require_human(tmp_path: Path) -> None:
+    # 1. Non-git temp directory must not crash dirty-locked detection or audit_lean_project
+    nongit = tmp_path / "nongit_lean"
+    nongit.mkdir()
+    (nongit / "TargetStmt.lean").write_text("theorem t : True := by trivial\n", encoding="utf-8")
+    assert lean_audit.detect_dirty_locked_lean_paths(nongit) == []
+    nongit_res = lean_audit.audit_lean_project(nongit)
+    assert nongit_res["ok"] is True
+    assert nongit_res["protected_spec_touched"] is False
+
+    # 2. Clean committed git repo passes both `lean audit --strict` and `validate --strict`
+    repo, ep, lean_dir = _init_lean_repo(tmp_path, name="p2_02_repo", goal_theorems=["Demo.MainTheorem"])
+    _write_3layer_project(lean_dir, with_dead_branch=False, with_sorry=False)
+    lean_dag.sync_lean_cards(ep, goals=["Demo.MainTheorem"], repo_root=repo)
+    epic_mod.render_epic(ep)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "commit clean 3-layer lean project")
+
+    assert epic_mod.main(["lean", "audit", "--repo", str(repo), "--strict"]) == 0
+    assert epic_mod.validate(ep, strict=True).errors == []
+
+    # 3. Direct edit to locked TargetStmt.lean on disk (not in any card owns_paths, no D-* decision)
+    stmt_path = lean_dir / "TargetStmt.lean"
+    stmt_path.write_text(
+        "import CoreDefs\n"
+        "namespace Demo\n"
+        "abbrev TargetProp (n : Nat) : Prop := n = n\n"
+        "end Demo\n",
+        encoding="utf-8",
+    )
+
+    # audit_lean_project + audit_lean_file reflect protected_spec_touched=True and require_human
+    proj_res = lean_audit.audit_lean_project(repo)
+    assert proj_res["ok"] is False
+    assert proj_res["protected_spec_touched"] is True
+    assert proj_res["audit_gate_decision"] == "require_human"
+    assert "formal/lean/TargetStmt.lean" in proj_res["unapproved_locked_paths"]
+    assert any(f["rule"] == "protected_spec_edit" for f in proj_res["protected_spec_findings"])
+
+    file_res = lean_audit.audit_lean_file(stmt_path, repo_root=repo, locked=True)
+    assert file_res["ok"] is False
+    assert file_res["protected_spec_touched"] is True
+    assert file_res["audit_gate_decision"] == "require_human"
+
+    # Both `lean audit --strict` and `validate --strict` MUST FAIL
+    assert epic_mod.main(["lean", "audit", "--repo", str(repo), "--strict"]) == 1
+    rep_dirty = epic_mod.validate(ep, strict=True)
+    assert any(
+        "TargetStmt.lean" in e and "require_human" in e
+        for e in rep_dirty.errors
+    ), rep_dirty.errors
+
+    # 4. Recording an explicit D-YYYYMMDD-NN approval in DECISIONS.md unblocks the gate
+    dec_path = ep.eos / "DECISIONS.md"
+    dec_text = dec_path.read_text(encoding="utf-8")
+    dec_path.write_text(
+        dec_text.rstrip()
+        + "\n\n## D-20261206-03 — Approve TargetStmt.lean interface update\n\n"
+        + "- **date/time (ET):** 2026-12-06 13:00\n"
+        + "- **by:** Project Owner\n"
+        + "- **decision:** Approve edit to formal/lean/TargetStmt.lean.\n"
+        + "- **verbatim:** none recorded\n"
+        + "- **rationale:** Regression test for explicit D-YYYYMMDD-NN authorization.\n"
+        + "- **supersedes:** []\n"
+        + "- **source:** unit test\n",
+        encoding="utf-8",
+    )
+    assert epic_mod.main(["lean", "audit", "--repo", str(repo), "--strict"]) == 0
+    assert epic_mod.validate(ep, strict=True).errors == []

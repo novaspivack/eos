@@ -12,7 +12,10 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import relations  # noqa: E402
+try:
+    from . import relations  # noqa: E402
+except ImportError:
+    import relations  # noqa: E402
 
 #: Card front-matter keys this module allows (lists of references).
 CARD_KEYS = relations.RELATIONS

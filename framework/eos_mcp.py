@@ -1944,7 +1944,7 @@ def _tool_skeptic_audit(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
 
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (9 tools) ----
+        # ---- Tier: read (13 tools) ----
         McpToolSpec(
             name="eos_overview",
             tier="read",

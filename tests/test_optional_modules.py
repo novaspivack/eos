@@ -1016,3 +1016,46 @@ def test_ops_modern_tokens_and_snapshot_masks_title_org_addresses(tmp_path: Path
     assert "[REDACTED_TOKEN]" in row["title"]
     assert "[REDACTED_SSN]" in row["org"]
     assert "[REDACTED_EMAIL]" in row["org"]
+
+
+def test_p1_02_multi_repo_module_hook_isolation(tmp_path: Path) -> None:
+    eos_config.clear_module_hook_cache()
+    for stale_key in [k for k in list(sys.modules) if k in ("experiments", "lean_audit", "lean_dag") or k.startswith("eos_module_")]:
+        sys.modules.pop(stale_key, None)
+
+    repo_a = tmp_path / "repoA"
+    repo_b = tmp_path / "repoB"
+    for label, repo in (("repoA", repo_a), ("repoB", repo_b)):
+        (repo / "eos" / "modules" / "experiments").mkdir(parents=True, exist_ok=True)
+        (repo / "eos" / "eos_repo_config.yaml").write_text(
+            f"repo_id: {label}\nmodules:\n  - experiments\n",
+            encoding="utf-8",
+        )
+        (repo / "eos" / "modules" / "experiments" / "hooks.py").write_text(
+            (ROOT / "modules" / "experiments" / "hooks.py").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        (repo / "eos" / "modules" / "experiments" / "experiments.py").write_text(
+            "from __future__ import annotations\n"
+            "from typing import Any\n"
+            "MODULE_NAME = 'experiments'\n"
+            "EXTRA_STAGES = ('EX',)\n"
+            "CARD_SCHEMA = {}\n"
+            "def validate(epic: Any, cards: dict, rep: Any) -> None:\n"
+            "    return None\n"
+            "def register_cli(subparsers: Any, common_parent: Any) -> None:\n"
+            "    return None\n"
+            "def site_snapshot(repo_root: Any) -> dict[str, Any]:\n"
+            f"    return {{'repo_marker': '{label}', 'repo_root': str(repo_root)}}\n",
+            encoding="utf-8",
+        )
+
+    hooks_a = dict(eos_config.module_hooks_by_name(repo_root=repo_a))["experiments"]
+    hooks_b = dict(eos_config.module_hooks_by_name(repo_root=repo_b))["experiments"]
+
+    assert hooks_a is not hooks_b
+    assert hooks_a.experiments is not hooks_b.experiments
+    assert hooks_a.__package__ != hooks_b.__package__
+    assert hooks_a.site_snapshot(repo_a)["repo_marker"] == "repoA"
+    assert hooks_b.site_snapshot(repo_b)["repo_marker"] == "repoB"
+    assert "experiments" not in sys.modules

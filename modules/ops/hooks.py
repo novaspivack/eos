@@ -12,7 +12,10 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import ops  # noqa: E402
+try:
+    from . import ops  # noqa: E402
+except ImportError:
+    import ops  # noqa: E402
 
 MODULE_NAME = ops.MODULE_NAME
 CARD_SCHEMA = ops.CARD_SCHEMA

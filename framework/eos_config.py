@@ -495,12 +495,21 @@ def module_hooks_by_name(
             _verify_module_manifest_sha256(folder, name)
             import importlib.util
             import sys as _sys
+            import types as _types
             dir_hash = hashlib.sha256(resolved_folder.encode("utf-8")).hexdigest()[:10]
-            mod_ident = f"eos_module_{name}_{dir_hash}_hooks"
+            pkg_name = f"eos_module_{name}_{dir_hash}"
+            if pkg_name not in _sys.modules:
+                pkg = _types.ModuleType(pkg_name)
+                pkg.__path__ = [resolved_folder]
+                pkg.__package__ = pkg_name
+                pkg.__file__ = str(folder / "__init__.py")
+                _sys.modules[pkg_name] = pkg
+            mod_ident = f"{pkg_name}.hooks"
             spec = importlib.util.spec_from_file_location(mod_ident, folder / "hooks.py")
             if spec is None or spec.loader is None:
                 raise EosConfigError(f"Could not create module spec for {name!r} at {folder / 'hooks.py'}")
             mod = importlib.util.module_from_spec(spec)
+            mod.__package__ = pkg_name
             _sys.modules[mod_ident] = mod
             spec.loader.exec_module(mod)  # type: ignore[union-attr]
             if not getattr(mod, "MODULE_NAME", None):

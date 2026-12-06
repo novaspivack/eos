@@ -30,7 +30,10 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import lean_dag  # noqa: E402
+try:
+    from . import lean_dag  # noqa: E402
+except ImportError:
+    import lean_dag  # noqa: E402
 import eos_trust  # noqa: E402
 
 STANDARD_AXIOMS: frozenset[str] = frozenset({"propext", "Classical.choice", "Quot.sound"})
@@ -791,7 +794,7 @@ def audit_lean_file(
     allow_tactic_dirs: tuple[str, ...] | list[str] | None = None,
     stmt_signatures: dict[str, str] | None = None,
     locked: bool = False,
-    protected_spec_touched: bool = False,
+    protected_spec_touched: bool | None = None,
     sandboxed: bool | None = None,
 ) -> dict[str, Any]:
     """Audit a single ``.lean`` file for soundness cheats, vacuity, and unused premises."""
@@ -815,9 +818,18 @@ def audit_lean_file(
         has_allowlisted_tactic=has_allowlisted_tactic,
     )
     eff_sandboxed = bool(eos_trust.detect_sandbox_environment().get("is_sandboxed")) if sandboxed is None else bool(sandboxed)
-    eff_protected = bool(protected_spec_touched or (locked and any(v.get("rule") == "signature_drift" for v in vacuity_errors)))
+    dirty_locked = False
+    if protected_spec_touched is None and locked and repo_root is not None:
+        locked_pats = lean_dag.configured_locked_patterns(root)
+        dirty_set = set(detect_dirty_locked_lean_paths(root, locked_patterns=locked_pats))
+        auth_set = _authorized_locked_lean_paths(root, locked_patterns=locked_pats)
+        dirty_locked = lean_dag._normalize_rel(rel) in (dirty_set - auth_set)
+    eff_protected = bool(
+        (protected_spec_touched if protected_spec_touched is not None else dirty_locked)
+        or (locked and any(v.get("rule") == "signature_drift" for v in vacuity_errors))
+    )
     gate_decision = evaluate_lean_proof_audit_gate(ax_cls, mp_flag, eff_protected, eff_sandboxed)
-    ok = gate_decision != "reject_cheat" and not soundness and not vacuity_errors
+    ok = gate_decision != "reject_cheat" and not eff_protected and not soundness and not vacuity_errors
     return {
         "ok": ok,
         "file": rel,
@@ -826,8 +838,221 @@ def audit_lean_file(
         "soundness_findings": soundness,
         "vacuity_findings": vac_res["vacuity"],
         "unused_premises": vac_res["unused_premises"],
+        "protected_spec_touched": eff_protected,
         "audit_gate_decision": gate_decision,
     }
+
+
+_DECISION_HEADING_RE = re.compile(r"^##\s+(D-\d{8}-\d{2,})\b(.*)$")
+_APPROVAL_INTENT_RE = re.compile(
+    r"\b(?:approv|allow|authoriz|permit|unlock|modify|edit|update|amend|touch)\w*\b",
+    re.IGNORECASE,
+)
+
+
+def detect_dirty_locked_lean_paths(
+    repo_root: Path | str,
+    *,
+    locked_patterns: tuple[str, ...] | list[str] | None = None,
+) -> list[str]:
+    """Return sorted repo-relative paths of modified/staged locked Lean files (``[]`` for non-git dirs)."""
+    root = Path(repo_root).expanduser().resolve()
+    locked_pats = (
+        tuple(locked_patterns)
+        if locked_patterns is not None
+        else lean_dag.configured_locked_patterns(root)
+    )
+    try:
+        top_proc = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if top_proc.returncode != 0:
+        return []
+    toplevel = Path(top_proc.stdout.decode("utf-8", errors="replace").strip()).resolve()
+
+    dirty: set[str] = set()
+
+    def _record_raw_path(raw_p: str) -> None:
+        if not raw_p:
+            return
+        try:
+            rel_p = (toplevel / raw_p).resolve().relative_to(root).as_posix()
+        except ValueError:
+            rel_p = lean_dag._normalize_rel(raw_p)
+        if rel_p.endswith(".lean") and lean_dag.is_locked_lean_path(rel_p, locked_pats):
+            dirty.add(lean_dag._normalize_rel(rel_p))
+
+    try:
+        st_proc = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain=v1", "-z", "--", "."],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        st_proc = None
+    if st_proc is not None and st_proc.returncode == 0:
+        tokens = st_proc.stdout.decode("utf-8", errors="replace").split("\0")
+        idx = 0
+        while idx < len(tokens):
+            entry = tokens[idx]
+            idx += 1
+            if len(entry) < 4:
+                continue
+            xy = entry[:2]
+            raw_path = entry[3:]
+            if xy in ("??", "!!"):
+                continue
+            _record_raw_path(raw_path)
+            if ("R" in xy or "C" in xy) and idx < len(tokens):
+                _record_raw_path(tokens[idx])
+                idx += 1
+
+    try:
+        df_proc = subprocess.run(
+            ["git", "-C", str(root), "diff", "--name-only", "-z", "HEAD", "--", "."],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        df_proc = None
+    if df_proc is not None and df_proc.returncode == 0:
+        for raw_p in df_proc.stdout.decode("utf-8", errors="replace").split("\0"):
+            _record_raw_path(raw_p)
+
+    return sorted(dirty)
+
+
+def _iter_eos_dirs(repo_root: Path, epic: Any | None = None) -> list[Path]:
+    if epic is not None and getattr(epic, "eos", None) is not None:
+        return [Path(epic.eos)]
+    eos_dirs: list[Path] = []
+    skip = {".git", ".lake", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", "__pycache__", "examples", "node_modules"}
+    seen: set[Path] = set()
+    for base in (repo_root / "specs", repo_root / "internal" / "specs"):
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, _ in os.walk(base, followlinks=False):
+            cur = Path(dirpath)
+            eos_cand = cur / "_eos"
+            if (eos_cand / "DECISIONS.md").is_file():
+                res = eos_cand.resolve()
+                if res not in seen:
+                    seen.add(res)
+                    eos_dirs.append(eos_cand)
+                dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                continue
+            dirnames[:] = [d for d in dirnames if d not in skip]
+    return eos_dirs
+
+
+def _parse_decisions_sections(dec_path: Path) -> dict[str, str]:
+    if not dec_path.is_file():
+        return {}
+    sections: dict[str, list[str]] = {}
+    cur_id: str | None = None
+    for line in dec_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = _DECISION_HEADING_RE.match(line.strip())
+        if m:
+            cur_id = m.group(1).strip()
+            sections[cur_id] = [line]
+        elif cur_id is not None:
+            sections[cur_id].append(line)
+    return {did: "\n".join(lines) for did, lines in sections.items()}
+
+
+def _parse_card_front_matter_lists(card_path: Path) -> tuple[str, list[str], list[str], str]:
+    """Extract (status, decisions, owns_paths, lean_file) from card YAML front matter without external deps."""
+    try:
+        raw = card_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ("", [], [], "")
+    lines = raw.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ("", [], [], "")
+    fm_lines: list[str] = []
+    for ln in lines[1:]:
+        if ln.strip() == "---":
+            break
+        fm_lines.append(ln)
+    fm_text = "\n".join(fm_lines)
+    try:
+        import yaml  # type: ignore[import-untyped]
+        loaded = yaml.safe_load(fm_text)
+        if isinstance(loaded, dict):
+            st = str(loaded.get("status") or "").strip().lower()
+            decs = [str(d).strip() for d in (loaded.get("decisions") or []) if str(d).strip()]
+            owns = [str(p).strip() for p in (loaded.get("owns_paths") or []) if str(p).strip()]
+            lf = str(loaded.get("lean_file") or "").strip()
+            return (st, decs, owns, lf)
+    except Exception:
+        pass
+    return ("", [], [], "")
+
+
+def _authorized_locked_lean_paths(
+    repo_root: Path,
+    *,
+    epic: Any | None = None,
+    locked_patterns: tuple[str, ...] | list[str] | None = None,
+) -> set[str]:
+    """Return normalized locked Lean paths explicitly authorized by a ``D-YYYYMMDD-NN`` decision."""
+    root = Path(repo_root).expanduser().resolve()
+    locked_pats = (
+        tuple(locked_patterns)
+        if locked_patterns is not None
+        else lean_dag.configured_locked_patterns(root)
+    )
+    authorized: set[str] = set()
+    dec_id_re = re.compile(r"^D-\d{8}-\d{2,}$")
+
+    for eos_dir in _iter_eos_dirs(root, epic=epic):
+        dec_sections = _parse_decisions_sections(eos_dir / "DECISIONS.md")
+        if not dec_sections:
+            continue
+        valid_ids = set(dec_sections.keys())
+
+        # 1. Card-linked authorization: card has valid D-YYYYMMDD-NN in DECISIONS.md and owns the path
+        work_dir = eos_dir / "work"
+        if work_dir.is_dir():
+            for md_file in sorted(work_dir.glob("*.md")):
+                st, decs, owns, lf = _parse_card_front_matter_lists(md_file)
+                if st in ("dropped", "moved"):
+                    continue
+                if not any(dec_id_re.match(d) and d in valid_ids for d in decs):
+                    continue
+                for p in [*owns, *([lf] if lf else [])]:
+                    norm_p = lean_dag._normalize_rel(p)
+                    if norm_p and lean_dag.is_locked_lean_path(norm_p, locked_pats):
+                        authorized.add(norm_p)
+
+        # 2. Direct DECISIONS.md approval referencing a dirty locked path or filename with approval intent
+        lean_root_dir = lean_dag.detect_lean_root(root)
+        cand_locked: list[str] = []
+        if lean_root_dir.is_dir():
+            for lf_path in sorted(lean_root_dir.rglob("*.lean")):
+                if ".lake" in lf_path.parts:
+                    continue
+                try:
+                    rel_p = lean_dag._normalize_rel(lf_path.relative_to(root).as_posix())
+                except ValueError:
+                    continue
+                if lean_dag.is_locked_lean_path(rel_p, locked_pats):
+                    cand_locked.append(rel_p)
+        for _did, sec_text in dec_sections.items():
+            if not _APPROVAL_INTENT_RE.search(sec_text):
+                continue
+            for rel_p in cand_locked:
+                if rel_p in sec_text or Path(rel_p).name in sec_text:
+                    authorized.add(rel_p)
+
+    return authorized
 
 
 def audit_lean_project(
@@ -837,10 +1062,12 @@ def audit_lean_project(
     lean_root: Path | str | None = None,
     allow_tactic_dirs: tuple[str, ...] | list[str] | None = None,
     run_lake: bool = False,
+    epic: Any | None = None,
 ) -> dict[str, Any]:
     """Run full soundness, vacuity, unused-premise, load-bearing reachability, and optional lake axiom audit."""
     root = Path(repo_root).expanduser().resolve()
     lean_cfg = lean_dag._load_lean_config(root)
+    locked_pats = lean_dag.configured_locked_patterns(root)
     eff_goals = list(goals) if goals is not None else [str(g) for g in (lean_cfg.get("goal_theorems") or [])]
     eff_goals = [g.strip() for g in eff_goals if str(g).strip()]
     eff_tactic_dirs = (
@@ -890,11 +1117,29 @@ def audit_lean_project(
         non_standard_axioms=non_std_axioms,
         has_allowlisted_tactic=has_allowlisted_tactic,
     )
-    protected_touched = any(v.get("rule") == "signature_drift" for v in vacuity_errors)
+    dirty_locked_paths = detect_dirty_locked_lean_paths(root, locked_patterns=locked_pats)
+    authorized_locked = _authorized_locked_lean_paths(root, epic=epic, locked_patterns=locked_pats)
+    unapproved_locked_paths = [p for p in dirty_locked_paths if p not in authorized_locked]
+    protected_spec_findings: list[dict[str, Any]] = [
+        {
+            "file": p,
+            "rule": "protected_spec_edit",
+            "severity": "error",
+            "message": (
+                f"{p}: frozen interface modified directly without an explicit human D-YYYYMMDD-NN decision "
+                "(require_human)"
+            ),
+        }
+        for p in unapproved_locked_paths
+    ]
+    protected_touched = bool(unapproved_locked_paths) or any(
+        v.get("rule") == "signature_drift" for v in vacuity_errors
+    )
     eff_sandboxed = bool(eos_trust.detect_sandbox_environment().get("is_sandboxed"))
     gate_decision = evaluate_lean_proof_audit_gate(ax_cls, mp_flag, protected_touched, eff_sandboxed)
     ok = (
         gate_decision != "reject_cheat"
+        and not protected_touched
         and not dag.module_cycles
         and not dag.decl_cycles
         and not soundness_findings
@@ -916,6 +1161,10 @@ def audit_lean_project(
         "soundness_findings": soundness_findings,
         "vacuity_findings": vacuity_findings,
         "unused_premises": unused_premises,
+        "protected_spec_touched": protected_touched,
+        "dirty_locked_paths": dirty_locked_paths,
+        "unapproved_locked_paths": unapproved_locked_paths,
+        "protected_spec_findings": protected_spec_findings,
         "load_bearing_decls": load_bearing_decls,
         "dead_branch_decls": dead_branch_decls,
         "lake_axioms": lake_report,
@@ -1115,6 +1364,7 @@ __all__ = [
     "audit_lean_file",
     "audit_lean_project",
     "check_axioms_with_lake",
+    "detect_dirty_locked_lean_paths",
     "evaluate_lean_proof_audit_gate",
     "prune_dead_branches",
     "scan_lean_soundness",

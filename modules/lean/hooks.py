@@ -18,8 +18,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-import lean_audit  # noqa: E402
-import lean_dag  # noqa: E402
+try:
+    from . import lean_audit  # noqa: E402
+    from . import lean_dag  # noqa: E402
+except ImportError:
+    import lean_audit  # noqa: E402
+    import lean_dag  # noqa: E402
 
 MODULE_NAME = "lean"
 EXTRA_STAGES: tuple[str, ...] = ("LN",)
@@ -143,6 +147,21 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
         if len(owners) >= 2:
             ids = ", ".join(o.id for o in owners)
             rep.errors.append(f"lean: multiple open prover cards claim lean_file {lf!r}: {ids}")
+
+    # Direct / dirty locked-interface edits on disk without an explicit D-YYYYMMDD-NN decision
+    dirty_locked = lean_audit.detect_dirty_locked_lean_paths(repo_root, locked_patterns=locked_pats)
+    if dirty_locked:
+        authorized_locked = lean_audit._authorized_locked_lean_paths(
+            repo_root,
+            epic=epic,
+            locked_patterns=locked_pats,
+        )
+        for p in dirty_locked:
+            if p not in authorized_locked:
+                rep.errors.append(
+                    f"lean: frozen interface path {p!r} has uncommitted/direct modifications without an explicit "
+                    "human D-YYYYMMDD-NN decision (require_human)"
+                )
 
 
 def card_kg_edges(epic_name: str, card_id: str, meta: dict[str, Any]) -> list[dict[str, str]]:
@@ -352,16 +371,20 @@ def _handle_lean_sync(args: Any, epic_mod: Any) -> int:
 
 
 def _handle_lean_audit(args: Any, epic_mod: Any) -> int:
-    root, _ep = _resolve_repo_and_epic(args, epic_mod)
+    root, ep = _resolve_repo_and_epic(args, epic_mod)
     goals = _parse_goals_arg(args.goals)
     res = lean_audit.audit_lean_project(
         root,
         goals=goals,
         lean_root=args.lean_root,
         run_lake=bool(args.lake),
+        epic=ep,
     )
-    strict_ok = bool(res["ok"]) and (
-        not args.strict or (not res["vacuity_findings"] and not res["unused_premises"])
+    strict_ok = (
+        bool(res["ok"])
+        and res.get("audit_gate_decision") != "reject_cheat"
+        and not res.get("protected_spec_touched")
+        and (not args.strict or (not res["vacuity_findings"] and not res["unused_premises"]))
     )
     res["strict_ok"] = strict_ok
     if args.as_json:
@@ -369,6 +392,8 @@ def _handle_lean_audit(args: Any, epic_mod: Any) -> int:
     else:
         for sf in res["soundness_findings"]:
             print(f"ERROR: {sf['message']}")
+        for pf in res.get("protected_spec_findings") or []:
+            print(f"ERROR: {pf['message']}")
         for vf in res["vacuity_findings"]:
             lvl = "ERROR" if vf.get("severity") == "error" or args.strict else "WARN"
             print(f"{lvl}: {vf['message']}")
@@ -378,7 +403,8 @@ def _handle_lean_audit(args: Any, epic_mod: Any) -> int:
         print(
             f"{'OK' if strict_ok else 'FAILED'}: lean audit ({res['file_count']} files, "
             f"{res['decl_count']} decls, sorry={res['total_sorry']}, "
-            f"soundness_errors={len(res['soundness_findings'])}, vacuity={len(res['vacuity_findings'])})"
+            f"soundness_errors={len(res['soundness_findings'])}, vacuity={len(res['vacuity_findings'])}, "
+            f"audit_gate_decision={res.get('audit_gate_decision')})"
         )
     return 0 if strict_ok else 1
 

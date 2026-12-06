@@ -726,3 +726,169 @@ def test_p1_6_p1_11_p2_13_public_module_schema_leader_leave_and_widget_csp(tmp_p
     assert 'http-equiv="Content-Security-Policy"' in embed_html
     widget_js = (FRAMEWORK / "site_assets" / "eos-widget.js").read_text(encoding="utf-8")
     assert "/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)" in widget_js
+
+
+def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Path) -> None:
+    # 1. Cross-checkout sync_board sweeps pending & join_requested invites for revoked members
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+
+    alice_repo = _make_community_repo(tmp_path, "alice_checkout", applications_enabled=True, multi_user=True)
+    _git(alice_repo, "remote", "add", "origin", str(bare))
+    _git(alice_repo, "push", "-u", "origin", "main")
+
+    checkout_a = tmp_path / "checkout_a"
+    subprocess.run(["git", "clone", str(bare), str(checkout_a)], check=True, capture_output=True)
+    _git(checkout_a, "config", "user.name", "Alice Clone")
+    _git(checkout_a, "config", "user.email", "alice@example.com")
+
+    bob_pub = _make_ed25519_pub(b"R", "bob@example.com")
+    bob_fp = eos_board.compute_ssh_key_fingerprint(bob_pub)
+
+    # Checkout A mints two invites for bob (one remains pending, one reaches join_requested)
+    inv_pending = eos_board.create_invite(
+        checkout_a,
+        github_username="bob-gh",
+        handle="bob",
+        by_handle="alice",
+        ssh_key_fingerprint=bob_fp,
+    )
+    inv_join_req = eos_board.create_invite(
+        checkout_a,
+        github_username="bob-gh",
+        handle="bob",
+        by_handle="alice",
+        ssh_key_fingerprint=bob_fp,
+    )
+    eos_board.redeem_invite(
+        checkout_a,
+        inv_join_req["invite_uri"],
+        ssh_pub_key=bob_pub,
+        allow_unverified_repo=True,
+    )
+
+    # Meanwhile Leader on alice_repo revokes bob and pushes refs/eos/control
+    eos_board.revoke_member(alice_repo, "bob", by_handle="alice", reason="Removed from project")
+    eos_board.sync_git_ref(alice_repo, user_handle="alice", verify_signatures=False)
+
+    # Checkout A pulls refs/eos/control -> sync_board MUST sweep both invites to "revoked"
+    eos_board.sync_git_ref(checkout_a, user_handle="alice", pull_only=True, verify_signatures=False)
+    invites_after = {inv["invite_id"]: inv for inv in eos_board.list_invites(checkout_a, include_expired=True)}
+    assert invites_after[inv_pending["invite_id"]]["status"] == "revoked"
+    assert invites_after[inv_join_req["invite_id"]]["status"] == "revoked"
+
+    # Replaying redeem_invite or accept_invite_join on swept invites MUST fail closed
+    with pytest.raises(eos_board.InviteError):
+        eos_board.redeem_invite(checkout_a, inv_pending["invite_uri"], ssh_pub_key=bob_pub, allow_unverified_repo=True)
+    with pytest.raises(eos_board.InviteError):
+        eos_board.accept_invite_join(checkout_a, inv_join_req["invite_id"], by_handle="alice")
+
+    # 2. Direct create_invite / redeem_invite / accept_invite_join fail closed when member is revoked
+    #    even if an unswept invite record is sitting in local invites.json
+    with pytest.raises(eos_board.InviteError, match="revoked"):
+        eos_board.create_invite(
+            alice_repo,
+            github_username="bob-gh",
+            handle="bob",
+            by_handle="alice",
+            ssh_key_fingerprint=bob_fp,
+        )
+
+    # Seed an unswept pending invite for carol, then mark carol revoked via users.json (revoked: True)
+    carol_pub = _make_ed25519_pub(b"C", "carol@example.com")
+    carol_fp = eos_board.compute_ssh_key_fingerprint(carol_pub)
+    inv_carol = eos_board.create_invite(
+        alice_repo,
+        github_username="carol-gh",
+        handle="carol",
+        by_handle="alice",
+        ssh_key_fingerprint=carol_fp,
+    )
+    eos_board.register_user_handle(alice_repo, "carol", uid="carol", role="member")
+    with eos_board.board_lock(alice_repo) as bdir:
+        reg = eos_board._load_user_registry_unlocked(bdir)
+        reg["users"]["carol"]["revoked"] = True
+        reg["users"]["carol"]["github_username"] = "carol-gh"
+        reg["users"]["carol"]["ssh_key_fingerprint"] = carol_fp
+        eos_board._save_user_registry_unlocked(bdir, reg)
+
+    with pytest.raises(eos_board.InviteError, match="revoked"):
+        eos_board.redeem_invite(alice_repo, inv_carol["invite_uri"], ssh_pub_key=carol_pub, allow_unverified_repo=True)
+
+    # Even if an invite reached join_requested before revocation, accept_invite_join refuses & sweeps it
+    inv_dan_pub = _make_ed25519_pub(b"D", "dan@example.com")
+    inv_dan = eos_board.create_invite(
+        alice_repo,
+        github_username="dan-gh",
+        handle="dan",
+        by_handle="alice",
+    )
+    eos_board.redeem_invite(alice_repo, inv_dan["invite_uri"], ssh_pub_key=inv_dan_pub, allow_unverified_repo=True)
+    with eos_board.board_lock(alice_repo) as bdir:
+        ctrl = eos_board._load_control_unlocked(bdir)
+        ctrl["revoked_members"].append({"uid": "dan", "handle": "dan", "revoked_at": "2026-12-06T00:00:00Z"})
+        eos_board._save_control_unlocked(bdir, ctrl)
+    with pytest.raises(eos_board.InviteError, match="revoked"):
+        eos_board.accept_invite_join(alice_repo, inv_dan["invite_id"], by_handle="alice")
+    signers_file = alice_repo / "eos" / "allowed_signers"
+    if signers_file.is_file():
+        assert "dan " not in signers_file.read_text(encoding="utf-8")
+
+    # 3. accept_application rejects an applicant who became revoked after submitting
+    eve_pub = _make_ed25519_pub(b"E", "eve@example.com")
+    eve_fp = eos_board.compute_ssh_key_fingerprint(eve_pub)
+    chal = eos_community.issue_application_challenge(alice_repo, github_handle="eve-gh")
+    eve_app = eos_community.apply_contributor(
+        alice_repo,
+        github_handle="eve-gh",
+        ssh_pub_key=eve_pub,
+        challenge_id=chal["challenge_id"],
+        ssh_signature="sig",
+        statement="Help with proofs",
+        verifier_fn=lambda **_kw: True,
+    )
+    with eos_board.board_lock(alice_repo) as bdir:
+        ctrl = eos_board._load_control_unlocked(bdir)
+        ctrl["revoked_members"].append({
+            "uid": "eve-local",
+            "handle": "eve-local",
+            "github_username": "eve-gh",
+            "ssh_key_fingerprint": eve_fp,
+            "revoked_at": "2026-12-06T00:00:00Z",
+        })
+        eos_board._save_control_unlocked(bdir, ctrl)
+    with pytest.raises(eos_community.CommunityPolicyError, match="revoked"):
+        eos_community.accept_application(alice_repo, eve_app["application_id"], by_handle="alice")
+
+    # 4. apply_contributor with require_ssh_pop: false MUST STILL run gate and reject revoked applicant
+    no_pop_repo = _make_community_repo(tmp_path, "no_pop_revoked", applications_enabled=True, multi_user=True)
+    cfg_path = no_pop_repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8").replace("require_ssh_pop: true", "require_ssh_pop: false"),
+        encoding="utf-8",
+    )
+    eos_board.revoke_member(no_pop_repo, "bob", by_handle="alice", reason="Revoked before apply")
+    with pytest.raises(eos_community.CommunityPolicyError, match="revoked"):
+        eos_community.apply_contributor(
+            no_pop_repo,
+            github_handle="bob",
+            ssh_pub_key=bob_pub,
+            statement="Trying to re-enter without PoP",
+        )
+    # Matching by SSH key fingerprint under a fresh GitHub handle also fails closed
+    with eos_board.board_lock(no_pop_repo) as bdir:
+        ctrl = eos_board._load_control_unlocked(bdir)
+        ctrl["revoked_members"].append({
+            "uid": "old-key-user",
+            "handle": "old-key-user",
+            "ssh_key_fingerprint": eve_fp,
+            "revoked_at": "2026-12-06T00:00:00Z",
+        })
+        eos_board._save_control_unlocked(bdir, ctrl)
+    with pytest.raises(eos_community.CommunityPolicyError, match="revoked"):
+        eos_community.apply_contributor(
+            no_pop_repo,
+            github_handle="fresh-alias-gh",
+            ssh_pub_key=eve_pub,
+            statement="Trying with revoked key under new handle",
+        )
