@@ -1799,6 +1799,7 @@ def collect_repo_snapshot(
                     "cost_usd": round(yaml_cost, 6),
                     "wall_clock_seconds": round(yaml_wall, 2),
                 },
+                "budget": dict(card.budget) if isinstance(card.budget, dict) else None,
                 "path": card_path_str,
                 "rel_path": card_rel_path,
                 "excerpt": scope_excerpt,
@@ -2412,6 +2413,25 @@ def collect_repo_snapshot(
     yaml_total_cost = 0.0
     total_wall_clock = 0.0
     cards_with_telemetry = 0
+    budget_dev_profile: dict[str, Any] | None = None
+    budget_repo_quotas: dict[str, Any] | None = (
+        repo_full_cfg.get("quotas") if isinstance(repo_full_cfg.get("quotas"), dict) else None
+    )
+    if _eos_device is not None:
+        try:
+            budget_dev_profile = _eos_device.load_effective_device_profile(root, allow_detect=False)
+        except Exception:  # noqa: BLE001
+            budget_dev_profile = None
+    has_global_card_cap = bool(
+        budget_repo_quotas
+        or (
+            isinstance(budget_dev_profile, dict)
+            and any(
+                budget_dev_profile.get(k) is not None
+                for k in ("max_tokens_per_card", "max_cost_usd_per_card", "max_wall_minutes_per_card")
+            )
+        )
+    )
     for card_it in card_items:
         uid = str(card_it.get("uid") or "")
         ep_id = str(card_it.get("epic_id") or "")
@@ -2431,6 +2451,26 @@ def collect_repo_snapshot(
             "cost_usd": c_cost,
             "wall_clock_seconds": c_wall,
         }
+        c_budget_raw = card_it.get("budget") if isinstance(card_it.get("budget"), dict) else None
+        if _eos_device is not None and (c_budget_raw or has_global_card_cap):
+            try:
+                b_eval = _eos_device.evaluate_card_budget(
+                    root,
+                    uid,
+                    card_budget=c_budget_raw,
+                    profile=budget_dev_profile,
+                    repo_quotas=budget_repo_quotas,
+                    card_id=str(card_it.get("id") or ""),
+                    claimed_at=str(card_it.get("claimed_at") or "") or None,
+                    wall_clock_seconds=c_wall if c_wall > 0.0 else None,
+                    yaml_tokens=y_tok,
+                    yaml_cost_usd=y_cost,
+                )
+                card_it["budget_status"] = b_eval if b_eval.get("has_budget") else None
+            except Exception:  # noqa: BLE001
+                card_it["budget_status"] = None
+        else:
+            card_it["budget_status"] = None
         has_tel = bool(c_tok > 0 or c_cost > 0.0 or c_wall > 0.0)
         if has_tel:
             cards_with_telemetry += 1

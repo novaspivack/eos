@@ -1785,6 +1785,17 @@ def orchestrator_tick(
     stale_claims: list[dict[str, Any]] = []
     pending_inbox_items: list[dict[str, Any]] = []
     ready_tie_epics: list[dict[str, Any]] = []
+    budget_alerts: list[dict[str, Any]] = []
+    try:
+        dev_profile = epic_mod.eos_device.load_effective_device_profile(root, allow_detect=False)
+    except Exception:
+        dev_profile = {}
+    try:
+        repo_cfg_full = epic_mod._effective_repo_config(root)
+    except Exception:
+        repo_cfg_full = {}
+    repo_quotas = repo_cfg_full.get("quotas") if isinstance(repo_cfg_full.get("quotas"), dict) else None
+    now_ep = now.timestamp() if now is not None else None
     for ep in epics:
         try:
             assessments = epic_mod.sweep_stale_claims(ep, repo_root=root, dry_run=True, now=now)
@@ -1802,6 +1813,46 @@ def orchestrator_tick(
         try:
             cards, _ = epic_mod.load_cards(ep)
             valid_cards = {k: c for k, c in cards.items() if not c.error}
+            for cid, card_obj in sorted(valid_cards.items()):
+                if card_obj.status in ("done", "moved", "dropped"):
+                    continue
+                if not epic_mod._has_budget(card_obj.budget) and not repo_quotas and not any(
+                    dev_profile.get(k) is not None
+                    for k in ("max_tokens_per_card", "max_cost_usd_per_card", "max_wall_minutes_per_card")
+                ):
+                    continue
+                y_tok = card_obj.meta.get("tokens") if isinstance(card_obj.meta.get("tokens"), int) and not isinstance(card_obj.meta.get("tokens"), bool) else 0
+                y_cost = float(card_obj.meta.get("cost_usd")) if isinstance(card_obj.meta.get("cost_usd"), (int, float)) and not isinstance(card_obj.meta.get("cost_usd"), bool) else 0.0
+                b_ev = epic_mod.eos_device.evaluate_card_budget(
+                    root,
+                    f"{ep.name}/{cid}",
+                    card_budget=card_obj.budget if isinstance(card_obj.budget, dict) else None,
+                    profile=dev_profile,
+                    repo_quotas=repo_quotas,
+                    card_id=cid,
+                    claimed_at=card_obj.opt("claimed_at"),
+                    yaml_tokens=y_tok,
+                    yaml_cost_usd=y_cost,
+                    now_epoch=now_ep,
+                )
+                if b_ev.get("status") in ("warning", "exceeded"):
+                    budget_alerts.append(
+                        {
+                            "epic": ep.name,
+                            "card_id": cid,
+                            "status": b_ev["status"],
+                            "effective_on_exceed": b_ev["effective_on_exceed"],
+                            "should_block": b_ev["should_block"],
+                            "should_escalate": b_ev["should_escalate"],
+                            "warnings": list(b_ev.get("warnings") or []),
+                            "exceeded_reasons": list(b_ev.get("exceeded_reasons") or []),
+                            "ratios": dict(b_ev.get("ratios") or {}),
+                            "usage": dict(b_ev.get("usage") or {}),
+                            "limits": dict(b_ev.get("limits") or {}),
+                            "_epic_obj": ep,
+                            "_eval": b_ev,
+                        }
+                    )
             follow = epic_mod.moved_follow(ep, valid_cards)
             rc = epic_mod.ready_cards(valid_cards, None, None, follow, repo_root=root)
             if len(rc) >= 2:
@@ -2011,6 +2062,38 @@ def orchestrator_tick(
             payload={"inbox_id": ib.get("id"), "kind": ib.get("kind")},
         )
 
+    # Per-card budget breaches (Tier 3 spend_quota_breach escalation)
+    budget_alerts_public: list[dict[str, Any]] = []
+    for ba in budget_alerts:
+        pub = {k: v for k, v in ba.items() if not k.startswith("_")}
+        budget_alerts_public.append(pub)
+        if ba.get("status") == "exceeded" and ba.get("should_block"):
+            reasons_txt = "; ".join(ba.get("exceeded_reasons") or [])
+            _add_action(
+                "spend_quota_breach",
+                f"Per-card budget exceeded for {ba['card_id']} ({ba['epic']}): {reasons_txt}",
+                epic_name=ba["epic"],
+                card_id=ba["card_id"],
+                payload=pub,
+            )
+            if apply and ba.get("should_escalate"):
+                esc_item = epic_mod.escalate_card_budget_breach(
+                    root,
+                    ba.get("_epic_obj"),
+                    ba["card_id"],
+                    ba.get("_eval") or pub,
+                    actor=by,
+                )
+                if esc_item is not None:
+                    applied_results.append(
+                        {
+                            "action": "spend_quota_breach",
+                            "card_id": ba["card_id"],
+                            "epic": ba["epic"],
+                            "inbox_item": esc_item,
+                        }
+                    )
+
     return {
         "ok": True,
         "enabled": True,
@@ -2040,6 +2123,9 @@ def orchestrator_tick(
             "tamper_alerts": tamper_alerts,
             "protected_path_edits_count": len(protected_path_edits),
             "blocked_sentinels_count": len(blocked_sentinels),
+            "budget_alerts_count": len(budget_alerts_public),
+            "budget_exceeded_count": sum(1 for b in budget_alerts_public if b.get("status") == "exceeded"),
+            "budget_alerts": budget_alerts_public,
         },
         "circuit_breakers": {
             "tripped": bool(cb_reasons),

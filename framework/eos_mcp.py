@@ -363,6 +363,8 @@ def _remediation_hint(exc: BaseException) -> str | None:
         return "Inspect the card and run `eos trust approve <CARD_ID> --epic <EPIC>` in your terminal if you intentionally approve the risk."
     if isinstance(exc, eos_security.ConsentRequiredError):
         return "Inspect the peer card and run `eos trust approve <CARD_ID> --epic <EPIC>` in your terminal."
+    if isinstance(exc, eos_device.CardBudgetExceededError):
+        return "Per-card budget exceeded. Review spend, raise the card's budget: or local per-card caps in .eos-local/device_profile.json, or run with human-only `--override-quota` in your terminal."
     if isinstance(exc, eos_device.QuotaExceededError):
         return "Wait for the rolling 24h window or adjust local limits / run with `--override-quota` in your terminal."
     if isinstance(exc, epic_mod.QueuePrecedenceError):
@@ -1190,12 +1192,12 @@ def _tool_trust_status(server: "EosMcpServer", _args: dict[str, Any]) -> dict[st
     }
 
 
-def _tool_usage_show(server: "EosMcpServer", _args: dict[str, Any]) -> dict[str, Any]:
+def _tool_usage_show(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     summary = eos_device.summarize_rolling_24h_usage(server.repo_root)
     ledger = eos_device.load_usage_ledger(server.repo_root)
     profile = eos_device.load_effective_device_profile(server.repo_root, allow_detect=False)
     quotas = {k: profile.get(k) for k in eos_device.CONTRIBUTION_QUOTA_KEYS}
-    return {
+    res: dict[str, Any] = {
         "repo_root": str(server.repo_root),
         "ledger_path": str(eos_device.usage_ledger_path(server.repo_root)),
         "claims_24h": summary["claims_24h"],
@@ -1205,6 +1207,17 @@ def _tool_usage_show(server: "EosMcpServer", _args: dict[str, Any]) -> dict[str,
         "total_events": len(ledger.get("events") or []),
         "quotas": quotas,
     }
+    card_ref = str(args.get("card_id") or "").strip()
+    if card_ref:
+        epic_arg = str(args.get("epic") or "").strip() or None
+        _ep, _card, budget_eval = epic_mod.evaluate_repo_card_budget(
+            server.repo_root,
+            card_ref,
+            epic_arg=epic_arg,
+            profile=profile,
+        )
+        res["card_budget"] = budget_eval
+    return res
 
 
 def _tool_validate(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -1550,16 +1563,49 @@ def _tool_usage_record(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
         actor_name = str(eos_config.resolve_local_identity(server.repo_root, cfg).get("handle") or "").strip()
     except eos_config.EosConfigError:
         actor_name = ""
+    raw_card = str(args.get("card_id") or "").strip()
+    epic_arg = str(args.get("epic") or "").strip() or None
+    target_ep, _target_card, canonical_uid, resolved_cid = (
+        epic_mod.resolve_card_for_usage(server.repo_root, raw_card, epic_arg=epic_arg)
+        if raw_card
+        else (None, None, "", "")
+    )
     ev = eos_device.record_usage_event(
         server.repo_root,
         kind=str(args.get("kind") or "usage"),
-        card_uid=str(args.get("card_id") or ""),
+        card_uid=canonical_uid or raw_card,
         tokens=int(args["tokens"]),
         cost_usd=float(args.get("cost_usd") or 0.0),
         actor=actor_name or server.agent,
     )
     summary = eos_device.summarize_rolling_24h_usage(server.repo_root)
-    return {"ok": True, "event": ev, "rolling_24h": summary}
+    result: dict[str, Any] = {"ok": True, "event": ev, "rolling_24h": summary}
+    if raw_card:
+        ep2, _c2, budget_eval = epic_mod.evaluate_repo_card_budget(
+            server.repo_root,
+            canonical_uid or raw_card,
+            epic_arg=target_ep.root if target_ep is not None else epic_arg,
+        )
+        result["card_budget"] = budget_eval
+        # Zero-trust non-bypassability: per-card budget breaches cannot be overridden over MCP.
+        if budget_eval.get("should_block"):
+            if budget_eval.get("should_escalate"):
+                epic_mod.escalate_card_budget_breach(
+                    server.repo_root,
+                    target_ep or ep2,
+                    resolved_cid or raw_card,
+                    budget_eval,
+                    actor=actor_name or server.agent,
+                )
+            raise eos_device.CardBudgetExceededError(
+                resolved_cid or raw_card,
+                list(budget_eval.get("exceeded_reasons") or []),
+                budget=budget_eval.get("limits"),
+                usage=budget_eval.get("usage"),
+                on_exceed=str(budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
+                ratios=budget_eval.get("ratios"),
+            )
+    return result
 
 
 def _tool_claim(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -2041,8 +2087,13 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_usage_show",
             tier="read",
-            description="Show rolling 24h claims, tokens, USD cost, and configured SETI@home contribution quota caps.",
-            input_schema=_schema({}),
+            description="Show rolling 24h claims, tokens, USD cost, configured quota caps, and optional per-card budget status.",
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Optional card ID or epic/card UID to inspect per-card budget status."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path when inspecting card_id."},
+                }
+            ),
             handler=_tool_usage_show,
         ),
         McpToolSpec(
@@ -2292,12 +2343,13 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_usage_record",
             tier="cos_write",
-            description="Record a token/USD cost usage event in .eos-local/usage_ledger.json.",
+            description="Record a token/USD cost usage event in .eos-local/usage_ledger.json and enforce any per-card budget ceiling.",
             input_schema=_schema(
                 {
                     "tokens": {"type": "integer", "minimum": 0, "description": "Non-negative integer token count."},
                     "cost_usd": {"type": "number", "minimum": 0, "description": "Non-negative USD cost (default: 0.0)."},
                     "card_id": {"type": "string", "description": "Optional card ID or epic/card UID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path when recording against card_id."},
                     "kind": {"type": "string", "enum": ["usage", "claim"], "description": "Usage event kind (default: usage)."},
                 },
                 required=["tokens"],

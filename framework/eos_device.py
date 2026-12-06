@@ -59,7 +59,22 @@ CONTRIBUTION_QUOTA_KEYS: tuple[str, ...] = (
     "max_cards_per_day",
     "max_daily_tokens",
     "max_daily_cost_usd",
+    "max_tokens_per_card",
+    "max_cost_usd_per_card",
+    "max_wall_minutes_per_card",
 )
+VALID_BUDGET_ON_EXCEED: tuple[str, ...] = (
+    "pause_and_escalate",
+    "warn",
+    "block",
+)
+CARD_BUDGET_SCHEMA_KEYS: set[str] = {
+    "max_tokens",
+    "max_cost_usd",
+    "max_wall_minutes",
+    "on_exceed",
+}
+CARD_BUDGET_WARN_RATIO: float = 0.80
 JOINER_DEFAULT_DEVICE_CAPS: dict[str, Any] = {
     "max_tier": "standard",
     "gpu": {"available": False},
@@ -137,6 +152,37 @@ class QuotaExceededError(RuntimeError):
         super().__init__(message)
 
 
+class CardBudgetExceededError(QuotaExceededError):
+    """Raised when a card's accumulated tokens, USD cost, or wall time exceeds its budget."""
+
+    def __init__(
+        self,
+        card_id: str,
+        reasons: list[str],
+        *,
+        budget: dict[str, Any] | None = None,
+        usage: dict[str, Any] | None = None,
+        on_exceed: str = "pause_and_escalate",
+        ratios: dict[str, Any] | None = None,
+        profile: dict[str, Any] | None = None,
+    ) -> None:
+        self.card_id = str(card_id or "").strip()
+        self.reasons = [str(r) for r in (reasons or [])]
+        self.budget = dict(budget) if budget is not None else {}
+        self.usage = dict(usage) if usage is not None else {}
+        self.on_exceed = str(on_exceed or "pause_and_escalate")
+        self.ratios = dict(ratios) if ratios is not None else {}
+        self.profile = dict(profile) if profile is not None else {}
+        detail = "; ".join(self.reasons) if self.reasons else "per-card budget exceeded"
+        target = f" for card {self.card_id!r}" if self.card_id else ""
+        message = (
+            f"Per-card budget exceeded{target} (on_exceed={self.on_exceed}): {detail}. "
+            "Adjust the card's budget: block or local per-card caps in .eos-local/device_profile.json, "
+            "or pass --override-quota interactively (human override only)."
+        )
+        RuntimeError.__init__(self, message)
+
+
 def global_profile_path() -> Path:
     """Return the user-global device profile path (``~/.eos/device_profile.json``)."""
     return Path.home() / ".eos" / "device_profile.json"
@@ -210,6 +256,49 @@ def validate_card_resources(resources: Any) -> list[str]:
                 errors.append(
                     f"resources.{key} must be a boolean (true/false), got {flag!r}"
                 )
+
+    return errors
+
+
+def validate_card_budget(budget: Any) -> list[str]:
+    """Validate an optional card ``budget:`` mapping and return error strings."""
+    if budget is None:
+        return []
+    if not isinstance(budget, dict):
+        return [f"budget must be a mapping, got {type(budget).__name__}"]
+
+    errors: list[str] = []
+    unknown = sorted(
+        repr(k) for k in budget if not isinstance(k, str) or k not in CARD_BUDGET_SCHEMA_KEYS
+    )
+    if unknown:
+        errors.append(
+            f"budget: unknown key(s) {', '.join(unknown)} "
+            f"(allowed: {', '.join(sorted(CARD_BUDGET_SCHEMA_KEYS))})"
+        )
+
+    if "max_tokens" in budget and budget["max_tokens"] is not None:
+        val = budget["max_tokens"]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            errors.append(f"budget.max_tokens must be a positive integer (>= 1), got {val!r}")
+
+    for key in ("max_cost_usd", "max_wall_minutes"):
+        if key in budget and budget[key] is not None:
+            val = budget[key]
+            if (
+                isinstance(val, bool)
+                or not isinstance(val, (int, float))
+                or not math.isfinite(float(val))
+                or float(val) <= 0.0
+            ):
+                errors.append(f"budget.{key} must be a positive finite number (> 0), got {val!r}")
+
+    if "on_exceed" in budget and budget["on_exceed"] is not None:
+        oe = budget["on_exceed"]
+        if not isinstance(oe, str) or oe.strip() not in VALID_BUDGET_ON_EXCEED:
+            errors.append(
+                f"budget.on_exceed {oe!r} must be one of {', '.join(VALID_BUDGET_ON_EXCEED)}"
+            )
 
     return errors
 
@@ -683,16 +772,22 @@ def save_local_device_overrides(
         "max_subagents_per_card",
         "max_cards_per_day",
         "max_daily_tokens",
+        "max_tokens_per_card",
     ):
         if int_field in overrides:
             parsed_int = _parse_optional_positive_int(overrides[int_field], int_field)
             if parsed_int is not None:
                 clean[int_field] = parsed_int
 
-    if "max_daily_cost_usd" in overrides:
-        parsed_cost = _parse_optional_positive_float(overrides["max_daily_cost_usd"], "max_daily_cost_usd")
-        if parsed_cost is not None:
-            clean["max_daily_cost_usd"] = parsed_cost
+    for float_field in (
+        "max_daily_cost_usd",
+        "max_cost_usd_per_card",
+        "max_wall_minutes_per_card",
+    ):
+        if float_field in overrides:
+            parsed_flt = _parse_optional_positive_float(overrides[float_field], float_field)
+            if parsed_flt is not None:
+                clean[float_field] = parsed_flt
 
     save_device_profile(clean, lpath)
     return clean
@@ -971,6 +1066,319 @@ def check_contribution_quotas(
     return (len(reasons) == 0, reasons)
 
 
+def _positive_int_or_none(val: Any) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, int) and val >= 1:
+        return val
+    return None
+
+
+def _positive_float_or_none(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)) and math.isfinite(float(val)) and float(val) > 0.0:
+        return float(val)
+    return None
+
+
+def _parse_iso_epoch(raw: Any) -> float | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    txt = raw.strip()
+    if txt.endswith("Z"):
+        txt = txt[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(txt)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def resolve_effective_card_budget(
+    card_budget: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None = None,
+    repo_quotas: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve effective per-card limits with monotonic zero-trust ceiling.
+
+    A card's ``budget:`` block or ``eos_repo_config.yaml`` ``quotas:`` block can
+    tighten a limit, but can NEVER exceed a joiner's local per-card ceiling in
+    ``.eos-local/device_profile.json``.
+    """
+    cb = card_budget if isinstance(card_budget, dict) else {}
+    prof = profile if isinstance(profile, dict) else {}
+    rq = repo_quotas if isinstance(repo_quotas, dict) else {}
+
+    def _min_int(*vals: Any) -> int | None:
+        nums = [n for n in (_positive_int_or_none(v) for v in vals) if n is not None]
+        return min(nums) if nums else None
+
+    def _min_float(*vals: Any) -> float | None:
+        nums = [n for n in (_positive_float_or_none(v) for v in vals) if n is not None]
+        return min(nums) if nums else None
+
+    local_tokens = _positive_int_or_none(prof.get("max_tokens_per_card"))
+    local_cost = _positive_float_or_none(prof.get("max_cost_usd_per_card"))
+    local_wall = _positive_float_or_none(prof.get("max_wall_minutes_per_card"))
+
+    eff_tokens = _min_int(cb.get("max_tokens"), rq.get("max_tokens_per_card"), local_tokens)
+    eff_cost = _min_float(cb.get("max_cost_usd"), rq.get("max_cost_usd_per_card"), local_cost)
+    eff_wall = _min_float(cb.get("max_wall_minutes"), rq.get("max_wall_minutes_per_card"), local_wall)
+
+    raw_on_exceed = cb.get("on_exceed")
+    if not isinstance(raw_on_exceed, str) or raw_on_exceed.strip() not in VALID_BUDGET_ON_EXCEED:
+        raw_on_exceed = rq.get("on_exceed")
+    on_exceed = (
+        raw_on_exceed.strip()
+        if isinstance(raw_on_exceed, str) and raw_on_exceed.strip() in VALID_BUDGET_ON_EXCEED
+        else "pause_and_escalate"
+    )
+
+    return {
+        "max_tokens": eff_tokens,
+        "max_cost_usd": eff_cost,
+        "max_wall_minutes": eff_wall,
+        "on_exceed": on_exceed,
+        "local_caps": {
+            "max_tokens": local_tokens,
+            "max_cost_usd": local_cost,
+            "max_wall_minutes": local_wall,
+        },
+        "has_budget": bool(eff_tokens is not None or eff_cost is not None or eff_wall is not None),
+    }
+
+
+def summarize_card_usage(
+    repo_root: Path | str,
+    card_uid: str,
+    *,
+    card_id: str | None = None,
+    claimed_at: str | None = None,
+    wall_clock_seconds: float | None = None,
+    yaml_tokens: int = 0,
+    yaml_cost_usd: float = 0.0,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Return accumulated token, USD cost, claim, and wall-clock usage for one card."""
+    ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+    clean_uid = str(card_uid or "").strip()
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid and "/" in clean_uid:
+        clean_cid = clean_uid.rsplit("/", 1)[-1].strip()
+
+    ledger = load_usage_ledger(repo_root)
+    tokens = int(yaml_tokens) if (not isinstance(yaml_tokens, bool) and isinstance(yaml_tokens, int) and yaml_tokens > 0) else 0
+    cost_usd = float(yaml_cost_usd) if _is_non_negative_number(yaml_cost_usd) else 0.0
+    claims = 0
+    events = 0
+
+    for ev in ledger.get("events") or []:
+        ev_uid = str(ev.get("card_uid") or "").strip()
+        if not ev_uid:
+            continue
+        matched = (clean_uid and ev_uid == clean_uid) or (
+            clean_cid and "/" not in ev_uid and ev_uid == clean_cid
+        )
+        if not matched:
+            continue
+        events += 1
+        ev_kind = str(ev.get("kind") or "claim").strip().lower()
+        if ev_kind == "claim":
+            claims += 1
+        raw_tok = ev.get("tokens")
+        if not isinstance(raw_tok, bool) and isinstance(raw_tok, int) and raw_tok > 0:
+            tokens += raw_tok
+        raw_cost = ev.get("cost_usd")
+        if not isinstance(raw_cost, bool) and isinstance(raw_cost, (int, float)) and math.isfinite(float(raw_cost)) and float(raw_cost) > 0.0:
+            cost_usd += float(raw_cost)
+
+    wall_minutes = 0.0
+    if wall_clock_seconds is not None and _is_non_negative_number(wall_clock_seconds):
+        wall_minutes = max(wall_minutes, float(wall_clock_seconds) / 60.0)
+    claimed_ep = _parse_iso_epoch(claimed_at)
+    if claimed_ep is not None and ref_epoch > claimed_ep:
+        wall_minutes = max(wall_minutes, (ref_epoch - claimed_ep) / 60.0)
+
+    return {
+        "card_uid": clean_uid or clean_cid,
+        "tokens": tokens,
+        "cost_usd": round(cost_usd, 6),
+        "wall_minutes": round(wall_minutes, 2),
+        "claims": claims,
+        "events": events,
+    }
+
+
+def evaluate_card_budget(
+    repo_root: Path | str,
+    card_uid: str,
+    *,
+    card_budget: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None = None,
+    repo_quotas: dict[str, Any] | None = None,
+    card_id: str | None = None,
+    claimed_at: str | None = None,
+    wall_clock_seconds: float | None = None,
+    yaml_tokens: int = 0,
+    yaml_cost_usd: float = 0.0,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Evaluate per-card usage against effective per-card budget & monotonic local ceilings."""
+    limits = resolve_effective_card_budget(card_budget, profile, repo_quotas)
+    usage = summarize_card_usage(
+        repo_root,
+        card_uid,
+        card_id=card_id,
+        claimed_at=claimed_at,
+        wall_clock_seconds=wall_clock_seconds,
+        yaml_tokens=yaml_tokens,
+        yaml_cost_usd=yaml_cost_usd,
+        now_epoch=now_epoch,
+    )
+    if not limits["has_budget"]:
+        return {
+            "has_budget": False,
+            "card_uid": usage["card_uid"],
+            "limits": {
+                "max_tokens": None,
+                "max_cost_usd": None,
+                "max_wall_minutes": None,
+                "on_exceed": limits["on_exceed"],
+            },
+            "usage": usage,
+            "ratios": {"tokens": None, "cost_usd": None, "wall_minutes": None, "max": 0.0},
+            "status": "none",
+            "warnings": [],
+            "exceeded_reasons": [],
+            "should_block": False,
+            "should_escalate": False,
+            "effective_on_exceed": limits["on_exceed"],
+        }
+
+    warnings: list[str] = []
+    exceeded_reasons: list[str] = []
+    local_cap_breached = False
+    ratios: dict[str, float | None] = {"tokens": None, "cost_usd": None, "wall_minutes": None}
+    local_caps = limits["local_caps"]
+
+    max_tok = limits["max_tokens"]
+    if max_tok is not None:
+        r_tok = float(usage["tokens"]) / float(max_tok)
+        ratios["tokens"] = round(r_tok, 4)
+        if usage["tokens"] >= max_tok:
+            exceeded_reasons.append(
+                f"card tokens ({usage['tokens']}) reached max_tokens ({max_tok})"
+            )
+            if local_caps["max_tokens"] is not None and usage["tokens"] >= local_caps["max_tokens"]:
+                local_cap_breached = True
+        elif r_tok >= CARD_BUDGET_WARN_RATIO:
+            warnings.append(
+                f"card tokens ({usage['tokens']}/{max_tok}, {int(r_tok * 100)}%) reached >=80% warning threshold"
+            )
+
+    max_cost = limits["max_cost_usd"]
+    if max_cost is not None:
+        r_cost = float(usage["cost_usd"]) / float(max_cost)
+        ratios["cost_usd"] = round(r_cost, 4)
+        if usage["cost_usd"] >= max_cost:
+            exceeded_reasons.append(
+                f"card cost (${usage['cost_usd']:g}) reached max_cost_usd (${max_cost:g})"
+            )
+            if local_caps["max_cost_usd"] is not None and usage["cost_usd"] >= local_caps["max_cost_usd"]:
+                local_cap_breached = True
+        elif r_cost >= CARD_BUDGET_WARN_RATIO:
+            warnings.append(
+                f"card cost (${usage['cost_usd']:g}/${max_cost:g}, {int(r_cost * 100)}%) reached >=80% warning threshold"
+            )
+
+    max_wall = limits["max_wall_minutes"]
+    if max_wall is not None:
+        r_wall = float(usage["wall_minutes"]) / float(max_wall)
+        ratios["wall_minutes"] = round(r_wall, 4)
+        if usage["wall_minutes"] >= max_wall:
+            exceeded_reasons.append(
+                f"card wall time ({usage['wall_minutes']:g}m) reached max_wall_minutes ({max_wall:g}m)"
+            )
+            if local_caps["max_wall_minutes"] is not None and usage["wall_minutes"] >= local_caps["max_wall_minutes"]:
+                local_cap_breached = True
+        elif r_wall >= CARD_BUDGET_WARN_RATIO:
+            warnings.append(
+                f"card wall time ({usage['wall_minutes']:g}m/{max_wall:g}m, {int(r_wall * 100)}%) reached >=80% warning threshold"
+            )
+
+    finite_ratios = [v for v in ratios.values() if v is not None]
+    max_ratio = round(max(finite_ratios), 4) if finite_ratios else 0.0
+
+    # Zero-trust monotonicity: a peer card setting on_exceed: warn can NEVER
+    # weaken a local per-card ceiling configured in .eos-local/device_profile.json.
+    effective_on_exceed = limits["on_exceed"]
+    if local_cap_breached and effective_on_exceed == "warn":
+        effective_on_exceed = "block"
+
+    if exceeded_reasons:
+        status = "exceeded"
+    elif warnings:
+        status = "warning"
+    else:
+        status = "ok"
+
+    should_block = bool(exceeded_reasons and effective_on_exceed in ("block", "pause_and_escalate"))
+    should_escalate = bool(exceeded_reasons and effective_on_exceed == "pause_and_escalate")
+
+    return {
+        "has_budget": True,
+        "card_uid": usage["card_uid"],
+        "limits": {
+            "max_tokens": max_tok,
+            "max_cost_usd": max_cost,
+            "max_wall_minutes": max_wall,
+            "on_exceed": limits["on_exceed"],
+        },
+        "usage": usage,
+        "ratios": {**ratios, "max": max_ratio},
+        "status": status,
+        "warnings": warnings,
+        "exceeded_reasons": exceeded_reasons,
+        "should_block": should_block,
+        "should_escalate": should_escalate,
+        "effective_on_exceed": effective_on_exceed,
+    }
+
+
+def check_card_budget(
+    repo_root: Path | str,
+    card_uid: str,
+    *,
+    card_budget: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None = None,
+    repo_quotas: dict[str, Any] | None = None,
+    card_id: str | None = None,
+    claimed_at: str | None = None,
+    wall_clock_seconds: float | None = None,
+    yaml_tokens: int = 0,
+    yaml_cost_usd: float = 0.0,
+    now_epoch: float | None = None,
+) -> tuple[bool, list[str], dict[str, Any]]:
+    """Return ``(allowed, exceeded_reasons, evaluation_dict)`` for a card's per-card budget."""
+    ev = evaluate_card_budget(
+        repo_root,
+        card_uid,
+        card_budget=card_budget,
+        profile=profile,
+        repo_quotas=repo_quotas,
+        card_id=card_id,
+        claimed_at=claimed_at,
+        wall_clock_seconds=wall_clock_seconds,
+        yaml_tokens=yaml_tokens,
+        yaml_cost_usd=yaml_cost_usd,
+        now_epoch=now_epoch,
+    )
+    return (not ev["should_block"], list(ev["exceeded_reasons"]), ev)
+
+
 def check_card_capacity(
     resources: dict[str, Any] | None,
     profile: dict[str, Any],
@@ -1105,11 +1513,19 @@ def format_device_profile(profile: dict[str, Any]) -> str:
     max_cards = profile.get("max_cards_per_day")
     max_tokens = profile.get("max_daily_tokens")
     max_cost = profile.get("max_daily_cost_usd")
+    max_tok_card = profile.get("max_tokens_per_card")
+    max_cost_card = profile.get("max_cost_usd_per_card")
+    max_wall_card = profile.get("max_wall_minutes_per_card")
     if max_cost is not None:
         cost_f = float(max_cost)
         cost_line = f"${cost_f:.2f}" if cost_f >= 0.01 and round(cost_f, 2) == cost_f else f"${cost_f:g}"
     else:
         cost_line = "unlimited"
+    if max_cost_card is not None:
+        cc_f = float(max_cost_card)
+        card_cost_line = f"${cc_f:.2f}" if cc_f >= 0.01 and round(cc_f, 2) == cc_f else f"${cc_f:g}"
+    else:
+        card_cost_line = "unlimited"
 
     lines = [
         f"Device Capacity Profile ({hostname} — {plat})",
@@ -1119,19 +1535,25 @@ def format_device_profile(profile: dict[str, Any]) -> str:
         f"  disk_free_gb: {f'{disk_gb} GB' if disk_gb is not None else 'unknown'}",
         f"  gpu:          {gpu_line}",
         f"  docker:       {docker_line}",
-        f"  max_concurrent_agents: {max_agents if max_agents is not None else 'unlimited'}",
-        f"  max_subagents_per_card: {max_subagents if max_subagents is not None else 'unlimited'}",
-        f"  max_cards_per_day:     {max_cards if max_cards is not None else 'unlimited'}",
-        f"  max_daily_tokens:      {max_tokens if max_tokens is not None else 'unlimited'}",
-        f"  max_daily_cost_usd:    {cost_line}",
+        f"  max_concurrent_agents:     {max_agents if max_agents is not None else 'unlimited'}",
+        f"  max_subagents_per_card:    {max_subagents if max_subagents is not None else 'unlimited'}",
+        f"  max_cards_per_day:         {max_cards if max_cards is not None else 'unlimited'}",
+        f"  max_daily_tokens:          {max_tokens if max_tokens is not None else 'unlimited'}",
+        f"  max_daily_cost_usd:        {cost_line}",
+        f"  max_tokens_per_card:       {max_tok_card if max_tok_card is not None else 'unlimited'}",
+        f"  max_cost_usd_per_card:     {card_cost_line}",
+        f"  max_wall_minutes_per_card: {f'{max_wall_card:g}m' if max_wall_card is not None else 'unlimited'}",
         f"  detected_at:  {detected_at}",
     ]
     return "\n".join(lines)
 
 
 __all__ = [
+    "CARD_BUDGET_SCHEMA_KEYS",
+    "CARD_BUDGET_WARN_RATIO",
     "CONTRIBUTION_QUOTA_KEYS",
     "CapacityExceededError",
+    "CardBudgetExceededError",
     "DEFAULT_TTL_SECONDS",
     "JOINER_DEFAULT_DEVICE_CAPS",
     "MAX_TIER_CHOICES",
@@ -1139,11 +1561,14 @@ __all__ = [
     "RESOURCE_SCHEMA_KEYS",
     "ROLLING_USAGE_WINDOW_SECONDS",
     "USAGE_LEDGER_RETENTION_SECONDS",
+    "VALID_BUDGET_ON_EXCEED",
     "VALID_RESOURCE_TIERS",
     "apply_joiner_default_device_caps",
+    "check_card_budget",
     "check_card_capacity",
     "check_contribution_quotas",
     "detect_device_profile",
+    "evaluate_card_budget",
     "format_device_profile",
     "global_profile_path",
     "load_detected_device_profile",
@@ -1153,9 +1578,12 @@ __all__ = [
     "local_profile_path",
     "record_usage_event",
     "reset_usage_ledger",
+    "resolve_effective_card_budget",
     "save_device_profile",
     "save_local_device_overrides",
+    "summarize_card_usage",
     "summarize_rolling_24h_usage",
     "usage_ledger_path",
+    "validate_card_budget",
     "validate_card_resources",
 ]

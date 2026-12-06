@@ -1,5 +1,16 @@
 # Verification
 
+## v1.0.1 verification (Per-Card Budgets, Orphan-Lock FAQ & README Polish)
+
+Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest):
+
+- **Full test suite (Python 3.12.16):** `622 passed, 1 skipped` (`214.11s`; the 1 skipped test is the explicitly disabled core worktree integration). Adds **7 dedicated tests** in `tests/test_per_card_budgets.py` covering `budget:` card schema validation, monotonic zero-trust per-card ceilings (`resolve_effective_card_budget()` ensuring peer cards can tighten but never exceed local `.eos-local/device_profile.json` per-card caps and `on_exceed: warn` cannot downgrade a breached local ceiling), `>= 80%` warning & `>= 100%` fail-closed enforcement across tokens/USD cost/wall-clock minutes, `epic.py claim` + `epic.py usage record` + `epic.py usage show --card <ID>` CLI behavior, deduplicated automatic Owner Inbox escalation under `pause_and_escalate`, non-bypassable MCP `eos_claim` / `eos_usage_record` / `eos_usage_show` enforcement, Master Orchestrator `orchestrator_tick()` `signals.budget_alerts` & Tier-3 `spend_quota_breach` escalation, and Dashboard `streams.py` `budget_status` snapshot projection.
+- **Static AST, hygiene & Lean export sync:** `scripts/check_eos_invariants.py` and `scripts/export_eos_tables_to_lean.py --check` both exited `0`.
+- **Rule linter, stale evidence, doc/version sync & strict validation:** `EOS_VERSION = "1.0.1"` synchronized across `framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`, `README.md`, and `QUICKSTART.md` (`tests/test_readme_and_quickstart.py` & `tests/test_board_v062.py` passed); `framework/epic.py check-rules --strict` (`0` errors, `0` warnings across 15 epics), `framework/epic.py stale --strict` (`0` stale paths), and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.0 verification (EPIC_013_V10 — EOS v1.0.0 Ship Gate: 9 Lean 4 Matrices, 4 TLA+ Models, AST Ratchets, Full-Read Docs & Carbon Audit)
 
 Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest, Lean 4 `v4.36.0` `lake build`, OpenJDK + `tla2tools.jar` v1.8.0, Node.js v24.12.0, headless Google Chrome `1440×900 @2x`):

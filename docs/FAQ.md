@@ -128,9 +128,10 @@ To recover the orphaned card cleanly without losing work or race-corrupting a st
 3. **Transcript activity** (freshness of the agent's linked IDE/CLI session log, if local)
 4. **OS process liveness (`owner_pid`)** (whether the claiming local process is still alive)
 
-In addition, `.eos-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes). When a card is confirmed stalled (or a teammate's laptop went offline):
-- A human or coordinator can run `epic.py reclaim <CARD_ID> --by <handle> --reason "..."` (or click **Reclaim** in the Dashboard), which cleanly returns the card to `todo`, clears its stale owner/reservations, bumps `claim_epoch` (fencing out the dead agent if it ever wakes up later), and records the full handoff in `## History`.
-- Teams can also enable `reclaim.auto_reclaim_enabled: true` in `eos_repo_config.yaml` (or Dashboard Governance) so expired claims are swept automatically before the next `claim`.
+In addition, `.eos-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes). When a card is confirmed stalled, a teammate's laptop went offline, **or an agent finished/exited and forgot to call `release`**:
+- **Fail-closed explicit release:** `epic.py release` (and MCP `eos_release`) is an explicit closing step that refuses to release a lock held by a different agent (`CardClaimedError`), so agents should make `release` part of their done checklist.
+- **Deterministic orphan-lock recovery:** If an agent crashes or forgets to call `release`, run `epic.py reclaim --check-stalls` to inspect stalled claims (using `owner_pid`, presence heartbeat TTL, transcript freshness, and claim age), then `epic.py reclaim <CARD_ID> --by <handle> --reason "..."` (or click **Reclaim** in the Dashboard). Reclaiming returns the card to `todo`, clears stale reservations, bumps the monotonic `claim_epoch` (fencing out the forgotten session with `StaleClaimEpochError` if it ever wakes up later), and records the handoff in `## History`.
+- **Automatic reclaim:** Teams can enable `reclaim.auto_reclaim_enabled: true` in `eos_repo_config.yaml` (or Dashboard Governance) — or let the Master Orchestrator (`epic.py orchestrator tick --apply`) auto-reclaim expired locks cleanly.
 
 ---
 
@@ -199,12 +200,14 @@ EOS layers **five independent barriers** against hostile peer content in `multi_
 
 EOS includes **SETI@home-style local contribution quotas** and **OS-level compute throttles** — you decide locally how much compute and token budget you're willing to donate to any external repo:
 
-- **Rolling 24h Contribution Quotas (`eos usage` + Dashboard → Governance):** Configure hard local caps (stored outside Git in `0600` `.eos-local/usage_ledger.json`) on:
+- **Rolling 24h Contribution Quotas (`eos usage` + Dashboard → Governance):** Configure hard local caps (stored outside Git in `0600` `.eos-local/usage_ledger.json` & `.eos-local/device_profile.json`) on:
   - `max_concurrent_agents` (default `1` for joiners)
   - `max_subagents_per_card` (default `2`)
   - `max_cards_per_day` (default `5`)
   - `max_daily_tokens` and `max_daily_cost_usd`
-  When any cap is reached, `eos claim` raises `QuotaExceededError` (only a human in local CLI can pass `--override-quota`).
+  - **Per-card ceilings:** `max_tokens_per_card`, `max_cost_usd_per_card`, and `max_wall_minutes_per_card`
+  When any cap is reached, `eos claim` raises `QuotaExceededError` / `CardBudgetExceededError` (only a human in local CLI can pass `--override-quota`; never bypassable over MCP).
+- **Per-Card Budgets (`budget:` YAML front matter, `v1.0.1+`):** Any card can also declare its own budget (`budget: { max_tokens: 250000, max_cost_usd: 5.0, max_wall_minutes: 60, on_exceed: pause_and_escalate }`) so runaway loops on a single card stop before burning tokens on work that isn't closing. Effective limits follow strict **zero-trust monotonicity**: a card or repo config can tighten your local per-card cap, never exceed it (and `on_exceed: warn` on a peer card can never weaken a breached local cap). EOS warns at `>= 80%`, fails closed + auto-escalates to Owner Inbox at `>= 100%` (`epic.py usage record`, `epic.py claim`, MCP `eos_usage_record`, and `orchestrator tick`), and displays a color-coded **Card Budget** progress bar in the Dashboard Card Inspector. Inspect any card's budget via `epic.py usage show --card <ID>`.
 - **Hard CPU, Memory & Thread-Pool Caps (`eos sandbox`):** Enforces kernel CFS `--cpus` and `--memory` container limits plus `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `RAYON_NUM_THREADS`, and `GOMAXPROCS` so runaway builds or ML jobs cannot freeze your workstation.
 
 ---

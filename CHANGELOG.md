@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.1 — 2026-12-06
+
+Ships **EOS v1.0.1** — community-requested **Per-Card Budgets**, orphan-lock recovery FAQ clarity, and README polish:
+
+### Added
+- **Per-Card Budgets (`budget:` front matter + monotonic `max_*_per_card` ceilings):**
+  - Adds optional card YAML front-matter `budget: { max_tokens, max_cost_usd, max_wall_minutes, on_exceed: pause_and_escalate|warn|block }` validated by `eos_device.validate_card_budget()` in `validate_card_schema()`.
+  - Adds optional local/repo per-card ceilings (`max_tokens_per_card`, `max_cost_usd_per_card`, `max_wall_minutes_per_card`) in `.eos-local/device_profile.json` (and Dashboard Governance modal) and optional `quotas:` in `eos_repo_config.yaml`, resolved with strict **monotonic zero-trust monotonicity** (`resolve_effective_card_budget()`): a card or repo config can tighten a limit, never exceed a joiner's local ceiling, and `on_exceed: warn` on a peer card can never downgrade a breached local ceiling.
+  - Adds `summarize_card_usage()`, `evaluate_card_budget()`, `check_card_budget()`, and `CardBudgetExceededError(QuotaExceededError)` in `framework/eos_device.py` — emitting `>= 80%` warnings and failing closed at `>= 100%` (with automatic deduplicated Owner Inbox escalation under `pause_and_escalate`, human-only `--override-quota` in local CLI, and never bypassable over MCP).
+  - Wires enforcement into `epic.py claim`, `epic.py usage record [--card <ID>] [--epic <DIR>]`, `epic.py usage show --card <ID>`, MCP `eos_claim` / `eos_usage_record` / `eos_usage_show`, and Master Orchestrator `orchestrator_tick()` (`signals.budget_alerts` + Tier-3 `spend_quota_breach` escalations).
+  - Surfaces a color-coded **Card Budget** progress bar (`green <80%`, `amber 80–99%`, `red >=100%`) in the Dashboard Card Inspector (zero extra pills on Kanban cards) and per-card ceiling inputs in the Identity & Team Governance modal.
+
+### Documentation & Fixes
+- Expanded `docs/FAQ.md` Q5 with explicit guidance on agents that forget to call `release` (fail-closed `epic.py release` / MCP `eos_release`, done-checklist discipline, 4-signal `reclaim`, and `StaleClaimEpochError`) and Q10 with Per-Card Budgets (`budget:`).
+- Fixed two minor `README.md` typos (`944 edges` -> `947 edges` matching live Demo Project screenshot; `top-$k$` -> `top-k` for plain GitHub Markdown rendering).
+
 ## 1.0.0 — 2026-12-06
 
 Ships **EOS v1.0.0** across seven coordinated release epics (`EPIC_008_BPL`, `EPIC_009_MOD`, `EPIC_010_LEN`, `EPIC_011_COM`, `EPIC_014_ORC`, `EPIC_012_UIV`, and `EPIC_013_V10`) — delivering Composable Modules, Pure-YAML Blueprints, Large-Scale Lean 4 Proof Swarms, AutoResearch Eval Ratchets, Community Swarm Portal, Metaswarm Master Orchestrator, Dashboard IA Overhaul with 3-Mode Live Progress Map & Multi-Repo Portfolio, and expanded Lean 4 / TLA+ / AST Formal Verification:

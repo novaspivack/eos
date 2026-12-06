@@ -1642,6 +1642,32 @@
     const cardTel = it.telemetry || (SNAP.telemetry && SNAP.telemetry.by_card && SNAP.telemetry.by_card[it.uid]) || null;
     const cardTelText = formatTelemetrySummary(cardTel);
     if (cardTelText) addCell("Telemetry", esc(cardTelText));
+    const cardBud = it.budget_status && it.budget_status.has_budget ? it.budget_status : null;
+    if (cardBud) {
+      const bStatus = String(cardBud.status || "ok");
+      const bPct = Math.min(100, Math.round(Number((cardBud.ratios && cardBud.ratios.max) || 0) * 100));
+      const bCls = bStatus === "exceeded" ? "is-exceeded" : bStatus === "warning" ? "is-warn" : "is-ok";
+      const bLbl = bStatus === "exceeded" ? "Exceeded" : bStatus === "warning" ? "Warning (≥80%)" : "Within Budget";
+      const lim = cardBud.limits || {};
+      const usg = cardBud.usage || {};
+      const parts = [];
+      if (lim.max_tokens != null) parts.push(`${Number(usg.tokens || 0).toLocaleString()} / ${Number(lim.max_tokens).toLocaleString()} tok`);
+      if (lim.max_cost_usd != null) parts.push(`$${Number(usg.cost_usd || 0).toFixed(2)} / $${Number(lim.max_cost_usd).toFixed(2)}`);
+      if (lim.max_wall_minutes != null) parts.push(`${Number(usg.wall_minutes || 0).toFixed(1)}m / ${Number(lim.max_wall_minutes)}m`);
+      const budHtml = `
+        <div class="card-budget-wrap">
+          <div class="card-budget-row">
+            <span class="pill card-budget-pill ${bCls}">${esc(bLbl)} · ${bPct}%</span>
+            <span class="pill pill-mono">${esc(cardBud.effective_on_exceed || lim.on_exceed || "pause_and_escalate")}</span>
+          </div>
+          <div class="card-budget-bar" role="progressbar" aria-valuenow="${bPct}" aria-valuemin="0" aria-valuemax="100">
+            <div class="card-budget-fill ${bCls}" style="width:${bPct}%"></div>
+          </div>
+          <div class="card-budget-meta">${esc(parts.join(" · "))}</div>
+        </div>
+      `;
+      addCell("Card Budget", budHtml, true);
+    }
     if (it.org) addCell("Organization", esc(it.org));
     if (it.contact) addCell("Contact", esc(it.contact));
     if (it.entity_type) addCell("Entity Type", esc(it.entity_type));
@@ -6264,6 +6290,15 @@
                     <label>Max Daily Cost ($)
                       <input type="number" min="0.01" step="any" name="max_daily_cost_usd" value="${devProf.max_daily_cost_usd != null ? esc(devProf.max_daily_cost_usd) : ""}" placeholder="unlimited">
                     </label>
+                    <label>Max Tokens / Card
+                      <input type="number" min="1" step="1" name="max_tokens_per_card" value="${devProf.max_tokens_per_card != null ? esc(devProf.max_tokens_per_card) : ""}" placeholder="unlimited">
+                    </label>
+                    <label>Max Cost / Card ($)
+                      <input type="number" min="0.01" step="any" name="max_cost_usd_per_card" value="${devProf.max_cost_usd_per_card != null ? esc(devProf.max_cost_usd_per_card) : ""}" placeholder="unlimited">
+                    </label>
+                    <label>Max Wall Min / Card
+                      <input type="number" min="1" step="any" name="max_wall_minutes_per_card" value="${devProf.max_wall_minutes_per_card != null ? esc(devProf.max_wall_minutes_per_card) : ""}" placeholder="unlimited">
+                    </label>
                   </div>
                 </div>
                 <div id="govDeviceErr" class="gov-inline-err" hidden></div>
@@ -6292,6 +6327,9 @@
                 <div class="gov-device-stat"><div class="meta-cell-label">Max Cards / 24h</div><strong>${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : "unlimited"}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">Max Daily Tokens</div><strong>${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : "unlimited"}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">Max Daily Cost ($)</div><strong>${esc(formatCostCap(devProf.max_daily_cost_usd))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Tokens / Card</div><strong>${devProf.max_tokens_per_card != null ? esc(devProf.max_tokens_per_card) : "unlimited"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Cost / Card ($)</div><strong>${esc(formatCostCap(devProf.max_cost_usd_per_card))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Wall Min / Card</div><strong>${devProf.max_wall_minutes_per_card != null ? `${esc(devProf.max_wall_minutes_per_card)}m` : "unlimited"}</strong></div>
               </div>
               <div class="gov-device-help">
                 <strong><code>max_tier: unrestricted</code></strong> allows any card workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose resource minimums this machine satisfies. Restart with <code>--writable</code> to cap offered CPU, RAM, disk, GPU, Docker, tier, or contribution quotas locally in <code>.eos-local/device_profile.json</code>.
@@ -6431,12 +6469,19 @@
           "max_subagents_per_card",
           "max_cards_per_day",
           "max_daily_tokens",
+          "max_tokens_per_card",
         ].forEach((field) => {
           const raw = String(fd.get(field) || "").trim();
           payload[field] = raw === "" ? null : Number(raw);
         });
-        const costRaw = String(fd.get("max_daily_cost_usd") || "").trim();
-        payload.max_daily_cost_usd = costRaw === "" ? null : Number(costRaw);
+        [
+          "max_daily_cost_usd",
+          "max_cost_usd_per_card",
+          "max_wall_minutes_per_card",
+        ].forEach((field) => {
+          const raw = String(fd.get(field) || "").trim();
+          payload[field] = raw === "" ? null : Number(raw);
+        });
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_device_api, payload);
           if (!res.ok) {

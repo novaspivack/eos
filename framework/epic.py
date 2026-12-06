@@ -121,7 +121,7 @@ OPTIONAL_KEYS = (
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
-    "papers", "change_status", "audit_papers", "paper_status", "resources",
+    "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
 )
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
@@ -139,7 +139,7 @@ FRONT_MATTER_ORDER = (
     "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
-    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources",
+    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
 )
 
 PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not restate the design.>"
@@ -652,6 +652,10 @@ class Card:
         return self.meta.get("resources")
 
     @property
+    def budget(self) -> Any:
+        return self.meta.get("budget")
+
+    @property
     def fields(self) -> dict[str, Any]:
         return self.meta
 
@@ -659,6 +663,11 @@ class Card:
 def _has_resources(resources: Any) -> bool:
     """Return True when a card declares a non-empty ``resources:`` constraint."""
     return resources is not None and resources != {}
+
+
+def _has_budget(budget: Any) -> bool:
+    """Return True when a card declares a non-empty ``budget:`` constraint."""
+    return budget is not None and budget != {}
 
 
 def parse_card(path: Path) -> Card:
@@ -1375,6 +1384,9 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if "resources" in meta and meta["resources"] is not None:
         for rerr in eos_device.validate_card_resources(meta["resources"]):
             errs.append(f"{name}: {rerr}")
+    if "budget" in meta and meta["budget"] is not None:
+        for berr in eos_device.validate_card_budget(meta["budget"]):
+            errs.append(f"{name}: {berr}")
     module_schema = _module_card_schema(repo_root)
     for k, type_spec in module_schema.items():
         if k in meta:
@@ -3654,19 +3666,21 @@ def claim_card(
     pending_consent_sha: str | None = None
     verify_pause_in_board = True
 
-    # Fast path (outside epic_lock): load device_profile only when resources:, multi_user,
-    # or local/global device config exists, and check .eos-local/approvals.json FIRST.
+    # Fast path (outside epic_lock): load device_profile only when resources:, budget:,
+    # repo quotas:, multi_user, or local/global device config exists, and check approvals FIRST.
     card_path = target_epic.work / f"{card_id}.md"
     device_profile: dict[str, Any] | None = None
+    repo_quotas = repo_cfg.get("quotas") if isinstance(repo_cfg.get("quotas"), dict) else None
     has_device_cfg = (
         multi_user
+        or bool(repo_quotas)
         or eos_device.local_profile_path(board_root).is_file()
         or eos_device.global_profile_path().is_file()
     )
     if card_path.is_file():
         pre_card = parse_card(card_path)
         if not pre_card.error:
-            if _has_resources(pre_card.resources) or has_device_cfg:
+            if _has_resources(pre_card.resources) or _has_budget(pre_card.budget) or has_device_cfg:
                 device_profile = eos_device.load_effective_device_profile(
                     board_root, allow_detect=False
                 )
@@ -4006,6 +4020,47 @@ def claim_card(
                             )
                         effective_note = (
                             f"{effective_note.strip()} [quota override: {'; '.join(quota_reasons)}]"
+                        )
+                if not was_already_claimed and (_has_budget(card.budget) or device_profile is not None or repo_quotas):
+                    card_yaml_tok = card.meta.get("tokens") if isinstance(card.meta.get("tokens"), int) and not isinstance(card.meta.get("tokens"), bool) else 0
+                    card_yaml_cost = float(card.meta.get("cost_usd")) if isinstance(card.meta.get("cost_usd"), (int, float)) and not isinstance(card.meta.get("cost_usd"), bool) else 0.0
+                    budget_ok, budget_reasons, budget_eval = eos_device.check_card_budget(
+                        board_root,
+                        card_uid,
+                        card_budget=card.budget if isinstance(card.budget, dict) else None,
+                        profile=device_profile,
+                        repo_quotas=repo_quotas,
+                        card_id=card_id,
+                        claimed_at=card.opt("claimed_at"),
+                        yaml_tokens=card_yaml_tok,
+                        yaml_cost_usd=card_yaml_cost,
+                    )
+                    if budget_eval.get("status") == "warning" and budget_eval.get("warnings"):
+                        print(
+                            f"WARN: {card_id} approaching per-card budget: {'; '.join(budget_eval['warnings'])}",
+                            file=sys.stderr,
+                        )
+                    elif not budget_ok:
+                        b_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                            gate_actor_class,
+                            is_sandboxed_now,
+                            "local_author",
+                            "normal",
+                            False,
+                            "exceeded_overridden" if override_quota else "exceeded",
+                        )
+                        if b_decision == "deny_quota_exceeded":
+                            raise eos_device.CardBudgetExceededError(
+                                card_id,
+                                budget_reasons,
+                                budget=budget_eval.get("limits"),
+                                usage=budget_eval.get("usage"),
+                                on_exceed=str(budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
+                                ratios=budget_eval.get("ratios"),
+                                profile=device_profile,
+                            )
+                        effective_note = (
+                            f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                         )
                 effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
                 effective_wt = worktree or card.opt("worktree")
@@ -7562,6 +7617,127 @@ def _print_report(rep: Report, ok_msg: str) -> int:
     return 1
 
 
+def resolve_card_for_usage(
+    repo_root: Path,
+    card_ref: str,
+    epic_arg: Path | str | None = None,
+) -> tuple[Epic | None, Card | None, str, str]:
+    """Resolve ``card_ref`` (bare ``S1-01`` or ``EPIC_ID/S1-01``) to ``(Epic, Card, card_uid, card_id)``."""
+    raw = str(card_ref or "").strip()
+    if not raw:
+        return (None, None, "", "")
+    epic_hint = ""
+    card_id = raw
+    if "/" in raw:
+        epic_hint, card_id = raw.rsplit("/", 1)
+        epic_hint = epic_hint.strip()
+        card_id = card_id.strip()
+
+    candidates: list[Epic] = []
+    if epic_arg is not None:
+        ep_p = Path(epic_arg).expanduser()
+        if not ep_p.is_absolute():
+            ep_p = (repo_root / ep_p).resolve()
+        try:
+            candidates.append(load_epic(ep_p))
+        except Exception:
+            pass
+    if not candidates:
+        for ep in _iter_repo_epics_for_board(repo_root):
+            if epic_hint and ep.name != epic_hint:
+                continue
+            candidates.append(ep)
+
+    for ep in candidates:
+        cpath = ep.work / f"{card_id}.md"
+        if cpath.is_file():
+            card = parse_card(cpath)
+            if not card.error:
+                return (ep, card, f"{ep.name}/{card.id}", card.id)
+    fallback_uid = f"{epic_hint}/{card_id}" if epic_hint else card_id
+    return (candidates[0] if len(candidates) == 1 else None, None, fallback_uid, card_id)
+
+
+def evaluate_repo_card_budget(
+    repo_root: Path,
+    card_ref: str,
+    *,
+    epic_arg: Path | str | None = None,
+    profile: dict[str, Any] | None = None,
+) -> tuple[Epic | None, Card | None, dict[str, Any]]:
+    """Evaluate per-card budget for ``card_ref`` against card YAML, repo quotas, and local profile."""
+    ep, card, card_uid, card_id = resolve_card_for_usage(repo_root, card_ref, epic_arg=epic_arg)
+    eff_profile = profile if profile is not None else eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+    try:
+        r_cfg = _effective_repo_config(repo_root)
+    except eos_config.EosConfigError:
+        r_cfg = {}
+    repo_quotas = r_cfg.get("quotas") if isinstance(r_cfg.get("quotas"), dict) else None
+    c_budget = card.budget if (card is not None and isinstance(card.budget, dict)) else None
+    c_claimed = card.opt("claimed_at") if card is not None else None
+    y_tok = (
+        card.meta.get("tokens")
+        if (card is not None and isinstance(card.meta.get("tokens"), int) and not isinstance(card.meta.get("tokens"), bool))
+        else 0
+    )
+    y_cost = (
+        float(card.meta.get("cost_usd"))
+        if (card is not None and isinstance(card.meta.get("cost_usd"), (int, float)) and not isinstance(card.meta.get("cost_usd"), bool))
+        else 0.0
+    )
+    ev = eos_device.evaluate_card_budget(
+        repo_root,
+        card_uid or card_ref,
+        card_budget=c_budget,
+        profile=eff_profile,
+        repo_quotas=repo_quotas,
+        card_id=card_id or None,
+        claimed_at=c_claimed,
+        yaml_tokens=y_tok,
+        yaml_cost_usd=y_cost,
+    )
+    return (ep, card, ev)
+
+
+def escalate_card_budget_breach(
+    repo_root: Path,
+    target_epic: Epic | None,
+    card_id: str,
+    budget_eval: dict[str, Any],
+    *,
+    actor: str = "",
+) -> dict[str, Any] | None:
+    """Append a deduplicated Owner Inbox escalation when a card hits ``pause_and_escalate``."""
+    if target_epic is None or not card_id:
+        return None
+    try:
+        existing = load_effective_owner_inbox(target_epic, repo_root=repo_root)
+        for item in existing:
+            if (
+                str(item.get("status") or "").strip().lower() == "pending"
+                and str(item.get("card") or "").strip() == card_id
+                and "[Budget Escalation]" in str(item.get("message") or "")
+            ):
+                return item
+    except Exception:
+        pass
+    reasons = "; ".join(str(r) for r in (budget_eval.get("exceeded_reasons") or []))
+    msg = (
+        f"[Budget Escalation] Card {card_id} exceeded its per-card budget ({reasons}). "
+        f"Paused for owner review — raise budget: or run with human --override-quota to continue."
+    )
+    try:
+        return append_owner_inbox(
+            target_epic,
+            message=msg,
+            kind="decision",
+            card_id=card_id,
+            author=actor or "eos-budget-guard",
+        )
+    except Exception:
+        return None
+
+
 def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
     script_dir = Path(__file__).resolve().parent
     script_repo = find_repo_root(script_dir)
@@ -8006,15 +8182,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     vr.add_argument("--strict", action="store_true", help="fail (exit 3) on warnings as well as critical findings")
     vr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    usg = sub.add_parser("usage", help="inspect or record rolling 24h contribution usage (.eos-local/usage_ledger.json)")
+    usg = sub.add_parser("usage", help="inspect or record rolling 24h & per-card contribution usage (.eos-local/usage_ledger.json)")
     usg_sub = usg.add_subparsers(dest="usage_cmd", required=True)
-    usg_show = usg_sub.add_parser("show", help="show rolling 24h claims, tokens, cost, and configured quota caps")
+    usg_show = usg_sub.add_parser("show", help="show rolling 24h claims, tokens, cost, configured quota caps, and optional per-card budget status")
+    usg_show.add_argument("--card", default="", help="optional card ID or epic/card UID to inspect per-card budget & usage")
+    usg_show.add_argument("--epic", type=Path, default=None, help="optional epic directory when inspecting --card")
     usg_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     usg_rec = usg_sub.add_parser("record", help="record token/cost usage event in .eos-local/usage_ledger.json")
     usg_rec.add_argument("--tokens", type=int, required=True, help="non-negative integer token count")
     usg_rec.add_argument("--cost-usd", dest="cost_usd", type=float, default=0.0, help="non-negative USD cost (default: 0.0)")
     usg_rec.add_argument("--card", default="", help="optional card ID or epic/card UID")
+    usg_rec.add_argument("--epic", type=Path, default=None, help="optional epic directory when recording against --card")
+    usg_rec.add_argument("--override-quota", action="store_true", help="human-only override: record usage without failing if per-card budget is exceeded")
     usg_rec.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     usg_rst = usg_sub.add_parser("reset", help="reset .eos-local/usage_ledger.json to an empty ledger")
@@ -9588,7 +9768,7 @@ def main(argv: list[str] | None = None) -> int:
                 ledger = eos_device.load_usage_ledger(repo_root)
                 profile = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
                 quotas = {k: profile.get(k) for k in eos_device.CONTRIBUTION_QUOTA_KEYS}
-                payload = {
+                payload: dict[str, Any] = {
                     "repo_root": str(repo_root),
                     "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
                     "claims_24h": summary["claims_24h"],
@@ -9598,6 +9778,16 @@ def main(argv: list[str] | None = None) -> int:
                     "total_events": len(ledger.get("events") or []),
                     "quotas": quotas,
                 }
+                card_budget_eval: dict[str, Any] | None = None
+                card_arg = str(getattr(args, "card", "") or "").strip()
+                if card_arg:
+                    _bep, _bcard, card_budget_eval = evaluate_repo_card_budget(
+                        repo_root,
+                        card_arg,
+                        epic_arg=getattr(args, "epic", None),
+                        profile=profile,
+                    )
+                    payload["card_budget"] = card_budget_eval
                 if args.as_json:
                     print(json.dumps(payload, indent=2))
                 else:
@@ -9606,6 +9796,20 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  tokens_24h:   {summary['tokens_24h']} (cap={quotas.get('max_daily_tokens') or 'unlimited'})")
                     print(f"  cost_usd_24h: ${summary['cost_usd_24h']:g} (cap={quotas.get('max_daily_cost_usd') or 'unlimited'})")
                     print(f"  events_24h:   {summary['events_24h']} (ledger={payload['ledger_path']})")
+                    if card_budget_eval is not None:
+                        cu = card_budget_eval["usage"]
+                        cl = card_budget_eval["limits"]
+                        cap_cost_str = (
+                            f"${cl['max_cost_usd']:g}" if cl.get("max_cost_usd") is not None else "unlimited"
+                        )
+                        cap_wall_str = (
+                            f"{cl['max_wall_minutes']:g}m" if cl.get("max_wall_minutes") is not None else "unlimited"
+                        )
+                        print(f"Card Budget ({card_budget_eval['card_uid']} — status={card_budget_eval['status']}):")
+                        print(f"  tokens:       {cu['tokens']} (cap={cl.get('max_tokens') or 'unlimited'})")
+                        print(f"  cost_usd:     ${cu['cost_usd']:g} (cap={cap_cost_str})")
+                        print(f"  wall_minutes: {cu['wall_minutes']:g}m (cap={cap_wall_str})")
+                        print(f"  on_exceed:    {card_budget_eval['effective_on_exceed']}")
                 return 0
             if args.usage_cmd == "record":
                 actor_name = ""
@@ -9614,11 +9818,17 @@ def main(argv: list[str] | None = None) -> int:
                     actor_name = str(eos_config.resolve_local_identity(repo_root, u_cfg).get("handle") or "").strip()
                 except eos_config.EosConfigError:
                     actor_name = ""
+                raw_card_ref = str(args.card or "").strip()
+                target_ep, target_card, canonical_uid, resolved_cid = (
+                    resolve_card_for_usage(repo_root, raw_card_ref, epic_arg=getattr(args, "epic", None))
+                    if raw_card_ref
+                    else (None, None, "", "")
+                )
                 try:
                     ev = eos_device.record_usage_event(
                         repo_root,
                         kind="usage",
-                        card_uid=args.card or "",
+                        card_uid=canonical_uid or raw_card_ref,
                         tokens=args.tokens,
                         cost_usd=args.cost_usd,
                         actor=actor_name,
@@ -9626,12 +9836,46 @@ def main(argv: list[str] | None = None) -> int:
                 except ValueError as exc:
                     raise EosError(str(exc)) from exc
                 summary = eos_device.summarize_rolling_24h_usage(repo_root)
+                card_budget_eval = None
+                escalation_item = None
+                if raw_card_ref:
+                    _ep2, _c2, card_budget_eval = evaluate_repo_card_budget(
+                        repo_root,
+                        canonical_uid or raw_card_ref,
+                        epic_arg=target_ep.root if target_ep is not None else getattr(args, "epic", None),
+                    )
+                    if card_budget_eval.get("status") == "warning" and card_budget_eval.get("warnings"):
+                        print(
+                            f"WARN: {resolved_cid or raw_card_ref} approaching per-card budget: {'; '.join(card_budget_eval['warnings'])}",
+                            file=sys.stderr,
+                        )
+                    elif card_budget_eval.get("should_block") and not getattr(args, "override_quota", False):
+                        if card_budget_eval.get("should_escalate"):
+                            escalation_item = escalate_card_budget_breach(
+                                repo_root,
+                                target_ep or _ep2,
+                                resolved_cid or raw_card_ref,
+                                card_budget_eval,
+                                actor=actor_name,
+                            )
+                        raise eos_device.CardBudgetExceededError(
+                            resolved_cid or raw_card_ref,
+                            list(card_budget_eval.get("exceeded_reasons") or []),
+                            budget=card_budget_eval.get("limits"),
+                            usage=card_budget_eval.get("usage"),
+                            on_exceed=str(card_budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
+                            ratios=card_budget_eval.get("ratios"),
+                        )
                 payload = {
                     "repo_root": str(repo_root),
                     "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
                     "event": ev,
                     "rolling_24h": summary,
                 }
+                if card_budget_eval is not None:
+                    payload["card_budget"] = card_budget_eval
+                if escalation_item is not None:
+                    payload["escalation"] = escalation_item
                 if args.as_json:
                     print(json.dumps(payload, indent=2))
                 else:
