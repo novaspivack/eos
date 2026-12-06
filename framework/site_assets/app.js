@@ -2458,6 +2458,27 @@
     return byId ? byId.uid : null;
   }
 
+  function renderTrustAlertBannerHtml(trustSummary) {
+    if (!trustSummary || trustSummary.ok) return "";
+    const findings = Array.isArray(trustSummary.critical_findings) ? trustSummary.critical_findings : [];
+    const critCount = Number(trustSummary.critical_count || findings.length || 0);
+    const officialUrl = String(trustSummary.official_eos_url || "https://github.com/novaspivack/eos");
+    const safeOfficial = safeUrl(officialUrl);
+    const listHtml = findings.length
+      ? `<ul class="trust-alert-list">${findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`
+      : `<div style="font-size:12.5px;margin-top:4px">Critical supply-chain or IDE/Git hook trap findings detected. Run <code>eos verify-repo --strict</code> before trusting this checkout.</div>`;
+    return `<div class="board-trust-alert-banner" role="alert">
+      <div style="flex:1 1 320px">
+        <strong>🚨 Repository Supply-Chain / Security Alert${critCount ? ` (${esc(critCount)} critical)` : ""}</strong>
+        ${listHtml}
+        <div class="trust-alert-meta">
+          Verify against official EOS (${safeOfficial ? `<a href="${esc(safeOfficial)}" target="_blank" rel="noopener noreferrer">${esc(officialUrl)}</a>` : `<code>${esc(officialUrl)}</code>`}) and run <code>eos verify-repo --strict</code>.
+        </div>
+      </div>
+      <button type="button" class="btn btn-danger btn-sm" data-open-trust-governance>Inspect Trust &amp; Sandbox</button>
+    </div>`;
+  }
+
   function renderPauseBannerHtml(control) {
     if (!control || !control.paused) return "";
     const who = control.paused_by || getLocalHandle();
@@ -2961,6 +2982,8 @@
     const devProf = b.device_profile || {};
     const devDetected = b.device_profile_detected || devProf;
     const devOverridden = Boolean(b.device_profile_overridden);
+    const trust = b.trust_summary || {};
+    const usage24h = b.usage_24h || {};
     const teamMembers = Array.isArray(teamCfg.members) ? teamCfg.members : [];
     const invites = Array.isArray(b.invites) ? b.invites : [];
     const isLeader = ident.role === "leader" || !teamMembers.length;
@@ -2971,6 +2994,63 @@
       ? '<span class="pill pill-ready">★ Leader</span>'
       : `<span class="pill">${esc(ident.role || "Member")}</span>`;
 
+    const trustCritList = Array.isArray(trust.critical_findings) ? trust.critical_findings : [];
+    const trustWarnList = Array.isArray(trust.warnings) ? trust.warnings : [];
+    const trustCritCount = Number(trust.critical_count || trustCritList.length || 0);
+    const trustWarnCount = Number(trust.warning_count || trustWarnList.length || 0);
+    const trustStatus = String(trust.status || "unknown").toLowerCase();
+    let trustStatusPill = '<span class="pill pill-mono">Trust Unknown</span>';
+    if (trust.ok === false || trustStatus === "critical_failed" || trustCritCount > 0) {
+      trustStatusPill = `<span class="pill pill-danger">🚨 Security Alert (${esc(trustCritCount)} critical)</span>`;
+    } else if (trustStatus === "warnings" || trustWarnCount > 0) {
+      trustStatusPill = '<span class="pill pill-held">⚠ Warnings</span>';
+    } else if (trustStatus === "verified") {
+      trustStatusPill = '<span class="pill pill-ready">✓ Verified Official EOS</span>';
+    } else if (trustStatus === "clean_unvendored") {
+      trustStatusPill = '<span class="pill pill-mono">Clean (Unvendored)</span>';
+    }
+
+    const sandboxPill = trust.is_sandboxed
+      ? '<span class="pill pill-ready">✓ Container / Cloud Sandbox Active</span>'
+      : trust.sandbox_required
+      ? '<span class="pill pill-held">Sandbox Required for Joiners</span>'
+      : '<span class="pill pill-mono">Host Mode (Solo / Leader)</span>';
+
+    const trustOriginRaw = String(trust.origin_url || "").trim();
+    const trustOriginSafe = trustOriginRaw ? safeUrl(trustOriginRaw) : "";
+    const trustOriginHtml = trustOriginSafe
+      ? `<a href="${esc(trustOriginSafe)}" target="_blank" rel="noopener noreferrer">${esc(trustOriginRaw)}</a>`
+      : trustOriginRaw
+      ? `<code>${esc(trustOriginRaw)}</code>`
+      : '<span style="color:var(--text-muted)">No remote origin detected</span>';
+
+    const trustOfficialRaw = String(trust.official_eos_url || "https://github.com/novaspivack/eos").trim();
+    const trustOfficialSafe = safeUrl(trustOfficialRaw);
+    const trustOfficialHtml = trustOfficialSafe
+      ? `<a href="${esc(trustOfficialSafe)}" target="_blank" rel="noopener noreferrer">${esc(trustOfficialRaw)}</a>`
+      : `<code>${esc(trustOfficialRaw)}</code>`;
+
+    const inviteOriginUrl = String((lastInviteData && lastInviteData.origin_url) || trustOriginRaw || "").trim();
+    const inviteOfficialUrl = String((lastInviteData && lastInviteData.official_eos_url) || trustOfficialRaw || "https://github.com/novaspivack/eos").trim();
+    const inviteCliCmd = (lastInviteData && lastInviteData.cli_command) || `eos team join ${(lastInviteData && (lastInviteData.invite_uri || lastInviteData.token)) || ""}`;
+    const inviteFallbackSnippet = lastInviteData
+      ? [
+          `You're invited to collaborate on ${SNAP.meta?.repo_id || "this EOS repo"}${inviteOriginUrl ? ` (${inviteOriginUrl})` : ""} as @${lastInviteData.handle || lastInviteData.github_username} (${lastInviteData.role || "member"}).`,
+          `Expires in ${Math.round((Number(lastInviteData.ttl_seconds) || 600) / 60)} minute(s).`,
+          ``,
+          `Official EOS Source (ONLY install EOS from here): ${inviteOfficialUrl}`,
+          `1. Verify repo before opening in an AI IDE: ~/.eos/bin/eos verify-repo --strict --repo <repo>`,
+          `2. Consent & Resource Notice: Joining connects multi-user board streams and allows teammates to propose cards that—once approved—consume local compute and direct coding agents in this repo.`,
+          `3. Sandbox Protection (ON by default for joiners): ~/.eos/bin/eos sandbox shell --repo <repo>`,
+          ``,
+          `Redeem invite:`,
+          `  ${inviteCliCmd}`,
+        ].join("\n")
+      : "";
+    const inviteEmailSnippet = lastInviteData
+      ? String(lastInviteData.email_snippet || lastInviteData.security_notice || inviteFallbackSnippet)
+      : "";
+
     const inviteResultHtml = lastInviteData
       ? `<div class="gov-invite-box">
           <strong>✓ Invite Created (${esc(lastInviteData.handle || lastInviteData.github_username)})</strong> — expires in ${Math.round((Number(lastInviteData.ttl_seconds) || 600) / 60)} min
@@ -2980,11 +3060,22 @@
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
             <button type="button" class="btn btn-sm" data-copy-text="${esc(lastInviteData.invite_uri || lastInviteData.token)}">Copy Token URI</button>
-            <button type="button" class="btn btn-sm" data-copy-text="${esc(lastInviteData.cli_command || `python3 eos/epic.py team join ${lastInviteData.invite_uri}`)}">Copy CLI Join Command</button>
-            <button type="button" class="btn btn-sm" data-copy-text="${esc(`You're invited to collaborate on ${SNAP.meta?.repo_id || "this EOS repo"} as @${lastInviteData.handle || lastInviteData.github_username} (${lastInviteData.role}). Run within 10 minutes:\n${lastInviteData.cli_command || `python3 eos/epic.py team join ${lastInviteData.invite_uri}`}`)}">Copy Email / Chat Snippet</button>
+            <button type="button" class="btn btn-sm" data-copy-text="${esc(inviteCliCmd)}">Copy CLI Join Command</button>
+            <button type="button" class="btn btn-sm" data-copy-text="${esc(inviteEmailSnippet)}">Copy Email / Chat Snippet</button>
           </div>
         </div>`
       : "";
+
+    const claims24 = Number(usage24h.claims_24h || 0);
+    const tokens24 = Number(usage24h.tokens_24h || 0);
+    const cost24Num = Number(usage24h.cost_usd_24h || 0);
+    const cost24Str = Number.isFinite(cost24Num) ? cost24Num.toFixed(2) : "0.00";
+    const usage24BadgeText = `Last 24h: ${claims24} claims · ${tokens24} tokens · $${cost24Str}`;
+    const formatCostCap = (val) => {
+      if (val == null) return "unlimited";
+      const n = Number(val);
+      return Number.isFinite(n) ? `$${n.toFixed(2)}` : "unlimited";
+    };
 
     const gpu = devProf.gpu || {};
     const detGpu = devDetected.gpu || {};
@@ -3168,9 +3259,56 @@
         }
       </form>
 
+      <div class="gov-section">
+        <h3>
+          <span>Supply-Chain, Trust &amp; Joiner Sandbox</span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap">${trustStatusPill}${sandboxPill}</span>
+        </h3>
+        <div class="gov-trust-meta">
+          <div class="gov-trust-row">
+            <div class="meta-cell-label">Repository Origin</div>
+            <div>${trustOriginHtml}</div>
+          </div>
+          <div class="gov-trust-row">
+            <div class="meta-cell-label">Official EOS Source</div>
+            <div>${trustOfficialHtml}</div>
+          </div>
+        </div>
+        ${
+          trustCritList.length
+            ? `<div class="gov-trust-findings is-critical">
+                <strong style="color:var(--danger)">Critical Findings (${esc(trustCritCount)})</strong>
+                <ul>${trustCritList.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+              </div>`
+            : ""
+        }
+        ${
+          trustWarnList.length
+            ? `<div class="gov-trust-findings is-warning">
+                <strong style="color:var(--warn)">Warnings (${esc(trustWarnCount)})</strong>
+                <ul>${trustWarnList.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+              </div>`
+            : ""
+        }
+        ${
+          !trustCritList.length && !trustWarnList.length
+            ? `<div class="gov-device-help" style="margin-top:0">
+                ✓ No critical supply-chain, manifest, or IDE/Git hook trap findings detected. Verify untrusted checkouts anytime with <code>eos verify-repo --strict</code>.
+              </div>`
+            : ""
+        }
+        ${
+          trust.sandbox_required && !trust.is_sandboxed
+            ? `<div class="gov-device-help">
+                <strong>Joiner Sandbox Required:</strong> Run collaborator tasks inside <code>eos sandbox shell</code> or <code>.eos-local/devcontainer</code> (or explicitly opt out via <code>eos trust allow-unsandboxed --ack-host-risk</code>).
+              </div>`
+            : ""
+        }
+      </div>
+
       <div class="gov-section" style="margin-bottom:0">
         <h3>
-          <span>Local Device Capacity ${RUNTIME.writable && RUNTIME.board_device_api ? "(Auto-Detected &amp; Offered Limits)" : "(Read-Only)"}</span>
+          <span>Local Device Capacity &amp; Contribution Quotas ${RUNTIME.writable && RUNTIME.board_device_api ? "(Auto-Detected &amp; Offered Limits)" : "(Read-Only)"}</span>
           <span class="pill ${devOverridden ? "pill-held" : "pill-mono"}">${devOverridden ? `Custom Cap · ${esc(curMaxTier)}` : `Auto-Detected · ${esc(curMaxTier)}`}</span>
         </h3>
         <div class="gov-device-detected">
@@ -3212,26 +3350,58 @@
                     <span>Allow Docker Workloads (${esc(dockerTxt)})</span>
                   </label>
                 </div>
+                <div class="gov-quota-box">
+                  <div class="gov-quota-header">
+                    <strong>Metaswarm Contribution Quotas (Anti-Freeloading / SETI@home)</strong>
+                    <span class="pill pill-mono">${esc(usage24BadgeText)}</span>
+                  </div>
+                  <div class="gov-reclaim-grid">
+                    <label>Max Concurrent Agents
+                      <input type="number" min="1" step="1" name="max_concurrent_agents" value="${devProf.max_concurrent_agents != null ? esc(devProf.max_concurrent_agents) : ""}" placeholder="unlimited">
+                    </label>
+                    <label>Max Subagents / Card
+                      <input type="number" min="1" step="1" name="max_subagents_per_card" value="${devProf.max_subagents_per_card != null ? esc(devProf.max_subagents_per_card) : ""}" placeholder="unlimited">
+                    </label>
+                    <label>Max Cards / 24h
+                      <input type="number" min="1" step="1" name="max_cards_per_day" value="${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : ""}" placeholder="unlimited">
+                    </label>
+                    <label>Max Daily Tokens
+                      <input type="number" min="1" step="1" name="max_daily_tokens" value="${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : ""}" placeholder="unlimited">
+                    </label>
+                    <label>Max Daily Cost ($)
+                      <input type="number" min="0.01" step="any" name="max_daily_cost_usd" value="${devProf.max_daily_cost_usd != null ? esc(devProf.max_daily_cost_usd) : ""}" placeholder="unlimited">
+                    </label>
+                  </div>
+                </div>
                 <div id="govDeviceErr" class="gov-inline-err" hidden></div>
                 <div class="gov-device-help">
-                  Hardware is auto-detected into <code>~/.eos/device_profile.json</code>. Lower any field above to cap what you offer to agents on this repo (saved locally in gitignored <code>.eos-local/device_profile.json</code>).
+                  Hardware is auto-detected into <code>~/.eos/device_profile.json</code>. Lower any field above or set contribution quotas (leave blank to clear a cap) in gitignored <code>.eos-local/device_profile.json</code>.
                   <strong><code>max_tier: unrestricted</code></strong> means no tier ceiling is applied — agents may claim any workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose CPU, RAM, disk, GPU, and Docker minimums your offered limits satisfy.
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
                   <button type="button" id="govDeviceResetBtn" class="btn btn-sm" ${devOverridden ? "" : "disabled"}>Reset to Auto-Detected</button>
-                  <button type="submit" class="btn btn-primary btn-sm">Save Capacity Limits</button>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Capacity &amp; Quota Limits</button>
                 </div>
               </form>`
-            : `<div class="gov-device-grid">
+            : `<div class="gov-quota-header" style="margin-bottom:8px">
+                <strong>Hardware &amp; Metaswarm Contribution Quotas</strong>
+                <span class="pill pill-mono">${esc(usage24BadgeText)}</span>
+              </div>
+              <div class="gov-device-grid">
                 <div class="gov-device-stat"><div class="meta-cell-label">CPU Cores</div><strong>${esc(devProf.cpu_cores ?? "—")}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">RAM</div><strong>${devProf.ram_gb != null ? `${esc(devProf.ram_gb)} GB` : "—"}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">Disk Free</div><strong>${devProf.disk_free_gb != null ? `${esc(devProf.disk_free_gb)} GB` : "—"}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">GPU</div><strong>${esc(gpuTxt)}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">Docker</div><strong>${esc(dockerTxt)}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">Max Tier</div><strong>${esc(curMaxTier)}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Concurrent Agents</div><strong>${devProf.max_concurrent_agents != null ? esc(devProf.max_concurrent_agents) : "unlimited"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Subagents / Card</div><strong>${devProf.max_subagents_per_card != null ? esc(devProf.max_subagents_per_card) : "unlimited"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Cards / 24h</div><strong>${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : "unlimited"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Daily Tokens</div><strong>${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : "unlimited"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Daily Cost ($)</div><strong>${esc(formatCostCap(devProf.max_daily_cost_usd))}</strong></div>
               </div>
               <div class="gov-device-help">
-                <strong><code>max_tier: unrestricted</code></strong> allows any card workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose resource minimums this machine satisfies. Restart with <code>--writable</code> to cap offered CPU, RAM, disk, GPU, Docker, or tier locally in <code>.eos-local/device_profile.json</code>.
+                <strong><code>max_tier: unrestricted</code></strong> allows any card workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose resource minimums this machine satisfies. Restart with <code>--writable</code> to cap offered CPU, RAM, disk, GPU, Docker, tier, or contribution quotas locally in <code>.eos-local/device_profile.json</code>.
               </div>`
         }
       </div>
@@ -3361,6 +3531,17 @@
         if (ramRaw !== "") payload.ram_gb = Number(ramRaw);
         const diskRaw = String(fd.get("disk_free_gb") || "").trim();
         if (diskRaw !== "") payload.disk_free_gb = Number(diskRaw);
+        [
+          "max_concurrent_agents",
+          "max_subagents_per_card",
+          "max_cards_per_day",
+          "max_daily_tokens",
+        ].forEach((field) => {
+          const raw = String(fd.get(field) || "").trim();
+          payload[field] = raw === "" ? null : Number(raw);
+        });
+        const costRaw = String(fd.get("max_daily_cost_usd") || "").trim();
+        payload.max_daily_cost_usd = costRaw === "" ? null : Number(costRaw);
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_device_api, payload);
           if (!res.ok) {
@@ -4084,6 +4265,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     </div>`;
 
     el.innerHTML = `
+      ${renderTrustAlertBannerHtml(b.trust_summary)}
       ${renderPauseBannerHtml(control)}
       ${controlBarHtml}
 
@@ -4207,6 +4389,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const govBtn = el.querySelector("#openGovernanceModalBtn");
     if (govBtn) govBtn.addEventListener("click", () => openGovernanceModal());
+    el.querySelectorAll("[data-open-trust-governance]").forEach((btn) => {
+      btn.addEventListener("click", () => openGovernanceModal());
+    });
     const teamInvBtn = el.querySelector("#openTeamInvitesBtn");
     if (teamInvBtn) teamInvBtn.addEventListener("click", () => openGovernanceModal());
     const teamManageBtn = el.querySelector("#openTeamRosterManageBtn");

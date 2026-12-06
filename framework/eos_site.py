@@ -265,6 +265,8 @@ def create_live_server(
                 epic_mod=epic_mod,
                 lite=lite,
             )
+            if isinstance(snap.get("board"), dict):
+                snap["board"] = _enrich_board_payload(snap["board"])
             raw_bytes = json.dumps(snap, ensure_ascii=False).encode("utf-8")
             # Derive ETag from stable semantic hashes (snapshot_hash + board_hash + mode)
             # so per-second volatile fields (meta.generated_at, presence age_seconds) do not defeat 304.
@@ -293,6 +295,8 @@ def create_live_server(
                     "reclaim_config": sem_board.get("reclaim_config") or {},
                     "device_profile": sem_board.get("device_profile") or {},
                     "device_profile_overridden": bool(sem_board.get("device_profile_overridden", False)),
+                    "trust_summary": sem_board.get("trust_summary") or {},
+                    "usage_24h": sem_board.get("usage_24h") or {},
                 },
                 sort_keys=True,
                 ensure_ascii=False,
@@ -426,6 +430,27 @@ def create_live_server(
                 except Exception:
                     mod_count = 0
             enriched["moderation_queue_count"] = mod_count
+        if "usage_24h" not in enriched:
+            usage_24h: dict[str, Any] = {
+                "claims_24h": 0,
+                "tokens_24h": 0,
+                "cost_usd_24h": 0.0,
+                "events_24h": 0,
+            }
+            dev_mod = getattr(eos_board, "eos_device", None)
+            summarize_fn = (
+                getattr(dev_mod, "summarize_rolling_24h_usage", None)
+                if dev_mod is not None
+                else None
+            )
+            if callable(summarize_fn):
+                try:
+                    usage_res = summarize_fn(resolved_root)
+                    if isinstance(usage_res, dict):
+                        usage_24h = usage_res
+                except Exception:
+                    pass
+            enriched["usage_24h"] = usage_24h
         return enriched
 
     def _collect_enriched_board() -> dict[str, Any]:
@@ -681,6 +706,10 @@ def create_live_server(
                         },
                         "team_config": payload.get("team_config") or {},
                         "reclaim_config": payload.get("reclaim_config") or {},
+                        "device_profile": payload.get("device_profile") or {},
+                        "device_profile_overridden": bool(payload.get("device_profile_overridden", False)),
+                        "trust_summary": payload.get("trust_summary") or {},
+                        "usage_24h": payload.get("usage_24h") or {},
                     },
                     sort_keys=True,
                     ensure_ascii=False,
@@ -1321,6 +1350,7 @@ def create_live_server(
                         "device_profile": enriched_board.get("device_profile") or {},
                         "device_profile_detected": enriched_board.get("device_profile_detected") or {},
                         "device_profile_overridden": bool(enriched_board.get("device_profile_overridden", False)),
+                        "usage_24h": enriched_board.get("usage_24h") or {},
                         "board": enriched_board,
                     },
                 )

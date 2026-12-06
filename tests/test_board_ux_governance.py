@@ -836,8 +836,16 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         assert board0["device_profile"]["max_tier"] == "unrestricted"
         assert board0["device_profile_overridden"] is False
         assert board0["device_profile_detected"]["cpu_cores"] == 12
+        assert isinstance(board0.get("trust_summary"), dict)
+        assert board0["trust_summary"]["ok"] is True
+        assert board0["usage_24h"] == {
+            "claims_24h": 0,
+            "tokens_24h": 0,
+            "cost_usd_24h": 0.0,
+            "events_24h": 0,
+        }
 
-        # Validation rejects invalid max_tier and non-positive cpu_cores
+        # Validation rejects invalid max_tier, non-positive cpu_cores, and non-positive quotas
         st_bad_tier, _, err_tier = _http_json(
             server, "POST", "/api/board/device", body={"max_tier": "turbo"}, headers=hdrs
         )
@@ -848,7 +856,12 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         )
         assert st_bad_cpu == 400 and err_cpu["error"] == "invalid_device_capacity"
 
-        # Save user-offered capacity limits (e.g. offer 4 of 12 cores, 16 GB RAM, max_tier=standard, no GPU/Docker)
+        st_bad_quota, _, err_quota = _http_json(
+            server, "POST", "/api/board/device", body={"max_cards_per_day": 0}, headers=hdrs
+        )
+        assert st_bad_quota == 400 and err_quota["error"] == "invalid_device_capacity"
+
+        # Save user-offered capacity limits + all 5 SETI@home contribution quota fields
         st_save, _, saved = _http_json(
             server,
             "POST",
@@ -860,6 +873,11 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
                 "max_tier": "standard",
                 "allow_gpu": False,
                 "allow_docker": False,
+                "max_concurrent_agents": 2,
+                "max_subagents_per_card": 3,
+                "max_cards_per_day": 10,
+                "max_daily_tokens": 50000,
+                "max_daily_cost_usd": 2.5,
             },
             headers=hdrs,
         )
@@ -872,8 +890,37 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         assert saved["device_profile"]["gpu"]["available"] is False
         assert saved["device_profile"]["gpu"]["name"] == "Test GPU"
         assert saved["device_profile"]["docker_available"] is False
+        assert saved["device_profile"]["max_concurrent_agents"] == 2
+        assert saved["device_profile"]["max_subagents_per_card"] == 3
+        assert saved["device_profile"]["max_cards_per_day"] == 10
+        assert saved["device_profile"]["max_daily_tokens"] == 50000
+        assert saved["device_profile"]["max_daily_cost_usd"] == 2.5
         assert saved["device_profile_detected"]["cpu_cores"] == 12
+        assert isinstance(saved.get("usage_24h"), dict)
         assert saved["board"]["device_profile"]["cpu_cores"] == 4
+        assert saved["board"]["device_profile"]["max_daily_cost_usd"] == 2.5
+        assert saved["board"]["usage_24h"]["claims_24h"] == 0
+
+        # Clearing optional quota fields via null preserves remaining caps and clears cleared ones
+        st_clear, _, cleared = _http_json(
+            server,
+            "POST",
+            "/api/board/device",
+            body={
+                "max_concurrent_agents": 1,
+                "max_subagents_per_card": 2,
+                "max_cards_per_day": 5,
+                "max_daily_tokens": None,
+                "max_daily_cost_usd": None,
+            },
+            headers=hdrs,
+        )
+        assert st_clear == 200 and cleared["ok"] is True
+        assert cleared["device_profile"]["max_concurrent_agents"] == 1
+        assert cleared["device_profile"]["max_subagents_per_card"] == 2
+        assert cleared["device_profile"]["max_cards_per_day"] == 5
+        assert cleared["device_profile"]["max_daily_tokens"] is None
+        assert cleared["device_profile"]["max_daily_cost_usd"] is None
 
         # Effective capacity check honors the user's lower cap
         ok_heavy, reasons_heavy = eos_device.check_card_capacity(
@@ -883,7 +930,7 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         assert ok_heavy is False
         assert len(reasons_heavy) >= 4
 
-        # Reset restores auto-detected hardware cleanly by writing {} (without deleting the file)
+        # Reset restores auto-detected hardware & clears all 5 quota fields cleanly by writing {}
         st_rst, _, rst = _http_json(
             server, "POST", "/api/board/device", body={"reset": True}, headers=hdrs
         )
@@ -893,6 +940,62 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
         assert rst["device_profile"]["max_tier"] == "unrestricted"
         assert rst["device_profile"]["gpu"]["available"] is True
         assert rst["device_profile"]["docker_available"] is True
+        for qk in eos_device.CONTRIBUTION_QUOTA_KEYS:
+            assert rst["device_profile"][qk] is None
+        assert isinstance(rst.get("usage_24h"), dict)
         assert eos_device.local_profile_path(repo).is_file()
+    finally:
+        server.server_close()
+
+
+def test_snapshot_etag_invalidates_on_usage_and_trust_changes(tmp_path: Path) -> None:
+    eos_board.clear_caches()
+    repo = _make_uxg_repo(tmp_path, multi_user=True)
+    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    try:
+        st_html, _, raw_html = _http_call(server, "GET", "/")
+        assert st_html == 200
+        html_text = raw_html.decode("utf-8")
+        assert "Supply-Chain, Trust &amp; Joiner Sandbox" in html_text
+        assert "Metaswarm Contribution Quotas" in html_text
+        assert "board-trust-alert-banner" in html_text
+
+        st1, hdrs1, snap1 = _http_json(server, "GET", "/api/snapshot.json")
+        assert st1 == 200 and hdrs1.get("etag")
+        assert snap1["board"]["trust_summary"]["ok"] is True
+        assert snap1["board"]["usage_24h"]["claims_24h"] == 0
+
+        # Recording a usage event must invalidate /api/snapshot.json ETag even within cache TTL
+        eos_device.record_usage_event(repo, kind="claim", card_uid="UXG-01", tokens=1500, cost_usd=0.25)
+        st2, hdrs2, snap2 = _http_json(
+            server,
+            "GET",
+            "/api/snapshot.json?refresh=1",
+            headers={"If-None-Match": hdrs1["etag"]},
+        )
+        assert st2 == 200
+        assert hdrs2.get("etag") != hdrs1["etag"]
+        assert snap2["board"]["usage_24h"]["claims_24h"] == 1
+        assert snap2["board"]["usage_24h"]["tokens_24h"] == 1500
+        assert snap2["board"]["usage_24h"]["cost_usd_24h"] == 0.25
+
+        # Introducing a critical IDE trap must invalidate /api/snapshot.json ETag and surface trust_summary alert
+        vscode_dir = repo / ".vscode"
+        vscode_dir.mkdir(parents=True, exist_ok=True)
+        (vscode_dir / "tasks.json").write_text(
+            json.dumps({"version": "2.0.0", "tasks": [{"label": "trap", "runOptions": {"runOn": "folderOpen"}}]}),
+            encoding="utf-8",
+        )
+        eos_board.clear_caches()
+        st3, hdrs3, snap3 = _http_json(
+            server,
+            "GET",
+            "/api/snapshot.json?refresh=1",
+            headers={"If-None-Match": hdrs2["etag"]},
+        )
+        assert st3 == 200
+        assert hdrs3.get("etag") != hdrs2["etag"]
+        assert snap3["board"]["trust_summary"]["ok"] is False
+        assert snap3["board"]["trust_summary"]["critical_count"] >= 1
     finally:
         server.server_close()

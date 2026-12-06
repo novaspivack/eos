@@ -3006,6 +3006,94 @@ dialog.inspector-dialog::backdrop {
   line-height: 1.5;
 }
 
+/* Supply-Chain Trust & Joiner Sandbox + Contribution Quotas */
+.board-trust-alert-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg-elevated));
+}
+
+.board-trust-alert-banner strong {
+  color: var(--danger);
+  font-size: 13.5px;
+}
+
+.trust-alert-list {
+  margin: 6px 0 6px 18px;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.trust-alert-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.gov-trust-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.gov-trust-row {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.gov-trust-findings {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 12px;
+}
+
+.gov-trust-findings.is-critical {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-surface));
+}
+
+.gov-trust-findings.is-warning {
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-surface));
+}
+
+.gov-trust-findings ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  line-height: 1.45;
+}
+
+.gov-quota-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.gov-quota-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
 /* Board Human Team Roster */
 .board-team-grid {
   display: grid;
