@@ -7984,6 +7984,33 @@ def build_parser() -> argparse.ArgumentParser:
     uc.add_argument("--force-check", dest="force_check", action="store_true", help="perform check even when updates.check_enabled is false")
     uc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     uc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mcp = sub.add_parser("mcp", help="run or configure the zero-dependency local MCP JSON-RPC 2.0 stdio server")
+    mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)
+    mcp_serve = mcp_sub.add_parser("serve", help="serve EOS over MCP JSON-RPC 2.0 stdio")
+    mcp_serve.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mcp_serve.add_argument(
+        "--profile",
+        default="cos",
+        choices=("readonly", "cos", "full"),
+        help="least-privilege MCP tool profile (default: cos)",
+    )
+    mcp_serve.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
+    mcp_cfg = mcp_sub.add_parser("config", help="print ready-to-paste MCP client JSON configuration (never writes .mcp.json)")
+    mcp_cfg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mcp_cfg.add_argument(
+        "--profile",
+        default="cos",
+        choices=("readonly", "cos", "full"),
+        help="least-privilege MCP tool profile (default: cos)",
+    )
+    mcp_cfg.add_argument(
+        "--client",
+        default="generic",
+        choices=("claude", "antigravity", "cursor", "generic"),
+        help="target MCP client format (default: generic)",
+    )
+    mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
     return p
 
 
@@ -7998,6 +8025,26 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
             return 0
+        if args.cmd == "mcp":
+            import eos_mcp as _eos_mcp
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.mcp_cmd == "serve":
+                return _eos_mcp.serve_stdio(
+                    repo_root,
+                    profile=args.profile,
+                    agent=args.agent,
+                )
+            if args.mcp_cmd == "config":
+                cfg = _eos_mcp.build_mcp_client_config(
+                    repo_root,
+                    profile=args.profile,
+                    client=args.client,
+                    agent=args.agent,
+                )
+                print(json.dumps(cfg, indent=2))
+                return 0
+            return 2
         if args.cmd == "device":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.device_cmd == "detect":
