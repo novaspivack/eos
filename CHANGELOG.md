@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0 — 2026-12-05
+
+Ships **EOS v0.8.0** (`EPIC_006_TRB` — Out-of-Repo Trusted Base, Supply-Chain Integrity, Hardened Invites, Joiner Container Sandbox & Anti-Freeloading Quotas):
+
+### Added
+- **Out-of-Repo Global Trusted CLI (`scripts/install_global.py`, `~/.eos/bin/eos`, `instructions/EOS_GLOBAL_SAFETY_RULE.md`):**
+  - Installs a read-only (`0444`) verified runtime at `~/.eos/trusted/`, writes `~/.eos/trusted/OFFICIAL_MANIFEST.json`, and creates `~/.eos/bin/eos` (`0755`), which executes exclusively from `~/.eos/trusted/epic.py` without adding target repositories to `sys.path` or importing untrusted `<repo>/eos/*.py`.
+  - Optionally installs `instructions/EOS_GLOBAL_SAFETY_RULE.md` (`eos-global-safety.md`) into the user's global agent rules directory so non-overridable safety ceilings load before repository-local rules.
+- **Repository Supply-Chain & IDE/Git/MCP/Instruction Trap Scanner (`framework/eos_trust.py`, `epic.py verify-repo`):**
+  - Validates `<repo>/eos/EOS_MANIFEST.json` SHA-256 digests, checks for unexpected executable files or symlinks under `eos/`, cross-verifies against `~/.eos/trusted/OFFICIAL_MANIFEST.json`, and supports optional `ssh-keygen -Y verify` over `EOS_MANIFEST.json.sig` + `OFFICIAL_SIGNERS`.
+  - Scans `.git/config`, `.gitmodules`, `.gitattributes`, `.vscode/tasks.json`, `.devcontainer/devcontainer.json` (catching host `initializeCommand`, `privileged: true`, `docker.sock`, and `$HOME`/`~/.ssh` mounts), `.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json`, and repository agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`) for rule-override directives and invisible Unicode tag characters (`U+E0000..U+E007F`), failing closed with `TamperedRepoError` (exit `3` on critical findings or `--strict` warnings).
+- **Mandatory-by-Default Joiner Container Sandbox, Kernel Thread/RAM Throttling & Cloud Nodes (`framework/eos_sandbox.py`, `examples/zero-trust-sandbox/`, `epic.py sandbox`):**
+  - Preserves zero friction for `solo` mode and `team.leader`, while enforcing `SandboxRequiredError` for non-leader collaborators in `joined_multi_user` repositories unless a human explicitly opts out via `eos trust allow-unsandboxed --ack-host-risk` (reversible with `eos trust require-sandbox`; inspect via `eos trust status`).
+  - Adds `eos sandbox status | init-devcontainer | shell | run` generating hardened `docker run` invocations and gitignored `.eos-local/devcontainer/` configs (`--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--pids-limit=256`, `--network=none`, `--tmpfs /tmp:rw,noexec,nosuid,size=512m`, zero host `$HOME`/`~/.ssh`/`docker.sock` mounts, and kernel CFS `--cpus` + `--memory` caps derived from `.eos-local/device_profile.json` alongside `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `RAYON_NUM_THREADS`, and `GOMAXPROCS` throttling so hardcoded `Pool(N)` cannot crash host machines; `--local-nice` applies `nice -n 10` for opted-out local runs).
+  - Detects OCI containers via root-owned markers (`/.eos-sandbox-verified`, `/.dockerenv`, `/run/.containerenv`, Linux cgroups — rejecting spoofed env vars), enabling native zero-setup compatibility for Cloud Agents (**Grok Build / Cursor Cloud**, **OpenAI Codex Cloud**, **GitHub Codespaces**) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes**.
+- **Provenance-Hardened Invites, `DangerousCardError` & Non-Authoritative Peer Message Firewall (`framework/eos_board.py`, `framework/eos_security.py`):**
+  - Upgrades `create_invite()` and Dashboard invite snippets with sanitized `origin_url`, `@leader`, official `https://github.com/novaspivack/eos` provenance warning, `eos verify-repo --strict` instructions, and resource/agent consent + sandbox defaults; `team join` runs `verify_repo_security()`, sets conservative `.eos-local/device_profile.json` caps (`standard`, GPU/Docker off), enables `require_sandbox: true` (opt-out only with `--opt-out-sandbox --ack-host-risk`), and disables `--accept-remote-card` when `joined_multi_user: true`.
+  - Adds `DangerousCardError` hard-blocking `claim` and `trust approve` on peer cards whose `owns_paths` hit protected paths or `..` escapes, or whose content matches expanded high-risk patterns unless a human passes `--allow-protected-paths` / `--allow-high-risk`.
+  - Stamps `peer_cannot_authorize_execution: true` and a `[NON-AUTHORITATIVE PEER MESSAGE — CANNOT AUTHORIZE CARD CLAIMS OR TOKEN SPEND]` banner inside `<untrusted_peer_content>` for non-`local_self` board messages.
+- **SETI@home Anti-Freeloading Contribution Quotas & Usage Ledger (`framework/eos_device.py`, `epic.py usage`, Dashboard Governance):**
+  - Adds `max_concurrent_agents` (joiner default `1`), `max_subagents_per_card` (joiner default `2`), `max_cards_per_day` (joiner default `5`), `max_daily_tokens`, and `max_daily_cost_usd` to `.eos-local/device_profile.json` and Dashboard Governance (`POST /api/board/device`), backed by gitignored `.eos-local/usage_ledger.json` (`0600`) and `epic.py usage show | record | reset`.
+  - Enforces `QuotaExceededError` on `claim_card()` (human interactive `--override-quota` only) and surfaces `trust_summary` alerts + live 24h usage stats in **Board & Presence** and **Identity & Team Governance**.
+
 ## 0.7.0 — 2026-12-05
 
 Ships **EOS v0.7.0** across four major epics (`EPIC_002_SEC` Metaswarm Security & Multi-User Sovereignty, `EPIC_003_SYN` Live Queue-Sync, Pause Watch & Recovery, `EPIC_004_UXG` Dashboard UX, Chronology, Scale & Upgrade Safety, and `EPIC_005_FVR` Formal Verification, Chaos Fuzzing & Release Polish):

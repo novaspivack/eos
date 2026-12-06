@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v0.7.0`)
+# EOS Quick Start (2 Minutes — `v0.8.0`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes — with zero databases, zero API keys, and crash-safe multi-agent coordination.
 
@@ -84,5 +84,29 @@ python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrad
 ```
 
 `--upgrade` checks `eos/EOS_MANIFEST.json` against local edits and active `in_progress` claims (pass `--force` to override) while strictly preserving `eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`, custom `eos/footers/`, and `AGENTS.md`.
+
+---
+
+## 5. Multi-User Metaswarm Zero-Trust Setup & Cloud Nodes (`v0.8.0`)
+
+`solo` repositories and the `team.leader` keep zero extra friction. When joining an external `multi_user` Metaswarm or attaching a Cloud Agent / elastic GPU container node:
+
+```sh
+# 1. Install the Global Trusted CLI once from official novaspivack/eos (~/.eos/bin/eos)
+python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+
+# 2. Verify any external checkout BEFORE opening it in an AI IDE
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# 3. Join safely (enables require_sandbox: true & conservative local quotas) and work inside the sandbox
+~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
+~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+
+# 4. Inspect or record rolling 24h SETI@home contribution quotas
+~/.eos/bin/eos usage show --repo /path/to/external-repo
+```
+
+- Native **Cloud Agents** (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are recognized automatically via root-owned container markers. See [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md) and [SECURITY.md](SECURITY.md).
 
 See [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) for full details.
