@@ -9,14 +9,14 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **2** | **0** | **0** | **0** | **4** |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 013_000_V10_MASTER_ORCHESTRATION | 013_000_V10_MASTER_ORCHESTRATION: 2 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
+| 013_000_V10_MASTER_ORCHESTRATION | 013_000_V10_MASTER_ORCHESTRATION: 4 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
 
 ## Cards
 
@@ -31,5 +31,5 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Run independent cross-model Carbon (@verifier-v10) audit and resolve all findings | todo | — | — | — | — | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Run full Python 3.12 pytest, lake build, TLC, VERIFICATION.md, close epics, push & verify CI green | todo | — | — | — | — | S2-01 |
+| [S2-01](../work/S2-01.md) | Run independent cross-model Carbon (@verifier-v10) audit and resolve all findings | done | — | — | — | — | S1-01, S1-02 |
+| [S2-02](../work/S2-02.md) | Run full Python 3.12 pytest, lake build, TLC, VERIFICATION.md, close epics, push & verify CI green | done | — | — | — | — | S2-01 |

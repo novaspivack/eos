@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S2-01](../work/S2-01.md) — Run independent cross-model Carbon (@verifier-v10) audit and resolve all findings
+_None._
 
 ## In progress
 
@@ -24,19 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: S2-01 (todo) → S2-02 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Run independent cross-model Carbon (@verifier-v10) audit an…"]:::todo
-    S2_02["S2-02 · Run full Python 3.12 pytest, lake build, TLC, VERIFICATION.…"]:::todo
-  end
-  S2_01 --> S2_02
-```
+_No open cards._

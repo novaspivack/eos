@@ -3680,16 +3680,16 @@
     const parts = [];
     parts.push(`<svg id="pmSvg" class="pm-svg pm-svg-subway" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="Live Subway Progress Map">`);
 
-    // Lane bands, labels, and metro trunk rails
+    // Lane bands, left-edge epic accent pills, and labels
     lanes.forEach((ln, idx) => {
       if (idx % 2 === 1) {
         parts.push(`<rect x="8" y="${ln.topY}" width="${svgW - 16}" height="${ln.height}" rx="10" fill="var(--bg-elevated)" opacity="0.65" />`);
       }
-      parts.push(`<line x1="${LEFT_RAIL_W}" y1="${ln.railY}" x2="${svgW - 26}" y2="${ln.railY}" stroke="${ln.color}" stroke-width="6" stroke-opacity="0.22" stroke-linecap="round" />`);
+      parts.push(`<rect x="10" y="${ln.railY - 14}" width="4" height="32" rx="2" fill="${ln.color}" opacity="0.72" />`);
       const epShort = ln.epic_id.length > 18 ? ln.epic_id.slice(0, 17) + "…" : ln.epic_id;
       const pct = ln.total ? Math.round((ln.done / ln.total) * 100) : 0;
-      parts.push(`<text x="18" y="${ln.railY - 2}" fill="var(--text-primary)" font-size="12" font-weight="700" font-family="var(--font-mono)">${esc(epShort)}</text>`);
-      parts.push(`<text x="18" y="${ln.railY + 14}" fill="var(--text-muted)" font-size="10.5">${ln.done}/${ln.total} done (${pct}%)</text>`);
+      parts.push(`<text x="20" y="${ln.railY - 2}" fill="var(--text-primary)" font-size="12" font-weight="700" font-family="var(--font-mono)">${esc(epShort)}</text>`);
+      parts.push(`<text x="20" y="${ln.railY + 14}" fill="var(--text-muted)" font-size="10.5">${ln.done}/${ln.total} done (${pct}%)</text>`);
     });
 
     // Metro dependency curves

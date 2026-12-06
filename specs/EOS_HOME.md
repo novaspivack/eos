@@ -2,34 +2,28 @@
 
 Short project handoff for humans and AI agents working on the `novaspivack/eos` repository.
 
-## Active Roadmap — EOS `v1.0.0` (7 Epics, 32 Cards, Crucible-Reviewed & Validated)
+## Active Roadmap
 
-Execution wave order (strictly acyclic — recommended as a **3-chat Sentinel chain**, or runnable in 1 chat by override):
+No open roadmap epics — **EOS `v1.0.0`** (7 epics, 32/32 cards) is complete, formally verified (9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets), Carbon-audited (`PASS`), and CI-verified on `main`.
 
-- **Chat 1 — Wave 1 + Wave 2 (COMPLETE — verified & Carbon-audited):**
-  - **Wave 1 (Foundation — DONE):**
-    1. **`specs/EPIC_008_BPL`** (`specs/EPIC_008_BPL/008_000_BPL_MASTER_ORCHESTRATION.md`, 5/5 done) — *Templates, Nested-Loop Blueprints, Optional UI Highlight Decks & Module Core Foundation*.
-  - **Wave 2 (Parallel — DONE):**
-    2. **`specs/EPIC_009_MOD`** (`specs/EPIC_009_MOD/009_000_MOD_MASTER_ORCHESTRATION.md`, 5/5 done) — *Composable Optional Modules (`experiments` + Karpathy AutoResearch Ratchet, `releases`, `ops` + PII Guard & Trusted Module Installer)*.
-    3. **`specs/EPIC_010_LEN`** (`specs/EPIC_010_LEN/010_000_LEN_MASTER_ORCHESTRATION.md`, 5/5 done) — *Large-Scale Lean 4 Proof Swarm Module (`modules/lean/`: Interface-First DAG Partitioning, Anti-Vacuity/Axiom/Load-Bearing Auditor, Fast-Prover/Smart-Reviewer Pipeline & Lakefile RCE Scanner)*.
-    4. **`specs/EPIC_011_COM`** (`specs/EPIC_011_COM/011_000_COM_MASTER_ORCHESTRATION.md`, 4/4 done) — *Community Swarm Applications, Allowlist-Only Public Progress Export & Zero-CDN Embeddable Widget Bundle (`eos-widget.js` `<eos-progress-map>` + `embed.html` + Apply Button)*.
-    5. **`specs/EPIC_014_ORC`** (`specs/EPIC_014_ORC/014_000_ORC_MASTER_ORCHESTRATION.md`, 4/4 done) — *Metaswarm Master Orchestrator, Monotonic Policy Engine (`~/.eos/master_policy.yaml` → Parent → Project), Worktree Conflict Adjudication, Skeptical QA & Recursive Agent-Leader Escalation Trees*.
-- **Chat 2 — Wave 3 (COMPLETE — visually verified & CI-green):**
-  6. **`specs/EPIC_012_UIV`** (`specs/EPIC_012_UIV/012_000_UIV_MASTER_ORCHESTRATION.md`, 6/6 done: `BUG-01`, `S1-01..S2-02`) — *Dashboard IA Overhaul (6 Core Tabs + Dynamic Modules Dropdown), 3-Mode Live Visual Progress Map (`Subway Map` | `Completion Grid` | `Gantt Timeline`) + 1-Click Embed Dialog, Multi-Repo Portfolio, Sentinels/Orchestrator/Rules/Applications/Template Picker, Cost/Time Rollup & `1440x900 @2x` Chrome Visual QA + UI Highlight Deck*.
-- **Chat 3 — Wave 4 (NEXT — gated on Sentinel `v10-dashboard-qa` READY & CI-Green):**
-  7. **`specs/EPIC_013_V10`** (`specs/EPIC_013_V10/013_000_V10_MASTER_ORCHESTRATION.md`, 4 cards `S1-01..S2-02`) — *Formal Verification (5 New Zero-`sorry` Lean 4 Matrices + 2 New TLA+ Models with Buggy/Fixed CFGs), Extended AST Ratchets, Independent Carbon Audit, `EOS_VERSION = "1.0.0"` Sync & Release*.
-
-**Next authorized action:** Execute Wave 4 (`specs/EPIC_013_V10`, `S1-01..S2-02`) once Sentinel `v10-dashboard-qa` is `READY` and CI-green on `origin/main`.
+**Next authorized action:** Maintainer release follow-ons (publish optional `v1.0.0` GitHub tag/Discussions announcement upon approval; refresh companion blog post & screenshots).
 
 ## Completed Roadmap Epics
 
-1. **`specs/EPIC_007_MCP`** — *Zero-Dependency Local MCP Server for Chief of Staff & Agentic Orchestrators (`v0.9.0`)* (4/4 done).
-2. **`specs/EPIC_006_TRB`** — *Trusted Base, Supply-Chain Verification, Hardened Invites, SETI@home Anti-Freeloading Quotas & Joiner Sandbox (`v0.8.0`)* (6/6 done).
-3. **`specs/EPIC_002_SEC`** — *Metaswarm Security Hardening, Multi-User Trust, Lock-Free Sync & Device Capacity Guardrails* (7/7 done).
-4. **`specs/EPIC_003_SYN`** — *Live Kanban Queue-Sync, Pause-Mode Check-Ins, Crash Recovery & Multi-User Directive Resolution* (6/6 done).
-5. **`specs/EPIC_004_UXG`** — *Dashboard Human Inbox Rail, Chronology Timeline, ETag/Cache Scaling, Screenshot/JSON Export, Governance UI & Open-Source Polish* (7/7 done).
-6. **`specs/EPIC_005_FVR`** — *Architectural Hardening, Formal Verification (TLA+ / Lean 4), Chaos Fuzzing, 50-Epic Scale Benchmarks & Final README/QUICKSTART Architecture Pass* (5/5 done).
-7. **`specs/EPIC_001_EOS`** — Core EOS v0.1 → v0.6.2 (12/14 done; 2 optional future docs cards remaining).
+1. **`specs/EPIC_013_V10`** (`specs/EPIC_013_V10/013_000_V10_MASTER_ORCHESTRATION.md`, 4/4 done) — *EOS `v1.0.0` Ship Gate: 5 New Zero-`sorry` Lean 4 Matrices (9 total / 74 theorems), 2 New TLA+ Models (4 total / 8 configs), Extended AST Ratchets, Full-Read Docs/Handbooks/Runbooks, Carbon Cross-Model Audit (`PASS`), Retina Screenshot Refresh & Release*.
+2. **`specs/EPIC_012_UIV`** (`specs/EPIC_012_UIV/012_000_UIV_MASTER_ORCHESTRATION.md`, 6/6 done) — *Dashboard IA Overhaul (6 Core Tabs + Dynamic Modules Dropdown), 3-Mode Live Visual Progress Map (`Subway Map` | `Completion Grid` | `Gantt Timeline`) + 1-Click Embed Dialog, Multi-Repo Portfolio, Sentinels/Orchestrator/Rules/Applications/Template Picker, Cost/Time Rollup & `1440x900 @2x` Chrome Visual QA*.
+3. **`specs/EPIC_014_ORC`** (`specs/EPIC_014_ORC/014_000_ORC_MASTER_ORCHESTRATION.md`, 4/4 done) — *Metaswarm Master Orchestrator, Monotonic Policy Engine (`~/.eos/master_policy.yaml` → Parent → Project), Worktree Conflict Adjudication, Skeptical QA & Recursive Agent-Leader Escalation Trees*.
+4. **`specs/EPIC_011_COM`** (`specs/EPIC_011_COM/011_000_COM_MASTER_ORCHESTRATION.md`, 4/4 done) — *Community Swarm Applications, Allowlist-Only Public Progress Export & Zero-CDN Embeddable Widget Bundle (`eos-widget.js` `<eos-progress-map>` + `embed.html` + Apply Button)*.
+5. **`specs/EPIC_010_LEN`** (`specs/EPIC_010_LEN/010_000_LEN_MASTER_ORCHESTRATION.md`, 5/5 done) — *Large-Scale Lean 4 Proof Swarm Module (`modules/lean/`: Interface-First DAG Partitioning, Anti-Vacuity/Axiom/Load-Bearing Auditor, Fast-Prover/Smart-Reviewer Pipeline & Lakefile RCE Scanner)*.
+6. **`specs/EPIC_009_MOD`** (`specs/EPIC_009_MOD/009_000_MOD_MASTER_ORCHESTRATION.md`, 5/5 done) — *Composable Optional Modules (`experiments` + Karpathy AutoResearch Ratchet, `releases`, `ops` + PII Guard & Trusted Module Installer)*.
+7. **`specs/EPIC_008_BPL`** (`specs/EPIC_008_BPL/008_000_BPL_MASTER_ORCHESTRATION.md`, 5/5 done) — *Templates, Nested-Loop Blueprints, Optional UI Highlight Decks & Module Core Foundation*.
+8. **`specs/EPIC_007_MCP`** — *Zero-Dependency Local MCP Server for Chief of Staff & Agentic Orchestrators (`v0.9.0`)* (4/4 done).
+9. **`specs/EPIC_006_TRB`** — *Trusted Base, Supply-Chain Verification, Hardened Invites, SETI@home Anti-Freeloading Quotas & Joiner Sandbox (`v0.8.0`)* (6/6 done).
+10. **`specs/EPIC_002_SEC`** — *Metaswarm Security Hardening, Multi-User Trust, Lock-Free Sync & Device Capacity Guardrails* (7/7 done).
+11. **`specs/EPIC_003_SYN`** — *Live Kanban Queue-Sync, Pause-Mode Check-Ins, Crash Recovery & Multi-User Directive Resolution* (6/6 done).
+12. **`specs/EPIC_004_UXG`** — *Dashboard Human Inbox Rail, Chronology Timeline, ETag/Cache Scaling, Screenshot/JSON Export, Governance UI & Open-Source Polish* (7/7 done).
+13. **`specs/EPIC_005_FVR`** — *Architectural Hardening, Formal Verification (TLA+ / Lean 4), Chaos Fuzzing, 50-Epic Scale Benchmarks & Final README/QUICKSTART Architecture Pass* (5/5 done).
+14. **`specs/EPIC_001_EOS`** — Core EOS v0.1 → v0.6.2 (12/14 done; 2 optional future docs cards remaining).
 
 ## Local Dashboard & Validation
 

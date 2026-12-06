@@ -1,13 +1,13 @@
 ---
 id: EPIC_012_UIV
 title: "Dashboard IA Overhaul, Live Subway/Grid/Gantt Map, Multi-Repo Portfolio & Visual QA"
-status: active
+status: complete
 scope: "Declutter tabs (6 core + dynamic Modules dropdown), add Overview 3-mode Live Visual Progress Map (Subway/Grid/Gantt), Multi-Repo Portfolio Switcher (--repos + per-repo CSRF), Sentinels/Rule Health/Applications/Template Picker/Cost Telemetry, and 2x Chrome visual QA."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

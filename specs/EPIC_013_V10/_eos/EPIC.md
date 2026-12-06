@@ -1,13 +1,13 @@
 ---
 id: EPIC_013_V10
 title: "EOS v1.0.0 Formal Verification (Lean 4 + TLA+ + AST), Carbon Audit & Release"
-status: active
-scope: "Export & prove 4 new zero-sorry Lean 4 matrices, 2 new TLA+ models (fixed + buggy counterexamples), extended AST ratchets, Carbon cross-model audit, EOS_VERSION 1.0.0 sync, full Python 3.12 pytest, VERIFICATION.md, and green CI."
+status: complete
+scope: "Export & prove 5 new zero-sorry Lean 4 matrices, 2 new TLA+ models (fixed + buggy counterexamples), extended AST ratchets, Carbon cross-model audit, EOS_VERSION 1.0.0 sync, full-read docs & handbooks, full Python 3.12 pytest, VERIFICATION.md, and green CI."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

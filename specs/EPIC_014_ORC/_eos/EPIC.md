@@ -2,7 +2,7 @@
 id: EPIC_014_ORC
 title: "Metaswarm Master Orchestrator, Monotonic Policy Engine & Recursive Escalation Tree"
 status: complete
-scope: "Metaswarm Master Orchestrator, Monotonic Policy Engine & Recursive Escalation Tree (replace with one line: what this epic is the authority for)"
+scope: "Metaswarm Master Orchestrator, Monotonic Policy Engine (Master -> Parent -> Project), Worktree Conflict Adjudication, Skeptical QA & Recursive Escalation Tree."
 supersedes: []
 superseded_by: []
 corrects: []
