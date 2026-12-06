@@ -1,3 +1,4 @@
 import EOSFormal.GovernanceMatrix
 import EOSFormal.ControlLattice
 import EOSFormal.ZeroTrustClaimMatrix
+import EOSFormal.McpProfileMatrix

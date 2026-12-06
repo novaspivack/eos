@@ -23,6 +23,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import eos_board  # noqa: E402
 import eos_config  # noqa: E402
+import eos_mcp  # noqa: E402
 import eos_trust  # noqa: E402
 import epic  # noqa: E402
 import export_eos_tables_to_lean as exporter  # noqa: E402
@@ -45,8 +46,9 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     gov = LEAN_DIR / "EOSFormal" / "GovernanceMatrix.lean"
     ctrl = LEAN_DIR / "EOSFormal" / "ControlLattice.lean"
     zt = LEAN_DIR / "EOSFormal" / "ZeroTrustClaimMatrix.lean"
+    mcp = LEAN_DIR / "EOSFormal" / "McpProfileMatrix.lean"
 
-    for path in (toolchain, lakefile, root_mod, gov, ctrl, zt):
+    for path in (toolchain, lakefile, root_mod, gov, ctrl, zt, mcp):
         assert path.is_file(), f"Missing Lean file: {path}"
 
     assert toolchain.read_text(encoding="utf-8").strip() == "leanprover/lean4:v4.14.0"
@@ -63,11 +65,12 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     assert "import EOSFormal.GovernanceMatrix" in root_txt
     assert "import EOSFormal.ControlLattice" in root_txt
     assert "import EOSFormal.ZeroTrustClaimMatrix" in root_txt
+    assert "import EOSFormal.McpProfileMatrix" in root_txt
 
 
 def test_zero_sorry_and_zero_axiom_in_all_lean_files() -> None:
     lean_files = sorted(LEAN_DIR.rglob("*.lean"))
-    assert len(lean_files) >= 4
+    assert len(lean_files) >= 5
     for lean_file in lean_files:
         text = lean_file.read_text(encoding="utf-8")
         assert not re.search(r"\bsorry\b", text), f"Found 'sorry' in {lean_file}"
@@ -121,7 +124,22 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
     assert tamper_ctrl_proc.returncode != 0
     assert "Drift detected" in tamper_ctrl_proc.stderr
 
-    # 3. Missing file detection
+    # 3. Tamper with McpProfileMatrix.lean
+    mcp_path = tmp_lean / "EOSFormal" / "McpProfileMatrix.lean"
+    orig_mcp = mcp_path.read_text(encoding="utf-8")
+    tampered_mcp = orig_mcp.replace(
+        "| McpProfile.readonly, McpToolTier.human_only_escape => McpGateDecision.deny_human_only",
+        "| McpProfile.readonly, McpToolTier.human_only_escape => McpGateDecision.allow",
+        1,
+    )
+    assert tampered_mcp != orig_mcp
+    mcp_path.write_text(tampered_mcp, encoding="utf-8")
+
+    tamper_mcp_proc = _run_exporter("--check", "--output-dir", str(tmp_lean))
+    assert tamper_mcp_proc.returncode != 0
+    assert "Drift detected" in tamper_mcp_proc.stderr
+
+    # 4. Missing file detection
     ctrl_path.unlink()
     missing_proc = _run_exporter("--check", "--output-dir", str(tmp_lean))
     assert missing_proc.returncode != 0
@@ -292,3 +310,43 @@ def test_zero_trust_claim_matrix_theorems_and_live_python_parity() -> None:
                                 actor, sb, ct, cr, acc, q
                             )
                             assert parsed[(actor, sb, ct, cr, acc, q)] == expected
+
+
+def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
+    mcp_text = (LEAN_DIR / "EOSFormal" / "McpProfileMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "human_only_escape_always_denied",
+        "readonly_only_allows_read",
+        "cos_allows_read_and_cos_write_but_denies_claim",
+        "full_allows_non_escape_tiers_only",
+        "only_human_only_escape_returns_deny_human_only",
+        "read_tier_allowed_in_all_profiles",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", mcp_text), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*McpProfile\.(\w+),\s*McpToolTier\.(\w+)\s*=>\s*McpGateDecision\.(\w+)\s*$",
+        mcp_text,
+        flags=re.MULTILINE,
+    )
+    expected_count = len(eos_mcp.VALID_MCP_PROFILES) * len(eos_mcp.VALID_MCP_TOOL_TIERS)
+    assert len(arms) == expected_count == 12
+
+    parsed = {(profile, tier): decision for profile, tier, decision in arms}
+    for profile in eos_mcp.VALID_MCP_PROFILES:
+        for tier in eos_mcp.VALID_MCP_TOOL_TIERS:
+            expected = eos_mcp.evaluate_mcp_tool_gate(profile, tier)
+            assert parsed[(profile, tier)] == expected
+
+    # Verify every profile denies human_only_escape and allows read
+    for profile in eos_mcp.VALID_MCP_PROFILES:
+        assert parsed[(profile, "human_only_escape")] == "deny_human_only"
+        assert parsed[(profile, "read")] == "allow"
+
+    # Verify every registered MCP tool uses a valid non-escape tier
+    assert len(eos_mcp.TOOL_REGISTRY) == 21
+    for tool_name, spec in eos_mcp.TOOL_REGISTRY.items():
+        assert spec.tier in eos_mcp.VALID_MCP_TOOL_TIERS, f"{tool_name} has invalid tier {spec.tier}"
+        assert spec.tier != "human_only_escape", f"{tool_name} must never expose human_only_escape"
