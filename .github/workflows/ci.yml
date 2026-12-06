@@ -71,7 +71,8 @@ jobs:
 
           # 1. Verify framework/ uses only Python stdlib, PyYAML, and sibling EOS modules
           #    (plus optional disabled/legacy worktree and reconciliation hooks).
-          stdlib = sys.stdlib_module_names
+          #    Include tomllib (Python 3.11+ stdlib) for Python 3.10 fallback guards.
+          stdlib = set(sys.stdlib_module_names) | {"tomllib"}
           framework_dir = pathlib.Path("framework")
           allowed_local = (
               {p.stem for p in framework_dir.rglob("*.py")}

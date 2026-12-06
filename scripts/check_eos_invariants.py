@@ -92,13 +92,15 @@ def _rel(path: pathlib.Path) -> str:
 
 
 def _stdlib_module_names() -> set[str]:
+    # Include tomllib (Python 3.11+ stdlib) when running on Python 3.10 where
+    # framework code guards `import tomllib` with a try/except ImportError fallback.
     names = getattr(sys, "stdlib_module_names", None)
     if names is not None:
-        return set(names)
+        return set(names) | {"tomllib"}
     import pkgutil
     import sysconfig
 
-    found = set(sys.builtin_module_names) | {"__future__", "msvcrt"}
+    found = set(sys.builtin_module_names) | {"__future__", "msvcrt", "tomllib"}
     for key in ("stdlib", "platstdlib"):
         d = sysconfig.get_paths().get(key)
         if d:
