@@ -1,13 +1,13 @@
 ---
 id: EPIC_007_MCP
 title: "Zero-Dependency Local MCP Server for Chief of Staff & Agentic Orchestrators"
-status: active
+status: complete
 scope: "Native JSON-RPC 2.0 stdio MCP server (eos mcp serve|config) with readonly/cos/full least-privilege profiles, zero-trust security enforcement, Lean 4 profile proofs, and v0.9.0 docs."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: ["none"]
 created: "2026-12-05"
 ---
 

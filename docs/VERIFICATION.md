@@ -1,5 +1,20 @@
 # Verification
 
+## v0.9.0 verification (EPIC_007_MCP — Native Zero-Dependency Local MCP Server for Chief of Staff & Agentic Orchestrators)
+
+Verified 2026-12-05 on macOS (Python 3.12, PyYAML, pytest, Lean 4 `lake build`):
+
+- **Full test suite:** `473 passed, 1 skipped` (`125.39s`, Python 3.12; the 1 skipped test is the explicitly disabled core worktree integration). Includes **10 end-to-end MCP server & security tests** in `tests/test_eos_mcp.py` covering real subprocess `stdio` JSON-RPC 2.0 (`Content-Length` framing + NDJSON), all 3 least-privilege profiles (`readonly`=9 tools, `cos`=19 default, `full`=21), 5 MCP resources & 4 MCP prompts, `eos mcp config` client snippet generation (zero repo-local `.mcp.json` writes), zero human-only escape exposure (`trust approve`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`), zero-trust gate enforcement (`SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, `QueuePrecedenceError`), and full Carbon security hardening regression coverage (`card_id` & `owns_paths`/`worktree` path traversal rejection, `check_peer_card_safety` + `auto_approve_dangerous=False` on `eos_new_card`/`eos_bug`, 4 MiB `Content-Length` / 32-header-line DoS bounds, strict `null` argument and JSON-RPC `id` rejection, `raw_message` stripping & strict-authorship `<untrusted_*>` fencing across `eos_search`/`include_brief`/`moderation_queue`/peer notes/reservations/decisions, `exclude_private` on `eos_search`, and `from_agent` reserved human-handle spoof blocking + fail-closed `local_handle`).
+- **Lean 4 formal verification (`lake build` + `export_eos_tables_to_lean.py --check`):**
+  - Compiled locally with Lean 4 (`lake build`: **12 jobs succeeded**, **`0 sorry`**, **`0 axiom`**, zero Mathlib) across **39 machine-checked `decide` theorems**: `GovernanceMatrix.lean` (10 theorems, 45-arm `evaluateMessaging`), `ControlLattice.lean` (14 theorems), `ZeroTrustClaimMatrix.lean` (9 theorems, 384 states), and new **`McpProfileMatrix.lean`** (6 theorems over all **12 finite states** exported directly from `eos_mcp.evaluate_mcp_tool_gate`).
+  - `python3 scripts/export_eos_tables_to_lean.py --check` exited `0` (`0` drift against live Python code).
+- **Static AST & hygiene ratchets:** `python3 scripts/check_eos_invariants.py` exited `0` (verifies `framework/eos_mcp.py` adds zero non-stdlib/PyYAML dependencies, zero banned APIs, zero nested `epic_lock` + `board_lock`, zero secret/path leaks, and formal sync).
+- **Reference example & epic strict validation:** `framework/epic.py validate --strict --epic examples/EPIC_001_DEM`, `framework/epic.py validate --strict --epic specs/EPIC_007_MCP`, and `framework/epic.py stale --strict` all passed.
+- **Independent cross-model security review:** Read-only audit by Gemini 4 Carbon (High) (`@verifier-mcp`) identified 6 concrete issues (2 P0: `card_id` traversal and `eos_new_card` auto-approval/`owns_paths` traversal; 3 P1: stdio framing DoS/`null`/JSON-RPC `id`, `raw_message`/`moderation_queue`/forged-`created_by` fencing leaks + missing `exclude_private`, `from_agent="owner"` pause-spoof & empty `local_handle`; 1 P2: `VERIFICATION.md` entry & `39`-theorem README count). All findings were fixed in `a607788` and confirmed `PASS` on Carbon's read-only re-audit.
+- **Untested limits:** Live third-party MCP host GUI clients (Claude Desktop, Antigravity MCP config loader, Cursor/Codex MCP host processes) were verified via real subprocess `stdio` JSON-RPC 2.0 tests and generated JSON/TOML config schema checks rather than live GUI host launches; remote HTTP/SSE MCP transports are intentionally not implemented (local `stdio` only); distributed/network filesystems (NFS/SMB) and Windows native execution remain outside the local POSIX `flock` guarantee.
+
+---
+
 ## v0.8.0 verification (EPIC_006_TRB — Zero-Trust Multi-User Metaswarm Security, Supply-Chain Integrity, SETI@home Quotas & Container Sandbox)
 
 Verified 2026-12-05 on macOS (Python 3.12, PyYAML, pytest, Lean 4 `lake build`, OpenJDK + `tla2tools.jar` v1.8.0, Node.js v24.12.0, headless Chrome 1440×900 `@2x`):

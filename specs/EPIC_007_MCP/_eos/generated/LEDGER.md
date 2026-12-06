@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 007_000_MCP_MASTER_ORCHESTRATION | 007_000_MCP_MASTER_ORCHESTRATION: 0 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
+| 007_000_MCP_MASTER_ORCHESTRATION | 007_000_MCP_MASTER_ORCHESTRATION: 4 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
 
 ## Cards
 
@@ -24,12 +24,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Build zero-dep framework/eos_mcp.py stdio JSON-RPC server & epic.py mcp CLI | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Bump EOS_VERSION to 0.9.0 and sync README, QUICKSTART, SECURITY, CHANGELOG, Knowledge | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Build zero-dep framework/eos_mcp.py stdio JSON-RPC server & epic.py mcp CLI | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Bump EOS_VERSION to 0.9.0 and sync README, QUICKSTART, SECURITY, CHANGELOG, Knowledge | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add MCP stdio integration/security test suite & Lean 4 McpProfileMatrix proofs | todo | — | — | — | — | S1-01 |
-| [S2-02](../work/S2-02.md) | Run Carbon verifier audit, Lean/TLA+, full pytest, VERIFICATION.md & ship v0.9.0 | todo | — | — | — | — | S1-02, S2-01 |
+| [S2-01](../work/S2-01.md) | Add MCP stdio integration/security test suite & Lean 4 McpProfileMatrix proofs | done | — | — | — | — | S1-01 |
+| [S2-02](../work/S2-02.md) | Run Carbon verifier audit, Lean/TLA+, full pytest, VERIFICATION.md & ship v0.9.0 | done | — | — | — | — | S1-02, S2-01 |
