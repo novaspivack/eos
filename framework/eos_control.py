@@ -1355,6 +1355,11 @@ def add_follow_on(
     scope: str | None = None,
     tags: list[str] | None = None,
     card_id: str | None = None,
+    awaiting: str | None = None,
+    question: str | None = None,
+    acceptance: str | None = None,
+    key_facts: str | None = None,
+    extra_meta: dict[str, Any] | None = None,
     epic_mod: Any | None = None,
     snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1375,10 +1380,26 @@ def add_follow_on(
         if after_id not in cards:
             raise ControlError(f"Card {after_id} not found in {ep.name}", status=404, code="card_not_found")
         parent_card = cards[after_id]
+        eff_stages = em._effective_stages(root) if hasattr(em, "_effective_stages") else em.STAGES
         eff_stage = str(stage or parent_card.stage or "S1").strip().upper()
-        if eff_stage not in em.STAGES:
-            eff_stage = parent_card.stage if parent_card.stage in em.STAGES else "S1"
+        if eff_stage not in eff_stages:
+            eff_stage = parent_card.stage if parent_card.stage in eff_stages else "S1"
         new_id = requested_id or _next_card_id_unlocked(ep, eff_stage, em, cards=cards, repo_root=root)
+        new_card_sig = inspect.signature(em.new_card).parameters
+        new_card_kwargs: dict[str, Any] = {
+            "status": "todo",
+            "tags": clean_tags,
+        }
+        if "awaiting" in new_card_sig and awaiting is not None and str(awaiting).strip():
+            new_card_kwargs["awaiting"] = str(awaiting).strip()
+        if "question" in new_card_sig and question is not None and str(question).strip():
+            new_card_kwargs["question"] = str(question).strip()
+        if "acceptance" in new_card_sig and acceptance is not None and str(acceptance).strip():
+            new_card_kwargs["acceptance"] = str(acceptance).strip()
+        if "key_facts" in new_card_sig and key_facts is not None and str(key_facts).strip():
+            new_card_kwargs["key_facts"] = str(key_facts).strip()
+        if "extra_meta" in new_card_sig and isinstance(extra_meta, dict) and extra_meta:
+            new_card_kwargs["extra_meta"] = dict(extra_meta)
         path = em.new_card(
             ep,
             new_id,
@@ -1393,8 +1414,7 @@ def add_follow_on(
             [],
             [],
             clean_scope,
-            status="todo",
-            tags=clean_tags,
+            **new_card_kwargs,
         )
         inbox_entry = _upsert_owner_inbox_unlocked(
             ep,
