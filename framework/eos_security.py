@@ -25,8 +25,12 @@ except ImportError:  # pragma: no cover - package-relative fallback
 
 DEFAULT_PROTECTED_PATHS: tuple[str, ...] = (
     "eos/**",
+    ".eos-local/**",
+    ".eos-board/**",
     ".github/**",
     ".git/**",
+    ".gitmodules",
+    ".gitattributes",
     "AGENTS.md",
     "CLAUDE.md",
     "GEMINI.md",
@@ -36,6 +40,7 @@ DEFAULT_PROTECTED_PATHS: tuple[str, ...] = (
     ".cursor/**",
     ".vscode/**",
     ".devcontainer/**",
+    ".devcontainer.json",
     ".mcp.json",
     ".gemini/**",
     ".claude/**",

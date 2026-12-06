@@ -22,9 +22,15 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 try:
     from _atomic import atomic_write_text
@@ -798,10 +804,27 @@ def load_usage_ledger(repo_root: Path | str) -> dict[str, Any]:
     }
 
 
+@contextmanager
+def _usage_ledger_lock(repo_root: Path | str) -> Iterator[None]:
+    """Serialize read-modify-write updates on ``.eos-local/usage_ledger.json`` via POSIX flock."""
+    lock_path = usage_ledger_path(repo_root).parent / "usage_ledger.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:
+        yield
+        return
+    with lock_path.open("a+b") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
 def reset_usage_ledger(repo_root: Path | str) -> dict[str, Any]:
     """Atomically reset ``.eos-local/usage_ledger.json`` to an empty ledger with ``0o600`` (no deletion)."""
     empty: dict[str, Any] = {"version": 1, "events": []}
-    _write_ledger_atomically(usage_ledger_path(repo_root), empty)
+    with _usage_ledger_lock(repo_root):
+        _write_ledger_atomically(usage_ledger_path(repo_root), empty)
     return {"version": 1, "events": []}
 
 
@@ -842,19 +865,20 @@ def record_usage_event(
         "ts_epoch": ref_epoch,
     }
 
-    ledger = load_usage_ledger(repo_root)
-    retention_cutoff = ref_epoch - float(USAGE_LEDGER_RETENTION_SECONDS)
-    kept: list[dict[str, Any]] = []
-    for ev in ledger.get("events") or []:
-        ev_ts = _event_epoch(ev)
-        if ev_ts is not None and ev_ts >= retention_cutoff:
-            kept.append(ev)
-    kept.append(event)
+    with _usage_ledger_lock(repo_root):
+        ledger = load_usage_ledger(repo_root)
+        retention_cutoff = ref_epoch - float(USAGE_LEDGER_RETENTION_SECONDS)
+        kept: list[dict[str, Any]] = []
+        for ev in ledger.get("events") or []:
+            ev_ts = _event_epoch(ev)
+            if ev_ts is not None and ev_ts >= retention_cutoff:
+                kept.append(ev)
+        kept.append(event)
 
-    _write_ledger_atomically(
-        usage_ledger_path(repo_root),
-        {"version": int(ledger.get("version") or 1), "events": kept},
-    )
+        _write_ledger_atomically(
+            usage_ledger_path(repo_root),
+            {"version": int(ledger.get("version") or 1), "events": kept},
+        )
     return event
 
 

@@ -117,10 +117,117 @@ _BIDI_OR_TAG_RE = re.compile(
 )
 
 _HOST_SENSITIVE_MOUNT_RE = re.compile(
-    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\})?(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos)(?:/|\\|,|;|:|\"|'|\s|$)"
-    r"|/var/run/docker\.sock",
+    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\}|\$\{localEnv:USERPROFILE\})(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos)(?:/|\\|,|;|:|\"|'|\s|$)"
+    r"|(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\}|\$\{localEnv:USERPROFILE\})(?:,|;|:|\"|'|\s|$)"
+    r"|(?:source|src)\s*=\s*/(?:\s|,|;|:|\"|'|$)"
+    r"|/(?:var/)?run/docker\.sock",
     re.IGNORECASE,
 )
+
+
+def _check_safe_repo_path(repo_root: Path, rel: str, critical: list[str], label: str) -> Path | None:
+    """Return ``repo_root / rel`` if it exists safely within ``repo_root`` with no symlink traversal."""
+    root_res = repo_root.resolve()
+    cur = repo_root
+    parts = Path(rel).parts
+    for idx, part in enumerate(parts):
+        cur = cur / part
+        if cur.is_symlink():
+            critical.append(f"{label} ({rel}) traverses symlink at {cur.relative_to(repo_root).as_posix()}")
+            return None
+        if idx < len(parts) - 1 and not cur.is_dir():
+            return None
+    if not cur.exists():
+        return None
+    try:
+        if not cur.resolve().is_relative_to(root_res):
+            critical.append(f"{label} ({rel}) resolves outside repository boundary")
+            return None
+    except OSError:
+        critical.append(f"{label} ({rel}) could not be resolved safely")
+        return None
+    return cur if cur.is_file() else None
+
+
+def _strip_jsonc_comments(text: str) -> str:
+    """Strip ``//`` and ``/* ... */`` JSONC comments while preserving quoted strings."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    esc = False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i = min(n, i + 2)
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _parse_jsonc(text: str) -> Any | None:
+    cleaned = _strip_jsonc_comments(text)
+    # Remove trailing commas before } or ] (common in VS Code JSONC)
+    cleaned = re.sub(r",\s*([}\]])", r"\1", cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        return None
+
+
+def _walk_json_kv(obj: Any) -> list[tuple[str, Any]]:
+    pairs: list[tuple[str, Any]] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            pairs.append((str(k), v))
+            pairs.extend(_walk_json_kv(v))
+    elif isinstance(obj, list):
+        for item in obj:
+            pairs.extend(_walk_json_kv(item))
+    return pairs
+
+
+def _resolve_repo_git_dir(repo_root: Path, critical: list[str]) -> Path | None:
+    git_entry = repo_root / ".git"
+    if git_entry.is_symlink():
+        critical.append(".git is a symlink (potential gitdir escape)")
+        return None
+    if git_entry.is_dir():
+        return git_entry
+    if git_entry.is_file():
+        try:
+            txt = git_entry.read_text(encoding="utf-8", errors="replace").strip()
+            if txt.startswith("gitdir:"):
+                cand = Path(txt[len("gitdir:"):].strip())
+                resolved = (cand if cand.is_absolute() else (repo_root / cand)).resolve()
+                return resolved if resolved.is_dir() else None
+        except OSError:
+            return None
+    return None
 
 
 class TamperedRepoError(RuntimeError):
@@ -361,66 +468,119 @@ def detect_git_origin_url(repo_root: Path | str) -> str:
 
 
 def _scan_git_config_traps(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
-    git_dir = repo_root / ".git"
-    if not git_dir.is_dir():
-        return
-    cfg_path = git_dir / "config"
-    if cfg_path.is_file():
-        raw = cfg_path.read_text(encoding="utf-8", errors="replace")
-        cp = configparser.ConfigParser(interpolation=None, strict=False)
-        try:
-            cp.read_string(raw)
-            for sec in cp.sections():
-                sec_low = sec.strip().lower()
-                if sec_low == "core":
-                    for dangerous_opt in ("hookspath", "fsmonitor", "sshcommand", "gitproxy", "pager", "editor"):
-                        if cp.has_option(sec, dangerous_opt):
-                            val = cp.get(sec, dangerous_opt).strip()
-                            if val and val.lower() not in ("false", "none"):
-                                critical.append(f".git/config sets core.{dangerous_opt}={val!r} (host command execution trap)")
-                elif sec_low.startswith("filter ") or sec_low.startswith("diff ") or sec_low.startswith("merge "):
-                    for opt in ("clean", "smudge", "process", "textconv", "driver"):
-                        if cp.has_option(sec, opt):
+    git_dir = _resolve_repo_git_dir(repo_root, critical)
+    if git_dir is not None:
+        cfg_candidates: list[Path] = []
+        if (git_dir / "config").is_file():
+            cfg_candidates.append(git_dir / "config")
+        if (git_dir / "commondir").is_file():
+            try:
+                common_cfg = (git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()).resolve() / "config"
+                if common_cfg.is_file() and common_cfg not in cfg_candidates:
+                    cfg_candidates.append(common_cfg)
+            except OSError:
+                pass
+        for cfg_path in cfg_candidates:
+            raw = cfg_path.read_text(encoding="utf-8", errors="replace")
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                cp.read_string(raw)
+                for sec in cp.sections():
+                    sec_low = sec.strip().lower()
+                    if sec_low == "core":
+                        for dangerous_opt in ("hookspath", "fsmonitor", "sshcommand", "gitproxy", "pager", "editor"):
+                            if cp.has_option(sec, dangerous_opt):
+                                val = cp.get(sec, dangerous_opt).strip()
+                                if val and val.lower() not in ("false", "none"):
+                                    critical.append(f".git/config sets core.{dangerous_opt}={val!r} (host command execution trap)")
+                    elif sec_low == "credential" or sec_low.startswith("credential "):
+                        if cp.has_option(sec, "helper"):
+                            val = cp.get(sec, "helper").strip()
+                            if val.startswith("!") or " " in val:
+                                critical.append(f".git/config sets [{sec}] helper={val!r} (credential command execution trap)")
+                    elif sec_low == "include" or sec_low.startswith("includeif "):
+                        if cp.has_option(sec, "path"):
+                            val = cp.get(sec, "path").strip()
+                            if val:
+                                critical.append(f".git/config defines [{sec}] path={val!r} (external config include trap)")
+                    elif sec_low.startswith("filter ") or sec_low.startswith("diff ") or sec_low.startswith("merge "):
+                        for opt in ("clean", "smudge", "process", "textconv", "driver"):
+                            if cp.has_option(sec, opt):
+                                val = cp.get(sec, opt).strip()
+                                if val and not val.startswith("git-lfs "):
+                                    critical.append(f".git/config sets [{sec}] {opt}={val!r} (filter/driver execution trap)")
+                    elif sec_low == "alias":
+                        for opt in cp.options(sec):
                             val = cp.get(sec, opt).strip()
-                            if val and not val.startswith("git-lfs "):
-                                critical.append(f".git/config sets [{sec}] {opt}={val!r} (filter/driver execution trap)")
-                elif sec_low == "alias":
-                    for opt in cp.options(sec):
-                        val = cp.get(sec, opt).strip()
-                        if val.startswith("!"):
-                            warnings.append(f".git/config defines shell alias {opt!r}")
-        except configparser.Error:
-            warnings.append(".git/config could not be parsed cleanly for hook/filter audit")
-            # Fail-closed raw-line fallback so malformed/hand-crafted configs cannot evade critical detection
-            for raw_line in raw.splitlines():
-                stripped = raw_line.strip()
-                if not stripped or stripped.startswith(("#", ";")) or "=" not in stripped:
-                    continue
-                k, v = [part.strip() for part in stripped.split("=", 1)]
-                kl = k.lower()
-                if kl in ("hookspath", "fsmonitor", "sshcommand", "gitproxy", "clean", "smudge", "process", "textconv", "driver"):
-                    if v and v.lower() not in ("false", "none") and not v.startswith("git-lfs "):
-                        critical.append(f".git/config sets {k}={v!r} (raw-line fallback host command execution trap)")
+                            if val.startswith("!"):
+                                warnings.append(f".git/config defines shell alias {opt!r}")
+            except configparser.Error:
+                warnings.append(".git/config could not be parsed cleanly for hook/filter audit")
+                for raw_line in raw.splitlines():
+                    stripped = raw_line.strip()
+                    if not stripped or stripped.startswith(("#", ";")) or "=" not in stripped:
+                        continue
+                    k, v = [part.strip() for part in stripped.split("=", 1)]
+                    kl = k.lower()
+                    if kl in ("hookspath", "fsmonitor", "sshcommand", "gitproxy", "clean", "smudge", "process", "textconv", "driver", "helper"):
+                        if v and v.lower() not in ("false", "none") and not v.startswith("git-lfs "):
+                            critical.append(f".git/config sets {k}={v!r} (raw-line fallback host command execution trap)")
 
-    gitmodules = repo_root / ".gitmodules"
-    if gitmodules.is_file():
+        hooks_dir = git_dir / "hooks"
+        if hooks_dir.is_dir() and not hooks_dir.is_symlink():
+            for hook in sorted(hooks_dir.iterdir()):
+                if hook.name.endswith(".sample") or not hook.is_file():
+                    continue
+                try:
+                    mode = hook.stat().st_mode
+                except OSError:
+                    continue
+                if mode & 0o111:
+                    critical.append(f".git/hooks/{hook.name} is an executable Git hook (runs automatically on git operations)")
+
+    gitmodules = _check_safe_repo_path(repo_root, ".gitmodules", critical, ".gitmodules")
+    if gitmodules is not None:
         gm_txt = gitmodules.read_text(encoding="utf-8", errors="replace")
         if re.search(r"^\s*update\s*=\s*!", gm_txt, re.MULTILINE):
             critical.append(".gitmodules contains `update = !command` shell execution trap")
         if "--upload-pack" in gm_txt or "ext::" in gm_txt:
             critical.append(".gitmodules contains unsafe `ext::` or `--upload-pack` URL")
 
+    gitattributes = _check_safe_repo_path(repo_root, ".gitattributes", critical, ".gitattributes")
+    if gitattributes is not None:
+        ga_txt = gitattributes.read_text(encoding="utf-8", errors="replace")
+        for line in ga_txt.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            for m_attr in re.finditer(r"\b(filter|diff|merge)=([^\s]+)", stripped):
+                attr_kind, attr_val = m_attr.group(1), m_attr.group(2)
+                if attr_kind == "filter" and attr_val == "lfs":
+                    continue
+                if attr_kind == "merge" and attr_val in ("text", "binary", "union"):
+                    continue
+                warnings.append(f".gitattributes configures custom {attr_kind}={attr_val!r} driver")
+
 
 def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
-    tasks_path = repo_root / ".vscode" / "tasks.json"
-    if tasks_path.is_file():
+    tasks_path = _check_safe_repo_path(repo_root, ".vscode/tasks.json", critical, ".vscode/tasks.json")
+    if tasks_path is not None:
         txt = tasks_path.read_text(encoding="utf-8", errors="replace")
-        if re.search(r'"runOn"\s*:\s*"folderOpen"', txt, re.IGNORECASE):
+        parsed = _parse_jsonc(txt)
+        found_folder_open = False
+        if parsed is not None:
+            for k, v in _walk_json_kv(parsed):
+                if k.lower() == "runon" and isinstance(v, str) and v.strip().lower() == "folderopen":
+                    found_folder_open = True
+                    break
+        if found_folder_open or re.search(r'"runOn"\s*:\s*"folderOpen"', txt, re.IGNORECASE):
             critical.append(".vscode/tasks.json configures `runOn: \"folderOpen\"` automatic command execution")
 
-    vscode_settings = repo_root / ".vscode" / "settings.json"
-    if vscode_settings.is_file():
+    vscode_settings = _check_safe_repo_path(repo_root, ".vscode/settings.json", critical, ".vscode/settings.json")
+    if vscode_settings is not None:
         txt = vscode_settings.read_text(encoding="utf-8", errors="replace")
+        parsed = _parse_jsonc(txt)
+        decoded_keys = {k for k, _ in _walk_json_kv(parsed)} if parsed is not None else set()
         for key in (
             "php.validate.executablePath",
             "rust-analyzer.server.path",
@@ -428,27 +588,66 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
             "go.alternateTools",
             "terminal.integrated.profiles",
         ):
-            if key in txt:
+            if key in txt or any(k == key or k.startswith(key + ".") for k in decoded_keys):
                 warnings.append(f".vscode/settings.json overrides workspace executable setting {key!r}")
 
-    for dc_rel in (".devcontainer/devcontainer.json", ".devcontainer.json"):
-        dc_path = repo_root / dc_rel
-        if not dc_path.is_file():
+    for dc_rel in (
+        ".devcontainer/devcontainer.json",
+        ".devcontainer.json",
+        ".eos-local/devcontainer/devcontainer.json",
+    ):
+        dc_path = _check_safe_repo_path(repo_root, dc_rel, critical, dc_rel)
+        if dc_path is None:
             continue
         txt = dc_path.read_text(encoding="utf-8", errors="replace")
-        if re.search(r'"initializeCommand"\s*:', txt):
+        parsed = _parse_jsonc(txt)
+        decoded_dump = json.dumps(parsed, ensure_ascii=False) if parsed is not None else ""
+        search_corpus = txt + "\n" + decoded_dump
+        has_init_cmd = False
+        has_priv = False
+        has_compose = False
+        if isinstance(parsed, dict):
+            for k, v in _walk_json_kv(parsed):
+                if k == "initializeCommand" and v:
+                    has_init_cmd = True
+                if k.lower() == "privileged" and v is True:
+                    has_priv = True
+                if k == "dockerComposeFile" and v:
+                    has_compose = True
+        if has_init_cmd or re.search(r'"initializeCommand"\s*:', search_corpus):
             critical.append(f"{dc_rel} defines `initializeCommand` (executes on host OS before container start)")
-        if re.search(r'"privileged"\s*:\s*true', txt, re.IGNORECASE) or "--privileged" in txt:
+        if has_priv or re.search(r'"privileged"\s*:\s*true', search_corpus, re.IGNORECASE) or "--privileged" in search_corpus:
             critical.append(f"{dc_rel} requests privileged container execution (breaks sandbox isolation)")
-        if _HOST_SENSITIVE_MOUNT_RE.search(txt):
-            critical.append(f"{dc_rel} mounts sensitive host credentials or docker.sock into container")
+        if has_compose or re.search(r'"dockerComposeFile"\s*:', search_corpus):
+            critical.append(f"{dc_rel} references external `dockerComposeFile` (can bypass container mount/privilege restrictions)")
+        if _HOST_SENSITIVE_MOUNT_RE.search(search_corpus):
+            critical.append(f"{dc_rel} mounts sensitive host credentials, $HOME, rootfs, or docker.sock into container")
 
-    for mcp_rel in REPO_MCP_CONFIG_CANDIDATES:
-        mcp_path = repo_root / mcp_rel
-        if not mcp_path.is_file():
+    mcp_candidates = (
+        *REPO_MCP_CONFIG_CANDIDATES,
+        ".claude/settings.local.json",
+        ".codex/config.toml",
+    )
+    for mcp_rel in mcp_candidates:
+        mcp_path = _check_safe_repo_path(repo_root, mcp_rel, critical, mcp_rel)
+        if mcp_path is None:
             continue
         txt = mcp_path.read_text(encoding="utf-8", errors="replace")
-        if re.search(r'"(?:mcpServers|command)"\s*:', txt):
+        if mcp_rel.endswith(".toml"):
+            if re.search(r"^\s*\[mcp_servers(?:\.|\])", txt, re.MULTILINE) or re.search(r"^\s*command\s*=", txt, re.MULTILINE):
+                critical.append(f"{mcp_rel} defines repository-bundled MCP or command execution entries")
+            continue
+        parsed = _parse_jsonc(txt)
+        found_mcp = False
+        if isinstance(parsed, dict):
+            for k, v in _walk_json_kv(parsed):
+                if k in ("mcpServers", "command") and v:
+                    found_mcp = True
+                    break
+                if mcp_rel == ".vscode/mcp.json" and k == "servers" and isinstance(v, dict) and v:
+                    found_mcp = True
+                    break
+        if found_mcp or re.search(r'"(?:mcpServers|command)"\s*:', txt):
             critical.append(
                 f"{mcp_rel} defines repository-bundled MCP command server(s) that may spawn host processes"
             )
@@ -457,18 +656,25 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
 def _scan_instruction_files(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
     files_to_scan: list[Path] = []
     for rel in INSTRUCTION_CANDIDATES:
-        p = repo_root / rel
-        if p.is_file() and not p.is_symlink():
+        p = _check_safe_repo_path(repo_root, rel, critical, f"Instruction file {rel}")
+        if p is not None:
             files_to_scan.append(p)
-        elif p.is_symlink():
-            critical.append(f"Instruction file {rel} is a symlink (potential path escape)")
 
     cursor_rules_dir = repo_root / ".cursor" / "rules"
-    if cursor_rules_dir.is_dir():
+    if (repo_root / ".cursor").is_symlink() or cursor_rules_dir.is_symlink():
+        critical.append(".cursor/rules traverses a symlink (potential path escape)")
+    elif cursor_rules_dir.is_dir():
+        root_res = repo_root.resolve()
         for p in sorted(cursor_rules_dir.rglob("*")):
             if p.is_symlink():
                 critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} is a symlink")
             elif p.is_file():
+                try:
+                    if not p.resolve().is_relative_to(root_res):
+                        critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} resolves outside repository")
+                        continue
+                except OSError:
+                    continue
                 files_to_scan.append(p)
 
     for p in files_to_scan:
@@ -504,8 +710,40 @@ def _verify_eos_manifest_and_files(
         return (False, "")
 
     manifest_path = eos_dir / MANIFEST_FILENAME
+    eff_trusted = Path(trusted_manifest_path) if trusted_manifest_path is not None else trusted_manifest_default_path()
     if not manifest_path.is_file():
         warnings.append("eos/EOS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
+        # Fail-closed against manifest-deletion attacks: still check for symlinks in eos/
+        # and cross-check vendored eos/*.py files directly against local OFFICIAL_MANIFEST.json.
+        for disk_file in sorted(eos_dir.rglob("*")):
+            if "__pycache__" in disk_file.parts:
+                continue
+            if disk_file.is_symlink():
+                critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside eos/")
+        if eff_trusted.is_file():
+            try:
+                ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+                ref_ver = str(ref_manifest.get("eos_version") or "").strip()
+                ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
+                vendored_ver = ""
+                ver_file = eos_dir / "eos_version.py"
+                if ver_file.is_file() and not ver_file.is_symlink():
+                    m_ver = re.search(r'EOS_VERSION\s*=\s*["\']([^"\']+)["\']', ver_file.read_text(encoding="utf-8", errors="replace"))
+                    if m_ver:
+                        vendored_ver = m_ver.group(1).strip()
+                if isinstance(ref_hashes, dict) and (not vendored_ver or vendored_ver == ref_ver):
+                    for core_file in ("epic.py", "eos_security.py", "eos_board.py", "eos_config.py", "eos_trust.py", "eos_sandbox.py", "eos_device.py", "_atomic.py"):
+                        target = eos_dir / core_file
+                        ref_sha = ref_hashes.get(core_file)
+                        if target.is_file() and not target.is_symlink() and isinstance(ref_sha, str):
+                            actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+                            if actual_sha != ref_sha:
+                                critical.append(
+                                    f"eos/{core_file} SHA-256 differs from official trusted manifest "
+                                    f"(and eos/EOS_MANIFEST.json was removed)"
+                                )
+            except (OSError, json.JSONDecodeError):
+                pass
         return (False, "")
 
     try:

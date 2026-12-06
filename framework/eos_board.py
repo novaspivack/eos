@@ -4620,10 +4620,14 @@ def _trust_security_sig(root: Path) -> tuple[Any, ...]:
         _path_lstat_sig(root / ".git"),
         _path_lstat_sig(root / ".git" / "config"),
         _path_lstat_sig(root / ".gitmodules"),
+        _path_lstat_sig(root / ".gitattributes"),
         _path_lstat_sig(root / ".vscode" / "tasks.json"),
         _path_lstat_sig(root / ".vscode" / "settings.json"),
         _path_lstat_sig(root / ".devcontainer" / "devcontainer.json"),
         _path_lstat_sig(root / ".devcontainer.json"),
+        _path_lstat_sig(root / ".eos-local" / "devcontainer" / "devcontainer.json"),
+        _path_lstat_sig(root / ".claude" / "settings.local.json"),
+        _path_lstat_sig(root / ".codex" / "config.toml"),
     ]
     if eos_trust is not None:
         items.append(_path_lstat_sig(eos_trust.trusted_manifest_default_path()))

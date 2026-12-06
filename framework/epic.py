@@ -2478,6 +2478,39 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             meta["external_refs"] = external_refs
         epic.work.mkdir(parents=True, exist_ok=True)
         atomic_write_text(path, card_text(meta, scope), encoding="utf-8")
+        # In multi_user mode, record local authorship/approval in gitignored .eos-local/approvals.json
+        # so locally-created cards work seamlessly while forged YAML `created_by` on peer cards can never bypass consent/danger gates.
+        try:
+            board_root = epic.repo_root or epic.root
+            repo_cfg = _effective_repo_config(board_root)
+            if eos_config.is_multi_user_mode(repo_cfg):
+                local_ident = eos_config.resolve_local_identity(board_root, repo_cfg)
+                team_cfg = eos_config.load_team_config(repo_cfg)
+                local_email = eos_config._read_git_email(board_root)
+                is_created_for_self = (
+                    not (created_by or "").strip()
+                    or _author_matches_local(
+                        resolved_created_by,
+                        local_ident,
+                        team_cfg,
+                        local_git_email=local_email,
+                    )
+                )
+                if is_created_for_self:
+                    parsed_new = parse_card(path)
+                    if not parsed_new.error:
+                        new_sha = eos_security.canonical_card_execution_hash(parsed_new.meta, parsed_new.body)
+                        eos_security.record_card_approval(
+                            board_root,
+                            f"{epic.name}/{card_id}",
+                            new_sha,
+                            approved_by=str(local_ident.get("handle") or resolved_created_by or "").strip(),
+                            actor_uid=str(local_ident.get("uid") or "").strip(),
+                            allow_protected_paths=True,
+                            allow_high_risk=True,
+                        )
+        except Exception:
+            pass
         return path
 
     lock_key = str((epic.eos / ".eos.lock").resolve())
@@ -3293,10 +3326,27 @@ def _count_active_local_claims(
     clean_agent: str,
     local_identity: dict[str, Any],
     team_cfg: dict[str, Any],
+    current_epic_name: str = "",
 ) -> int:
-    """Count active ``in_progress`` cards in ``all_cards`` owned by the local user."""
+    """Count active ``in_progress`` cards owned by the local user across all epics in ``board_root``."""
+    combined_cards: dict[str, Card] = {}
+    ep_prefix = f"{current_epic_name}/" if current_epic_name else ""
+    for cid, c in all_cards.items():
+        combined_cards[f"{ep_prefix}{cid}"] = c
+    for other_ep in _iter_repo_epics_for_board(board_root):
+        if current_epic_name and other_ep.name == current_epic_name:
+            continue
+        try:
+            other_cards, _ = load_cards(other_ep)
+        except Exception:
+            continue
+        for cid, c in other_cards.items():
+            key = f"{other_ep.name}/{cid}"
+            if key not in combined_cards:
+                combined_cards[key] = c
+
     if not multi_user:
-        return sum(1 for c in all_cards.values() if not c.error and c.status == "in_progress")
+        return sum(1 for c in combined_cards.values() if not c.error and c.status == "in_progress")
 
     local_tokens: set[str] = set()
     for raw_val in (local_identity.get("uid"), local_identity.get("handle")):
@@ -3339,7 +3389,7 @@ def _count_active_local_claims(
 
     clean_low = clean_agent.strip().lower()
     count = 0
-    for c in all_cards.values():
+    for c in combined_cards.values():
         if c.error or c.status != "in_progress":
             continue
         holder = (claimed_by(c) or "").strip()
@@ -3464,15 +3514,40 @@ def claim_card(
     local_handle = ""
     local_git_email = ""
     local_policy: dict[str, Any] = {}
+    trust_pol: dict[str, Any] = {}
+    joined_mu = False
+    strict_authorship = False
+    is_sandboxed_now = False
+    gate_actor_class = "solo"
     if multi_user:
         local_identity = eos_config.resolve_local_identity(board_root, repo_cfg)
         local_uid = str(local_identity.get("uid") or "").strip()
         local_handle = str(local_identity.get("handle") or "").strip()
         local_policy = eos_config.load_local_policy(board_root)
+        trust_pol = eos_trust.load_local_trust_policy(board_root)
+        joined_mu = trust_pol.get("joined_multi_user") is True
+        strict_authorship = joined_mu or bool(team_cfg.get("require_signed_board"))
         eff_actor = local_handle or local_uid or clean_agent
+        sandbox_req = eos_trust.is_sandbox_required_for_actor(
+            board_root, team_cfg=team_cfg, actor_handle=eff_actor
+        )
+        is_sandboxed_now = bool(eos_trust.detect_sandbox_environment()["is_sandboxed"])
+        if sandbox_req:
+            gate_actor_class = "joiner_default"
+        elif joined_mu or trust_pol.get("require_sandbox") is True:
+            gate_actor_class = "joiner_opted_out"
+        else:
+            gate_actor_class = "leader"
         if (
-            eos_trust.is_sandbox_required_for_actor(board_root, team_cfg=team_cfg, actor_handle=eff_actor)
-            and not eos_trust.detect_sandbox_environment()["is_sandboxed"]
+            eos_trust.evaluate_zero_trust_claim_gate(
+                gate_actor_class,
+                is_sandboxed_now,
+                "local_author",
+                "normal",
+                False,
+                "within_quota",
+            )
+            == "deny_sandbox_required"
         ):
             raise eos_trust.SandboxRequiredError(board_root, handle=eff_actor)
 
@@ -3597,26 +3672,30 @@ def claim_card(
                 )
                 raw_author = (card.opt("created_by") or "").strip()
                 is_local_author = False
-                if raw_author and _author_matches_local(
-                    raw_author,
-                    local_identity,
-                    team_cfg,
-                    local_git_email=local_git_email,
-                ):
-                    is_local_author = True
-                elif not has_basic_approval:
-                    if not raw_author:
-                        if canonical_sha in author_by_sha:
-                            raw_author = author_by_sha[canonical_sha]
-                        else:
-                            need_git_authors.append((canonical_sha, path))
-                    if not need_git_authors:
-                        is_local_author = _author_matches_local(
-                            raw_author,
-                            local_identity,
-                            team_cfg,
-                            local_git_email=local_git_email,
-                        )
+                # Under zero-trust joined_multi_user / require_signed_board, NEVER trust unauthenticated
+                # YAML `created_by` or unsigned git email as local authorship — require a local approval
+                # record in `.eos-local/approvals.json` (created automatically by local `new_card()` or `trust approve`).
+                if not strict_authorship:
+                    if raw_author and _author_matches_local(
+                        raw_author,
+                        local_identity,
+                        team_cfg,
+                        local_git_email=local_git_email,
+                    ):
+                        is_local_author = True
+                    elif not has_basic_approval:
+                        if not raw_author:
+                            if canonical_sha in author_by_sha:
+                                raw_author = author_by_sha[canonical_sha]
+                            else:
+                                need_git_authors.append((canonical_sha, path))
+                        if not need_git_authors:
+                            is_local_author = _author_matches_local(
+                                raw_author,
+                                local_identity,
+                                team_cfg,
+                                local_git_email=local_git_email,
+                            )
                 if not need_git_authors and not is_local_author:
                     protected_hits, risk_hits = eos_trust.check_peer_card_safety(
                         card.meta,
@@ -3635,11 +3714,9 @@ def claim_card(
                             require_high_risk_approval=bool(risk_hits),
                         )
                     )
-                    trust_pol = eos_trust.load_local_trust_policy(board_root)
-                    joined_mu = trust_pol.get("joined_multi_user") is True
                     gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
-                        "joiner_opted_out" if joined_mu else "leader",
-                        True,
+                        gate_actor_class,
+                        is_sandboxed_now,
                         (
                             "peer_full_approved"
                             if has_full_approval
@@ -3666,7 +3743,7 @@ def claim_card(
                             if matched is not None and matched.get("handle"):
                                 display_author = str(matched["handle"])
                         existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
-                        if accept_remote_card and joined_mu:
+                        if accept_remote_card and gate_actor_class in ("joiner_default", "joiner_opted_out"):
                             reason = (
                                 "--accept-remote-card is disabled for joined multi-user collaborators; "
                                 f"approve each peer card explicitly via `eos trust approve {card_id}`"
@@ -3770,6 +3847,8 @@ def claim_card(
                                     cand_sha in approved_shas
                                     or eos_security.is_card_approved(board_root, cand_uid, cand_sha, actor_uid=local_uid)
                                 ):
+                                    if strict_authorship:
+                                        continue
                                     cand_author = (cand.opt("created_by") or "").strip()
                                     if not cand_author:
                                         if cand_sha in author_by_sha:
@@ -3812,6 +3891,7 @@ def claim_card(
                         clean_agent=clean_agent,
                         local_identity=local_identity,
                         team_cfg=team_cfg,
+                        current_epic_name=target_epic.name,
                     )
                     quota_ok, quota_reasons = eos_device.check_contribution_quotas(
                         board_root,
@@ -3819,7 +3899,15 @@ def claim_card(
                         active_local_claims=active_local_cnt,
                     )
                     if not quota_ok:
-                        if not override_quota:
+                        q_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                            gate_actor_class,
+                            is_sandboxed_now,
+                            "local_author",
+                            "normal",
+                            False,
+                            "exceeded_overridden" if override_quota else "exceeded",
+                        )
+                        if q_decision == "deny_quota_exceeded":
                             raise eos_device.QuotaExceededError(
                                 card_id,
                                 quota_reasons,
@@ -7401,6 +7489,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
     p = argparse.ArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
     p.add_argument("--version", action="version", version=f"EOS {EOS_VERSION}")
+    p.add_argument("--repo", dest="top_repo", type=Path, default=None, help="optional repository root (usable before subcommand, e.g. `eos --repo <path> <cmd>`)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     ini = sub.add_parser("init", parents=[common], help="bootstrap _eos/ for a new or resumed epic from scripts/eos_templates/")
@@ -7900,6 +7989,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if getattr(args, "top_repo", None) is not None and getattr(args, "repo", None) is None:
+        args.repo = args.top_repo
     try:
         if args.cmd == "init":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope)
@@ -7995,7 +8086,10 @@ def main(argv: list[str] | None = None) -> int:
                 b_repo = script_repo
             else:
                 b_repo = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
-            board_cfg = eos_config.board_config()
+            eff_cfg_b = _effective_repo_config(b_repo)
+            board_cfg = dict(eos_config.board_config())
+            if isinstance(eff_cfg_b.get("board"), dict):
+                board_cfg.update(eff_cfg_b["board"])
             ttl = int(board_cfg.get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
 
             try:

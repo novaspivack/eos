@@ -2158,6 +2158,7 @@
   }
 
   function renderActiveTab() {
+    updateGlobalTrustAlertBanner();
     if (state.tab === "overview") renderOverview();
     else if (state.tab === "kanban") renderKanban();
     else if (state.tab === "epics") renderEpics();
@@ -2456,6 +2457,24 @@
     }
     const byId = items.find((it) => it.item_kind === "card" && it.id === cardId);
     return byId ? byId.uid : null;
+  }
+
+  function updateGlobalTrustAlertBanner() {
+    const host = document.getElementById("globalTrustAlertBanner");
+    if (!host) return;
+    const trustSummary = SNAP && SNAP.board ? SNAP.board.trust_summary : null;
+    if (!trustSummary || trustSummary.ok) {
+      host.innerHTML = "";
+      host.hidden = true;
+      return;
+    }
+    host.innerHTML = renderTrustAlertBannerHtml(trustSummary);
+    host.hidden = false;
+    host.querySelectorAll("[data-open-trust-governance]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (typeof openTeamGovernanceModal === "function") openTeamGovernanceModal();
+      });
+    });
   }
 
   function renderTrustAlertBannerHtml(trustSummary) {
@@ -3017,7 +3036,7 @@
       : '<span class="pill pill-mono">Host Mode (Solo / Leader)</span>';
 
     const trustOriginRaw = String(trust.origin_url || "").trim();
-    const trustOriginSafe = trustOriginRaw ? safeUrl(trustOriginRaw) : "";
+    const trustOriginSafe = trustOriginRaw ? safeUrl(trustOriginRaw, { trustTier: "unverified_peer" }) : "";
     const trustOriginHtml = trustOriginSafe
       ? `<a href="${esc(trustOriginSafe)}" target="_blank" rel="noopener noreferrer">${esc(trustOriginRaw)}</a>`
       : trustOriginRaw
@@ -3439,6 +3458,7 @@
           else if (data.local_identity && SNAP.board) SNAP.board.local_identity = data.local_identity;
           rebuildSnapIndex(SNAP);
           updateHeader();
+          updateGlobalTrustAlertBanner();
           if (state.tab === "board") renderBoard();
           openGovernanceModal();
           showToast(`Local identity updated to @${(data.local_identity || {}).handle || fd.get("handle")}.`, "ok");
@@ -3504,6 +3524,7 @@
             SNAP.board = data.board;
             rebuildSnapIndex(SNAP);
           }
+          updateGlobalTrustAlertBanner();
           if (state.tab === "board") renderBoard();
           openGovernanceModal();
           showToast("Governance & reclaim policy saved.", "ok");
@@ -3626,6 +3647,7 @@
           if (data.board) SNAP.board = data.board;
           rebuildSnapIndex(SNAP);
           updateHeader();
+          updateGlobalTrustAlertBanner();
           if (state.tab === "board") renderBoard();
           openGovernanceModal();
           showToast(`Transferred leadership to @${target}.`, "ok");
@@ -8305,7 +8327,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
               <div>
                 <strong style="font-size:13.5px">👥 Team, Invites &amp; Metaswarm Governance</strong>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Invite collaborators (10-min expiring token), remove/kick members, rename handle, or tune Messaging &amp; Auto-Reclaim policies.</div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Invite collaborators (10-min expiring token), inspect Supply-Chain &amp; Sandbox status, cap CPU/RAM &amp; SETI@home contribution quotas, or tune Messaging &amp; Auto-Reclaim policies.</div>
               </div>
               <button type="button" id="settingsOpenGovBtn" class="btn btn-primary btn-sm">Open Team &amp; Invites →</button>
             </div>`

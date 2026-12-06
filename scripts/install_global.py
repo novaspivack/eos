@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import stat
 import sys
 import tempfile
@@ -91,19 +92,31 @@ def _build_official_manifest(trusted_dir: Path) -> dict[str, object]:
 
 
 def _launcher_script(python_exe: str, trusted_dir: Path) -> str:
-    return (
-        f"#!{python_exe}\n"
-        '"""Trusted out-of-repo EOS CLI launcher (never imports code from target repos)."""\n'
-        "import os\n"
-        "import runpy\n"
-        "import sys\n"
+    py_code = (
+        "import os, runpy, sys\n"
         f"TRUSTED_DIR = {str(trusted_dir)!r}\n"
-        "# Isolate sys.path so current working directory or target repo cannot shadow stdlib/EOS modules\n"
-        "clean_path = [p for p in sys.path if p not in ('', '.') and os.path.abspath(p) != os.path.abspath(os.getcwd())]\n"
+        "blocked = {os.path.abspath(os.getcwd())}\n"
+        "for idx, tok in enumerate(sys.argv[1:]):\n"
+        "    if tok == '--repo' and idx + 2 < len(sys.argv):\n"
+        "        rp = os.path.abspath(sys.argv[idx + 2])\n"
+        "        blocked.add(rp)\n"
+        "        blocked.add(os.path.join(rp, 'eos'))\n"
+        "    elif tok.startswith('--repo='):\n"
+        "        rp = os.path.abspath(tok.split('=', 1)[1])\n"
+        "        blocked.add(rp)\n"
+        "        blocked.add(os.path.join(rp, 'eos'))\n"
+        "clean_path = [p for p in sys.path if p not in ('', '.') and os.path.abspath(p) not in blocked]\n"
         "sys.path[:] = [TRUSTED_DIR, *clean_path]\n"
         "os.environ.setdefault('EOS_TRUSTED_RUNTIME', '1')\n"
         "sys.argv[0] = os.path.join(TRUSTED_DIR, 'epic.py')\n"
         "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    return (
+        "#!/bin/sh\n"
+        "# Trusted out-of-repo EOS CLI launcher (strips PYTHONPATH/PYTHONSTARTUP before Python starts).\n"
+        "unset PYTHONPATH\n"
+        "unset PYTHONSTARTUP\n"
+        f"exec {shlex.quote(python_exe)} -c {shlex.quote(py_code)} \"$@\"\n"
     )
 
 
@@ -112,9 +125,15 @@ def install_global_eos(
     *,
     python_exe: str | None = None,
     install_global_rule_to: Path | str | None = None,
+    upgrade: bool = False,
+    force: bool = False,
 ) -> dict[str, Path]:
     """Install read-only official EOS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/eos``."""
-    base = Path(prefix).expanduser().resolve() if prefix is not None else (Path.home() / ".eos").resolve()
+    if prefix is None:
+        env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+        base = Path(env_home).expanduser().resolve() if env_home else (Path.home() / ".eos").resolve()
+    else:
+        base = Path(prefix).expanduser().resolve()
     trusted_dir = base / "trusted"
     bin_dir = base / "bin"
     trusted_dir.mkdir(parents=True, exist_ok=True)
@@ -157,8 +176,11 @@ def install_global_eos(
         rule_dest_dir.mkdir(parents=True, exist_ok=True)
         rule_dest = rule_dest_dir / "eos-global-safety.md"
         rule_src = ROOT / "instructions" / "EOS_GLOBAL_SAFETY_RULE.md"
-        _atomic_write_bytes(rule_dest, rule_src.read_bytes(), mode=0o644)
-        out["global_rule_path"] = rule_dest
+        if rule_dest.exists() and not (upgrade or force):
+            out["global_rule_preserved"] = rule_dest
+        else:
+            _atomic_write_bytes(rule_dest, rule_src.read_bytes(), mode=0o644)
+            out["global_rule_path"] = rule_dest
     return out
 
 
@@ -171,9 +193,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="optional global agent rules directory (e.g. ~/.gemini/config/rules) to write eos-global-safety.md",
     )
+    ap.add_argument("--upgrade", action="store_true", help="update an existing eos-global-safety.md rule file")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing eos-global-safety.md rule file")
     ap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     args = ap.parse_args(argv)
-    res = install_global_eos(args.prefix, install_global_rule_to=args.install_rule_dir)
+    res = install_global_eos(
+        args.prefix,
+        install_global_rule_to=args.install_rule_dir,
+        upgrade=args.upgrade,
+        force=args.force,
+    )
     if args.as_json:
         print(json.dumps({k: str(v) for k, v in res.items()}, indent=2))
     else:

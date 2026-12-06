@@ -205,6 +205,27 @@ def build_docker_run_args(
         ]
     )
 
+    # Protect host-side trust, identity, approval, quota, and devcontainer state inside .eos-local/
+    # from being tampered with by untrusted code executing inside the container.
+    eos_local_dir = resolved_root / ".eos-local"
+    for protected_name in (
+        "policy.json",
+        "approvals.json",
+        "identity.json",
+        "device_profile.json",
+        "devcontainer",
+    ):
+        protected_path = eos_local_dir / protected_name
+        if protected_path.exists() and not protected_path.is_symlink():
+            prot_resolved = str(protected_path.resolve())
+            _reject_unsafe_chars(prot_resolved, f".eos-local/{protected_name}")
+            args.extend(
+                [
+                    "--mount",
+                    f"type=bind,src={prot_resolved},dst=/workspace/.eos-local/{protected_name},readonly",
+                ]
+            )
+
     trusted_dir = eos_trust.global_eos_home() / "trusted"
     if trusted_dir.is_dir() and not trusted_dir.is_symlink():
         trusted_resolved = str(trusted_dir.resolve())
