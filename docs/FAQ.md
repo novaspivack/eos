@@ -5,6 +5,7 @@ Practical, code-grounded answers to the most common questions about **EOS (Epic 
 ## Table of Contents
 
 **Swarms, Metaswarms & Collisions**
+
 1. [How does EOS guarantee that agents don't collide or overwrite each other's work?](#1-how-does-eos-guarantee-that-agents-dont-collide-or-overwrite-each-others-work)
 2. [If I run two chats (or two different AI tools) on my own computer on the same epic, do I need to invite myself?](#2-if-i-run-two-chats-or-two-different-ai-tools-on-my-own-computer-on-the-same-epic-do-i-need-to-invite-myself)
 3. [How does coordination work across two of my own devices vs. with other people?](#3-how-does-coordination-work-across-two-of-my-own-devices-vs-with-other-people)
@@ -13,6 +14,7 @@ Practical, code-grounded answers to the most common questions about **EOS (Epic 
 6. [How is a Metaswarm different from a single-app Swarm or Teamwork mode?](#6-how-is-a-metaswarm-different-from-a-single-app-swarm-or-teamwork-mode)
 
 **Security, Zero-Trust & Joining Someone Else's Swarm**
+
 7. [How safe is it to join someone else's swarm, and how can I verify a repo before trusting it?](#7-how-safe-is-it-to-join-someone-elses-swarm-and-how-can-i-verify-a-repo-before-trusting-it)
 8. [Can a malicious teammate's card or board message hijack my laptop or edit my `AGENTS.md` / `.git/`?](#8-can-a-malicious-teammates-card-or-board-message-hijack-my-laptop-or-edit-my-agentsmd--git)
 9. [How do I keep someone else's Metaswarm from burning all my AI tokens or maxing out my CPU/RAM?](#9-how-do-i-keep-someone-elses-metaswarm-from-burning-all-my-ai-tokens-or-maxing-out-my-cpuram)
@@ -20,11 +22,13 @@ Practical, code-grounded answers to the most common questions about **EOS (Epic 
 11. [How can I independently verify EOS's concurrency and security guarantees?](#11-how-can-i-independently-verify-eoss-concurrency-and-security-guarantees)
 
 **Chief of Staff (CoS) Agents & MCP**
+
 12. [What is a Chief of Staff agent, and how do I connect mine (OpenClaw, Claude Desktop, Antigravity, etc.) to EOS?](#12-what-is-a-chief-of-staff-agent-and-how-do-i-connect-mine-openclaw-claude-desktop-antigravity-etc-to-eos)
 13. [Can one Chief of Staff agent coordinate multiple EOS repositories at the same time?](#13-can-one-chief-of-staff-agent-coordinate-multiple-eos-repositories-at-the-same-time)
 14. [Is giving a Chief of Staff agent MCP access safe? Can it bypass human security controls?](#14-is-giving-a-chief-of-staff-agent-mcp-access-safe-can-it-bypass-human-security-controls)
 
 **Everyday Workflow, Cost, Adoption & Licensing**
+
 15. [Does core EOS cost money, call an LLM, or require a database or SaaS account?](#15-does-core-eos-cost-money-call-an-llm-or-require-a-database-or-saas-account)
 16. [Why can't I edit a card while an agent is working on it — and how do I steer a running agent?](#16-why-cant-i-edit-a-card-while-an-agent-is-working-on-it--and-how-do-i-steer-a-running-agent)
 17. [What stops an agent from claiming "done" when later commits break or invalidate the evidence?](#17-what-stops-an-agent-from-claiming-done-when-later-commits-break-or-invalidate-the-evidence)
