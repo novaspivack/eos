@@ -32,22 +32,23 @@ Practical, code-grounded answers to the most common questions about **EOS (Epic 
 15. [Who checks the work — agents, humans, or both? Can I add human-in-the-loop review stops?](#15-who-checks-the-work--agents-humans-or-both-can-i-add-human-in-the-loop-review-stops)
 16. [How do I encode custom methodologies (Crucibles, cross-model audits, QA rounds, release gates) into an epic?](#16-how-do-i-encode-custom-methodologies-crucibles-cross-model-audits-qa-rounds-release-gates-into-an-epic)
 17. [What are the control mechanisms for steering a running swarm or Metaswarm?](#17-what-are-the-control-mechanisms-for-steering-a-running-swarm-or-metaswarm)
-18. [What stops an agent from claiming "done" when later commits break or invalidate the evidence?](#18-what-stops-an-agent-from-claiming-done-when-later-commits-break-or-invalidate-the-evidence)
+18. [How do I chain two overnight or multi-epic swarms sequentially so Swarm B waits until Swarm A pushes and CI is green?](#18-how-do-i-chain-two-overnight-or-multi-epic-swarms-sequentially-so-swarm-b-waits-until-swarm-a-pushes-and-ci-is-green)
+19. [What stops an agent from claiming "done" when later commits break or invalidate the evidence?](#19-what-stops-an-agent-from-claiming-done-when-later-commits-break-or-invalidate-the-evidence)
 
 **Agentic Memory, Extensibility & Rule Compatibility**
 
-19. [Is EOS an agentic memory? How is it different from standalone agentic memory tools?](#19-is-eos-an-agentic-memory-how-is-it-different-from-standalone-agentic-memory-tools)
-20. [Can I use EOS alongside another agentic memory I already have without migrating everything?](#20-can-i-use-eos-alongside-another-agentic-memory-i-already-have-without-migrating-everything)
-21. [How do EOS rules relate to my existing repo rules — and what happens if there is a conflict?](#21-how-do-eos-rules-relate-to-my-existing-repo-rules--and-what-happens-if-there-is-a-conflict)
-22. [What if different users in a shared Metaswarm have different personal rules or naming schemes?](#22-what-if-different-users-in-a-shared-metaswarm-have-different-personal-rules-or-naming-schemes)
+20. [Is EOS an agentic memory? How is it different from standalone agentic memory tools?](#20-is-eos-an-agentic-memory-how-is-it-different-from-standalone-agentic-memory-tools)
+21. [Can I use EOS alongside another agentic memory I already have without migrating everything?](#21-can-i-use-eos-alongside-another-agentic-memory-i-already-have-without-migrating-everything)
+22. [How do EOS rules relate to my existing repo rules — and what happens if there is a conflict?](#22-how-do-eos-rules-relate-to-my-existing-repo-rules--and-what-happens-if-there-is-a-conflict)
+23. [What if different users in a shared Metaswarm have different personal rules or naming schemes?](#23-what-if-different-users-in-a-shared-metaswarm-have-different-personal-rules-or-naming-schemes)
 
 **Everyday Workflow, Cost, Adoption & Licensing**
 
-23. [Does core EOS cost money, call an LLM, or require a database or SaaS account?](#23-does-core-eos-cost-money-call-an-llm-or-require-a-database-or-saas-account)
-24. [Why can't I edit a card while an agent is working on it — and how do I steer a running agent?](#24-why-cant-i-edit-a-card-while-an-agent-is-working-on-it--and-how-do-i-steer-a-running-agent)
-25. [How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?](#25-how-do-i-adopt-eos-in-an-existing-repo-without-rewriting-my-prds-rfcs-or-roadmaps)
-26. [Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?](#26-does-eos-work-with-cloud-agents-cursor-cloud-codex-cloud-codespaces-and-cloud-gpudocker-nodes)
-27. [Does using EOS in my private or commercial repository make my software AGPL-3.0?](#27-does-using-eos-in-my-private-or-commercial-repository-make-my-software-agpl-30)
+24. [Does core EOS cost money, call an LLM, or require a database or SaaS account?](#24-does-core-eos-cost-money-call-an-llm-or-require-a-database-or-saas-account)
+25. [Why can't I edit a card while an agent is working on it — and how do I steer a running agent?](#25-why-cant-i-edit-a-card-while-an-agent-is-working-on-it--and-how-do-i-steer-a-running-agent)
+26. [How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?](#26-how-do-i-adopt-eos-in-an-existing-repo-without-rewriting-my-prds-rfcs-or-roadmaps)
+27. [Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?](#27-does-eos-work-with-cloud-agents-cursor-cloud-codex-cloud-codespaces-and-cloud-gpudocker-nodes)
+28. [Does using EOS in my private or commercial repository make my software AGPL-3.0?](#28-does-using-eos-in-my-private-or-commercial-repository-make-my-software-agpl-30)
 
 ---
 
@@ -277,9 +278,9 @@ Your CoS agent can then inspect live Metaswarm status, file bugs, queue follow-o
 
 Every MCP tool call is gated by `evaluate_mcp_tool_gate(profile, tool_tier)` — formally verified in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
 
-- **`readonly` (10 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`. Zero writes.
-- **`cos` (20 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, and Pause/Resume — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
-- **`full` (22 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
+- **`readonly` (11 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`. Zero writes.
+- **`cos` (22 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, Pause/Resume, and `sentinel_set` — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
+- **`full` (24 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
 - **Human-only security escapes are NEVER exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, and `sandbox shell/run` are absent from `tools/list` and unconditionally denied (`deny_human_only`).
 
 [↑ Back to Top](#table-of-contents)
@@ -336,7 +337,18 @@ EOS separates **structural controls** (how the work is shaped upfront) from **li
 
 ---
 
-### 18. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
+### 18. How do I chain two overnight or multi-epic swarms sequentially so Swarm B waits until Swarm A pushes and CI is green?
+
+Use `depends_on:` for card-to-card sequencing inside an epic, and use EOS's native **Swarm Chaining Sentinels** (`epic.py sentinel` or MCP `eos_sentinel_set` / `eos_sentinel_check`) when sequencing **two separate multi-epic or overnight chats** across external exit gates (push + green CI + numbering offsets):
+
+- **Upstream chat** writes an atomic gitignored sentinel under `.eos-board/sentinels/<slug>.json` **only after** commit, `git push`, and green CI (`epic.py sentinel set series-a --status READY --ci-green --hwm last_migration=0104`), or writes `--status BLOCKED --error "..."` if an unresolvable failure stops it.
+- **Downstream chat** touches zero files and runs zero Git commands while polling `epic.py sentinel check series-a --require-ci --verify-head`: exit `0` = `READY` (launch Series B using the sentinel's `high_water_marks`), exit `2` = still waiting, exit `3` = `BLOCKED` (cancel timer and alert you).
+
+See [Chaining Overnight and Sequential Swarms With Sentinels](handbooks/LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels).
+
+---
+
+### 19. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
 
 EOS binds card evidence to **content SHA-256 hashes** of the underlying artifacts/source files and verifies them mechanically:
 - Running `epic.py validate --strict` and `epic.py stale --strict` checks dependency cycles, broken spec/decision references, missing standing rules, **append-only `DECISIONS.md` integrity** (diffed against `git HEAD` so past rulings cannot be silently rewritten), and **evidence hash drift**.
@@ -348,7 +360,7 @@ EOS binds card evidence to **content SHA-256 hashes** of the underlying artifact
 
 ## Agentic Memory, Extensibility & Rule Compatibility
 
-### 19. Is EOS an agentic memory? How is it different from standalone agentic memory tools?
+### 20. Is EOS an agentic memory? How is it different from standalone agentic memory tools?
 
 **Yes — EOS is a Git-native, work-integrated agentic memory.**
 
@@ -361,7 +373,7 @@ Most standalone agentic memories store unstructured chat snippets in a vector da
 
 ---
 
-### 20. Can I use EOS alongside another agentic memory I already have without migrating everything?
+### 21. Can I use EOS alongside another agentic memory I already have without migrating everything?
 
 **Yes — you do not need to migrate a large existing agentic memory to start using EOS.**
 
@@ -373,7 +385,7 @@ To avoid redundancy, drift, or agent confusion between two memory systems (for e
 
 ---
 
-### 21. How do EOS rules relate to my existing repo rules — and what happens if there is a conflict?
+### 22. How do EOS rules relate to my existing repo rules — and what happens if there is a conflict?
 
 EOS never silently overwrites or deletes your existing `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`. Instead, it distinguishes **mechanical EOS invariants** from **repo conventions** and builds **active conflict detection** directly into [`instructions/EOS_AGENT_RULES.md`](../instructions/EOS_AGENT_RULES.md) and [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../instructions/ADOPT_EXISTING_REPO_PROMPT.md):
 
@@ -383,7 +395,7 @@ EOS never silently overwrites or deletes your existing `AGENTS.md`, `CLAUDE.md`,
 
 ---
 
-### 22. What if different users in a shared Metaswarm have different personal rules or naming schemes?
+### 23. What if different users in a shared Metaswarm have different personal rules or naming schemes?
 
 EOS defends shared multi-user Metaswarms against conflicting personal rules through a **4-Layer Precedence Stack** (highest priority first):
 
@@ -398,7 +410,7 @@ EOS defends shared multi-user Metaswarms against conflicting personal rules thro
 
 ## Everyday Workflow, Cost, Adoption & Licensing
 
-### 23. Does core EOS cost money, call an LLM, or require a database or SaaS account?
+### 24. Does core EOS cost money, call an LLM, or require a database or SaaS account?
 
 **No — `$0` to run, zero LLM calls, zero database, zero SaaS.**
 
@@ -406,7 +418,7 @@ Core EOS (`eos/epic.py` + local Dashboard + MCP server) is pure **Python 3.10+ s
 
 ---
 
-### 24. Why can't I edit a card while an agent is working on it — and how do I steer a running agent?
+### 25. Why can't I edit a card while an agent is working on it — and how do I steer a running agent?
 
 If a human silently edits a card's scope or priority while an agent is mid-flight, the agent finishes the *old* spec while the tracker says something else — causing silent corruption and wasted work.
 
@@ -418,7 +430,7 @@ EOS makes actively claimed cards **immutable** (highlighted in cyan in the Dashb
 
 ---
 
-### 25. How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?
+### 26. How do I adopt EOS in an existing repo without rewriting my PRDs, RFCs, or roadmaps?
 
 You don't have to rename or rewrite any existing documentation:
 
@@ -431,13 +443,13 @@ You don't have to rename or rewrite any existing documentation:
 
 ---
 
-### 26. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
+### 27. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
 
 **Yes.** EOS automatically recognizes native Cloud Agents (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker/GPU worker containers via root-owned container environment markers — satisfying the multi-user joiner sandbox requirement seamlessly while still respecting `verify-repo`, `DangerousCardError`, and local quotas. See [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md) for the container image and cloud worker node runbook.
 
 ---
 
-### 27. Does using EOS in my private or commercial repository make my software AGPL-3.0?
+### 28. Does using EOS in my private or commercial repository make my software AGPL-3.0?
 
 **No.** EOS is licensed under **AGPL-3.0**, which applies to **EOS itself** — not to the code, data, or research you manage with it.
 

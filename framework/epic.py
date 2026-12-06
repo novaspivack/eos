@@ -8043,6 +8043,45 @@ def build_parser() -> argparse.ArgumentParser:
     cr.add_argument("--include-global", dest="include_global", action="store_true", help="also scan personal global IDE rule files (~/.gemini, ~/.claude, ~/.codex, ~/.cursor)")
     cr.add_argument("--extra-file", dest="extra_files", action="append", default=[], help="additional rule file to scan (repeatable)")
     cr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sn = sub.add_parser(
+        "sentinel",
+        help="manage gitignored Swarm Chaining Sentinels (.eos-board/sentinels/<slug>.json) for sequential overnight/multi-chat handoffs",
+    )
+    sn_sub = sn.add_subparsers(dest="sentinel_cmd", required=True)
+
+    sn_set = sn_sub.add_parser("set", help="atomically set a sentinel status (PENDING, READY, or BLOCKED)")
+    sn_set.add_argument("slug", help="unique sentinel slug (e.g. series-a-complete)")
+    sn_set.add_argument("--status", required=True, choices=("PENDING", "READY", "BLOCKED", "pending", "ready", "blocked"), help="sentinel status")
+    sn_set.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sn_set.add_argument("--head-sha", dest="head_sha", default=None, help="pushed Git commit SHA (auto-detected from HEAD if omitted)")
+    sn_set.add_argument("--ci-green", dest="ci_green", action="store_true", help="mark post-push CI / staging verification as green")
+    sn_set.add_argument("--completed-epic", dest="completed_epics", action="append", default=[], help="completed epic ID (repeatable)")
+    sn_set.add_argument("--gate", dest="gates_passed", action="append", default=[], help="passed gate ID (repeatable)")
+    sn_set.add_argument("--ci-run", dest="ci_runs", action="append", default=[], help="CI run link as key=url (repeatable)")
+    sn_set.add_argument("--hwm", dest="hwm", action="append", default=[], help="high-water-mark offset as key=value (repeatable, e.g. last_migration=0104)")
+    sn_set.add_argument("--next-series", dest="next_series", default="", help="name of downstream series/chat")
+    sn_set.add_argument("--by", dest="by_agent", default="coordinator", help="producing agent identifier")
+    sn_set.add_argument("--error", dest="error_summary", default="", help="blocker summary (required when --status BLOCKED)")
+    sn_set.add_argument("--notes", default="", help="concise handoff note")
+    sn_set.add_argument("--broadcast", action="store_true", help="also post a handoff notice onto .eos-board/ for cross-device visibility")
+    sn_set.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sn_chk = sn_sub.add_parser("check", help="check sentinel status (exit 0=READY, 2=PENDING/MISSING, 3=BLOCKED)")
+    sn_chk.add_argument("slug", help="sentinel slug to check")
+    sn_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sn_chk.add_argument("--require-ci", dest="require_ci", action="store_true", help="require ci_verified_green=true in addition to READY")
+    sn_chk.add_argument("--verify-head", dest="verify_head", action="store_true", help="require local git HEAD to match sentinel head_sha")
+    sn_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sn_ls = sn_sub.add_parser("list", help="list all sentinels under .eos-board/sentinels/")
+    sn_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sn_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sn_clr = sn_sub.add_parser("clear", help="remove a gitignored sentinel file from .eos-board/sentinels/")
+    sn_clr.add_argument("slug", help="sentinel slug to clear")
+    sn_clr.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sn_clr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     return p
 
 
@@ -8057,6 +8096,71 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
             return 0
+        if args.cmd == "sentinel":
+            import eos_sentinel as _eos_sentinel
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.sentinel_cmd == "set":
+                ci_runs_map = {str(k): str(v) for k, v in _eos_sentinel.parse_kv_pairs(args.ci_runs).items()}
+                hwm_map = _eos_sentinel.parse_kv_pairs(args.hwm)
+                res = _eos_sentinel.set_sentinel(
+                    repo_root,
+                    args.slug,
+                    status=args.status,
+                    head_sha=args.head_sha,
+                    ci_verified_green=bool(args.ci_green),
+                    completed_epics=list(args.completed_epics or []),
+                    gates_passed=list(args.gates_passed or []),
+                    ci_runs=ci_runs_map,
+                    high_water_marks=hwm_map,
+                    next_series=args.next_series,
+                    by_agent=args.by_agent,
+                    error_summary=args.error_summary,
+                    notes=args.notes,
+                    broadcast=bool(args.broadcast),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    s = res["sentinel"]
+                    print(f"sentinel {s['slug']}: {s['status']} (ci_green={s['ci_verified_green']}, head={s['head_sha'][:12] or 'none'}) -> {res['path']}")
+                return 0
+            if args.sentinel_cmd == "check":
+                res = _eos_sentinel.check_sentinel(
+                    repo_root,
+                    args.slug,
+                    require_ci=bool(args.require_ci),
+                    verify_head=bool(args.verify_head),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(_eos_sentinel.format_sentinel_check(res))
+                return int(res["exit_code"])
+            if args.sentinel_cmd == "list":
+                items = _eos_sentinel.list_sentinels(repo_root)
+                if args.as_json:
+                    print(json.dumps({"sentinels": items}, indent=2))
+                else:
+                    if not items:
+                        print("No sentinels found under .eos-board/sentinels/.")
+                    else:
+                        for it in items:
+                            print(
+                                f"{it.get('slug', '?')}: {it.get('status', '?')} "
+                                f"(ci_green={bool(it.get('ci_verified_green', False))}, "
+                                f"head={str(it.get('head_sha') or '')[:12] or 'none'}, "
+                                f"updated={it.get('updated_at_utc', '')})"
+                            )
+                return 0
+            if args.sentinel_cmd == "clear":
+                res = _eos_sentinel.clear_sentinel(repo_root, args.slug)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"sentinel {res['slug']}: {'cleared' if res['cleared'] else 'not found'}")
+                return 0
+            return 2
         if args.cmd == "check-rules":
             import eos_rules_lint as _eos_rules_lint
 

@@ -255,9 +255,9 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :--- | :--- |
-| **`readonly`** | `read` | 10 tools | Executive briefings, portfolio status monitors, rule-conflict & external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | 20 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | 22 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
+| **`readonly`** | `read` | 11 tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel & external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | 22 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, sentinels, checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | 24 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
 
 ### Complete Tool Matrix
 

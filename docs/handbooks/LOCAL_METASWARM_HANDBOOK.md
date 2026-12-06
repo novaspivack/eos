@@ -15,7 +15,8 @@ On a single machine, EOS resolves `.eos-board/` to your primary Git checkout via
 5. [Watching Dashboard Board and Presence](#watching-dashboard-board-and-presence)
 6. [Steering Running Swarms Without Breaking Locks](#steering-running-swarms-without-breaking-locks)
 7. [Avoiding Main Branch Commit Collisions](#avoiding-main-branch-commit-collisions)
-8. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
+8. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
+9. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
 
 ---
 
@@ -296,6 +297,58 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 
 ---
 
+## Chaining Overnight and Sequential Swarms With Sentinels
+
+Inside an epic, use card-to-card `depends_on:` edges. When you want to chain **two separate overnight or multi-epic swarm chats sequentially** (e.g., Chat A finishes Series 1, pushes, and waits for green CI before Chat B automatically starts Series 2), use EOS's native **Swarm Chaining Sentinels** (`epic.py sentinel`, stored atomically in gitignored `.eos-board/sentinels/<slug>.json`).
+
+Why Sentinels complement cards:
+- **Post-card external exit gates:** Flips to `READY` only *after* `git push` and confirmed green CI (`ci_verified_green: true`), recording the exact `head_sha`.
+- **Fail-closed `BLOCKED` signaling:** If the upstream swarm hits red CI or an unresolvable blocker, writing `BLOCKED` + `--error` tells the waiting chat to cancel its timer immediately and alert you instead of polling all night.
+- **High-water-mark offsets:** Passes exact next-number offsets (`--hwm last_migration=0104 --hwm last_doc=067`) so Series B never collides on sequential numbers.
+
+### 1. Upstream Chat (Producer Contract)
+
+Emit `READY` **only** after verifier sign-off, `git push`, and green CI (add `--broadcast` to also post a cross-device `handoff` note on `.eos-board/`):
+
+```sh
+python3 eos/epic.py sentinel set series-a-complete \
+  --status READY \
+  --ci-green \
+  --completed-epic EPIC_001_MON \
+  --completed-epic EPIC_002_CAT \
+  --gate G1 \
+  --hwm last_migration=0104 \
+  --hwm last_doc=067 \
+  --next-series "Series B" \
+  --notes "Pushed and CI green; safe to start Series B." \
+  --broadcast
+```
+
+If an unresolvable blocker stops the upstream chat, emit `BLOCKED` cleanly:
+
+```sh
+python3 eos/epic.py sentinel set series-a-complete \
+  --status BLOCKED \
+  --error "CI matrix failed on Python 3.10; needs manual review."
+```
+
+### 2. Downstream Chat (Zero-Interference Watcher)
+
+While waiting, the downstream chat edits **zero** files and runs **zero** Git commands — it only polls `sentinel check` on a recurring schedule (e.g., every 5 minutes via your IDE's scheduler or Chief of Staff MCP `eos_sentinel_check`):
+
+```sh
+python3 eos/epic.py sentinel check series-a-complete --require-ci --verify-head --json
+# Exit 0 = READY (CI green + HEAD matches; cancel timer, read high_water_marks, start Series B)
+# Exit 2 = PENDING / MISSING / waiting on CI or git fast-forward (keep waiting)
+# Exit 3 = BLOCKED (cancel timer immediately and report error_summary to human)
+```
+
+Manage existing sentinels with `python3 eos/epic.py sentinel list` and `python3 eos/epic.py sentinel clear <slug>`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
 ## Pre-Flight Checklist and Honest Boundaries
 
 ### Local Metaswarm Pre-Flight Checklist
@@ -314,7 +367,7 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 
 ### Further Reading
 
-- [FAQ (20 Q&A)](../FAQ.md)
+- [EOS FAQ](../FAQ.md)
 - [EOS Vocabulary](../VOCABULARY.md)
 - [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
 - [30-Second Collision Lab](../../examples/collision-lab/README.md)

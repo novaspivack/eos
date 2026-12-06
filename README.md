@@ -6,7 +6,7 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**FAQ (27 Q&A)**](docs/FAQ.md) · [**Handbooks (12 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**FAQ (28 Q&A)**](docs/FAQ.md) · [**Handbooks (12 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
@@ -294,8 +294,8 @@ Every `tools/call` passes through `evaluate_mcp_tool_gate(profile, tool_tier)` �
 
 | Profile | Permitted Tool Tiers | Intended Role |
 | :--- | :--- | :--- |
-| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`) | Status dashboards, morning briefings, rule-conflict audits, and read-only checks |
-| **`cos`** *(default)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`) | Chief of Staff orchestration — carding work, inbox directives, board coordination, pause/resume |
+| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`) | Status dashboards, morning briefings, rule-conflict & sentinel audits, and read-only checks |
+| **`cos`** *(default)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`) | Chief of Staff orchestration — carding work, inbox directives, board coordination, pause/resume, overnight swarm chaining sentinels |
 | **`full`** | `read` + `cos_write` + `execution_claim` (`eos_claim`, `eos_release`) | Execution agents inside an authorized workspace (still enforces every claim gate) |
 
 - **User-registered, never repo-auto-run:** Register EOS MCP in your **user-level** client config pointing at `~/.eos/bin/eos`. Never auto-run MCP servers from an untrusted repository's `.mcp.json` (which `eos verify-repo` flags as a supply-chain trap).
@@ -501,7 +501,7 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 
 ## Documentation & Examples
 
-- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (27 Q&A covering collisions, laptop crashes/reclaim, local vs. cross-device Metaswarms, review gates & live swarm controls, agentic memory & multi-user rule conflict resolution, zero-trust security, Chief of Staff MCP, cost & licensing)
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (28 Q&A covering collisions, laptop crashes/reclaim, local vs. cross-device Metaswarms, review gates, live swarm controls & overnight chaining sentinels, agentic memory & multi-user rule conflict resolution, zero-trust security, Chief of Staff MCP, cost & licensing)
 - **[docs/handbooks/README.md](docs/handbooks/README.md)** — **Operational Handbooks & Runbooks (12 step-by-step guides):**
   - [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Metaswarm Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
   - [EOS Best Practices & Crucibles](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification (TLA+ / Lean 4)](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery Runbook](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Rules & Conflict Linter Deep Dive](docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md)

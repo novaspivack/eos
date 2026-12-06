@@ -286,6 +286,10 @@ def _validate_tool_arguments(schema: dict[str, Any], arguments: Any) -> list[str
                     if not isinstance(item, str):
                         errors.append(f"Argument {key!r}[{idx}] must be a string")
                         break
+        elif expected_type == "object":
+            if not isinstance(val, dict):
+                errors.append(f"Argument {key!r} must be an object")
+                continue
 
         if "enum" in spec and val not in spec["enum"]:
             errors.append(
@@ -1196,6 +1200,81 @@ def _tool_check_rules(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
     }
 
 
+def _fence_sentinel_record(rec: dict[str, Any] | None, sec_ctx: dict[str, Any]) -> dict[str, Any] | None:
+    if rec is None:
+        return None
+    out = dict(rec)
+    if sec_ctx["multi_user"]:
+        author = str(out.get("by_agent") or "sentinel")
+        for key in ("notes", "error_summary"):
+            if out.get(key):
+                out[key] = eos_security.fence_untrusted(
+                    str(out[key]),
+                    kind="sentinel_content",
+                    author=author,
+                    trust_tier="unverified_peer",
+                )
+        out["peer_cannot_authorize_execution"] = True
+    return out
+
+
+def _tool_sentinel_check(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_sentinel as _eos_sentinel
+
+    sec_ctx = _security_context(server.repo_root)
+    slug = args.get("slug")
+    if slug is None or not str(slug).strip():
+        items = [
+            _fence_sentinel_record(it, sec_ctx)
+            for it in _eos_sentinel.list_sentinels(server.repo_root)
+        ]
+        return {"sentinels": [x for x in items if x is not None]}
+    res = _eos_sentinel.check_sentinel(
+        server.repo_root,
+        str(slug),
+        require_ci=bool(args.get("require_ci", False)),
+        verify_head=bool(args.get("verify_head", False)),
+    )
+    out = dict(res)
+    out["sentinel"] = _fence_sentinel_record(res.get("sentinel"), sec_ctx)
+    if sec_ctx["multi_user"] and out.get("blocked") and out.get("reason"):
+        out["reason"] = eos_security.fence_untrusted(
+            str(out["reason"]),
+            kind="sentinel_content",
+            author=str((res.get("sentinel") or {}).get("by_agent") or "sentinel"),
+            trust_tier="unverified_peer",
+        )
+    return out
+
+
+def _tool_sentinel_set(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_sentinel as _eos_sentinel
+
+    by_agent = str(args.get("by_agent") or server.agent or "cos-agent").strip() or "cos-agent"
+    ci_runs_raw = args.get("ci_runs")
+    ci_runs: dict[str, str] = {}
+    if isinstance(ci_runs_raw, dict):
+        ci_runs = {str(k): str(v) for k, v in ci_runs_raw.items()}
+    hwm_raw = args.get("high_water_marks")
+    hwm: dict[str, Any] = dict(hwm_raw) if isinstance(hwm_raw, dict) else {}
+    return _eos_sentinel.set_sentinel(
+        server.repo_root,
+        str(args["slug"]),
+        status=str(args["status"]),
+        head_sha=args.get("head_sha"),
+        ci_verified_green=bool(args.get("ci_verified_green", False)),
+        completed_epics=list(args.get("completed_epics") or []),
+        gates_passed=list(args.get("gates_passed") or []),
+        ci_runs=ci_runs,
+        high_water_marks=hwm,
+        next_series=str(args.get("next_series") or ""),
+        by_agent=by_agent,
+        error_summary=str(args.get("error_summary") or ""),
+        notes=str(args.get("notes") or ""),
+        broadcast=bool(args.get("broadcast", False)),
+    )
+
+
 def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
@@ -1620,7 +1699,20 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_check_rules,
         ),
-        # ---- Tier: cos_write (10 tools) ----
+        McpToolSpec(
+            name="eos_sentinel_check",
+            tier="read",
+            description="Check a Swarm Chaining Sentinel (or list all sentinels when slug is omitted) under .eos-board/sentinels/.",
+            input_schema=_schema(
+                {
+                    "slug": {"type": "string", "description": "Optional sentinel slug; omit to list all sentinels."},
+                    "require_ci": {"type": "boolean", "description": "Require ci_verified_green=true when checking readiness."},
+                    "verify_head": {"type": "boolean", "description": "Require local git HEAD to match sentinel head_sha."},
+                }
+            ),
+            handler=_tool_sentinel_check,
+        ),
+        # ---- Tier: cos_write (11 tools) ----
         McpToolSpec(
             name="eos_new_card",
             tier="cos_write",
@@ -1809,6 +1901,30 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["tokens"],
             ),
             handler=_tool_usage_record,
+        ),
+        McpToolSpec(
+            name="eos_sentinel_set",
+            tier="cos_write",
+            description="Atomically write a Swarm Chaining Sentinel (PENDING, READY, or BLOCKED) under gitignored .eos-board/sentinels/.",
+            input_schema=_schema(
+                {
+                    "slug": {"type": "string", "description": "Unique sentinel slug (e.g. series-a-complete)."},
+                    "status": {"type": "string", "enum": ["PENDING", "READY", "BLOCKED"], "description": "Sentinel status."},
+                    "head_sha": {"type": "string", "description": "Pushed Git commit SHA (auto-detected from HEAD if omitted)."},
+                    "ci_verified_green": {"type": "boolean", "description": "True only after post-push CI / staging verification passes green."},
+                    "completed_epics": {"type": "array", "items": {"type": "string"}, "description": "Completed epic IDs."},
+                    "gates_passed": {"type": "array", "items": {"type": "string"}, "description": "Passed gate IDs."},
+                    "ci_runs": {"type": "object", "description": "Map of CI job name to run URL."},
+                    "high_water_marks": {"type": "object", "description": "Authoritative next-number offsets for downstream series."},
+                    "next_series": {"type": "string", "description": "Name of downstream series or chat."},
+                    "by_agent": {"type": "string", "description": "Producing agent identifier."},
+                    "error_summary": {"type": "string", "description": "Required blocker summary when status is BLOCKED."},
+                    "notes": {"type": "string", "description": "Concise handoff notes."},
+                    "broadcast": {"type": "boolean", "description": "Also post a handoff notice onto .eos-board/."},
+                },
+                required=["slug", "status"],
+            ),
+            handler=_tool_sentinel_set,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(
