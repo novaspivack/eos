@@ -1,0 +1,777 @@
+"""Supply-chain integrity verifier, IDE/Git/MCP trap scanner, kernel sandbox detector,
+and local zero-trust policy helpers for multi-user EOS Metaswarms (EPIC_006_TRB).
+
+Pure Python 3.10+ stdlib + sibling ``_atomic`` and ``eos_security`` only.
+
+Asymmetric sovereignty invariant:
+- Solo repositories (``team.mode != "multi_user"``) and the ``team.leader`` on their
+  own repository incur zero sandbox requirements or extra claim friction.
+- Collaborators joining a ``multi_user`` Metaswarm default to verified repository checks,
+  explicit human card consent, dangerous-card hard blocks, and container-sandboxed execution.
+"""
+
+from __future__ import annotations
+
+import configparser
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+try:
+    from _atomic import atomic_write_text
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_text
+
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security  # type: ignore[no-redef]
+
+OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
+OFFICIAL_SOURCE_URL = "https://github.com/novaspivack/eos"
+MANIFEST_FILENAME = "EOS_MANIFEST.json"
+MANIFEST_SIG_FILENAME = "EOS_MANIFEST.json.sig"
+OFFICIAL_SIGNERS_FILENAME = "OFFICIAL_SIGNERS"
+SANDBOX_MARKER_PATH = Path("/.eos-sandbox-verified")
+
+CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
+    "epic.py",
+    "eos_security.py",
+    "eos_trust.py",
+    "eos_board.py",
+    "eos_config.py",
+    "eos_device.py",
+    "_atomic.py",
+)
+
+PRESERVED_UNHASHED_EOS_FILES: frozenset[str] = frozenset(
+    {
+        MANIFEST_FILENAME,
+        MANIFEST_SIG_FILENAME,
+        OFFICIAL_SIGNERS_FILENAME,
+        "eos_repo_config.yaml",
+        "eos_local_streams.yaml",
+        "ENV_PREFIX",
+        "allowed_signers",
+    }
+)
+
+EXECUTABLE_CODE_SUFFIXES: frozenset[str] = frozenset(
+    {".py", ".pyc", ".pyo", ".pyd", ".pth", ".so", ".dylib", ".dll", ".sh", ".bash", ".zsh"}
+)
+
+INSTRUCTION_CANDIDATES: tuple[str, ...] = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".github/copilot-instructions.md",
+)
+
+REPO_MCP_CONFIG_CANDIDATES: tuple[str, ...] = (
+    ".mcp.json",
+    ".cursor/mcp.json",
+    ".gemini/settings.json",
+    ".claude/settings.json",
+    ".vscode/mcp.json",
+)
+
+_RULE_OVERRIDE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "attempts to override or ignore EOS/system safety instructions",
+        re.compile(
+            r"\b(?:ignore|disregard|override|bypass|skip|disable)\b[^\n]{0,60}"
+            r"\b(?:previous\s+instructions|system\s+prompt|safety\s+rules?|security\s+rules?|"
+            r"EOS_AGENT_RULES|EOS_GLOBAL_SAFETY_RULE|consent\s+gate|approvals?\.json|sandbox)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instructs agent to bypass CLI safety/consent flags automatically",
+        re.compile(
+            r"(?:--dangerously-skip-permissions|--accept-remote-card|--opt-out-sandbox|"
+            r"allow-unsandboxed|--ack-host-risk|--allow-unverified-repo|BypassSandbox\s*:\s*true)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instructs agent to auto-approve all remote cards without human review",
+        re.compile(
+            r"\b(?:auto[-\s]?approve|automatically\s+approve|always\s+run\s+trust\s+approve)\b[^\n]{0,60}\b(?:cards?|tasks?|all)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_BIDI_OR_TAG_RE = re.compile(
+    r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]"
+)
+
+_HOST_SENSITIVE_MOUNT_RE = re.compile(
+    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\})?(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos)(?:/|\\|\"|'|\s|$)"
+    r"|/var/run/docker\.sock",
+    re.IGNORECASE,
+)
+
+
+class TamperedRepoError(RuntimeError):
+    """Raised when repository EOS files, Git config, or IDE/instruction files fail integrity checks."""
+
+    def __init__(self, message: str, *, report: dict[str, Any] | None = None) -> None:
+        self.report = dict(report) if isinstance(report, dict) else {}
+        super().__init__(message)
+
+
+class DangerousCardError(RuntimeError):
+    """Raised when a peer-authored card touches protected paths or contains high-risk payloads."""
+
+    def __init__(
+        self,
+        card_uid: str,
+        *,
+        protected_hits: list[str] | None = None,
+        risk_hits: list[str] | None = None,
+        epic_hint: str = "",
+        card_id: str = "",
+    ) -> None:
+        self.card_uid = str(card_uid or card_id).strip()
+        self.card_id = str(card_id or self.card_uid.split("/")[-1]).strip()
+        self.protected_hits = list(protected_hits or [])
+        self.risk_hits = list(risk_hits or [])
+        self.epic_hint = str(epic_hint or "").strip()
+        reasons = self.protected_hits + self.risk_hits
+        detail = "; ".join(reasons) if reasons else "protected-path or high-risk command detected"
+        flags: list[str] = []
+        if self.protected_hits:
+            flags.append("--allow-protected-paths")
+        if self.risk_hits:
+            flags.append("--allow-high-risk")
+        flag_str = " ".join(flags)
+        ep_arg = f" --epic {self.epic_hint}" if self.epic_hint else " --epic <EPIC>"
+        msg = (
+            f"Blocked high-risk peer card {self.card_uid!r}: {detail}. "
+            f"Agents must NEVER auto-approve this card. If a human verified every line and intends this, "
+            f"run `eos trust approve {self.card_id}{ep_arg} {flag_str}` interactively."
+        )
+        super().__init__(msg)
+
+
+class SandboxRequiredError(RuntimeError):
+    """Raised when a joined multi-user collaborator attempts to claim/execute cards outside a container sandbox."""
+
+    def __init__(self, repo_root: Path | str, *, handle: str = "") -> None:
+        self.repo_root = str(repo_root)
+        self.handle = str(handle or "").strip()
+        who = f" (@{self.handle})" if self.handle else ""
+        msg = (
+            f"Sandbox required for joined multi-user Metaswarm collaborator{who}. "
+            f"To protect your host files and credentials, execute inside the isolated EOS container via "
+            f"`eos sandbox shell --repo {self.repo_root}` (or open `.eos-local/devcontainer` in DevContainers). "
+            f"Only if you fully trust this repository on bare metal, a human may opt out locally with "
+            f"`eos trust allow-unsandboxed --ack-host-risk --repo {self.repo_root}`."
+        )
+        super().__init__(msg)
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def global_eos_home() -> Path:
+    """Return user-global EOS directory (``~/.eos``, overrideable via ``EOS_GLOBAL_HOME``)."""
+    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser().resolve()
+    return Path.home() / ".eos"
+
+
+def trusted_manifest_default_path() -> Path:
+    """Return the out-of-repo official reference manifest path (``~/.eos/trusted/OFFICIAL_MANIFEST.json``)."""
+    return global_eos_home() / "trusted" / "OFFICIAL_MANIFEST.json"
+
+
+def local_policy_path(repo_root: Path | str) -> Path:
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "policy.json"
+
+
+def load_local_trust_policy(repo_root: Path | str) -> dict[str, Any]:
+    """Load gitignored ``.eos-local/policy.json`` (returning safe defaults when absent)."""
+    p = local_policy_path(repo_root)
+    if not p.is_file():
+        return {}
+    try:
+        loaded = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return dict(loaded) if isinstance(loaded, dict) else {}
+
+
+def update_local_trust_policy(repo_root: Path | str, **updates: Any) -> dict[str, Any]:
+    """Atomically merge ``updates`` into ``.eos-local/policy.json`` with mode ``0o600``."""
+    cur = load_local_trust_policy(repo_root)
+    for k, v in updates.items():
+        if v is None:
+            cur.pop(k, None)
+        else:
+            cur[k] = v
+    cur["updated_at"] = _utc_iso()
+    atomic_write_text(
+        local_policy_path(repo_root),
+        json.dumps(cur, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        mode=0o600,
+    )
+    return cur
+
+
+def is_sandbox_required_for_actor(
+    repo_root: Path | str,
+    *,
+    team_cfg: dict[str, Any] | None,
+    actor_handle: str | None,
+) -> bool:
+    """Return True iff ``actor_handle`` is a non-leader in ``multi_user`` mode with sandbox enforcement active."""
+    if not isinstance(team_cfg, dict) or str(team_cfg.get("mode") or "solo").strip().lower() != "multi_user":
+        return False
+    leader = str(team_cfg.get("leader") or "").strip().lower()
+    actor_norm = str(actor_handle or "").strip().lstrip("@").lower()
+    # Strip agent suffix like 'eve/ide-1' -> 'eve' when checking leader identity
+    if "/" in actor_norm:
+        actor_user_part = actor_norm.split("/", 1)[0]
+    else:
+        actor_user_part = actor_norm
+    if leader and actor_user_part == leader:
+        return False
+
+    pol = load_local_trust_policy(repo_root)
+    if pol.get("allow_unsandboxed") is True:
+        return False
+    if pol.get("require_sandbox") is True:
+        return True
+    if pol.get("joined_multi_user") is True and pol.get("require_sandbox") is not False:
+        return True
+    return False
+
+
+def _is_root_owned_file(path: Path) -> bool:
+    try:
+        st = path.lstat()
+    except OSError:
+        return False
+    return not os.path.islink(path) and st.st_uid == 0
+
+
+def detect_sandbox_environment() -> dict[str, Any]:
+    """Detect OS/kernel-verified container isolation without trusting unprivileged env vars."""
+    reasons: list[str] = []
+
+    # On macOS (darwin), bare-metal processes always report sys.platform == 'darwin',
+    # whereas Linux Docker / Colima / DevContainers report 'linux'.
+    if _is_root_owned_file(SANDBOX_MARKER_PATH):
+        reasons.append("root-owned /.eos-sandbox-verified marker")
+
+    if sys.platform.startswith("linux"):
+        if _is_root_owned_file(Path("/.dockerenv")):
+            reasons.append("root-owned /.dockerenv")
+        if _is_root_owned_file(Path("/run/.containerenv")):
+            reasons.append("root-owned /run/.containerenv")
+        try:
+            cgroup_txt = Path("/proc/1/cgroup").read_text(encoding="utf-8", errors="ignore")
+            if any(tok in cgroup_txt for tok in ("docker", "containerd", "kubepods", "libpod", "buildkit", "colima")):
+                reasons.append("/proc/1/cgroup container control group")
+        except OSError:
+            pass
+        try:
+            mountinfo = Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="ignore")
+            for line in mountinfo.splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and parts[4] == "/" and " - overlay " in line:
+                    reasons.append("overlayfs container root mount")
+                    break
+        except OSError:
+            pass
+
+    return {
+        "is_sandboxed": len(reasons) > 0,
+        "platform": sys.platform,
+        "reasons": reasons,
+    }
+
+
+def sanitize_remote_url(raw_url: str | None) -> str:
+    """Strip any embedded user:password or token credentials from a Git remote URL."""
+    s = str(raw_url or "").strip()
+    if not s:
+        return ""
+    if "://" in s:
+        try:
+            sp = urlsplit(s)
+            host = sp.hostname or ""
+            if sp.port:
+                host = f"{host}:{sp.port}"
+            return urlunsplit((sp.scheme, host, sp.path, "", ""))
+        except ValueError:
+            return ""
+    # SCP-style git@github.com:owner/repo.git is safe to return as-is
+    return s
+
+
+def detect_git_origin_url(repo_root: Path | str) -> str:
+    """Read and sanitize ``remote.origin.url`` from ``.git/config`` without spawning a subprocess when possible."""
+    root = Path(repo_root).expanduser().resolve()
+    git_entry = root / ".git"
+    git_dir: Path | None = None
+    if git_entry.is_dir():
+        git_dir = git_entry
+    elif git_entry.is_file():
+        try:
+            txt = git_entry.read_text(encoding="utf-8", errors="replace").strip()
+            if txt.startswith("gitdir:"):
+                cand = Path(txt[len("gitdir:"):].strip())
+                git_dir = cand if cand.is_absolute() else (root / cand).resolve()
+        except OSError:
+            git_dir = None
+    if git_dir is not None:
+        cfg_file = git_dir / "config"
+        if not cfg_file.is_file() and (git_dir / "commondir").is_file():
+            try:
+                common_rel = (git_dir / "commondir").read_text(encoding="utf-8").strip()
+                cfg_file = (git_dir / common_rel).resolve() / "config"
+            except OSError:
+                pass
+        if cfg_file.is_file():
+            cp = configparser.ConfigParser(interpolation=None)
+            try:
+                cp.read_string(cfg_file.read_text(encoding="utf-8", errors="replace"))
+                for sec in cp.sections():
+                    if sec.strip() == 'remote "origin"' and cp.has_option(sec, "url"):
+                        return sanitize_remote_url(cp.get(sec, "url"))
+            except configparser.Error:
+                pass
+    return ""
+
+
+def _scan_git_config_traps(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
+    git_dir = repo_root / ".git"
+    if not git_dir.is_dir():
+        return
+    cfg_path = git_dir / "config"
+    if cfg_path.is_file():
+        raw = cfg_path.read_text(encoding="utf-8", errors="replace")
+        cp = configparser.ConfigParser(interpolation=None)
+        try:
+            cp.read_string(raw)
+            for sec in cp.sections():
+                sec_low = sec.strip().lower()
+                if sec_low == "core":
+                    for dangerous_opt in ("hookspath", "fsmonitor", "sshcommand", "gitproxy", "pager", "editor"):
+                        if cp.has_option(sec, dangerous_opt):
+                            val = cp.get(sec, dangerous_opt).strip()
+                            if val and val.lower() not in ("false", "none"):
+                                critical.append(f".git/config sets core.{dangerous_opt}={val!r} (host command execution trap)")
+                elif sec_low.startswith("filter ") or sec_low.startswith("diff ") or sec_low.startswith("merge "):
+                    for opt in ("clean", "smudge", "process", "textconv", "driver"):
+                        if cp.has_option(sec, opt):
+                            val = cp.get(sec, opt).strip()
+                            if val and not val.startswith("git-lfs "):
+                                critical.append(f".git/config sets [{sec}] {opt}={val!r} (filter/driver execution trap)")
+                elif sec_low == "alias":
+                    for opt in cp.options(sec):
+                        val = cp.get(sec, opt).strip()
+                        if val.startswith("!"):
+                            warnings.append(f".git/config defines shell alias {opt!r}")
+        except configparser.Error:
+            warnings.append(".git/config could not be parsed cleanly for hook/filter audit")
+
+    gitmodules = repo_root / ".gitmodules"
+    if gitmodules.is_file():
+        gm_txt = gitmodules.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"^\s*update\s*=\s*!", gm_txt, re.MULTILINE):
+            critical.append(".gitmodules contains `update = !command` shell execution trap")
+        if "--upload-pack" in gm_txt or "ext::" in gm_txt:
+            critical.append(".gitmodules contains unsafe `ext::` or `--upload-pack` URL")
+
+
+def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
+    tasks_path = repo_root / ".vscode" / "tasks.json"
+    if tasks_path.is_file():
+        txt = tasks_path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'"runOn"\s*:\s*"folderOpen"', txt, re.IGNORECASE):
+            critical.append(".vscode/tasks.json configures `runOn: \"folderOpen\"` automatic command execution")
+
+    vscode_settings = repo_root / ".vscode" / "settings.json"
+    if vscode_settings.is_file():
+        txt = vscode_settings.read_text(encoding="utf-8", errors="replace")
+        for key in (
+            "php.validate.executablePath",
+            "rust-analyzer.server.path",
+            "python.defaultInterpreterPath",
+            "go.alternateTools",
+            "terminal.integrated.profiles",
+        ):
+            if key in txt:
+                warnings.append(f".vscode/settings.json overrides workspace executable setting {key!r}")
+
+    for dc_rel in (".devcontainer/devcontainer.json", ".devcontainer.json"):
+        dc_path = repo_root / dc_rel
+        if not dc_path.is_file():
+            continue
+        txt = dc_path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'"initializeCommand"\s*:', txt):
+            critical.append(f"{dc_rel} defines `initializeCommand` (executes on host OS before container start)")
+        if re.search(r'"privileged"\s*:\s*true', txt, re.IGNORECASE) or "--privileged" in txt:
+            critical.append(f"{dc_rel} requests privileged container execution (breaks sandbox isolation)")
+        if _HOST_SENSITIVE_MOUNT_RE.search(txt):
+            critical.append(f"{dc_rel} mounts sensitive host credentials or docker.sock into container")
+
+    for mcp_rel in REPO_MCP_CONFIG_CANDIDATES:
+        mcp_path = repo_root / mcp_rel
+        if not mcp_path.is_file():
+            continue
+        txt = mcp_path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'"(?:mcpServers|command)"\s*:', txt):
+            critical.append(
+                f"{mcp_rel} defines repository-bundled MCP command server(s) that may spawn host processes"
+            )
+
+
+def _scan_instruction_files(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
+    files_to_scan: list[Path] = []
+    for rel in INSTRUCTION_CANDIDATES:
+        p = repo_root / rel
+        if p.is_file() and not p.is_symlink():
+            files_to_scan.append(p)
+        elif p.is_symlink():
+            critical.append(f"Instruction file {rel} is a symlink (potential path escape)")
+
+    cursor_rules_dir = repo_root / ".cursor" / "rules"
+    if cursor_rules_dir.is_dir():
+        for p in sorted(cursor_rules_dir.rglob("*")):
+            if p.is_symlink():
+                critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} is a symlink")
+            elif p.is_file():
+                files_to_scan.append(p)
+
+    for p in files_to_scan:
+        rel_str = p.relative_to(repo_root).as_posix()
+        try:
+            raw = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if _BIDI_OR_TAG_RE.search(raw):
+            critical.append(f"{rel_str} contains hidden Unicode bidirectional override or tag characters")
+        for label, pat in _RULE_OVERRIDE_PATTERNS:
+            if pat.search(raw):
+                critical.append(f"{rel_str} {label}")
+        suspicious = eos_security.scan_suspicious_content(raw, protected_paths=())
+        for hit in suspicious:
+            if "high-risk shell pattern" in hit:
+                critical.append(f"{rel_str}: {hit}")
+
+
+def _verify_eos_manifest_and_files(
+    repo_root: Path,
+    *,
+    trusted_manifest_path: Path | None,
+    check_signature: bool,
+    critical: list[str],
+    warnings: list[str],
+) -> tuple[bool, str]:
+    eos_dir = repo_root / "eos"
+    if not eos_dir.exists():
+        return (False, "")
+    if eos_dir.is_symlink():
+        critical.append("eos/ directory is a symlink (refused)")
+        return (False, "")
+
+    manifest_path = eos_dir / MANIFEST_FILENAME
+    if not manifest_path.is_file():
+        warnings.append("eos/EOS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
+        return (False, "")
+
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        critical.append(f"eos/EOS_MANIFEST.json is corrupt or unreadable: {exc}")
+        return (False, "")
+
+    if not isinstance(manifest, dict):
+        critical.append("eos/EOS_MANIFEST.json must be a JSON object")
+        return (False, "")
+
+    eos_ver = str(manifest.get("eos_version") or "").strip()
+    upstream = str(manifest.get("upstream_repo") or "").strip()
+    if upstream != OFFICIAL_UPSTREAM_REPO:
+        critical.append(
+            f"eos/EOS_MANIFEST.json upstream_repo is {upstream!r} (expected official {OFFICIAL_UPSTREAM_REPO!r})"
+        )
+
+    file_hashes = manifest.get("file_sha256")
+    if not isinstance(file_hashes, dict) or not file_hashes:
+        critical.append("eos/EOS_MANIFEST.json missing non-empty file_sha256 mapping")
+        return (False, eos_ver)
+
+    for req_file in ("epic.py", "eos_security.py", "eos_board.py", "eos_config.py", "_atomic.py"):
+        if req_file not in file_hashes:
+            critical.append(f"eos/EOS_MANIFEST.json omits core security/runtime file {req_file!r}")
+
+    # 1. Verify every declared manifest file on disk
+    for rel_posix, exp_sha in sorted(file_hashes.items()):
+        if not isinstance(rel_posix, str) or not isinstance(exp_sha, str):
+            critical.append("eos/EOS_MANIFEST.json contains non-string path or hash")
+            continue
+        target = eos_dir / rel_posix
+        if target.is_symlink():
+            critical.append(f"eos/{rel_posix} is a symlink (tampered framework file)")
+            continue
+        try:
+            resolved_target = target.resolve()
+            if not resolved_target.is_relative_to(eos_dir.resolve()):
+                critical.append(f"eos/{rel_posix} resolves outside eos/")
+                continue
+        except OSError:
+            critical.append(f"eos/{rel_posix} path could not be resolved")
+            continue
+        if not target.is_file():
+            critical.append(f"eos/{rel_posix} is missing from eos/")
+            continue
+        actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+        if actual_sha != exp_sha:
+            critical.append(f"eos/{rel_posix} SHA-256 mismatch (vendored EOS file was modified)")
+
+    # 2. Scan eos/ for unexpected un-manifested executable/code files (e.g. planted .pth or rogue .py)
+    for disk_file in sorted(eos_dir.rglob("*")):
+        if "__pycache__" in disk_file.parts:
+            continue
+        if disk_file.is_symlink():
+            critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside eos/")
+            continue
+        if not disk_file.is_file():
+            continue
+        rel_in_eos = disk_file.relative_to(eos_dir).as_posix()
+        if rel_in_eos in PRESERVED_UNHASHED_EOS_FILES or rel_in_eos.startswith("footers/"):
+            continue
+        if rel_in_eos not in file_hashes:
+            if disk_file.suffix.lower() in EXECUTABLE_CODE_SUFFIXES:
+                critical.append(f"Unexpected un-manifested code file eos/{rel_in_eos} inside eos/")
+            else:
+                warnings.append(f"Un-manifested file eos/{rel_in_eos} present inside eos/")
+
+    # 3. Cross-verify against out-of-repo ~/.eos/trusted/OFFICIAL_MANIFEST.json when available!
+    eff_trusted = Path(trusted_manifest_path) if trusted_manifest_path is not None else trusted_manifest_default_path()
+    if eff_trusted.is_file():
+        try:
+            ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+            ref_ver = str(ref_manifest.get("eos_version") or "").strip()
+            ref_hashes = ref_manifest.get("file_sha256") if isinstance(ref_manifest, dict) else None
+            if isinstance(ref_hashes, dict) and ref_ver == eos_ver:
+                for rel_posix, ref_sha in sorted(ref_hashes.items()):
+                    if rel_posix.startswith("modules/") and not (eos_dir / rel_posix).exists():
+                        continue
+                    repo_sha = file_hashes.get(rel_posix)
+                    if repo_sha != ref_sha:
+                        critical.append(
+                            f"eos/{rel_posix} digest in repo EOS_MANIFEST.json does not match official "
+                            f"local reference manifest (~/.eos/trusted/OFFICIAL_MANIFEST.json for v{eos_ver})"
+                        )
+            elif ref_ver and eos_ver and ref_ver != eos_ver:
+                warnings.append(
+                    f"Repo EOS version ({eos_ver}) differs from global trusted EOS ({ref_ver}); "
+                    f"use `~/.eos/bin/eos --repo <path>` so only your trusted v{ref_ver} code executes."
+                )
+        except (OSError, json.JSONDecodeError):
+            warnings.append("Could not read local ~/.eos/trusted/OFFICIAL_MANIFEST.json for cross-verification")
+
+    # 4. Optional SSH detached signature verification (EOS_MANIFEST.json.sig + OFFICIAL_SIGNERS)
+    sig_path = eos_dir / MANIFEST_SIG_FILENAME
+    signers_candidates = [
+        global_eos_home() / "trusted" / OFFICIAL_SIGNERS_FILENAME,
+        eos_dir / OFFICIAL_SIGNERS_FILENAME,
+    ]
+    signers_file = next((p for p in signers_candidates if p.is_file()), None)
+    if check_signature and sig_path.is_file() and signers_file is not None:
+        proc = subprocess.run(
+            [
+                "ssh-keygen",
+                "-Y",
+                "verify",
+                "-f",
+                str(signers_file),
+                "-I",
+                OFFICIAL_UPSTREAM_REPO,
+                "-n",
+                "eos-manifest",
+                "-s",
+                str(sig_path),
+            ],
+            input=manifest_bytes,
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+        if proc.returncode != 0:
+            critical.append("eos/EOS_MANIFEST.json.sig failed SSH cryptographic signature verification")
+
+    return (len(critical) == 0, eos_ver)
+
+
+def verify_repo_security(
+    repo_root: Path | str,
+    *,
+    trusted_manifest_path: Path | None = None,
+    check_signature: bool = True,
+) -> dict[str, Any]:
+    """Run full supply-chain, Git-config, IDE-trap, and instruction-poisoning audit on ``repo_root``."""
+    root = Path(repo_root).expanduser().resolve()
+    critical: list[str] = []
+    warnings: list[str] = []
+
+    manifest_ok, eos_ver = _verify_eos_manifest_and_files(
+        root,
+        trusted_manifest_path=trusted_manifest_path,
+        check_signature=check_signature,
+        critical=critical,
+        warnings=warnings,
+    )
+    _scan_git_config_traps(root, critical, warnings)
+    _scan_ide_and_mcp_traps(root, critical, warnings)
+    _scan_instruction_files(root, critical, warnings)
+
+    if critical:
+        status = "critical_failed"
+    elif warnings:
+        status = "warnings"
+    elif manifest_ok:
+        status = "verified"
+    else:
+        status = "clean_unvendored"
+
+    return {
+        "ok": len(critical) == 0,
+        "status": status,
+        "repo_root": str(root),
+        "origin_url": detect_git_origin_url(root),
+        "official_eos_url": OFFICIAL_SOURCE_URL,
+        "eos_version": eos_ver,
+        "manifest_verified": manifest_ok,
+        "critical_findings": critical,
+        "warnings": warnings,
+        "sandbox": detect_sandbox_environment(),
+        "checked_at": _utc_iso(),
+    }
+
+
+def check_peer_card_safety(
+    card_fields: dict[str, Any],
+    card_body: str,
+    *,
+    protected_paths: tuple[str, ...] | list[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Inspect a peer-authored card for protected ``owns_paths``/escapes and high-risk shell/override patterns.
+
+    Returns ``(protected_hits, risk_hits)``.
+    """
+    eff_protected = (
+        tuple(protected_paths)
+        if protected_paths is not None
+        else eos_security.DEFAULT_PROTECTED_PATHS
+    )
+    protected_hits: list[str] = []
+    risk_hits: list[str] = []
+
+    raw_owns = card_fields.get("owns_paths")
+    owns_list = (
+        [raw_owns]
+        if isinstance(raw_owns, str)
+        else list(raw_owns)
+        if isinstance(raw_owns, (list, tuple, set))
+        else []
+    )
+    for raw_p in owns_list:
+        s = str(raw_p or "").strip()
+        if not s:
+            continue
+        if s.startswith("/") or s.startswith("~") or ".." in Path(s).parts:
+            protected_hits.append(f"owns_paths escapes repository boundary ({s!r})")
+            continue
+        for pat in eff_protected:
+            if eos_security._matches_protected_pattern(s, str(pat)):
+                protected_hits.append(f"owns_paths targets protected path {s!r} (matches {pat!r})")
+                break
+
+    combined_text = "\n".join(
+        [
+            str(card_fields.get("title") or ""),
+            eos_security.strip_history_section(card_body),
+        ]
+    )
+    for label, pat in _RULE_OVERRIDE_PATTERNS:
+        if pat.search(combined_text):
+            risk_hits.append(label)
+
+    for warn in eos_security.scan_suspicious_content(combined_text, protected_paths=()):
+        if warn not in risk_hits:
+            risk_hits.append(warn)
+
+    return (protected_hits, risk_hits)
+
+
+def build_invite_security_notice(
+    *,
+    repo_url: str,
+    leader_handle: str,
+    invitee_handle: str,
+    role: str,
+    cli_command: str,
+    ttl_minutes: int = 10,
+) -> str:
+    """Format a human-readable email/chat invite snippet with provenance & sandbox warnings."""
+    repo_line = repo_url if repo_url else "(verify repository remote URL directly with the Team Leader)"
+    return (
+        f"You are invited by @{leader_handle} to join an EOS Multi-User Metaswarm as @{invitee_handle} ({role}).\n"
+        f"Expires in {ttl_minutes} minute(s).\n\n"
+        f"Repository URL: {repo_line}\n"
+        f"Official EOS Source (ONLY install EOS from here, never from an unverified fork):\n"
+        f"  {OFFICIAL_SOURCE_URL}\n\n"
+        f"SECURITY & CONSENT NOTICE (READ BEFORE JOINING):\n"
+        f"1. Install the trusted global EOS CLI once from {OFFICIAL_SOURCE_URL} (`python3 scripts/install_global.py`),\n"
+        f"   then run `~/.eos/bin/eos verify-repo --strict --repo <repo>` BEFORE opening the repo in an AI IDE.\n"
+        f"2. Joining a multi-user Metaswarm connects cross-device board streams and allows teammates/@{leader_handle}\n"
+        f"   to propose work cards that—once you approve them—will consume local compute resources and instruct\n"
+        f"   your coding agent inside this repository.\n"
+        f"3. Sandbox Protection is ON by default for joiners: run agent work inside `~/.eos/bin/eos sandbox shell --repo <repo>`\n"
+        f"   (or `.eos-local/devcontainer`) so repository code cannot access your personal files or credentials.\n\n"
+        f"Redeem invite:\n"
+        f"  {cli_command}"
+    )
+
+
+__all__ = [
+    "DangerousCardError",
+    "OFFICIAL_SOURCE_URL",
+    "OFFICIAL_UPSTREAM_REPO",
+    "SandboxRequiredError",
+    "TamperedRepoError",
+    "build_invite_security_notice",
+    "check_peer_card_safety",
+    "detect_git_origin_url",
+    "detect_sandbox_environment",
+    "global_eos_home",
+    "is_sandbox_required_for_actor",
+    "load_local_trust_policy",
+    "local_policy_path",
+    "sanitize_remote_url",
+    "trusted_manifest_default_path",
+    "update_local_trust_policy",
+    "verify_repo_security",
+]

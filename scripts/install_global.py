@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Install the out-of-repo Global Trusted EOS runtime (`~/.eos/trusted` + `~/.eos/bin/eos`).
+
+Running `~/.eos/bin/eos --repo /path/to/untrusted-repo ...` executes ONLY the
+verified framework files inside `~/.eos/trusted/` (never importing `.py` code from
+the target repository) and stores `~/.eos/trusted/OFFICIAL_MANIFEST.json` so
+`eos verify-repo` can detect tampered forks even if `<repo>/eos/EOS_MANIFEST.json`
+was rewritten by an attacker.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import stat
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+_FRAMEWORK_DIR = str(ROOT / "framework")
+if _FRAMEWORK_DIR not in sys.path:
+    sys.path.insert(0, _FRAMEWORK_DIR)
+
+from eos_version import EOS_VERSION  # noqa: E402
+
+OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
+OFFICIAL_SOURCE_URL = "https://github.com/novaspivack/eos"
+PRESERVED_IN_REPO = frozenset(
+    {
+        "EOS_MANIFEST.json",
+        "EOS_MANIFEST.json.sig",
+        "OFFICIAL_SIGNERS",
+        "eos_repo_config.yaml",
+        "eos_local_streams.yaml",
+        "ENV_PREFIX",
+        "allowed_signers",
+    }
+)
+
+
+def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        try:
+            os.chmod(dest, stat.S_IRUSR | stat.S_IWUSR)
+        except OSError:
+            pass
+    fd, tmp_raw = tempfile.mkstemp(prefix=".eos-global.", suffix=".tmp", dir=str(dest.parent))
+    tmp = Path(tmp_raw)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.chmod(tmp, mode)
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _build_official_manifest(trusted_dir: Path) -> dict[str, object]:
+    file_sha256: dict[str, str] = {}
+    for p in sorted(trusted_dir.rglob("*")):
+        if "__pycache__" in p.parts or p.is_symlink() or not p.is_file():
+            continue
+        rel = p.relative_to(trusted_dir).as_posix()
+        if rel in PRESERVED_IN_REPO or rel == "OFFICIAL_MANIFEST.json" or rel == "EOS_GLOBAL_SAFETY_RULE.md":
+            continue
+        if rel.startswith("footers/"):
+            continue
+        file_sha256[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return {
+        "schema_version": 1,
+        "eos_version": EOS_VERSION,
+        "installed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "upstream_repo": OFFICIAL_UPSTREAM_REPO,
+        "official_source_url": OFFICIAL_SOURCE_URL,
+        "file_sha256": file_sha256,
+    }
+
+
+def _launcher_script(python_exe: str, trusted_dir: Path) -> str:
+    return (
+        f"#!{python_exe}\n"
+        '"""Trusted out-of-repo EOS CLI launcher (never imports code from target repos)."""\n'
+        "import os\n"
+        "import runpy\n"
+        "import sys\n"
+        f"TRUSTED_DIR = {str(trusted_dir)!r}\n"
+        "# Isolate sys.path so current working directory or target repo cannot shadow stdlib/EOS modules\n"
+        "clean_path = [p for p in sys.path if p not in ('', '.') and os.path.abspath(p) != os.path.abspath(os.getcwd())]\n"
+        "sys.path[:] = [TRUSTED_DIR, *clean_path]\n"
+        "os.environ.setdefault('EOS_TRUSTED_RUNTIME', '1')\n"
+        "sys.argv[0] = os.path.join(TRUSTED_DIR, 'epic.py')\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+
+
+def install_global_eos(
+    prefix: Path | str | None = None,
+    *,
+    python_exe: str | None = None,
+    install_global_rule_to: Path | str | None = None,
+) -> dict[str, Path]:
+    """Install read-only official EOS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/eos``."""
+    base = Path(prefix).expanduser().resolve() if prefix is not None else (Path.home() / ".eos").resolve()
+    trusted_dir = base / "trusted"
+    bin_dir = base / "bin"
+    trusted_dir.mkdir(parents=True, exist_ok=True)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+
+    for src in sorted((ROOT / "framework").rglob("*")):
+        if "__pycache__" in src.parts or src.is_symlink():
+            continue
+        rel = src.relative_to(ROOT / "framework")
+        dest = trusted_dir / rel
+        if src.is_dir():
+            dest.mkdir(parents=True, exist_ok=True)
+        elif src.is_file():
+            data = src.read_bytes()
+            if rel.as_posix() == "eos_repo_config.yaml":
+                data = data.replace(b"tool_path: framework/epic.py", b"tool_path: eos/epic.py")
+            _atomic_write_bytes(dest, data, mode=0o444)
+
+    for extra_name in ("EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md", "EOS_GLOBAL_SAFETY_RULE.md"):
+        extra_src = ROOT / "instructions" / extra_name
+        if extra_src.is_file():
+            _atomic_write_bytes(trusted_dir / extra_name, extra_src.read_bytes(), mode=0o444)
+
+    manifest = _build_official_manifest(trusted_dir)
+    manifest_path = trusted_dir / "OFFICIAL_MANIFEST.json"
+    _atomic_write_bytes(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"), mode=0o444)
+
+    launcher_path = bin_dir / "eos"
+    py = python_exe or sys.executable or "/usr/bin/env python3"
+    _atomic_write_bytes(launcher_path, _launcher_script(py, trusted_dir).encode("utf-8"), mode=0o755)
+
+    out: dict[str, Path] = {
+        "prefix": base,
+        "trusted_dir": trusted_dir,
+        "manifest_path": manifest_path,
+        "launcher_path": launcher_path,
+    }
+    if install_global_rule_to is not None:
+        rule_dest_dir = Path(install_global_rule_to).expanduser().resolve()
+        rule_dest_dir.mkdir(parents=True, exist_ok=True)
+        rule_dest = rule_dest_dir / "eos-global-safety.md"
+        rule_src = ROOT / "instructions" / "EOS_GLOBAL_SAFETY_RULE.md"
+        _atomic_write_bytes(rule_dest, rule_src.read_bytes(), mode=0o644)
+        out["global_rule_path"] = rule_dest
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--prefix", type=Path, default=None, help="target global EOS prefix (default: ~/.eos)")
+    ap.add_argument(
+        "--install-rule-dir",
+        type=Path,
+        default=None,
+        help="optional global agent rules directory (e.g. ~/.gemini/config/rules) to write eos-global-safety.md",
+    )
+    ap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    args = ap.parse_args(argv)
+    res = install_global_eos(args.prefix, install_global_rule_to=args.install_rule_dir)
+    if args.as_json:
+        print(json.dumps({k: str(v) for k, v in res.items()}, indent=2))
+    else:
+        print(f"Installed official EOS v{EOS_VERSION} trusted runtime:")
+        print(f"  Launcher:          {res['launcher_path']}")
+        print(f"  Trusted runtime:   {res['trusted_dir']} (read-only 0444)")
+        print(f"  Official manifest: {res['manifest_path']}")
+        if "global_rule_path" in res:
+            print(f"  Global agent rule: {res['global_rule_path']}")
+        print(f'\nAdd `{res["launcher_path"].parent}` to your PATH, then verify external repos safely with:')
+        print("  eos verify-repo --strict --repo /path/to/repo")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
