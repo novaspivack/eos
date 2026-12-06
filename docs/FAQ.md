@@ -239,7 +239,7 @@ python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --j
 python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 ```
 
-Full recorded results and explicit untested limits live in [docs/VERIFICATION.md](VERIFICATION.md).
+Full recorded results and explicit untested limits live in [docs/VERIFICATION.md](VERIFICATION.md), and a step-by-step playground walkthrough (16-epic Demo Project + Collision Lab) is in [DEMO_AND_COLLISION_LAB_HANDBOOK.md](handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -495,4 +495,4 @@ You don't have to rename or rewrite any existing documentation:
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 12 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 13 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

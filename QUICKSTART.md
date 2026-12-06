@@ -21,7 +21,7 @@ python3 framework/epic.py stale --strict --repo examples/showcase-demo
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 ```
 
-*(Add `--writable` to explore drag-to-prioritize, universal card actions, and claimed-card immutability locks.)*
+*(Add `--writable` to explore drag-to-prioritize, universal card actions, and claimed-card immutability locks. For a full click-by-click tour plus the 30-second multi-IDE Collision Lab, see [docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).)*
 
 ---
 
