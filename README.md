@@ -133,6 +133,8 @@ EOS uses a compact vocabulary shared by humans and AI agents:
 - **Spec (`specs/*.md` or existing PRDs/RFCs/ADRs):** Detailed design truth (*what* to build or test). Specs never duplicate live status checkboxes.
 - **Card (`_eos/work/<ID>.md`):** The single source of truth for live state: status (`todo`, `in_progress`, `blocked`, `done`, `deferred`, `moved`, `dropped`), dependencies, agent locks, `claim_epoch`, `owns_paths`, spec pointers, history, `## Comments`, and hash-bound **Evidence**.
 - **Stream (`streams:` in `eos_repo_config.yaml`):** Any named lane of cards or docs shown in the Dashboard — engineering epics, deferred ideas, bugs, sales/CRM follow-ups (including gitignored private streams), watchlists, or living research notes.
+- **Swarm:** A tree of agents (a coordinator and its subagents/workers) running inside a single chat in an app on a single device.
+- **Metaswarm:** A swarm of swarms that spans multiple chats, apps/coding tools, and devices (including teammates' laptops and cloud container/agent nodes), coordinated live through EOS cards, atomic locks, and the Cross-Session Board.
 - **"Card it":** Turn anything that shouldn't vanish into chat history into a durable card — *card an epic*, *card a spec*, *card a bug* (`P0–P3`), *card an idea* (`status: deferred`, promoted via `moved`), or *card a follow-up* using built-in stages (`S1..S7`, `BUG`, `IDE`, `NOT`, `CRM`, `WCH`, `PAP`), `kind:`, and `tags:`.
 - **Core Practices:** Named high-rigor workflows you can invoke with agents: **run a Crucible** (parallel specialist design/security review), **pre-code adversarial spec review**, **Cold-Eye & Align audits**, **Cross-Seam Bug Hunts**, and **Architectural Hardening & Formal Verification**.
 
