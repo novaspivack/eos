@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **2** | **0** | **0** | **0** | **6** |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S3 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **6** | **0** | **0** | **0** | **6** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 006_000_TRB_MASTER_ORCHESTRATION | 006_000_TRB_MASTER_ORCHESTRATION: 2 of 6 done | — | — | S1-01, S1-02, S2-01, S2-02, S3-01, S3-02 |
+| 006_000_TRB_MASTER_ORCHESTRATION | 006_000_TRB_MASTER_ORCHESTRATION: 6 of 6 done | — | — | S1-01, S1-02, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -32,12 +32,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Harden team invite provenance, team join pre-audit, consent warning & conservative caps | todo | — | — | — | — | S1-01 |
-| [S2-02](../work/S2-02.md) | Enforce SandboxRequiredError, DangerousCardError & verify-repo / trust CLI commands | todo | — | — | — | — | S1-01, S2-01 |
+| [S2-01](../work/S2-01.md) | Harden team invite provenance, team join pre-audit, consent warning & conservative caps | done | — | — | — | — | S1-01 |
+| [S2-02](../work/S2-02.md) | Enforce SandboxRequiredError, DangerousCardError & verify-repo / trust CLI commands | done | — | — | — | — | S1-01, S2-01 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Build eos_sandbox.py Docker/DevContainer runner, examples/zero-trust-sandbox & Dashboard UI | todo | — | — | — | — | S2-02 |
-| [S3-02](../work/S3-02.md) | Sync v0.8.0 docs, SECURITY.md, README.md, rules, AST ratchets & comprehensive test suite | todo | — | — | — | — | S1-02, S3-01 |
+| [S3-01](../work/S3-01.md) | Build eos_sandbox.py Docker/DevContainer runner, examples/zero-trust-sandbox & Dashboard UI | done | — | — | — | — | S2-02 |
+| [S3-02](../work/S3-02.md) | Sync v0.8.0 docs, SECURITY.md, README.md, rules, AST ratchets & comprehensive test suite | done | — | — | — | — | S1-02, S3-01 |

@@ -1,13 +1,13 @@
 ---
 id: EPIC_006_TRB
 title: "Trusted Base, Supply-Chain Verification, Hardened Invites & Joiner Sandbox"
-status: active
+status: complete
 scope: "Zero-trust multi-user Metaswarm security: out-of-repo global EOS launcher (~/.eos/bin/eos), cryptographic verify-repo & IDE/hook/instruction trap scanner, hardened invite warnings, DangerousCardError blocks, and mandatory-by-default container sandbox for Metaswarm joiners."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: ["none"]
 created: "2026-12-05"
 ---
 

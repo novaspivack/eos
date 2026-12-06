@@ -1051,6 +1051,9 @@ def test_sandbox_readonly_eos_local_mounts_and_protected_paths(tmp_path: Path) -
 
     args = eos_sandbox.build_docker_run_args(repo, ["pytest", "-q"], interactive=False)
     mount_vals = [args[i + 1] for i, tok in enumerate(args) if tok == "--mount" and i + 1 < len(args)]
+    assert any(
+        mv.endswith("dst=/workspace/.eos-local,readonly") for mv in mount_vals
+    ), f"Expected readonly mount for entire .eos-local dir in {mount_vals}"
     for name in ("policy.json", "device_profile.json", "devcontainer"):
         assert any(
             mv.endswith(f"dst=/workspace/.eos-local/{name},readonly")
@@ -1181,3 +1184,5 @@ def test_dashboard_trust_origin_blocks_file_url_and_global_banner_present() -> N
     assert 'safeUrl(trustOriginRaw, { trustTier: "unverified_peer" })' in app_js
     assert 'id="globalTrustAlertBanner"' in index_html
     assert "updateGlobalTrustAlertBanner()" in app_js
+    assert 'openGovernanceModal()' in app_js
+    assert "openTeamGovernanceModal" not in app_js

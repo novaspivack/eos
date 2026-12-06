@@ -2472,7 +2472,7 @@
     host.hidden = false;
     host.querySelectorAll("[data-open-trust-governance]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (typeof openTeamGovernanceModal === "function") openTeamGovernanceModal();
+        if (typeof openGovernanceModal === "function") openGovernanceModal();
       });
     });
   }
@@ -4287,7 +4287,6 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     </div>`;
 
     el.innerHTML = `
-      ${renderTrustAlertBannerHtml(b.trust_summary)}
       ${renderPauseBannerHtml(control)}
       ${controlBarHtml}
 

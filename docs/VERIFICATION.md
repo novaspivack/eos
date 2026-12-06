@@ -1,5 +1,24 @@
 # Verification
 
+## v0.8.0 verification (EPIC_006_TRB — Zero-Trust Multi-User Metaswarm Security, Supply-Chain Integrity, SETI@home Quotas & Container Sandbox)
+
+Verified 2026-12-05 on macOS (Python 3.12, PyYAML, pytest, Lean 4 `lake build`, OpenJDK + `tla2tools.jar` v1.8.0, Node.js v24.12.0, headless Chrome 1440×900 `@2x`):
+
+- **Full test suite:** `462 passed, 1 skipped` (`131.21s`, Python 3.12; the 1 skipped test is the explicitly disabled core worktree integration). Includes **24 end-to-end zero-trust security tests** in `tests/test_zero_trust_supply_chain.py` covering tampered vendored `eos/` files (both with `EOS_MANIFEST.json` intact and with `EOS_MANIFEST.json` deleted), `.git/config` traps (`core.fsmonitor`, `core.hooksPath`, `[include*]`, `credential.helper`, filters, executable `.git/hooks/*`), `.gitattributes` custom drivers, `.vscode/tasks.json` (`folderOpen` including JSONC comments & `\u004f` unicode escapes), `.devcontainer/devcontainer.json` & `.eos-local/devcontainer/devcontainer.json` (`initializeCommand`, `privileged: true`, `dockerComposeFile`, bare `$HOME`/`~/.ssh`/`/run/docker.sock` mounts), `.mcp.json`/`.vscode/mcp.json`/`.codex/config.toml`/`.claude/settings.local.json`, instruction overrides & invisible Unicode tag characters (`U+E0000..U+E007F`), out-of-repo global launcher `PYTHONPATH`/`sitecustomize`/cwd isolation (`scripts/install_global.py`), asymmetric `SandboxRequiredError` (solo/leader zero-friction vs bare-metal joiner block vs verified OCI/Cloud-Agent container pass vs explicit opt-out), `DangerousCardError` (23 `DEFAULT_PROTECTED_PATHS` + high-risk shell patterns), forged YAML `created_by` non-bypassability, disabled `--accept-remote-card` for joiners, rolling 24h SETI@home contribution quotas (`QuotaExceededError` + cross-epic `max_concurrent_agents` + `flock`-serialized `0600` `.eos-local/usage_ledger.json`), and `eos_sandbox.py` cgroup/RO `.eos-local` overlay mounts & BLAS/OpenMP/MKL/Rayon/Go thread-pool caps.
+- **Lean 4 formal verification (`lake build` + `export_eos_tables_to_lean.py --check`):**
+  - Compiled locally with Lean 4 (`lake build`: **10 jobs succeeded**, **`0 sorry`**, **`0 axiom`**, zero Mathlib) across **33 machine-checked `decide` theorems**: `GovernanceMatrix.lean` (10 theorems, 45-arm `evaluateMessaging`), `ControlLattice.lean` (14 theorems), and new **`ZeroTrustClaimMatrix.lean`** (9 theorems over all **384 finite states** exported directly from `eos_trust.evaluate_zero_trust_claim_gate`).
+  - `python3 scripts/export_eos_tables_to_lean.py --check` exited `0` (`0` drift against live Python code).
+- **TLA+ / TLC model checker (`tla2tools.jar` v1.8.0):**
+  - `EOSClaimReorder_Fixed.cfg`: **PASS** (`11,448` distinct states, `0` violations; `_Buggy` catches `NoNestedLockDeadlock` in `67` states).
+  - `EOSControlSync_Fixed.cfg`: **PASS** (`2,922,408` distinct states, `0` violations; `_Buggy` catches `PauseBeatsConcurrentResume` in `1,314` states).
+- **Static AST & hygiene ratchets:** `python3 scripts/check_eos_invariants.py` exited `0`.
+- **Reference example & epic strict validation:** `framework/epic.py validate --strict --epic examples/EPIC_001_DEM`, `framework/epic.py validate --strict --epic specs/EPIC_006_TRB`, and `framework/epic.py stale --strict` all passed.
+- **Live browser QA:** Captured and visually inspected 2× Retina screenshots of the updated Governance modal, **Supply-Chain, Trust & Joiner Sandbox** card, **SETI@home Contribution Quotas** + 24h usage badge, and Settings modal against writable `examples/showcase-demo` (`docs/images/dashboard-governance.png`, `docs/images/dashboard-device-capacity.png`, `docs/images/dashboard-settings.png`).
+- **Independent cross-model security review:** Read-only audit by Gemini 4 Carbon (High) (`@verifier-trb`) uncovered 6 concrete P0–P2 issues (forged `created_by`, RW `.eos-local` container mounts, JSONC/unicode/hook/gitattributes trap evasions, global launcher top-level `--repo`/`PYTHONPATH`/rule preservation, cross-epic `max_concurrent_agents` + `flock` usage ledger, and Dashboard `file://` origin link + global alert banner), all fixed and verified with dedicated regression tests before release.
+- **Untested limits:** Real Docker daemon container execution (`eos sandbox shell`/`run`) was verified via argv/mount/env unit tests and DevContainer JSON validation rather than launching a live Docker image in CI; distributed/network filesystems (NFS/SMB) and Windows native execution remain outside the local POSIX `flock` guarantee.
+
+---
+
 ## v0.7.0 verification (EPIC_002_SEC, EPIC_003_SYN, EPIC_004_UXG, EPIC_005_FVR)
 
 Verified 2026-12-05 on macOS (Python 3.12) and GitHub Actions CI (`ubuntu-latest` Python 3.10–3.13, `macos-latest` Python 3.12):

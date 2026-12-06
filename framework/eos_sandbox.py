@@ -205,9 +205,40 @@ def build_docker_run_args(
         ]
     )
 
-    # Protect host-side trust, identity, approval, quota, and devcontainer state inside .eos-local/
-    # from being tampered with by untrusted code executing inside the container.
+    # Protect ALL host-side trust, identity, approval, quota, owner-inbox, and devcontainer state
+    # inside .eos-local/ by bind-mounting .eos-local itself read-only (preventing container code
+    # from creating forged approvals.json/owner_inbox.md even before those files exist on the host),
+    # then selectively overlaying RW mounts only for sandbox-home and usage_ledger.json when present.
     eos_local_dir = resolved_root / ".eos-local"
+    if eos_local_dir.is_dir() and not eos_local_dir.is_symlink():
+        eos_local_res = str(eos_local_dir.resolve())
+        _reject_unsafe_chars(eos_local_res, ".eos-local")
+        args.extend(
+            [
+                "--mount",
+                f"type=bind,src={eos_local_res},dst=/workspace/.eos-local,readonly",
+            ]
+        )
+        sandbox_home = eos_local_dir / "sandbox-home"
+        if sandbox_home.is_dir() and not sandbox_home.is_symlink():
+            sh_res = str(sandbox_home.resolve())
+            _reject_unsafe_chars(sh_res, ".eos-local/sandbox-home")
+            args.extend(
+                [
+                    "--mount",
+                    f"type=bind,src={sh_res},dst=/workspace/.eos-local/sandbox-home",
+                ]
+            )
+        usage_ledger = eos_local_dir / "usage_ledger.json"
+        if usage_ledger.is_file() and not usage_ledger.is_symlink():
+            ul_res = str(usage_ledger.resolve())
+            _reject_unsafe_chars(ul_res, ".eos-local/usage_ledger.json")
+            args.extend(
+                [
+                    "--mount",
+                    f"type=bind,src={ul_res},dst=/workspace/.eos-local/usage_ledger.json",
+                ]
+            )
     for protected_name in (
         "policy.json",
         "approvals.json",
