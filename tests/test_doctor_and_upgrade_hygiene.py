@@ -148,10 +148,10 @@ def test_rules_lint_handles_permission_error_on_global_rules(tmp_path: Path, mon
 
     orig_glob = Path.glob
 
-    def _mock_glob(self: Path, pattern: str):
+    def _mock_glob(self: Path, pattern: str, *args, **kwargs):
         if self == cur_dir:
             raise PermissionError("sandbox denied ~/.cursor/rules")
-        return orig_glob(self, pattern)
+        return orig_glob(self, pattern, *args, **kwargs)
 
     monkeypatch.setattr(Path, "glob", _mock_glob)
 
