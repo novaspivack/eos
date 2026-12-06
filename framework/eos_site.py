@@ -331,6 +331,114 @@ _FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
 )
 
 
+VALID_PUBLIC_STREAM_VISIBILITIES: tuple[str, ...] = ("public", "private", "ops")
+VALID_PUBLIC_FIELD_CLASSES: tuple[str, ...] = (
+    "public_summary",
+    "ops_pii",
+    "repo_root",
+    "board",
+    "owner_inbox",
+    "module_artifact",
+)
+VALID_PUBLIC_MODULE_TYPES: tuple[str, ...] = (
+    "core",
+    "lean",
+    "experiments",
+    "ops",
+    "releases",
+    "theory",
+)
+VALID_PUBLIC_REPO_VISIBILITIES: tuple[str, ...] = ("public", "private")
+VALID_PUBLIC_EXPORT_DECISIONS: tuple[str, ...] = ("include", "strip")
+
+
+def evaluate_public_export_filter(
+    stream_visibility: str,
+    field_class: str,
+    module_type: str,
+    repo_visibility: str,
+) -> str:
+    """Pure finite decision function for ``export_public_progress`` field/stream filtering.
+
+    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
+    ``formal/lean/EOSFormal/PublicExportFilterMatrix.lean``.
+
+    Invariants (unconditional strip regardless of visibility or module):
+      - Private streams (``stream_visibility == "private"``) and ops streams (``"ops"``).
+      - Forbidden sensitive field classes: ``ops_pii``, ``repo_root``, ``board``, ``owner_inbox``.
+      - ``ops`` module artifacts (``module_type == "ops"``).
+    """
+    if stream_visibility not in VALID_PUBLIC_STREAM_VISIBILITIES:
+        raise ValueError(f"Invalid stream_visibility: {stream_visibility!r}")
+    if field_class not in VALID_PUBLIC_FIELD_CLASSES:
+        raise ValueError(f"Invalid field_class: {field_class!r}")
+    if module_type not in VALID_PUBLIC_MODULE_TYPES:
+        raise ValueError(f"Invalid module_type: {module_type!r}")
+    if repo_visibility not in VALID_PUBLIC_REPO_VISIBILITIES:
+        raise ValueError(f"Invalid repo_visibility: {repo_visibility!r}")
+
+    if stream_visibility in ("private", "ops"):
+        return "strip"
+    if field_class in ("ops_pii", "repo_root", "board", "owner_inbox"):
+        return "strip"
+    if module_type == "ops":
+        return "strip"
+    return "include"
+
+
+VALID_PORTFOLIO_REPO_TRUST: tuple[str, ...] = ("trusted", "untrusted")
+VALID_PORTFOLIO_HTTP_METHODS: tuple[str, ...] = ("get_head", "post", "other")
+VALID_PORTFOLIO_ENDPOINT_CLASSES: tuple[str, ...] = ("read_query", "read_post", "mutating")
+VALID_PORTFOLIO_GATE_DECISIONS: tuple[str, ...] = ("allow", "deny_403", "deny_405")
+
+
+def evaluate_portfolio_http_gate(
+    repo_trust: str,
+    repo_writable: bool,
+    http_method: str,
+    endpoint_class: str,
+    csrf_scope_match: bool,
+    host_origin_valid: bool,
+) -> str:
+    """Pure finite decision function for Portfolio HTTP Host/Origin, Trust, Writable & CSRF gating.
+
+    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
+    ``formal/lean/EOSFormal/PortfolioHttpGateMatrix.lean``.
+
+    Precedence (fail-closed):
+      1. Invalid loopback ``Host`` or cross-origin ``Origin`` / ``Sec-Fetch-Site`` -> ``"deny_403"``.
+      2. Disallowed HTTP methods (``other`` such as PUT/DELETE, or method/endpoint mismatch) -> ``"deny_405"``.
+      3. ``get_head`` on ``read_query`` -> ``"allow"``.
+      4. ``post`` on ``read_post`` (e.g. ``/api/rules-check``) -> ``"allow"`` iff ``csrf_scope_match``.
+      5. ``post`` on ``mutating`` -> ``"deny_405"`` if untrusted or read-only;
+         ``"deny_403"`` if CSRF token mismatches repo scope; else ``"allow"``.
+    """
+    if repo_trust not in VALID_PORTFOLIO_REPO_TRUST:
+        raise ValueError(f"Invalid repo_trust: {repo_trust!r}")
+    if http_method not in VALID_PORTFOLIO_HTTP_METHODS:
+        raise ValueError(f"Invalid http_method: {http_method!r}")
+    if endpoint_class not in VALID_PORTFOLIO_ENDPOINT_CLASSES:
+        raise ValueError(f"Invalid endpoint_class: {endpoint_class!r}")
+
+    if not host_origin_valid:
+        return "deny_403"
+    if http_method == "other":
+        return "deny_405"
+    if http_method == "get_head":
+        return "allow" if endpoint_class == "read_query" else "deny_405"
+    # http_method == "post"
+    if endpoint_class == "read_query":
+        return "deny_405"
+    if endpoint_class == "read_post":
+        return "allow" if csrf_scope_match else "deny_403"
+    # endpoint_class == "mutating"
+    if repo_trust == "untrusted" or not repo_writable:
+        return "deny_405"
+    if not csrf_scope_match:
+        return "deny_403"
+    return "allow"
+
+
 def _find_forbidden_public_keys(obj: Any, *, prefix: str = "") -> list[str]:
     hits: list[str] = []
     if isinstance(obj, dict):
@@ -514,13 +622,16 @@ def export_public_progress(
     )
 
     raw_streams = snapshot.get("streams") if isinstance(snapshot.get("streams"), list) else []
+    repo_vis = "private" if bool((snapshot.get("meta") or {}).get("private")) else "public"
     excluded_stream_ids: set[str] = set()
     for s in raw_streams:
         if not isinstance(s, dict):
             continue
         sid = str(s.get("id") or "").strip()
         cat = str(s.get("category") or "").strip().lower()
-        if s.get("private") or cat == "ops" or sid.lower() == "ops":
+        s_vis = "private" if s.get("private") else ("ops" if (cat == "ops" or sid.lower() == "ops") else "public")
+        mod_t = "ops" if (cat == "ops" or sid.lower() == "ops") else "core"
+        if evaluate_public_export_filter(s_vis, "public_summary", mod_t, repo_vis) == "strip":
             if sid:
                 excluded_stream_ids.add(sid)
 
@@ -533,7 +644,9 @@ def export_public_progress(
         ep_id = str(ep.get("id") or "").strip()
         sid = str(ep.get("stream_id") or "").strip()
         cat = str(ep.get("category") or "").strip().lower()
-        if ep.get("private") or sid in excluded_stream_ids or cat == "ops":
+        ep_vis = "private" if (ep.get("private") or sid in excluded_stream_ids) else ("ops" if cat == "ops" else "public")
+        ep_mod_t = "ops" if cat == "ops" else "core"
+        if evaluate_public_export_filter(ep_vis, "public_summary", ep_mod_t, repo_vis) == "strip":
             if ep_id:
                 excluded_epic_ids.add(ep_id)
             continue
@@ -557,13 +670,13 @@ def export_public_progress(
         sid = str(item.get("stream_id") or "").strip()
         cat = str(item.get("category") or "").strip().lower()
         stage = str(item.get("stage") or "").strip()
-        if (
-            item.get("private")
-            or ep_id in excluded_epic_ids
-            or sid in excluded_stream_ids
-            or cat == "ops"
-            or stage.upper() == "CRM"
-        ):
+        item_vis = (
+            "private"
+            if (item.get("private") or ep_id in excluded_epic_ids or sid in excluded_stream_ids)
+            else ("ops" if (cat == "ops" or stage.upper() == "CRM") else "public")
+        )
+        item_mod_t = "ops" if (cat == "ops" or stage.upper() == "CRM") else "core"
+        if evaluate_public_export_filter(item_vis, "public_summary", item_mod_t, repo_vis) == "strip":
             continue
         uid = str(item.get("uid") or "").strip()
         cid = str(item.get("id") or "").strip()
@@ -1477,8 +1590,10 @@ def create_live_server(
         def _check_host(self, *, head_only: bool = False) -> bool:
             host_header = self.headers.get("Host") or ""
             if not is_allowed_loopback_host(host_header):
+                gate = evaluate_portfolio_http_gate("trusted", False, "get_head", "read_query", True, False)
+                status_code = 403 if gate == "deny_403" else 405
                 self._send_json(
-                    403,
+                    status_code,
                     {
                         "error": "invalid_host",
                         "message": "Non-loopback Host header refused (DNS rebinding defense).",
@@ -1505,13 +1620,22 @@ def create_live_server(
             )
 
         def _send_readonly_error(self, ctx: _RepoContext, action_label: str) -> None:
+            gate = evaluate_portfolio_http_gate(
+                "untrusted" if ctx.forced_readonly else "trusted",
+                bool(ctx.writable),
+                "post",
+                "mutating",
+                True,
+                True,
+            )
+            status_code = 403 if gate == "deny_403" else 405
             msg = (
                 f"Repository {ctx.repo_id!r} was forced into read-only isolation due to failed security verification."
                 if ctx.forced_readonly
                 else f"Server is running read-only. Restart with `epic.py site serve --writable` to {action_label}."
             )
             self._send_json(
-                405,
+                status_code,
                 {
                     "error": "read_only_server",
                     "forced_readonly": ctx.forced_readonly,
@@ -1540,11 +1664,15 @@ def create_live_server(
                 return None
             return parsed
 
-        def _check_csrf(self, ctx: _RepoContext) -> bool:
+        def _check_csrf(self, ctx: _RepoContext, *, endpoint_class: str = "mutating") -> bool:
+            trust_s = "untrusted" if ctx.forced_readonly else "trusted"
             header_tok = (self.headers.get("X-EOS-CSRF") or "").strip()
             if not secrets.compare_digest(header_tok, ctx.csrf_token):
+                gate = evaluate_portfolio_http_gate(
+                    trust_s, bool(ctx.writable), "post", endpoint_class, False, True
+                )
                 self._send_json(
-                    403,
+                    403 if gate == "deny_403" else 405,
                     {
                         "error": "invalid_csrf",
                         "message": "Missing or invalid X-EOS-CSRF token.",
@@ -1555,8 +1683,11 @@ def create_live_server(
                 return False
             sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                gate = evaluate_portfolio_http_gate(
+                    trust_s, bool(ctx.writable), "post", endpoint_class, True, False
+                )
                 self._send_json(
-                    403,
+                    403 if gate == "deny_403" else 405,
                     {
                         "error": "invalid_origin",
                         "message": f"Cross-origin Sec-Fetch-Site ({sec_fetch_site!r}) refused.",
@@ -1567,14 +1698,23 @@ def create_live_server(
             if origin:
                 parsed_o = urllib.parse.urlsplit(origin)
                 if parsed_o.scheme not in ("http", "https") or parsed_o.hostname not in LOOPBACK_HOSTS:
-                    self._send_json(403, {"error": "invalid_origin", "message": "Cross-origin requests are refused."})
+                    gate = evaluate_portfolio_http_gate(
+                        trust_s, bool(ctx.writable), "post", endpoint_class, True, False
+                    )
+                    self._send_json(
+                        403 if gate == "deny_403" else 405,
+                        {"error": "invalid_origin", "message": "Cross-origin requests are refused."},
+                    )
                     return False
                 host_port = _extract_host_port(self.headers.get("Host") or "")
                 expected_port = host_port if host_port is not None else int(self.server.server_address[1])
                 origin_port = parsed_o.port or (443 if parsed_o.scheme == "https" else 80)
                 if origin_port != expected_port:
+                    gate = evaluate_portfolio_http_gate(
+                        trust_s, bool(ctx.writable), "post", endpoint_class, True, False
+                    )
                     self._send_json(
-                        403,
+                        403 if gate == "deny_403" else 405,
                         {
                             "error": "invalid_origin",
                             "message": f"Cross-port loopback Origin (port {origin_port} != {expected_port}) refused.",
@@ -2091,7 +2231,7 @@ def create_live_server(
                 route_path = parsed.path
 
             if route_path == "/api/rules-check":
-                if not self._check_csrf(ctx):
+                if not self._check_csrf(ctx, endpoint_class="read_post"):
                     return
                 if eos_rules_lint is None:
                     self._send_json(503, {"error": "rules_lint_unavailable"})
@@ -3205,12 +3345,14 @@ def create_live_server(
         def do_PUT(self) -> None:
             if not self._check_host():
                 return
-            self._send_json(405, {"error": "method_not_allowed"})
+            gate = evaluate_portfolio_http_gate("trusted", False, "other", "mutating", True, True)
+            self._send_json(403 if gate == "deny_403" else 405, {"error": "method_not_allowed"})
 
         def do_DELETE(self) -> None:
             if not self._check_host():
                 return
-            self._send_json(405, {"error": "method_not_allowed"})
+            gate = evaluate_portfolio_http_gate("trusted", False, "other", "mutating", True, True)
+            self._send_json(403 if gate == "deny_403" else 405, {"error": "method_not_allowed"})
 
     server = _ThreadedHTTPServer((host, port), _Handler)
     # Expose token, per-repo tokens, registry, & boot_id on server object for local verification tests

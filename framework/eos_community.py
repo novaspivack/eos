@@ -727,7 +727,6 @@ def apply_contributor(
                 )
             resolved_ctext = str(chal_rec.get("challenge_text") or "")
 
-    pop_result: dict[str, Any] = {"verified": False, "method": "disabled"}
     if comm_cfg["require_ssh_pop"]:
         pop_result = verify_ssh_proof_of_possession(
             resolved_ctext,
@@ -737,6 +736,16 @@ def apply_contributor(
             namespace=CHALLENGE_NAMESPACE,
             verifier_fn=verifier_fn,
         )
+        pop_gate = evaluate_community_membership_gate(
+            "unknown",
+            "none",
+            "apply",
+            "signed" if pop_result.get("verified") else "unsigned",
+        )
+        if pop_gate != "allow":
+            raise CommunityAuthError("SSH proof-of-possession required for contributor application")
+    else:
+        pop_result = {"verified": False, "method": "disabled"}
 
     suspicious_warnings = eos_security.scan_suspicious_content(
         "\n".join(part for part in (clean_gh, clean_hw, clean_exp, clean_stmt) if part)
@@ -857,7 +866,7 @@ def accept_application(
 
     root = eos_board.resolve_primary_repo_root(repo_root)
     comm_cfg = _require_applications_enabled(root)
-    actor_handle, _, _, _, _ = eos_board._require_team_leader_actor(
+    actor_handle, actor_role, _, _, _ = eos_board._require_team_leader_actor(
         root,
         by_handle,
         action="accept contributor applications",
@@ -870,7 +879,12 @@ def accept_application(
             raise CommunityError(f"Unknown application_id {clean_id!r}")
         app = dict(apps[clean_id])
         st = str(app.get("status") or "pending").strip().lower()
-        if st != "pending":
+        eff_actor_role = actor_role if actor_role in VALID_COMMUNITY_ACTOR_ROLES else "unknown"
+        eff_app_state = st if st in VALID_COMMUNITY_APP_STATES else "none"
+        gate = evaluate_community_membership_gate(eff_actor_role, eff_app_state, "accept", "signed")
+        if gate == "deny_not_leader" or gate == "deny_revoked":
+            raise CommunityPolicyError(f"Actor {actor_handle!r} (role={actor_role!r}) cannot accept applications")
+        if gate != "allow" or st != "pending":
             raise CommunityError(f"Application {clean_id!r} cannot be accepted (status={st!r})")
 
     eff_role = str(role or app.get("role_requested") or comm_cfg["default_role"]).strip().lower()
@@ -952,7 +966,7 @@ def decline_application(
 
     root = eos_board.resolve_primary_repo_root(repo_root)
     _require_applications_enabled(root)
-    actor_handle, _, _, _, _ = eos_board._require_team_leader_actor(
+    actor_handle, actor_role, _, _, _ = eos_board._require_team_leader_actor(
         root,
         by_handle,
         action="decline contributor applications",
@@ -969,7 +983,12 @@ def decline_application(
             raise CommunityError(f"Unknown application_id {clean_id!r}")
         app = dict(apps[clean_id])
         st = str(app.get("status") or "pending").strip().lower()
-        if st != "pending":
+        eff_actor_role = actor_role if actor_role in VALID_COMMUNITY_ACTOR_ROLES else "unknown"
+        eff_app_state = st if st in VALID_COMMUNITY_APP_STATES else "none"
+        gate = evaluate_community_membership_gate(eff_actor_role, eff_app_state, "decline", "signed")
+        if gate in ("deny_not_leader", "deny_revoked"):
+            raise CommunityPolicyError(f"Actor {actor_handle!r} (role={actor_role!r}) cannot decline applications")
+        if gate != "allow" or st != "pending":
             raise CommunityError(f"Application {clean_id!r} cannot be declined (status={st!r})")
         app["status"] = "declined"
         app["decline_reason"] = clean_reason
@@ -1021,6 +1040,12 @@ def leave_team(
         if local_role == "leader" or (leader_tok and leader_tok in {local_handle.lower(), local_uid.lower()}):
             raise CommunityPolicyError(
                 f"Team leader {local_handle!r} cannot leave in multi_user mode without transferring leadership first"
+            )
+        eff_leave_role = local_role if local_role in VALID_COMMUNITY_ACTOR_ROLES else "unknown"
+        leave_gate = evaluate_community_membership_gate(eff_leave_role, "none", "leave", "signed")
+        if leave_gate != "allow":
+            raise CommunityPolicyError(
+                f"Caller {local_handle!r} (role={local_role!r}) cannot leave team ({leave_gate})"
             )
 
     if by_handle is not None and str(by_handle).strip():
@@ -1242,6 +1267,89 @@ def leave_team(
     }
 
 
+VALID_COMMUNITY_ACTOR_ROLES: tuple[str, ...] = (
+    "leader",
+    "member",
+    "contributor",
+    "observer",
+    "revoked",
+    "unknown",
+)
+VALID_COMMUNITY_APP_STATES: tuple[str, ...] = (
+    "none",
+    "pending",
+    "accepted",
+    "declined",
+)
+VALID_COMMUNITY_ACTIONS: tuple[str, ...] = (
+    "apply",
+    "accept",
+    "decline",
+    "kick",
+    "leave",
+    "escalate_role",
+)
+VALID_COMMUNITY_SIGNED_IDENTITIES: tuple[str, ...] = ("unsigned", "signed")
+VALID_COMMUNITY_DECISIONS: tuple[str, ...] = (
+    "allow",
+    "deny_not_leader",
+    "deny_revoked",
+    "deny_unsigned",
+    "deny_invalid_state",
+)
+
+
+def evaluate_community_membership_gate(
+    actor_role: str,
+    app_state: str,
+    action: str,
+    signed_identity: str,
+) -> str:
+    """Pure finite decision function for Community Swarm membership & application RBAC.
+
+    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
+    ``formal/lean/EOSFormal/CommunityMembershipMatrix.lean`` so Lean 4 proves all
+    RBAC, revocation, and signed-identity invariants over this exact table.
+    """
+    if actor_role not in VALID_COMMUNITY_ACTOR_ROLES:
+        raise ValueError(f"Invalid actor_role: {actor_role!r}")
+    if app_state not in VALID_COMMUNITY_APP_STATES:
+        raise ValueError(f"Invalid app_state: {app_state!r}")
+    if action not in VALID_COMMUNITY_ACTIONS:
+        raise ValueError(f"Invalid action: {action!r}")
+    if signed_identity not in VALID_COMMUNITY_SIGNED_IDENTITIES:
+        raise ValueError(f"Invalid signed_identity: {signed_identity!r}")
+
+    if actor_role == "revoked":
+        return "deny_revoked"
+    if signed_identity == "unsigned":
+        return "deny_unsigned"
+
+    if action == "apply":
+        if actor_role == "leader" or app_state != "none":
+            return "deny_invalid_state"
+        return "allow"
+
+    if action in ("accept", "decline"):
+        if actor_role != "leader":
+            return "deny_not_leader"
+        if app_state != "pending":
+            return "deny_invalid_state"
+        return "allow"
+
+    if action in ("kick", "escalate_role"):
+        if actor_role != "leader":
+            return "deny_not_leader"
+        return "allow"
+
+    if action == "leave":
+        if actor_role in ("leader", "unknown"):
+            return "deny_invalid_state"
+        return "allow"
+
+    return "deny_invalid_state"
+
+
 __all__ = [
     "CHALLENGE_NAMESPACE",
     "COMMUNITY_HUMAN_ONLY_ESCAPES",
@@ -1258,10 +1366,16 @@ __all__ = [
     "MAX_PENDING_APPLICATIONS",
     "MAX_STATEMENT_BYTES",
     "VALID_APPLICATION_ROLES",
+    "VALID_COMMUNITY_ACTIONS",
+    "VALID_COMMUNITY_ACTOR_ROLES",
+    "VALID_COMMUNITY_APP_STATES",
+    "VALID_COMMUNITY_DECISIONS",
+    "VALID_COMMUNITY_SIGNED_IDENTITIES",
     "accept_application",
     "applications_path",
     "apply_contributor",
     "decline_application",
+    "evaluate_community_membership_gate",
     "fence_application",
     "issue_application_challenge",
     "leave_team",

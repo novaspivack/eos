@@ -754,6 +754,36 @@ def _collect_stmt_signatures(dag: lean_dag.LeanProjectDAG) -> dict[str, str]:
     return sigs
 
 
+def _classify_soundness_findings(
+    soundness_findings: list[dict[str, Any]],
+    *,
+    non_standard_axioms: list[str] | tuple[str, ...] = (),
+    has_allowlisted_tactic: bool = False,
+) -> tuple[str, str]:
+    """Map static soundness findings and lake axioms to `(axiom_class, metaprog_flag)`."""
+    rules = {str(f.get("rule") or "") for f in soundness_findings}
+    non_std = {str(a).strip() for a in non_standard_axioms if str(a).strip()}
+
+    if rules & {"sorry", "admit", "sorryAx"} or any("sorry" in a.lower() for a in non_std):
+        axiom_class = "sorry_ax"
+    elif rules & {"native_decide", "ofReduceBool"} or any(
+        tok in a for a in non_std for tok in ("ofReduceBool", "reduceBool", "trustCompiler")
+    ):
+        axiom_class = "native_decide"
+    elif "custom_axiom" in rules or bool(non_std):
+        axiom_class = "custom_axiom"
+    else:
+        axiom_class = "standard_only"
+
+    if rules & {"untrusted_elab_macro", "unsafe", "implemented_by", "extern", "csimp", "partial_def"}:
+        metaprog_flag = "untrusted_macro"
+    elif has_allowlisted_tactic:
+        metaprog_flag = "allowlisted_tactic"
+    else:
+        metaprog_flag = "none"
+    return axiom_class, metaprog_flag
+
+
 def audit_lean_file(
     path: Path | str,
     *,
@@ -761,6 +791,8 @@ def audit_lean_file(
     allow_tactic_dirs: tuple[str, ...] | list[str] | None = None,
     stmt_signatures: dict[str, str] | None = None,
     locked: bool = False,
+    protected_spec_touched: bool = False,
+    sandboxed: bool | None = None,
 ) -> dict[str, Any]:
     """Audit a single ``.lean`` file for soundness cheats, vacuity, and unused premises."""
     fp = Path(path).expanduser().resolve()
@@ -774,7 +806,18 @@ def audit_lean_file(
     soundness = scan_lean_soundness(finfo, allow_tactic_dirs=allow_tactic_dirs)
     vac_res = scan_vacuity(finfo, stmt_signatures=stmt_signatures)
     vacuity_errors = [v for v in vac_res["vacuity"] if v.get("severity") == "error"]
-    ok = not soundness and not vacuity_errors
+    allow_dirs = tuple(allow_tactic_dirs) if allow_tactic_dirs is not None else DEFAULT_ALLOW_TACTIC_DIRS
+    has_allowlisted_tactic = _is_allowlisted_tactic_path(rel, allow_dirs) and bool(
+        _UNTRUSTED_MACRO_RE.search(finfo.stripped_text)
+    )
+    ax_cls, mp_flag = _classify_soundness_findings(
+        soundness,
+        has_allowlisted_tactic=has_allowlisted_tactic,
+    )
+    eff_sandboxed = bool(eos_trust.detect_sandbox_environment().get("is_sandboxed")) if sandboxed is None else bool(sandboxed)
+    eff_protected = bool(protected_spec_touched or (locked and any(v.get("rule") == "signature_drift" for v in vacuity_errors)))
+    gate_decision = evaluate_lean_proof_audit_gate(ax_cls, mp_flag, eff_protected, eff_sandboxed)
+    ok = gate_decision != "reject_cheat" and not soundness and not vacuity_errors
     return {
         "ok": ok,
         "file": rel,
@@ -783,6 +826,7 @@ def audit_lean_file(
         "soundness_findings": soundness,
         "vacuity_findings": vac_res["vacuity"],
         "unused_premises": vac_res["unused_premises"],
+        "audit_gate_decision": gate_decision,
     }
 
 
@@ -833,8 +877,25 @@ def audit_lean_project(
 
     vacuity_errors = [v for v in vacuity_findings if v.get("severity") == "error"]
     total_sorry = sum(f.sorry_count for f in dag.files.values())
+    non_std_axioms: list[str] = []
+    for ginfo in (lake_report.get("goals") or {}).values():
+        if isinstance(ginfo, dict):
+            non_std_axioms.extend(str(a) for a in (ginfo.get("non_standard_axioms") or []))
+    has_allowlisted_tactic = any(
+        _is_allowlisted_tactic_path(rel, eff_tactic_dirs) and bool(_UNTRUSTED_MACRO_RE.search(finfo.stripped_text))
+        for rel, finfo in dag.files.items()
+    )
+    ax_cls, mp_flag = _classify_soundness_findings(
+        soundness_findings,
+        non_standard_axioms=non_std_axioms,
+        has_allowlisted_tactic=has_allowlisted_tactic,
+    )
+    protected_touched = any(v.get("rule") == "signature_drift" for v in vacuity_errors)
+    eff_sandboxed = bool(eos_trust.detect_sandbox_environment().get("is_sandboxed"))
+    gate_decision = evaluate_lean_proof_audit_gate(ax_cls, mp_flag, protected_touched, eff_sandboxed)
     ok = (
-        not dag.module_cycles
+        gate_decision != "reject_cheat"
+        and not dag.module_cycles
         and not dag.decl_cycles
         and not soundness_findings
         and not vacuity_errors
@@ -858,6 +919,7 @@ def audit_lean_project(
         "load_bearing_decls": load_bearing_decls,
         "dead_branch_decls": dead_branch_decls,
         "lake_axioms": lake_report,
+        "audit_gate_decision": gate_decision,
     }
 
 
@@ -992,12 +1054,68 @@ def prune_dead_branches(
     }
 
 
+VALID_LEAN_AXIOM_CLASSES: tuple[str, ...] = (
+    "standard_only",
+    "sorry_ax",
+    "native_decide",
+    "custom_axiom",
+)
+VALID_LEAN_METAPROG_FLAGS: tuple[str, ...] = (
+    "none",
+    "allowlisted_tactic",
+    "untrusted_macro",
+)
+VALID_LEAN_AUDIT_DECISIONS: tuple[str, ...] = (
+    "accept",
+    "reject_cheat",
+    "require_human",
+)
+
+
+def evaluate_lean_proof_audit_gate(
+    axiom_class: str,
+    metaprog_flag: str,
+    protected_spec_touched: bool,
+    sandboxed: bool,
+) -> str:
+    """Pure finite decision function for Lean 4 proof soundness & human-review gating.
+
+    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
+    ``formal/lean/EOSFormal/LeanProofAuditMatrix.lean``.
+
+    Precedence (fail-closed):
+      1. Cheat / non-standard axioms (``sorry_ax``, ``native_decide``, ``custom_axiom``)
+         and untrusted metaprogramming outside allowlisted tactic dirs ALWAYS return
+         ``"reject_cheat"``.
+      2. Protected spec modifications (``*Stmt.lean`` / locked specs) or unsandboxed
+         verification runs ALWAYS escalate via ``"require_human"``.
+      3. Only clean ``standard_only`` proofs without untrusted metaprogramming,
+         without protected-spec edits, and verified inside a sandbox return ``"accept"``.
+    """
+    if axiom_class not in VALID_LEAN_AXIOM_CLASSES:
+        raise ValueError(f"Invalid axiom_class: {axiom_class!r}")
+    if metaprog_flag not in VALID_LEAN_METAPROG_FLAGS:
+        raise ValueError(f"Invalid metaprog_flag: {metaprog_flag!r}")
+
+    if axiom_class in ("sorry_ax", "native_decide", "custom_axiom"):
+        return "reject_cheat"
+    if metaprog_flag == "untrusted_macro":
+        return "reject_cheat"
+    if protected_spec_touched or not sandboxed:
+        return "require_human"
+    return "accept"
+
+
 __all__ = [
     "DEFAULT_ALLOW_TACTIC_DIRS",
     "STANDARD_AXIOMS",
+    "VALID_LEAN_AUDIT_DECISIONS",
+    "VALID_LEAN_AXIOM_CLASSES",
+    "VALID_LEAN_METAPROG_FLAGS",
     "audit_lean_file",
     "audit_lean_project",
     "check_axioms_with_lake",
+    "evaluate_lean_proof_audit_gate",
     "prune_dead_branches",
     "scan_lean_soundness",
     "scan_vacuity",

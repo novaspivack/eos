@@ -85,6 +85,15 @@ AUTHORITY_RANK: dict[str, int] = {
     "decide_and_notify": 1,
     "auto_decide": 2,
 }
+VALID_ORCHESTRATOR_LEADER_TYPES: tuple[str, ...] = ("human", "agent")
+VALID_ORCHESTRATOR_GATE_DECISIONS: tuple[str, ...] = (
+    "auto_decide",
+    "decide_and_notify",
+    "escalate_parent",
+    "escalate_root_human",
+    "deny_human_only",
+    "disabled",
+)
 
 # Canonical non-delegable Root Human Escapes (normalized with underscores).
 _CANONICAL_HUMAN_ONLY_ESCAPES: frozenset[str] = frozenset(
@@ -274,6 +283,64 @@ def min_authority(a: str, b: str) -> str:
     na = _normalize_authority(a, default="escalate_and_wait")
     nb = _normalize_authority(b, default="escalate_and_wait")
     return na if AUTHORITY_RANK[na] <= AUTHORITY_RANK[nb] else nb
+
+
+def evaluate_orchestrator_authority_gate(
+    master_ceiling: str,
+    parent_ceiling: str,
+    project_policy: str,
+    action_tier: str,
+    is_human_only_escape: bool,
+    leader_type: str,
+    depth_exceeded: bool,
+    enabled: bool,
+) -> str:
+    """Pure finite decision function for the Metaswarm Master Orchestrator authority gate.
+
+    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
+    ``formal/lean/EOSFormal/OrchestratorAuthorityMatrix.lean``.
+
+    Precedence (matching ``route_escalation`` & ``orchestrator_tick``):
+      1. ``is_human_only_escape == True`` -> ``"deny_human_only"`` unconditionally
+         at every depth, policy, ceiling, and enabled flag (Root Human Escapes are
+         non-delegable).
+      2. ``enabled == False`` -> ``"disabled"`` (kill-switch / zero-overhead solo default).
+      3. ``depth_exceeded == True`` -> ``"escalate_root_human"`` (bounded-depth / cycle
+         termination guarantees escalation stops at the Root Human Owner Inbox).
+      4. Monotonic ceiling inheritance ``Master -> Parent -> Project -> ActionTier`` via
+         ``min_authority``:
+         - ``auto_decide`` -> ``"auto_decide"``
+         - ``decide_and_notify`` -> ``"decide_and_notify"``
+         - ``escalate_and_wait`` -> ``"escalate_parent"`` if ``leader_type == "agent"``
+           (agent sub-leader escalates up), else ``"escalate_root_human"``.
+    """
+    if master_ceiling not in AUTHORITY_LEVELS:
+        raise ValueError(f"Invalid master_ceiling: {master_ceiling!r}")
+    if parent_ceiling not in AUTHORITY_LEVELS:
+        raise ValueError(f"Invalid parent_ceiling: {parent_ceiling!r}")
+    if project_policy not in AUTHORITY_LEVELS:
+        raise ValueError(f"Invalid project_policy: {project_policy!r}")
+    if action_tier not in AUTHORITY_LEVELS:
+        raise ValueError(f"Invalid action_tier: {action_tier!r}")
+    if leader_type not in VALID_ORCHESTRATOR_LEADER_TYPES:
+        raise ValueError(f"Invalid leader_type: {leader_type!r}")
+
+    if is_human_only_escape:
+        return "deny_human_only"
+    if not enabled:
+        return "disabled"
+    if depth_exceeded:
+        return "escalate_root_human"
+
+    eff_auth = min_authority(
+        min_authority(master_ceiling, parent_ceiling),
+        min_authority(project_policy, action_tier),
+    )
+    if eff_auth == "auto_decide":
+        return "auto_decide"
+    if eff_auth == "decide_and_notify":
+        return "decide_and_notify"
+    return "escalate_parent" if leader_type == "agent" else "escalate_root_human"
 
 
 def _pos_int(raw: Any, default: int) -> int:
@@ -813,13 +880,24 @@ def route_escalation(
 
     # 1. Unconditional Root Human Escape bypass
     if is_root_human_escape(norm_action):
-        return _finish_root_human(
-            term_reason="root_human_escape_bypass",
-            out_chain=[*chain, node_id, "root_human"],
-            out_depth=depth,
-            bypassed_intermediate=True,
-            non_delegable=True,
+        _gate_esc = evaluate_orchestrator_authority_gate(
+            "auto_decide",
+            "auto_decide",
+            "auto_decide",
+            "escalate_and_wait",
+            True,
+            pol["leader_type"] if pol["leader_type"] in VALID_ORCHESTRATOR_LEADER_TYPES else "human",
+            depth >= eff_max_depth,
+            bool(pol["enabled"]),
         )
+        if _gate_esc == "deny_human_only":
+            return _finish_root_human(
+                term_reason="root_human_escape_bypass",
+                out_chain=[*chain, node_id, "root_human"],
+                out_depth=depth,
+                bypassed_intermediate=True,
+                non_delegable=True,
+            )
 
     # 2. Cycle detection
     if node_id in chain:
@@ -834,12 +912,23 @@ def route_escalation(
 
     # 3. Depth cap termination
     if depth >= eff_max_depth:
-        return _finish_root_human(
-            term_reason="max_escalation_depth_exceeded",
-            out_chain=[*new_chain, "root_human"],
-            out_depth=depth,
-            depth_limit_reached=True,
+        _gate_depth = evaluate_orchestrator_authority_gate(
+            "auto_decide",
+            "auto_decide",
+            "auto_decide",
+            action_authority(pol, norm_action),
+            False,
+            pol["leader_type"] if pol["leader_type"] in VALID_ORCHESTRATOR_LEADER_TYPES else "human",
+            True,
+            True,
         )
+        if _gate_depth == "escalate_root_human":
+            return _finish_root_human(
+                term_reason="max_escalation_depth_exceeded",
+                out_chain=[*new_chain, "root_human"],
+                out_depth=depth,
+                depth_limit_reached=True,
+            )
 
     # 4. If we arrived at a parent node (depth > 0), inspect whether parent handles it
     if depth > 0:
@@ -850,7 +939,17 @@ def route_escalation(
                 out_depth=depth,
             )
         parent_auth = action_authority(pol, norm_action)
-        if pol["enabled"] and parent_auth in ("auto_decide", "decide_and_notify"):
+        parent_gate = evaluate_orchestrator_authority_gate(
+            parent_auth,
+            parent_auth,
+            parent_auth,
+            parent_auth,
+            False,
+            "agent",
+            False,
+            bool(pol["enabled"]),
+        )
+        if parent_gate in ("auto_decide", "decide_and_notify"):
             agent_id = pol.get("leader_id") or pol.get("parent_agent_id") or f"orchestrator@{root.name}"
             return {
                 "action": norm_action,
@@ -1763,6 +1862,17 @@ def orchestrator_tick(
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         auth = action_authority(pol, action_name)
+        eff_leader = pol["leader_type"] if pol["leader_type"] in VALID_ORCHESTRATOR_LEADER_TYPES else "human"
+        gate_dec = evaluate_orchestrator_authority_gate(
+            auth,
+            auth,
+            auth,
+            auth,
+            is_root_human_escape(action_name),
+            eff_leader,
+            False,
+            bool(pol["enabled"]),
+        )
         item: dict[str, Any] = {
             "id": f"ACT-{len(actions) + 1:03d}",
             "action": action_name,
@@ -1770,7 +1880,7 @@ def orchestrator_tick(
             "epic": epic_name,
             "card_id": card_id,
             "summary": summary,
-            "auto_executable": auth in ("auto_decide", "decide_and_notify"),
+            "auto_executable": gate_dec in ("auto_decide", "decide_and_notify"),
             "executed": False,
             "payload": dict(payload or {}),
             "escalation": None,
@@ -1947,9 +2057,12 @@ __all__ = [
     "DEFAULT_AUTHORITY_MATRIX",
     "DEFAULT_CIRCUIT_BREAKER",
     "DEFAULT_SKEPTIC_CONFIG",
+    "VALID_ORCHESTRATOR_GATE_DECISIONS",
+    "VALID_ORCHESTRATOR_LEADER_TYPES",
     "action_authority",
     "adjudicate_conflict",
     "effective_policy",
+    "evaluate_orchestrator_authority_gate",
     "is_root_human_escape",
     "min_authority",
     "orchestrator_status",
