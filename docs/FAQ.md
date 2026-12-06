@@ -277,9 +277,9 @@ Your CoS agent can then inspect live Metaswarm status, file bugs, queue follow-o
 
 Every MCP tool call is gated by `evaluate_mcp_tool_gate(profile, tool_tier)` — formally verified in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
 
-- **`readonly` (9 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`. Zero writes.
-- **`cos` (19 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, and Pause/Resume — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
-- **`full` (21 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
+- **`readonly` (10 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`. Zero writes.
+- **`cos` (20 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, and Pause/Resume — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
+- **`full` (22 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
 - **Human-only security escapes are NEVER exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, and `sandbox shell/run` are absent from `tools/list` and unconditionally denied (`deny_human_only`).
 
 [↑ Back to Top](#table-of-contents)

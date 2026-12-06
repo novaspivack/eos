@@ -140,6 +140,10 @@ python3 eos/epic.py check-rules --extra-file /path/to/proposed-rule.md
 python3 eos/epic.py check-rules --json
 ```
 
+### Calling via MCP (`eos_check_rules`)
+
+Chief of Staff agents connected over MCP (`readonly`, `cos`, or `full` profiles) can invoke `eos_check_rules` directly (`{"strict": true}` or `{}`). For host isolation, MCP calls are strictly scoped to the configured repository (`include_global` and `extra_files` are never exposed over MCP), and finding excerpts are automatically fenced with `<untrusted_rule_content>` in `multi_user` mode.
+
 ### Exit Codes
 
 | Exit Code | Default Mode | `--strict` Mode |

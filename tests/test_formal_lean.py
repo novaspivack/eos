@@ -346,7 +346,7 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
         assert parsed[(profile, "read")] == "allow"
 
     # Verify every registered MCP tool uses a valid non-escape tier
-    assert len(eos_mcp.TOOL_REGISTRY) == 21
+    assert len(eos_mcp.TOOL_REGISTRY) == 22
     for tool_name, spec in eos_mcp.TOOL_REGISTRY.items():
         assert spec.tier in eos_mcp.VALID_MCP_TOOL_TIERS, f"{tool_name} has invalid tier {spec.tier}"
         assert spec.tier != "human_only_escape", f"{tool_name} must never expose human_only_escape"

@@ -1162,6 +1162,40 @@ def _tool_validate(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
     }
 
 
+def _tool_check_rules(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_rules_lint as _eos_rules_lint
+
+    strict = bool(args.get("strict", False))
+    # Security boundary: MCP never probes host $HOME global rules or arbitrary extra paths.
+    report = _eos_rules_lint.lint_repo_rules(
+        server.repo_root,
+        include_global=False,
+        extra_files=None,
+    )
+    sec_ctx = _security_context(server.repo_root)
+    findings_out: list[dict[str, Any]] = []
+    for item in report.get("findings") or []:
+        f = dict(item)
+        if sec_ctx["multi_user"]:
+            f["excerpt"] = eos_security.fence_untrusted(
+                str(f.get("excerpt") or ""),
+                kind="rule_content",
+                author=str(f.get("file") or "repo_rule"),
+                trust_tier="unverified_peer",
+            )
+            f["peer_cannot_authorize_execution"] = True
+        findings_out.append(f)
+    return {
+        "ok": bool(report["strict_ok"] if strict else report["ok"]),
+        "strict": strict,
+        "strict_ok": bool(report["strict_ok"]),
+        "scanned_files": list(report["scanned_files"]),
+        "epics_scanned": int(report["epics_scanned"]),
+        "counts": dict(report["counts"]),
+        "findings": findings_out,
+    }
+
+
 def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
@@ -1574,6 +1608,17 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_validate,
+        ),
+        McpToolSpec(
+            name="eos_check_rules",
+            tier="read",
+            description="Run read-only heuristic linter (RL-01..RL-09) checking repo agent rules and epic/spec naming for EOS conflicts.",
+            input_schema=_schema(
+                {
+                    "strict": {"type": "boolean", "description": "When true, report ok=false on warnings as well as errors (default: false)."},
+                }
+            ),
+            handler=_tool_check_rules,
         ),
         # ---- Tier: cos_write (10 tools) ----
         McpToolSpec(
