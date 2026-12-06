@@ -1,0 +1,73 @@
+name: Formal Verification & Metaswarm Chaos
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formal-and-chaos:
+    name: TLA+ / Lean 4 / AST Ratchets / Metaswarm Sim
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run EOS AST, lock-order, asset, secret-hygiene, and formal sync ratchets
+        run: python scripts/check_eos_invariants.py
+
+      - name: Install headless OpenJDK for TLC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends default-jre-headless
+          java -version
+
+      - name: Download and verify tla2tools.jar (TLA+ v1.8.0)
+        env:
+          TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          TLA2TOOLS_SHA256: 05d7411488abe0abaa2a9f6c8cbb2a1cfa5003e25775b3b8e4c80999bb32f63e
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tla2tools.jar" "$TLA2TOOLS_URL"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+
+      - name: Run TLC model checker on all _Fixed (PASS) and _Buggy (FAIL) specs
+        run: python scripts/run_tlc.py --require-tlc --jar "$RUNNER_TEMP/tla2tools.jar"
+
+      - name: Verify Python-to-Lean 4 table export sync
+        run: python scripts/export_eos_tables_to_lean.py --check
+
+      - name: Install elan & build Lean 4 formal proofs (0 sorry, 0 axiom)
+        run: |
+          TOOLCHAIN=$(cat formal/lean/lean-toolchain | tr -d '[:space:]')
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain "$TOOLCHAIN"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          (cd formal/lean && lake build)
+          ! grep -rnE '\b(sorry|admit|axiom)\b' formal/lean/EOSFormal.lean formal/lean/EOSFormal/
+
+      - name: Run 6-coordinator multi-process Metaswarm simulator
+        run: |
+          git config --global user.name "EOS Formal CI"
+          git config --global user.email "ci@example.com"
+          python examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+
+      - name: Run formal & chaos pytest suites
+        run: python -m pytest -q tests/test_formal_tla.py tests/test_formal_lean.py tests/test_chaos_and_sim.py

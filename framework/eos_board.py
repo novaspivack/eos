@@ -193,6 +193,7 @@ def _is_wildcard_all_path(raw_path: str) -> bool:
 
 _BOARD_FILE_CACHE_LOCK = threading.Lock()
 _BOARD_FILE_CACHE: dict[str, tuple[tuple[int, int, int], Any]] = {}
+_ACTIVE_CARD_PATH_CACHE: dict[str, tuple[tuple[int, int, int], tuple[str, str, list[str]] | None]] = {}
 _DEVICE_PROFILE_CACHE: dict[str, tuple[float, tuple[Any, Any], dict[str, Any]]] = {}
 _MAX_BOARD_FILE_CACHE = 512
 
@@ -518,6 +519,7 @@ def clear_caches() -> None:
     with _BOARD_FILE_CACHE_LOCK:
         _BOARD_FILE_CACHE.clear()
         _DEVICE_PROFILE_CACHE.clear()
+        _ACTIVE_CARD_PATH_CACHE.clear()
 
 
 def board_dir(repo_root: Path | str) -> Path:
@@ -3514,37 +3516,66 @@ def _scan_active_card_path_owners(root: Path) -> list[tuple[str, str, list[str]]
             eos_work = cur / "_eos" / "work"
             if eos_work.is_dir():
                 epic_name = cur.name
-                for md in sorted(eos_work.glob("*.md")):
+                try:
+                    entries = sorted(
+                        (e for e in os.scandir(eos_work) if e.name.endswith(".md") and e.is_file(follow_symlinks=False)),
+                        key=lambda e: e.name,
+                    )
+                except OSError:
+                    entries = []
+                for entry in entries:
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+                    except OSError:
+                        continue
+                    cache_key = entry.path
+                    with _BOARD_FILE_CACHE_LOCK:
+                        hit = _ACTIVE_CARD_PATH_CACHE.get(cache_key)
+                    if hit is not None and hit[0] == sig:
+                        cached_owner = hit[1]
+                        if cached_owner is not None:
+                            owners.append((cached_owner[0], cached_owner[1], list(cached_owner[2])))
+                        continue
+                    md = Path(entry.path)
+                    owner_val: tuple[str, str, list[str]] | None = None
                     try:
                         raw = md.read_text(encoding="utf-8", errors="replace")
                     except OSError:
                         continue
-                    # Fast raw-text pre-filter before YAML parsing
-                    if "owns_paths:" not in raw or ("in_progress" not in raw and "agent:" not in raw):
-                        continue
-                    if not raw.startswith("---"):
-                        continue
-                    parts = raw.split("\n---", 1)
-                    if len(parts) < 2:
-                        continue
-                    fm_text = parts[0].lstrip("-").lstrip("\r\n")
-                    try:
-                        meta = eos_config.yaml_safe_load(fm_text) or {}
-                    except yaml.YAMLError:
-                        continue
-                    if not isinstance(meta, dict):
-                        continue
-                    status = str(meta.get("status") or "").strip()
-                    holder = str(meta.get("agent") or "").strip()
-                    if not holder and status != "in_progress":
-                        continue
-                    raw_owns = meta.get("owns_paths")
-                    if not isinstance(raw_owns, list) or not raw_owns:
-                        continue
-                    norm_owns = normalize_owned_paths([str(x) for x in raw_owns if x])
-                    if norm_owns:
-                        card_id = str(meta.get("id") or md.stem)
-                        owners.append((f"{epic_name}/{card_id}", holder or "another agent", norm_owns))
+                    if raw.startswith("---"):
+                        parts = raw.split("\n---", 1)
+                        if len(parts) >= 2:
+                            fm_text = parts[0].lstrip("-").lstrip("\r\n")
+                            if "owns_paths:" in fm_text and "owns_paths: []" not in fm_text:
+                                check_yaml = "in_progress" in fm_text
+                                if not check_yaml:
+                                    for fm_line in fm_text.splitlines():
+                                        if fm_line.startswith("agent:"):
+                                            val = fm_line.split(":", 1)[1].strip().strip("\"'").lower()
+                                            if val and val not in ("null", "~", "none"):
+                                                check_yaml = True
+                                                break
+                                if check_yaml:
+                                    try:
+                                        meta = eos_config.yaml_safe_load(fm_text) or {}
+                                    except yaml.YAMLError:
+                                        meta = {}
+                                    if isinstance(meta, dict):
+                                        status = str(meta.get("status") or "").strip()
+                                        holder = str(meta.get("agent") or "").strip()
+                                        raw_owns = meta.get("owns_paths")
+                                        if (holder or status == "in_progress") and isinstance(raw_owns, list) and raw_owns:
+                                            norm_owns = normalize_owned_paths([str(x) for x in raw_owns if x])
+                                            if norm_owns:
+                                                card_id = str(meta.get("id") or md.stem)
+                                                owner_val = (f"{epic_name}/{card_id}", holder or "another agent", norm_owns)
+                    with _BOARD_FILE_CACHE_LOCK:
+                        if len(_ACTIVE_CARD_PATH_CACHE) >= 8192:
+                            _ACTIVE_CARD_PATH_CACHE.clear()
+                        _ACTIVE_CARD_PATH_CACHE[cache_key] = (sig, owner_val)
+                    if owner_val is not None:
+                        owners.append((owner_val[0], owner_val[1], list(owner_val[2])))
                 dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
                 continue
             dirnames[:] = [d for d in dirnames if d not in skip]

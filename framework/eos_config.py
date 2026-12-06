@@ -779,7 +779,28 @@ def _read_optional_json_dict(path: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
+_GIT_EMAIL_CACHE: dict[str, tuple[tuple[int, int, int, int], str]] = {}
+
+
+def _git_config_sig(repo_root: Path) -> tuple[int, int, int, int]:
+    def _m(p: Path) -> tuple[int, int]:
+        try:
+            st = p.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return (0, 0)
+    a, b = _m(repo_root / ".git" / "config")
+    c, d = _m(Path.home() / ".gitconfig")
+    return (a, b, c, d)
+
+
 def _read_git_email(repo_root: Path) -> str:
+    key = str(repo_root)
+    sig = _git_config_sig(repo_root)
+    hit = _GIT_EMAIL_CACHE.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    email = ""
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo_root), "config", "--get", "user.email"],
@@ -789,10 +810,13 @@ def _read_git_email(repo_root: Path) -> str:
             timeout=5,
         )
         if proc.returncode == 0:
-            return proc.stdout.strip()
+            email = proc.stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        pass
-    return ""
+        email = ""
+    if len(_GIT_EMAIL_CACHE) > 256:
+        _GIT_EMAIL_CACHE.clear()
+    _GIT_EMAIL_CACHE[key] = (sig, email)
+    return email
 
 
 def _read_os_user() -> str:

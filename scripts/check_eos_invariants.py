@@ -2,7 +2,7 @@
 """Static AST and repository-hygiene invariant ratchets for EOS.
 
 Runs in <1s using only the Python standard library. Enforces:
-1. Zero-dependency import boundary in ``framework/`` (stdlib + PyYAML + sibling EOS modules).
+1. Zero-dependency import boundary in ``framework/`` and ``scripts/`` (stdlib + PyYAML + sibling EOS modules).
 2. Dangerous API bans across ``framework/`` and ``scripts/`` (no ``eval``, ``exec``, ``pickle``,
    ``marshal``, unsafe ``yaml.load``, ``os.system``, ``subprocess(..., shell=True)``, runtime
    ``os.umask``, or unallowlisted ``importlib.import_module`` / ``__import__``).
@@ -11,8 +11,9 @@ Runs in <1s using only the Python standard library. Enforces:
 4. Dashboard UI asset hygiene in ``framework/site_assets/``: no ``openDialogSafe``, no unsafe
    ``file:`` URI launches, and no external CDN ``<script>``/``<link>`` tags.
 5. Invisible Unicode tag character ban (U+E0000..U+E007F) across tracked repository text files.
-6. Core instruction template isolation: ``instructions/AGENTS.example.md`` and
-   ``instructions/EOS_AGENT_RULES.md`` stay free of optional theory-module terminology.
+6. Core instruction template isolation & safety: ``instructions/AGENTS.example.md`` and
+   ``instructions/EOS_AGENT_RULES.md`` stay free of optional theory-module terminology, and
+   ``instructions/**/*.md`` peer templates forbid unsafe ``file://`` / ``file:`` links.
 7. Public repository secret & local-path hygiene (D-20261205-03): ``specs/``, ``docs/``,
    ``framework/``, ``scripts/``, ``README.md``, and ``QUICKSTART.md`` contain zero real API
    tokens, private keys, or local home-directory paths.
@@ -106,19 +107,27 @@ def _stdlib_module_names() -> set[str]:
 def check_zero_dep_imports(errors: list[str]) -> None:
     stdlib = _stdlib_module_names()
     framework_dir = REPO_ROOT / "framework"
-    allowed_local = {p.stem for p in framework_dir.rglob("*.py")} | ALLOWED_LOCAL_MODULES
-    for py_file in sorted(framework_dir.rglob("*.py")):
-        tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    top = alias.name.split(".")[0]
+    scripts_dir = REPO_ROOT / "scripts"
+    allowed_local = (
+        {p.stem for p in framework_dir.rglob("*.py")}
+        | ({p.stem for p in scripts_dir.rglob("*.py")} if scripts_dir.is_dir() else set())
+        | ALLOWED_LOCAL_MODULES
+    )
+    for subdir in (framework_dir, scripts_dir):
+        if not subdir.is_dir():
+            continue
+        for py_file in sorted(subdir.rglob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        top = alias.name.split(".")[0]
+                        if top not in stdlib and top != "yaml" and top not in allowed_local:
+                            errors.append(f"Disallowed import {top!r} in {_rel(py_file)}:{node.lineno}")
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    top = node.module.split(".")[0]
                     if top not in stdlib and top != "yaml" and top not in allowed_local:
-                        errors.append(f"Disallowed import {top!r} in {_rel(py_file)}:{node.lineno}")
-            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                top = node.module.split(".")[0]
-                if top not in stdlib and top != "yaml" and top not in allowed_local:
-                    errors.append(f"Disallowed from-import {top!r} in {_rel(py_file)}:{node.lineno}")
+                        errors.append(f"Disallowed from-import {top!r} in {_rel(py_file)}:{node.lineno}")
 
 
 def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> None:
@@ -274,6 +283,15 @@ def check_core_instruction_isolation(errors: list[str]) -> None:
         hits = [kw for kw in THEORY_KEYWORDS if kw in lowered]
         if hits:
             errors.append(f"Optional theory keywords {hits} leaked into {rel}")
+
+    instructions_dir = REPO_ROOT / "instructions"
+    if instructions_dir.is_dir():
+        unsafe_file_link_re = re.compile(r"(?:file://|\]\(\s*file:|href\s*=\s*['\"]?file:)", re.IGNORECASE)
+        for md_file in sorted(instructions_dir.rglob("*.md")):
+            text = md_file.read_text(encoding="utf-8")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if unsafe_file_link_re.search(line):
+                    errors.append(f"Unsafe file:// link in peer Markdown template {_rel(md_file)}:{lineno}")
 
 
 def check_public_secret_hygiene(errors: list[str]) -> None:

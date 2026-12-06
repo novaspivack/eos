@@ -52,6 +52,40 @@ This evidence supports the example's stated local behavior, not a distributed or
 atomic handoff guarantee. The core's separate worktree adapter remains disabled.
 The 0.1.0 baseline had 147 passes and the same one skipped core-integration test.
 
+## v0.7.0 Formal Verification, AST Ratchets, Chaos Fuzzing & Metaswarm Simulation
+
+Verified 2026-12-05 on macOS with Python 3.9.6, PyYAML 6.0.3, pytest 8.4.2, and Node.js v24.12.0:
+
+- **Static AST & Repository-Hygiene Invariants (`scripts/check_eos_invariants.py`):**
+  - Command: `python3 scripts/check_eos_invariants.py` -> exited `0` (`OK: all EOS AST, lock-order, asset, Unicode, isolation, secret-hygiene, and formal sync invariants passed.`).
+  - Enforces stdlib + PyYAML + sibling-EOS-only imports across `framework/` and `scripts/`, bans `eval`/`exec`/`pickle`/`marshal`/unallowlisted `yaml.load`/`os.system`/`subprocess(..., shell=True)`/runtime `os.umask`/unallowlisted `importlib.import_module`, forbids nested `epic_lock` + `board_lock` calls, enforces zero CDN `<script>`/`<link>` tags or `openDialogSafe`/`window.open('file:...')` in `framework/site_assets/`, bans invisible Unicode tags (`U+E0000..U+E007F`), forbids optional theory keywords and unsafe `file://` links in `instructions/` Markdown templates, scans public repo paths for secrets and local home paths, and checks TLA+ `Models:` headers + Lean table export sync when `formal/` is present.
+- **Stateful Chaos Fuzzing, Node UI Chaos & Simulator Smoke (`tests/test_chaos_and_sim.py`):**
+  - Command: `python3 -m pytest -q tests/test_chaos_and_sim.py` -> `4 passed in 22.05s`.
+  - Covers a deterministic seeded stateful chaos fuzzer (`seed=17`, `seed=42`, `128` randomized ops each = `256` total ops across `claim`, `release`, `reclaim` with `claim_epoch` zombie wakeup fencing, `reorder_cards` with `expected_queue_rev` CAS, `quick_capture_card(top)`, `pause`, `post_while_paused`, `checkin`, `resume`, `reserve`, `unreserve`, `archive` with `archive_watermark_ts`, and `sync_git_ref`, `13.23s` combined fuzzer runtime), a Node-based UI reducer/XSS/filter/`fetchSeq`/chronology chaos test against `framework/site_assets/app.js` (`120` XSS/URL payloads, `200` monotonic `fetchSeq` increments, `120` randomized chronology merges, Kanban sort parity; `0.04s`, skips cleanly if `node` is absent), and a 4-coordinator/10-round simulator smoke check (`8.70s`).
+- **Multi-Process Metaswarm Simulator (`examples/collision-lab/metaswarm_sim.py`):**
+  - Creates a temporary bare Git remote + 2 cloned repositories in `multi_user` mode, spawns `N` real OS worker processes concurrently racing card claims/releases, dynamic `owns_paths` expansions, path reservations, Kanban `reorder_cards` CAS, Leader `pause` + worker `checkin` + `resume`, rolling archive rollovers, and `refs/eos/users/*` Git syncs.
+  - `python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 20 --json`: `ok: true`, `402` ops (`110` claim wins / `10` refusals, `39` reorders / `81` CAS conflicts, `42` reservations / `78` conflicts, `6` pause refusals / `6` check-ins, `276` archived messages, `6` synced user refs, `0` invariant violations, `11.8s`).
+  - `python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json`: `ok: true`, `623` ops (`152` claim wins / `28` refusals, `50` reorders / `130` CAS conflicts, `83` reservations / `97` conflicts, `6` pause refusals / `6` check-ins, `389` archived messages, `6` synced refs, `0` invariant violations, `13.946s`).
+- **50-Epic / 1,500-Card Scale Benchmark (`examples/collision-lab/metaswarm_sim.py --scale-bench`):**
+  - Command: `python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json` (`50` epics × `30` cards = `1,500` cards, `20` archives; `ok: true`, `invariant_violations: []` — all p95 latency budgets met with wide headroom):
+    - `claim_ms`: `p50=17.73ms`, `p95=19.57ms` (budget `< 100.0ms`).
+    - `warm_collect_repo_snapshot_ms`: `p50=20.47ms`, `p95=25.77ms` (budget `< 100.0ms`).
+    - `cached_snapshot_serialize_ms`: `p50=18.38ms`, `p95=20.54ms` (budget `< 100.0ms`).
+    - `board_poll_ms`: `p50=0.29ms`, `p95=0.36ms` (budget `< 15.0ms`).
+    - `search_messages_archives_ms` (`20` archives): `p50=2.67ms`, `p95=4.87ms` (budget `< 30.0ms`).
+- **TLA+ Concurrency Models (`formal/tla/` + `scripts/run_tlc.py`):**
+  - Executed live with `tla2tools.jar` v1.8.0 (SHA-256 `05d7411488abe0abaa2a9f6c8cbb2a1cfa5003e25775b3b8e4c80999bb32f63e`) on Homebrew OpenJDK 24.0.2 (`python3 scripts/run_tlc.py --require-tlc --jar /tmp/tla2tools.jar --workers auto`):
+    - `EOSClaimReorder_Fixed.cfg`: **PASS** (`11,448` distinct states, `0.543s`, `0` violations across `NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`).
+    - `EOSClaimReorder_Buggy.cfg`: **PASS (expected FAIL)** (`78` states, `0.386s`, caught `NoNestedLockDeadlock`).
+    - `EOSControlSync_Fixed.cfg`: **PASS** (`912` distinct states, `21.253s`, `0` violations across `PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`).
+    - `EOSControlSync_Buggy.cfg`: **PASS (expected FAIL)** (`1,941` states, `0.441s`, caught `PauseBeatsConcurrentResume`).
+- **Lean 4 Finite Decision Matrix Proofs (`formal/lean/` + `scripts/export_eos_tables_to_lean.py`):**
+  - `python3 scripts/export_eos_tables_to_lean.py --check` -> exited `0` (`0` drift against live `eos_config`, `eos_board`, and `epic`; `0 sorry`, `0 axiom`, zero Mathlib).
+  - Formal CI (`.github/workflows/formal.yml`, `pull_request` + `workflow_dispatch`, SHA-pinned actions, `permissions: { contents: read }`) runs `check_eos_invariants.py`, `run_tlc.py --require-tlc` (with SHA-256-verified `tla2tools.jar`), `export_eos_tables_to_lean.py --check` + `lake build` + `0 sorry`/`axiom` check, `metaswarm_sim.py --coordinators 6 --rounds 30`, and the formal/chaos pytest suites.
+- **Reference example strict validation:** `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` passed (`OK: EPIC_001_DEM: 2 cards, 0 decisions (1 warnings)`).
+- **Untested local limits:**
+  - `elan`/`lake` (Lean 4 compiler) was not installed locally on this Mac during this verification pass, so `lake build` type-checking of `formal/lean/` awaits execution in `.github/workflows/formal.yml` (all table exports, `0 sorry`/`0 axiom` checks, and `tests/test_formal_lean.py` ran and passed locally).
+
 ## Atomic writes, multi-stream EOS Dashboard, safe `--upgrade` & Agent Rules verification
 
 Verified 2026-12-02 on macOS with Python 3.12.16, PyYAML, and pytest 9.2.0:

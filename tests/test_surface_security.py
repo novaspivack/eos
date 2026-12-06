@@ -78,9 +78,9 @@ def test_atomic_write_mode_applied_before_replace_across_writers(tmp_path: Path,
     real_chmod = os.chmod
     real_replace = os.replace
 
-    def spy_chmod(path: Path | str, mode: int) -> None:
+    def spy_chmod(path: Path | str, mode: int, *args: object, **kwargs: object) -> None:
         events.append(("chmod", Path(path).name, stat.S_IMODE(mode)))
-        real_chmod(path, mode)
+        real_chmod(path, mode, *args, **kwargs)
 
     def spy_replace(src: Path | str, dst: Path | str) -> None:
         events.append(("replace", Path(dst).name, None))
