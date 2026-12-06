@@ -12,21 +12,28 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK_DIR = REPO_ROOT / "framework"
+LEAN_MODULE_DIR = REPO_ROOT / "modules" / "lean"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 LEAN_DIR = REPO_ROOT / "formal" / "lean"
 EXPORTER = SCRIPTS_DIR / "export_eos_tables_to_lean.py"
 
 if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
+if str(LEAN_MODULE_DIR) not in sys.path:
+    sys.path.insert(0, str(LEAN_MODULE_DIR))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import eos_board  # noqa: E402
+import eos_community  # noqa: E402
 import eos_config  # noqa: E402
 import eos_mcp  # noqa: E402
+import eos_orchestrator  # noqa: E402
+import eos_site  # noqa: E402
 import eos_trust  # noqa: E402
 import epic  # noqa: E402
 import export_eos_tables_to_lean as exporter  # noqa: E402
+import lean_audit  # noqa: E402
 
 
 def _run_exporter(*args: str) -> subprocess.CompletedProcess[str]:
@@ -43,12 +50,20 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     toolchain = LEAN_DIR / "lean-toolchain"
     lakefile = LEAN_DIR / "lakefile.lean"
     root_mod = LEAN_DIR / "EOSFormal.lean"
-    gov = LEAN_DIR / "EOSFormal" / "GovernanceMatrix.lean"
-    ctrl = LEAN_DIR / "EOSFormal" / "ControlLattice.lean"
-    zt = LEAN_DIR / "EOSFormal" / "ZeroTrustClaimMatrix.lean"
-    mcp = LEAN_DIR / "EOSFormal" / "McpProfileMatrix.lean"
+    matrix_names = (
+        "GovernanceMatrix",
+        "ControlLattice",
+        "ZeroTrustClaimMatrix",
+        "McpProfileMatrix",
+        "CommunityMembershipMatrix",
+        "PublicExportFilterMatrix",
+        "PortfolioHttpGateMatrix",
+        "LeanProofAuditMatrix",
+        "OrchestratorAuthorityMatrix",
+    )
+    matrix_paths = [LEAN_DIR / "EOSFormal" / f"{name}.lean" for name in matrix_names]
 
-    for path in (toolchain, lakefile, root_mod, gov, ctrl, zt, mcp):
+    for path in (toolchain, lakefile, root_mod, *matrix_paths):
         assert path.is_file(), f"Missing Lean file: {path}"
 
     assert toolchain.read_text(encoding="utf-8").strip() == "leanprover/lean4:v4.14.0"
@@ -62,15 +77,13 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     assert "mathlib" not in lake_txt.lower()
 
     root_txt = root_mod.read_text(encoding="utf-8")
-    assert "import EOSFormal.GovernanceMatrix" in root_txt
-    assert "import EOSFormal.ControlLattice" in root_txt
-    assert "import EOSFormal.ZeroTrustClaimMatrix" in root_txt
-    assert "import EOSFormal.McpProfileMatrix" in root_txt
+    for name in matrix_names:
+        assert f"import EOSFormal.{name}" in root_txt
 
 
 def test_zero_sorry_and_zero_axiom_in_all_lean_files() -> None:
     lean_files = sorted(LEAN_DIR.rglob("*.lean"))
-    assert len(lean_files) >= 5
+    assert len(lean_files) >= 10
     for lean_file in lean_files:
         text = lean_file.read_text(encoding="utf-8")
         assert not re.search(r"\bsorry\b", text), f"Found 'sorry' in {lean_file}"
@@ -138,6 +151,21 @@ def test_exporter_check_detects_tampering_and_missing_files(tmp_path: Path) -> N
     tamper_mcp_proc = _run_exporter("--check", "--output-dir", str(tmp_lean))
     assert tamper_mcp_proc.returncode != 0
     assert "Drift detected" in tamper_mcp_proc.stderr
+
+    # 3b. Tamper with OrchestratorAuthorityMatrix.lean
+    orch_path = tmp_lean / "EOSFormal" / "OrchestratorAuthorityMatrix.lean"
+    orig_orch = orch_path.read_text(encoding="utf-8")
+    tampered_orch = orig_orch.replace(
+        "=> OrchestratorDecision.deny_human_only",
+        "=> OrchestratorDecision.auto_decide",
+        1,
+    )
+    assert tampered_orch != orig_orch
+    orch_path.write_text(tampered_orch, encoding="utf-8")
+
+    tamper_orch_proc = _run_exporter("--check", "--output-dir", str(tmp_lean))
+    assert tamper_orch_proc.returncode != 0
+    assert "Drift detected" in tamper_orch_proc.stderr
 
     # 4. Missing file detection
     ctrl_path.unlink()
@@ -350,3 +378,274 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
     for tool_name, spec in eos_mcp.TOOL_REGISTRY.items():
         assert spec.tier in eos_mcp.VALID_MCP_TOOL_TIERS, f"{tool_name} has invalid tier {spec.tier}"
         assert spec.tier != "human_only_escape", f"{tool_name} must never expose human_only_escape"
+
+
+def test_community_membership_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "CommunityMembershipMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "non_leaders_never_accept_decline_kick",
+        "revoked_always_denied",
+        "revoked_cannot_escalate_or_accept_or_kick",
+        "unsigned_never_performs_privileged_mutations",
+        "leader_can_accept_or_decline_pending",
+        "non_pending_accept_decline_never_allowed",
+        "leader_cannot_leave_directly",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*ActorRole\.(\w+),\s*AppState\.(\w+),\s*Action\.(\w+),\s*SignedIdentity\.(\w+)\s*=>\s*Decision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(eos_community.VALID_COMMUNITY_ACTOR_ROLES)
+        * len(eos_community.VALID_COMMUNITY_APP_STATES)
+        * len(eos_community.VALID_COMMUNITY_ACTIONS)
+        * len(eos_community.VALID_COMMUNITY_SIGNED_IDENTITIES)
+    )
+    assert len(arms) == expected_count == 288
+
+    parsed = {(r, s, a, sid): dec for r, s, a, sid, dec in arms}
+    for role in eos_community.VALID_COMMUNITY_ACTOR_ROLES:
+        for st in eos_community.VALID_COMMUNITY_APP_STATES:
+            for act in eos_community.VALID_COMMUNITY_ACTIONS:
+                for sid in eos_community.VALID_COMMUNITY_SIGNED_IDENTITIES:
+                    expected = eos_community.evaluate_community_membership_gate(role, st, act, sid)
+                    assert parsed[(role, st, act, sid)] == expected
+                    if role != "leader" and act in ("accept", "decline", "kick"):
+                        assert expected != "allow"
+                    if role == "revoked":
+                        assert expected == "deny_revoked"
+                    if sid == "unsigned" and act in ("accept", "decline", "kick", "escalate_role", "apply"):
+                        assert expected != "allow"
+
+    with pytest.raises(ValueError, match="actor_role"):
+        eos_community.evaluate_community_membership_gate("bogus", "none", "apply", "signed")
+
+
+def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "PublicExportFilterMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "private_streams_always_stripped",
+        "ops_streams_always_stripped",
+        "ops_pii_always_stripped",
+        "repo_root_always_stripped",
+        "board_always_stripped",
+        "owner_inbox_always_stripped",
+        "ops_module_always_stripped",
+        "include_implies_public_allowlisted",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*StreamVisibility\.(\w+),\s*FieldClass\.(\w+),\s*ModuleType\.(\w+),\s*RepoVisibility\.(\w+)\s*=>\s*ExportDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(eos_site.VALID_PUBLIC_STREAM_VISIBILITIES)
+        * len(eos_site.VALID_PUBLIC_FIELD_CLASSES)
+        * len(eos_site.VALID_PUBLIC_MODULE_TYPES)
+        * len(eos_site.VALID_PUBLIC_REPO_VISIBILITIES)
+    )
+    assert len(arms) == expected_count == 216
+
+    sv_map = {"public_stream": "public", "private_stream": "private", "ops_stream": "ops"}
+    rv_map = {"public_repo": "public", "private_repo": "private"}
+    dec_map = {"include_field": "include", "strip_field": "strip"}
+    parsed = {(sv_map[sv], fc, mt, rv_map[rv]): dec_map[dec] for sv, fc, mt, rv, dec in arms}
+
+    for sv in eos_site.VALID_PUBLIC_STREAM_VISIBILITIES:
+        for fc in eos_site.VALID_PUBLIC_FIELD_CLASSES:
+            for mt in eos_site.VALID_PUBLIC_MODULE_TYPES:
+                for rv in eos_site.VALID_PUBLIC_REPO_VISIBILITIES:
+                    expected = eos_site.evaluate_public_export_filter(sv, fc, mt, rv)
+                    assert parsed[(sv, fc, mt, rv)] == expected
+                    if sv in ("private", "ops") or mt == "ops" or fc in ("ops_pii", "repo_root", "board", "owner_inbox"):
+                        assert expected == "strip"
+
+    with pytest.raises(ValueError, match="field_class"):
+        eos_site.evaluate_public_export_filter("public", "bad_field", "core", "public")
+
+
+def test_portfolio_http_gate_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "PortfolioHttpGateMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "invalid_host_or_origin_always_deny_403",
+        "untrusted_or_readonly_never_allows_mutating",
+        "csrf_mismatch_never_allows_post_or_mutating",
+        "disallowed_methods_fail_closed",
+        "mutating_allow_iff_all_guards_pass",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*RepoTrust\.(\w+),\s*(true|false),\s*HttpMethod\.(\w+),\s*EndpointClass\.(\w+),\s*(true|false),\s*(true|false)\s*=>\s*HttpGateDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(eos_site.VALID_PORTFOLIO_REPO_TRUST)
+        * 2
+        * len(eos_site.VALID_PORTFOLIO_HTTP_METHODS)
+        * len(eos_site.VALID_PORTFOLIO_ENDPOINT_CLASSES)
+        * 2
+        * 2
+    )
+    assert len(arms) == expected_count == 144
+
+    parsed = {
+        (tr, wr == "true", meth, ep_cls, csrf == "true", host == "true"): dec
+        for tr, wr, meth, ep_cls, csrf, host, dec in arms
+    }
+    for tr in eos_site.VALID_PORTFOLIO_REPO_TRUST:
+        for wr in (False, True):
+            for meth in eos_site.VALID_PORTFOLIO_HTTP_METHODS:
+                for ep_cls in eos_site.VALID_PORTFOLIO_ENDPOINT_CLASSES:
+                    for csrf in (False, True):
+                        for host in (False, True):
+                            expected = eos_site.evaluate_portfolio_http_gate(
+                                tr, wr, meth, ep_cls, csrf, host
+                            )
+                            assert parsed[(tr, wr, meth, ep_cls, csrf, host)] == expected
+                            if not host:
+                                assert expected == "deny_403"
+                            if ep_cls == "mutating" and (tr == "untrusted" or not wr or not csrf):
+                                assert expected != "allow"
+                            if meth == "other" and host:
+                                assert expected == "deny_405"
+
+    with pytest.raises(ValueError, match="http_method"):
+        eos_site.evaluate_portfolio_http_gate("trusted", True, "patch", "mutating", True, True)
+
+
+def test_lean_proof_audit_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "LeanProofAuditMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "cheat_axioms_always_reject",
+        "untrusted_metaprog_always_reject",
+        "protected_spec_never_accepts",
+        "unsandboxed_never_accepts",
+        "accept_iff_clean_sandboxed_unprotected",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*AxiomClass\.(\w+),\s*MetaprogFlag\.(\w+),\s*(true|false),\s*(true|false)\s*=>\s*LeanAuditDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(lean_audit.VALID_LEAN_AXIOM_CLASSES)
+        * len(lean_audit.VALID_LEAN_METAPROG_FLAGS)
+        * 2
+        * 2
+    )
+    assert len(arms) == expected_count == 48
+
+    parsed = {(ax, mp, prot == "true", sb == "true"): dec for ax, mp, prot, sb, dec in arms}
+    for ax in lean_audit.VALID_LEAN_AXIOM_CLASSES:
+        for mp in lean_audit.VALID_LEAN_METAPROG_FLAGS:
+            for prot in (False, True):
+                for sb in (False, True):
+                    expected = lean_audit.evaluate_lean_proof_audit_gate(ax, mp, prot, sb)
+                    assert parsed[(ax, mp, prot, sb)] == expected
+                    if ax in ("sorry_ax", "native_decide", "custom_axiom") or mp == "untrusted_macro":
+                        assert expected == "reject_cheat"
+                    if prot or not sb:
+                        assert expected != "accept"
+
+    assert lean_audit.evaluate_lean_proof_audit_gate("standard_only", "allowlisted_tactic", False, True) == "accept"
+    assert lean_audit.evaluate_lean_proof_audit_gate("standard_only", "none", False, False) == "require_human"
+
+    with pytest.raises(ValueError, match="axiom_class"):
+        lean_audit.evaluate_lean_proof_audit_gate("bad_ax", "none", False, True)
+
+    # Verify import boundary: framework/ must never import modules/lean
+    for py_path in FRAMEWORK_DIR.glob("*.py"):
+        src = py_path.read_text(encoding="utf-8")
+        assert "lean_audit" not in src and "lean_dag" not in src, f"Illegal modules/lean reference in {py_path}"
+
+
+def test_orchestrator_authority_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "OrchestratorAuthorityMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "table_matches_model",
+        "human_only_escape_always_denied",
+        "disabled_when_not_enabled",
+        "disabled_never_executes",
+        "depth_exceeded_terminates_at_root_human",
+        "depth_exceeded_never_auto_or_parent",
+        "monotonic_ceiling_escalate_blocks_execution",
+        "monotonic_ceiling_notify_blocks_auto_decide",
+        "agent_subleader_bounded_by_ceiling",
+        "agent_subleader_escalates_up_outside_ceiling",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*AuthorityLevel\.(\w+),\s*AuthorityLevel\.(\w+),\s*AuthorityLevel\.(\w+),\s*AuthorityLevel\.(\w+),\s*(true|false),\s*LeaderType\.(\w+),\s*(true|false),\s*(true|false)\s*=>\s*OrchestratorDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (len(eos_orchestrator.AUTHORITY_LEVELS) ** 4) * 2 * len(eos_orchestrator.VALID_ORCHESTRATOR_LEADER_TYPES) * 2 * 2
+    assert len(arms) == expected_count == 1296
+
+    parsed = {
+        (m, p, pr, a, esc == "true", l, dep == "true", en == "true"): dec
+        for m, p, pr, a, esc, l, dep, en, dec in arms
+    }
+    for m in eos_orchestrator.AUTHORITY_LEVELS:
+        for p in eos_orchestrator.AUTHORITY_LEVELS:
+            for pr in eos_orchestrator.AUTHORITY_LEVELS:
+                for a in eos_orchestrator.AUTHORITY_LEVELS:
+                    for esc in (False, True):
+                        for l in eos_orchestrator.VALID_ORCHESTRATOR_LEADER_TYPES:
+                            for dep in (False, True):
+                                for en in (False, True):
+                                    expected = eos_orchestrator.evaluate_orchestrator_authority_gate(
+                                        m, p, pr, a, esc, l, dep, en
+                                    )
+                                    assert parsed[(m, p, pr, a, esc, l, dep, en)] == expected
+                                    if esc:
+                                        assert expected == "deny_human_only"
+                                    elif not en:
+                                        assert expected == "disabled"
+                                    elif dep:
+                                        assert expected == "escalate_root_human"
+
+    # Monotonic ceiling & agent sub-leader edge cases
+    assert (
+        eos_orchestrator.evaluate_orchestrator_authority_gate(
+            "decide_and_notify", "auto_decide", "auto_decide", "auto_decide", False, "agent", False, True
+        )
+        == "decide_and_notify"
+    )
+    assert (
+        eos_orchestrator.evaluate_orchestrator_authority_gate(
+            "auto_decide", "escalate_and_wait", "auto_decide", "auto_decide", False, "agent", False, True
+        )
+        == "escalate_parent"
+    )
+    assert (
+        eos_orchestrator.evaluate_orchestrator_authority_gate(
+            "auto_decide", "auto_decide", "auto_decide", "escalate_and_wait", False, "human", False, True
+        )
+        == "escalate_root_human"
+    )
+
+    with pytest.raises(ValueError, match="leader_type"):
+        eos_orchestrator.evaluate_orchestrator_authority_gate(
+            "auto_decide", "auto_decide", "auto_decide", "auto_decide", False, "bot", False, True
+        )

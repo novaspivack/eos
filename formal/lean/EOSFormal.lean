@@ -2,3 +2,8 @@ import EOSFormal.GovernanceMatrix
 import EOSFormal.ControlLattice
 import EOSFormal.ZeroTrustClaimMatrix
 import EOSFormal.McpProfileMatrix
+import EOSFormal.CommunityMembershipMatrix
+import EOSFormal.PublicExportFilterMatrix
+import EOSFormal.PortfolioHttpGateMatrix
+import EOSFormal.LeanProofAuditMatrix
+import EOSFormal.OrchestratorAuthorityMatrix
