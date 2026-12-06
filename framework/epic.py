@@ -415,6 +415,10 @@ def _format_fm_value(v: Any) -> str:
         return "true" if v else "false"
     if isinstance(v, int):
         return str(v)
+    if isinstance(v, float):
+        if v != v or v in (float("inf"), float("-inf")):
+            raise EosError(f"Non-finite float value {v!r} is not valid in card front matter")
+        return repr(v)
     return yaml_scalar(v)
 
 
@@ -2342,11 +2346,17 @@ def render_card_rewrites(epic: Epic, cards: dict[str, Card] | None = None) -> di
 
 def card_text(meta: dict[str, Any], body_scope: str = "") -> str:
     fm = ["---"]
+    seen_fm: set[str] = set()
     for k in FRONT_MATTER_ORDER:
         if k not in meta:
             continue
+        seen_fm.add(k)
         v = meta[k]
         fm.append(f"{k}: {_format_fm_value(v)}")
+    for k in sorted(meta.keys()):
+        if k in seen_fm:
+            continue
+        fm.append(f"{k}: {_format_fm_value(meta[k])}")
     fm.append("---")
     stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
     body = [

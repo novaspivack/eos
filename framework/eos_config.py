@@ -724,6 +724,8 @@ except ImportError:  # pragma: no cover - package-relative fallback
             ".codex/**",
             ".env",
             ".env.*",
+            "lakefile.lean",
+            "lakefile.toml",
         )
 
 MESSAGING_POLICY_MATRIX: dict[tuple[str, str, bool], str] = {

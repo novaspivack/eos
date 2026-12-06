@@ -43,6 +43,7 @@ READ_TOOLS = {
     "eos_check_rules",
     "eos_sentinel_check",
     "eos_orchestrator_tick",
+    "eos_ops_due",
 }
 
 COS_WRITE_TOOLS = {
@@ -336,7 +337,7 @@ def test_stdio_subprocess_line_delimited_full_protocol_and_zero_stdout_pollution
     assert init_res["serverInfo"] == {"name": "eos-mcp", "version": EOS_VERSION}
 
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 25
+    assert len(by_id[3]["result"]["tools"]) == 26
 
     ov_payload = _parse_tool_payload(by_id[4]["result"])
     assert ov_payload["profile"] == "cos"
@@ -404,7 +405,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
     assert by_id[1]["result"]["protocolVersion"] == "2024-11-05"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 25
+    assert len(by_id[3]["result"]["tools"]) == 26
     ov_cl = _parse_tool_payload(by_id[4]["result"])
     assert Path(ov_cl["repo_root"]).name == "stdio_cl"
     assert ov_cl["counts"]["cards"] == 3
@@ -418,17 +419,17 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. Least-Privilege Profiles (readonly=12, cos=25, full=27)
+# 2. Least-Privilege Profiles (readonly=13, cos=26, full=28)
 # ---------------------------------------------------------------------------
 
 
-def test_readonly_profile_lists_12_tools_runs_reads_and_denies_all_writes(tmp_path: Path) -> None:
+def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_path: Path) -> None:
     repo, _ = _create_repo(tmp_path, name="readonly_repo")
     server = eos_mcp.EosMcpServer(repo, profile="readonly")
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 12
+    assert len(tools) == 13
     assert names == READ_TOOLS
 
     # Every read tool executes cleanly
@@ -445,6 +446,7 @@ def test_readonly_profile_lists_12_tools_runs_reads_and_denies_all_writes(tmp_pa
         ("eos_check_rules", {"strict": True}),
         ("eos_sentinel_check", {}),
         ("eos_orchestrator_tick", {}),
+        ("eos_ops_due", {}),
     ]
     for idx, (tool_name, args) in enumerate(read_calls, start=10):
         is_err, payload = _call_tool(server, tool_name, args, req_id=idx)
@@ -483,7 +485,7 @@ def test_cos_profile_lists_25_tools_executes_all_cos_writes_and_blocks_claims(tm
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 25
+    assert len(tools) == 26
     assert names == (READ_TOOLS | COS_WRITE_TOOLS)
 
     # 1. eos_new_card
@@ -571,7 +573,7 @@ def test_full_profile_solo_claim_release_and_multi_user_zero_trust_gates(
     solo_srv = eos_mcp.EosMcpServer(solo_repo, profile="full", agent="solo-worker")
 
     tools = solo_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 27
+    assert len(tools) == 28
     assert {t["name"] for t in tools} == (READ_TOOLS | COS_WRITE_TOOLS | EXECUTION_CLAIM_TOOLS)
 
     is_err, claim_res = _call_tool(solo_srv, "eos_claim", {"card_id": "S1-01"})

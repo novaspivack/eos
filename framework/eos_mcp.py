@@ -1737,6 +1737,54 @@ def _fence_orchestrator_result(
     return out
 
 
+def _tool_ops_due(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    days = int(args.get("days", 7))
+    if days < 0 or days > 3650:
+        raise ValueError("days must be between 0 and 3650")
+    include_closed = bool(args.get("include_closed", False))
+    exclude_private = bool(args.get("exclude_private", False))
+    ops_mod = None
+    try:
+        for mod_name, mod in eos_config.module_hooks_by_name(repo_root=server.repo_root):
+            if mod_name == "ops" and hasattr(mod, "ops_due"):
+                ops_mod = mod
+                break
+    except eos_config.EosConfigError as exc:
+        return {"enabled": False, "error": str(exc), "items": [], "overdue_count": 0, "upcoming_count": 0}
+    if ops_mod is None:
+        return {
+            "enabled": False,
+            "message": "Optional module 'ops' is not enabled in this repository.",
+            "items": [],
+            "overdue_count": 0,
+            "upcoming_count": 0,
+        }
+    res = ops_mod.ops_due(
+        server.repo_root,
+        days=days,
+        include_closed=include_closed,
+        exclude_private=exclude_private,
+    )
+    out = dict(res) if isinstance(res, dict) else {"items": []}
+    out["enabled"] = True
+    sec_ctx = _security_context(server.repo_root)
+    if sec_ctx["multi_user"]:
+        fenced_items = []
+        for item in out.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            row = dict(item)
+            for field in ("title", "contact", "org", "account"):
+                if isinstance(row.get(field), str) and row[field]:
+                    row[field] = eos_security.fence_untrusted(
+                        row[field], kind="card_content", author="peer", trust_tier="unverified_peer"
+                    )
+            fenced_items.append(row)
+        out["items"] = fenced_items
+        out["peer_cannot_authorize_execution"] = True
+    return out
+
+
 def _tool_orchestrator_tick(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     epic_arg = args.get("epic")
     epic_filter: str | None = None
@@ -1988,6 +2036,19 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_orchestrator_tick,
+        ),
+        McpToolSpec(
+            name="eos_ops_due",
+            tier="read",
+            description="Return overdue and upcoming CRM/outreach follow-ups within N days when optional module 'ops' is enabled.",
+            input_schema=_schema(
+                {
+                    "days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Lookahead window in days (default: 7)."},
+                    "include_closed": {"type": "boolean", "description": "Include closed CRM cards (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams (default: false)."},
+                }
+            ),
+            handler=_tool_ops_due,
         ),
         # ---- Tier: cos_write (13 tools) ----
         McpToolSpec(
