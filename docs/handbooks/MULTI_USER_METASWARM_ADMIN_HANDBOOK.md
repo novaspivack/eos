@@ -30,6 +30,10 @@ Scale EOS beyond one computer in two distinct tracks:
 | **Joiner sandbox & consent** | Zero friction (all machines are yours) | Mandatory joiner OCI sandbox + canonical SHA-256 `trust approve` + `DangerousCardError` |
 | **Messaging & inbox rules** | Direct | `all_authorized`, `moderated`, or `leader_only` + `conflict_held` arbitration |
 
+### Do You Strictly Need Invites If Everyone Already Has GitHub Access?
+
+**No — invites are optional for basic async Git workflows, but strongly recommended for concurrent multi-user Metaswarms.** Two teammates with Git push/pull access can run EOS in default `solo` mode and still see card statuses in `_eos/work/` whenever they push and pull `main`. However, without `team invite` → `team join` (`team.mode: multi_user`), you give up per-user identities & Team Roster messaging (`Message @<handle>`), isolated SSH-signed `refs/eos/users/<handle>` shards, Leader Pause/Resume (`refs/eos/control`), moderation & `team kick`, automatic `verify-repo` + mandatory joiner OCI sandboxing + SETI@home quotas, and `<untrusted_peer_content>` prompt-injection fencing.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
