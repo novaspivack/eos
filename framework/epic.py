@@ -1616,6 +1616,8 @@ def validate(
     else:
         if "team" in repo_cfg and repo_cfg.get("team") is not None:
             rep.errors.extend(eos_config.validate_team_config(repo_cfg))
+        if "orchestrator" in repo_cfg and repo_cfg.get("orchestrator") is not None:
+            rep.errors.extend(eos_config.validate_orchestrator_config(repo_cfg))
 
     try:
         expected = render_all(epic, cards, follow=follow)
@@ -8225,6 +8227,47 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sc_b.add_argument("--history", action="store_true", help="build chronological multi-epic UI evolution deck across repo")
     sc_b.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    orch = sub.add_parser(
+        "orchestrator",
+        help="Metaswarm Master Orchestrator policy inspection, watchdog tick, worktree adjudication, and skeptic QA",
+    )
+    orch_sub = orch.add_subparsers(dest="orchestrator_cmd", required=True)
+
+    orch_st = orch_sub.add_parser("status", help="show Master Orchestrator status, defaults, and active board/epic counts")
+    orch_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    orch_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    orch_pol = orch_sub.add_parser("policy", help="show effective monotonic Master -> Parent -> Project orchestrator policy")
+    orch_pol.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    orch_pol.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    orch_tk = orch_sub.add_parser("tick", help="run watchdog tick and emit deterministic Watchdog Action Plan JSON")
+    orch_tk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    orch_tk.add_argument("--epic", default=None, help="optional epic ID or path to scope")
+    orch_tk.add_argument("--apply", action="store_true", help="execute auto_decide / decide_and_notify actions permitted by policy")
+    orch_tk.add_argument("--by", default="master-orchestrator", help="orchestrator agent identifier")
+    orch_tk.add_argument("--ci-failures", dest="ci_failures", type=int, default=0, help="consecutive CI failure count signal")
+    orch_tk.add_argument("--tamper-alerts", dest="tamper_alerts", type=int, default=0, help="tamper/injection alert count signal")
+    orch_tk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    orch_adj = orch_sub.add_parser("adjudicate", help="deterministically adjudicate overlapping worktree/branch conflicts")
+    orch_adj.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    orch_adj.add_argument("--epic", default=None, help="optional epic ID or path")
+    orch_adj.add_argument("--card-a", dest="card_a", default=None, help="first conflicting card ID")
+    orch_adj.add_argument("--card-b", dest="card_b", default=None, help="second conflicting card ID")
+    orch_adj.add_argument("--apply", action="store_true", help="post rebase directive or escalate via escalation_target")
+    orch_adj.add_argument("--by", default="master-orchestrator", help="orchestrator agent identifier")
+    orch_adj.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    orch_sk = orch_sub.add_parser("skeptic", help="run Skeptic QA audit on done cards for fresh evidence, acceptance, and test runs")
+    orch_sk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    orch_sk.add_argument("--epic", default=None, help="optional epic ID or path")
+    orch_sk.add_argument("--apply", action="store_true", help="reopen corner-cut done cards / open BUG cards as permitted by policy")
+    orch_sk.add_argument("--no-reopen", dest="no_reopen", action="store_true", help="do not reopen flagged done cards when --apply is set")
+    orch_sk.add_argument("--no-bugs", dest="no_bugs", action="store_true", help="do not create BUG cards when --apply is set")
+    orch_sk.add_argument("--by", default="skeptic-orchestrator", help="skeptic agent identifier")
+    orch_sk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -8446,6 +8489,109 @@ def main(argv: list[str] | None = None) -> int:
             if args.strict:
                 return 0 if report["strict_ok"] else 1
             return 0 if report["ok"] else 1
+        if args.cmd == "orchestrator":
+            import eos_orchestrator as _eos_orch
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.orchestrator_cmd == "status":
+                res = _eos_orch.orchestrator_status(repo_root)
+                if args.as_json:
+                    print(json.dumps(res, indent=2, default=str))
+                else:
+                    if not res.get("enabled"):
+                        print(f"orchestrator: disabled (mode={res.get('mode')}; zero overhead)")
+                    else:
+                        print(
+                            f"orchestrator: enabled (mode={res.get('mode')}, epics={res.get('epics_count')}, "
+                            f"active_sessions={res.get('active_sessions')}, paused={res.get('paused')}, "
+                            f"pending_inbox={res.get('pending_inbox_count')})"
+                        )
+                return 0
+            if args.orchestrator_cmd == "policy":
+                res = _eos_orch.effective_policy(repo_root)
+                if args.as_json:
+                    print(json.dumps(res, indent=2, default=str))
+                else:
+                    print(
+                        f"effective_policy: enabled={res['enabled']} mode={res['mode']} "
+                        f"leader_type={res['leader_type']} escalation_target={res['escalation_target']} "
+                        f"max_depth={res['max_escalation_depth']}"
+                    )
+                    for k in sorted(res["authority_matrix"]):
+                        print(f"  {k}: {res['authority_matrix'][k]}")
+                return 0
+            if args.orchestrator_cmd == "tick":
+                sigs: dict[str, Any] = {}
+                if getattr(args, "ci_failures", 0):
+                    sigs["ci_failures"] = int(args.ci_failures)
+                if getattr(args, "tamper_alerts", 0):
+                    sigs["tamper_alerts"] = int(args.tamper_alerts)
+                res = _eos_orch.orchestrator_tick(
+                    repo_root,
+                    epic=args.epic,
+                    apply=bool(args.apply),
+                    signals=sigs or None,
+                    by=args.by,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2, default=str))
+                else:
+                    if not res.get("enabled"):
+                        print(f"orchestrator tick: disabled (mode={res.get('mode')}; zero overhead)")
+                    else:
+                        print(
+                            f"orchestrator tick: actions={len(res.get('actions') or [])} "
+                            f"escalations={len(res.get('escalations') or [])} "
+                            f"circuit_breaker_tripped={bool((res.get('circuit_breakers') or {}).get('tripped'))}"
+                        )
+                        for act in res.get("actions") or []:
+                            print(f"  [{act['authority']}] {act['action']}: {act['summary']}")
+                return 0
+            if args.orchestrator_cmd == "adjudicate":
+                res = _eos_orch.adjudicate_conflict(
+                    repo_root,
+                    epic=args.epic,
+                    card_a=args.card_a,
+                    card_b=args.card_b,
+                    apply=bool(args.apply),
+                    by=args.by,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2, default=str))
+                else:
+                    st = res.get("status")
+                    if st == "adjudicated":
+                        d = res["directive"]
+                        print(
+                            f"adjudicate: winner={d['lead_card']} ({d['lead_branch']}) -> "
+                            f"runner_up={d['runner_up_card']} rebase (`{d['rebase_command']}`)"
+                        )
+                    elif st == "escalated":
+                        esc = res["escalation"]
+                        print(f"adjudicate: escalated -> {esc['final_target']} ({esc['termination_reason']})")
+                    else:
+                        print(f"adjudicate: {st}")
+                return 0
+            if args.orchestrator_cmd == "skeptic":
+                res = _eos_orch.skeptic_audit(
+                    repo_root,
+                    epic=args.epic,
+                    apply=bool(args.apply),
+                    reopen_on_defect=False if args.no_reopen else None,
+                    open_bugs=False if args.no_bugs else None,
+                    by=args.by,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2, default=str))
+                else:
+                    print(
+                        f"skeptic: audited={res.get('audited_count', 0)} flagged={res.get('flagged_count', 0)} "
+                        f"reopened={len(res.get('reopened_cards') or [])} bugs={len(res.get('bug_cards_created') or [])}"
+                    )
+                    for f in res.get("findings") or []:
+                        print(f"  {f['uid']}: {f['summary']}")
+                return 0
+            return 2
         if args.cmd == "mcp":
             import eos_mcp as _eos_mcp
 

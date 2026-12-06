@@ -66,6 +66,13 @@ preservation tests; there is no automatic schema conversion.
 - Some legacy schemas and conventions remain intentionally narrow: stage/ID formats,
   an America/New_York timestamp convention, and Markdown headings. Owner labels are
   generalized through configuration; scientific subject matter is not embedded.
+- `eos_orchestrator.py` provides an optional pure-stdlib outer-loop Watchdog,
+  deterministic conflict adjudicator, and Skeptic QA auditor (`orchestrator.enabled`
+  defaults to `false` in `solo` mode and `true` in `multi_user` mode). It enforces
+  monotonic `min_authority` ceilings (`Master -> Parent -> Project`), cycle/depth
+  termination at the Root Human Owner Inbox, unconditional bypass of non-delegable
+  Root Human Escapes, and strict non-nested lock ordering (`board_lock` is never nested
+  with `epic_lock`).
 
 ## Extending EOS
 

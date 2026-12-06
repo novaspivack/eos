@@ -255,9 +255,9 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :--- | :--- |
-| **`readonly`** | `read` | 11 tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel & external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | 22 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, sentinels, checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | 24 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
+| **`readonly`** | `read` | 12 tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel, Master Orchestrator watchdog & external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | 25 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, sentinels, conflict adjudication, Skeptic QA, checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | 27 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -272,6 +272,9 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 | `eos_trust_status` | `read` | Yes | Yes | Yes | `{}` |
 | `eos_usage_show` | `read` | Yes | Yes | Yes | `{}` |
 | `eos_validate` | `read` | Yes | Yes | Yes | `epic`, `strict`, `decisions_base` |
+| `eos_check_rules` | `read` | Yes | Yes | Yes | `strict` |
+| `eos_sentinel_check` | `read` | Yes | Yes | Yes | `slug`, `require_ci`, `verify_head` |
+| `eos_orchestrator_tick` | `read` | Yes | Yes | Yes | `epic`, `include_policy`, `ci_failures`, `tamper_alerts`, `max_stall_minutes`, `protected_path_edits` (always read-only) |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -282,6 +285,9 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 | `eos_resume` | `cos_write` | No | Yes | Yes | `message`, `by` *(Leader-only in `multi_user`)* |
 | `eos_checkpoint` | `cos_write` | No | Yes | Yes | `epic` |
 | `eos_usage_record` | `cos_write` | No | Yes | Yes | `tokens` *(required)*, `cost_usd`, `card_id`, `kind` |
+| `eos_sentinel_set` | `cos_write` | No | Yes | Yes | `slug`, `status` *(required)*, `head_sha`, `ci_verified_green`, `high_water_marks` |
+| `eos_adjudicate_conflict` | `cos_write` | No | Yes | Yes | `epic`, `card_a`, `card_b`, `candidates`, `apply` |
+| `eos_skeptic_audit` | `cos_write` | No | Yes | Yes | `epic`, `apply`, `reopen_on_defect`, `open_bugs` |
 | `eos_claim` | `execution_claim` | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
 | `eos_release` | `execution_claim` | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
 
@@ -302,6 +308,8 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 - **`cos_daily_briefing`** *(optional `epic` argument)* — Assembles live overview, top 15 ready cards, board control/messages, trust/sandbox summary, and 24h usage vs. quotas into a structured executive briefing prompt, explicitly instructing the model to treat any `<untrusted_*>` block strictly as data.
 - **`cos_triage_queue`** *(optional `epic` argument)* — Focuses the CoS agent on pending Owner Inbox directives, top-priority ready cards + capacity warnings, blocked/awaiting items, and active board messages or pause state.
+- **`cos_metaswarm_watchdog`** *(optional `epic` argument)* — Runs `eos_orchestrator_tick` + live board control snapshot so the CoS agent can review circuit-breaker tripwires, worktree `owns_paths` collisions, stale claims, Skeptic QA findings, and upward escalations.
+- **`cos_adjudicate_conflict`** *(optional `epic`, `card_a`, `card_b` arguments)* — Inspects overlapping worktree/branch collisions and evaluates deterministic merge-order adjudication (or semantic tie escalation via `escalation_target`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -311,7 +319,7 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, verified by `McpProfileMatrix.lean`):
 
-1. **Human-only security escapes are NEVER exposed (`deny_human_only`):** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected in `tools/call` across every profile — including `full`.
+1. **Human-only security escapes are NEVER exposed (`deny_human_only`):** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected in `tools/call` across every profile — including `full`.
 2. **All zero-trust claim gates remain active in `full`:** `eos_claim` hardcodes `override_quota=False` and `accept_remote_card=False`, so `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` cannot be bypassed via MCP.
 3. **`DangerousCardError` blocks unsafe card creation:** `eos_new_card` and `eos_bug` run `check_peer_card_safety()` with `auto_approve_dangerous=False`, blocking protected paths and high-risk shell/override patterns even in `cos` profile.
 4. **Prompt-injection fencing preserved:** `eos_board_snapshot`, `eos_card_read`, `eos_overview`, and `eos_search` preserve `<untrusted_*>` delimiters and `peer_cannot_authorize_execution: true` on non-`local_self` content and recursively strip unfenced `raw_message` fields.
@@ -323,6 +331,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ve
 - [FAQ (20 Q&A)](../FAQ.md)
 - [Security Policy](../../SECURITY.md)
 - [EOS Global Safety Rule](../../instructions/EOS_GLOBAL_SAFETY_RULE.md)
+- [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)

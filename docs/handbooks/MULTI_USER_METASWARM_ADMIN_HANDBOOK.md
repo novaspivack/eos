@@ -129,6 +129,14 @@ When `team.require_signed_board: true` is set (or when `eos/allowed_signers` exi
 
 ### 4. Validate and Commit Configuration
 
+In `multi_user` mode, the **Metaswarm Master Orchestrator** (`orchestrator.enabled`) defaults to **`true`** with conservative safe defaults (`leader_type: human`, `escalation_target: human`, `max_escalation_depth: 3`), monotonically capped by each participant's `~/.eos/master_policy.yaml` so no project config can widen personal safety ceilings or delegate Root Human Escapes (`team kick`, `team leave`, `accept-application`, `decline-application`, `trust revoke`, `allow-unsandboxed`). Set `orchestrator: {enabled: false}` as a 1-switch kill-switch if you want to disable outer-loop ticks. See [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
+
+Run strict validation and inspect the resolved monotonic policy before committing:
+
+```sh
+python3 eos/epic.py orchestrator policy --json
+```
+
 ```sh
 python3 eos/epic.py validate --strict --epic specs/<ACTIVE_EPIC>
 git add eos/eos_repo_config.yaml eos/allowed_signers

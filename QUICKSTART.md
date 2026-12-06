@@ -137,6 +137,7 @@ Paste the generated block into your **user** MCP client config (never commit a r
 }
 ```
 
-- **Profiles:** `readonly` (status/search/verify only), `cos` *(default — carding tasks/bugs/comments, Owner Inbox directives, Board posts, pause/resume, checkpoints)*, or `full` (adds `eos_claim` / `eos_release` with all zero-trust gates enforced). Human-only security escapes (`trust allow-unsandboxed`, `--allow-protected-paths`, `--override-quota`) are never exposed over MCP.
+- **Profiles:** `readonly` (status/search/verify/watchdog tick only), `cos` *(default — carding tasks/bugs/comments, Owner Inbox directives, Board posts, pause/resume, sentinels, conflict adjudication, Skeptic QA, checkpoints)*, or `full` (adds `eos_claim` / `eos_release` with all zero-trust gates enforced). Human-only security escapes (`trust allow-unsandboxed`, `--allow-protected-paths`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`) are never exposed over MCP.
+- **Outer-loop Master Orchestrator:** Run `python3 eos/epic.py orchestrator status | policy | tick | adjudicate | skeptic` (zero-overhead `enabled: false` default in `solo` mode; `enabled: true` by default in `multi_user` mode, bounded monotonically by `~/.eos/master_policy.yaml`). See [docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 See [docs/FAQ.md](docs/FAQ.md), [docs/handbooks/README.md](docs/handbooks/README.md), [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) for full details.

@@ -358,6 +358,7 @@ Manage existing sentinels with `python3 eos/epic.py sentinel list` and `python3 
 - [ ] Every claimed card declares bounded `--owns-paths` (and uses a separate `git worktree` + `--branch` whenever running concurrent builds, tests, or commits).
 - [ ] Workers inside a single IDE swarm stay on their native IDE board and never write `_eos/**` or `eos/**`.
 - [ ] `eos/epic.py checkpoint --epic <EPIC>` runs on `main` after merging feature branches.
+- [ ] Optional Master Orchestrator: `orchestrator.enabled` defaults to **`false`** in `solo` mode (zero overhead). Add `orchestrator: {enabled: true}` in `eos/eos_repo_config.yaml` for multi-worktree/overnight watchdogs (`epic.py orchestrator tick | adjudicate | skeptic`), bounded monotonically by `~/.eos/master_policy.yaml` — see [METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 ### Honest Operational Boundaries
 
@@ -371,6 +372,7 @@ Manage existing sentinels with `python3 eos/epic.py sentinel list` and `python3 
 - [EOS Vocabulary](../VOCABULARY.md)
 - [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
 - [30-Second Collision Lab](../../examples/collision-lab/README.md)
+- [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)
