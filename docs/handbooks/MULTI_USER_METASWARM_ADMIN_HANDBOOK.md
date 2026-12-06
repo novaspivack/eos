@@ -377,6 +377,15 @@ Teams needing millisecond cross-host sync (e.g., Redis, NATS, or an internal HTT
 
 Unallowlisted transports fail closed with `BoardPolicyError`.
 
+### Cross-User Rule and Naming Alignment (4-Layer Precedence)
+
+When multiple contributors bring different personal IDE rules (`~/.cursor/`, `~/.claude/`, `~/.gemini/`), EOS prevents cross-user schema drift via a strict 4-layer precedence order:
+
+1. **Local Host Safety:** A contributor's own zero-trust protections (`~/.eos/bin/eos`, `verify-repo --strict`, container sandbox, `DangerousCardError`, local SETI@home quotas) always win on their own machine.
+2. **EOS Mechanical Invariants:** `epic.py` and `validate --strict` reject incompatible card IDs (`CARD_ID_RE`), decision IDs (`D-YYYYMMDD-NN`), edited past decisions, or missing fields mechanically — a teammate's personal rule cannot corrupt the repo's EOS graph.
+3. **Shared Repo Contract:** Committed `eos/eos_repo_config.yaml`, `AGENTS.md`, `_eos/EPIC.md`, and `_eos/DECISIONS.md` define one team-wide epic/spec naming and workflow contract (defaulting to unique-keyed `EPIC_<EEE>_<XXX>` / `<EEE>_<NNN>_<XXX>_<NAME>.md` for new work).
+4. **Personal User Rules:** Personal ergonomics apply only where they do not conflict with Layers 1–3; agents flag any clash immediately with a recommended resolution instead of silently diverging.
+
 ### Further Reading
 
 - [Security Model](../../SECURITY.md)

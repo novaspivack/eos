@@ -30,16 +30,17 @@ When installing EOS into a repository, replace these placeholders in your projec
 
 ### Rule Precedence, Conflict Detection & Coexisting With External Agentic Memory
 
-Your repository's existing rules (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `docs/000.*`, and global user rules) remain **sovereign** — EOS never silently overwrites or deletes them. However, overlapping or contradictory rules cause silent drift and broken coordination.
+To keep solo repos flexible and multi-user Metaswarms collision-free, EOS follows a clear **4-Layer Precedence Stack** (highest priority first):
 
-- **Active Conflict Detection (On Adoption & Ongoing):** Whenever you onboard EOS into a repo, review instruction files, or notice **at any point during work** that an existing user/repo rule conflicts or overlaps ambiguously with EOS rules — for example:
-  - A rule telling agents to track live task checkboxes in `ROADMAP.md` / `TODO.md` (clashes with `_eos/work/<ID>.md` single-source-of-truth),
-  - A rule allowing in-place rewrites of `DECISIONS.md` (clashes with append-only `DECISIONS.md` enforced by `validate --strict`),
-  - A rule instructing agents to edit files directly without `claim`/`owns_paths` locks or to run `git add -A` in multi-agent sessions, or
-  - A competing spec/card naming scheme or external tracker rule —
+1. **Local Host Safety (Personal Sovereignty):** A contributor's own zero-trust protections (`~/.eos/bin/eos`, `verify-repo --strict`, mandatory joiner OCI sandbox, `DangerousCardError`, local SETI@home quotas) **always** protect their own machine and can never be weakened by any repo rule.
+2. **EOS Mechanical Invariants (Non-Negotiable Schema & Locks):** Enforced directly by `epic.py` and `validate --strict` — card IDs (`CARD_ID_RE`, e.g. `S1-01`, `BUG-04`, `CRM-12`), append-only decision IDs (`D-YYYYMMDD-NN`), required card fields, POSIX `flock`, `claim_epoch` / `expected_queue_rev` CAS, `owns_paths` reservations, and `<untrusted_peer_content>` fencing. Neither personal rules nor repo prose can override these; incompatible IDs or mutations are mechanically rejected so one user cannot corrupt another's graph.
+3. **Shared Repository Contract (Team-Wide Inside This Repo):** Committed in Git (`eos/eos_repo_config.yaml`, repo `AGENTS.md` / `CLAUDE.md`, `_eos/EPIC.md` standing rules, `_eos/DECISIONS.md`). In a multi-user Metaswarm, **all participants follow the repository's single committed contract** for epic/spec naming, workflow gates, and Git conventions. Legacy PRDs/RFCs/ADRs stay in place (`spec: [...]`), while **new epics and specs** should use unique-keyed naming (`EPIC_<EEE>_<XXX>` + `<EEE>_<NNN>_<XXX>_<NAME>.md`) — if a repo's legacy naming lacks unique keys across branches, flag the collision risk and recommend adopting EOS's unique-keyed scheme for new work.
+4. **Personal / Global User Rules:** User-local IDE preferences (tone, editor ergonomics, personal external agentic memory) apply everywhere they do **not** conflict with Layers 1–3.
+
+- **Active Conflict Detection (On Adoption, Across Users & Ongoing):** Whenever you onboard EOS into a repo, join a multi-user Metaswarm, or notice **at any point during work** that a user's personal or repo rule conflicts with Layers 2–3 (for example: incompatible card/spec numbering, tracking live task checkboxes in `ROADMAP.md` / `TODO.md`, editing append-only `DECISIONS.md` in place, bypassing `claim`/`owns_paths`, running `git add -A` in multi-agent sessions, or duplicating live repo state into an external agentic memory):
   **do NOT silently pick one side or rewrite the user's rules.** Instead:
-  1. **Raise the exact conflict to the user** (quoting both rules and explaining the concrete clash).
-  2. **Propose a recommended resolution** (alongside clean alternatives — e.g., delegating repo task/decision state to EOS while keeping all user coding/style/security rules, or adapting `eos_repo_config.yaml`).
+  1. **Raise the exact conflict to the user** (quoting both rules and explaining the concrete clash or cross-user collision risk).
+  2. **Propose a recommended resolution** (insisting on Layer 2 EOS mechanical IDs/invariants and Layer 3 shared repo contract inside the repo, while keeping the user's non-conflicting personal rules intact).
   3. **Ask for explicit user approval** before editing either rule file, and record the settled boundary so future sessions never hit the ambiguity again.
 - **Coexisting With an External Agentic Memory:** If the user already runs a separate agentic memory system (e.g., Mem0, Letta/MemGPT, Zep/Graphiti, Obsidian/Notion MCP, OpenClaw/Claude memory files), **split responsibilities cleanly rather than duplicating live state**:
   - **EOS (`_eos/` + streams)** is the single source of truth for **repo-scoped operational state** (epics, cards, live status, claims, `DECISIONS.md`, hash-bound evidence, and project streams).
