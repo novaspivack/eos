@@ -734,8 +734,10 @@ def test_p1_01_revoked_member_cannot_apply_accept_or_replay_invites(tmp_path: Pa
     subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
 
     alice_repo = _make_community_repo(tmp_path, "alice_checkout", applications_enabled=True, multi_user=True)
+    _git(alice_repo, "branch", "-M", "main")
     _git(alice_repo, "remote", "add", "origin", str(bare))
     _git(alice_repo, "push", "-u", "origin", "main")
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD", "refs/heads/main"], check=True, capture_output=True)
 
     checkout_a = tmp_path / "checkout_a"
     subprocess.run(["git", "clone", str(bare), str(checkout_a)], check=True, capture_output=True)
