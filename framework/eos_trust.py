@@ -117,7 +117,7 @@ _BIDI_OR_TAG_RE = re.compile(
 )
 
 _HOST_SENSITIVE_MOUNT_RE = re.compile(
-    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\})?(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos)(?:/|\\|\"|'|\s|$)"
+    r"(?:~|\$HOME|\$\{HOME\}|\$\{localEnv:HOME\})?(?:/|\\)\.(?:ssh|aws|gnupg|kube|config|eos)(?:/|\\|,|;|:|\"|'|\s|$)"
     r"|/var/run/docker\.sock",
     re.IGNORECASE,
 )
@@ -349,7 +349,7 @@ def detect_git_origin_url(repo_root: Path | str) -> str:
             except OSError:
                 pass
         if cfg_file.is_file():
-            cp = configparser.ConfigParser(interpolation=None)
+            cp = configparser.ConfigParser(interpolation=None, strict=False)
             try:
                 cp.read_string(cfg_file.read_text(encoding="utf-8", errors="replace"))
                 for sec in cp.sections():
@@ -367,7 +367,7 @@ def _scan_git_config_traps(repo_root: Path, critical: list[str], warnings: list[
     cfg_path = git_dir / "config"
     if cfg_path.is_file():
         raw = cfg_path.read_text(encoding="utf-8", errors="replace")
-        cp = configparser.ConfigParser(interpolation=None)
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
         try:
             cp.read_string(raw)
             for sec in cp.sections():
@@ -391,6 +391,16 @@ def _scan_git_config_traps(repo_root: Path, critical: list[str], warnings: list[
                             warnings.append(f".git/config defines shell alias {opt!r}")
         except configparser.Error:
             warnings.append(".git/config could not be parsed cleanly for hook/filter audit")
+            # Fail-closed raw-line fallback so malformed/hand-crafted configs cannot evade critical detection
+            for raw_line in raw.splitlines():
+                stripped = raw_line.strip()
+                if not stripped or stripped.startswith(("#", ";")) or "=" not in stripped:
+                    continue
+                k, v = [part.strip() for part in stripped.split("=", 1)]
+                kl = k.lower()
+                if kl in ("hookspath", "fsmonitor", "sshcommand", "gitproxy", "clean", "smudge", "process", "textconv", "driver"):
+                    if v and v.lower() not in ("false", "none") and not v.startswith("git-lfs "):
+                        critical.append(f".git/config sets {k}={v!r} (raw-line fallback host command execution trap)")
 
     gitmodules = repo_root / ".gitmodules"
     if gitmodules.is_file():

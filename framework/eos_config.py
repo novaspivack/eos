@@ -446,13 +446,32 @@ ROLE_AUTHORITY_RANK = {
     "observer": 0,
     "unknown": -1,
 }
-DEFAULT_PROTECTED_PATHS = (
-    "eos/**",
-    ".github/**",
-    "AGENTS.md",
-    "CLAUDE.md",
-    ".cursor/rules/**",
-)
+try:
+    from eos_security import DEFAULT_PROTECTED_PATHS as DEFAULT_PROTECTED_PATHS  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from .eos_security import DEFAULT_PROTECTED_PATHS as DEFAULT_PROTECTED_PATHS
+    except ImportError:
+        DEFAULT_PROTECTED_PATHS = (
+            "eos/**",
+            ".github/**",
+            ".git/**",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+            ".cursorrules",
+            ".windsurfrules",
+            ".clinerules",
+            ".cursor/**",
+            ".vscode/**",
+            ".devcontainer/**",
+            ".mcp.json",
+            ".gemini/**",
+            ".claude/**",
+            ".codex/**",
+            ".env",
+            ".env.*",
+        )
 
 MESSAGING_POLICY_MATRIX: dict[tuple[str, str, bool], str] = {
     ("leader", "all_authorized", True): "approved",
