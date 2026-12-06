@@ -1,0 +1,45 @@
+{
+  "name": "EOS Zero-Trust Metaswarm Sandbox",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "remoteUser": "eosuser",
+  "containerUser": "eosuser",
+  "capDrop": [
+    "ALL"
+  ],
+  "securityOpt": [
+    "no-new-privileges:true"
+  ],
+  "runArgs": [
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=256",
+    "--tmpfs",
+    "/tmp:rw,noexec,nosuid,size=512m",
+    "--network=none",
+    "--cpus=4",
+    "--memory=8g"
+  ],
+  "containerEnv": {
+    "HOME": "/workspace/.eos-local/sandbox-home",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4",
+    "VECLIB_MAXIMUM_THREADS": "4",
+    "NUMEXPR_NUM_THREADS": "4",
+    "RAYON_NUM_THREADS": "4",
+    "GOMAXPROCS": "4",
+    "JULIA_NUM_THREADS": "4",
+    "CMAKE_BUILD_PARALLEL_LEVEL": "4",
+    "PYTEST_XDIST_AUTO_NUM_WORKERS": "4",
+    "EOS_OFFERED_CPU_CORES": "4",
+    "EOS_OFFERED_RAM_GB": "8",
+    "EOS_MAX_SUBAGENTS": "2"
+  },
+  "mounts": []
+}

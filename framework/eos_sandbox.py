@@ -1,0 +1,502 @@
+"""Zero-trust container sandbox builder, thread-throttle mapper, and DevContainer
+generator for multi-user EOS Metaswarms (EPIC_006_TRB).
+
+Pure Python 3.10+ stdlib + sibling ``_atomic``, ``eos_device``, and ``eos_trust`` only.
+
+Design invariants:
+- Never passes ``shell=True`` to ``subprocess``.
+- Never mounts host ``$HOME``, ``~/.ssh``, cloud credentials, or ``docker.sock``.
+- Derives kernel CFS CPU/RAM caps (``--cpus``, ``--memory``) and thread-pool
+  environment throttles from the user's effective device profile so even
+  hardcoded ``multiprocessing.Pool(N)`` or BLAS workloads cannot starve the host.
+- Relies strictly on ``eos_trust.detect_sandbox_environment()`` (OS/kernel and
+  root-owned markers, never unprivileged env vars) for sandbox verification.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shlex
+import shutil
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+try:
+    from _atomic import atomic_write_text
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_text
+
+try:
+    import eos_device
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_device  # type: ignore[no-redef]
+
+try:
+    import eos_trust
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_trust  # type: ignore[no-redef]
+
+SANDBOX_IMAGE = "eos-zero-trust-sandbox:0.8"
+
+_UNSAFE_MOUNT_CHARS: tuple[str, ...] = ("\x00", "\n", "\r", ",")
+
+_CPU_THROTTLE_ENV_KEYS: tuple[str, ...] = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "RAYON_NUM_THREADS",
+    "GOMAXPROCS",
+    "JULIA_NUM_THREADS",
+    "CMAKE_BUILD_PARALLEL_LEVEL",
+    "PYTEST_XDIST_AUTO_NUM_WORKERS",
+    "EOS_OFFERED_CPU_CORES",
+)
+
+_CLOUD_AGENT_ENV_HINTS: tuple[tuple[str, str], ...] = (
+    ("CODESPACES", "github-codespaces"),
+    ("CURSOR_AGENT", "cursor-cloud-agent"),
+    ("GROK_BUILD", "grok-build-cloud"),
+    ("CODEX_SANDBOX", "openai-codex-cloud"),
+    ("OPENAI_CODEX", "openai-codex-cloud"),
+    ("RAILWAY_ENVIRONMENT", "railway"),
+    ("KUBERNETES_SERVICE_HOST", "kubernetes"),
+    ("REMOTE_CONTAINERS", "devcontainer"),
+)
+
+
+def _extract_positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value > 0 else None
+
+
+def _extract_non_negative_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value >= 0 else None
+
+
+def _format_positive_ram_gb(value: Any) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    num = float(value)
+    if not math.isfinite(num) or num <= 0.0:
+        return None
+    if isinstance(value, int) or num.is_integer():
+        return str(int(num))
+    return f"{round(num, 2):g}"
+
+
+def _reject_unsafe_chars(text: str, label: str) -> str:
+    for ch in _UNSAFE_MOUNT_CHARS:
+        if ch in text:
+            raise ValueError(f"{label} contains unsafe mount/argument character {ch!r}")
+    return text
+
+
+def _validate_repo_root(repo_root: Path | str) -> Path:
+    if repo_root is None:
+        raise ValueError("repo_root must not be None")
+    raw = str(repo_root)
+    if not raw.strip():
+        raise ValueError("repo_root must not be empty")
+    _reject_unsafe_chars(raw, "repo_root")
+    resolved = Path(raw).expanduser().resolve()
+    _reject_unsafe_chars(str(resolved), "resolved repo_root")
+    if not resolved.exists():
+        raise FileNotFoundError(f"Repository root does not exist: {resolved}")
+    if not resolved.is_dir():
+        raise NotADirectoryError(f"Repository root is not a directory: {resolved}")
+    return resolved
+
+
+def _validate_cli_token(value: str, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+    token = value.strip()
+    _reject_unsafe_chars(token, label)
+    if any(ch.isspace() for ch in token):
+        raise ValueError(f"{label} must not contain whitespace: {token!r}")
+    if token.startswith("-"):
+        raise ValueError(f"{label} must not start with '-': {token!r}")
+    return token
+
+
+def _normalize_command(command: Sequence[str] | str | None) -> list[str]:
+    if command is None:
+        return []
+    if isinstance(command, str):
+        parts = shlex.split(command)
+    elif isinstance(command, Sequence) and not isinstance(command, (bytes, bytearray)):
+        parts = [str(part) for part in command]
+    else:
+        raise TypeError("command must be a sequence of strings, a string, or None")
+    for part in parts:
+        if "\x00" in part:
+            raise ValueError("command arguments must not contain NUL bytes")
+    return parts
+
+
+def build_resource_throttle_env(profile: dict[str, Any] | None) -> dict[str, str]:
+    """Map device-profile CPU, RAM, and subagent caps to thread-pool env vars."""
+    if not isinstance(profile, dict):
+        return {}
+    env: dict[str, str] = {}
+
+    cores = _extract_positive_int(profile.get("cpu_cores"))
+    if cores is not None:
+        cores_str = str(cores)
+        for key in _CPU_THROTTLE_ENV_KEYS:
+            env[key] = cores_str
+
+    ram_str = _format_positive_ram_gb(profile.get("ram_gb"))
+    if ram_str is not None:
+        env["EOS_OFFERED_RAM_GB"] = ram_str
+
+    max_subagents = _extract_non_negative_int(profile.get("max_subagents_per_card"))
+    if max_subagents is not None:
+        env["EOS_MAX_SUBAGENTS"] = str(max_subagents)
+
+    return env
+
+
+def build_docker_run_args(
+    repo_root: Path | str,
+    command: Sequence[str] | str | None = None,
+    *,
+    profile: dict[str, Any] | None = None,
+    interactive: bool = True,
+    network: str = "none",
+    image: str = SANDBOX_IMAGE,
+) -> list[str]:
+    """Construct a hardened ``docker run`` argv list without ``shell=True`` or host secret mounts."""
+    resolved_root = _validate_repo_root(repo_root)
+    net_token = _validate_cli_token(network, "network")
+    image_token = _validate_cli_token(image, "image")
+    cmd_parts = _normalize_command(command)
+
+    eff_profile = (
+        dict(profile)
+        if isinstance(profile, dict)
+        else eos_device.load_effective_device_profile(resolved_root, allow_detect=False)
+    )
+
+    args: list[str] = ["docker", "run", "--rm"]
+    if interactive:
+        args.extend(["-i", "-t"])
+
+    args.extend(
+        [
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--pids-limit=256",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=512m",
+            "--workdir",
+            "/workspace",
+            "--mount",
+            f"type=bind,src={resolved_root},dst=/workspace",
+        ]
+    )
+
+    trusted_dir = eos_trust.global_eos_home() / "trusted"
+    if trusted_dir.is_dir() and not trusted_dir.is_symlink():
+        trusted_resolved = str(trusted_dir.resolve())
+        _reject_unsafe_chars(trusted_resolved, "trusted_dir")
+        args.extend(
+            [
+                "--mount",
+                f"type=bind,src={trusted_resolved},dst=/opt/eos-trusted,readonly",
+            ]
+        )
+
+    cores = _extract_positive_int(eff_profile.get("cpu_cores"))
+    if cores is not None:
+        args.append(f"--cpus={cores}")
+
+    ram_str = _format_positive_ram_gb(eff_profile.get("ram_gb"))
+    if ram_str is not None:
+        args.append(f"--memory={ram_str}g")
+
+    args.extend(["-e", "HOME=/workspace/.eos-local/sandbox-home"])
+    for key, val in build_resource_throttle_env(eff_profile).items():
+        args.extend(["-e", f"{key}={val}"])
+
+    args.append(f"--network={net_token}")
+    args.append(image_token)
+    args.extend(cmd_parts)
+    return args
+
+
+def build_local_nice_command(
+    command: Sequence[str] | str,
+    *,
+    profile: dict[str, Any] | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """Build a lowered-priority ``nice -n 10`` argv and throttled env for opted-out host runs."""
+    cmd_parts = _normalize_command(command)
+    if not cmd_parts:
+        raise ValueError("command must not be empty")
+    merged_env = dict(os.environ)
+    merged_env.update(build_resource_throttle_env(profile))
+    return (["nice", "-n", "10", *cmd_parts], merged_env)
+
+
+def _render_devcontainer_dockerfile() -> str:
+    return (
+        "# Auto-generated by eos_sandbox.write_safe_devcontainer()\n"
+        "# Zero-Trust Metaswarm container: non-root eosuser, root-owned marker, zero host secrets.\n"
+        "FROM python:3.12-slim\n\n"
+        "ENV PYTHONDONTWRITEBYTECODE=1 \\\n"
+        "    PYTHONUNBUFFERED=1 \\\n"
+        "    HOME=/workspace/.eos-local/sandbox-home\n\n"
+        "RUN apt-get update \\\n"
+        "    && apt-get install -y --no-install-recommends git ca-certificates bash \\\n"
+        "    && rm -rf /var/lib/apt/lists/* \\\n"
+        "    && pip install --no-cache-dir PyYAML \\\n"
+        "    && useradd --create-home --shell /bin/bash eosuser \\\n"
+        "    && touch /.eos-sandbox-verified \\\n"
+        "    && chmod 0444 /.eos-sandbox-verified \\\n"
+        "    && mkdir -p /workspace \\\n"
+        "    && chown eosuser:eosuser /workspace\n\n"
+        "USER eosuser\n"
+        "WORKDIR /workspace\n"
+        'CMD ["/bin/bash"]\n'
+    )
+
+
+def write_safe_devcontainer(
+    repo_root: Path | str,
+    *,
+    profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Atomically write a hardened DevContainer config under ``.eos-local/devcontainer/``."""
+    resolved_root = _validate_repo_root(repo_root)
+    eff_profile = (
+        dict(profile)
+        if isinstance(profile, dict)
+        else eos_device.load_effective_device_profile(resolved_root, allow_detect=False)
+    )
+
+    run_args: list[str] = [
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=256",
+        "--tmpfs",
+        "/tmp:rw,noexec,nosuid,size=512m",
+        "--network=none",
+    ]
+    cores = _extract_positive_int(eff_profile.get("cpu_cores"))
+    if cores is not None:
+        run_args.append(f"--cpus={cores}")
+    ram_str = _format_positive_ram_gb(eff_profile.get("ram_gb"))
+    if ram_str is not None:
+        run_args.append(f"--memory={ram_str}g")
+
+    container_env: dict[str, str] = {
+        "HOME": "/workspace/.eos-local/sandbox-home",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    container_env.update(build_resource_throttle_env(eff_profile))
+
+    devcontainer_payload: dict[str, Any] = {
+        "name": "EOS Zero-Trust Metaswarm Sandbox",
+        "build": {
+            "dockerfile": "Dockerfile",
+            "context": ".",
+        },
+        "workspaceFolder": "/workspace",
+        "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+        "remoteUser": "eosuser",
+        "containerUser": "eosuser",
+        "capDrop": ["ALL"],
+        "securityOpt": ["no-new-privileges:true"],
+        "runArgs": run_args,
+        "containerEnv": container_env,
+        "mounts": [],
+    }
+
+    dc_dir = resolved_root / ".eos-local" / "devcontainer"
+    dc_json_path = dc_dir / "devcontainer.json"
+    dockerfile_path = dc_dir / "Dockerfile"
+
+    atomic_write_text(
+        dc_json_path,
+        json.dumps(devcontainer_payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        mode=0o644,
+    )
+    atomic_write_text(
+        dockerfile_path,
+        _render_devcontainer_dockerfile(),
+        encoding="utf-8",
+        mode=0o644,
+    )
+
+    return {
+        "ok": True,
+        "devcontainer_dir": str(dc_dir),
+        "devcontainer_json": str(dc_json_path),
+        "dockerfile": str(dockerfile_path),
+        "remote_user": "eosuser",
+        "marker_path": str(eos_trust.SANDBOX_MARKER_PATH),
+        "run_args": run_args,
+        "container_env": container_env,
+        "profile_caps": {
+            "cpu_cores": cores,
+            "ram_gb": eff_profile.get("ram_gb"),
+            "max_tier": eff_profile.get("max_tier") or "unrestricted",
+            "max_subagents_per_card": eff_profile.get("max_subagents_per_card"),
+        },
+    }
+
+
+def _probe_docker_cli_and_daemon() -> dict[str, Any]:
+    docker_cli = shutil.which("docker")
+    daemon_running = False
+    server_version: str | None = None
+    if docker_cli:
+        try:
+            proc = subprocess.run(
+                [docker_cli, "info", "--format", "{{.ServerVersion}}"],
+                capture_output=True,
+                text=True,
+                timeout=1,
+                check=False,
+            )
+            if proc.returncode == 0:
+                daemon_running = True
+                ver = proc.stdout.strip()
+                server_version = ver or None
+        except (OSError, subprocess.SubprocessError):
+            daemon_running = False
+    return {
+        "cli_available": bool(docker_cli),
+        "cli_path": docker_cli,
+        "daemon_running": daemon_running,
+        "server_version": server_version,
+    }
+
+
+def _detect_cloud_agent_hints(is_sandboxed: bool) -> list[str]:
+    if not is_sandboxed:
+        return []
+    hints: list[str] = []
+    for env_key, label in _CLOUD_AGENT_ENV_HINTS:
+        val = os.environ.get(env_key, "").strip()
+        if val and val.lower() not in ("0", "false", "no"):
+            if label not in hints:
+                hints.append(label)
+    return hints
+
+
+def sandbox_status(repo_root: Path | str) -> dict[str, Any]:
+    """Return combined sandbox environment, Docker availability, device caps, and throttle env."""
+    resolved_root = _validate_repo_root(repo_root)
+    sandbox_env = eos_trust.detect_sandbox_environment()
+    is_sandboxed = bool(sandbox_env.get("is_sandboxed"))
+    docker_info = _probe_docker_cli_and_daemon()
+    profile = eos_device.load_effective_device_profile(resolved_root, allow_detect=False)
+    throttle_env = build_resource_throttle_env(profile)
+    policy = eos_trust.load_local_trust_policy(resolved_root)
+    trusted_dir = eos_trust.global_eos_home() / "trusted"
+
+    return {
+        "repo_root": str(resolved_root),
+        "image": SANDBOX_IMAGE,
+        "sandbox": sandbox_env,
+        "is_sandboxed": is_sandboxed,
+        "in_oci_container": is_sandboxed,
+        "cloud_agent_hints": _detect_cloud_agent_hints(is_sandboxed),
+        "docker": docker_info,
+        "effective_profile": profile,
+        "throttle_env": throttle_env,
+        "policy": policy,
+        "devcontainer_configured": (
+            resolved_root / ".eos-local" / "devcontainer" / "devcontainer.json"
+        ).is_file(),
+        "trusted_runtime_path": str(trusted_dir.resolve()) if trusted_dir.is_dir() else None,
+    }
+
+
+def format_sandbox_status(status: dict[str, Any]) -> str:
+    """Format ``sandbox_status()`` output for human-readable CLI display."""
+    sb = status.get("sandbox") if isinstance(status.get("sandbox"), dict) else {}
+    reasons = sb.get("reasons") if isinstance(sb.get("reasons"), list) else []
+    docker = status.get("docker") if isinstance(status.get("docker"), dict) else {}
+    prof = status.get("effective_profile") if isinstance(status.get("effective_profile"), dict) else {}
+    throttle = status.get("throttle_env") if isinstance(status.get("throttle_env"), dict) else {}
+    hints = status.get("cloud_agent_hints") if isinstance(status.get("cloud_agent_hints"), list) else []
+
+    docker_state = (
+        f"running (server {docker.get('server_version') or 'unknown'})"
+        if docker.get("daemon_running")
+        else ("CLI found, daemon not running" if docker.get("cli_available") else "not installed")
+    )
+    sb_state = "YES (" + ", ".join(str(r) for r in reasons) + ")" if status.get("is_sandboxed") else "NO (bare metal)"
+    lines = [
+        f"EOS Zero-Trust Sandbox Status ({status.get('repo_root', '')})",
+        f"  sandboxed / OCI: {sb_state}",
+        f"  cloud hints:     {', '.join(str(h) for h in hints) if hints else 'none'}",
+        f"  docker:          {docker_state}",
+        f"  default image:   {status.get('image', SANDBOX_IMAGE)}",
+        f"  devcontainer:    {'configured' if status.get('devcontainer_configured') else 'not initialized'}",
+        f"  offered caps:    cpu_cores={prof.get('cpu_cores')}, ram_gb={prof.get('ram_gb')}, max_tier={prof.get('max_tier')}",
+        f"  throttle env:    {len(throttle)} variable(s) active",
+    ]
+    return "\n".join(lines)
+
+
+def run_in_sandbox(
+    repo_root: Path | str,
+    command: Sequence[str] | str | None = None,
+    *,
+    interactive: bool = True,
+    local_nice: bool = False,
+    network: str = "none",
+    image: str = SANDBOX_IMAGE,
+) -> int:
+    """Execute ``command`` (or an interactive shell) inside the container sandbox or ``nice -n 10``."""
+    resolved_root = _validate_repo_root(repo_root)
+    profile = eos_device.load_effective_device_profile(resolved_root, allow_detect=False)
+
+    if local_nice:
+        cmd: Sequence[str] | str | None = command
+        if cmd is None:
+            if not interactive:
+                raise ValueError("command is required for non-interactive local_nice execution")
+            cmd = [os.environ.get("SHELL") or "/bin/sh"]
+        argv, env = build_local_nice_command(cmd, profile=profile)
+        proc = subprocess.run(argv, cwd=str(resolved_root), env=env, check=False)
+        return int(proc.returncode)
+
+    sandbox_home = resolved_root / ".eos-local" / "sandbox-home"
+    sandbox_home.mkdir(parents=True, exist_ok=True)
+    argv = build_docker_run_args(
+        resolved_root,
+        command=command,
+        profile=profile,
+        interactive=interactive,
+        network=network,
+        image=image,
+    )
+    proc = subprocess.run(argv, cwd=str(resolved_root), check=False)
+    return int(proc.returncode)
+
+
+__all__ = [
+    "SANDBOX_IMAGE",
+    "build_docker_run_args",
+    "build_local_nice_command",
+    "build_resource_throttle_env",
+    "format_sandbox_status",
+    "run_in_sandbox",
+    "sandbox_status",
+    "write_safe_devcontainer",
+]
