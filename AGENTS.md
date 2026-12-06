@@ -27,8 +27,29 @@ crash-atomic Markdown updates without implementing and verifying them.
 **Assistant Knowledge & Version Synchronization Rule:** Whenever any EOS feature, CLI
 command, Dashboard control, or coordination safeguard is added or changed, update
 `framework/EOS_ASSISTANT_KNOWLEDGE.md` in the same change and keep `EOS_VERSION`
-(`framework/eos_version.py`), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `CHANGELOG.md`
-strictly synchronized (enforced by pytest).
+(`framework/eos_version.py`), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`,
+`README.md`, and `QUICKSTART.md` strictly synchronized (enforced by pytest).
+
+**Release Process Checklist (Every `vX.Y.Z` Release):**
+1. **Sync all repo version surfaces:** `framework/eos_version.py` (`EOS_VERSION`),
+   `framework/EOS_ASSISTANT_KNOWLEDGE.md` (`**EOS Version:**` and safeguards range),
+   `CHANGELOG.md` (top version heading), `README.md` (What's New header, changelog
+   range, and Release badge), `QUICKSTART.md` (title version), and `docs/VERIFICATION.md`
+   (recorded test/check results).
+2. **Verify locally before pushing:** `python -m pytest -q`,
+   `python scripts/check_eos_invariants.py`,
+   `python scripts/export_eos_tables_to_lean.py --check`,
+   `python framework/epic.py check-rules --strict`,
+   `python framework/epic.py stale --strict`, and
+   `python framework/epic.py validate --strict --epic examples/EPIC_001_DEM`.
+3. **Wait for green GitHub Actions CI, then tag & publish the GitHub Release:**
+   After CI passes on `main`, create an annotated tag (`git tag -a vX.Y.Z <sha> -m "EOS vX.Y.Z"`),
+   push the tag (`git push origin vX.Y.Z`), and publish the matching GitHub Release marked
+   as **Latest** (with maintainer approval).
+4. **Sync Discussions & external surfaces:** Post or update the `Announcements` thread in
+   GitHub Discussions (and mark any superseded pre-release thread as updated with a link to
+   the live release), update any shipped feature request in the community tracker, and run
+   `scripts/install_global.py --upgrade` on maintainer workstations to refresh `~/.eos/trusted/`.
 
 The user controls repository visibility, publication, licensing and external actions.
 Never overwrite existing consuming-project instructions or state during installation.

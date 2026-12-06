@@ -1,6 +1,7 @@
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/novaspivack/eos)](https://github.com/novaspivack/eos/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
 
@@ -585,7 +586,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 EOS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using EOS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, EOS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v1.0.0 (core engine, Dashboard IA & 3-Mode Progress Map, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, composable modules, Community Portal, Master Orchestrator, and native MCP server).
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v1.0.1 (core engine, Dashboard IA & 3-Mode Progress Map, security hardening, queue-sync, formal verification, zero-trust joiner sandboxing, per-card budgets, composable modules, Community Portal, Master Orchestrator, and native MCP server).
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.
