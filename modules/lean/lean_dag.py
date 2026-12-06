@@ -291,6 +291,27 @@ def _strip_lean_lexical(text: str, *, strip_strings: bool) -> str:
                 out.append(" ")
                 i += 1
             continue
+        if ch == "r":
+            prev_ch = text[i - 1] if i > 0 else ""
+            if not (prev_ch and (_IDENT_CHAR_RE.match(prev_ch) or prev_ch == "»")):
+                j = i + 1
+                while j < n and text[j] == "#":
+                    j += 1
+                if j < n and text[j] == '"':
+                    hash_count = j - (i + 1)
+                    close_seq = '"' + ("#" * hash_count)
+                    open_span = text[i : j + 1]
+                    out.append((" " * len(open_span)) if strip_strings else open_span)
+                    i = j + 1
+                    while i < n:
+                        if text.startswith(close_seq, i):
+                            out.append((" " * len(close_seq)) if strip_strings else close_seq)
+                            i += len(close_seq)
+                            break
+                        rc = text[i]
+                        out.append("\n" if rc == "\n" else (" " if strip_strings else rc))
+                        i += 1
+                    continue
         if ch == '"':
             in_string = True
             out.append(" " if strip_strings else '"')
@@ -299,7 +320,7 @@ def _strip_lean_lexical(text: str, *, strip_strings: bool) -> str:
         if ch == "'":
             # Distinguish Lean char literals ('a', '\n', '\"', '\x41', '\u0041') from primed identifiers (x')
             prev_ch = text[i - 1] if i > 0 else ""
-            if not (prev_ch and _IDENT_CHAR_RE.match(prev_ch)):
+            if not (prev_ch and (_IDENT_CHAR_RE.match(prev_ch) or prev_ch == "»")):
                 if nxt == "\\" and i + 2 < n and text[i + 2] != "\n":
                     # Scan escaped char literal up to closing ' on same line
                     j = i + 2
@@ -1159,19 +1180,16 @@ def sync_lean_cards(
         if lf and (c.stage == "LN" or cid.startswith("LN-")):
             existing_by_file_tier[(lf, tier)] = c
 
-    # Ensure existing cards don't violate locked interface invariant
+    # Ensure existing cards don't violate locked interface invariant (all prover tiers)
     locked_pats = configured_locked_patterns(root, locked_paths)
     for cid, c in existing_cards.items():
-        if c.error:
+        if c.error or c.status in ("dropped", "moved"):
             continue
-        if c.stage == "LN" or cid.startswith("LN-"):
-            tier = str(c.meta.get("prover_tier") or "fast").strip().lower()
-            if tier == "fast":
-                for op in c.lst("owns_paths"):
-                    if is_locked_lean_path(op, locked_pats) and not _card_has_decision(c.meta):
-                        raise LeanLockedInterfaceError(
-                            f"Card {cid} owns frozen interface path {op!r} without a human D-YYYYMMDD-NN decision"
-                        )
+        for op in c.lst("owns_paths"):
+            if is_locked_lean_path(op, locked_pats) and not _card_has_decision(c.meta):
+                raise LeanLockedInterfaceError(
+                    f"Card {cid} owns frozen interface path {op!r} without a human D-YYYYMMDD-NN decision"
+                )
 
     mod_order = _toposort_modules(dag.module_imports)
     proof_files: list[LeanFileInfo] = []

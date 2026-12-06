@@ -73,7 +73,7 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
     prover_file_owners: dict[str, list[Any]] = {}
 
     for cid, c in sorted(cards.items()):
-        if getattr(c, "error", None) or not _is_lean_card(c):
+        if getattr(c, "error", None):
             continue
         if c.status in ("dropped", "moved"):
             continue
@@ -85,24 +85,32 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
         is_prover = prover_tier == "fast" or (not prover_tier and "smart-reviewer" not in tags and c.stage == "LN")
 
         # 1. Frozen interface lock enforcement (*Defs.lean, *Stmt.lean, lean.locked_paths)
-        if is_prover:
-            checked_paths = list(c.lst("owns_paths"))
-            if lean_file and lean_file not in checked_paths:
-                checked_paths.append(lean_file)
-            for p in checked_paths:
-                if lean_dag.is_locked_lean_path(p, locked_pats) and not _has_human_decision(c):
-                    rep.errors.append(
-                        f"lean: {cid} targets frozen interface path {p!r} without an explicit human D-YYYYMMDD-NN decision"
-                    )
-            if lean_file and c.status in ("todo", "in_progress", "blocked"):
-                prover_file_owners.setdefault(lean_dag._normalize_rel(lean_file), []).append(c)
+        #    Applies to ALL cards regardless of prover_tier (fast, smart, architect, or non-LN).
+        checked_paths = list(c.lst("owns_paths"))
+        if (is_prover or prover_tier == "architect") and lean_file and lean_file not in checked_paths:
+            checked_paths.append(lean_file)
+        for p in checked_paths:
+            if lean_dag.is_locked_lean_path(p, locked_pats) and not _has_human_decision(c):
+                rep.errors.append(
+                    f"lean: {cid} targets frozen interface path {p!r} without an explicit human D-YYYYMMDD-NN decision"
+                )
+
+        if not _is_lean_card(c):
+            continue
+
+        if is_prover and lean_file and c.status in ("todo", "in_progress", "blocked"):
+            prover_file_owners.setdefault(lean_dag._normalize_rel(lean_file), []).append(c)
 
         # 2. Soundness & anti-vacuity gate on done Lean cards
         if c.status == "done":
             sc = meta.get("sorry_count")
             if isinstance(sc, int) and not isinstance(sc, bool) and sc > 0:
                 rep.errors.append(f"lean: {cid} is marked done but still records sorry_count={sc}")
-            if lean_file:
+            if not lean_file and (c.stage == "LN" or cid.startswith("LN-")) and not _has_human_decision(c):
+                rep.errors.append(
+                    f"lean: {cid} is marked done without a lean_file (or an explicit human D-YYYYMMDD-NN decision)"
+                )
+            elif lean_file:
                 target_path = (repo_root / lean_file).resolve()
                 if not target_path.is_relative_to(repo_root):
                     rep.errors.append(f"lean: {cid} lean_file {lean_file!r} escapes repository root")

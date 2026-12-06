@@ -873,8 +873,11 @@ def _verify_eos_manifest_and_files(
     return (len(critical) == 0, eos_ver)
 
 
+_LEAN_IDENT_CHAR_RE = re.compile(r"[A-Za-z0-9_'\u0370-\u03ff\u1f00-\u1fff»]")
+
+
 def _strip_lean_comments_only(text: str) -> str:
-    """Strip Lean 4 nested ``/- ... -/`` and ``--`` comments while preserving string literals."""
+    """Strip Lean 4 nested ``/- ... -/`` and ``--`` comments while preserving string/char literals."""
     n = len(text)
     out: list[str] = []
     i = 0
@@ -917,11 +920,49 @@ def _strip_lean_comments_only(text: str) -> str:
                 out.append(" ")
                 i += 1
             continue
+        if ch == "r":
+            prev_ch = text[i - 1] if i > 0 else ""
+            if not (prev_ch and _LEAN_IDENT_CHAR_RE.match(prev_ch)):
+                j = i + 1
+                while j < n and text[j] == "#":
+                    j += 1
+                if j < n and text[j] == '"':
+                    hash_count = j - (i + 1)
+                    close_seq = '"' + ("#" * hash_count)
+                    out.append(text[i : j + 1])
+                    i = j + 1
+                    while i < n:
+                        if text.startswith(close_seq, i):
+                            out.append(close_seq)
+                            i += len(close_seq)
+                            break
+                        out.append(text[i])
+                        i += 1
+                    continue
         if ch == '"':
             in_str = True
             out.append(ch)
             i += 1
             continue
+        if ch == "'":
+            prev_ch = text[i - 1] if i > 0 else ""
+            if not (prev_ch and _LEAN_IDENT_CHAR_RE.match(prev_ch)):
+                if nxt == "\\" and i + 2 < n and text[i + 2] != "\n":
+                    j = i + 2
+                    if text[j] == "x" and j + 2 < n:
+                        j += 3
+                    elif text[j] == "u" and j + 4 < n:
+                        j += 5
+                    else:
+                        j += 1
+                    if j < n and text[j] == "'":
+                        out.append(text[i : j + 1])
+                        i = j + 1
+                        continue
+                elif nxt not in ("", "'", "\n") and i + 2 < n and text[i + 2] == "'":
+                    out.append(text[i : i + 3])
+                    i += 3
+                    continue
         out.append(ch)
         i += 1
     return "".join(out)
@@ -977,21 +1018,33 @@ _LEAN_MUTABLE_REFS = frozenset({"main", "master", "head", "develop", "dev", "lat
 _LAKE_LEAN_TRAP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("IO.Process host command execution", re.compile(r"\bIO\.Process\b")),
     ("IO.FS host filesystem access", re.compile(r"\bIO\.FS\b")),
+    ("Lake.proc / proc / spawn host command execution", re.compile(r"\b(?:Lake\.proc|proc|spawn)\b")),
     ("@[extern] FFI native code escape", re.compile(r"@\[[^\]]*\bextern\b")),
+    ("extern_lib native C/FFI library build hook", re.compile(r"\bextern_lib\b")),
     ("precompileModules native shared-library loading", re.compile(r"\bprecompileModules\b")),
+    ("dynlibs native shared-library loading", re.compile(r"\bdynlibs\b")),
+    ("plugins native compiler plugin loading", re.compile(r"\bplugins\b")),
     ("moreLinkArgs linker flag injection", re.compile(r"\bmoreLinkArgs\b")),
+    ("moreLeancArgs C compiler flag injection", re.compile(r"\bmoreLeancArgs\b")),
+    ("moreServerArgs / moreGlobalServerArgs LSP server flag injection", re.compile(r"\b(?:moreServerArgs|moreGlobalServerArgs)\b")),
     ("Lake `script` build-time command hook", re.compile(r"(?m)^\s*(?:private\s+|protected\s+)?script\s+")),
 )
 _LAKE_TOML_TRAP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("IO.Process host command execution", re.compile(r"\bIO\.Process\b")),
     ("IO.FS host filesystem access", re.compile(r"\bIO\.FS\b")),
+    ("Lake.proc / proc / spawn host command execution", re.compile(r"\b(?:Lake\.proc|proc|spawn)\b")),
     ("@[extern] FFI native code escape", re.compile(r"@\[[^\]]*\bextern\b")),
+    ("extern_lib native C/FFI library build hook", re.compile(r"\[\[extern_lib\]\]|\bextern_lib\b")),
     ("precompileModules native shared-library loading", re.compile(r"\bprecompileModules\s*=\s*true\b", re.IGNORECASE)),
+    ("dynlibs native shared-library loading", re.compile(r"\bdynlibs\b")),
+    ("plugins native compiler plugin loading", re.compile(r"\bplugins\b")),
     ("moreLinkArgs linker flag injection", re.compile(r"\bmoreLinkArgs\b")),
+    ("moreLeancArgs C compiler flag injection", re.compile(r"\bmoreLeancArgs\b")),
+    ("moreServerArgs / moreGlobalServerArgs LSP server flag injection", re.compile(r"\b(?:moreServerArgs|moreGlobalServerArgs)\b")),
     ("Lake script build-time command hook", re.compile(r"(?m)^\s*(?:\[\[lean_script\]\]|\[scripts(?:\.|\])|script\s*=)")),
 )
 _LAKE_LEAN_GIT_REQ_RE = re.compile(
-    r"""\brequire\b[^\n;]*?\bfrom\s+git\s+"([^"]+)"(?:\s*@\s*"([^"]*)")?""",
+    r"""\brequire\b(?:(?!\brequire\b)[^;])*?\bfrom\s+git\s+"([^"]+)"(?:\s*@\s*"([^"]*)")?""",
     re.DOTALL,
 )
 
@@ -1062,6 +1115,18 @@ def _scan_lean_traps(repo_root: Path, critical: list[str], warnings: list[str]) 
                         rel in c and "moreLinkArgs" in c for c in critical
                     ):
                         critical.append(f"{rel} sets moreLinkArgs (linker flag injection)")
+                    for toml_key, toml_desc in (
+                        ("extern_lib", "extern_lib native C/FFI library build hook"),
+                        ("dynlibs", "dynlibs native shared-library loading"),
+                        ("plugins", "plugins native compiler plugin loading"),
+                        ("moreLeancArgs", "moreLeancArgs C compiler flag injection"),
+                        ("moreServerArgs", "moreServerArgs LSP server flag injection"),
+                        ("moreGlobalServerArgs", "moreGlobalServerArgs LSP server flag injection"),
+                    ):
+                        if parsed_toml.get(toml_key) and not any(
+                            rel in c and toml_key in c for c in critical
+                        ):
+                            critical.append(f"{rel} sets {toml_key} ({toml_desc})")
                     if (parsed_toml.get("lean_script") or parsed_toml.get("scripts")) and not any(
                         rel in c and "script" in c.lower() for c in critical
                     ):
