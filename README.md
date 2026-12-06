@@ -11,9 +11,9 @@
 
 > [!NOTE]
 > **What's New in v0.7 (`v0.7.0`)**
-> - **Multi-User Metaswarm Security, Local Execution Sovereignty & Signed Sibling Refs (`EPIC_002_SEC`):** Strict plugin/transport allowlists (`.eos-local/policy.json`), path containment, zero-CDN CSP & loopback `Host` DNS-rebinding defense, zero-nested-lock & lock-free Git sync, `CSafeLoader` + zero-subprocess `.git` fast path, ANSI/bidi/Unicode-tag prompt-injection fencing (`<untrusted_*>`), canonical SHA-256 card consent (`epic.py trust approve`), pure-stdlib Device Capacity Profiler (`epic.py device detect|show`, `ready --fit-local`), and SSH-signed sibling refs (`refs/eos/users/<handle>` + `refs/eos/control`) with a fail-safe causal control lattice where Pause always beats concurrent Resume.
+> - **Multi-User Metaswarm Security, Local Execution Sovereignty & Signed Sibling Refs (`EPIC_002_SEC`):** Strict plugin/transport allowlists (`.eos-local/policy.json`), path containment, zero-CDN CSP & loopback `Host` DNS-rebinding defense, zero-nested-lock & lock-free Git sync, `CSafeLoader` + zero-subprocess `.git` fast path, ANSI/bidi/Unicode-tag prompt-injection fencing (`<untrusted_*>`), canonical SHA-256 card consent (`epic.py trust approve`), pure-stdlib Device Capacity Profiler with user-editable offered limits (`epic.py device detect|show`, `ready --fit-local`, Dashboard `POST /api/board/device`), and SSH-signed sibling refs (`refs/eos/users/<handle>` + `refs/eos/control`) with a fail-safe causal control lattice where Pause always beats concurrent Resume.
 > - **Live Kanban Queue-Sync, Pause-Mode Check-Ins, Stall Auto-Reclaim & Serverless Invites (`EPIC_003_SYN`):** Single-lock sparse midpoint Kanban reorder with `expected_queue_rev` 409 CAS, fail-closed `QueuePrecedenceError` (exit `2`) respecting locally-eligible cards, `stat()`-gated `epic.py board watch` (exit `0`/`10`/`11`), multi-user `conflict_held` directive resolution, fail-closed `release`, `claim_epoch` fencing, 4-signal `epic.py reclaim` with policy auto-reclaim & top-of-queue boost for blocking cards, cross-epic `owns_paths`, `epic.py renumber`, archive watermark, and serverless 10-minute expiring Metaswarm invites & Leader kick (`epic.py team invite|join|kick`).
-> - **Dashboard Human Attention Rail, Universal Card Actions, Chronology Timeline, Scaling & Export (`EPIC_004_UXG`):** Asymmetric 2-column Board workspace with pinned Human Attention Inbox, cross-tab unread badge, Moderation Queue, and Identity & Governance modal; universal **Edit Card** (unclaimed), **💬 Message @\<agent\>** / **💬 Discuss on Board**, and persistent **`## Comments`** (`epic.py comment`) across every card view (hover-reveal on Kanban); unified **Chronology** timeline tab (`ET` → `UTC`); Perf-3 per-file `mtime` caches + `ETag`/`304` + `gzip` + `lite` live snapshots; zero-CDN 1-click **Copy Screenshot (PNG)** & uniform **Export ▾** menu on every tab; fork-safe `EOS_MANIFEST.json` upgrade guard & opt-in `epic.py upgrade-check`.
+> - **Dashboard Human Attention Rail, Team Roster, Collapsible Panes, Scaling & Export (`EPIC_004_UXG`):** Split primary/utility header with elevated tabs and per-tab **`▾ Collapse All` / `▸ Expand All`** plus collapsible section toggles across every tab; drag-resizable Kanban columns with instant type-ahead filtering; wider `460px` Epics & Specs explorer with type-ahead and progressive loading; **Decisions & Audit** and **Chronology** (`ET` → `UTC`) with type-ahead filtering and progressive chunk loading; **Board & Presence** with a **Team Members (Humans)** roster (`★ Leader` badge + 1-click `💬 Message @<handle>`), copyable `MSG-... ⧉` IDs & `Reply To` type-ahead, pinned Human Attention Inbox, Moderation Queue, and **Identity & Team Governance** modal (10-minute Leader invites, Kick, Messaging/Auto-Reclaim policies, and user-editable **Local Device Capacity** limits); universal card actions (**Edit Card**, **💬 Message @\<agent\>**, **💬 Discuss on Board**, **`## Comments`**); Perf-3 `mtime` caches + `ETag`/`304` + `gzip` + `lite` live snapshots; zero-CDN **Copy Screenshot (PNG)** & **Export ▾** menu; fork-safe `EOS_MANIFEST.json` upgrade guard & opt-in `epic.py upgrade-check`.
 > - **Formal Verification, AST Ratchets & 6-Coordinator Metaswarm Chaos Suite (`EPIC_005_FVR`):** Dual-config TLA+ / TLC concurrency models (`EOSClaimReorder.tla`, `EOSControlSync.tla`), auto-exported zero-`sorry` Lean 4 finite decision & causal lattice proofs, `<1s` static AST & hygiene ratchets (`scripts/check_eos_invariants.py`), 256-op deterministic chaos fuzzer + Node UI XSS/reducer fuzzer, 6-process OS Metaswarm simulator (`623` ops, `0` violations), and 50-epic / 1,500-card scale benchmarks — all without adding a single external runtime dependency to installed `eos/` copies. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
@@ -43,6 +43,7 @@ Anyone building real software or research projects with AI coding agents (**Anti
 - **Status drift:** Plans live in one Markdown file, checkboxes in another, and chat summaries in a third — until nobody knows what is actually done, blocked, or safe to work on next.
 - **Unverified "done" claims:** Agents mark tasks complete when code changed later or tests were never re-run.
 - **Multi-agent & human collisions:** A human reprioritizes or edits a task while a swarm worker is actively modifying it, or parallel agents overwrite the same tracker file.
+- **Isolated chats & siloed swarms (why Metaswarms matter):** Even inside a single coding app — or across different tools and teammates' machines — independent chats and agent swarms have no native way to talk to one another, negotiate file ownership, pause cleanly, or execute locally as one coordinated team without clobbering each other's work.
 - **Heavyweight tool tax:** External PM tools, cloud databases, and SaaS sync daemons break offline workflows, add latency, and trap your project's state outside Git.
 
 **EOS solves this by turning Git-versioned Markdown & YAML files inside your repository into a strict, self-verifying nervous system.**
@@ -142,11 +143,12 @@ EOS uses a compact vocabulary shared by humans and AI agents:
 | Capability | How EOS Handles It |
 | :--- | :--- |
 | **Zero Database, Zero Lock-In** | Pure Python 3.10+ stdlib + `PyYAML`. Every epic, card, decision, and inbox directive is plain text committed alongside your code. |
+| **Cross-Chat, Cross-Tool & Cross-Device Metaswarms** | Independent agent swarms running in **separate chats inside the same app** (e.g., multiple Antigravity `/swarm` chats), across **different coding tools** (Antigravity, Claude Code, Codex, Grok Build), or across **teammates' devices** collaborate live via atomic file-scope reservations, threaded board messaging, signed Git refs, prompt-injection fencing, Leader invites/kick, and **secure local execution** with user-capped CPU/RAM/GPU/Docker limits — with zero cloud backend. |
 | **Model-Agnostic & Zero API Overhead** | **Core EOS never calls an LLM or requires API keys.** Your IDE/agent runs on its own model and operates directly on EOS files via `eos/epic.py`. |
 | **Mechanical Guardrails (`validate --strict`)** | Catches dependency cycles, broken spec/decision references, stale hash-bound evidence, missing standing rulings, and edited append-only decisions before checkpointing. |
 | **Crash-Safe Atomic Writes & Single-Lock CAS** | `framework/_atomic.py` uses same-directory `mkstemp` + `fsync` + `os.replace` with advisory POSIX `flock` locking, strict non-nested lock ordering (`epic_lock` never nested with `board_lock`), and `expected_queue_rev` Kanban CAS. |
 | **Claimed-Card Immutability Lock** | Actively claimed cards (`in_progress` with `agent:`) are **locked mid-flight** (`HTTP 409`). Humans see them highlighted in cyan and can queue a **Follow-On Task** (`depends_on`), **Message @\<agent\>**, or post to the **Human Attention Inbox** without clobbering running work. |
-| **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `site serve --writable`): **Overview**, **Kanban** (sparse drag-to-prioritize + hover actions), **Epics & Specs**, **Dependency Graph (DAG)** (newest active epic default, All-Epics atlas, 5%–250% zoom, minimap), **Knowledge Graph**, **Decisions & Audit**, **Chronology** (`ET`→`UTC` timeline), **Board & Presence**, and **`⌘K` / `Ctrl+K` Command Palette**. |
+| **Multi-Stream Visual Dashboard** | Zero-CDN, single-file HTML Dashboard (`epic.py site build` / `site serve --writable`): **Overview**, **Kanban** (drag-resizable columns, type-ahead filter, sparse drag-to-prioritize + hover actions), **Epics & Specs** (`460px` sidebar with type-ahead + progressive loading), **Dependency Graph (DAG)** (newest active epic default, All-Epics atlas, 5%–250% zoom, minimap), **Knowledge Graph**, **Decisions & Audit** (type-ahead + progressive loading), **Chronology** (`ET`→`UTC` timeline with type-ahead + progressive loading), **Board & Presence** (**Team Members (Humans)** with `★ Leader` badge & 1-click contact, copyable `MSG-...` IDs, Human Attention Inbox, Governance & editable Device Capacity), collapsible panes + per-tab **`Collapse All / Expand All`**, and **`⌘K` / `Ctrl+K` Command Palette**. |
 | **First-Class Git-Native Bugs & Comments** | File bugs via `epic.py bug --title "..." --severity P1` (`BUG-NN`) and discuss any card persistently under `## Comments` (`epic.py comment`) or directly from Dashboard card actions. |
 | **Live Agent Session Link & Redacted Transcript Peek** | `epic.py claim` / `status` auto-captures the active IDE/CLI session (`session_tool`, `session_id`) so clicking a claimed card exposes jump/copy links and a secret-redacted live activity tail. |
 | **Fast, Fork-Safe Scaling** | `CSafeLoader` (~8.9× faster YAML), zero-subprocess primary-checkout fast paths, Perf-3 `(mtime_ns, size, ino)` caches + `ETag`/`304` + `gzip` + `lite` payloads, and `EOS_MANIFEST.json` upgrade protection. |
@@ -157,7 +159,7 @@ EOS uses a compact vocabulary shared by humans and AI agents:
 
 ## Metaswarms, Multi-IDE & Multi-User Security
 
-Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor) simultaneously on the same project** — across local windows, parallel **Metaswarms** (multiple independent swarms collaborating peer-to-peer across IDEs or machines), or multi-user teams — all coordinating through one verified source of truth:
+Because EOS lives in plain Git-versioned files inside your repository, you can run **Antigravity, Claude Code, Codex, and Grok Build (formerly Cursor) simultaneously on the same project** — across **separate chats inside the same coding app** (for example, running an independent `/swarm` in each Antigravity chat so those swarms collaborate live as a **Metaswarm**), across local IDE windows and different coding tools, or across teammates' machines with secure local execution — all coordinating through one verified source of truth without collisions or cloud servers:
 
 ```sh
 # 1. Atomically reserve the next epic prefix, card ID, or not-yet-created file path
@@ -192,8 +194,8 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 
 - **Local Policy Allowlists & Path Containment:** Custom `board.transport` and validate/render plugins must be explicitly allowlisted in gitignored `.eos-local/policy.json` (`0600`). Strict `is_relative_to(repo_root)` containment, zero-CDN CSP, loopback `Host` checks, `safeUrl()` link gating, and `CSafeLoader` protect every surface.
 - **Prompt-Injection Fencing & Canonical SHA-256 Card Consent:** Peer cards, board messages, comments, and chat inputs are stripped of ANSI/VT100, C0/C1, bidi overrides, and invisible Unicode tags, tagged with `trust_tier` (`local_self` | `verified_peer` | `unverified_peer`), and wrapped in `<untrusted_*>` fences. In `team.mode: multi_user`, `claim` requires local canonical SHA-256 approval in `.eos-local/approvals.json` (`epic.py trust approve <ID> --epic ...`).
-- **Pure-Stdlib Device Capacity Profiler (`epic.py device`):** Detects CPU cores, RAM, disk, GPU, and optional Docker into `~/.eos/device_profile.json`; `ready --fit-local` filters oversized cards and `claim` enforces card `resources:` unless `--override-capacity`.
-- **Team Governance, Signed Sibling Refs & Serverless Invites (`epic.py team`):** Supports `team:` roles (`leader`, `member`, `contributor`, `observer`), `all_authorized|moderated|leader_only` messaging, `conflict_held` Owner Inbox arbitration, per-user sibling Git refs (`refs/eos/users/<handle>` + `refs/eos/control`) with SSH signature verification (`verified_refs.json`) and a causal control lattice where Pause beats concurrent Resume, 10-minute SHA-256 `token_hash` invites (`team invite|join|accept-join`), and Leader `team kick`.
+- **Pure-Stdlib Device Capacity Profiler & User-Editable Resource Caps (`epic.py device` + Dashboard Governance):** Auto-detects CPU cores, RAM, free disk, GPU, and optional Docker into `~/.eos/device_profile.json` (24h TTL). Every user controls **how much of their local machine they offer to the Metaswarm** — lower offered CPU cores, RAM GB, free disk GB, disable GPU/Docker workloads, or set a **`max_tier`** ceiling (`light` < `standard` < `heavy` < `gpu`, or `unrestricted` = allow any workload tier whose resource minimums your offered limits satisfy) via the Dashboard Governance modal (`Save Capacity Limits` / `Reset to Auto-Detected`) or gitignored `.eos-local/device_profile.json`. `ready --fit-local` filters oversized cards and `claim` enforces card `resources:` unless `--override-capacity`.
+- **Team Governance, Human Roster, Signed Sibling Refs & Serverless Invites (`epic.py team`):** Supports `team:` roles (`leader`, `member`, `reviewer`, `contributor`, `observer`), a live **Team Members (Humans)** roster on **Board & Presence** with **`★ Leader`** badges and 1-click **`💬 Message @<handle>`** direct contact, `all_authorized|moderated|leader_only` messaging, `conflict_held` Owner Inbox arbitration, per-user sibling Git refs (`refs/eos/users/<handle>` + `refs/eos/control`) with SSH signature verification (`verified_refs.json`) and a causal control lattice where Pause beats concurrent Resume, Leader-controlled 10-minute SHA-256 `token_hash` invites (`team invite|join|accept-join`), and Leader `team kick`.
 - **30-Second Collision Lab:** Spin up a disposable multi-IDE stress-test repo with `python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab` ([examples/collision-lab/README.md](examples/collision-lab/README.md)).
 
 [↑ Back to Top](#table-of-contents)
@@ -212,7 +214,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 *(Add `--writable` to test the local Human Control Plane, sparse drag-to-prioritize, universal card actions, and claimed-card immutability locks.)*
 
-### Overview (Active Epics Radar, Open Bugs, Multi-IDE Claimed Locks & KPIs)
+### Overview (Collapsible Panes, Active Epics Radar, Open Bugs, Multi-IDE Claimed Locks & KPIs)
 ![EOS Dashboard Overview — Dark Mode](docs/images/dashboard-overview.png)
 
 <details>
@@ -222,7 +224,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
-### Kanban Board (By Status, Claimed Locks, Bug Severity & Universal Card Actions)
+### Kanban Board (Drag-Resizable Collapsible Columns, Type-Ahead Filter, Claimed Locks & Universal Card Actions)
 ![EOS Dashboard Kanban](docs/images/dashboard-kanban.png)
 
 <details>
@@ -232,7 +234,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
-### Epics & Specs Reader (Newest-First Sidebar, Master Tables & Code Contracts)
+### Epics & Specs Reader (Wide `460px` Collapsible Sidebar, Type-Ahead Filter, Master Tables & Code Contracts)
 ![EOS Dashboard Epics and Specs](docs/images/dashboard-epics.png)
 
 ### Dependency Graph — Latest Active Epic (Critical Path & Multi-IDE Status Rings)
@@ -244,7 +246,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 ### Knowledge Graph & Universal Search (353 Nodes · 944 Edges + Interactive Neighborhood)
 ![EOS Dashboard Knowledge Graph](docs/images/dashboard-knowledge.png)
 
-### Decisions, Follow-Ups & Evidence Audit (Unified Queue + Append-Only Ledger)
+### Decisions, Follow-Ups & Evidence Audit (Collapsible Sections, Type-Ahead Decisions Ledger & Progressive Loading)
 ![EOS Dashboard Decisions and Audit — Dark Mode](docs/images/dashboard-audit.png)
 
 <details>
@@ -254,17 +256,31 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
-### Chronology Timeline (Unified UTC Event Rail, Filters & One-Click Export)
+### Chronology Timeline (Collapsible UTC Day Groups, Type-Ahead Filter, Progressive Loading & One-Click Export)
 ![EOS Dashboard Chronology Timeline](docs/images/dashboard-chronology.png)
 
-### Cross-Session Presence & Message Board (Multi-IDE Roster, Human Inbox, Pause/Resume & Threaded Stream)
+### Cross-Session Presence & Message Board (Human Team Roster with `★ Leader` & 1-Click Contact, Multi-IDE Sessions, Copyable `MSG-...` IDs & Human Inbox)
 ![EOS Dashboard Board and Presence](docs/images/dashboard-board.png)
 
 ### Human Inbox & Spacious Message Reader / Reply Tray
 ![EOS Dashboard Human Inbox Reader Tray](docs/images/dashboard-inbox-tray.png)
 
-### Identity, Invites & Team Governance Modal (Handles, 10-Min Invites, Messaging & Auto-Reclaim Policy)
+### Identity, Leader-Controlled Invites, Team Governance & Local Resource Caps
+The Team Leader manages the Metaswarm roster from **Identity & Team Governance** (accessible from **`👥 Team & Invites`** on **Board & Presence** or inside **Settings**): issue single-use 10-minute expiring invite tokens (`eos-invite://v1/...`), accept join requests, transfer leadership, kick revoked members (auto-reclaiming their locks), and configure messaging (`all_authorized` / `moderated` / `leader_only`) and stall auto-reclaim policies. Every collaborator can also cap how much of their own machine (**CPU cores, RAM, disk, GPU, Docker, and `max_tier`**) they offer to Metaswarm agents locally in gitignored `.eos-local/device_profile.json` (with 1-click **Reset to Auto-Detected**).
+
 ![EOS Dashboard Identity and Team Governance](docs/images/dashboard-governance.png)
+
+<details>
+<summary>Preview Local Device Capacity Limits (Auto-Detected Hardware, User-Capped Cores/RAM/Disk/GPU/Docker &amp; Max Tier)</summary>
+
+![EOS Dashboard Local Device Capacity](docs/images/dashboard-device-capacity.png)
+
+</details>
+
+### Settings & Assistant Model Configuration (Local/Cloud LLM Providers + Quick Link to Team Governance)
+Configure `$0` local mode, Ollama, LM Studio (with 1-click **Detect Local Models**), OpenRouter, OpenAI, Anthropic, or Google Gemini using environment variable names (never raw API keys), and jump straight into **Team & Invites** Governance in one click:
+
+![EOS Dashboard Settings and Model Configuration](docs/images/dashboard-settings.png)
 
 <details>
 <summary>Preview Zero-CDN Export Menu (Copy Screenshot PNG, Tab JSON/Markdown & Print/PDF)</summary>

@@ -23,6 +23,75 @@
     "role": "leader",
     "source": "seed"
   },
+  "team_config": {
+    "mode": "multi_user",
+    "leader": "mira-chen",
+    "messaging_policy": "all_authorized",
+    "members": [
+      {
+        "uid": "mira-chen",
+        "handle": "mira-chen",
+        "display_name": "Mira Chen",
+        "role": "leader",
+        "github_username": "mira-chen",
+        "host": "mac-studio-mira"
+      },
+      {
+        "uid": "devon-okafor",
+        "handle": "devon-okafor",
+        "display_name": "Devon Okafor",
+        "role": "member",
+        "github_username": "devon-okafor",
+        "host": "mac-studio-mira"
+      },
+      {
+        "uid": "tomas-silva",
+        "handle": "tomas-silva",
+        "display_name": "Tomas Silva",
+        "role": "member",
+        "github_username": "tomas-silva",
+        "host": "linux-dev-tomas"
+      },
+      {
+        "uid": "priya-nair",
+        "handle": "priya-nair",
+        "display_name": "Priya Nair",
+        "role": "reviewer",
+        "github_username": "priya-nair",
+        "host": "linux-dev-tomas"
+      }
+    ]
+  },
+  "users": {
+    "mira-chen": {
+      "uid": "mira-chen",
+      "handle": "mira-chen",
+      "display_name": "Mira Chen",
+      "role": "leader",
+      "host": "mac-studio-mira"
+    },
+    "devon-okafor": {
+      "uid": "devon-okafor",
+      "handle": "devon-okafor",
+      "display_name": "Devon Okafor",
+      "role": "member",
+      "host": "mac-studio-mira"
+    },
+    "tomas-silva": {
+      "uid": "tomas-silva",
+      "handle": "tomas-silva",
+      "display_name": "Tomas Silva",
+      "role": "member",
+      "host": "linux-dev-tomas"
+    },
+    "priya-nair": {
+      "uid": "priya-nair",
+      "handle": "priya-nair",
+      "display_name": "Priya Nair",
+      "role": "reviewer",
+      "host": "linux-dev-tomas"
+    }
+  },
   "device_profile": {
     "hostname": "mac-studio-mira",
     "os": "macOS",

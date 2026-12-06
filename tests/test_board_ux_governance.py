@@ -808,3 +808,91 @@ def test_etag_304_gzip_boot_id_and_single_flight(tmp_path: Path, monkeypatch: py
         assert decompressed["meta"]["lite"] is False
     finally:
         server.server_close()
+
+
+def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    eos_board.clear_caches()
+    repo = _make_uxg_repo(tmp_path, multi_user=False)
+    gpath = tmp_path / "global_device_profile.json"
+    detected_hw = {
+        "cpu_cores": 12,
+        "ram_gb": 64.0,
+        "disk_free_gb": 400.0,
+        "gpu": {"available": True, "name": "Test GPU", "vram_gb": 24.0},
+        "docker_available": True,
+        "max_tier": "unrestricted",
+        "hostname": "dev-workstation",
+        "detected_epoch": time.time(),
+    }
+    gpath.write_text(json.dumps(detected_hw), encoding="utf-8")
+    monkeypatch.setattr(eos_device, "global_profile_path", lambda: gpath)
+
+    server = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, epic_mod=epic)
+    try:
+        hdrs = {"X-EOS-CSRF": server.eos_csrf_token}
+        st0, _, board0 = _http_json(server, "GET", "/api/board")
+        assert st0 == 200
+        assert board0["device_profile"]["cpu_cores"] == 12
+        assert board0["device_profile"]["max_tier"] == "unrestricted"
+        assert board0["device_profile_overridden"] is False
+        assert board0["device_profile_detected"]["cpu_cores"] == 12
+
+        # Validation rejects invalid max_tier and non-positive cpu_cores
+        st_bad_tier, _, err_tier = _http_json(
+            server, "POST", "/api/board/device", body={"max_tier": "turbo"}, headers=hdrs
+        )
+        assert st_bad_tier == 400 and err_tier["error"] == "invalid_device_capacity"
+
+        st_bad_cpu, _, err_cpu = _http_json(
+            server, "POST", "/api/board/device", body={"cpu_cores": 0}, headers=hdrs
+        )
+        assert st_bad_cpu == 400 and err_cpu["error"] == "invalid_device_capacity"
+
+        # Save user-offered capacity limits (e.g. offer 4 of 12 cores, 16 GB RAM, max_tier=standard, no GPU/Docker)
+        st_save, _, saved = _http_json(
+            server,
+            "POST",
+            "/api/board/device",
+            body={
+                "cpu_cores": 4,
+                "ram_gb": 16.0,
+                "disk_free_gb": 50.0,
+                "max_tier": "standard",
+                "allow_gpu": False,
+                "allow_docker": False,
+            },
+            headers=hdrs,
+        )
+        assert st_save == 200 and saved["ok"] is True
+        assert saved["device_profile_overridden"] is True
+        assert saved["device_profile"]["cpu_cores"] == 4
+        assert saved["device_profile"]["ram_gb"] == 16.0
+        assert saved["device_profile"]["disk_free_gb"] == 50.0
+        assert saved["device_profile"]["max_tier"] == "standard"
+        assert saved["device_profile"]["gpu"]["available"] is False
+        assert saved["device_profile"]["gpu"]["name"] == "Test GPU"
+        assert saved["device_profile"]["docker_available"] is False
+        assert saved["device_profile_detected"]["cpu_cores"] == 12
+        assert saved["board"]["device_profile"]["cpu_cores"] == 4
+
+        # Effective capacity check honors the user's lower cap
+        ok_heavy, reasons_heavy = eos_device.check_card_capacity(
+            {"tier": "heavy", "min_cpu_cores": 8, "gpu_required": True, "docker_required": True},
+            saved["device_profile"],
+        )
+        assert ok_heavy is False
+        assert len(reasons_heavy) >= 4
+
+        # Reset restores auto-detected hardware cleanly by writing {} (without deleting the file)
+        st_rst, _, rst = _http_json(
+            server, "POST", "/api/board/device", body={"reset": True}, headers=hdrs
+        )
+        assert st_rst == 200 and rst["ok"] is True
+        assert rst["device_profile_overridden"] is False
+        assert rst["device_profile"]["cpu_cores"] == 12
+        assert rst["device_profile"]["max_tier"] == "unrestricted"
+        assert rst["device_profile"]["gpu"]["available"] is True
+        assert rst["device_profile"]["docker_available"] is True
+        assert eos_device.local_profile_path(repo).is_file()
+    finally:
+        server.server_close()

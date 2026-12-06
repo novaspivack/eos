@@ -447,17 +447,13 @@ def _merge_profiles(base: dict[str, Any], override: dict[str, Any]) -> dict[str,
     return merged
 
 
-def load_effective_device_profile(
+def load_detected_device_profile(
     repo_root: Path | None = None,
     *,
     allow_detect: bool = False,
     ttl_seconds: int = DEFAULT_TTL_SECONDS,
 ) -> dict[str, Any]:
-    """Load global cached profile + optional ``.eos-local/device_profile.json`` overlay.
-
-    Never invokes a ``docker`` subprocess when the cache is valid or when
-    ``allow_detect=False``.
-    """
+    """Load the auto-detected global device profile without per-repo local overrides."""
     gpath = global_profile_path()
     cached = _read_json_dict(gpath)
     fresh = cached is not None and _is_cache_fresh(cached, gpath, ttl_seconds)
@@ -474,10 +470,121 @@ def load_effective_device_profile(
 
     if "max_tier" not in base or base["max_tier"] is None:
         base["max_tier"] = "unrestricted"
+    return base
 
+
+def load_local_device_overrides(repo_root: Path | str) -> dict[str, Any]:
+    """Read gitignored per-repo capacity overrides from ``.eos-local/device_profile.json``."""
+    data = _read_json_dict(local_profile_path(repo_root))
+    return dict(data) if data else {}
+
+
+def save_local_device_overrides(
+    repo_root: Path | str,
+    overrides: dict[str, Any] | None = None,
+    *,
+    reset: bool = False,
+) -> dict[str, Any]:
+    """Validate and atomically persist per-repo capacity caps to ``.eos-local/device_profile.json``.
+
+    When ``reset=True``, writes an empty mapping ``{}`` (mode ``0o600``) so the
+    effective profile reverts to auto-detected hardware without deleting files.
+    """
+    lpath = local_profile_path(repo_root)
+    if reset:
+        save_device_profile({}, lpath)
+        return {}
+    if not isinstance(overrides, dict):
+        raise ValueError("Device capacity payload must be a JSON object.")
+
+    clean: dict[str, Any] = {}
+
+    if "cpu_cores" in overrides and overrides["cpu_cores"] is not None and str(overrides["cpu_cores"]).strip() != "":
+        raw_cores = overrides["cpu_cores"]
+        if isinstance(raw_cores, bool):
+            raise ValueError("cpu_cores must be a positive integer.")
+        try:
+            cores_f = float(raw_cores)
+            cores = int(cores_f)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cpu_cores must be a positive integer.") from exc
+        if not math.isfinite(cores_f) or cores_f != float(cores) or cores < 1:
+            raise ValueError("cpu_cores must be a positive integer (>= 1).")
+        clean["cpu_cores"] = cores
+
+    if "ram_gb" in overrides and overrides["ram_gb"] is not None and str(overrides["ram_gb"]).strip() != "":
+        raw_ram = overrides["ram_gb"]
+        if isinstance(raw_ram, bool):
+            raise ValueError("ram_gb must be a positive number.")
+        try:
+            ram_val = float(raw_ram)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ram_gb must be a positive number.") from exc
+        if not math.isfinite(ram_val) or ram_val <= 0.0:
+            raise ValueError("ram_gb must be greater than 0.")
+        clean["ram_gb"] = round(ram_val, 2)
+
+    if "disk_free_gb" in overrides and overrides["disk_free_gb"] is not None and str(overrides["disk_free_gb"]).strip() != "":
+        raw_disk = overrides["disk_free_gb"]
+        if isinstance(raw_disk, bool):
+            raise ValueError("disk_free_gb must be a non-negative number.")
+        try:
+            disk_val = float(raw_disk)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("disk_free_gb must be a non-negative number.") from exc
+        if not math.isfinite(disk_val) or disk_val < 0.0:
+            raise ValueError("disk_free_gb must be >= 0.")
+        clean["disk_free_gb"] = round(disk_val, 2)
+
+    if "max_tier" in overrides and overrides["max_tier"] is not None and str(overrides["max_tier"]).strip() != "":
+        tier = str(overrides["max_tier"]).strip().lower()
+        if tier not in MAX_TIER_CHOICES:
+            raise ValueError(
+                f"max_tier {tier!r} must be one of {', '.join(MAX_TIER_CHOICES)}"
+            )
+        clean["max_tier"] = tier
+
+    if "allow_gpu" in overrides and overrides["allow_gpu"] is not None:
+        if not isinstance(overrides["allow_gpu"], bool):
+            raise ValueError("allow_gpu must be a boolean.")
+        clean["gpu"] = {"available": overrides["allow_gpu"]}
+    elif "gpu" in overrides and isinstance(overrides["gpu"], dict) and "available" in overrides["gpu"]:
+        if not isinstance(overrides["gpu"]["available"], bool):
+            raise ValueError("gpu.available must be a boolean.")
+        clean["gpu"] = {"available": overrides["gpu"]["available"]}
+
+    if "allow_docker" in overrides and overrides["allow_docker"] is not None:
+        if not isinstance(overrides["allow_docker"], bool):
+            raise ValueError("allow_docker must be a boolean.")
+        clean["docker_available"] = overrides["allow_docker"]
+    elif "docker_available" in overrides and overrides["docker_available"] is not None:
+        if not isinstance(overrides["docker_available"], bool):
+            raise ValueError("docker_available must be a boolean.")
+        clean["docker_available"] = overrides["docker_available"]
+
+    save_device_profile(clean, lpath)
+    return clean
+
+
+def load_effective_device_profile(
+    repo_root: Path | None = None,
+    *,
+    allow_detect: bool = False,
+    ttl_seconds: int = DEFAULT_TTL_SECONDS,
+) -> dict[str, Any]:
+    """Load global cached profile + optional ``.eos-local/device_profile.json`` overlay.
+
+    Never invokes a ``docker`` subprocess when the cache is valid or when
+    ``allow_detect=False``.
+    """
+    base = load_detected_device_profile(
+        repo_root,
+        allow_detect=allow_detect,
+        ttl_seconds=ttl_seconds,
+    )
     if repo_root is not None:
         local_override = _read_json_dict(local_profile_path(repo_root))
-        if local_override is not None:
+        if local_override:
             base = _merge_profiles(base, local_override)
 
     return base
@@ -635,8 +742,11 @@ __all__ = [
     "detect_device_profile",
     "format_device_profile",
     "global_profile_path",
+    "load_detected_device_profile",
     "load_effective_device_profile",
+    "load_local_device_overrides",
     "local_profile_path",
     "save_device_profile",
+    "save_local_device_overrides",
     "validate_card_resources",
 ]

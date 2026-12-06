@@ -62,29 +62,32 @@
         </div>
       </div>
 
-      <nav class="tabs" role="tablist" aria-label="EOS Dashboard Views">
-        <button class="tab-btn" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
-          Overview
-        </button>
-        <button class="tab-btn" role="tab" id="tab-kanban" aria-selected="false" aria-controls="panel-kanban" data-tab="kanban">
-          Kanban <span class="tab-count" id="count-kanban">0</span>
-        </button>
-        <button class="tab-btn" role="tab" id="tab-epics" aria-selected="false" aria-controls="panel-epics" data-tab="epics">
-          Epics &amp; Specs <span class="tab-count" id="count-epics">0</span>
-        </button>
-        <button class="tab-btn" role="tab" id="tab-dag" aria-selected="false" aria-controls="panel-dag" data-tab="dag">
-          Dependency Graph <span class="tab-count" id="count-dag">0</span>
-        </button>
-        <button class="tab-btn" role="tab" id="tab-knowledge" aria-selected="false" aria-controls="panel-knowledge" data-tab="knowledge">
-          Knowledge Graph <span class="tab-count" id="count-knowledge">0</span>
-        </button>
-        <button class="tab-btn" role="tab" id="tab-audit" aria-selected="false" aria-controls="panel-audit" data-tab="audit">
-          Decisions &amp; Audit <span class="tab-count" id="count-audit">0</span>
-        </button>
-        <button class="tab-btn" role="tab" id="tab-chronology" aria-selected="false" aria-controls="panel-chronology" data-tab="chronology">
-          Chronology <span class="tab-count" id="count-chronology">0</span>
-        </button>
-      </nav>
+      <div class="tabs-bar">
+        <nav class="tabs" role="tablist" aria-label="EOS Dashboard Views">
+          <button class="tab-btn" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+            Overview
+          </button>
+          <button class="tab-btn" role="tab" id="tab-kanban" aria-selected="false" aria-controls="panel-kanban" data-tab="kanban">
+            Kanban <span class="tab-count" id="count-kanban">0</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-epics" aria-selected="false" aria-controls="panel-epics" data-tab="epics">
+            Epics &amp; Specs <span class="tab-count" id="count-epics">0</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-dag" aria-selected="false" aria-controls="panel-dag" data-tab="dag">
+            Dependency Graph <span class="tab-count" id="count-dag">0</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-knowledge" aria-selected="false" aria-controls="panel-knowledge" data-tab="knowledge">
+            Knowledge Graph <span class="tab-count" id="count-knowledge">0</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-audit" aria-selected="false" aria-controls="panel-audit" data-tab="audit">
+            Decisions &amp; Audit <span class="tab-count" id="count-audit">0</span>
+          </button>
+          <button class="tab-btn" role="tab" id="tab-chronology" aria-selected="false" aria-controls="panel-chronology" data-tab="chronology">
+            Chronology <span class="tab-count" id="count-chronology">0</span>
+          </button>
+        </nav>
+        <button id="tabCollapseAllBtn" type="button" class="btn btn-sm btn-quiet tab-collapse-all-btn" title="Collapse or expand all sections on the current tab" hidden>▾ Collapse All</button>
+      </div>
     </div>
   </header>
 

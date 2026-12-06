@@ -4474,8 +4474,13 @@ def _compute_board_hash(
 
 
 def _get_cached_device_profile(root: Path) -> dict[str, Any]:
+    return _get_cached_device_profile_bundle(root)[0]
+
+
+def _get_cached_device_profile_bundle(root: Path) -> tuple[dict[str, Any], dict[str, Any], bool]:
     if eos_device is None:
-        return {"cpu_cores": os.cpu_count() or 1, "max_tier": "unrestricted", "docker_available": None}
+        fallback = {"cpu_cores": os.cpu_count() or 1, "max_tier": "unrestricted", "docker_available": None}
+        return (dict(fallback), dict(fallback), False)
     gpath = eos_device.global_profile_path()
     lpath = eos_device.local_profile_path(root)
     gsig = _file_stat_sig(gpath)
@@ -4485,13 +4490,22 @@ def _get_cached_device_profile(root: Path) -> dict[str, Any]:
     with _BOARD_FILE_CACHE_LOCK:
         hit = _DEVICE_PROFILE_CACHE.get(key)
         if hit is not None:
-            cached_ts, cached_sigs, cached_prof = hit
+            cached_ts, cached_sigs, cached_bundle = hit
             if cached_sigs == (gsig, lsig) and (gsig is not None or lsig is not None or (now_mono - cached_ts) < 30.0):
-                return copy.deepcopy(cached_prof)
-    prof = eos_device.load_effective_device_profile(root, allow_detect=False)
+                if isinstance(cached_bundle, dict) and "effective" in cached_bundle:
+                    return (
+                        copy.deepcopy(cached_bundle["effective"]),
+                        copy.deepcopy(cached_bundle["detected"]),
+                        bool(cached_bundle.get("overridden", False)),
+                    )
+    detected = eos_device.load_detected_device_profile(root, allow_detect=False)
+    local_ov = eos_device.load_local_device_overrides(root)
+    overridden = bool(local_ov)
+    effective = eos_device._merge_profiles(detected, local_ov) if overridden else dict(detected)
+    bundle = {"effective": effective, "detected": detected, "overridden": overridden}
     with _BOARD_FILE_CACHE_LOCK:
-        _DEVICE_PROFILE_CACHE[key] = (now_mono, (gsig, lsig), copy.deepcopy(prof))
-    return prof
+        _DEVICE_PROFILE_CACHE[key] = (now_mono, (gsig, lsig), copy.deepcopy(bundle))
+    return (copy.deepcopy(effective), copy.deepcopy(detected), overridden)
 
 
 def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
@@ -4600,6 +4614,22 @@ def collect_board_snapshot(
             raise ValueError(f"seed_file {seed_file!r} resolves outside repo_root {base_root}")
         seeded = _load_seed_board(resolved_sf)
         if seeded is not None:
+            seed_detected = dict(seeded.get("device_profile") or {})
+            seed_detected.setdefault("max_tier", "unrestricted")
+            if eos_device is not None:
+                local_ov = eos_device.load_local_device_overrides(base_root)
+                overridden = bool(local_ov)
+                seed_effective = (
+                    eos_device._merge_profiles(seed_detected, local_ov)
+                    if overridden
+                    else dict(seed_detected)
+                )
+            else:
+                overridden = False
+                seed_effective = dict(seed_detected)
+            seeded["device_profile"] = seed_effective
+            seeded["device_profile_detected"] = seed_detected
+            seeded["device_profile_overridden"] = overridden
             return seeded
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
@@ -4647,7 +4677,7 @@ def collect_board_snapshot(
         for inv in all_active_invites
         if str(inv.get("status") or "pending").strip().lower() in ("pending", "join_requested")
     ]
-    device_profile = _get_cached_device_profile(root)
+    device_profile, device_profile_detected, device_profile_overridden = _get_cached_device_profile_bundle(root)
     return {
         "active_count": len(active),
         "presence": active,
@@ -4675,6 +4705,8 @@ def collect_board_snapshot(
         "team_config": team_cfg,
         "reclaim_config": reclaim_cfg,
         "device_profile": device_profile,
+        "device_profile_detected": device_profile_detected,
+        "device_profile_overridden": device_profile_overridden,
         "board_hash": _compute_board_hash(
             active,
             completed,

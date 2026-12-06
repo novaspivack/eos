@@ -147,6 +147,7 @@ def render_site_html(
         "board_moderate_api": "/api/board/moderate" if is_write else None,
         "board_identity_api": "/api/board/identity" if is_write else None,
         "board_governance_api": "/api/board/governance" if is_write else None,
+        "board_device_api": "/api/board/device" if is_write else None,
         "board_invite_api": "/api/board/invite" if is_write else None,
         "board_kick_api": "/api/board/kick" if is_write else None,
         "board_search_api": "/api/board/search" if is_live else None,
@@ -290,6 +291,8 @@ def create_live_server(
                     },
                     "team_config": sem_board.get("team_config") or {},
                     "reclaim_config": sem_board.get("reclaim_config") or {},
+                    "device_profile": sem_board.get("device_profile") or {},
+                    "device_profile_overridden": bool(sem_board.get("device_profile_overridden", False)),
                 },
                 sort_keys=True,
                 ensure_ascii=False,
@@ -1283,6 +1286,44 @@ def create_live_server(
                     return
                 _invalidate_cache()
                 self._send_json(200, {"ok": True, **gov_res, "board": _collect_enriched_board()})
+                return
+
+            if parsed.path == "/api/board/device":
+                if not writable:
+                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to configure local device capacity."})
+                    return
+                if not self._check_csrf():
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                if getattr(eos_board, "eos_device", None) is None:
+                    self._send_json(503, {"error": "device_module_unavailable", "message": "Device capacity module is unavailable."})
+                    return
+                try:
+                    saved_overrides = eos_board.eos_device.save_local_device_overrides(
+                        resolved_root,
+                        body,
+                        reset=bool(body.get("reset")),
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_device_capacity", "message": str(exc)})
+                    return
+                with eos_board._BOARD_FILE_CACHE_LOCK:
+                    eos_board._DEVICE_PROFILE_CACHE.clear()
+                _invalidate_cache()
+                enriched_board = _collect_enriched_board()
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "overrides": saved_overrides,
+                        "device_profile": enriched_board.get("device_profile") or {},
+                        "device_profile_detected": enriched_board.get("device_profile_detected") or {},
+                        "device_profile_overridden": bool(enriched_board.get("device_profile_overridden", False)),
+                        "board": enriched_board,
+                    },
+                )
                 return
 
             if parsed.path == "/api/board/invite":

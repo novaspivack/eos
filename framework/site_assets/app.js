@@ -28,6 +28,7 @@
     tab: "overview",
     globalQuery: "",
     kanbanMode: "stream", // "stream" | "status"
+    kanbanQuery: "",
     kanbanStream: "all",
     kanbanEpic: "all",
     kanbanTag: "all",
@@ -37,6 +38,8 @@
     selectedEpicId: null,
     selectedSpecKey: "master",
     epicSort: "newest", // "newest" | "oldest" | "num_desc" | "num_asc" | "active"
+    epicQuery: "",
+    epicLimit: 25,
     dagEpic: null,
     dagLayout: "cluster", // "cluster" | "flat" (for All Epics view)
     dagHighlightCritical: true,
@@ -52,6 +55,10 @@
     kgLimit: 120,
     kgSelectedNodeId: null,
     auditQuery: "",
+    auditDecisionsQuery: "",
+    auditDecisionsLimit: 25,
+    auditQueueLimit: 25,
+    auditInboxLimit: 25,
     auditSort: "newest", // "newest" | "oldest" | "epic" | "standing"
     auditQueueView: null, // null (auto) | "all_followups" | "overdue" | "upcoming" | "awaiting" | "stale"
     chatOpen: false,
@@ -91,10 +98,19 @@
     chronologyActor: "all",
     chronologyWindow: "all", // "all" | "24h" | "7d" | "30d"
     chronologyQuery: "",
-    chronologyLimit: 150,
+    chronologyLimit: 40,
     chronologyEvents: null,
     chronologyHash: "",
     chronologyLoading: false,
+    collapsedPanes: (() => {
+      try {
+        const raw = localStorage.getItem("eos_collapsed_panes");
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    })(),
     epicQueueRevs: {},
     autoRefresh: (() => {
       try {
@@ -2009,6 +2025,138 @@
     renderActiveTab();
   }
 
+  function saveCollapsedPanes() {
+    try {
+      localStorage.setItem("eos_collapsed_panes", JSON.stringify(state.collapsedPanes || {}));
+    } catch (e) {}
+  }
+
+  function getActiveTabCollapsibleContainers(panelEl) {
+    if (!panelEl) return [];
+    const results = [];
+    const seen = new Set();
+    const register = (container, headerEl, key) => {
+      if (!container || !headerEl || seen.has(container)) return;
+      seen.add(container);
+      results.push({ container, headerEl, key });
+    };
+
+    // 1. Kanban columns
+    panelEl.querySelectorAll(".kanban-col[data-kcol-key]").forEach((col) => {
+      const hdr = col.querySelector(":scope > .kanban-col-header");
+      const k = col.dataset.collapseKey || `kanban:col:${col.dataset.kcolKey}`;
+      register(col, hdr, k);
+    });
+
+    // 2. Epics sidebar
+    panelEl.querySelectorAll(".epic-sidebar").forEach((sb) => {
+      const hdr = sb.querySelector(":scope > .epic-sidebar-head");
+      const k = sb.dataset.collapseKey || "epics:sidebar";
+      register(sb, hdr, k);
+    });
+
+    // 3. Chronology day groups
+    panelEl.querySelectorAll(".chronology-day-group").forEach((grp, idx) => {
+      const hdr = grp.querySelector(":scope > .chronology-day-head");
+      const k = grp.dataset.collapseKey || `chronology:day:${idx}`;
+      register(grp, hdr, k);
+    });
+
+    // 4. Standard panels with a header bar or section-heading
+    panelEl.querySelectorAll(".panel").forEach((panel, idx) => {
+      if (panel.classList.contains("empty-state")) return;
+      const hdr =
+        panel.querySelector(":scope > .pane-header-bar") ||
+        panel.querySelector(":scope > .section-heading");
+      if (!hdr) return;
+      let k = panel.dataset.collapseKey;
+      if (!k) {
+        const headingNode = hdr.classList.contains("section-heading")
+          ? hdr
+          : hdr.querySelector(".section-heading") || hdr;
+        const rawTxt = String(headingNode.textContent || "")
+          .replace(/\s+/g, " ")
+          .replace(/\d+/g, "")
+          .trim()
+          .toLowerCase()
+          .slice(0, 48);
+        k = `${state.tab}:panel:${rawTxt || idx}`;
+      }
+      register(panel, hdr, k);
+    });
+
+    return results;
+  }
+
+  function updateCollapseAllButton() {
+    const btn = document.getElementById("tabCollapseAllBtn");
+    if (!btn) return;
+    const panelEl = document.getElementById(`panel-${state.tab}`);
+    const items = getActiveTabCollapsibleContainers(panelEl);
+    if (!items.length) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    const allCollapsed = items.every((it) => it.container.classList.contains("is-collapsed-pane"));
+    btn.textContent = allCollapsed ? "▸ Expand All" : "▾ Collapse All";
+    btn.setAttribute("aria-pressed", allCollapsed ? "true" : "false");
+    btn.title = allCollapsed
+      ? "Expand all collapsible sections on this tab"
+      : "Collapse all collapsible sections on this tab";
+  }
+
+  function applyCollapsiblePanes(panelEl) {
+    if (!panelEl) {
+      updateCollapseAllButton();
+      return;
+    }
+    const items = getActiveTabCollapsibleContainers(panelEl);
+    items.forEach(({ container, headerEl, key }) => {
+      container.dataset.collapseKey = key;
+      const isCollapsed = Boolean(state.collapsedPanes && state.collapsedPanes[key]);
+      container.classList.toggle("is-collapsed-pane", isCollapsed);
+
+      let toggleBtn = headerEl.querySelector(":scope > .pane-collapse-btn, :scope > .pane-collapse-tail > .pane-collapse-btn");
+      if (!toggleBtn) {
+        // Wrap bare leading text nodes inside .section-heading in a <span> so margin-right:auto aligns title left and pill+chevron right
+        if (headerEl.classList.contains("section-heading") && headerEl.firstChild && headerEl.firstChild.nodeType === 3 && headerEl.firstChild.textContent.trim()) {
+          const titleSpan = document.createElement("span");
+          titleSpan.textContent = headerEl.firstChild.textContent.trim();
+          headerEl.replaceChild(titleSpan, headerEl.firstChild);
+        }
+        toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "pane-collapse-btn";
+        toggleBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.2 5.5a.75.75 0 0 1 1.06 0L8 9.24l3.74-3.74a.75.75 0 1 1 1.06 1.06l-4.27 4.27a.75.75 0 0 1-1.06 0L3.2 6.56a.75.75 0 0 1 0-1.06Z"/></svg>';
+        headerEl.appendChild(toggleBtn);
+      }
+      toggleBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+      toggleBtn.setAttribute("aria-label", isCollapsed ? "Expand section" : "Collapse section");
+      toggleBtn.title = isCollapsed ? "Expand section" : "Collapse section";
+
+      if (!toggleBtn.dataset.collapseBound) {
+        toggleBtn.dataset.collapseBound = "1";
+        toggleBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const curKey = container.dataset.collapseKey;
+          const nextCollapsed = !container.classList.contains("is-collapsed-pane");
+          container.classList.toggle("is-collapsed-pane", nextCollapsed);
+          if (!state.collapsedPanes) state.collapsedPanes = {};
+          if (nextCollapsed) state.collapsedPanes[curKey] = true;
+          else delete state.collapsedPanes[curKey];
+          saveCollapsedPanes();
+          toggleBtn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+          toggleBtn.setAttribute("aria-label", nextCollapsed ? "Expand section" : "Collapse section");
+          toggleBtn.title = nextCollapsed ? "Expand section" : "Collapse section";
+          updateCollapseAllButton();
+        });
+      }
+    });
+    updateCollapseAllButton();
+  }
+
   function renderActiveTab() {
     if (state.tab === "overview") renderOverview();
     else if (state.tab === "kanban") renderKanban();
@@ -2019,6 +2167,7 @@
     else if (state.tab === "chronology") renderChronology();
     else if (state.tab === "reasoning" && SNAP.reasoning) renderReasoning();
     else if (state.tab === "board" && hasBoardTab()) renderBoard();
+    applyCollapsiblePanes(document.getElementById(`panel-${state.tab}`));
   }
 
   // --- Optional Reasoning tab (only when the snapshot carries a "reasoning" section: theory module enabled) ---
@@ -2705,57 +2854,118 @@
     }
   }
 
-  function openGovernanceModal(lastInviteData) {
-    const b = SNAP.board || {};
-    const ident = getLocalIdentity();
-    const teamCfg = b.team_config || {};
-    const reclaimCfg = b.reclaim_config || {};
-    const devProf = b.device_profile || {};
-    const usersMap = b.users || {};
+  function collectTeamMembers(b, ident) {
+    const teamCfg = (b && b.team_config) || {};
+    const devProf = (b && b.device_profile) || {};
+    const usersMap = (b && b.users) || {};
     const teamMembers = Array.isArray(teamCfg.members) ? teamCfg.members : [];
-    const presList = Array.isArray(b.presence) ? b.presence : [];
-    const invites = Array.isArray(b.invites) ? b.invites : [];
-    const isLeader = ident.role === "leader" || !teamMembers.length;
-    const msgPolicy = String(teamCfg.messaging_policy || "all_authorized").toLowerCase();
+    const presList = Array.isArray(b && b.presence) ? b.presence : [];
+    const completedList = Array.isArray(b && b.recently_completed) ? b.recently_completed : [];
+    const leaderHandle = String(teamCfg.leader || "").trim().toLowerCase();
 
-    // Merge team members, users registry, and presence host/last_seen
-    const memberRowsByHandle = new Map();
-    const upsertMember = (rec) => {
+    const byHandle = new Map();
+    const upsert = (rec) => {
+      if (!rec || typeof rec !== "object") return;
       const h = String(rec.handle || rec.uid || "").trim();
       if (!h) return;
       const key = h.toLowerCase();
-      const prev = memberRowsByHandle.get(key) || { handle: h, display_name: h, role: "member", host: "—", last_seen: "—" };
-      memberRowsByHandle.set(key, {
+      const prev = byHandle.get(key) || {
+        handle: h,
+        display_name: h,
+        role: "member",
+        host: "—",
+        last_seen: "—",
+        uid: "",
+        active_agents: [],
+        online: false,
+      };
+      const incomingRole = String(rec.role || "").trim().toLowerCase();
+      let effRole = incomingRole || prev.role || "member";
+      if (leaderHandle && key === leaderHandle) effRole = "leader";
+      byHandle.set(key, {
         handle: rec.handle || prev.handle,
         display_name: rec.display_name || prev.display_name,
-        role: rec.role || prev.role,
+        role: effRole,
         host: rec.host || prev.host,
         last_seen: rec.last_seen || prev.last_seen,
         uid: rec.uid || prev.uid || "",
+        active_agents: prev.active_agents,
+        online: prev.online || Boolean(rec.online),
       });
     };
-    upsertMember({
+
+    upsert({
       handle: ident.handle,
       display_name: ident.display_name,
       role: ident.role,
       uid: ident.uid,
       host: devProf.hostname || "localhost",
       last_seen: "local",
+      online: true,
     });
-    teamMembers.forEach((m) => upsertMember(m));
+    teamMembers.forEach((m) => upsert(m));
     Object.values(usersMap).forEach((u) => {
-      if (u && typeof u === "object") upsertMember(u);
+      if (u && typeof u === "object") upsert(u);
     });
     presList.forEach((p) => {
       const h = String(p.user || "").trim();
       if (!h) return;
-      const existing = memberRowsByHandle.get(h.toLowerCase());
+      const key = h.toLowerCase();
+      if (!byHandle.has(key)) {
+        upsert({ handle: h, display_name: h, role: key === leaderHandle ? "leader" : "member" });
+      }
+      const existing = byHandle.get(key);
       if (existing) {
         existing.host = p.host || existing.host;
         existing.last_seen = typeof p.age_seconds === "number" ? formatRelativeAge(p.age_seconds) : (p.last_seen || existing.last_seen);
+        if (p.is_active !== false) {
+          existing.online = true;
+          if (p.agent && !existing.active_agents.includes(p.agent)) {
+            existing.active_agents.push(p.agent);
+          }
+        }
       }
     });
-    const memberRows = Array.from(memberRowsByHandle.values());
+    completedList.forEach((p) => {
+      const h = String(p.user || "").trim();
+      if (!h) return;
+      const key = h.toLowerCase();
+      const existing = byHandle.get(key);
+      if (existing) {
+        if (!existing.host || existing.host === "—") existing.host = p.host || existing.host;
+        if (!existing.last_seen || existing.last_seen === "—") {
+          existing.last_seen = typeof p.age_seconds === "number" ? formatRelativeAge(p.age_seconds) : (p.last_seen || existing.last_seen);
+        }
+      }
+    });
+
+    const selfKey = String(ident.handle || "").trim().toLowerCase();
+    return Array.from(byHandle.values())
+      .map((m) => ({
+        ...m,
+        is_self: m.handle.toLowerCase() === selfKey,
+      }))
+      .sort((a, c) => {
+        if (a.role === "leader" && c.role !== "leader") return -1;
+        if (c.role === "leader" && a.role !== "leader") return 1;
+        if (a.online !== c.online) return a.online ? -1 : 1;
+        return a.handle.localeCompare(c.handle);
+      });
+  }
+
+  function openGovernanceModal(lastInviteData) {
+    const b = SNAP.board || {};
+    const ident = getLocalIdentity();
+    const teamCfg = b.team_config || {};
+    const reclaimCfg = b.reclaim_config || {};
+    const devProf = b.device_profile || {};
+    const devDetected = b.device_profile_detected || devProf;
+    const devOverridden = Boolean(b.device_profile_overridden);
+    const teamMembers = Array.isArray(teamCfg.members) ? teamCfg.members : [];
+    const invites = Array.isArray(b.invites) ? b.invites : [];
+    const isLeader = ident.role === "leader" || !teamMembers.length;
+    const msgPolicy = String(teamCfg.messaging_policy || "all_authorized").toLowerCase();
+    const memberRows = collectTeamMembers(b, ident);
 
     const rolePill = ident.role === "leader"
       ? '<span class="pill pill-ready">★ Leader</span>'
@@ -2777,8 +2987,25 @@
       : "";
 
     const gpu = devProf.gpu || {};
-    const gpuTxt = gpu.available ? `${gpu.name || "GPU"}${gpu.vram_gb ? ` (${gpu.vram_gb} GB)` : ""}` : "None detected";
+    const detGpu = devDetected.gpu || {};
+    const gpuTxt = gpu.available
+      ? `${gpu.name || detGpu.name || "GPU"}${gpu.vram_gb ? ` (${gpu.vram_gb} GB)` : detGpu.vram_gb ? ` (${detGpu.vram_gb} GB)` : ""}`
+      : detGpu.available
+      ? `Disabled by local cap (${detGpu.name || "GPU"} detected)`
+      : "None detected";
+    const detGpuTxt = detGpu.available
+      ? `${detGpu.name || "GPU"}${detGpu.vram_gb ? ` (${detGpu.vram_gb} GB)` : ""}`
+      : "None detected";
     const dockerTxt = devProf.docker_available === true ? "Available" : devProf.docker_available === false ? "Unavailable" : "Not probed";
+    const detDockerTxt = devDetected.docker_available === true ? "Available" : devDetected.docker_available === false ? "Unavailable" : "Not probed";
+    const curMaxTier = String(devProf.max_tier || "unrestricted").toLowerCase();
+    const maxTierOptions = [
+      { value: "unrestricted", label: "unrestricted — Any tier your offered limits satisfy" },
+      { value: "light", label: "light — Lightweight docs, lint & small edits only" },
+      { value: "standard", label: "standard — Up to standard build & unit-test cards" },
+      { value: "heavy", label: "heavy — Up to heavy integration & full-build cards" },
+      { value: "gpu", label: "gpu — Up to GPU-accelerated training/inference cards" },
+    ];
 
     const bodyHtml = `
       <div class="gov-section">
@@ -2942,15 +3169,71 @@
       </form>
 
       <div class="gov-section" style="margin-bottom:0">
-        <h3><span>Local Device Capacity (Read-Only)</span><span class="pill pill-mono">${esc(devProf.max_tier || "unrestricted")}</span></h3>
-        <div class="gov-device-grid">
-          <div class="gov-device-stat"><div class="meta-cell-label">CPU Cores</div><strong>${esc(devProf.cpu_cores ?? "—")}</strong></div>
-          <div class="gov-device-stat"><div class="meta-cell-label">RAM</div><strong>${devProf.ram_gb != null ? `${esc(devProf.ram_gb)} GB` : "—"}</strong></div>
-          <div class="gov-device-stat"><div class="meta-cell-label">Disk Free</div><strong>${devProf.disk_free_gb != null ? `${esc(devProf.disk_free_gb)} GB` : "—"}</strong></div>
-          <div class="gov-device-stat"><div class="meta-cell-label">GPU</div><strong>${esc(gpuTxt)}</strong></div>
-          <div class="gov-device-stat"><div class="meta-cell-label">Docker</div><strong>${esc(dockerTxt)}</strong></div>
-          <div class="gov-device-stat"><div class="meta-cell-label">Max Tier</div><strong>${esc(devProf.max_tier || "unrestricted")}</strong></div>
+        <h3>
+          <span>Local Device Capacity ${RUNTIME.writable && RUNTIME.board_device_api ? "(Auto-Detected &amp; Offered Limits)" : "(Read-Only)"}</span>
+          <span class="pill ${devOverridden ? "pill-held" : "pill-mono"}">${devOverridden ? `Custom Cap · ${esc(curMaxTier)}` : `Auto-Detected · ${esc(curMaxTier)}`}</span>
+        </h3>
+        <div class="gov-device-detected">
+          <strong>Auto-detected hardware:</strong>
+          ${esc(devDetected.cpu_cores ?? "—")} CPU cores ·
+          ${devDetected.ram_gb != null ? `${esc(devDetected.ram_gb)} GB RAM` : "RAM —"} ·
+          ${devDetected.disk_free_gb != null ? `${esc(devDetected.disk_free_gb)} GB free disk` : "Disk —"} ·
+          GPU: ${esc(detGpuTxt)} ·
+          Docker: ${esc(detDockerTxt)}
         </div>
+        ${
+          RUNTIME.writable && RUNTIME.board_device_api
+            ? `<form id="govDeviceForm" class="inline-form" style="margin-bottom:0;background:var(--bg-surface)">
+                <div class="gov-reclaim-grid" style="margin-top:0">
+                  <label>Offered CPU Cores
+                    <input type="number" min="1" step="1" name="cpu_cores" value="${esc(devProf.cpu_cores ?? "")}" placeholder="${esc(devDetected.cpu_cores ?? "auto")}">
+                  </label>
+                  <label>Offered RAM (GB)
+                    <input type="number" min="0.5" step="0.5" name="ram_gb" value="${devProf.ram_gb != null ? esc(devProf.ram_gb) : ""}" placeholder="${devDetected.ram_gb != null ? esc(devDetected.ram_gb) : "auto"}">
+                  </label>
+                  <label>Offered Free Disk (GB)
+                    <input type="number" min="0" step="1" name="disk_free_gb" value="${devProf.disk_free_gb != null ? esc(devProf.disk_free_gb) : ""}" placeholder="${devDetected.disk_free_gb != null ? esc(devDetected.disk_free_gb) : "auto"}">
+                  </label>
+                  <label style="grid-column:span 2">Max Workload Tier
+                    <select name="max_tier">
+                      ${maxTierOptions
+                        .map((o) => `<option value="${esc(o.value)}" ${curMaxTier === o.value ? "selected" : ""}>${esc(o.label)}</option>`)
+                        .join("")}
+                    </select>
+                  </label>
+                </div>
+                <div class="gov-device-checks">
+                  <label class="checkbox-label">
+                    <input type="checkbox" name="allow_gpu" ${gpu.available ? "checked" : ""}>
+                    <span>Allow GPU Workloads (${esc(gpuTxt)})</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input type="checkbox" name="allow_docker" ${devProf.docker_available !== false ? "checked" : ""}>
+                    <span>Allow Docker Workloads (${esc(dockerTxt)})</span>
+                  </label>
+                </div>
+                <div id="govDeviceErr" class="gov-inline-err" hidden></div>
+                <div class="gov-device-help">
+                  Hardware is auto-detected into <code>~/.eos/device_profile.json</code>. Lower any field above to cap what you offer to agents on this repo (saved locally in gitignored <code>.eos-local/device_profile.json</code>).
+                  <strong><code>max_tier: unrestricted</code></strong> means no tier ceiling is applied — agents may claim any workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose CPU, RAM, disk, GPU, and Docker minimums your offered limits satisfy.
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
+                  <button type="button" id="govDeviceResetBtn" class="btn btn-sm" ${devOverridden ? "" : "disabled"}>Reset to Auto-Detected</button>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Capacity Limits</button>
+                </div>
+              </form>`
+            : `<div class="gov-device-grid">
+                <div class="gov-device-stat"><div class="meta-cell-label">CPU Cores</div><strong>${esc(devProf.cpu_cores ?? "—")}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">RAM</div><strong>${devProf.ram_gb != null ? `${esc(devProf.ram_gb)} GB` : "—"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Disk Free</div><strong>${devProf.disk_free_gb != null ? `${esc(devProf.disk_free_gb)} GB` : "—"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">GPU</div><strong>${esc(gpuTxt)}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Docker</div><strong>${esc(dockerTxt)}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">Max Tier</div><strong>${esc(curMaxTier)}</strong></div>
+              </div>
+              <div class="gov-device-help">
+                <strong><code>max_tier: unrestricted</code></strong> allows any card workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose resource minimums this machine satisfies. Restart with <code>--writable</code> to cap offered CPU, RAM, disk, GPU, Docker, or tier locally in <code>.eos-local/device_profile.json</code>.
+              </div>`
+        }
       </div>
     `;
 
@@ -3058,6 +3341,64 @@
           showToast("Could not reach governance endpoint.", "error");
         }
       });
+    }
+
+    const devForm = document.getElementById("govDeviceForm");
+    if (devForm && RUNTIME.writable && RUNTIME.board_device_api) {
+      devForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(devForm);
+        const errBox = document.getElementById("govDeviceErr");
+        if (errBox) errBox.hidden = true;
+        const payload = {
+          max_tier: String(fd.get("max_tier") || "unrestricted").trim(),
+          allow_gpu: fd.get("allow_gpu") === "on",
+          allow_docker: fd.get("allow_docker") === "on",
+        };
+        const cpuRaw = String(fd.get("cpu_cores") || "").trim();
+        if (cpuRaw !== "") payload.cpu_cores = Number(cpuRaw);
+        const ramRaw = String(fd.get("ram_gb") || "").trim();
+        if (ramRaw !== "") payload.ram_gb = Number(ramRaw);
+        const diskRaw = String(fd.get("disk_free_gb") || "").trim();
+        if (diskRaw !== "") payload.disk_free_gb = Number(diskRaw);
+        try {
+          const { res, data } = await apiPostJson(RUNTIME.board_device_api, payload);
+          if (!res.ok) {
+            const msg = data.message || data.error || "Failed to save device capacity limits.";
+            if (errBox) {
+              errBox.textContent = msg;
+              errBox.hidden = false;
+            }
+            showToast(msg, "error");
+            return;
+          }
+          if (data.board) SNAP.board = data.board;
+          rebuildSnapIndex(SNAP);
+          openGovernanceModal();
+          showToast("Saved local device capacity limits (.eos-local/device_profile.json).", "ok");
+        } catch (err) {
+          showToast("Could not reach device capacity endpoint.", "error");
+        }
+      });
+
+      const resetBtn = document.getElementById("govDeviceResetBtn");
+      if (resetBtn) {
+        resetBtn.addEventListener("click", async () => {
+          try {
+            const { res, data } = await apiPostJson(RUNTIME.board_device_api, { reset: true });
+            if (!res.ok) {
+              showToast(data.message || data.error || "Failed to reset device capacity.", "error");
+              return;
+            }
+            if (data.board) SNAP.board = data.board;
+            rebuildSnapIndex(SNAP);
+            openGovernanceModal();
+            showToast("Reset local device capacity to auto-detected hardware.", "ok");
+          } catch (err) {
+            showToast("Could not reach device capacity endpoint.", "error");
+          }
+        });
+      }
     }
 
     inspectorBody.querySelectorAll("[data-gov-kick]").forEach((btn) => {
@@ -3560,7 +3901,60 @@
       </div>`;
     }
 
-    const agentSuggestions = Array.from(new Set(["@all", ...pres.map((p) => `@${p.agent}`)]));
+    const humanRoster = collectTeamMembers(b, ident);
+    const humanHandles = humanRoster.map((m) => `@${m.handle}`);
+    const agentSuggestions = Array.from(new Set(["@all", ...humanHandles, ...pres.map((p) => `@${p.agent}`)]));
+    const teamModeLabel = String((b.team_config && b.team_config.mode) || (humanRoster.length > 1 ? "multi_user" : "solo"));
+    const humanRosterPanelHtml = `<div class="panel" style="margin-bottom:16px">
+      <h2 class="section-heading">
+        <span>Team Members (Humans)</span>
+        <span class="toolbar-group">
+          <span class="pill">${humanRoster.length} ${humanRoster.length === 1 ? "person" : "people"} · ${esc(teamModeLabel)}</span>
+          <button type="button" class="btn btn-sm btn-action" id="openTeamRosterManageBtn" title="Invite collaborators, transfer leadership, or manage team members">👥 Invite / Manage</button>
+        </span>
+      </h2>
+      <div class="board-team-grid">
+        ${humanRoster
+          .map((m) => {
+            const isLeaderMember = m.role === "leader";
+            const roleBadge = isLeaderMember
+              ? '<span class="pill pill-leader">★ Leader</span>'
+              : `<span class="pill">${esc(m.role || "member")}</span>`;
+            const youBadge = m.is_self ? '<span class="pill pill-mono">You</span>' : "";
+            const agentsLine = m.active_agents.length
+              ? `Active agents: ${m.active_agents.map((a) => `<code>${esc(a)}</code>`).join(", ")}`
+              : "No active agents running";
+            const contactBtn =
+              RUNTIME.writable && RUNTIME.board_post_api
+                ? `<button type="button" class="btn btn-sm btn-action" data-board-dm-human="${esc(m.handle)}" title="Compose a direct cross-session message to @${esc(m.handle)}">💬 Message @${esc(m.handle)}</button>`
+                : `<button type="button" class="btn btn-sm" data-copy-text="@${esc(m.handle)}" title="Copy handle @${esc(m.handle)}">Copy @${esc(m.handle)}</button>`;
+            return `<div class="board-team-card${isLeaderMember ? " is-leader" : ""}">
+              <div class="board-team-head">
+                <div>
+                  <div class="board-team-name">
+                    <span class="team-online-dot${m.online ? " is-online" : ""}" title="${m.online ? "Online / active recently" : "Offline"}"></span>
+                    <span>${esc(m.display_name || m.handle)}</span>
+                  </div>
+                  <div class="board-team-handle">@${esc(m.handle)}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end">
+                  ${roleBadge}
+                  ${youBadge}
+                </div>
+              </div>
+              <div class="board-team-meta">
+                <span>Host: <code>${esc(m.host || "—")}</code> · Last seen: ${esc(m.last_seen || "—")}</span>
+                <span>${agentsLine}</span>
+              </div>
+              <div class="board-team-actions">
+                <span style="font-size:11px;color:var(--text-muted)">${m.online ? "Online" : "Offline"}</span>
+                ${contactBtn}
+              </div>
+            </div>`;
+          })
+          .join("")}
+      </div>
+    </div>`;
     const pausedComposeBanner = control.paused
       ? `<div class="board-compose-paused-note" role="status">
           <strong>⏸ Metaswarm is Paused:</strong> Messages posted here request agent check-ins only and will <strong>NOT</strong> resume Metaswarms.
@@ -3705,6 +4099,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           .join("")}
       </div>
 
+      ${humanRosterPanelHtml}
+
       <div class="panel" style="margin-bottom:16px">
         <h2 class="section-heading">
           <span>Active Sessions &amp; Presence Roster</span>
@@ -3813,6 +4209,29 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (govBtn) govBtn.addEventListener("click", () => openGovernanceModal());
     const teamInvBtn = el.querySelector("#openTeamInvitesBtn");
     if (teamInvBtn) teamInvBtn.addEventListener("click", () => openGovernanceModal());
+    const teamManageBtn = el.querySelector("#openTeamRosterManageBtn");
+    if (teamManageBtn) teamManageBtn.addEventListener("click", () => openGovernanceModal());
+
+    el.querySelectorAll("[data-board-dm-human]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetHandle = String(btn.dataset.boardDmHuman || "").trim();
+        if (!targetHandle) return;
+        state.boardComposeTo = `@${targetHandle}`;
+        state.boardReplyTo = "";
+        state.boardThreadId = "";
+        const toInput = el.querySelector("#boardComposeTo");
+        const replyInput = el.querySelector("#boardComposeReplyTo");
+        const threadInput = el.querySelector("#boardComposeThreadId");
+        const msgInput = el.querySelector("#boardComposeMsg");
+        const form = el.querySelector("#boardTabPostForm");
+        if (toInput) toInput.value = `@${targetHandle}`;
+        if (replyInput) replyInput.value = "";
+        if (threadInput) threadInput.value = "";
+        if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (msgInput) msgInput.focus();
+        showToast(`Composing direct message to @${targetHandle}`, "ok");
+      });
+    });
 
     const bArChk = el.querySelector("#boardAutoRefreshChk");
     if (bArChk) {
@@ -4117,6 +4536,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
       });
     }
+    applyCollapsiblePanes(el);
   }
 
   // --- Tab 1: Overview ---
@@ -4513,6 +4933,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
       </div>
     `;
+    applyCollapsiblePanes(el);
   }
 
   // --- Tab 2: Kanban ---
@@ -4675,17 +5096,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const priorityTieSet = findPriorityTies(allItems);
     const allTags = Array.from(new Set(allItems.flatMap((i) => i.tags || []))).sort();
 
+    const combinedKanbanQuery = [state.globalQuery, state.kanbanQuery].filter(Boolean).join(" ").trim();
     const baseFiltered = allItems.filter((it) => {
       if (state.kanbanStream !== "all" && it.stream_id !== state.kanbanStream) return false;
       if (state.kanbanEpic !== "all" && it.epic_id !== state.kanbanEpic) return false;
       if (state.kanbanTag !== "all" && !(it.tags || []).includes(state.kanbanTag)) return false;
       if (state.kanbanHideDone && ["done", "moved", "dropped"].includes(it.status)) return false;
-      if (state.globalQuery) {
-        const blob = `${it.id} ${it.title} ${it.epic_id} ${it.stream_title} ${it.excerpt} ${(it.tags || []).join(" ")} ${it.org} ${it.contact} ${it.claimed_by || ""} ${it.is_bug ? "bug " + (it.severity || "") : ""}`;
-        if (!matchesQuery(blob, state.globalQuery)) return false;
+      if (combinedKanbanQuery) {
+        const blob = `${it.id} ${it.title} ${it.epic_id} ${it.stream_title} ${it.excerpt} ${(it.tags || []).join(" ")} ${it.org} ${it.contact} ${it.claimed_by || ""} ${it.status || ""} ${it.is_bug ? "bug " + (it.severity || "") : ""}`;
+        if (!matchesQuery(blob, combinedKanbanQuery)) return false;
       }
       return true;
     });
+    const kanbanHints = Array.from(
+      new Set([
+        ...epics.slice(0, 20).map((e) => e.id),
+        ...allTags.slice(0, 25).map((t) => `#${t}`),
+        ...allItems.filter((i) => i.claimed_by).map((i) => i.claimed_by),
+      ])
+    );
 
     const qfCounts = {
       all: baseFiltered.length,
@@ -4746,6 +5175,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
+          <input type="search" id="kTypeaheadInput" class="inline-typeahead" list="kanbanSearchHints" value="${esc(state.kanbanQuery || "")}" placeholder="Type-ahead filter cards (ID, title, epic, #tag, agent)…" style="width:270px">
+          <datalist id="kanbanSearchHints">
+            ${kanbanHints.map((h) => `<option value="${esc(h)}"></option>`).join("")}
+          </datalist>
           <div class="segmented" role="group" aria-label="Kanban grouping mode">
             <button type="button" data-kmode="stream" aria-pressed="${state.kanbanMode === "stream"}">By Stream</button>
             <button type="button" data-kmode="status" aria-pressed="${state.kanbanMode === "status"}">By Status</button>
@@ -4901,6 +5334,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderKanban();
       })
     );
+    const kTypeahead = document.getElementById("kTypeaheadInput");
+    if (kTypeahead) {
+      const debouncedKanbanFilter = debounce((val) => {
+        state.kanbanQuery = val;
+        renderKanban();
+        const refreshed = document.getElementById("kTypeaheadInput");
+        if (refreshed) {
+          refreshed.focus();
+          refreshed.setSelectionRange(refreshed.value.length, refreshed.value.length);
+        }
+      }, 110);
+      kTypeahead.addEventListener("input", (e) => debouncedKanbanFilter(e.target.value));
+    }
     el.querySelectorAll("[data-kcol-more]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const key = btn.dataset.kcolMore;
@@ -4909,46 +5355,51 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       })
     );
     bindKanbanDrag(el);
+    applyCollapsiblePanes(el);
   }
 
   // --- Tab 3: Epics & Specs ---
   function renderEpics() {
     const el = document.getElementById("panel-epics");
-    const epics = getSortedEpics(
-      (SNAP.epics || []).filter((e) => matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title}`, state.globalQuery)),
-      state.epicSort
+    const allSortedEpics = getSortedEpics(SNAP.epics || [], state.epicSort);
+    const combinedEpicQuery = [state.globalQuery, state.epicQuery].filter(Boolean).join(" ").trim();
+    const epics = allSortedEpics.filter((e) =>
+      matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title} ${e.health || ""}`, combinedEpicQuery)
     );
-    if (!epics.length) {
-      el.innerHTML = '<div class="panel empty-state">No matching epics found.</div>';
-      return;
-    }
-    if (!state.selectedEpicId || !epics.some((e) => e.id === state.selectedEpicId)) {
+    const visibleEpics = epics.slice(0, state.epicLimit || 25);
+    const remainingEpics = Math.max(0, epics.length - visibleEpics.length);
+
+    if (epics.length && (!state.selectedEpicId || !epics.some((e) => e.id === state.selectedEpicId))) {
       state.selectedEpicId = epics[0].id;
       state.selectedSpecKey = "master";
     }
-    const active = epics.find((e) => e.id === state.selectedEpicId) || epics[0];
-    const epicCards = (SNAP.items || []).filter((i) => i.epic_id === active.id);
-    const epicDecisions = (SNAP.decisions || []).filter((d) => d.epic_id === active.id);
+    const active = epics.find((e) => e.id === state.selectedEpicId) || epics[0] || null;
+    const epicCards = active ? (SNAP.items || []).filter((i) => i.epic_id === active.id) : [];
+    const epicDecisions = active ? (SNAP.decisions || []).filter((d) => d.epic_id === active.id) : [];
 
     const specTabs = [];
-    if (active.master_doc) {
+    if (active && active.master_doc) {
       const mTitle = String(active.master_doc.title || "Master").trim();
       specTabs.push({ key: "master", label: `Master: ${mTitle}`, doc: active.master_doc });
     }
-    (active.specs || []).forEach((sp, idx) => {
-      specTabs.push({ key: `spec-${idx}`, label: sp.id, doc: sp });
-    });
-    specTabs.push({ key: "cards", label: `Cards (${epicCards.length})`, doc: null });
-    specTabs.push({ key: "decisions", label: `Decisions (${epicDecisions.length})`, doc: null });
+    if (active) {
+      (active.specs || []).forEach((sp, idx) => {
+        specTabs.push({ key: `spec-${idx}`, label: sp.id, doc: sp });
+      });
+      specTabs.push({ key: "cards", label: `Cards (${epicCards.length})`, doc: null });
+      specTabs.push({ key: "decisions", label: `Decisions (${epicDecisions.length})`, doc: null });
+    }
 
-    if (!specTabs.some((t) => t.key === state.selectedSpecKey)) {
+    if (specTabs.length && !specTabs.some((t) => t.key === state.selectedSpecKey)) {
       state.selectedSpecKey = specTabs[0].key;
     }
-    const currentSpecTab = specTabs.find((t) => t.key === state.selectedSpecKey) || specTabs[0];
+    const currentSpecTab = specTabs.find((t) => t.key === state.selectedSpecKey) || specTabs[0] || null;
 
     let readerHtml = "";
     let pendingSpecDoc = null;
-    if (currentSpecTab.doc) {
+    if (!active || !currentSpecTab) {
+      readerHtml = '<div class="empty-state">No matching epics found. Adjust or clear the filter on the left.</div>';
+    } else if (currentSpecTab.doc) {
       const doc = currentSpecTab.doc;
       const hasDocMd = typeof doc.markdown === "string" && doc.markdown.length > 0;
       if (!hasDocMd && RUNTIME.doc_api) {
@@ -5003,70 +5454,120 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     el.innerHTML = `
       <div class="split-explorer">
-        <aside class="epic-sidebar" aria-label="Epics list">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
-            <span style="font-size:11px;font-weight:600;color:var(--text-muted)">${epics.length} epics</span>
-            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)">
+        <aside class="epic-sidebar" data-collapse-key="epics:sidebar" aria-label="Epics list">
+          <div class="epic-sidebar-head">
+            <span style="font-size:12.5px;font-weight:700;color:var(--text-primary)">Epics (${epics.length})</span>
+            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);margin-left:auto">
               <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest first (Epic # High → Low)</option>
               <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest first (Epic # Low → High)</option>
               <option value="updated" ${state.epicSort === "updated" ? "selected" : ""}>Recently updated</option>
               <option value="active" ${state.epicSort === "active" ? "selected" : ""}>Active / Attention first</option>
             </select>
           </div>
-          ${epics
-            .map((e) => {
-              const tot = e.status_summary.total || 0;
-              const done = (e.status_summary.done || 0) + (e.status_summary.moved || 0);
-              const pct = tot ? Math.round((done / tot) * 100) : 0;
-              const shortDate = state.epicSort === "updated"
-                ? formatTimestamp(e.updated_at || e.last_checkpoint || "")
-                : String(e.updated_at || e.last_checkpoint || "").slice(0, 10);
-              return `<button type="button" class="epic-nav-item ${e.id === active.id ? "active" : ""}" data-select-epic="${esc(e.id)}">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                  <span class="pill pill-mono">${esc(e.id)}</span>
-                  <span class="pill ${pillClass(e.health)}">${esc(e.health)}</span>
-                </div>
-                <div style="font-weight:600;font-size:13px;margin-top:4px">${esc(e.title)}</div>
-                <div style="font-size:11px;color:var(--text-secondary);margin-top:2px">
-                  ${esc(e.stream_title)} · ${done}/${tot} done · ${(e.specs || []).length + (e.master_doc ? 1 : 0)} specs${shortDate ? " · " + esc(shortDate) : ""}
-                </div>
-                <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
-              </button>`;
-            })
-            .join("")}
+          <div class="epic-sidebar-controls">
+            <input type="search" id="epicSidebarSearch" class="inline-typeahead" list="epicSearchHints" value="${esc(state.epicQuery || "")}" placeholder="Type-ahead filter epics by ID, title, stream, status…">
+            <datalist id="epicSearchHints">
+              ${allSortedEpics.slice(0, 60).map((e) => `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join("")}
+            </datalist>
+          </div>
+          ${
+            visibleEpics.length
+              ? visibleEpics
+                  .map((e) => {
+                    const tot = e.status_summary.total || 0;
+                    const done = (e.status_summary.done || 0) + (e.status_summary.moved || 0);
+                    const pct = tot ? Math.round((done / tot) * 100) : 0;
+                    const shortDate = state.epicSort === "updated"
+                      ? formatTimestamp(e.updated_at || e.last_checkpoint || "")
+                      : String(e.updated_at || e.last_checkpoint || "").slice(0, 10);
+                    return `<button type="button" class="epic-nav-item ${active && e.id === active.id ? "active" : ""}" data-select-epic="${esc(e.id)}">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                        <span class="pill pill-mono">${esc(e.id)}</span>
+                        <span class="pill ${pillClass(e.health)}">${esc(e.health)}</span>
+                      </div>
+                      <div style="font-weight:600;font-size:13px;margin-top:4px">${esc(e.title)}</div>
+                      <div style="font-size:11px;color:var(--text-secondary);margin-top:2px">
+                        ${esc(e.stream_title)} · ${done}/${tot} done · ${(e.specs || []).length + (e.master_doc ? 1 : 0)} specs${shortDate ? " · " + esc(shortDate) : ""}
+                      </div>
+                      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+                    </button>`;
+                  })
+                  .join("")
+              : '<div class="empty-state">No epics match that filter.</div>'
+          }
+          ${
+            remainingEpics > 0
+              ? `<div class="pane-load-more-bar">
+                  <button type="button" class="btn btn-sm" id="epicLoadMoreBtn">Load 25 more (${remainingEpics} remaining)</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="epicShowAllBtn">Show all (${epics.length})</button>
+                </div>`
+              : ""
+          }
         </aside>
-        <div class="panel">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-            <div>
-              <div class="k-card-meta" style="margin-bottom:6px">
-                <span class="pill pill-mono">${esc(active.id)}</span>
-                <span class="pill ${pillClass(active.health)}">${esc(active.health)}</span>
-                <span class="pill">${esc(active.stream_title)}</span>
-                ${active.private ? '<span class="pill pill-private">Private</span>' : ""}
-                ${active.last_checkpoint ? `<span class="pill">Checkpoint: ${esc(active.last_checkpoint)}</span>` : ""}
-              </div>
-              <h2 style="margin:0 0 6px;font-size:19px">${esc(active.title)}</h2>
-              ${active.scope ? `<p style="margin:0;color:var(--text-secondary);font-size:13px">${esc(active.scope)}</p>` : ""}
-            </div>
-            <div class="epic-action-bar">
-              <button type="button" class="btn btn-sm btn-action" data-jump-dag="${esc(active.id)}">⑂ View DAG</button>
-              <button type="button" class="btn btn-sm btn-action" data-jump-kanban-epic="${esc(active.id)}">▦ Open in Kanban</button>
-              ${currentSpecTab.doc ? `<button type="button" class="btn btn-sm btn-action" data-copy-path="${esc(currentSpecTab.doc.path)}">📋 Copy Path</button>` : ""}
-            </div>
-          </div>
+        <div class="panel" data-collapse-key="epics:reader">
+          ${
+            active
+              ? `<div class="pane-header-bar" style="align-items:flex-start">
+                  <div style="flex:1 1 auto;min-width:0">
+                    <div class="k-card-meta" style="margin-bottom:6px">
+                      <span class="pill pill-mono">${esc(active.id)}</span>
+                      <span class="pill ${pillClass(active.health)}">${esc(active.health)}</span>
+                      <span class="pill">${esc(active.stream_title)}</span>
+                      ${active.private ? '<span class="pill pill-private">Private</span>' : ""}
+                      ${active.last_checkpoint ? `<span class="pill">Checkpoint: ${esc(active.last_checkpoint)}</span>` : ""}
+                    </div>
+                    <h2 style="margin:0 0 6px;font-size:19px">${esc(active.title)}</h2>
+                    ${active.scope ? `<p style="margin:0;color:var(--text-secondary);font-size:13px">${esc(active.scope)}</p>` : ""}
+                  </div>
+                  <div class="epic-action-bar">
+                    <button type="button" class="btn btn-sm btn-action" data-jump-dag="${esc(active.id)}">⑂ View DAG</button>
+                    <button type="button" class="btn btn-sm btn-action" data-jump-kanban-epic="${esc(active.id)}">▦ Open in Kanban</button>
+                    ${currentSpecTab && currentSpecTab.doc ? `<button type="button" class="btn btn-sm btn-action" data-copy-path="${esc(currentSpecTab.doc.path)}">📋 Copy Path</button>` : ""}
+                  </div>
+                </div>
 
-          <div class="spec-pills" role="tablist" aria-label="Epic documents and views">
-            ${specTabs
-              .map(
-                (t) => `<button type="button" class="spec-pill ${t.key === currentSpecTab.key ? "active" : ""}" data-select-spec="${esc(t.key)}" title="${esc(t.label)}">${esc(t.label)}</button>`
-              )
-              .join("")}
-          </div>
-          <div>${readerHtml}</div>
+                <div class="spec-pills" role="tablist" aria-label="Epic documents and views">
+                  ${specTabs
+                    .map(
+                      (t) => `<button type="button" class="spec-pill ${currentSpecTab && t.key === currentSpecTab.key ? "active" : ""}" data-select-spec="${esc(t.key)}" title="${esc(t.label)}">${esc(t.label)}</button>`
+                    )
+                    .join("")}
+                </div>
+                <div>${readerHtml}</div>`
+              : readerHtml
+          }
         </div>
       </div>
     `;
 
+    const epicSearchInput = document.getElementById("epicSidebarSearch");
+    if (epicSearchInput) {
+      const debouncedEpicSearch = debounce((val) => {
+        state.epicQuery = val;
+        state.epicLimit = 25;
+        renderEpics();
+        const refreshed = document.getElementById("epicSidebarSearch");
+        if (refreshed) {
+          refreshed.focus();
+          refreshed.setSelectionRange(refreshed.value.length, refreshed.value.length);
+        }
+      }, 110);
+      epicSearchInput.addEventListener("input", (e) => debouncedEpicSearch(e.target.value));
+    }
+    const epicMoreBtn = document.getElementById("epicLoadMoreBtn");
+    if (epicMoreBtn) {
+      epicMoreBtn.addEventListener("click", () => {
+        state.epicLimit = (state.epicLimit || 25) + 25;
+        renderEpics();
+      });
+    }
+    const epicAllBtn = document.getElementById("epicShowAllBtn");
+    if (epicAllBtn) {
+      epicAllBtn.addEventListener("click", () => {
+        state.epicLimit = epics.length;
+        renderEpics();
+      });
+    }
     const epicSortSel = document.getElementById("epicSortSel");
     if (epicSortSel) {
       epicSortSel.addEventListener("change", (e) => {
@@ -5100,6 +5601,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
       });
     }
+    applyCollapsiblePanes(el);
   }
 
   // --- Tab 4: Interactive Dependency Graph (DAG) ---
@@ -6134,8 +6636,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   function renderAudit() {
     const el = document.getElementById("panel-audit");
     const q = (state.auditQuery || state.globalQuery || "").trim();
+    const decFilterQ = [q, state.auditDecisionsQuery || ""].filter(Boolean).join(" ").trim();
     const decisions = (SNAP.decisions || [])
-      .filter((d) => matchesQuery(`${d.id} ${d.title} ${d.epic_id} ${d.summary}`, q))
+      .filter((d) => matchesQuery(`${d.id} ${d.title} ${d.epic_id} ${d.summary}`, decFilterQ))
       .slice();
 
     decisions.sort((a, b) => {
@@ -6182,10 +6685,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       state.auditQueueView ||
       (stale.length ? "stale" : followupsAll.length ? "all_followups" : awaiting.length ? "awaiting" : "all_followups");
 
+    const qLimit = state.auditQueueLimit || 25;
+    let queueTotalCount = 0;
     let queueRowsHtml = "";
     if (activeQueueView === "stale") {
-      queueRowsHtml = stale.length
-        ? stale
+      queueTotalCount = stale.length;
+      const shownStale = stale.slice(0, qLimit);
+      queueRowsHtml = shownStale.length
+        ? shownStale
             .map(
               (s) => `<button type="button" class="list-row" ${s.kind === "card" ? `data-open-item="${esc(s.uid)}"` : ""}>
                 <div>
@@ -6198,8 +6705,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             .join("")
         : '<div class="empty-state">All indexed evidence references and claim bindings are current.</div>';
     } else if (activeQueueView === "awaiting") {
-      queueRowsHtml = awaiting.length
-        ? awaiting
+      queueTotalCount = awaiting.length;
+      const shownAwaiting = awaiting.slice(0, qLimit);
+      queueRowsHtml = shownAwaiting.length
+        ? shownAwaiting
             .map(
               (a) => `<button type="button" class="list-row" data-open-item="${esc(a.uid)}">
                 <div>
@@ -6218,8 +6727,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           : activeQueueView === "upcoming"
           ? followupsUpcoming
           : followupsAll;
-      queueRowsHtml = fList.length
-        ? fList
+      queueTotalCount = fList.length;
+      const shownFList = fList.slice(0, qLimit);
+      queueRowsHtml = shownFList.length
+        ? shownFList
             .map(
               (o) => `<button type="button" class="list-row" data-open-item="${esc(o.uid)}">
                 <div>
@@ -6238,11 +6749,24 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               : "No overdue or upcoming follow-ups due within 7 days."
           }</div>`;
     }
+    const queueRemaining = Math.max(0, queueTotalCount - qLimit);
+    const inboxLimit = state.auditInboxLimit || 25;
+    const shownInbox = inbox.slice(0, inboxLimit);
+    const inboxRemaining = Math.max(0, inbox.length - shownInbox.length);
+    const decLimit = state.auditDecisionsLimit || 25;
+    const shownDecisions = decisions.slice(0, decLimit);
+    const decRemaining = Math.max(0, decisions.length - shownDecisions.length);
+    const decisionHints = Array.from(
+      new Set([
+        ...(SNAP.decisions || []).slice(0, 40).map((d) => d.id),
+        ...(SNAP.decisions || []).slice(0, 40).map((d) => d.epic_id),
+      ])
+    ).filter(Boolean);
 
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="Filter decisions, epics, text…" style="min-width:240px">
+          <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="Filter all audit sections…" style="min-width:240px">
           <select id="auditSortSel" aria-label="Sort decisions">
             <option value="newest" ${state.auditSort === "newest" ? "selected" : ""}>Newest first</option>
             <option value="oldest" ${state.auditSort === "oldest" ? "selected" : ""}>Oldest first</option>
@@ -6261,7 +6785,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       ${
         errors.length
-          ? `<div class="panel" style="border-color:var(--danger);margin-bottom:16px">
+          ? `<div class="panel" data-collapse-key="audit:parse_errors" style="border-color:var(--danger);margin-bottom:16px">
               <h2 class="section-heading" style="color:var(--danger)">Parse &amp; Stream Warnings (${errors.length})</h2>
               <ul>${errors.map((err) => `<li><code>${esc(err)}</code></li>`).join("")}</ul>
             </div>`
@@ -6270,10 +6794,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       ${
         inbox.length
-          ? `<div class="panel" style="margin-bottom:16px">
-              <h2 class="section-heading">Owner Inbox Directives (_eos/OWNER_INBOX.md) <span class="pill">${inbox.length}</span></h2>
+          ? `<div class="panel" data-collapse-key="audit:owner_inbox" style="margin-bottom:16px">
+              <h2 class="section-heading"><span>Owner Inbox Directives (_eos/OWNER_INBOX.md)</span><span class="pill">${inbox.length}</span></h2>
               <div class="list-stack">
-                ${inbox
+                ${shownInbox
                   .map(
                     (e) => `<div class="list-row" data-open-owner-inbox="${esc(e.epic_id)}|${esc(e.id)}" title="Click to read full directive in side tray">
                       <div>
@@ -6294,14 +6818,22 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   )
                   .join("")}
               </div>
+              ${
+                inboxRemaining > 0
+                  ? `<div class="pane-load-more-bar">
+                      <button type="button" class="btn btn-sm" id="auditInboxMoreBtn">Load 25 more (${inboxRemaining} remaining)</button>
+                      <button type="button" class="btn btn-sm btn-quiet" id="auditInboxAllBtn">Show all (${inbox.length})</button>
+                    </div>`
+                  : ""
+              }
             </div>`
           : ""
       }
 
-      <div class="panel" style="margin-bottom:16px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-          <h2 class="section-heading" style="margin:0">Follow-Ups &amp; Audit Queue</h2>
-          <div class="segmented" role="group" aria-label="Filter follow-ups and audit queue">
+      <div class="panel" data-collapse-key="audit:followups_queue" style="margin-bottom:16px">
+        <div class="pane-header-bar">
+          <h2 class="section-heading">Follow-Ups &amp; Audit Queue</h2>
+          <div class="segmented" role="group" aria-label="Filter follow-ups and audit queue" style="margin-left:auto">
             <button type="button" data-audit-qview="all_followups" aria-pressed="${activeQueueView === "all_followups"}">All Follow-Ups (${followupsAll.length})</button>
             <button type="button" data-audit-qview="overdue" aria-pressed="${activeQueueView === "overdue"}">Overdue (${followupsOverdue.length})</button>
             <button type="button" data-audit-qview="upcoming" aria-pressed="${activeQueueView === "upcoming"}">Upcoming ≤7d (${followupsUpcoming.length})</button>
@@ -6312,16 +6844,30 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <div class="list-stack audit-scroll-list">
           ${queueRowsHtml}
         </div>
+        ${
+          queueRemaining > 0
+            ? `<div class="pane-load-more-bar">
+                <button type="button" class="btn btn-sm" id="auditQueueMoreBtn">Load 25 more (${queueRemaining} remaining)</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="auditQueueAllBtn">Show all (${queueTotalCount})</button>
+              </div>`
+            : ""
+        }
       </div>
 
-      <div class="panel">
-        <h2 class="section-heading">Append-Only Decisions Ledger (${decisions.length})</h2>
+      <div class="panel" data-collapse-key="audit:decisions_ledger">
+        <div class="pane-header-bar">
+          <h2 class="section-heading">Append-Only Decisions Ledger <span class="pill">${decisions.length}</span></h2>
+          <input type="search" id="auditDecisionsFilter" class="inline-typeahead" list="auditDecisionsHints" value="${esc(state.auditDecisionsQuery || "")}" placeholder="Type-ahead filter decisions (ID, epic, title, summary)…" style="width:300px;margin-left:auto">
+          <datalist id="auditDecisionsHints">
+            ${decisionHints.map((h) => `<option value="${esc(h)}"></option>`).join("")}
+          </datalist>
+        </div>
         ${
-          decisions.length
+          shownDecisions.length
             ? `<table class="data-table">
                 <thead><tr><th>ID</th><th>Epic</th><th>Title &amp; Summary</th><th>Flags / Links</th></tr></thead>
                 <tbody>
-                  ${decisions
+                  ${shownDecisions
                     .map(
                       (d) => `<tr style="cursor:pointer" data-open-decision="${esc(d.uid)}">
                     <td>
@@ -6339,7 +6885,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     )
                     .join("")}
                 </tbody>
-              </table>`
+              </table>
+              ${
+                decRemaining > 0
+                  ? `<div class="pane-load-more-bar">
+                      <button type="button" class="btn btn-sm" id="auditDecisionsMoreBtn">Load 25 more (${decRemaining} remaining)</button>
+                      <button type="button" class="btn btn-sm btn-quiet" id="auditDecisionsAllBtn">Show all (${decisions.length})</button>
+                    </div>`
+                  : ""
+              }`
             : '<div class="empty-state">No decisions match the filter.</div>'
         }
       </div>
@@ -6348,6 +6902,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const aInput = document.getElementById("auditSearch");
     const debouncedAuditSearch = debounce((val) => {
       state.auditQuery = val;
+      state.auditDecisionsLimit = 25;
+      state.auditQueueLimit = 25;
       renderAudit();
       const refreshed = document.getElementById("auditSearch");
       if (refreshed) {
@@ -6358,6 +6914,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     aInput.addEventListener("input", (e) => {
       debouncedAuditSearch(e.target.value);
     });
+    const decInput = document.getElementById("auditDecisionsFilter");
+    if (decInput) {
+      const debouncedDecFilter = debounce((val) => {
+        state.auditDecisionsQuery = val;
+        state.auditDecisionsLimit = 25;
+        renderAudit();
+        const refreshed = document.getElementById("auditDecisionsFilter");
+        if (refreshed) {
+          refreshed.focus();
+          refreshed.setSelectionRange(refreshed.value.length, refreshed.value.length);
+        }
+      }, 110);
+      decInput.addEventListener("input", (e) => debouncedDecFilter(e.target.value));
+    }
     const aSort = document.getElementById("auditSortSel");
     if (aSort) {
       aSort.addEventListener("change", (e) => {
@@ -6368,9 +6938,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.querySelectorAll("[data-audit-qview]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.auditQueueView = btn.dataset.auditQview;
+        state.auditQueueLimit = 25;
         renderAudit();
       });
     });
+    const decMore = document.getElementById("auditDecisionsMoreBtn");
+    if (decMore) decMore.addEventListener("click", () => { state.auditDecisionsLimit = (state.auditDecisionsLimit || 25) + 25; renderAudit(); });
+    const decAll = document.getElementById("auditDecisionsAllBtn");
+    if (decAll) decAll.addEventListener("click", () => { state.auditDecisionsLimit = decisions.length; renderAudit(); });
+    const qMore = document.getElementById("auditQueueMoreBtn");
+    if (qMore) qMore.addEventListener("click", () => { state.auditQueueLimit = (state.auditQueueLimit || 25) + 25; renderAudit(); });
+    const qAll = document.getElementById("auditQueueAllBtn");
+    if (qAll) qAll.addEventListener("click", () => { state.auditQueueLimit = queueTotalCount; renderAudit(); });
+    const inMore = document.getElementById("auditInboxMoreBtn");
+    if (inMore) inMore.addEventListener("click", () => { state.auditInboxLimit = (state.auditInboxLimit || 25) + 25; renderAudit(); });
+    const inAll = document.getElementById("auditInboxAllBtn");
+    if (inAll) inAll.addEventListener("click", () => { state.auditInboxLimit = inbox.length; renderAudit(); });
+    applyCollapsiblePanes(el);
   }
 
   // --- Tab 7: Unified Chronology Timeline & Perf-3 ---
@@ -6614,7 +7198,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ? `<div class="chronology-rail">
           ${days
             .map(
-              ([day, evs]) => `<div class="chronology-day-group">
+              ([day, evs]) => `<div class="chronology-day-group" data-collapse-key="chronology:day:${esc(day)}">
                 <div class="chronology-day-head">
                   <span>${esc(day)} <span style="font-weight:400;font-size:12px;color:var(--text-muted)">(UTC)</span></span>
                   <span class="pill">${evs.length} event${evs.length === 1 ? "" : "s"}</span>
@@ -6653,14 +7237,32 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               </div>`
             )
             .join("")}
-          ${remaining > 0 ? `<button type="button" class="btn btn-sm" id="chronologyShowMoreBtn" style="align-self:center">Show more (${remaining} remaining)</button>` : ""}
+          ${
+            remaining > 0
+              ? `<div class="pane-load-more-bar">
+                  <button type="button" class="btn btn-sm" id="chronologyShowMoreBtn">Load 40 more (${remaining} remaining)</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="chronologyShowAllBtn">Show all (${filtered.length})</button>
+                </div>`
+              : ""
+          }
         </div>`
       : '<div class="panel empty-state">No chronological events match the current filters.</div>';
+
+    const chronHints = Array.from(
+      new Set([
+        ...epicsSet.slice(0, 20),
+        ...actorsSet.slice(0, 20),
+        ...Array.from(new Set(merged.map((e) => e.card_id).filter(Boolean))).slice(0, 20),
+      ])
+    );
 
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="chronologySearchInput" value="${esc(state.chronologyQuery)}" placeholder="Search chronology events, actors, cards…" style="min-width:220px">
+          <input type="search" id="chronologySearchInput" class="inline-typeahead" list="chronologySearchHints" value="${esc(state.chronologyQuery)}" placeholder="Type-ahead filter events, actors, epics, cards…" style="width:270px">
+          <datalist id="chronologySearchHints">
+            ${chronHints.map((h) => `<option value="${esc(h)}"></option>`).join("")}
+          </datalist>
           <select id="chronologyEpicSel" aria-label="Filter chronology by epic">
             <option value="all">All Epics (${epicsSet.length})</option>
             ${epicsSet.map((ep) => `<option value="${esc(ep)}" ${state.chronologyEpic === ep ? "selected" : ""}>${esc(ep)}</option>`).join("")}
@@ -6697,7 +7299,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (cSearch) {
       const debouncedChronSearch = debounce((val) => {
         state.chronologyQuery = val;
-        state.chronologyLimit = 150;
+        state.chronologyLimit = 40;
         renderChronology();
         const refreshed = document.getElementById("chronologySearchInput");
         if (refreshed) {
@@ -6711,7 +7313,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (cEpic) {
       cEpic.addEventListener("change", (e) => {
         state.chronologyEpic = e.target.value;
-        state.chronologyLimit = 150;
+        state.chronologyLimit = 40;
         renderChronology();
       });
     }
@@ -6719,7 +7321,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (cActor) {
       cActor.addEventListener("change", (e) => {
         state.chronologyActor = e.target.value;
-        state.chronologyLimit = 150;
+        state.chronologyLimit = 40;
         renderChronology();
       });
     }
@@ -6727,21 +7329,28 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (cWin) {
       cWin.addEventListener("change", (e) => {
         state.chronologyWindow = e.target.value;
-        state.chronologyLimit = 150;
+        state.chronologyLimit = 40;
         renderChronology();
       });
     }
     el.querySelectorAll("[data-chron-group]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.chronologyGroup = btn.dataset.chronGroup;
-        state.chronologyLimit = 150;
+        state.chronologyLimit = 40;
         renderChronology();
       });
     });
     const moreBtn = document.getElementById("chronologyShowMoreBtn");
     if (moreBtn) {
       moreBtn.addEventListener("click", () => {
-        state.chronologyLimit += 150;
+        state.chronologyLimit = (state.chronologyLimit || 40) + 40;
+        renderChronology();
+      });
+    }
+    const allBtn = document.getElementById("chronologyShowAllBtn");
+    if (allBtn) {
+      allBtn.addEventListener("click", () => {
+        state.chronologyLimit = filtered.length;
         renderChronology();
       });
     }
@@ -6749,6 +7358,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (expJsonBtn) expJsonBtn.addEventListener("click", () => exportTabJson("chronology"));
     const expMdBtn = document.getElementById("chronExportMdBtn");
     if (expMdBtn) expMdBtn.addEventListener("click", () => exportTabMarkdown("chronology"));
+    applyCollapsiblePanes(el);
   }
 
   // --- S2-02 Zero-CDN Screenshot Copy & Uniform Export Engine ---
@@ -8579,6 +9189,31 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       input.value = "";
       sendChatMessage(val);
     });
+
+    const collapseAllBtn = document.getElementById("tabCollapseAllBtn");
+    if (collapseAllBtn) {
+      collapseAllBtn.addEventListener("click", () => {
+        const panelEl = document.getElementById(`panel-${state.tab}`);
+        const items = getActiveTabCollapsibleContainers(panelEl);
+        if (!items.length) return;
+        const allCollapsed = items.every((it) => it.container.classList.contains("is-collapsed-pane"));
+        const nextCollapsed = !allCollapsed;
+        if (!state.collapsedPanes) state.collapsedPanes = {};
+        items.forEach(({ container, headerEl, key }) => {
+          container.classList.toggle("is-collapsed-pane", nextCollapsed);
+          if (nextCollapsed) state.collapsedPanes[key] = true;
+          else delete state.collapsedPanes[key];
+          const tBtn = headerEl.querySelector(":scope > .pane-collapse-btn");
+          if (tBtn) {
+            tBtn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+            tBtn.setAttribute("aria-label", nextCollapsed ? "Expand section" : "Collapse section");
+            tBtn.title = nextCollapsed ? "Expand section" : "Collapse section";
+          }
+        });
+        saveCollapsedPanes();
+        updateCollapseAllButton();
+      });
+    }
 
     syncQueueRevsFromSnapshot(SNAP);
     updateHeader();
