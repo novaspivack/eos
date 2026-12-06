@@ -3623,8 +3623,10 @@ def claim_card(
                         card.body,
                         protected_paths=eos_config.get_protected_paths(repo_cfg),
                     )
-                    if protected_hits or risk_hits:
-                        has_full_approval = eos_security.is_card_approved(
+                    has_danger = bool(protected_hits or risk_hits)
+                    has_full_approval = bool(has_basic_approval) and (
+                        not has_danger
+                        or eos_security.is_card_approved(
                             board_root,
                             card_uid,
                             canonical_sha,
@@ -3632,43 +3634,58 @@ def claim_card(
                             require_protected_approval=bool(protected_hits),
                             require_high_risk_approval=bool(risk_hits),
                         )
-                        if not has_full_approval:
-                            raise eos_trust.DangerousCardError(
-                                card_uid,
-                                protected_hits=protected_hits,
-                                risk_hits=risk_hits,
-                                epic_hint=target_epic.display(target_epic.root),
-                                card_id=card_id,
-                            )
-                    if not has_basic_approval:
+                    )
+                    trust_pol = eos_trust.load_local_trust_policy(board_root)
+                    joined_mu = trust_pol.get("joined_multi_user") is True
+                    gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                        "joiner_opted_out" if joined_mu else "leader",
+                        True,
+                        (
+                            "peer_full_approved"
+                            if has_full_approval
+                            else "peer_basic_approved"
+                            if has_basic_approval
+                            else "peer_unapproved"
+                        ),
+                        "dangerous" if has_danger else "normal",
+                        bool(accept_remote_card),
+                        "within_quota",
+                    )
+                    if gate_decision == "deny_dangerous_card":
+                        raise eos_trust.DangerousCardError(
+                            card_uid,
+                            protected_hits=protected_hits,
+                            risk_hits=risk_hits,
+                            epic_hint=target_epic.display(target_epic.root),
+                            card_id=card_id,
+                        )
+                    if gate_decision == "deny_consent_required":
                         display_author = raw_author
                         if "@" in raw_author and team_cfg.get("members"):
                             matched = eos_config.find_team_member(team_cfg, email=raw_author)
                             if matched is not None and matched.get("handle"):
                                 display_author = str(matched["handle"])
-                        trust_pol = eos_trust.load_local_trust_policy(board_root)
-                        joined_mu = trust_pol.get("joined_multi_user") is True
-                        if not accept_remote_card or joined_mu:
-                            existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
-                            if accept_remote_card and joined_mu:
-                                reason = (
-                                    "--accept-remote-card is disabled for joined multi-user collaborators; "
-                                    f"approve each peer card explicitly via `eos trust approve {card_id}`"
-                                )
-                            else:
-                                reason = (
-                                    "execution payload changed since approval"
-                                    if card_uid in existing_approvals
-                                    else "peer-authored card requires local approval"
-                                )
-                            raise eos_security.ConsentRequiredError(
-                                card_id,
-                                card_uid=card_uid,
-                                canonical_sha=canonical_sha,
-                                author=display_author,
-                                epic_hint=target_epic.display(target_epic.root),
-                                reason=reason,
+                        existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
+                        if accept_remote_card and joined_mu:
+                            reason = (
+                                "--accept-remote-card is disabled for joined multi-user collaborators; "
+                                f"approve each peer card explicitly via `eos trust approve {card_id}`"
                             )
+                        else:
+                            reason = (
+                                "execution payload changed since approval"
+                                if card_uid in existing_approvals
+                                else "peer-authored card requires local approval"
+                            )
+                        raise eos_security.ConsentRequiredError(
+                            card_id,
+                            card_uid=card_uid,
+                            canonical_sha=canonical_sha,
+                            author=display_author,
+                            epic_hint=target_epic.display(target_epic.root),
+                            reason=reason,
+                        )
+                    if not has_basic_approval:
                         pending_consent_sha = canonical_sha
                         effective_note = (
                             f"{effective_note.strip()} "

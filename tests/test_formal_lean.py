@@ -23,6 +23,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import eos_board  # noqa: E402
 import eos_config  # noqa: E402
+import eos_trust  # noqa: E402
 import epic  # noqa: E402
 import export_eos_tables_to_lean as exporter  # noqa: E402
 
@@ -43,8 +44,9 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     root_mod = LEAN_DIR / "EOSFormal.lean"
     gov = LEAN_DIR / "EOSFormal" / "GovernanceMatrix.lean"
     ctrl = LEAN_DIR / "EOSFormal" / "ControlLattice.lean"
+    zt = LEAN_DIR / "EOSFormal" / "ZeroTrustClaimMatrix.lean"
 
-    for path in (toolchain, lakefile, root_mod, gov, ctrl):
+    for path in (toolchain, lakefile, root_mod, gov, ctrl, zt):
         assert path.is_file(), f"Missing Lean file: {path}"
 
     assert toolchain.read_text(encoding="utf-8").strip() == "leanprover/lean4:v4.14.0"
@@ -60,6 +62,7 @@ def test_lean_project_files_and_toolchain_exist() -> None:
     root_txt = root_mod.read_text(encoding="utf-8")
     assert "import EOSFormal.GovernanceMatrix" in root_txt
     assert "import EOSFormal.ControlLattice" in root_txt
+    assert "import EOSFormal.ZeroTrustClaimMatrix" in root_txt
 
 
 def test_zero_sorry_and_zero_axiom_in_all_lean_files() -> None:
@@ -241,3 +244,51 @@ def test_control_lattice_theorems_and_live_python_parity() -> None:
                 assert parsed_set_status[(src, dst, reopen)] is lifecycle["set_status"][(src, dst, reopen)]
     assert parsed_set_status[("moved", "in_progress", False)] is False
     assert parsed_set_status[("moved", "in_progress", True)] is True
+
+
+def test_zero_trust_claim_matrix_theorems_and_live_python_parity() -> None:
+    zt_text = (LEAN_DIR / "EOSFormal" / "ZeroTrustClaimMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "solo_never_blocked_by_multiuser_gates",
+        "leader_never_requires_sandbox",
+        "joiner_bare_metal_always_blocked",
+        "joiner_sandboxed_can_run_approved_safe_cards",
+        "dangerous_peer_card_never_allowed_without_full_approval",
+        "joiner_cannot_bypass_consent_with_accept_remote_flag",
+        "quota_exceeded_never_allowed_without_override",
+        "human_override_unblocks_quota_for_safe_approved_work",
+        "sandbox_error_only_for_unsandboxed_default_joiner",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", zt_text), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*ActorClass\.(\w+),\s*(true|false),\s*CardTrust\.(\w+),\s*CardRisk\.(\w+),\s*(true|false),\s*QuotaState\.(\w+)\s*=>\s*ClaimGateDecision\.(\w+)\s*$",
+        zt_text,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(eos_trust.VALID_ACTOR_CLASSES)
+        * 2
+        * len(eos_trust.VALID_CARD_TRUST_STATES)
+        * len(eos_trust.VALID_CARD_RISK_LEVELS)
+        * 2
+        * len(eos_trust.VALID_QUOTA_STATES)
+    )
+    assert len(arms) == expected_count == 384
+
+    parsed = {
+        (a, sb == "true", ct, cr, acc == "true", q): dec
+        for a, sb, ct, cr, acc, q, dec in arms
+    }
+    for actor in eos_trust.VALID_ACTOR_CLASSES:
+        for sb in (False, True):
+            for ct in eos_trust.VALID_CARD_TRUST_STATES:
+                for cr in eos_trust.VALID_CARD_RISK_LEVELS:
+                    for acc in (False, True):
+                        for q in eos_trust.VALID_QUOTA_STATES:
+                            expected = eos_trust.evaluate_zero_trust_claim_gate(
+                                actor, sb, ct, cr, acc, q
+                            )
+                            assert parsed[(actor, sb, ct, cr, acc, q)] == expected

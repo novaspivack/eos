@@ -773,16 +773,94 @@ def build_invite_security_notice(
     )
 
 
+VALID_ACTOR_CLASSES: tuple[str, ...] = (
+    "solo",
+    "leader",
+    "joiner_default",
+    "joiner_opted_out",
+)
+VALID_CARD_TRUST_STATES: tuple[str, ...] = (
+    "local_author",
+    "peer_unapproved",
+    "peer_basic_approved",
+    "peer_full_approved",
+)
+VALID_CARD_RISK_LEVELS: tuple[str, ...] = ("normal", "dangerous")
+VALID_QUOTA_STATES: tuple[str, ...] = ("within_quota", "exceeded", "exceeded_overridden")
+VALID_CLAIM_GATE_DECISIONS: tuple[str, ...] = (
+    "allow",
+    "deny_sandbox_required",
+    "deny_dangerous_card",
+    "deny_consent_required",
+    "deny_quota_exceeded",
+)
+
+
+def evaluate_zero_trust_claim_gate(
+    actor_class: str,
+    is_sandboxed: bool,
+    card_trust: str,
+    card_risk: str,
+    accept_remote_flag: bool,
+    quota_state: str,
+) -> str:
+    """Pure finite decision function for the v0.8.0 Zero-Trust Claim Gate.
+
+    Exported directly by ``scripts/export_eos_tables_to_lean.py`` into
+    ``formal/lean/EOSFormal/ZeroTrustClaimMatrix.lean`` so Lean 4 proves all
+    asymmetric zero-trust invariants over this exact implementation.
+
+    Precedence (fail-closed):
+      1. Mandatory OCI/Cloud-Agent container sandbox for default non-leader joiners.
+      2. Dangerous peer card hard-block (protected paths / high-risk patterns) unless
+         explicitly approved with ``--allow-protected-paths`` / ``--allow-high-risk``.
+      3. Peer card execution consent (``--accept-remote-card`` disabled for joined
+         multi-user collaborators; leader may use it on non-dangerous peer cards only).
+      4. Local SETI@home contribution quota cap unless human-overridden.
+    """
+    if actor_class not in VALID_ACTOR_CLASSES:
+        raise ValueError(f"Invalid actor_class: {actor_class!r}")
+    if card_trust not in VALID_CARD_TRUST_STATES:
+        raise ValueError(f"Invalid card_trust: {card_trust!r}")
+    if card_risk not in VALID_CARD_RISK_LEVELS:
+        raise ValueError(f"Invalid card_risk: {card_risk!r}")
+    if quota_state not in VALID_QUOTA_STATES:
+        raise ValueError(f"Invalid quota_state: {quota_state!r}")
+
+    if actor_class == "joiner_default" and not is_sandboxed:
+        return "deny_sandbox_required"
+
+    if actor_class != "solo" and card_trust != "local_author":
+        if card_risk == "dangerous" and card_trust != "peer_full_approved":
+            return "deny_dangerous_card"
+        if card_trust == "peer_unapproved":
+            if actor_class in ("joiner_default", "joiner_opted_out"):
+                return "deny_consent_required"
+            if not accept_remote_flag:
+                return "deny_consent_required"
+
+    if quota_state == "exceeded":
+        return "deny_quota_exceeded"
+
+    return "allow"
+
+
 __all__ = [
     "DangerousCardError",
     "OFFICIAL_SOURCE_URL",
     "OFFICIAL_UPSTREAM_REPO",
     "SandboxRequiredError",
     "TamperedRepoError",
+    "VALID_ACTOR_CLASSES",
+    "VALID_CARD_RISK_LEVELS",
+    "VALID_CARD_TRUST_STATES",
+    "VALID_CLAIM_GATE_DECISIONS",
+    "VALID_QUOTA_STATES",
     "build_invite_security_notice",
     "check_peer_card_safety",
     "detect_git_origin_url",
     "detect_sandbox_environment",
+    "evaluate_zero_trust_claim_gate",
     "global_eos_home",
     "is_sandbox_required_for_actor",
     "load_local_trust_policy",
