@@ -1,5 +1,23 @@
 # Verification
 
+## v0.7.0 verification (EPIC_002_SEC, EPIC_003_SYN, EPIC_004_UXG, EPIC_005_FVR)
+
+Verified 2026-12-05 on macOS (Python 3.12) and GitHub Actions CI (`ubuntu-latest` Python 3.10–3.13, `macos-latest` Python 3.12):
+
+- **Full test suite:** `435 passed, 1 skipped` (disabled core worktree integration). Covers multi-user Metaswarm security & local sovereignty, signed sibling refs, canonical SHA-256 card approvals, stdlib Device Capacity Profiler & `POST /api/board/device` user-offered caps + reset, sparse Kanban queue-sync & `expected_queue_rev` CAS, pause/resume check-ins & `board watch`, 4-signal `reclaim`, serverless 10-min invites & kick, Board Human Team Roster, collapsible panes, type-ahead & progressive loading, Chronology timeline, Perf-3 caching/`ETag`/`304`/`gzip`, and README/Quickstart parity.
+- **Reference example strict validation:** `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` passed (1 warning: short demo log file).
+- **Static AST & hygiene ratchets:** `python3 scripts/check_eos_invariants.py` passed (zero-dep consumer core, dangerous API bans, non-nested `epic_lock`/`board_lock`, zero CDN/XSS assets, Unicode tag hygiene, rule isolation, public secret/path hygiene, TLA+/Lean sync).
+- **Formal verification:**
+  - **TLA+ / TLC (`tla2tools.jar` v1.8.0):** `EOSClaimReorder_Fixed.cfg` passed (`11,448` distinct states; `_Buggy` catches `NoNestedLockDeadlock` in `78` states); `EOSControlSync_Fixed.cfg` passed (`2,922,408` distinct states; `_Buggy` catches `PauseBeatsConcurrentResume` in `1,941` states).
+  - **Lean 4:** `python3 scripts/export_eos_tables_to_lean.py --check` passed (`0` drift, `0 sorry`, `0 axiom`, zero Mathlib).
+- **Chaos & scale simulation:** `256`-op stateful chaos fuzzer + Node UI XSS/reducer fuzzer + 6-process OS Metaswarm simulator (`623` ops, `0` violations) + 50-epic / 1,500-card `--scale-bench` (`claim p95 20.67ms`, `warm snapshot p95 35.62ms`, `board poll p95 0.42ms`, `archive search p95 4.79ms`).
+- **Live browser QA:** Headless Chrome 1440×900 `@2x` against writable `examples/showcase-demo` (`0` console errors across Overview, Kanban, Epics & Specs, Decisions & Audit, Chronology, Board & Presence, Governance, Local Device Capacity, and Settings).
+- **Untested limits:** Distributed/network filesystems (NFS/SMB) where POSIX `flock` semantics differ; real multi-host WAN latency beyond synthetic Git bare-remote sync; Windows native execution; untrusted external repositories run outside an OS/container sandbox (see `SECURITY.md` and `docs/ARCHITECTURE.md`).
+
+---
+
+## v0.1.1 baseline verification
+
 Verified 2026-11-24 in a newly created Python 3.10.8 virtual environment on macOS,
 with PyYAML 6.0.2 and pytest 8.4.2 installed from requirements files.
 
