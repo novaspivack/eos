@@ -36,7 +36,7 @@ graph TD
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
     S1_01["S1-01 · Export & prove 5 new zero-sorry Lean 4 matrices, 2 TLA+ mod…"]:::todo
-    S1_02["S1-02 · Bump EOS_VERSION to 1.0.0 and synchronize all docs, handboo…"]:::todo
+    S1_02["S1-02 · Bump EOS_VERSION to 1.0.0 & run full-read holistic docs, RE…"]:::todo
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Run independent cross-model Carbon (@verifier-v10) audit an…"]:::todo

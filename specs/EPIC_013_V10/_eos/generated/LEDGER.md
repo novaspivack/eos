@@ -25,7 +25,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | Export & prove 5 new zero-sorry Lean 4 matrices, 2 TLA+ models & extended AST ratchets | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Bump EOS_VERSION to 1.0.0 and synchronize all docs, handbooks index, FAQ, README & CHANGELOG | todo | — | — | — | — | S1-01 |
+| [S1-02](../work/S1-02.md) | Bump EOS_VERSION to 1.0.0 & run full-read holistic docs, README, FAQ, handbooks & runbooks pass | todo | — | — | — | — | S1-01 |
 
 ### S2
 
