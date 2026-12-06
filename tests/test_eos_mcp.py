@@ -1304,14 +1304,6 @@ def test_ops_due_mcp_key_parity_privacy_and_readonly_pii_redaction(
         next_due="2026-12-05",
     )
     eos_config.clear_module_hook_cache()
-    ops_hooks = dict(eos_config.module_hooks_by_name(repo_root=solo_repo))["ops"]
-    monkeypatch.setattr(
-        ops_hooks.ops,
-        "_is_epic_private",
-        lambda ep_root, priv_paths: any(
-            ep_root.resolve() == p or ep_root.resolve().is_relative_to(p) for p in priv_paths
-        ),
-    )
 
     # Solo readonly: exclude_private=True (even if exclude_private=False is passed) + PII redacted
     solo_ro = eos_mcp.EosMcpServer(solo_repo, profile="readonly", agent="ro-client")
@@ -1378,14 +1370,6 @@ def test_ops_due_mcp_key_parity_privacy_and_readonly_pii_redaction(
         next_due="2026-12-05",
     )
     eos_config.clear_module_hook_cache()
-    mu_ops_hooks = dict(eos_config.module_hooks_by_name(repo_root=mu_repo))["ops"]
-    monkeypatch.setattr(
-        mu_ops_hooks.ops,
-        "_is_epic_private",
-        lambda ep_root, priv_paths: any(
-            ep_root.resolve() == p or ep_root.resolve().is_relative_to(p) for p in priv_paths
-        ),
-    )
     _set_local_identity(mu_repo, uid="bob", handle="bob", role="member")
     mu_cos = eos_mcp.EosMcpServer(mu_repo, profile="cos", agent="bob-cos")
     is_err, mu_res = _call_tool(mu_cos, "eos_ops_due", {"days": 30, "exclude_private": False})
