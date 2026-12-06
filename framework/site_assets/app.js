@@ -130,6 +130,10 @@
       }
     })(),
     epicQueueRevs: {},
+    progressMapMode: "subway", // "subway" | "grid" | "gantt"
+    progressMapColor: "status", // "status" | "actor"
+    progressMapEpic: null, // null = auto (>80 cards -> active epic, else "all")
+    moduleTableSorts: {}, // key -> { col, dir: "asc" | "desc" }
     autoRefresh: (() => {
       try {
         return localStorage.getItem("eos-auto-refresh") !== "0";
@@ -3227,6 +3231,1842 @@
         setTab("module");
       });
     });
+  }
+
+  // =========================================================================
+  // S1-03: Overview 3-Mode Live Visual Progress Map & Declarative Modules
+  // =========================================================================
+
+  function fnv1a32(str) {
+    let h = 2166136261;
+    const s = String(str || "");
+    for (let i = 0; i < s.length; i += 1) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function getActorColorIndex(actorName) {
+    const clean = String(actorName || "").trim();
+    if (!clean) return -1;
+    return fnv1a32(clean) % 8;
+  }
+
+  function getActorColorVar(actorName) {
+    const idx = getActorColorIndex(actorName);
+    return idx >= 0 ? `var(--actor-${idx})` : "var(--text-muted)";
+  }
+
+  function validateEmbedHttpsUrl(rawUrl) {
+    const raw = String(rawUrl == null ? "" : rawUrl).trim();
+    if (!raw) return { empty: true, valid: true, url: "", error: "" };
+    if (raw.length > 2048 || /[\x00-\x1f\x7f]/.test(raw)) {
+      return { empty: false, valid: false, url: "", error: "URL exceeds length limit or contains control characters." };
+    }
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "https:") {
+        return { empty: false, valid: false, url: "", error: "Apply URL must use https:// (non-https URLs are blocked and omitted)." };
+      }
+      if (!parsed.hostname) {
+        return { empty: false, valid: false, url: "", error: "Apply URL must include a valid hostname." };
+      }
+      if (parsed.username || parsed.password) {
+        return { empty: false, valid: false, url: "", error: "Apply URL must not include embedded credentials." };
+      }
+      return { empty: false, valid: true, url: parsed.href, error: "" };
+    } catch (_err) {
+      return { empty: false, valid: false, url: "", error: "Invalid URL format — enter a full https:// URL." };
+    }
+  }
+
+  function sanitizeEmbedBaseUrl(rawUrl) {
+    const raw = String(rawUrl == null ? "" : rawUrl).trim().replace(/\/+$/, "");
+    if (!raw) return "https://example.org/eos-public";
+    if (/[\x00-\x1f\x7f]/.test(raw) || raw.length > 2048) return "https://example.org/eos-public";
+    if (/^(?:javascript|data|vbscript|file):/i.test(raw)) return "https://example.org/eos-public";
+    return raw;
+  }
+
+  function parseRealTimestampMs(raw) {
+    if (raw == null || raw === "" || typeof raw === "boolean") return null;
+    if (typeof raw === "number") {
+      return Number.isFinite(raw) && raw > 0 ? raw : null;
+    }
+    const s = String(raw).trim();
+    if (!s) return null;
+    const utc = normalizeTsToUtc(s);
+    if (utc) {
+      const t = Date.parse(utc);
+      if (Number.isFinite(t)) return t;
+    }
+    const direct = Date.parse(s);
+    return Number.isFinite(direct) ? direct : null;
+  }
+
+  function computeProgressMapTopology(nodes, edges) {
+    const byUid = new Map(nodes.map((n) => [n.uid, n]));
+    const prereqs = new Map();
+    const dependents = new Map();
+    nodes.forEach((n) => {
+      prereqs.set(n.uid, []);
+      dependents.set(n.uid, []);
+    });
+    edges.forEach((e) => {
+      if (!e || (e.rel && e.rel !== "depends_on" && e.rel !== "moved_to")) return;
+      if (!byUid.has(e.from) || !byUid.has(e.to) || e.from === e.to) return;
+      prereqs.get(e.from).push(e.to);
+      dependents.get(e.to).push(e.from);
+    });
+
+    const needsDepth = nodes.some((n) => typeof n.depth !== "number" || !Number.isFinite(n.depth));
+    if (needsDepth) {
+      const indeg = new Map();
+      const q = [];
+      nodes.forEach((n) => {
+        const d = (prereqs.get(n.uid) || []).length;
+        indeg.set(n.uid, d);
+        if (d === 0) q.push(n.uid);
+        if (typeof n.depth !== "number" || !Number.isFinite(n.depth)) n.depth = 0;
+      });
+      q.sort();
+      const order = [];
+      while (q.length) {
+        const u = q.shift();
+        order.push(u);
+        (dependents.get(u) || []).forEach((v) => {
+          indeg.set(v, (indeg.get(v) || 0) - 1);
+          if (indeg.get(v) === 0) q.push(v);
+        });
+      }
+      order.forEach((u) => {
+        const ps = prereqs.get(u) || [];
+        if (ps.length) {
+          const maxP = ps.reduce((mx, p) => Math.max(mx, byUid.get(p).depth || 0), 0);
+          byUid.get(u).depth = maxP + 1;
+        }
+      });
+
+      const hasCrit = nodes.some((n) => Boolean(n.critical_path));
+      if (!hasCrit) {
+        const openSet = new Set(
+          nodes.filter((n) => ["todo", "in_progress", "blocked", "claimed", "ready", "waiting_deps"].includes(n.effective_status || n.status)).map((n) => n.uid)
+        );
+        const byEpic = new Map();
+        order.forEach((u) => {
+          if (!openSet.has(u)) return;
+          const ep = byUid.get(u).epic_id || "EPIC";
+          if (!byEpic.has(ep)) byEpic.set(ep, []);
+          byEpic.get(ep).push(u);
+        });
+        byEpic.forEach((uids) => {
+          const epSet = new Set(uids);
+          const bestLen = new Map();
+          const bestPrev = new Map();
+          uids.forEach((u) => {
+            const openPs = (prereqs.get(u) || []).filter((p) => epSet.has(p));
+            if (!openPs.length) {
+              bestLen.set(u, 1);
+              bestPrev.set(u, null);
+            } else {
+              let win = openPs[0];
+              openPs.forEach((p) => {
+                if ((bestLen.get(p) || 0) > (bestLen.get(win) || 0)) win = p;
+              });
+              bestLen.set(u, (bestLen.get(win) || 0) + 1);
+              bestPrev.set(u, win);
+            }
+          });
+          let endUid = uids[0];
+          uids.forEach((u) => {
+            if ((bestLen.get(u) || 0) > (bestLen.get(endUid) || 0)) endUid = u;
+          });
+          if (endUid && ((bestLen.get(endUid) || 0) >= 2 || uids.length === 1)) {
+            let cur = endUid;
+            while (cur) {
+              byUid.get(cur).critical_path = true;
+              cur = bestPrev.get(cur);
+            }
+          }
+        });
+      }
+    }
+    return { nodes, edges };
+  }
+
+  function buildProgressMapData(snap) {
+    const s = snap || SNAP || {};
+    const items = Array.isArray(s.items) ? s.items : [];
+    const cardItems = items.filter((it) => it && (it.item_kind === "card" || !it.item_kind));
+    const itemByUidMap = new Map();
+    cardItems.forEach((it) => {
+      if (it.uid) itemByUidMap.set(it.uid, it);
+    });
+
+    const pm = s.progress_map && Array.isArray(s.progress_map.nodes) && s.progress_map.nodes.length ? s.progress_map : null;
+    const dag = s.dag && Array.isArray(s.dag.nodes) && s.dag.nodes.length ? s.dag : null;
+
+    const rawNodes = pm ? pm.nodes : (dag ? dag.nodes : cardItems);
+    const nodes = [];
+    const seenUids = new Set();
+
+    rawNodes.forEach((raw) => {
+      if (!raw) return;
+      const uid = String(raw.uid || (raw.epic_id && raw.id ? `${raw.epic_id}/${raw.id}` : raw.id || "")).trim();
+      if (!uid || seenUids.has(uid)) return;
+      seenUids.add(uid);
+      const it = itemByUidMap.get(uid) || null;
+      const status = String(raw.status || (it && it.status) || "todo").toLowerCase();
+      const effectiveStatus = String(raw.effective_status || (it && it.effective_status) || status).toLowerCase();
+      const actor = String(raw.actor || (it && (it.claimed_by || it.agent)) || raw.claimed_by || raw.agent || "").trim();
+      const deps = Array.isArray(raw.depends_on)
+        ? raw.depends_on
+        : (it && Array.isArray(it.depends_on) ? it.depends_on : []);
+      const telemetry = raw.telemetry || (it && it.telemetry) || (s.telemetry && s.telemetry.by_card && s.telemetry.by_card[uid]) || null;
+
+      nodes.push({
+        uid,
+        id: String(raw.id || (it && it.id) || uid),
+        epic_id: String(raw.epic_id || (it && it.epic_id) || "EPIC"),
+        epic_num: Number(raw.epic_num != null ? raw.epic_num : (it && it.epic_num != null ? it.epic_num : 0)) || 0,
+        epic_title: String(raw.epic_title || (it && it.epic_title) || ""),
+        title: String(raw.title || (it && it.title) || raw.id || uid),
+        status,
+        effective_status: effectiveStatus,
+        claimed: Boolean(raw.claimed || (it && it.claimed) || effectiveStatus === "claimed" || status === "in_progress"),
+        actor,
+        stage: String(raw.stage || (it && it.stage) || ""),
+        priority: raw.priority != null ? raw.priority : (it ? it.priority : null),
+        is_bug: Boolean(raw.is_bug || (it && it.is_bug)),
+        severity: String(raw.severity || (it && it.severity) || ""),
+        depth: typeof raw.depth === "number" && Number.isFinite(raw.depth) ? raw.depth : null,
+        critical_path: Boolean(raw.critical_path),
+        depends_on: deps,
+        created_at: raw.created_at || raw.created || (it && (it.created_at || it.created)) || "",
+        claimed_at: raw.claimed_at || (it && it.claimed_at) || "",
+        started_at: raw.started_at || raw.started || (it && (it.started_at || it.started)) || "",
+        updated_at: raw.updated_at || raw.updated || (it && (it.updated_at || it.updated)) || "",
+        completed_at: raw.completed_at || (it && it.completed_at) || "",
+        telemetry,
+      });
+    });
+
+    let rawEdges = pm && Array.isArray(pm.edges)
+      ? pm.edges
+      : (dag && Array.isArray(dag.edges) ? dag.edges : null);
+
+    if (!rawEdges) {
+      rawEdges = [];
+      nodes.forEach((n) => {
+        (n.depends_on || []).forEach((dep) => {
+          const depStr = String(dep || "").trim();
+          if (!depStr) return;
+          const depUid = depStr.includes("/") ? depStr : `${n.epic_id}/${depStr}`;
+          if (seenUids.has(depUid)) {
+            rawEdges.push({
+              from: n.uid,
+              to: depUid,
+              rel: "depends_on",
+              cross_epic: depUid.split("/")[0] !== n.epic_id,
+            });
+          }
+        });
+      });
+    }
+
+    const edges = [];
+    const seenEdge = new Set();
+    rawEdges.forEach((e) => {
+      if (!e || !e.from || !e.to) return;
+      const rel = String(e.rel || "depends_on");
+      if (rel !== "depends_on" && rel !== "moved_to") return;
+      if (!seenUids.has(e.from) || !seenUids.has(e.to) || e.from === e.to) return;
+      const key = `${e.from}->${e.to}:${rel}`;
+      if (seenEdge.has(key)) return;
+      seenEdge.add(key);
+      edges.push({
+        from: e.from,
+        to: e.to,
+        rel,
+        cross_epic: e.cross_epic != null ? Boolean(e.cross_epic) : (e.from.split("/")[0] !== e.to.split("/")[0]),
+      });
+    });
+
+    computeProgressMapTopology(nodes, edges);
+
+    // Populate depends_on labels from edges when absent on node
+    const depsByNode = new Map();
+    edges.forEach((e) => {
+      if (!depsByNode.has(e.from)) depsByNode.set(e.from, []);
+      const target = nodes.find((n) => n.uid === e.to);
+      depsByNode.get(e.from).push(target ? (target.epic_id === e.from.split("/")[0] ? target.id : target.uid) : e.to);
+    });
+    nodes.forEach((n) => {
+      if (!n.depends_on || !n.depends_on.length) {
+        n.depends_on = depsByNode.get(n.uid) || [];
+      }
+    });
+
+    return { nodes, edges };
+  }
+
+  function pickDefaultProgressMapEpic(nodes, epics) {
+    if (!Array.isArray(nodes) || nodes.length <= 80) return "all";
+    const statsByEpic = new Map();
+    nodes.forEach((n) => {
+      const ep = n.epic_id || "EPIC";
+      if (!statsByEpic.has(ep)) {
+        statsByEpic.set(ep, { epic_id: ep, epic_num: n.epic_num || 0, active: 0, open: 0, total: 0 });
+      }
+      const st = statsByEpic.get(ep);
+      st.total += 1;
+      const eff = n.effective_status || n.status;
+      if (eff === "claimed" || n.status === "in_progress" || n.claimed) st.active += 1;
+      if (!["done", "moved", "dropped"].includes(n.status)) st.open += 1;
+    });
+    const epicMeta = new Map((Array.isArray(epics) ? epics : []).map((e) => [e.id, e]));
+    const candidates = Array.from(statsByEpic.values()).sort((a, b) => {
+      if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
+      if (a.active !== b.active) return b.active - a.active;
+      if ((a.open > 0) !== (b.open > 0)) return b.open > 0 ? 1 : -1;
+      const ma = epicMeta.get(a.epic_id);
+      const mb = epicMeta.get(b.epic_id);
+      const cmp = compareDates(ma && ma.updated_at, mb && mb.updated_at, "desc", { num: a.epic_num, key: a.epic_id }, { num: b.epic_num, key: b.epic_id });
+      return cmp;
+    });
+    const firstNonDone = candidates.find((c) => c.open > 0);
+    return (firstNonDone && firstNonDone.epic_id) || (candidates[0] && candidates[0].epic_id) || "all";
+  }
+
+  function progressMapNodeColor(node, colorMode) {
+    if (colorMode === "actor") {
+      return getActorColorVar(node && node.actor);
+    }
+    const eff = String((node && (node.effective_status || node.status)) || "todo").toLowerCase();
+    if (eff === "done" || eff === "moved") return "var(--ok)";
+    if (eff === "claimed" || eff === "in_progress") return "var(--claimed)";
+    if (eff === "blocked") return "var(--danger)";
+    if (eff === "held" || eff === "deferred" || eff === "sorry") return "var(--warn)";
+    if (eff === "ready") return "var(--accent)";
+    return "var(--text-muted)";
+  }
+
+  function progressMapStatusBucket(node) {
+    const eff = String((node && (node.effective_status || node.status)) || "todo").toLowerCase();
+    const raw = String((node && node.status) || "todo").toLowerCase();
+    if (raw === "done" || raw === "moved" || raw === "dropped") return "done";
+    if (eff === "claimed" || raw === "in_progress" || (node && node.claimed)) return "active";
+    if (eff === "blocked" || raw === "blocked") return "blocked";
+    if (eff === "held" || raw === "held") return "held";
+    if (eff === "ready") return "ready";
+    return "todo";
+  }
+
+  function buildSubwayMapSvgString(nodes, edges, opts) {
+    const options = opts || {};
+    const colorMode = options.colorMode === "actor" ? "actor" : "status";
+    const list = Array.isArray(nodes) ? nodes : [];
+    if (!list.length) {
+      return `<svg id="pmSvg" class="pm-svg" viewBox="0 0 640 120" width="640" height="120" role="img" aria-label="Subway Progress Map"><text x="320" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">No cards in this scope.</text></svg>`;
+    }
+
+    const epicBuckets = new Map();
+    list.forEach((n) => {
+      const ep = n.epic_id || "EPIC";
+      if (!epicBuckets.has(ep)) epicBuckets.set(ep, []);
+      epicBuckets.get(ep).push(n);
+    });
+    const epicOrder = Array.from(epicBuckets.keys()).sort((a, b) => {
+      const na = epicBuckets.get(a)[0].epic_num || 0;
+      const nb = epicBuckets.get(b)[0].epic_num || 0;
+      if (na !== nb) return na - nb;
+      return NATURAL_COLLATOR.compare(a, b);
+    });
+
+    const MAX_STACK_ROWS = 4;
+    const SUB_COL_W = 104;
+    const DEPTH_GAP = 40;
+    const ROW_H = 54;
+    const LANE_PAD_TOP = 30;
+    const LANE_PAD_BOT = 24;
+    const LEFT_RAIL_W = 176;
+
+    // Compute global width needed for each topological depth so cross-epic edges flow cleanly left->right
+    let maxDepth = 0;
+    const maxSubColsByDepth = new Map();
+    epicOrder.forEach((ep) => {
+      const countsAtDepth = new Map();
+      epicBuckets.get(ep).forEach((n) => {
+        const d = Math.max(0, Number(n.depth || 0));
+        if (d > maxDepth) maxDepth = d;
+        countsAtDepth.set(d, (countsAtDepth.get(d) || 0) + 1);
+      });
+      countsAtDepth.forEach((cnt, d) => {
+        const subCols = Math.max(1, Math.ceil(cnt / MAX_STACK_ROWS));
+        if (subCols > (maxSubColsByDepth.get(d) || 1)) maxSubColsByDepth.set(d, subCols);
+      });
+    });
+
+    const depthStartX = new Map();
+    let curX = LEFT_RAIL_W + 44;
+    for (let d = 0; d <= maxDepth; d += 1) {
+      depthStartX.set(d, curX);
+      const subCols = maxSubColsByDepth.get(d) || 1;
+      curX += subCols * SUB_COL_W + DEPTH_GAP;
+    }
+    const svgW = Math.max(680, curX + 24);
+
+    const byUid = new Map();
+    const lanes = [];
+    const placedNodes = [];
+    let curY = 24;
+
+    epicOrder.forEach((ep, epIdx) => {
+      const epNodes = epicBuckets.get(ep).slice().sort((a, b) => {
+        const da = Number(a.depth || 0);
+        const db = Number(b.depth || 0);
+        if (da !== db) return da - db;
+        const pa = a.priority == null ? 9999 : Number(a.priority);
+        const pb = b.priority == null ? 9999 : Number(b.priority);
+        if (pa !== pb) return pa - pb;
+        return NATURAL_COLLATOR.compare(a.id, b.id);
+      });
+
+      const byDepth = new Map();
+      let maxRowsUsed = 1;
+      epNodes.forEach((n) => {
+        const d = Math.max(0, Number(n.depth || 0));
+        if (!byDepth.has(d)) byDepth.set(d, []);
+        byDepth.get(d).push(n);
+      });
+      byDepth.forEach((arr) => {
+        const rowsUsed = Math.min(MAX_STACK_ROWS, arr.length);
+        if (rowsUsed > maxRowsUsed) maxRowsUsed = rowsUsed;
+      });
+
+      const laneH = Math.max(82, LANE_PAD_TOP + maxRowsUsed * ROW_H + LANE_PAD_BOT);
+      const railY = curY + LANE_PAD_TOP + Math.floor(((maxRowsUsed - 1) * ROW_H) / 2);
+      const doneCnt = epNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
+      const laneColor = `var(--actor-${epIdx % 8})`;
+      lanes.push({
+        epic_id: ep,
+        epic_title: epNodes[0].epic_title || "",
+        topY: curY,
+        height: laneH,
+        railY,
+        color: laneColor,
+        done: doneCnt,
+        total: epNodes.length,
+      });
+
+      byDepth.forEach((arr, d) => {
+        const baseX = depthStartX.get(d) || (LEFT_RAIL_W + 44);
+        arr.forEach((n, idx) => {
+          const subCol = Math.floor(idx / MAX_STACK_ROWS);
+          const subRow = idx % MAX_STACK_ROWS;
+          const x = baseX + subCol * SUB_COL_W;
+          const y = curY + LANE_PAD_TOP + subRow * ROW_H;
+          const placed = { ...n, x, y };
+          placedNodes.push(placed);
+          byUid.set(placed.uid, placed);
+        });
+      });
+
+      curY += laneH + 10;
+    });
+
+    const svgH = Math.max(140, curY + 14);
+    const parts = [];
+    parts.push(`<svg id="pmSvg" class="pm-svg pm-svg-subway" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="Live Subway Progress Map">`);
+
+    // Lane bands, labels, and metro trunk rails
+    lanes.forEach((ln, idx) => {
+      if (idx % 2 === 1) {
+        parts.push(`<rect x="8" y="${ln.topY}" width="${svgW - 16}" height="${ln.height}" rx="10" fill="var(--bg-elevated)" opacity="0.65" />`);
+      }
+      parts.push(`<line x1="${LEFT_RAIL_W}" y1="${ln.railY}" x2="${svgW - 26}" y2="${ln.railY}" stroke="${ln.color}" stroke-width="6" stroke-opacity="0.22" stroke-linecap="round" />`);
+      const epShort = ln.epic_id.length > 18 ? ln.epic_id.slice(0, 17) + "…" : ln.epic_id;
+      const pct = ln.total ? Math.round((ln.done / ln.total) * 100) : 0;
+      parts.push(`<text x="18" y="${ln.railY - 2}" fill="var(--text-primary)" font-size="12" font-weight="700" font-family="var(--font-mono)">${esc(epShort)}</text>`);
+      parts.push(`<text x="18" y="${ln.railY + 14}" fill="var(--text-muted)" font-size="10.5">${ln.done}/${ln.total} done (${pct}%)</text>`);
+    });
+
+    // Metro dependency curves
+    (Array.isArray(edges) ? edges : []).forEach((e) => {
+      const fromNode = byUid.get(e.to); // prerequisite
+      const toNode = byUid.get(e.from); // dependent
+      if (!fromNode || !toNode) return;
+      const isCrit = Boolean(fromNode.critical_path && toNode.critical_path && !e.cross_epic);
+      const stroke = e.cross_epic ? "var(--warn)" : (isCrit ? "var(--warn)" : "var(--border-strong)");
+      const sw = isCrit ? 2.8 : (e.cross_epic ? 2 : 1.8);
+      const dash = e.cross_epic ? ' stroke-dasharray="6 4"' : (e.rel === "moved_to" ? ' stroke-dasharray="3 3"' : "");
+      let dAttr = "";
+      if (toNode.x > fromNode.x + 8) {
+        const mx = Math.round((fromNode.x + toNode.x) / 2);
+        dAttr = `M ${fromNode.x} ${fromNode.y} C ${mx} ${fromNode.y}, ${mx} ${toNode.y}, ${toNode.x} ${toNode.y}`;
+      } else {
+        const arcOff = Math.min(36, Math.max(18, Math.abs(toNode.y - fromNode.y) * 0.4 + 16));
+        dAttr = `M ${fromNode.x} ${fromNode.y} C ${fromNode.x + arcOff} ${fromNode.y - arcOff}, ${toNode.x - arcOff} ${toNode.y + arcOff}, ${toNode.x} ${toNode.y}`;
+      }
+      parts.push(`<path d="${dAttr}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash} stroke-opacity="${isCrit ? "0.92" : "0.78"}" />`);
+    });
+
+    // Metro stations
+    placedNodes.forEach((n) => {
+      const bucket = progressMapStatusBucket(n);
+      const col = progressMapNodeColor(n, colorMode);
+      const r = n.critical_path ? 11 : 10;
+      const idLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
+      const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
+      parts.push(`<g class="pm-node pm-station" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+      parts.push(`<title>${esc(tipText)}</title>`);
+      if (n.critical_path) {
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r + 4}" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-opacity="0.55" />`);
+      }
+      if (bucket === "active") {
+        parts.push(`<circle class="pm-live-halo" cx="${n.x}" cy="${n.y}" r="${r + 5}" fill="none" stroke="${col}" stroke-width="2.2" stroke-opacity="0.7" />`);
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${col}" stroke="var(--bg-surface)" stroke-width="2.2" />`);
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="3.2" fill="#ffffff" />`);
+      } else if (bucket === "done") {
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${col}" stroke="var(--bg-surface)" stroke-width="2.2" />`);
+        parts.push(`<path d="M ${n.x - 4} ${n.y + 0.5} L ${n.x - 1} ${n.y + 3.5} L ${n.x + 4.5} ${n.y - 3}" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`);
+      } else if (bucket === "blocked") {
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${colorMode === "actor" ? col : "var(--danger)"}" stroke="var(--danger)" stroke-width="2.2" />`);
+        parts.push(`<line x1="${n.x - 4.5}" y1="${n.y}" x2="${n.x + 4.5}" y2="${n.y}" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />`);
+      } else if (bucket === "held") {
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${col}" stroke="var(--bg-surface)" stroke-width="2.2" />`);
+        parts.push(`<line x1="${n.x - 2.2}" y1="${n.y - 3.5}" x2="${n.x - 2.2}" y2="${n.y + 3.5}" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />`);
+        parts.push(`<line x1="${n.x + 2.2}" y1="${n.y - 3.5}" x2="${n.x + 2.2}" y2="${n.y + 3.5}" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />`);
+      } else {
+        // todo / ready / waiting_deps / sorry -> dashed open circle
+        parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="var(--bg-surface)" stroke="${col}" stroke-width="2.2" stroke-dasharray="4 2.5" />`);
+        if (bucket === "ready") {
+          parts.push(`<circle cx="${n.x}" cy="${n.y}" r="3" fill="${col}" />`);
+        }
+      }
+      parts.push(`<text x="${n.x}" y="${n.y + 23}" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-weight="600" font-family="var(--font-mono)">${esc(idLbl)}</text>`);
+      parts.push(`</g>`);
+    });
+
+    parts.push(`</svg>`);
+    return parts.join("");
+  }
+
+  function buildCompletionGridSvgString(nodes, epics, opts) {
+    const options = opts || {};
+    const colorMode = options.colorMode === "actor" ? "actor" : "status";
+    const list = Array.isArray(nodes) ? nodes : [];
+    const W = 960;
+    if (!list.length) {
+      return `<svg id="pmSvg" class="pm-svg pm-svg-grid" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="Completion Grid Progress Map"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">No cards in this scope.</text></svg>`;
+    }
+
+    const epicBuckets = new Map();
+    list.forEach((n) => {
+      const ep = n.epic_id || "EPIC";
+      if (!epicBuckets.has(ep)) epicBuckets.set(ep, []);
+      epicBuckets.get(ep).push(n);
+    });
+    const epicTitleMap = new Map((Array.isArray(epics) ? epics : []).map((e) => [e.id, e.title || ""]));
+    const epicOrder = Array.from(epicBuckets.keys()).sort((a, b) => {
+      const na = epicBuckets.get(a)[0].epic_num || 0;
+      const nb = epicBuckets.get(b)[0].epic_num || 0;
+      if (na !== nb) return na - nb;
+      return NATURAL_COLLATOR.compare(a, b);
+    });
+
+    const PAD_X = 16;
+    const TILE = 18;
+    const GAP = 5;
+    const STRIDE = TILE + GAP; // 23px
+    const COLS = Math.floor((W - PAD_X * 2 + GAP) / STRIDE); // 40 tiles per row
+
+    const parts = [];
+    let curY = 14;
+
+    epicOrder.forEach((ep) => {
+      const cards = epicBuckets.get(ep).slice().sort((a, b) => NATURAL_COLLATOR.compare(a.id, b.id));
+      const doneCnt = cards.filter((n) => progressMapStatusBucket(n) === "done").length;
+      const pct = cards.length ? Math.round((doneCnt / cards.length) * 100) : 0;
+      const epTitle = epicTitleMap.get(ep) || cards[0].epic_title || "";
+      const headLabel = epTitle ? `${ep} — ${epTitle}` : ep;
+      const headShort = headLabel.length > 74 ? headLabel.slice(0, 73) + "…" : headLabel;
+      const pillText = `${doneCnt}/${cards.length} · ${pct}%`;
+      const pillW = Math.max(76, pillText.length * 7 + 18);
+      const pillColor = pct === 100 ? "var(--ok)" : (cards.some((n) => progressMapStatusBucket(n) === "active") ? "var(--claimed)" : "var(--text-secondary)");
+
+      const rows = Math.max(1, Math.ceil(cards.length / COLS));
+      const boxH = 34 + rows * STRIDE + 10;
+
+      parts.push(`<rect x="8" y="${curY}" width="${W - 16}" height="${boxH}" rx="10" fill="var(--bg-elevated)" stroke="var(--border)" stroke-width="1" />`);
+      parts.push(`<text x="${PAD_X + 4}" y="${curY + 21}" fill="var(--text-primary)" font-size="12.5" font-weight="700">${esc(headShort)}</text>`);
+      parts.push(`<rect x="${W - PAD_X - pillW - 4}" y="${curY + 7}" width="${pillW}" height="20" rx="10" fill="var(--bg-subtle)" stroke="${pillColor}" stroke-width="1" stroke-opacity="0.55" />`);
+      parts.push(`<text x="${W - PAD_X - pillW / 2 - 4}" y="${curY + 20.5}" text-anchor="middle" fill="${pillColor}" font-size="11" font-weight="700" font-family="var(--font-mono)">${esc(pillText)}</text>`);
+
+      const gridTop = curY + 34;
+      cards.forEach((n, idx) => {
+        const colIdx = idx % COLS;
+        const rowIdx = Math.floor(idx / COLS);
+        const tx = PAD_X + 4 + colIdx * STRIDE;
+        const ty = gridTop + rowIdx * STRIDE;
+        const bucket = progressMapStatusBucket(n);
+        const col = progressMapNodeColor(n, colorMode);
+        const isOpen = bucket === "todo" || bucket === "ready";
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
+        parts.push(`<g class="pm-node pm-tile" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        parts.push(`<title>${esc(tipText)}</title>`);
+        if (bucket === "active") {
+          parts.push(`<rect class="pm-live-tile" x="${tx - 1.5}" y="${ty - 1.5}" width="${TILE + 3}" height="${TILE + 3}" rx="5" fill="none" stroke="${col}" stroke-width="1.8" />`);
+          parts.push(`<rect x="${tx}" y="${ty}" width="${TILE}" height="${TILE}" rx="4" fill="${col}" />`);
+          parts.push(`<circle cx="${tx + TILE / 2}" cy="${ty + TILE / 2}" r="3" fill="#ffffff" />`);
+        } else if (bucket === "blocked") {
+          parts.push(`<rect x="${tx}" y="${ty}" width="${TILE}" height="${TILE}" rx="4" fill="${colorMode === "actor" ? col : "var(--danger)"}" stroke="var(--danger)" stroke-width="1.5" />`);
+          parts.push(`<line x1="${tx + 5}" y1="${ty + TILE / 2}" x2="${tx + TILE - 5}" y2="${ty + TILE / 2}" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />`);
+        } else if (isOpen) {
+          parts.push(`<rect x="${tx}" y="${ty}" width="${TILE}" height="${TILE}" rx="4" fill="${col}" fill-opacity="0.18" stroke="${col}" stroke-width="1.4" stroke-dasharray="${bucket === "todo" ? "3 2" : "none"}" />`);
+        } else {
+          parts.push(`<rect x="${tx}" y="${ty}" width="${TILE}" height="${TILE}" rx="4" fill="${col}" />`);
+        }
+        parts.push(`</g>`);
+      });
+
+      curY += boxH + 10;
+    });
+
+    const H = Math.max(120, curY + 6);
+    return `<svg id="pmSvg" class="pm-svg pm-svg-grid" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Completion Grid Progress Map">${parts.join("")}</svg>`;
+  }
+
+  function formatGanttAxisLabel(ms, spanMs) {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return "";
+    const iso = d.toISOString();
+    if (spanMs < 48 * 3600 * 1000) {
+      return `${iso.slice(5, 10)} ${iso.slice(11, 16)}`;
+    }
+    return iso.slice(0, 10);
+  }
+
+  function buildGanttTimelineSvgString(nodes, edges, opts) {
+    const options = opts || {};
+    const colorMode = options.colorMode === "actor" ? "actor" : "status";
+    const nowMs = typeof options.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+    const list = Array.isArray(nodes) ? nodes : [];
+    const W = 980;
+    if (!list.length) {
+      return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="Gantt Timeline Progress Map"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">No cards in this scope.</text></svg>`;
+    }
+
+    const scheduled = [];
+    const unscheduled = [];
+
+    list.forEach((n) => {
+      const cMs = parseRealTimestampMs(n.created_at);
+      const clMs = parseRealTimestampMs(n.claimed_at);
+      const stMs = parseRealTimestampMs(n.started_at);
+      const uMs = parseRealTimestampMs(n.updated_at);
+      const compMs = parseRealTimestampMs(n.completed_at);
+      const allTs = [cMs, clMs, stMs, uMs, compMs].filter((v) => v !== null);
+      if (!allTs.length) {
+        unscheduled.push(n);
+        return;
+      }
+      const bucket = progressMapStatusBucket(n);
+      const isActive = bucket === "active";
+      const isDone = bucket === "done";
+      const startMs = Math.min(...allTs);
+      let endMs = startMs;
+      if (isActive) {
+        endMs = Math.max(startMs, nowMs);
+      } else if (isDone) {
+        endMs = Math.max(startMs, compMs !== null ? compMs : (uMs !== null ? uMs : startMs));
+      } else {
+        endMs = Math.max(startMs, uMs !== null ? uMs : startMs);
+      }
+      scheduled.push({ node: n, startMs, endMs, isActive, bucket });
+    });
+
+    scheduled.sort((a, b) => {
+      if (a.startMs !== b.startMs) return a.startMs - b.startMs;
+      const epCmp = NATURAL_COLLATOR.compare(a.node.epic_id, b.node.epic_id);
+      if (epCmp !== 0) return epCmp;
+      return NATURAL_COLLATOR.compare(a.node.id, b.node.id);
+    });
+
+    const LABEL_W = 216;
+    const TRACK_X = LABEL_W + 10;
+    const TRACK_W = W - TRACK_X - 24;
+    const HEADER_H = 44;
+    const ROW_H = 30;
+    const BAR_H = 18;
+
+    const parts = [];
+    let curY = HEADER_H;
+
+    if (scheduled.length > 0) {
+      const hasActive = scheduled.some((r) => r.isActive);
+      let minMs = Math.min(...scheduled.map((r) => r.startMs));
+      let maxMs = Math.max(...scheduled.map((r) => r.endMs));
+      const includeNow = hasActive || (nowMs >= minMs && (nowMs - maxMs) < 90 * 86400000);
+      if (includeNow) {
+        maxMs = Math.max(maxMs, nowMs);
+        minMs = Math.min(minMs, nowMs);
+      }
+      let span = Math.max(3600 * 1000, maxMs - minMs);
+      const pad = span * 0.05;
+      const domainMin = minMs - pad;
+      const domainMax = maxMs + pad;
+      const domainSpan = domainMax - domainMin;
+      const timeToX = (ms) => TRACK_X + ((ms - domainMin) / domainSpan) * TRACK_W;
+
+      // Axis ticks + gridlines
+      const tickCount = 5;
+      parts.push(`<rect x="${TRACK_X}" y="8" width="${TRACK_W}" height="${HEADER_H - 12}" rx="6" fill="var(--bg-elevated)" stroke="var(--border)" stroke-width="1" />`);
+      const bodyHeight = scheduled.length * ROW_H;
+      for (let t = 0; t <= tickCount; t += 1) {
+        const frac = t / tickCount;
+        const tMs = domainMin + frac * domainSpan;
+        const tx = TRACK_X + frac * TRACK_W;
+        const lbl = formatGanttAxisLabel(tMs, domainSpan);
+        const anchor = t === 0 ? "start" : (t === tickCount ? "end" : "middle");
+        const lx = t === 0 ? tx + 6 : (t === tickCount ? tx - 6 : tx);
+        parts.push(`<line x1="${tx.toFixed(1)}" y1="${HEADER_H}" x2="${tx.toFixed(1)}" y2="${HEADER_H + bodyHeight}" stroke="var(--border)" stroke-width="1" stroke-dasharray="2 3" />`);
+        parts.push(`<text x="${lx.toFixed(1)}" y="29" text-anchor="${anchor}" fill="var(--text-secondary)" font-size="10.5" font-family="var(--font-mono)">${esc(lbl)}</text>`);
+      }
+
+      const barRectByUid = new Map();
+      scheduled.forEach((row, idx) => {
+        const ry = curY + idx * ROW_H;
+        const n = row.node;
+        const col = progressMapNodeColor(n, colorMode);
+        if (idx % 2 === 1) {
+          parts.push(`<rect x="8" y="${ry}" width="${W - 16}" height="${ROW_H}" rx="4" fill="var(--bg-elevated)" opacity="0.55" />`);
+        }
+        const lblText = `${n.id} · ${n.title}`;
+        const lblShort = lblText.length > 27 ? lblText.slice(0, 26) + "…" : lblText;
+        parts.push(`<text x="16" y="${ry + 19}" fill="var(--text-primary)" font-size="11.5" font-weight="600">${esc(lblShort)}</text>`);
+
+        const bx = timeToX(row.startMs);
+        const rawBw = timeToX(row.endMs) - bx;
+        const bw = Math.max(14, rawBw);
+        const clampedBx = Math.min(TRACK_X + TRACK_W - 14, Math.max(TRACK_X, bx));
+        const clampedBw = Math.min(TRACK_X + TRACK_W - clampedBx, bw);
+        const by = ry + (ROW_H - BAR_H) / 2;
+        barRectByUid.set(n.uid, { x: clampedBx, y: by, w: clampedBw, h: BAR_H, cy: by + BAR_H / 2 });
+
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
+        parts.push(`<g class="pm-node pm-gantt-item" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        parts.push(`<title>${esc(tipText)}</title>`);
+        if (row.isActive) {
+          parts.push(`<rect class="pm-gantt-inflight" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" stroke="var(--claimed)" stroke-width="1.6" />`);
+          parts.push(`<circle class="pm-live-halo" cx="${(clampedBx + clampedBw).toFixed(1)}" cy="${(by + BAR_H / 2).toFixed(1)}" r="5" fill="${col}" stroke="#ffffff" stroke-width="1.5" />`);
+        } else if (row.bucket === "todo" || row.bucket === "ready") {
+          parts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" fill-opacity="0.24" stroke="${col}" stroke-width="1.4" stroke-dasharray="${row.bucket === "todo" ? "3 2" : "none"}" />`);
+        } else {
+          parts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" />`);
+        }
+        if (clampedBw >= 42) {
+          const barTxtColor = (row.bucket === "todo" || row.bucket === "ready") ? "var(--text-primary)" : "#ffffff";
+          const idTag = n.id.length > Math.floor(clampedBw / 7) ? n.id.slice(0, Math.max(3, Math.floor(clampedBw / 7) - 1)) + "…" : n.id;
+          parts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
+        }
+        parts.push(`</g>`);
+      });
+
+      // Orthogonal depends_on connectors between scheduled bars
+      (Array.isArray(edges) ? edges : []).forEach((e) => {
+        if (e.rel && e.rel !== "depends_on") return;
+        const pRect = barRectByUid.get(e.to); // prerequisite
+        const dRect = barRectByUid.get(e.from); // dependent
+        if (!pRect || !dRect) return;
+        const sx = pRect.x + pRect.w;
+        const sy = pRect.cy;
+        const ex = dRect.x;
+        const ey = dRect.cy;
+        const isCrit = e.cross_epic;
+        const stroke = isCrit ? "var(--warn)" : "var(--text-muted)";
+        let pathD = "";
+        if (ex >= sx + 10) {
+          const mx = sx + (ex - sx) / 2;
+          pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${mx.toFixed(1)} ${sy.toFixed(1)} L ${mx.toFixed(1)} ${ey.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+        } else {
+          const stub = 10;
+          const midY = sy < ey ? sy + ROW_H / 2 : sy - ROW_H / 2;
+          pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${(sx + stub).toFixed(1)} ${sy.toFixed(1)} L ${(sx + stub).toFixed(1)} ${midY.toFixed(1)} L ${(ex - stub).toFixed(1)} ${midY.toFixed(1)} L ${(ex - stub).toFixed(1)} ${ey.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+        }
+        parts.push(`<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="1.3" stroke-opacity="0.72"${isCrit ? ' stroke-dasharray="4 3"' : ""} />`);
+        parts.push(`<polygon points="${ex.toFixed(1)},${ey.toFixed(1)} ${(ex - 5).toFixed(1)},${(ey - 3).toFixed(1)} ${(ex - 5).toFixed(1)},${(ey + 3).toFixed(1)}" fill="${stroke}" opacity="0.82" />`);
+      });
+
+      // Labeled vertical Now hairline
+      if (includeNow && nowMs >= domainMin && nowMs <= domainMax) {
+        const nowX = timeToX(nowMs);
+        parts.push(`<line x1="${nowX.toFixed(1)}" y1="8" x2="${nowX.toFixed(1)}" y2="${HEADER_H + bodyHeight}" stroke="var(--claimed)" stroke-width="1.6" stroke-dasharray="4 3" />`);
+        parts.push(`<rect x="${(nowX - 18).toFixed(1)}" y="4" width="36" height="16" rx="8" fill="var(--claimed)" />`);
+        parts.push(`<text x="${nowX.toFixed(1)}" y="15" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="800">Now</text>`);
+      }
+
+      curY += bodyHeight + 12;
+    } else {
+      parts.push(`<rect x="12" y="10" width="${W - 24}" height="32" rx="8" fill="var(--bg-elevated)" stroke="var(--border)" />`);
+      parts.push(`<text x="${W / 2}" y="30" text-anchor="middle" fill="var(--text-secondary)" font-size="12">No cards have timestamps — showing ${unscheduled.length} unscheduled card(s) below (dates are never fabricated).</text>`);
+      curY = 54;
+    }
+
+    // Explicit Unscheduled (no timestamps) lane
+    if (unscheduled.length > 0) {
+      const CHIP_W = 112;
+      const CHIP_H = 24;
+      const CHIP_GAP = 8;
+      const CHIPS_PER_ROW = Math.floor((W - 44 + CHIP_GAP) / (CHIP_W + CHIP_GAP));
+      const uRows = Math.max(1, Math.ceil(unscheduled.length / CHIPS_PER_ROW));
+      const laneH = 38 + uRows * (CHIP_H + CHIP_GAP) + 8;
+
+      parts.push(`<rect x="12" y="${curY}" width="${W - 24}" height="${laneH}" rx="10" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-dasharray="5 4" />`);
+      parts.push(`<text x="24" y="${curY + 22}" fill="var(--text-secondary)" font-size="12" font-weight="700">Unscheduled (no timestamps) — ${unscheduled.length} card${unscheduled.length === 1 ? "" : "s"}</text>`);
+
+      const chipStartY = curY + 34;
+      unscheduled.forEach((n, idx) => {
+        const colIdx = idx % CHIPS_PER_ROW;
+        const rowIdx = Math.floor(idx / CHIPS_PER_ROW);
+        const cx = 24 + colIdx * (CHIP_W + CHIP_GAP);
+        const cy = chipStartY + rowIdx * (CHIP_H + CHIP_GAP);
+        const col = progressMapNodeColor(n, colorMode);
+        const chipLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}] · Unscheduled (no timestamps)`;
+        parts.push(`<g class="pm-node pm-unscheduled-chip" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        parts.push(`<title>${esc(tipText)}</title>`);
+        parts.push(`<rect x="${cx}" y="${cy}" width="${CHIP_W}" height="${CHIP_H}" rx="6" fill="var(--bg-surface)" stroke="${col}" stroke-width="1.5" />`);
+        parts.push(`<circle cx="${cx + 12}" cy="${cy + CHIP_H / 2}" r="4" fill="${col}" />`);
+        parts.push(`<text x="${cx + 22}" y="${cy + 15.5}" fill="var(--text-primary)" font-size="10.5" font-weight="700" font-family="var(--font-mono)">${esc(chipLbl)}</text>`);
+        parts.push(`</g>`);
+      });
+
+      curY += laneH + 10;
+    }
+
+    const H = Math.max(140, curY + 8);
+    return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Gantt Timeline Progress Map">${parts.join("")}</svg>`;
+  }
+
+  function renderProgressMapLegendHtml(nodes, colorMode) {
+    if (colorMode === "actor") {
+      const actors = new Map();
+      let unassignedCount = 0;
+      (Array.isArray(nodes) ? nodes : []).forEach((n) => {
+        const a = String((n && n.actor) || "").trim();
+        if (!a) {
+          unassignedCount += 1;
+        } else {
+          actors.set(a, (actors.get(a) || 0) + 1);
+        }
+      });
+      const items = Array.from(actors.entries())
+        .sort((a, b) => b[1] - a[1] || NATURAL_COLLATOR.compare(a[0], b[0]))
+        .map(([actor, cnt]) => `<span class="pm-legend-item"><span class="legend-dot" style="background:${getActorColorVar(actor)}"></span>${esc(actor)} <span class="pm-legend-cnt">(${cnt})</span></span>`);
+      if (unassignedCount > 0 || !items.length) {
+        items.push(`<span class="pm-legend-item"><span class="legend-dot" style="background:var(--text-muted)"></span>Unassigned <span class="pm-legend-cnt">(${unassignedCount})</span></span>`);
+      }
+      return items.join("");
+    }
+    return [
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--ok)"></span>Done</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot pm-dot-live" style="background:var(--claimed)"></span>Claimed / In Progress</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--accent)"></span>Ready</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--danger)"></span>Blocked</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--warn)"></span>Held / Critical Path</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot pm-dot-dashed"></span>Todo / Waiting</span>`,
+    ].join("");
+  }
+
+  function buildEmbedSnippets(opts) {
+    const o = opts || {};
+    const mode = ["subway", "grid", "gantt"].includes(o.mode) ? o.mode : "subway";
+    const color = ["status", "actor"].includes(o.color) ? o.color : "status";
+    const theme = ["auto", "light", "dark"].includes(o.theme) ? o.theme : "auto";
+    const baseUrl = sanitizeEmbedBaseUrl(o.baseUrl);
+    const applyCheck = validateEmbedHttpsUrl(o.applyUrl);
+    const safeApply = !applyCheck.empty && applyCheck.valid ? applyCheck.url : "";
+
+    const queryParts = [
+      `mode=${encodeURIComponent(mode)}`,
+      `color=${encodeURIComponent(color)}`,
+      `theme=${encodeURIComponent(theme)}`,
+    ];
+    if (safeApply) {
+      queryParts.push(`apply=${encodeURIComponent(safeApply)}`);
+    }
+    const iframeSrc = `${baseUrl}/embed.html?${queryParts.join("&")}`;
+    const iframeHtml = [
+      `<iframe`,
+      `  src="${esc(iframeSrc)}"`,
+      `  title="EOS Live Progress Map"`,
+      `  width="100%"`,
+      `  height="540"`,
+      `  style="border:0;border-radius:12px;"`,
+      `  loading="lazy"`,
+      `></iframe>`,
+    ].join("\n");
+
+    const widgetAttrs = [
+      `  src="${esc(baseUrl)}/public-status.json"`,
+      `  mode="${esc(mode)}"`,
+      `  color="${esc(color)}"`,
+      `  theme="${esc(theme)}"`,
+    ];
+    if (safeApply) {
+      widgetAttrs.push(`  apply-url="${esc(safeApply)}"`);
+    }
+    const widgetHtml = [
+      `<script src="${esc(baseUrl)}/eos-widget.js"></script>`,
+      `<eos-progress-map`,
+      ...widgetAttrs,
+      `></eos-progress-map>`,
+    ].join("\n");
+
+    const workflowYaml = [
+      `name: Refresh EOS Public Progress Map`,
+      `on:`,
+      `  push:`,
+      `    branches: [main]`,
+      `  schedule:`,
+      `    - cron: "*/30 * * * *"`,
+      `  workflow_dispatch:`,
+      `jobs:`,
+      `  export-public:`,
+      `    runs-on: ubuntu-latest`,
+      `    permissions:`,
+      `      contents: write`,
+      `    steps:`,
+      `      - uses: actions/checkout@v4`,
+      `      - uses: actions/setup-python@v5`,
+      `        with:`,
+      `          python-version: "3.11"`,
+      `      - run: pip install pyyaml`,
+      `      - run: python3 eos/epic.py site export-public --out docs/public --with-embed`,
+      `      - run: |`,
+      `          git config user.name "github-actions[bot]"`,
+      `          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"`,
+      `          git add docs/public`,
+      `          git diff --cached --quiet || (git commit -m "chore: refresh EOS public progress map" && git push)`,
+    ].join("\n");
+
+    return {
+      iframeSrc,
+      iframeHtml,
+      widgetHtml,
+      workflowYaml,
+      applyValidation: applyCheck,
+    };
+  }
+
+  function openEmbedCodeDialog(defaults) {
+    if (!_HAS_DOCUMENT) return;
+    let dlg = document.getElementById("embedCodeDialog");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "embedCodeDialog";
+      dlg.className = "inspector-dialog embed-dialog";
+      dlg.setAttribute("closedby", "any");
+      dlg.setAttribute("aria-labelledby", "embedDialogTitle");
+      dlg.innerHTML = `
+        <div class="inspector-header">
+          <div>
+            <div class="k-card-meta"><span class="pill pill-mono">Zero-CDN</span> <span class="pill">Public Export</span></div>
+            <h1 class="inspector-title" id="embedDialogTitle">Embed Live Progress Map</h1>
+          </div>
+          <form method="dialog">
+            <button type="submit" class="btn btn-sm" aria-label="Close embed dialog">Close</button>
+          </form>
+        </div>
+        <div class="inspector-body" id="embedDialogBody"></div>
+      `;
+      document.body.appendChild(dlg);
+      if (typeof dlg.showModal !== "function") {
+        dlg.addEventListener("click", (ev) => {
+          if (ev.target === dlg) dlg.removeAttribute("open");
+        });
+      }
+    }
+
+    const d = defaults || {};
+    const body = document.getElementById("embedDialogBody");
+    if (body) {
+      body.innerHTML = `
+        <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
+          Share a live read-only progress map on any docs site, README portal, or community page using files generated by <code>epic.py site export-public --with-embed</code>.
+        </p>
+        <div class="embed-options-grid">
+          <label>
+            <div class="meta-cell-label">Mode</div>
+            <select id="embedOptMode">
+              <option value="subway" ${d.mode === "subway" ? "selected" : ""}>Subway Map</option>
+              <option value="grid" ${d.mode === "grid" ? "selected" : ""}>Completion Grid</option>
+              <option value="gantt" ${d.mode === "gantt" ? "selected" : ""}>Gantt Timeline</option>
+            </select>
+          </label>
+          <label>
+            <div class="meta-cell-label">Color Mode</div>
+            <select id="embedOptColor">
+              <option value="status" ${d.color === "status" ? "selected" : ""}>Status</option>
+              <option value="actor" ${d.color === "actor" ? "selected" : ""}>Agent / User</option>
+            </select>
+          </label>
+          <label>
+            <div class="meta-cell-label">Theme</div>
+            <select id="embedOptTheme">
+              <option value="auto" selected>Auto (System)</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label>
+            <div class="meta-cell-label">Public Export Base URL</div>
+            <input id="embedOptBaseUrl" type="url" value="https://example.org/eos-public" placeholder="https://example.org/eos-public">
+          </label>
+          <label class="embed-opt-wide">
+            <div class="meta-cell-label">Optional "Apply to Join Swarm" URL (<code>https://</code> only)</div>
+            <input id="embedOptApplyUrl" type="url" value="" placeholder="https://example.org/join-swarm">
+            <div id="embedApplyWarn" class="embed-validation-warn" role="alert" hidden></div>
+          </label>
+        </div>
+
+        <div class="embed-snippet-section">
+          <div class="embed-snippet-head">
+            <strong>1. &lt;iframe&gt; Snippet (<code>embed.html</code>)</strong>
+            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="iframe">Copy &lt;iframe&gt;</button>
+          </div>
+          <pre class="module-json-pre embed-code-block"><code id="embedCodeIframe"></code></pre>
+        </div>
+
+        <div class="embed-snippet-section">
+          <div class="embed-snippet-head">
+            <strong>2. Web Component Snippet (<code>&lt;eos-progress-map&gt;</code> + <code>eos-widget.js</code>)</strong>
+            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="widget">Copy Component</button>
+          </div>
+          <pre class="module-json-pre embed-code-block"><code id="embedCodeWidget"></code></pre>
+        </div>
+
+        <div class="embed-snippet-section">
+          <div class="embed-snippet-head">
+            <strong>3. GitHub Actions Auto-Refresh Workflow (<code>.github/workflows/eos-public.yml</code>)</strong>
+            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="workflow">Copy Workflow YAML</button>
+          </div>
+          <pre class="module-json-pre embed-code-block"><code id="embedCodeWorkflow"></code></pre>
+        </div>
+      `;
+
+      let latestSnippets = null;
+      const syncSnippets = () => {
+        const modeEl = document.getElementById("embedOptMode");
+        const colorEl = document.getElementById("embedOptColor");
+        const themeEl = document.getElementById("embedOptTheme");
+        const baseEl = document.getElementById("embedOptBaseUrl");
+        const applyEl = document.getElementById("embedOptApplyUrl");
+        const warnEl = document.getElementById("embedApplyWarn");
+        latestSnippets = buildEmbedSnippets({
+          mode: modeEl ? modeEl.value : "subway",
+          color: colorEl ? colorEl.value : "status",
+          theme: themeEl ? themeEl.value : "auto",
+          baseUrl: baseEl ? baseEl.value : "",
+          applyUrl: applyEl ? applyEl.value : "",
+        });
+        if (warnEl) {
+          if (!latestSnippets.applyValidation.valid) {
+            warnEl.textContent = latestSnippets.applyValidation.error;
+            warnEl.hidden = false;
+          } else {
+            warnEl.textContent = "";
+            warnEl.hidden = true;
+          }
+        }
+        const ifCode = document.getElementById("embedCodeIframe");
+        const wCode = document.getElementById("embedCodeWidget");
+        const wfCode = document.getElementById("embedCodeWorkflow");
+        if (ifCode) ifCode.textContent = latestSnippets.iframeHtml;
+        if (wCode) wCode.textContent = latestSnippets.widgetHtml;
+        if (wfCode) wfCode.textContent = latestSnippets.workflowYaml;
+      };
+
+      ["embedOptMode", "embedOptColor", "embedOptTheme", "embedOptBaseUrl", "embedOptApplyUrl"].forEach((id) => {
+        const inp = document.getElementById(id);
+        if (inp) {
+          inp.addEventListener("input", syncSnippets);
+          inp.addEventListener("change", syncSnippets);
+        }
+      });
+
+      body.querySelectorAll("[data-embed-copy]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (!latestSnippets) syncSnippets();
+          const kind = btn.dataset.embedCopy;
+          const txt = kind === "iframe"
+            ? latestSnippets.iframeHtml
+            : kind === "widget"
+            ? latestSnippets.widgetHtml
+            : latestSnippets.workflowYaml;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(() => {
+              showToast(`Copied ${kind} snippet to clipboard.`, "ok");
+            }).catch(() => {
+              showToast("Clipboard unavailable — select and copy from the code block.", "warn");
+            });
+          } else {
+            showToast("Clipboard unavailable — select and copy from the code block.", "warn");
+          }
+        });
+      });
+
+      syncSnippets();
+    }
+
+    if (typeof dlg.showModal === "function") {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "");
+    }
+  }
+
+  function ensurePmFloatingTooltip() {
+    if (!_HAS_DOCUMENT) return null;
+    let tip = document.getElementById("pmFloatingTooltip");
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.id = "pmFloatingTooltip";
+      tip.className = "pm-tooltip";
+      tip.setAttribute("role", "tooltip");
+      tip.hidden = true;
+      document.body.appendChild(tip);
+    }
+    return tip;
+  }
+
+  function positionPmTooltip(tip, clientX, clientY) {
+    if (!tip || !_HAS_WINDOW) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const rect = tip.getBoundingClientRect();
+    const tw = Math.max(180, rect.width || 240);
+    const th = Math.max(60, rect.height || 90);
+    let left = clientX + 14;
+    let top = clientY + 14;
+    if (left + tw + 12 > vw) left = Math.max(12, clientX - tw - 14);
+    if (top + th + 12 > vh) top = Math.max(12, clientY - th - 14);
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function renderProgressMap(host, snap, helpers) {
+    if (!host) return false;
+    const s = snap || SNAP || {};
+    const h = helpers || {};
+    const inspectFn = typeof h.openItemInspector === "function" ? h.openItemInspector : openItemInspector;
+    const data = buildProgressMapData(s);
+    const allNodes = data.nodes;
+    const allEdges = data.edges;
+
+    // Auto-hide completely (0 visual clutter) when total cards == 0
+    if (!allNodes.length) {
+      host.innerHTML = "";
+      host.hidden = true;
+      return false;
+    }
+    host.hidden = false;
+
+    const epics = Array.isArray(s.epics) ? s.epics : [];
+    const epicIdsInMap = Array.from(new Set(allNodes.map((n) => n.epic_id))).sort((a, b) => NATURAL_COLLATOR.compare(a, b));
+    let selectedEpic = state.progressMapEpic;
+    let autoScoped = false;
+    if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
+      selectedEpic = pickDefaultProgressMapEpic(allNodes, epics);
+      autoScoped = allNodes.length > 80 && selectedEpic !== "all";
+    } else if (allNodes.length > 80 && selectedEpic !== "all" && state.progressMapEpic === null) {
+      autoScoped = true;
+    }
+
+    const filteredNodes = selectedEpic === "all"
+      ? allNodes
+      : allNodes.filter((n) => n.epic_id === selectedEpic);
+    const filteredUidSet = new Set(filteredNodes.map((n) => n.uid));
+    const filteredEdges = allEdges.filter((e) => filteredUidSet.has(e.from) && filteredUidSet.has(e.to));
+
+    const mode = state.progressMapMode || "subway";
+    const colorMode = state.progressMapColor || "status";
+    const svgHtml = mode === "grid"
+      ? buildCompletionGridSvgString(filteredNodes, epics, { colorMode })
+      : mode === "gantt"
+      ? buildGanttTimelineSvgString(filteredNodes, filteredEdges, { colorMode })
+      : buildSubwayMapSvgString(filteredNodes, filteredEdges, { colorMode });
+
+    const doneCount = filteredNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
+    const epicOptionsHtml = [
+      `<option value="all" ${selectedEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>`,
+      ...epicIdsInMap.map((epId) => {
+        const epNodes = allNodes.filter((n) => n.epic_id === epId);
+        const epDone = epNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
+        return `<option value="${esc(epId)}" ${selectedEpic === epId ? "selected" : ""}>${esc(epId)} (${epDone}/${epNodes.length})</option>`;
+      }),
+    ].join("");
+
+    host.innerHTML = `
+      <div class="panel pm-hero-panel" data-collapse-key="overview:progress_map">
+        <div class="pane-header-bar pm-header-bar">
+          <div class="pm-title-group">
+            <h2 class="section-heading">
+              <span>Live Progress Map</span>
+              <span class="pill pill-mono">${doneCount}/${filteredNodes.length} done</span>
+              ${autoScoped ? `<span class="pill pill-claimed pm-scope-badge" title="Auto-scoped for readability because repository has ${allNodes.length} cards">Auto-scoped (&gt;80)</span>` : ""}
+            </h2>
+          </div>
+          <div class="pm-controls">
+            <select id="pmEpicSel" class="pm-epic-select" aria-label="Progress Map epic scope">
+              ${epicOptionsHtml}
+            </select>
+            <div class="segmented" role="group" aria-label="Progress Map visualization mode">
+              <button type="button" data-pm-mode="subway" aria-pressed="${mode === "subway"}">Subway Map</button>
+              <button type="button" data-pm-mode="grid" aria-pressed="${mode === "grid"}">Completion Grid</button>
+              <button type="button" data-pm-mode="gantt" aria-pressed="${mode === "gantt"}">Gantt Timeline</button>
+            </div>
+            <div class="segmented" role="group" aria-label="Progress Map color mode">
+              <button type="button" data-pm-color="status" aria-pressed="${colorMode === "status"}">Color by Status</button>
+              <button type="button" data-pm-color="actor" aria-pressed="${colorMode === "actor"}">Color by Agent / User</button>
+            </div>
+            <div class="pm-export-group">
+              <button type="button" class="btn btn-sm" id="pmExportPngBtn" title="Download PNG image of current view">Export PNG</button>
+              <button type="button" class="btn btn-sm" id="pmExportSvgBtn" title="Download vector SVG of current view">Export SVG</button>
+              <button type="button" class="btn btn-sm btn-primary" id="pmEmbedBtn" title="Generate iframe, Web Component, and GitHub Actions embed snippets">Embed</button>
+            </div>
+          </div>
+        </div>
+        <div class="pm-body">
+          <div class="pm-canvas-wrap" id="pmCanvasWrap">${svgHtml}</div>
+          <div class="pm-legend" aria-label="Progress Map legend">
+            ${renderProgressMapLegendHtml(filteredNodes, colorMode)}
+            <span class="pm-legend-hint">Click any node to inspect</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const nodeByUid = new Map(filteredNodes.map((n) => [n.uid, n]));
+    const epicSel = host.querySelector("#pmEpicSel");
+    if (epicSel) {
+      epicSel.addEventListener("change", (ev) => {
+        state.progressMapEpic = ev.target.value;
+        renderProgressMap(host, s, h);
+      });
+    }
+    host.querySelectorAll("[data-pm-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.progressMapMode = btn.dataset.pmMode;
+        renderProgressMap(host, s, h);
+      });
+    });
+    host.querySelectorAll("[data-pm-color]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.progressMapColor = btn.dataset.pmColor;
+        renderProgressMap(host, s, h);
+      });
+    });
+
+    const exportSvgBtn = host.querySelector("#pmExportSvgBtn");
+    if (exportSvgBtn) {
+      exportSvgBtn.addEventListener("click", () => {
+        const svgEl = host.querySelector("#pmSvg");
+        if (!svgEl) return;
+        const resolved = resolveSvgCssVars(svgEl, {});
+        const svgStr = new XMLSerializer().serializeToString(resolved);
+        const repoId = (s.meta && s.meta.repo_id) || "repo";
+        const fname = `eos-${repoId}-progress-${mode}.svg`;
+        downloadTextFile(svgStr, fname, "image/svg+xml;charset=utf-8");
+        showToast(`Downloaded ${fname}.`, "ok");
+      });
+    }
+
+    const exportPngBtn = host.querySelector("#pmExportPngBtn");
+    if (exportPngBtn) {
+      exportPngBtn.addEventListener("click", async () => {
+        const svgEl = host.querySelector("#pmSvg");
+        if (!svgEl) return;
+        const repoId = (s.meta && s.meta.repo_id) || "repo";
+        const fname = `eos-${repoId}-progress-${mode}.png`;
+        try {
+          const blob = await captureSvgElementToPngBlob(svgEl, {});
+          downloadBlob(blob, fname);
+          showToast(`Downloaded ${fname}.`, "ok");
+        } catch (_err) {
+          showToast("PNG export failed in this browser — try Export SVG instead.", "warn");
+        }
+      });
+    }
+
+    const embedBtn = host.querySelector("#pmEmbedBtn");
+    if (embedBtn) {
+      embedBtn.addEventListener("click", () => {
+        openEmbedCodeDialog({ mode, color: colorMode });
+      });
+    }
+
+    // Delegated hover tooltip + click-to-inspect
+    const canvasWrap = host.querySelector("#pmCanvasWrap");
+    if (canvasWrap) {
+      const tip = ensurePmFloatingTooltip();
+      const hideTip = () => {
+        if (tip) tip.hidden = true;
+      };
+      const showNodeTip = (nodeEl, clientX, clientY) => {
+        if (!tip || !nodeEl) return;
+        const uid = nodeEl.getAttribute("data-pm-uid");
+        const n = nodeByUid.get(uid);
+        if (!n) return;
+        const depsTxt = (n.depends_on || []).length ? n.depends_on.join(", ") : "None";
+        const telTxt = formatTelemetrySummary(n.telemetry);
+        tip.innerHTML = `
+          <div class="pm-tip-head">
+            <span class="pill pill-mono">${esc(n.id)}</span>
+            <span class="pill ${pillClass(n.effective_status)}">${esc(statusLabel(n.effective_status))}</span>
+          </div>
+          <div class="pm-tip-title">${esc(n.title)}</div>
+          <div class="pm-tip-meta">
+            <div><strong>Epic:</strong> ${esc(n.epic_id)}</div>
+            <div><strong>Actor:</strong> ${esc(n.actor || "Unassigned")}</div>
+            <div><strong>Depends on:</strong> ${esc(depsTxt)}</div>
+            ${telTxt ? `<div><strong>Telemetry:</strong> ${esc(telTxt)}</div>` : ""}
+          </div>
+        `;
+        tip.hidden = false;
+        positionPmTooltip(tip, clientX, clientY);
+      };
+
+      canvasWrap.addEventListener("mouseover", (ev) => {
+        const nodeEl = ev.target && ev.target.closest ? ev.target.closest("[data-pm-uid]") : null;
+        if (nodeEl) showNodeTip(nodeEl, ev.clientX, ev.clientY);
+      });
+      canvasWrap.addEventListener("mousemove", (ev) => {
+        if (tip && !tip.hidden) positionPmTooltip(tip, ev.clientX, ev.clientY);
+      });
+      canvasWrap.addEventListener("mouseout", (ev) => {
+        const fromNode = ev.target && ev.target.closest ? ev.target.closest("[data-pm-uid]") : null;
+        const toNode = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest("[data-pm-uid]") : null;
+        if (fromNode && fromNode !== toNode) hideTip();
+      });
+      canvasWrap.addEventListener("mouseleave", hideTip);
+      canvasWrap.addEventListener("click", (ev) => {
+        const nodeEl = ev.target && ev.target.closest ? ev.target.closest("[data-pm-uid]") : null;
+        if (!nodeEl) return;
+        hideTip();
+        const uid = nodeEl.getAttribute("data-pm-uid");
+        if (uid) inspectFn(uid);
+      });
+      canvasWrap.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        const nodeEl = ev.target && ev.target.closest ? ev.target.closest("[data-pm-uid]") : null;
+        if (!nodeEl) return;
+        ev.preventDefault();
+        hideTip();
+        const uid = nodeEl.getAttribute("data-pm-uid");
+        if (uid) inspectFn(uid);
+      });
+    }
+
+    if (typeof applyCollapsiblePanes === "function") {
+      applyCollapsiblePanes(host);
+    }
+    return true;
+  }
+
+  // --- Generic Declarative Optional Module Renderer ---
+
+  function renderModKpiCards(entries) {
+    if (!entries || !entries.length) return "";
+    return `<div class="kpi-grid mod-kpi-grid">${entries
+      .map(
+        (k) => `<div class="kpi-card" style="cursor:default">
+          <div class="kpi-label">${esc(k.label)}</div>
+          <div class="kpi-value" style="${k.color ? "color:" + k.color : ""}">${esc(k.val)}</div>
+          ${k.sub ? `<div class="kpi-sub">${esc(k.sub)}</div>` : ""}
+        </div>`
+      )
+      .join("")}</div>`;
+  }
+
+  function renderModCardLinkBtn(epic, cardId) {
+    if (!cardId) return "";
+    const uid = findItemUidByCardRef(epic || "", cardId) || (epic ? `${epic}/${cardId}` : cardId);
+    const label = epic ? `${epic}/${cardId}` : cardId;
+    return `<button type="button" class="btn btn-sm" data-open-item="${esc(uid)}"><code>${esc(label)}</code></button>`;
+  }
+
+  function sortModTableRows(rows, sortKey) {
+    const sortState = state.moduleTableSorts && state.moduleTableSorts[sortKey];
+    if (!sortState || !sortState.col) return rows;
+    const col = sortState.col;
+    const mul = sortState.dir === "desc" ? -1 : 1;
+    return rows.slice().sort((a, b) => {
+      const va = a && a[col] != null ? a[col] : "";
+      const vb = b && b[col] != null ? b[col] : "";
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * mul;
+      return NATURAL_COLLATOR.compare(String(va), String(vb)) * mul;
+    });
+  }
+
+  function renderLeanModuleBody(modData) {
+    const sum = modData.summary || {};
+    const totalDecls = Number(sum.total_decls || 0);
+    const provedDecls = Number(sum.proved_decls || 0);
+    const sorryCount = Number(sum.sorry_count || 0);
+    const pct = sum.completion_pct != null ? Number(sum.completion_pct) : (totalDecls ? (provedDecls / totalDecls) * 100 : 100);
+    const soundErrs = Number(sum.soundness_errors || 0);
+    const vacWarns = Number(sum.vacuity_warnings || 0);
+    const unusedWarns = Number(sum.unused_premise_warnings || 0);
+
+    const kpisHtml = renderModKpiCards([
+      { label: "Declarations", val: totalDecls, sub: `${sum.total_files || 0} Lean files · ${sum.locked_files || 0} locked` },
+      { label: "Proved", val: provedDecls, sub: `${pct.toFixed(1)}% proved`, color: "var(--ok)" },
+      { label: "Remaining sorrys", val: sorryCount, sub: `across ${sum.sorry_files || 0} file(s)`, color: sorryCount === 0 ? "var(--ok)" : "var(--danger)" },
+      { label: "Load-Bearing", val: sum.load_bearing_decls || 0, sub: `${sum.dead_branch_decls || 0} dead branch`, color: "var(--accent)" },
+      { label: "Axiom & Vacuity", val: soundErrs + vacWarns, sub: `${soundErrs} soundness · ${vacWarns} vacuity · ${unusedWarns} unused`, color: soundErrs ? "var(--danger)" : vacWarns ? "var(--warn)" : "var(--ok)" },
+      { label: "Cycles", val: sum.cycle_count || 0, sub: `${sum.done_cards || 0}/${sum.total_cards || 0} Lean cards done`, color: (sum.cycle_count || 0) > 0 ? "var(--danger)" : "var(--ok)" },
+    ]);
+
+    const goals = Array.isArray(modData.goal_theorems) ? modData.goal_theorems : [];
+    const progressPanel = `
+      <div class="panel" style="margin-bottom:14px" data-collapse-key="module:lean:progress">
+        <h3 class="section-heading"><span>Sorry Burndown Progress</span><span class="pill ${sorryCount === 0 ? "pill-done" : "pill-held"}">${pct.toFixed(1)}% proved</span></h3>
+        <div class="mod-progress-track"><div class="mod-progress-fill" style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></div></div>
+        ${
+          goals.length
+            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center">
+                <span style="font-size:12px;color:var(--text-secondary);font-weight:600">Goal Theorems:</span>
+                ${goals.map((g) => `<span class="pill pill-mono">${esc(g)}</span>`).join("")}
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+
+    const burndown = Array.isArray(modData.sorry_burndown) ? modData.sorry_burndown : [];
+    const burndownHtml = `
+      <div class="panel" style="margin-bottom:14px" data-collapse-key="module:lean:burndown">
+        <h3 class="section-heading"><span>Per-File / Module Sorry Breakdown</span><span class="pill">${burndown.length} files</span></h3>
+        ${
+          burndown.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr><th>File</th><th>Module</th><th>Proved / Total</th><th>Remaining sorrys</th><th>Flags</th></tr></thead>
+                <tbody>
+                  ${burndown.map((r) => {
+                    const tot = Number(r.total_decls || 0);
+                    const prv = Number(r.proved_decls || 0);
+                    const sc = Number(r.sorry_count || 0);
+                    const fp = tot ? Math.round((prv / tot) * 100) : 100;
+                    return `<tr>
+                      <td><code>${esc(r.file || "")}</code></td>
+                      <td><code>${esc(r.module || "")}</code></td>
+                      <td>${prv}/${tot} (${fp}%)</td>
+                      <td><span class="pill ${sc === 0 ? "pill-done" : "pill-danger"}">${sc}</span></td>
+                      <td>${r.locked ? '<span class="pill pill-claimed">Locked</span> ' : ""}${r.load_bearing ? '<span class="pill pill-ready">Load-Bearing</span>' : '<span class="pill">Support</span>'}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table></div>`
+            : '<div class="empty-state">No Lean files discovered in snapshot.</div>'
+        }
+      </div>
+    `;
+
+    const lbg = modData.load_bearing_graph || {};
+    const lbgNodes = Array.isArray(lbg.nodes) ? lbg.nodes : [];
+    const lbgEdges = Array.isArray(lbg.edges) ? lbg.edges : [];
+    const leanCards = Array.isArray(modData.cards) ? modData.cards : [];
+    const dagPanel = `
+      <div class="panel" style="margin-bottom:14px" data-collapse-key="module:lean:dag">
+        <h3 class="section-heading"><span>DAG &amp; Interface Breakdown</span><span class="pill pill-mono">${lbgNodes.length} decls · ${lbgEdges.length} edges</span></h3>
+        ${
+          leanCards.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr><th>Card</th><th>Title</th><th>Status</th><th>Axioms Checked</th><th>Role</th></tr></thead>
+                <tbody>
+                  ${leanCards.map((c) => `<tr>
+                    <td>${renderModCardLinkBtn(c.epic, c.id)}</td>
+                    <td>${esc(c.title || "")}</td>
+                    <td><span class="pill ${pillClass(c.status)}">${esc(c.status || "todo")}</span></td>
+                    <td>${c.axioms_checked ? '<span class="pill pill-done">Verified</span>' : '<span class="pill pill-held">Pending</span>'}</td>
+                    <td>${c.dead_branch ? '<span class="pill pill-moved">Dead Branch</span>' : '<span class="pill pill-ready">Load-Bearing</span>'}</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table></div>`
+            : `<div style="font-size:12.5px;color:var(--text-secondary)">${lbgNodes.filter((n) => n.is_goal).length} goal declaration(s), ${lbgNodes.filter((n) => n.load_bearing).length} load-bearing declaration(s), ${lbgNodes.filter((n) => n.has_sorry).length} declaration(s) containing <code>sorry</code>.</div>`
+        }
+      </div>
+    `;
+
+    const audit = modData.audit || {};
+    const findings = [
+      ...(Array.isArray(audit.soundness_findings) ? audit.soundness_findings : []).map((f) => ({ kind: "Soundness", sev: "pill-danger", text: typeof f === "string" ? f : JSON.stringify(f) })),
+      ...(Array.isArray(audit.vacuity_findings) ? audit.vacuity_findings : []).map((f) => ({ kind: "Anti-Vacuity", sev: "pill-held", text: typeof f === "string" ? f : JSON.stringify(f) })),
+      ...(Array.isArray(audit.unused_premises) ? audit.unused_premises : []).map((f) => ({ kind: "Unused Premise", sev: "pill-moved", text: typeof f === "string" ? f : JSON.stringify(f) })),
+    ];
+    const auditPanel = `
+      <div class="panel" data-collapse-key="module:lean:audit">
+        <h3 class="section-heading"><span>Anti-Vacuity &amp; Axiom Audit Findings</span><span class="pill ${findings.length ? "pill-held" : "pill-done"}">${findings.length || "Clean"}</span></h3>
+        ${
+          findings.length
+            ? `<div class="list-stack">${findings.map((f) => `<div class="list-row" style="cursor:default"><div><span class="pill ${f.sev}">${esc(f.kind)}</span> ${esc(f.text)}</div></div>`).join("")}</div>`
+            : '<div class="empty-state">Zero soundness, anti-vacuity, or unused-premise findings.</div>'
+        }
+      </div>
+    `;
+
+    return `${kpisHtml}${progressPanel}${burndownHtml}${dagPanel}${auditPanel}`;
+  }
+
+  function renderExperimentsModuleBody(modData) {
+    const sum = modData.summary || {};
+    const kpisHtml = renderModKpiCards([
+      { label: "Experiments", val: sum.total_cards || 0, sub: `${sum.wave_count || 0} wave(s)` },
+      { label: "Kept", val: (sum.kept || 0) + (sum.beam_kept || 0), sub: `${sum.kept || 0} keep · ${sum.beam_kept || 0} beam`, color: "var(--ok)" },
+      { label: "Discarded", val: sum.discarded || 0, sub: "Eval ratchet rejected", color: (sum.discarded || 0) ? "var(--danger)" : "" },
+      { label: "Pending", val: sum.pending || 0, sub: "Awaiting evaluation", color: (sum.pending || 0) ? "var(--warn)" : "" },
+      { label: "Ledger Runs", val: sum.ledger_runs || 0, sub: "Recorded eval trials", color: "var(--accent)" },
+    ]);
+
+    const waves = Array.isArray(modData.waves) ? modData.waves : [];
+    const wavesHtml = waves.length
+      ? `<div class="mod-wave-strip">${waves.map((w) => `<span class="pill pill-mono">Wave ${esc(w.wave)}: ${w.keep || 0} keep · ${w.beam_keep || 0} beam · ${w.discard || 0} discard (${w.total || 0})</span>`).join("")}</div>`
+      : "";
+
+    const rawBoard = Array.isArray(modData.leaderboard) ? modData.leaderboard : [];
+    const board = sortModTableRows(rawBoard, "experiments:leaderboard");
+    const keepPill = (kd) => {
+      const k = String(kd || "pending").toLowerCase();
+      if (k === "keep" || k === "beam_keep") return "pill-done";
+      if (k === "discard") return "pill-danger";
+      return "pill-held";
+    };
+    const lbPanel = `
+      <div class="panel" style="margin-bottom:14px" data-collapse-key="module:experiments:leaderboard">
+        <h3 class="section-heading"><span>Experiment Leaderboard</span><span class="pill">${board.length} entries</span></h3>
+        ${wavesHtml}
+        ${
+          board.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="id">Card</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="title">Title</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="wave">Wave</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="metric_name">Metric</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="baseline_value">Baseline</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="candidate_value">Candidate</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="delta">Delta</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="keep_decision">Decision</th>
+                </tr></thead>
+                <tbody>
+                  ${board.map((r) => {
+                    const dir = String(r.metric_direction || "min").toLowerCase();
+                    const dNum = typeof r.delta === "number" ? r.delta : null;
+                    const improved = dNum !== null && ((dir === "min" && dNum < 0) || (dir === "max" && dNum > 0));
+                    const regressed = dNum !== null && ((dir === "min" && dNum > 0) || (dir === "max" && dNum < 0));
+                    const deltaCls = improved ? "mod-delta-pos" : (regressed ? "mod-delta-neg" : "");
+                    return `<tr>
+                      <td>${renderModCardLinkBtn(r.epic, r.id)}</td>
+                      <td>${esc(r.title || "")}</td>
+                      <td>${r.wave != null ? `<span class="pill pill-mono">W${esc(r.wave)}</span>` : "—"}</td>
+                      <td><code>${esc(r.metric_name || "—")}</code> <span style="font-size:11px;color:var(--text-muted)">(${esc(dir)})</span></td>
+                      <td>${r.baseline_value != null ? esc(r.baseline_value) : "—"}</td>
+                      <td><strong>${r.candidate_value != null ? esc(r.candidate_value) : "—"}</strong></td>
+                      <td class="${deltaCls}">${dNum !== null ? esc((dNum > 0 ? "+" : "") + dNum) : "—"}</td>
+                      <td><span class="pill ${keepPill(r.keep_decision)}">${esc(r.keep_decision || "pending")}</span></td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table></div>`
+            : '<div class="empty-state">No experiment cards recorded yet.</div>'
+        }
+      </div>
+    `;
+
+    const ledger = Array.isArray(modData.recent_ledger) ? modData.recent_ledger : [];
+    const ledgerPanel = ledger.length
+      ? `<div class="panel" data-collapse-key="module:experiments:ledger">
+          <h3 class="section-heading"><span>Recent Ledger Runs</span><span class="pill">${ledger.length}</span></h3>
+          ${renderGenericObjectTable(ledger, "experiments:ledger")}
+        </div>`
+      : "";
+
+    return `${kpisHtml}${lbPanel}${ledgerPanel}`;
+  }
+
+  function renderReleasesModuleBody(modData) {
+    const sum = modData.summary || {};
+    const kpisHtml = renderModKpiCards([
+      { label: "Releases", val: sum.releases || 0, sub: `${sum.ready_releases || 0} ready to ship`, color: "var(--accent)" },
+      { label: "Ready Releases", val: sum.ready_releases || 0, sub: "All gates passing", color: "var(--ok)" },
+      { label: "Incidents", val: sum.incidents || 0, sub: `${sum.open_sev0_sev1 || 0} open SEV0/SEV1`, color: (sum.open_sev0_sev1 || 0) ? "var(--danger)" : "" },
+      { label: "Blocking Bugs", val: sum.open_p0_p1_bugs || 0, sub: "Open P0 / P1 bugs", color: (sum.open_p0_p1_bugs || 0) ? "var(--danger)" : "var(--ok)" },
+    ]);
+
+    const releases = Array.isArray(modData.releases) ? modData.releases : [];
+    const relPanel = `
+      <div class="panel" style="margin-bottom:14px" data-collapse-key="module:releases:train">
+        <h3 class="section-heading"><span>Release Train &amp; Readiness</span><span class="pill">${releases.length} release(s)</span></h3>
+        ${
+          releases.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr><th>Card</th><th>Version / Tag</th><th>Title</th><th>Status</th><th>Gate Checklist &amp; Readiness</th></tr></thead>
+                <tbody>
+                  ${releases.map((r) => {
+                    const gates = Array.isArray(r.release_gates) ? r.release_gates : [];
+                    const blockers = Array.isArray(r.blockers) ? r.blockers : [];
+                    const warnings = Array.isArray(r.warnings) ? r.warnings : [];
+                    return `<tr>
+                      <td>${renderModCardLinkBtn(r.epic, r.id)}</td>
+                      <td><span class="pill pill-mono">${esc(r.release_tag || r.id || "untagged")}</span>${r.previous_tag ? `<div style="font-size:11px;color:var(--text-muted)">from ${esc(r.previous_tag)}</div>` : ""}</td>
+                      <td>${esc(r.title || "")}</td>
+                      <td><span class="pill ${pillClass(r.status)}">${esc(r.status || "todo")}</span></td>
+                      <td>
+                        <span class="pill ${r.ready ? "pill-done" : "pill-danger"}">${r.ready ? "Ready" : `Blocked (${blockers.length})`}</span>
+                        <span class="pill">${gates.length} gate(s)</span>
+                        ${gates.length ? `<div style="margin-top:4px;font-size:11.5px;color:var(--text-secondary)">${gates.map((g) => `<code>${esc(g)}</code>`).join(" · ")}</div>` : ""}
+                        ${blockers.length ? `<div style="margin-top:4px;font-size:11.5px;color:var(--danger)">${blockers.map((b) => esc(b)).join("; ")}</div>` : ""}
+                        ${warnings.length ? `<div style="margin-top:2px;font-size:11.5px;color:var(--warn)">${warnings.map((w) => esc(w)).join("; ")}</div>` : ""}
+                      </td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table></div>`
+            : '<div class="empty-state">No release cards found.</div>'
+        }
+      </div>
+    `;
+
+    const incidents = Array.isArray(modData.incidents) ? modData.incidents : [];
+    const incPanel = incidents.length
+      ? `<div class="panel" style="margin-bottom:14px" data-collapse-key="module:releases:incidents">
+          <h3 class="section-heading"><span>Incidents</span><span class="pill">${incidents.length}</span></h3>
+          <div class="board-table-wrap"><table class="data-table">
+            <thead><tr><th>Card</th><th>Severity</th><th>Title</th><th>Status</th><th>Root Cause</th></tr></thead>
+            <tbody>${incidents.map((inc) => `<tr>
+              <td>${renderModCardLinkBtn(inc.epic, inc.id)}</td>
+              <td><span class="pill">${esc(inc.incident_severity || "—")}</span></td>
+              <td>${esc(inc.title || "")}</td>
+              <td><span class="pill ${pillClass(inc.status)}">${esc(inc.status || "")}</span></td>
+              <td>${inc.root_cause_card ? renderModCardLinkBtn(inc.epic, inc.root_cause_card) : "—"}</td>
+            </tr>`).join("")}</tbody>
+          </table></div>
+        </div>`
+      : "";
+
+    const bugs = Array.isArray(modData.open_p0_p1_bugs) ? modData.open_p0_p1_bugs : [];
+    const bugsPanel = bugs.length
+      ? `<div class="panel" data-collapse-key="module:releases:bugs">
+          <h3 class="section-heading"><span>Blocking P0 / P1 Bugs</span><span class="pill pill-bug">${bugs.length}</span></h3>
+          <div class="board-table-wrap"><table class="data-table">
+            <thead><tr><th>Card</th><th>Severity</th><th>Title</th><th>Status</th></tr></thead>
+            <tbody>${bugs.map((b) => `<tr>
+              <td>${renderModCardLinkBtn(b.epic, b.id)}</td>
+              <td><span class="pill pill-sev-${esc(b.severity)}">${esc(b.severity || "P0")}</span></td>
+              <td>${esc(b.title || "")}</td>
+              <td><span class="pill ${pillClass(b.status)}">${esc(b.status || "")}</span></td>
+            </tr>`).join("")}</tbody>
+          </table></div>
+        </div>`
+      : "";
+
+    return `${kpisHtml}${relPanel}${incPanel}${bugsPanel}`;
+  }
+
+  function renderOpsModuleBody(modData) {
+    const sum = modData.summary || {};
+    const piiOk = modData.pii_scan_ok !== false && Number(sum.pii_violations || 0) === 0;
+    const kpisHtml = renderModKpiCards([
+      { label: "Open Ops / CRM", val: sum.open_public_crm || 0, sub: "Public-safe cards" },
+      { label: "Due (7d)", val: sum.due_count || 0, sub: `${sum.overdue_count || 0} overdue · ${sum.due_soon_count || 0} due soon`, color: (sum.overdue_count || 0) ? "var(--danger)" : "var(--warn)" },
+      { label: "Overdue", val: sum.overdue_count || 0, sub: "Requires immediate follow-up", color: (sum.overdue_count || 0) ? "var(--danger)" : "var(--ok)" },
+      { label: "PII Hygiene", val: piiOk ? "Clean" : (sum.pii_violations || 1), sub: sum.public_export_excluded ? "Excluded from public export" : "Masked view", color: piiOk ? "var(--ok)" : "var(--danger)" },
+    ]);
+
+    const dueItems = Array.isArray(modData.due_items) ? modData.due_items : [];
+    const duePanel = `
+      <div class="panel" data-collapse-key="module:ops:due">
+        <h3 class="section-heading"><span>Ops &amp; Due-Items Runbook Summary</span><span class="pill">${dueItems.length} item(s)</span></h3>
+        ${
+          dueItems.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr><th>Card</th><th>Title</th><th>Org / Account</th><th>Stage</th><th>Next Due</th><th>Urgency</th></tr></thead>
+                <tbody>
+                  ${dueItems.map((it) => `<tr>
+                    <td>${renderModCardLinkBtn(it.epic, it.id)}</td>
+                    <td>${esc(it.title || "")}</td>
+                    <td>${esc(it.org || it.account || "—")}</td>
+                    <td>${it.pipeline_stage ? `<span class="pill">${esc(it.pipeline_stage)}</span>` : "—"}</td>
+                    <td><code>${esc(it.next_due || "—")}</code></td>
+                    <td><span class="pill ${it.overdue ? "pill-danger" : "pill-deferred"}">${it.overdue ? "Overdue" : (it.days_until_due != null ? `In ${esc(it.days_until_due)}d` : "Due soon")}</span></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table></div>`
+            : '<div class="empty-state">No due or overdue public ops items in the 7-day window.</div>'
+        }
+      </div>
+    `;
+    return `${kpisHtml}${duePanel}`;
+  }
+
+  function renderGenericObjectTable(rows, sortKey) {
+    if (!Array.isArray(rows) || !rows.length) return '<div class="empty-state">No entries.</div>';
+    const colSet = new Set();
+    rows.slice(0, 50).forEach((r) => {
+      if (r && typeof r === "object" && !Array.isArray(r)) {
+        Object.keys(r).forEach((k) => colSet.add(k));
+      }
+    });
+    const cols = Array.from(colSet).slice(0, 10);
+    if (!cols.length) {
+      return `<div style="display:flex;flex-wrap:wrap;gap:6px">${rows.map((v) => `<span class="pill">${esc(String(v))}</span>`).join("")}</div>`;
+    }
+    const sorted = sortModTableRows(rows, sortKey);
+    const sortState = (state.moduleTableSorts && state.moduleTableSorts[sortKey]) || {};
+    return `<div class="board-table-wrap"><table class="data-table">
+      <thead><tr>${cols.map((c) => {
+        const indicator = sortState.col === c ? (sortState.dir === "desc" ? " ↓" : " ↑") : "";
+        return `<th class="mod-sortable-th" data-mod-sort="${esc(sortKey)}" data-col="${esc(c)}">${esc(c.replace(/_/g, " "))}${indicator}</th>`;
+      }).join("")}</tr></thead>
+      <tbody>${sorted.map((r) => `<tr>${cols.map((c) => {
+        const val = r && r[c];
+        if (val == null || val === "") return "<td>—</td>";
+        if (typeof val === "object") return `<td><code>${esc(JSON.stringify(val))}</code></td>`;
+        if (c === "id" && r.epic) return `<td>${renderModCardLinkBtn(r.epic, String(val))}</td>`;
+        return `<td>${esc(String(val))}</td>`;
+      }).join("")}</tr>`).join("")}</tbody>
+    </table></div>`;
+  }
+
+  function renderGenericModuleBody(modName, modData) {
+    if (!modData || typeof modData !== "object") {
+      return `<div class="panel"><div class="empty-state">Module <code>${esc(modName)}</code> is enabled. No snapshot payload entries recorded yet.</div></div>`;
+    }
+    const parts = [];
+    if (modData.summary && typeof modData.summary === "object" && !Array.isArray(modData.summary)) {
+      const kpis = Object.entries(modData.summary).map(([k, v]) => ({
+        label: k.replace(/_/g, " "),
+        val: typeof v === "object" ? JSON.stringify(v) : String(v),
+      }));
+      parts.push(renderModKpiCards(kpis));
+    }
+    const scalarEntries = [];
+    const complexEntries = [];
+    Object.entries(modData).forEach(([k, v]) => {
+      if (k === "summary" && v && typeof v === "object" && !Array.isArray(v)) return;
+      if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+        scalarEntries.push([k, v]);
+      } else {
+        complexEntries.push([k, v]);
+      }
+    });
+    if (scalarEntries.length) {
+      parts.push(`<div class="module-kv-grid">${scalarEntries.map(([k, v]) => `<div class="kpi-card" style="cursor:default"><div class="kpi-label">${esc(k.replace(/_/g, " "))}</div><div class="kpi-value" style="font-size:18px">${esc(String(v))}</div></div>`).join("")}</div>`);
+    }
+    complexEntries.forEach(([k, v]) => {
+      const title = k.replace(/_/g, " ");
+      let inner = "";
+      if (Array.isArray(v)) {
+        if (v.length && typeof v[0] === "object" && v[0] !== null && !Array.isArray(v[0])) {
+          inner = renderGenericObjectTable(v, `mod:${modName}:${k}`);
+        } else if (v.length) {
+          inner = `<div style="display:flex;flex-wrap:wrap;gap:6px">${v.map((it) => `<span class="pill pill-mono">${esc(String(it))}</span>`).join("")}</div>`;
+        } else {
+          inner = '<div class="empty-state">Empty list.</div>';
+        }
+      } else {
+        inner = `<pre class="module-json-pre"><code>${esc(JSON.stringify(v, null, 2))}</code></pre>`;
+      }
+      parts.push(`<div class="panel" style="margin-bottom:12px" data-collapse-key="module:${esc(modName)}:${esc(k)}"><h3 class="section-heading"><span>${esc(title)}</span><span class="pill pill-mono">${Array.isArray(v) ? v.length + " items" : "object"}</span></h3>${inner}</div>`);
+    });
+    return parts.join("") || '<div class="panel"><div class="empty-state">No detailed items in module snapshot.</div></div>';
+  }
+
+  function buildModuleViewHtml(modName, snap) {
+    const s = snap || SNAP || {};
+    const mod = String(modName || "").trim();
+    const metaMods = (s.meta && Array.isArray(s.meta.enabled_modules)) ? s.meta.enabled_modules : [];
+    const dataMods = (s.modules && typeof s.modules === "object") ? Object.keys(s.modules) : [];
+    const mods = Array.from(new Set([...metaMods, ...dataMods, ...(s.reasoning ? ["theory"] : [])].filter(Boolean)));
+    const modSelectorHtml = mods.length > 1
+      ? `<div class="segmented" role="group" aria-label="Switch enabled module">
+          ${mods.map((m) => `<button type="button" data-switch-mod="${esc(m)}" aria-pressed="${m === mod}">${esc(formatModuleLabel(m))}</button>`).join("")}
+        </div>`
+      : "";
+
+    const modData = (s.modules && s.modules[mod]) || null;
+    let bodyHtml = "";
+    if (!modData && mod !== "theory") {
+      bodyHtml = `<div class="panel"><div class="empty-state">Module <code>${esc(mod)}</code> is enabled in <code>eos_repo_config.yaml</code>. No snapshot payload entries recorded yet.</div></div>`;
+    } else if (mod === "lean") {
+      bodyHtml = renderLeanModuleBody(modData);
+    } else if (mod === "experiments") {
+      bodyHtml = renderExperimentsModuleBody(modData);
+    } else if (mod === "releases") {
+      bodyHtml = renderReleasesModuleBody(modData);
+    } else if (mod === "ops") {
+      bodyHtml = renderOpsModuleBody(modData);
+    } else {
+      bodyHtml = renderGenericModuleBody(mod, modData);
+    }
+
+    return `
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <strong style="font-size:15px">${esc(formatModuleLabel(mod))}</strong>
+          <span class="pill pill-mono">module:${esc(mod)}</span>
+        </div>
+        ${modSelectorHtml}
+      </div>
+      ${bodyHtml}
+    `;
+  }
+
+  function renderModuleView(modName, containerEl, snap, helpers) {
+    const el = containerEl || document.getElementById("panel-module");
+    if (!el) return false;
+    const s = snap || SNAP || {};
+    const h = helpers || {};
+    const mod = String(modName || "").trim();
+
+    if (mod === "theory" && s.reasoning) {
+      if (typeof h.renderReasoning === "function") h.renderReasoning(el);
+      else renderReasoning(el);
+      return true;
+    }
+
+    el.innerHTML = buildModuleViewHtml(mod, s);
+
+    el.querySelectorAll("[data-switch-mod]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.activeModule = b.dataset.switchMod;
+        if (typeof h.setTab === "function") h.setTab("module");
+        else setTab("module");
+      });
+    });
+
+    el.querySelectorAll("[data-mod-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.modSort;
+        const col = th.dataset.col;
+        if (!key || !col) return;
+        const cur = (state.moduleTableSorts && state.moduleTableSorts[key]) || {};
+        const nextDir = cur.col === col && cur.dir === "asc" ? "desc" : "asc";
+        if (!state.moduleTableSorts) state.moduleTableSorts = {};
+        state.moduleTableSorts[key] = { col, dir: nextDir };
+        renderModuleView(mod, el, s, h);
+      });
+    });
+
+    return true;
+  }
+
+  if (_HAS_WINDOW) {
+    window.__EOS_RENDER_PROGRESS_MAP__ = renderProgressMap;
+    window.__EOS_RENDER_MODULE__ = renderModuleView;
   }
 
   function renderReasoning(targetEl) {
@@ -9449,6 +11289,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       "--danger": "#dc2626",
       "--purple": "#7c3aed",
       "--claimed": "#0284c7",
+      "--actor-0": "#1d4ed8",
+      "--actor-1": "#047857",
+      "--actor-2": "#6d28d9",
+      "--actor-3": "#b45309",
+      "--actor-4": "#be185d",
+      "--actor-5": "#0e7490",
+      "--actor-6": "#c2410c",
+      "--actor-7": "#4338ca",
       "--font-sans": "-apple-system, BlinkMacSystemFont, Segoe UI, Inter, Roboto, sans-serif",
       "--font-mono": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
     };
@@ -11153,6 +13001,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       getFetchSeq,
       formatTelemetrySummary,
       isActionableBoardMessage,
+      fnv1a32,
+      getActorColorIndex,
+      getActorColorVar,
+      validateEmbedHttpsUrl,
+      buildProgressMapData,
+      pickDefaultProgressMapEpic,
+      parseRealTimestampMs,
+      buildSubwayMapSvgString,
+      buildCompletionGridSvgString,
+      buildGanttTimelineSvgString,
+      buildEmbedSnippets,
+      buildModuleViewHtml,
       setTestSnapshot: (nextSnap) => {
         SNAP = nextSnap || SNAP;
         return rebuildSnapIndex(SNAP);
