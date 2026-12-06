@@ -7958,11 +7958,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     si_serve = si_sub.add_parser("serve", help="serve a live EOS Dashboard on localhost (127.0.0.1)")
     si_serve.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
+    si_serve.add_argument("--repos", nargs="+", type=Path, default=None, help="multiple repository roots to serve in Portfolio mode")
     si_serve.add_argument("--host", default="127.0.0.1", help="loopback bind host (default: 127.0.0.1)")
     si_serve.add_argument("--port", type=int, default=8765, help="port to listen on (default: 8765)")
     si_serve.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
     si_serve.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
     si_serve.add_argument("--writable", action="store_true", help="opt-in: enable CSRF-protected human control-plane actions & chat proposals (never mutates claimed cards)")
+    si_serve.add_argument("--writable-repos", nargs="+", default=None, help="explicit list of repo_ids or paths allowed to write in multi-repo mode")
     si_serve.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
 
     si_pub = si_sub.add_parser("export-public", help="export allowlist-only zero-PII public-status.json (and optional embed widget)")
@@ -8686,8 +8688,11 @@ def main(argv: list[str] | None = None) -> int:
 
             script_dir = Path(__file__).resolve().parent
             script_repo = find_repo_root(script_dir)
+            repos_arg = getattr(args, "repos", None)
             if args.repo is not None:
                 repo_root = args.repo.expanduser().resolve()
+            elif repos_arg:
+                repo_root = Path(repos_arg[0]).expanduser().resolve()
             elif script_dir.name != "framework" and script_repo is not None:
                 repo_root = script_repo
             else:
@@ -9378,8 +9383,11 @@ def main(argv: list[str] | None = None) -> int:
 
             script_dir = Path(__file__).resolve().parent
             script_repo = find_repo_root(script_dir)
+            repos_arg = getattr(args, "repos", None)
             if args.repo is not None:
                 repo_root = args.repo.expanduser().resolve()
+            elif repos_arg:
+                repo_root = Path(repos_arg[0]).expanduser().resolve()
             elif script_dir.name != "framework" and script_repo is not None:
                 # Installed `<repo>/eos/epic.py` defaults to its owning repo even when invoked from another CWD/repo.
                 repo_root = script_repo
@@ -9424,6 +9432,8 @@ def main(argv: list[str] | None = None) -> int:
                     extra_streams_path=extra_cfg,
                     exclude_private=args.exclude_private,
                     writable=args.writable,
+                    repos=repos_arg,
+                    writable_repos=getattr(args, "writable_repos", None),
                     open_browser=not args.no_open,
                     epic_mod=sys.modules[__name__],
                 )

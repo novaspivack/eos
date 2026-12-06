@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import hmac
 import html
 import http.server
 import inspect
@@ -28,6 +29,7 @@ import urllib.parse
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from _atomic import atomic_write_json, atomic_write_text
@@ -35,6 +37,26 @@ import eos_board
 import eos_chat_store
 import eos_config
 import eos_control
+try:
+    import eos_blueprints
+except ImportError:  # pragma: no cover
+    eos_blueprints = None  # type: ignore[assignment]
+try:
+    import eos_community
+except ImportError:  # pragma: no cover
+    eos_community = None  # type: ignore[assignment]
+try:
+    import eos_orchestrator
+except ImportError:  # pragma: no cover
+    eos_orchestrator = None  # type: ignore[assignment]
+try:
+    import eos_rules_lint
+except ImportError:  # pragma: no cover
+    eos_rules_lint = None  # type: ignore[assignment]
+try:
+    import eos_sentinel
+except ImportError:  # pragma: no cover
+    eos_sentinel = None  # type: ignore[assignment]
 try:
     import eos_trust
 except ImportError:  # pragma: no cover
@@ -158,52 +180,79 @@ def render_site_html(
     writable: bool = False,
     csrf_token: str | None = None,
     server_boot_id: str | None = None,
+    repo_id: str | None = None,
+    is_multi_repo: bool = False,
+    portfolio: list[dict[str, Any]] | None = None,
+    api_base: str = "",
+    untrusted_forced_readonly: bool = False,
+    trust_warnings: list[str] | None = None,
 ) -> str:
     """Render the self-contained EOS Dashboard HTML document."""
     template = (ASSETS_DIR / "index.html").read_text(encoding="utf-8")
     css = (ASSETS_DIR / "styles.css").read_text(encoding="utf-8")
     js = (ASSETS_DIR / "app.js").read_text(encoding="utf-8")
-    repo_name = str((snapshot.get("meta") or {}).get("repo_name") or "EOS Dashboard")
+    meta = snapshot.get("meta") if isinstance(snapshot.get("meta"), dict) else {}
+    repo_name = str(meta.get("repo_name") or "EOS Dashboard")
     page_title = html.escape(f"{repo_name} — EOS Dashboard", quote=True)
 
     is_live = bool(live_api_url)
-    is_write = bool(writable and live_api_url)
+    eff_forced_ro = bool(untrusted_forced_readonly or meta.get("untrusted_forced_readonly", False))
+    is_write = bool(writable and live_api_url and not eff_forced_ro)
+    eff_repo_id = str(repo_id or meta.get("repo_id") or "")
+    eff_trust_warnings = list(
+        trust_warnings if trust_warnings is not None else (meta.get("trust_warnings") or [])
+    )
+    eff_api_base = str(api_base or "").rstrip("/")
+    prefix = eff_api_base if eff_api_base else "/api"
     runtime_cfg = {
         "live_api": live_api_url,
         "writable": is_write,
         "csrf_token": csrf_token if is_live else None,
         "server_boot_id": server_boot_id if is_live else None,
-        "action_api": "/api/action" if is_write else None,
-        "reorder_api": "/api/card/reorder" if is_write else None,
-        "card_reorder_api": "/api/card/reorder" if is_write else None,
-        "quick_add_api": "/api/card/quick-add" if is_write else None,
-        "card_quick_add_api": "/api/card/quick-add" if is_write else None,
-        "card_edit_api": "/api/card/edit" if is_write else None,
-        "card_comment_api": "/api/card/comment" if is_write else None,
-        "card_reclaim_api": "/api/card/reclaim" if is_write else None,
-        "doc_api": "/api/doc" if is_live else None,
-        "chronology_api": "/api/chronology" if is_live else None,
-        "chat_api": "/api/chat" if is_live else None,
-        "chat_state_api": "/api/chat/state" if is_live else None,
-        "chat_search_api": "/api/chat/search" if is_live else None,
-        "chat_new_phase_api": "/api/chat/new-phase" if is_live else None,
-        "settings_api": "/api/settings" if is_live else None,
-        "detect_models_api": "/api/settings/detect-models" if is_live else None,
-        "transcript_api": "/api/transcript" if is_live else None,
-        "board_api": "/api/board" if is_live else None,
-        "board_post_api": "/api/board/post" if is_write else None,
-        "board_ack_api": "/api/board/ack" if is_write else None,
-        "board_moderate_api": "/api/board/moderate" if is_write else None,
-        "board_identity_api": "/api/board/identity" if is_write else None,
-        "board_governance_api": "/api/board/governance" if is_write else None,
-        "board_device_api": "/api/board/device" if is_write else None,
-        "board_invite_api": "/api/board/invite" if is_write else None,
-        "board_kick_api": "/api/board/kick" if is_write else None,
-        "board_search_api": "/api/board/search" if is_live else None,
-        "board_archive_read_api": "/api/board/archive" if is_live else None,
-        "board_pause_api": "/api/board/pause" if is_write else None,
-        "board_resume_api": "/api/board/resume" if is_write else None,
-        "board_archive_api": "/api/board/archive" if is_write else None,
+        "repo_id": eff_repo_id,
+        "is_multi_repo": bool(is_multi_repo),
+        "portfolio": list(portfolio or []),
+        "api_base": eff_api_base,
+        "untrusted_forced_readonly": eff_forced_ro,
+        "trust_warnings": eff_trust_warnings,
+        "portfolio_api": "/api/portfolio" if is_live else None,
+        "rules_check_api": f"{prefix}/rules-check" if is_live else None,
+        "sentinels_api": f"{prefix}/sentinels" if is_live else None,
+        "orchestrator_api": f"{prefix}/orchestrator" if is_live else None,
+        "applications_api": f"{prefix}/board/applications" if is_live else None,
+        "templates_api": f"{prefix}/templates" if is_live else None,
+        "apply_blueprint_api": f"{prefix}/templates/apply-blueprint" if is_write else None,
+        "action_api": f"{prefix}/action" if is_write else None,
+        "reorder_api": f"{prefix}/card/reorder" if is_write else None,
+        "card_reorder_api": f"{prefix}/card/reorder" if is_write else None,
+        "quick_add_api": f"{prefix}/card/quick-add" if is_write else None,
+        "card_quick_add_api": f"{prefix}/card/quick-add" if is_write else None,
+        "card_edit_api": f"{prefix}/card/edit" if is_write else None,
+        "card_comment_api": f"{prefix}/card/comment" if is_write else None,
+        "card_reclaim_api": f"{prefix}/card/reclaim" if is_write else None,
+        "doc_api": f"{prefix}/doc" if is_live else None,
+        "chronology_api": f"{prefix}/chronology" if is_live else None,
+        "chat_api": f"{prefix}/chat" if is_live else None,
+        "chat_state_api": f"{prefix}/chat/state" if is_live else None,
+        "chat_search_api": f"{prefix}/chat/search" if is_live else None,
+        "chat_new_phase_api": f"{prefix}/chat/new-phase" if is_live else None,
+        "settings_api": f"{prefix}/settings" if is_live else None,
+        "detect_models_api": f"{prefix}/settings/detect-models" if is_live else None,
+        "transcript_api": f"{prefix}/transcript" if is_live else None,
+        "board_api": f"{prefix}/board" if is_live else None,
+        "board_post_api": f"{prefix}/board/post" if is_write else None,
+        "board_ack_api": f"{prefix}/board/ack" if is_write else None,
+        "board_moderate_api": f"{prefix}/board/moderate" if is_write else None,
+        "board_identity_api": f"{prefix}/board/identity" if is_write else None,
+        "board_governance_api": f"{prefix}/board/governance" if is_write else None,
+        "board_device_api": f"{prefix}/board/device" if is_write else None,
+        "board_invite_api": f"{prefix}/board/invite" if is_write else None,
+        "board_kick_api": f"{prefix}/board/kick" if is_write else None,
+        "board_search_api": f"{prefix}/board/search" if is_live else None,
+        "board_archive_read_api": f"{prefix}/board/archive" if is_live else None,
+        "board_pause_api": f"{prefix}/board/pause" if is_write else None,
+        "board_resume_api": f"{prefix}/board/resume" if is_write else None,
+        "board_archive_api": f"{prefix}/board/archive" if is_write else None,
     }
 
     rendered = template.replace("__EOS_PAGE_TITLE__", page_title)
@@ -705,76 +754,277 @@ class _ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
-def create_live_server(
-    repo_root: Path | str,
-    *,
-    host: str = "127.0.0.1",
-    port: int = 8765,
-    config_path: Path | None = None,
-    extra_streams_path: Path | None = None,
-    exclude_private: bool = False,
-    writable: bool = False,
-    cache_ttl_seconds: float = 2.0,
-    epic_mod: Any | None = None,
-) -> _ThreadedHTTPServer:
-    """Create a strictly loopback HTTP server serving the live EOS dashboard."""
-    if host not in LOOPBACK_HOSTS:
-        raise ValueError(
-            f"Refusing to bind unauthenticated EOS site server to non-loopback host {host!r}; "
-            f"use 127.0.0.1 or localhost."
-        )
+def _canonical_repo_slug(raw_name: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9._-]+", "-", str(raw_name or "").strip().lower()).strip("-.")
+    return cleaned or "repo"
 
-    if epic_mod is None:
-        import epic as epic_mod
 
-    csrf_token = secrets.token_urlsafe(32)
-    server_boot_id = secrets.token_hex(8)
-    lock = threading.Lock()
-    build_lock = threading.Lock()
-    resolved_root = Path(repo_root).expanduser().resolve()
-    cache: dict[str, dict[str, Any]] = {
-        "lite": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
-        "full": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
-    }
+def _evaluate_repo_trust(repo_root: Path, *, is_multi_repo: bool) -> tuple[bool, str, list[str]]:
+    """Run startup ``eos_trust.verify_repo_security`` and determine forced read-only isolation."""
+    if eos_trust is None:
+        return (False, "unavailable", [])
     try:
-        import eos_config as _eos_cfg
+        report = eos_trust.verify_repo_security(repo_root)
+    except Exception as exc:  # noqa: BLE001
+        return (True, "critical_failed", [f"Repository security check failed: {exc}"])
+    trust_status = str(report.get("status") or "unknown")
+    critical = [str(x) for x in (report.get("critical_findings") or []) if str(x).strip()]
+    warnings = [str(x) for x in (report.get("warnings") or []) if str(x).strip()]
+    trust_warnings = [*critical, *warnings]
+    trust_pol = eos_trust.load_local_trust_policy(repo_root)
+    has_vendored_eos_code = (repo_root / "eos" / "epic.py").is_file()
+    forced_ro = False
+    if not report.get("ok", True) or trust_status == "critical_failed" or critical:
+        forced_ro = True
+    elif is_multi_repo:
+        if bool(trust_pol.get("untrusted")):
+            forced_ro = True
+        elif has_vendored_eos_code and not bool(report.get("manifest_verified")):
+            forced_ro = True
+        elif (
+            os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
+            and not bool(trust_pol.get("repo_verified_ok"))
+        ):
+            forced_ro = True
+    return (forced_ro, trust_status, trust_warnings)
 
-        _scfg = _eos_cfg.load_streams_config(
-            base_config_path=config_path,
-            extra_config_path=extra_streams_path,
-            repo_root=resolved_root,
-        )
-        board_seed_file = (_scfg.get("board") or {}).get("seed_file")
+
+def _matches_writable_selector(
+    repo_id: str,
+    raw_repo_id: str,
+    repo_root: Path,
+    selectors: list[str] | set[str],
+) -> bool:
+    norm_id = repo_id.lower()
+    norm_raw = raw_repo_id.strip().lower()
+    norm_dir = repo_root.name.strip().lower()
+    resolved_str = str(repo_root)
+    for item in selectors:
+        tok = str(item or "").strip()
+        if not tok:
+            continue
+        low = tok.lower()
+        if low in (norm_id, norm_raw, norm_dir) or _canonical_repo_slug(tok) == norm_id:
+            return True
+        if tok == resolved_str:
+            return True
+        try:
+            if Path(tok).expanduser().resolve() == repo_root:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _collect_orchestrator_payload(repo_root: Path) -> dict[str, Any]:
+    default_payload: dict[str, Any] = {
+        "ok": False,
+        "enabled": False,
+        "mode": "off",
+        "zero_overhead": True,
+        "effective_policy": {},
+        "circuit_breaker": {},
+        "recent_adjudications": [],
+        "recent_skeptic_audits": [],
+        "pending_escalations": [],
+    }
+    if eos_orchestrator is None:
+        return default_payload
+    try:
+        raw_orch = eos_orchestrator.orchestrator_status(repo_root)
+        if isinstance(raw_orch, dict):
+            out = dict(raw_orch)
+            pol_obj = out.get("policy") if isinstance(out.get("policy"), dict) else {}
+            out.setdefault("effective_policy", pol_obj)
+            out.setdefault(
+                "circuit_breaker",
+                pol_obj.get("circuit_breaker") if isinstance(pol_obj.get("circuit_breaker"), dict) else {},
+            )
+            out.setdefault("recent_adjudications", [])
+            out.setdefault("recent_skeptic_audits", [])
+            out.setdefault("pending_escalations", [])
+            return out
     except Exception:  # noqa: BLE001
-        board_seed_file = None
+        pass
+    return default_payload
 
-    def _get_snapshot_entry(*, force: bool = False, lite: bool = True) -> dict[str, Any]:
+
+class _RepoContext:
+    """Isolated per-repository runtime state, cache, CSRF token, and helpers."""
+
+    def __init__(
+        self,
+        *,
+        repo_id: str,
+        raw_repo_id: str,
+        repo_name: str,
+        repo_root: Path,
+        config_path: Path | None,
+        extra_streams_path: Path | None,
+        exclude_private: bool,
+        requested_writable: bool,
+        forced_readonly: bool,
+        trust_status: str,
+        trust_warnings: list[str],
+        csrf_token: str,
+        cache_ttl_seconds: float,
+        epic_mod: Any,
+        is_multi_repo: bool,
+    ) -> None:
+        self.repo_id = repo_id
+        self.raw_repo_id = raw_repo_id
+        self.repo_name = repo_name
+        self.repo_root = repo_root
+        self.config_path = config_path
+        self.extra_streams_path = extra_streams_path
+        self.exclude_private = exclude_private
+        self.requested_writable = bool(requested_writable)
+        self.forced_readonly = bool(forced_readonly)
+        self.writable = bool(requested_writable and not forced_readonly)
+        self.trust_status = trust_status
+        self.trust_warnings = list(trust_warnings)
+        self.csrf_token = csrf_token
+        self.cache_ttl_seconds = cache_ttl_seconds
+        self.epic_mod = epic_mod
+        self.is_multi_repo = is_multi_repo
+        self.lock = threading.Lock()
+        self.build_lock = threading.Lock()
+        self.cache: dict[str, dict[str, Any]] = {
+            "lite": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
+            "full": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
+        }
+        try:
+            _scfg = eos_config.load_streams_config(
+                base_config_path=config_path,
+                extra_config_path=extra_streams_path,
+                repo_root=repo_root,
+            )
+            self.board_seed_file = (_scfg.get("board") or {}).get("seed_file")
+        except Exception:  # noqa: BLE001
+            self.board_seed_file = None
+
+    def enrich_board_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        enriched = dict(payload)
+        control = enriched.get("control") if isinstance(enriched.get("control"), dict) else {}
+        if "checkins" not in enriched:
+            raw_checkins = control.get("checkins")
+            if raw_checkins is None and self.board_seed_file is None:
+                try:
+                    ctrl_path = eos_board.board_dir(self.repo_root) / "control.json"
+                    if ctrl_path.is_file():
+                        ctrl_disk = json.loads(ctrl_path.read_text(encoding="utf-8", errors="replace"))
+                        if isinstance(ctrl_disk, dict) and isinstance(ctrl_disk.get("checkins"), dict):
+                            raw_checkins = ctrl_disk["checkins"]
+                except Exception:
+                    raw_checkins = None
+            enriched["checkins"] = dict(raw_checkins) if isinstance(raw_checkins, dict) else {}
+        if "invites_count" not in enriched:
+            inv_count = 0
+            raw_inv = enriched.get("invites")
+            if isinstance(raw_inv, list):
+                inv_count = sum(1 for it in raw_inv if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+            elif isinstance(raw_inv, dict):
+                inv_count = sum(1 for it in raw_inv.values() if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+            elif callable(getattr(eos_board, "list_invites", None)):
+                try:
+                    inv_items = eos_board.list_invites(self.repo_root, status="pending")
+                    inv_count = len(inv_items)
+                except TypeError:
+                    try:
+                        inv_items = eos_board.list_invites(self.repo_root)
+                        inv_count = sum(1 for it in inv_items if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+                    except Exception:
+                        inv_count = 0
+                except Exception:
+                    inv_count = 0
+            else:
+                try:
+                    inv_path = eos_board.board_dir(self.repo_root) / "invites.json"
+                    if inv_path.is_file():
+                        inv_raw = json.loads(inv_path.read_text(encoding="utf-8", errors="replace"))
+                        raw_list = inv_raw.get("invites") if isinstance(inv_raw, dict) else inv_raw
+                        if isinstance(raw_list, dict):
+                            inv_count = sum(1 for it in raw_list.values() if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+                        elif isinstance(raw_list, list):
+                            inv_count = sum(1 for it in raw_list if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
+                except Exception:
+                    inv_count = 0
+            enriched["invites_count"] = inv_count
+        if "moderation_queue_count" not in enriched:
+            mod_count = 0
+            raw_mod = enriched.get("moderation_queue")
+            if isinstance(raw_mod, list):
+                mod_count = sum(
+                    1
+                    for it in raw_mod
+                    if isinstance(it, dict) and str(it.get("approval_state") or "").strip().lower() == "pending_moderation"
+                )
+            elif callable(getattr(eos_board, "list_moderation_queue", None)):
+                try:
+                    mod_count = len(eos_board.list_moderation_queue(self.repo_root, status="pending_moderation"))
+                except Exception:
+                    mod_count = 0
+            enriched["moderation_queue_count"] = mod_count
+        if "usage_24h" not in enriched:
+            usage_24h: dict[str, Any] = {
+                "claims_24h": 0,
+                "tokens_24h": 0,
+                "cost_usd_24h": 0.0,
+                "events_24h": 0,
+            }
+            dev_mod = getattr(eos_board, "eos_device", None)
+            summarize_fn = (
+                getattr(dev_mod, "summarize_rolling_24h_usage", None)
+                if dev_mod is not None
+                else None
+            )
+            if callable(summarize_fn):
+                try:
+                    usage_res = summarize_fn(self.repo_root)
+                    if isinstance(usage_res, dict):
+                        usage_24h = usage_res
+                except Exception:
+                    pass
+            enriched["usage_24h"] = usage_24h
+        return enriched
+
+    def collect_enriched_board(self) -> dict[str, Any]:
+        payload = eos_board.collect_board_snapshot(self.repo_root, seed_file=self.board_seed_file)
+        return self.enrich_board_payload(payload)
+
+    def get_snapshot_entry(self, *, force: bool = False, lite: bool = True) -> dict[str, Any]:
         mode_key = "lite" if lite else "full"
         now = time.monotonic()
-        with lock:
-            entry = cache[mode_key]
-            if not force and entry["snapshot"] is not None and (now - entry["ts"]) < cache_ttl_seconds:
+        with self.lock:
+            entry = self.cache[mode_key]
+            if not force and entry["snapshot"] is not None and (now - entry["ts"]) < self.cache_ttl_seconds:
                 return dict(entry)
-        with build_lock:
+        with self.build_lock:
             now2 = time.monotonic()
-            with lock:
-                entry = cache[mode_key]
-                if not force and entry["snapshot"] is not None and (now2 - entry["ts"]) < cache_ttl_seconds:
+            with self.lock:
+                entry = self.cache[mode_key]
+                if not force and entry["snapshot"] is not None and (now2 - entry["ts"]) < self.cache_ttl_seconds:
                     return dict(entry)
             snap = streams.collect_repo_snapshot(
-                repo_root,
-                config_path=config_path,
-                extra_streams_path=extra_streams_path,
-                exclude_private=exclude_private,
-                epic_mod=epic_mod,
+                self.repo_root,
+                config_path=self.config_path,
+                extra_streams_path=self.extra_streams_path,
+                exclude_private=self.exclude_private,
+                epic_mod=self.epic_mod,
                 lite=lite,
             )
+            snap_meta = snap.setdefault("meta", {})
+            if self.is_multi_repo:
+                snap_meta["repo_id"] = self.repo_id
+            else:
+                snap_meta.setdefault("repo_id", self.repo_id)
+            snap_meta["untrusted_forced_readonly"] = self.forced_readonly
+            snap_meta["trust_warnings"] = list(self.trust_warnings)
+            snap_meta["trust_status"] = self.trust_status
             if isinstance(snap.get("board"), dict):
-                snap["board"] = _enrich_board_payload(snap["board"])
+                snap["board"] = self.enrich_board_payload(snap["board"])
             raw_bytes = json.dumps(snap, ensure_ascii=False).encode("utf-8")
-            # Derive ETag from stable semantic hashes (snapshot_hash + board_hash + mode)
-            # so per-second volatile fields (meta.generated_at, presence age_seconds) do not defeat 304.
-            sem_snap_hash = str((snap.get("meta") or {}).get("snapshot_hash") or "")
+            sem_snap_hash = str(snap_meta.get("snapshot_hash") or "")
             sem_board = snap.get("board") or {}
             sem_board_hash = str(sem_board.get("board_hash") or "")
             sem_attn = [
@@ -785,9 +1035,11 @@ def create_live_server(
             sem_ident = sem_board.get("local_identity") or {}
             sem_key = json.dumps(
                 {
+                    "repo_id": self.repo_id,
                     "mode": mode_key,
                     "snapshot_hash": sem_snap_hash,
                     "board_hash": sem_board_hash,
+                    "untrusted_forced_readonly": self.forced_readonly,
                     "human_attention_items": sem_attn,
                     "local_identity": {
                         "uid": sem_ident.get("uid"),
@@ -812,31 +1064,32 @@ def create_live_server(
                 "json_bytes": raw_bytes,
                 "etag": etag,
             }
-            with lock:
-                cache[mode_key] = built
+            with self.lock:
+                self.cache[mode_key] = built
             return dict(built)
 
-    def _get_snapshot(*, force: bool = False, lite: bool = True) -> dict[str, Any]:
-        return _get_snapshot_entry(force=force, lite=lite)["snapshot"]
+    def get_snapshot(self, *, force: bool = False, lite: bool = True) -> dict[str, Any]:
+        return self.get_snapshot_entry(force=force, lite=lite)["snapshot"]
 
-    def _invalidate_cache() -> None:
-        with lock:
+    def invalidate_cache(self) -> None:
+        with self.lock:
             for mode_key in ("lite", "full"):
-                cache[mode_key] = {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""}
+                self.cache[mode_key] = {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""}
 
-    def _resolve_local_actor(
+    def resolve_local_actor(
+        self,
         body: dict[str, Any] | None = None,
         *,
         keys: tuple[str, ...] = ("by", "by_handle", "from_agent", "author"),
     ) -> tuple[dict[str, Any], str]:
-        eff_cfg = eos_config.load_repo_config(repo_root=resolved_root)
+        eff_cfg = eos_config.load_repo_config(self.config_path, repo_root=self.repo_root)
         if not eff_cfg:
             try:
                 eff_cfg = eos_config.load_config()
             except Exception:
                 eff_cfg = {}
         multi_user = eos_config.is_multi_user_mode(eff_cfg)
-        ident = eos_config.resolve_local_identity(resolved_root, eff_cfg)
+        ident = eos_config.resolve_local_identity(self.repo_root, eff_cfg)
         local_handle = str(ident.get("handle") or "").strip()
         if multi_user:
             if not local_handle:
@@ -860,6 +1113,142 @@ def create_live_server(
                 if val:
                     return ident, val
         return ident, default_handle
+
+    def portfolio_runtime_item(self) -> dict[str, Any]:
+        return {
+            "repo_id": self.repo_id,
+            "repo_name": self.repo_name,
+            "writable": self.writable,
+            "forced_readonly": self.forced_readonly,
+            "untrusted_forced_readonly": self.forced_readonly,
+            "trust_status": self.trust_status,
+            "trust_warnings": list(self.trust_warnings),
+        }
+
+    def portfolio_summary(self) -> dict[str, Any]:
+        snap = self.get_snapshot(force=False, lite=True)
+        meta = snap.get("meta") if isinstance(snap.get("meta"), dict) else {}
+        counts = meta.get("counts") if isinstance(meta.get("counts"), dict) else {}
+        board = snap.get("board") if isinstance(snap.get("board"), dict) else {}
+        attn = board.get("human_attention_items") if isinstance(board.get("human_attention_items"), list) else []
+        unread_attn = sum(1 for a in attn if isinstance(a, dict) and a.get("unread"))
+        return {
+            "repo_id": self.repo_id,
+            "repo_name": str(meta.get("repo_name") or self.repo_name),
+            "writable": self.writable,
+            "forced_readonly": self.forced_readonly,
+            "untrusted_forced_readonly": self.forced_readonly,
+            "trust_status": self.trust_status,
+            "trust_warnings": list(self.trust_warnings),
+            "counts": counts,
+            "active_swarms": int(board.get("active_count") or 0),
+            "open_bugs": int(counts.get("open_bugs") or 0),
+            "unread_attention": unread_attn,
+            "sentinels": list(snap.get("sentinels") or []),
+            "snapshot_hash": str(meta.get("snapshot_hash") or ""),
+        }
+
+
+def create_live_server(
+    repo_root: Path | str,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    exclude_private: bool = False,
+    writable: bool = False,
+    repos: list[Path | str] | None = None,
+    writable_repos: list[str] | set[str] | None = None,
+    cache_ttl_seconds: float = 2.0,
+    epic_mod: Any | None = None,
+) -> _ThreadedHTTPServer:
+    """Create a strictly loopback HTTP server serving the live EOS dashboard (single-repo or multi-repo portfolio)."""
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(
+            f"Refusing to bind unauthenticated EOS site server to non-loopback host {host!r}; "
+            f"use 127.0.0.1 or localhost."
+        )
+
+    if epic_mod is None:
+        import epic as epic_mod
+
+    boot_secret = secrets.token_bytes(32)
+    server_boot_id = secrets.token_hex(8)
+    resolved_primary = Path(repo_root).expanduser().resolve()
+
+    raw_repo_roots: list[Path] = []
+    seen_paths: set[Path] = set()
+    if repos:
+        for r_item in repos:
+            rr = Path(r_item).expanduser().resolve()
+            if rr not in seen_paths:
+                seen_paths.add(rr)
+                raw_repo_roots.append(rr)
+        if resolved_primary not in seen_paths:
+            raw_repo_roots.insert(0, resolved_primary)
+            seen_paths.add(resolved_primary)
+    else:
+        raw_repo_roots.append(resolved_primary)
+
+    is_multi_repo = len(raw_repo_roots) > 1
+    contexts_map: dict[str, _RepoContext] = {}
+    used_slugs: set[str] = set()
+    default_repo_id = ""
+
+    for idx, r_root in enumerate(raw_repo_roots):
+        is_primary_root = r_root == resolved_primary or (idx == 0 and resolved_primary not in raw_repo_roots)
+        eff_cfg_path = config_path if (is_primary_root and config_path is not None) else None
+        if eff_cfg_path is None:
+            cand_cfg = r_root / "eos" / "eos_repo_config.yaml"
+            if cand_cfg.is_file():
+                eff_cfg_path = cand_cfg
+        eff_extra_streams = extra_streams_path if is_primary_root else None
+        r_cfg = eos_config.load_repo_config(eff_cfg_path, repo_root=r_root)
+        raw_rid = str(r_cfg.get("repo_id") or r_root.name).strip()
+        r_name = str((r_cfg.get("site") or {}).get("title") or raw_rid or r_root.name)
+        base_slug = _canonical_repo_slug(raw_rid)
+        slug = base_slug
+        suffix_num = 2
+        while slug in used_slugs:
+            slug = f"{base_slug}-{suffix_num}"
+            suffix_num += 1
+        used_slugs.add(slug)
+        if not default_repo_id:
+            default_repo_id = slug
+
+        if writable_repos is not None:
+            req_writable = _matches_writable_selector(slug, raw_rid, r_root, writable_repos)
+        else:
+            req_writable = bool(writable)
+
+        forced_ro, trust_status, trust_warnings = _evaluate_repo_trust(
+            r_root,
+            is_multi_repo=is_multi_repo,
+        )
+        repo_csrf = hmac.new(boot_secret, slug.encode("utf-8"), hashlib.sha256).hexdigest()
+
+        contexts_map[slug] = _RepoContext(
+            repo_id=slug,
+            raw_repo_id=raw_rid,
+            repo_name=r_name,
+            repo_root=r_root,
+            config_path=eff_cfg_path,
+            extra_streams_path=eff_extra_streams,
+            exclude_private=exclude_private,
+            requested_writable=req_writable,
+            forced_readonly=forced_ro,
+            trust_status=trust_status,
+            trust_warnings=trust_warnings,
+            csrf_token=repo_csrf,
+            cache_ttl_seconds=cache_ttl_seconds,
+            epic_mod=epic_mod,
+            is_multi_repo=is_multi_repo,
+        )
+
+    repo_registry: MappingProxyType[str, _RepoContext] = MappingProxyType(contexts_map)
+    primary_ctx = repo_registry[default_repo_id]
+    portfolio_runtime = [ctx.portfolio_runtime_item() for ctx in repo_registry.values()]
 
     def _etag_matches(if_none_match: str | None, etag: str) -> bool:
         raw_hdr = str(if_none_match or "").strip()
@@ -895,96 +1284,8 @@ def create_live_server(
                 return True
         return False
 
-    def _enrich_board_payload(payload: dict[str, Any]) -> dict[str, Any]:
-        enriched = dict(payload)
-        control = enriched.get("control") if isinstance(enriched.get("control"), dict) else {}
-        if "checkins" not in enriched:
-            raw_checkins = control.get("checkins")
-            if raw_checkins is None and board_seed_file is None:
-                try:
-                    ctrl_path = eos_board.board_dir(repo_root) / "control.json"
-                    if ctrl_path.is_file():
-                        ctrl_disk = json.loads(ctrl_path.read_text(encoding="utf-8", errors="replace"))
-                        if isinstance(ctrl_disk, dict) and isinstance(ctrl_disk.get("checkins"), dict):
-                            raw_checkins = ctrl_disk["checkins"]
-                except Exception:
-                    raw_checkins = None
-            enriched["checkins"] = dict(raw_checkins) if isinstance(raw_checkins, dict) else {}
-        if "invites_count" not in enriched:
-            inv_count = 0
-            raw_inv = enriched.get("invites")
-            if isinstance(raw_inv, list):
-                inv_count = sum(1 for it in raw_inv if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
-            elif isinstance(raw_inv, dict):
-                inv_count = sum(1 for it in raw_inv.values() if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
-            elif callable(getattr(eos_board, "list_invites", None)):
-                try:
-                    inv_items = eos_board.list_invites(repo_root, status="pending")
-                    inv_count = len(inv_items)
-                except TypeError:
-                    try:
-                        inv_items = eos_board.list_invites(repo_root)
-                        inv_count = sum(1 for it in inv_items if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
-                    except Exception:
-                        inv_count = 0
-                except Exception:
-                    inv_count = 0
-            else:
-                try:
-                    inv_path = eos_board.board_dir(repo_root) / "invites.json"
-                    if inv_path.is_file():
-                        inv_raw = json.loads(inv_path.read_text(encoding="utf-8", errors="replace"))
-                        raw_list = inv_raw.get("invites") if isinstance(inv_raw, dict) else inv_raw
-                        if isinstance(raw_list, dict):
-                            inv_count = sum(1 for it in raw_list.values() if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
-                        elif isinstance(raw_list, list):
-                            inv_count = sum(1 for it in raw_list if isinstance(it, dict) and str(it.get("status") or "pending") == "pending")
-                except Exception:
-                    inv_count = 0
-            enriched["invites_count"] = inv_count
-        if "moderation_queue_count" not in enriched:
-            mod_count = 0
-            raw_mod = enriched.get("moderation_queue")
-            if isinstance(raw_mod, list):
-                mod_count = sum(
-                    1
-                    for it in raw_mod
-                    if isinstance(it, dict) and str(it.get("approval_state") or "").strip().lower() == "pending_moderation"
-                )
-            elif callable(getattr(eos_board, "list_moderation_queue", None)):
-                try:
-                    mod_count = len(eos_board.list_moderation_queue(repo_root, status="pending_moderation"))
-                except Exception:
-                    mod_count = 0
-            enriched["moderation_queue_count"] = mod_count
-        if "usage_24h" not in enriched:
-            usage_24h: dict[str, Any] = {
-                "claims_24h": 0,
-                "tokens_24h": 0,
-                "cost_usd_24h": 0.0,
-                "events_24h": 0,
-            }
-            dev_mod = getattr(eos_board, "eos_device", None)
-            summarize_fn = (
-                getattr(dev_mod, "summarize_rolling_24h_usage", None)
-                if dev_mod is not None
-                else None
-            )
-            if callable(summarize_fn):
-                try:
-                    usage_res = summarize_fn(resolved_root)
-                    if isinstance(usage_res, dict):
-                        usage_24h = usage_res
-                except Exception:
-                    pass
-            enriched["usage_24h"] = usage_24h
-        return enriched
-
-    def _collect_enriched_board() -> dict[str, Any]:
-        payload = eos_board.collect_board_snapshot(repo_root, seed_file=board_seed_file)
-        return _enrich_board_payload(payload)
-
     def _invoke_control_endpoint(
+        ctx: _RepoContext,
         handler: Any,
         fn_name: str,
         candidate_kwargs: dict[str, Any],
@@ -994,14 +1295,14 @@ def create_live_server(
         """Invoke a standalone ``eos_control`` helper if present, else ``execute_action``, handling errors."""
         fn = getattr(eos_control, fn_name, None)
         try:
-            snap = _get_snapshot(force=True)
+            snap = ctx.get_snapshot(force=True)
             if callable(fn):
                 sig = inspect.signature(fn)
                 params = sig.parameters
                 has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
                 call_kw = dict(candidate_kwargs)
                 if has_varkw or "repo_root" in params:
-                    call_kw["repo_root"] = repo_root
+                    call_kw["repo_root"] = ctx.repo_root
                 if "epic_mod" in params or has_varkw:
                     call_kw["epic_mod"] = epic_mod
                 if "snapshot" in params:
@@ -1011,12 +1312,12 @@ def create_live_server(
                 if any(p.kind == inspect.Parameter.POSITIONAL_ONLY for p in params.values()) or (
                     "repo_root" not in params and not has_varkw
                 ):
-                    result = fn(repo_root, **{k: v for k, v in call_kw.items() if k != "repo_root"})
+                    result = fn(ctx.repo_root, **{k: v for k, v in call_kw.items() if k != "repo_root"})
                 else:
                     result = fn(**call_kw)
             else:
                 result = eos_control.execute_action(
-                    repo_root,
+                    ctx.repo_root,
                     snap,
                     fallback_action,
                     fallback_payload,
@@ -1025,8 +1326,8 @@ def create_live_server(
         except eos_control.ControlError as exc:
             err_body: dict[str, Any] = {"error": exc.code, "message": str(exc), **exc.extra}
             if exc.code == "queue_rev_conflict":
-                _invalidate_cache()
-                err_body["snapshot"] = _get_snapshot(force=True)
+                ctx.invalidate_cache()
+                err_body["snapshot"] = ctx.get_snapshot(force=True)
             handler._send_json(exc.status, err_body)
             return None
         except epic_mod.CardClaimedError as exc:
@@ -1043,8 +1344,8 @@ def create_live_server(
         except epic_mod.EosError as exc:
             handler._send_json(400, {"error": "eos_error", "message": str(exc)})
             return None
-        _invalidate_cache()
-        fresh = _get_snapshot(force=True)
+        ctx.invalidate_cache()
+        fresh = ctx.get_snapshot(force=True)
         handler._send_json(200, {"ok": True, "result": result, "snapshot": fresh})
         return result
 
@@ -1056,6 +1357,45 @@ def create_live_server(
             return fn(**candidate_kwargs)
         filtered = {k: v for k, v in candidate_kwargs.items() if k in params}
         return fn(**filtered)
+
+    def _repo_applications_access(ctx: _RepoContext) -> tuple[bool, bool]:
+        cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
+        team_cfg = eos_config.load_team_config(cfg)
+        ident = eos_config.resolve_local_identity(ctx.repo_root, cfg)
+        actor_role = str(ident.get("role") or ("leader" if team_cfg.get("mode") != "multi_user" else "unknown")).strip().lower()
+        is_leader = (team_cfg.get("mode") != "multi_user") or bool(eos_config.can_manage_team(actor_role))
+        apps_enabled = False
+        if eos_community is not None:
+            try:
+                apps_enabled = bool(eos_community.load_community_config(ctx.repo_root).get("applications_enabled", False))
+            except Exception:  # noqa: BLE001
+                apps_enabled = False
+        return (apps_enabled, is_leader)
+
+    def _collect_templates_payload(ctx: _RepoContext) -> dict[str, Any]:
+        if eos_blueprints is None:
+            return {"ok": True, "templates": [], "blueprints": []}
+        templates_out: list[dict[str, Any]] = []
+        for summary in eos_blueprints.list_card_templates(repo_root=ctx.repo_root):
+            item = dict(summary)
+            try:
+                full_tpl = eos_blueprints.load_card_template(item["name"], repo_root=ctx.repo_root)
+                item.update({
+                    "status": str(full_tpl.get("status") or "todo"),
+                    "severity": full_tpl.get("severity"),
+                    "awaiting": full_tpl.get("awaiting"),
+                    "question": full_tpl.get("question"),
+                    "vars": dict(full_tpl.get("vars") or {}) if isinstance(full_tpl.get("vars"), dict) else {},
+                    "scope": str(full_tpl.get("scope") or "").strip(),
+                    "acceptance": str(full_tpl.get("acceptance") or "").strip(),
+                    "key_facts": str(full_tpl.get("key_facts") or "").strip(),
+                    "extra_meta": dict(full_tpl.get("extra_meta") or {}) if isinstance(full_tpl.get("extra_meta"), dict) else {},
+                })
+            except Exception:  # noqa: BLE001
+                pass
+            templates_out.append(item)
+        blueprints_out = eos_blueprints.list_blueprints(repo_root=ctx.repo_root)
+        return {"ok": True, "templates": templates_out, "blueprints": blueprints_out}
 
     class _Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # pragma: no cover
@@ -1140,6 +1480,22 @@ def create_live_server(
                 etag=etag,
             )
 
+        def _send_readonly_error(self, ctx: _RepoContext, action_label: str) -> None:
+            msg = (
+                f"Repository {ctx.repo_id!r} was forced into read-only isolation due to failed security verification."
+                if ctx.forced_readonly
+                else f"Server is running read-only. Restart with `epic.py site serve --writable` to {action_label}."
+            )
+            self._send_json(
+                405,
+                {
+                    "error": "read_only_server",
+                    "forced_readonly": ctx.forced_readonly,
+                    "repo_id": ctx.repo_id,
+                    "message": msg,
+                },
+            )
+
         def _read_json_body(self) -> dict[str, Any] | None:
             try:
                 length = int(self.headers.get("Content-Length") or "0")
@@ -1160,15 +1516,16 @@ def create_live_server(
                 return None
             return parsed
 
-        def _check_csrf(self) -> bool:
+        def _check_csrf(self, ctx: _RepoContext) -> bool:
             header_tok = (self.headers.get("X-EOS-CSRF") or "").strip()
-            if not secrets.compare_digest(header_tok, csrf_token):
+            if not secrets.compare_digest(header_tok, ctx.csrf_token):
                 self._send_json(
                     403,
                     {
                         "error": "invalid_csrf",
                         "message": "Missing or invalid X-EOS-CSRF token.",
                         "server_boot_id": server_boot_id,
+                        "repo_id": ctx.repo_id,
                     },
                 )
                 return False
@@ -1202,6 +1559,25 @@ def create_live_server(
                     return False
             return True
 
+        def _render_repo_page(self, ctx: _RepoContext, *, force: bool, full_mode: bool, head_only: bool) -> None:
+            snap = ctx.get_snapshot(force=force, lite=not full_mode)
+            api_base = f"/api/repos/{ctx.repo_id}" if is_multi_repo else ""
+            live_url = f"{api_base}/snapshot.json" if api_base else "/api/snapshot.json"
+            doc = render_site_html(
+                snap,
+                live_api_url=live_url,
+                writable=ctx.writable,
+                csrf_token=ctx.csrf_token,
+                server_boot_id=server_boot_id,
+                repo_id=ctx.repo_id,
+                is_multi_repo=is_multi_repo,
+                portfolio=portfolio_runtime,
+                api_base=api_base,
+                untrusted_forced_readonly=ctx.forced_readonly,
+                trust_warnings=ctx.trust_warnings,
+            ).encode("utf-8")
+            self._send(200, "text/html; charset=utf-8", doc, head_only=head_only)
+
         def _dispatch(self, *, head_only: bool) -> None:
             if not self._check_host(head_only=head_only):
                 return
@@ -1209,19 +1585,78 @@ def create_live_server(
             qs = urllib.parse.parse_qs(parsed.query)
             force = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
             full_mode = qs.get("full", ["0"])[0] in ("1", "true", "yes")
-            if parsed.path in ("/", "/index.html"):
-                snap = _get_snapshot(force=force, lite=not full_mode)
-                doc = render_site_html(
-                    snap,
-                    live_api_url="/api/snapshot.json",
-                    writable=writable,
-                    csrf_token=csrf_token,
-                    server_boot_id=server_boot_id,
-                ).encode("utf-8")
-                self._send(200, "text/html; charset=utf-8", doc, head_only=head_only)
+
+            if parsed.path == "/api/portfolio":
+                repos_summary = [c.portfolio_summary() for c in repo_registry.values()]
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "active_repo": default_repo_id,
+                        "is_multi_repo": is_multi_repo,
+                        "repos": repos_summary,
+                    },
+                    head_only=head_only,
+                )
                 return
-            if parsed.path == "/api/snapshot.json":
-                snap_entry = _get_snapshot_entry(force=force, lite=not full_mode)
+
+            if parsed.path.startswith("/r/"):
+                rest = parsed.path[len("/r/"):]
+                if rest.endswith("/index.html"):
+                    cand_id = rest[: -len("/index.html")]
+                else:
+                    cand_id = rest.rstrip("/")
+                if not cand_id or "/" in cand_id:
+                    self._send_json(404, {"error": "unknown_repo", "repo_id": cand_id}, head_only=head_only)
+                    return
+                ctx = repo_registry.get(cand_id)
+                if ctx is None:
+                    self._send_json(404, {"error": "unknown_repo", "repo_id": cand_id}, head_only=head_only)
+                    return
+                self._render_repo_page(ctx, force=force, full_mode=full_mode, head_only=head_only)
+                return
+
+            if parsed.path in ("/", "/index.html"):
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                if req_repo:
+                    ctx = repo_registry.get(req_repo)
+                    if ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                else:
+                    ctx = primary_ctx
+                self._render_repo_page(ctx, force=force, full_mode=full_mode, head_only=head_only)
+                return
+
+            if parsed.path.startswith("/api/repos/"):
+                rest = parsed.path[len("/api/repos/"):]
+                req_repo, sep, subpath = rest.partition("/")
+                ctx = repo_registry.get(req_repo)
+                if ctx is None:
+                    self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                    return
+                if not sep or not subpath:
+                    self._send_json(404, {"error": "not_found"}, head_only=head_only)
+                    return
+                route_path = "/api/" + subpath
+            else:
+                ctx = primary_ctx
+                route_path = parsed.path
+
+            self._dispatch_repo_get(ctx, route_path, qs, force=force, full_mode=full_mode, head_only=head_only)
+
+        def _dispatch_repo_get(
+            self,
+            ctx: _RepoContext,
+            route_path: str,
+            qs: dict[str, list[str]],
+            *,
+            force: bool,
+            full_mode: bool,
+            head_only: bool,
+        ) -> None:
+            if route_path == "/api/snapshot.json":
+                snap_entry = ctx.get_snapshot_entry(force=force, lite=not full_mode)
                 etag = snap_entry["etag"]
                 if _etag_matches(self.headers.get("If-None-Match"), etag):
                     self._send_304(etag)
@@ -1234,8 +1669,8 @@ def create_live_server(
                     etag=etag,
                 )
                 return
-            if parsed.path == "/api/board":
-                payload = _collect_enriched_board()
+            if route_path == "/api/board":
+                payload = ctx.collect_enriched_board()
                 raw_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 sem_attn = [
                     (str(a.get("id") or ""), bool(a.get("unread")))
@@ -1245,6 +1680,7 @@ def create_live_server(
                 sem_ident = payload.get("local_identity") or {}
                 sem_board_key = json.dumps(
                     {
+                        "repo_id": ctx.repo_id,
                         "board_hash": str(payload.get("board_hash") or ""),
                         "human_attention_items": sem_attn,
                         "local_identity": {
@@ -1269,7 +1705,7 @@ def create_live_server(
                     return
                 self._send(200, "application/json; charset=utf-8", raw_bytes, head_only=head_only, etag=etag)
                 return
-            if parsed.path == "/api/doc":
+            if route_path == "/api/doc":
                 req_uid = (qs.get("uid") or [""])[0].strip()
                 req_path = (qs.get("path") or [""])[0].strip()
                 if not req_uid and not req_path:
@@ -1278,7 +1714,7 @@ def create_live_server(
                 doc_title = ""
                 target_path: Path | None = None
                 if req_uid:
-                    snap = _get_snapshot(force=False, lite=True)
+                    snap = ctx.get_snapshot(force=False, lite=True)
                     for it in snap.get("items") or []:
                         if it.get("uid") == req_uid and it.get("path"):
                             target_path = Path(str(it["path"]))
@@ -1320,7 +1756,7 @@ def create_live_server(
                         return
                     cand = Path(req_path).expanduser()
                     if not cand.is_absolute():
-                        cand = resolved_root / cand
+                        cand = ctx.repo_root / cand
                     target_path = cand
                 if target_path is None:
                     self._send_json(404, {"error": "doc_not_found", "message": f"Document {req_uid or req_path!r} not found."}, head_only=head_only)
@@ -1330,14 +1766,14 @@ def create_live_server(
                 except OSError:
                     self._send_json(400, {"error": "path_escape", "message": "Invalid document path."}, head_only=head_only)
                     return
-                if not resolved_doc.is_relative_to(resolved_root) or resolved_doc == resolved_root:
+                if not resolved_doc.is_relative_to(ctx.repo_root) or resolved_doc == ctx.repo_root:
                     self._send_json(
                         400,
                         {"error": "path_escape", "message": "Document path escapes repository root."},
                         head_only=head_only,
                     )
                     return
-                if _has_symlink_component(target_path, stop_at=resolved_root):
+                if _has_symlink_component(target_path, stop_at=ctx.repo_root):
                     self._send_json(
                         403,
                         {"error": "forbidden_path", "message": "Symlink access is refused."},
@@ -1345,7 +1781,7 @@ def create_live_server(
                     )
                     return
                 try:
-                    rel_parts = resolved_doc.relative_to(resolved_root).parts
+                    rel_parts = resolved_doc.relative_to(ctx.repo_root).parts
                 except ValueError:
                     rel_parts = ()
                 if _is_forbidden_doc_path(rel_parts):
@@ -1355,12 +1791,12 @@ def create_live_server(
                         head_only=head_only,
                     )
                     return
-                if exclude_private:
+                if ctx.exclude_private:
                     try:
                         scfg = eos_config.load_streams_config(
-                            base_config_path=config_path,
-                            extra_config_path=extra_streams_path,
-                            repo_root=resolved_root,
+                            base_config_path=ctx.config_path,
+                            extra_config_path=ctx.extra_streams_path,
+                            repo_root=ctx.repo_root,
                         )
                         for st_entry in scfg.get("streams") or []:
                             if not isinstance(st_entry, dict) or not st_entry.get("private"):
@@ -1370,7 +1806,7 @@ def create_live_server(
                                 continue
                             priv_p = Path(raw_sp).expanduser()
                             if not priv_p.is_absolute():
-                                priv_p = resolved_root / priv_p
+                                priv_p = ctx.repo_root / priv_p
                             try:
                                 priv_res = priv_p.resolve()
                             except OSError:
@@ -1395,19 +1831,19 @@ def create_live_server(
                         "uid": req_uid or "",
                         "title": doc_title or resolved_doc.stem,
                         "path": str(resolved_doc),
-                        "rel_path": streams._rel_display(resolved_doc, resolved_root),
+                        "rel_path": streams._rel_display(resolved_doc, ctx.repo_root),
                         "markdown": text,
                         "truncated": truncated,
                     },
                     head_only=head_only,
                 )
                 return
-            if parsed.path == "/api/chronology":
+            if route_path == "/api/chronology":
                 chron = streams.collect_chronology(
-                    repo_root,
-                    config_path=config_path,
-                    extra_streams_path=extra_streams_path,
-                    exclude_private=exclude_private,
+                    ctx.repo_root,
+                    config_path=ctx.config_path,
+                    extra_streams_path=ctx.extra_streams_path,
+                    exclude_private=ctx.exclude_private,
                     epic_mod=epic_mod,
                     include_board=True,
                 )
@@ -1448,7 +1884,7 @@ def create_live_server(
                     head_only=head_only,
                 )
                 return
-            if parsed.path == "/api/board/search":
+            if route_path == "/api/board/search":
                 q = (qs.get("q") or [""])[0]
                 kind_f = (qs.get("kind") or [""])[0].strip() or None
                 inc_arc = (qs.get("include_archive") or ["1"])[0].lower() not in ("0", "false", "no")
@@ -1459,7 +1895,7 @@ def create_live_server(
                     lim = 40
                 try:
                     hits = eos_board.search_messages(
-                        repo_root,
+                        ctx.repo_root,
                         q,
                         include_archive=inc_arc,
                         kind=kind_f,
@@ -1470,10 +1906,10 @@ def create_live_server(
                     return
                 self._send_json(200, {"query": q, "include_archive": inc_arc, "count": len(hits), "hits": hits}, head_only=head_only)
                 return
-            if parsed.path == "/api/board/archive":
+            if route_path == "/api/board/archive":
                 arc_id = (qs.get("id") or [""])[0].strip()
                 if not arc_id:
-                    self._send_json(200, {"archives": eos_board.list_archives(repo_root)}, head_only=head_only)
+                    self._send_json(200, {"archives": eos_board.list_archives(ctx.repo_root)}, head_only=head_only)
                     return
                 try:
                     lim = max(1, min(int((qs.get("limit") or ["100"])[0]), 250))
@@ -1484,20 +1920,57 @@ def create_live_server(
                 except ValueError:
                     off = 0
                 try:
-                    data = eos_board.read_archive(repo_root, arc_id, limit=lim, offset=off)
+                    data = eos_board.read_archive(ctx.repo_root, arc_id, limit=lim, offset=off)
                 except ValueError as exc:
                     self._send_json(404, {"error": "archive_not_found", "message": str(exc)}, head_only=head_only)
                     return
                 self._send_json(200, data, head_only=head_only)
                 return
-            if parsed.path == "/api/transcript":
+            if route_path == "/api/board/applications":
+                apps_enabled, is_leader = _repo_applications_access(ctx)
+                apps: list[dict[str, Any]] = []
+                if apps_enabled and is_leader and eos_community is not None:
+                    try:
+                        apps = eos_community.list_applications(ctx.repo_root, status=None)
+                    except Exception:  # noqa: BLE001
+                        apps = []
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "enabled": apps_enabled,
+                        "is_leader": is_leader,
+                        "applications": apps,
+                    },
+                    head_only=head_only,
+                )
+                return
+            if route_path == "/api/rules-check":
+                if eos_rules_lint is None:
+                    self._send_json(503, {"error": "rules_lint_unavailable"}, head_only=head_only)
+                    return
+                report = eos_rules_lint.lint_repo_rules(ctx.repo_root)
+                self._send_json(200, {"ok": True, "report": report}, head_only=head_only)
+                return
+            if route_path == "/api/sentinels":
+                sents = eos_sentinel.list_sentinels(ctx.repo_root) if eos_sentinel is not None else []
+                self._send_json(200, {"ok": True, "sentinels": sents}, head_only=head_only)
+                return
+            if route_path == "/api/orchestrator":
+                orch = _collect_orchestrator_payload(ctx.repo_root)
+                self._send_json(200, {"ok": True, "orchestrator": orch}, head_only=head_only)
+                return
+            if route_path == "/api/templates":
+                self._send_json(200, _collect_templates_payload(ctx), head_only=head_only)
+                return
+            if route_path == "/api/transcript":
                 uid = (qs.get("uid") or [""])[0]
                 raw_lim = (qs.get("limit") or ["15"])[0]
                 try:
                     limit = max(1, min(int(raw_lim), 40))
                 except ValueError:
                     limit = 15
-                snap = _get_snapshot(force=False)
+                snap = ctx.get_snapshot(force=False)
                 try:
                     payload = eos_control.read_session_transcript(snap, uid, limit=limit)
                 except eos_control.ControlError as exc:
@@ -1505,10 +1978,10 @@ def create_live_server(
                     return
                 self._send_json(200, payload, head_only=head_only)
                 return
-            if parsed.path == "/api/chat/state":
+            if route_path == "/api/chat/state":
                 phase_id = (qs.get("phase") or [""])[0].strip() or None
-                settings = eos_chat_store.load_settings(repo_root)
-                archive = eos_chat_store.ChatArchive(repo_root)
+                settings = eos_chat_store.load_settings(ctx.repo_root)
+                archive = eos_chat_store.ChatArchive(ctx.repo_root)
                 state_payload = archive.get_state(
                     phase_id=phase_id,
                     budget_tokens=settings["context_budget_tokens"],
@@ -1524,16 +1997,16 @@ def create_live_server(
                 }
                 self._send_json(200, state_payload, head_only=head_only)
                 return
-            if parsed.path == "/api/chat/search":
+            if route_path == "/api/chat/search":
                 q = (qs.get("q") or [""])[0]
-                archive = eos_chat_store.ChatArchive(repo_root)
+                archive = eos_chat_store.ChatArchive(ctx.repo_root)
                 hits = archive.search_history(q, limit=20)
                 self._send_json(200, {"query": q, "hits": hits}, head_only=head_only)
                 return
-            if parsed.path == "/api/settings":
-                self._send_json(200, eos_chat_store.load_settings(repo_root), head_only=head_only)
+            if route_path == "/api/settings":
+                self._send_json(200, eos_chat_store.load_settings(ctx.repo_root), head_only=head_only)
                 return
-            if parsed.path == "/api/settings/detect-models":
+            if route_path == "/api/settings/detect-models":
                 base_url = (qs.get("base_url") or [""])[0]
                 try:
                     res = eos_chat_store.detect_local_models(base_url)
@@ -1542,15 +2015,23 @@ def create_live_server(
                     return
                 self._send_json(200, res, head_only=head_only)
                 return
-            if parsed.path == "/api/health":
-                snap = _get_snapshot(force=False)
-                self._send_json(200, {
-                    "status": "ok",
-                    "read_only": not writable,
-                    "writable": writable,
-                    "repo_id": (snap.get("meta") or {}).get("repo_id"),
-                    "snapshot_hash": (snap.get("meta") or {}).get("snapshot_hash"),
-                }, head_only=head_only)
+            if route_path == "/api/health":
+                snap = ctx.get_snapshot(force=False)
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "read_only": not ctx.writable,
+                        "writable": ctx.writable,
+                        "forced_readonly": ctx.forced_readonly,
+                        "untrusted_forced_readonly": ctx.forced_readonly,
+                        "trust_status": ctx.trust_status,
+                        "trust_warnings": list(ctx.trust_warnings),
+                        "repo_id": (snap.get("meta") or {}).get("repo_id") or ctx.repo_id,
+                        "snapshot_hash": (snap.get("meta") or {}).get("snapshot_hash"),
+                    },
+                    head_only=head_only,
+                )
                 return
             self._send_json(404, {"error": "not_found"}, head_only=head_only)
 
@@ -1570,58 +2051,242 @@ def create_live_server(
             if not self._check_host():
                 return
             parsed = urllib.parse.urlsplit(self.path)
-            if parsed.path == "/api/chat":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to use chat.",
-                        },
-                    )
+            if parsed.path.startswith("/api/repos/"):
+                rest = parsed.path[len("/api/repos/"):]
+                req_repo, sep, subpath = rest.partition("/")
+                ctx = repo_registry.get(req_repo)
+                if ctx is None:
+                    self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
                     return
-                if not self._check_csrf():
+                if not sep or not subpath:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                route_path = "/api/" + subpath
+            else:
+                ctx = primary_ctx
+                route_path = parsed.path
+
+            if route_path == "/api/rules-check":
+                if not self._check_csrf(ctx):
+                    return
+                if eos_rules_lint is None:
+                    self._send_json(503, {"error": "rules_lint_unavailable"})
+                    return
+                report = eos_rules_lint.lint_repo_rules(ctx.repo_root)
+                self._send_json(200, {"ok": True, "report": report})
+                return
+
+            if route_path == "/api/sentinels":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "manage sentinels")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_sentinel is None:
+                    self._send_json(503, {"error": "sentinel_module_unavailable"})
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                snap = _get_snapshot(force=False)
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by_agent", "by", "by_handle"))
+                s_action = str(body.get("action") or "").strip().lower()
+                slug = str(body.get("slug") or "").strip()
+                try:
+                    if s_action == "set":
+                        comp_ep = (
+                            [str(x).strip() for x in body.get("completed_epics") if str(x).strip()]
+                            if isinstance(body.get("completed_epics"), list)
+                            else None
+                        )
+                        gates_p = (
+                            [str(x).strip() for x in body.get("gates_passed") if str(x).strip()]
+                            if isinstance(body.get("gates_passed"), list)
+                            else None
+                        )
+                        res = eos_sentinel.set_sentinel(
+                            ctx.repo_root,
+                            slug,
+                            status=str(body.get("status") or ""),
+                            head_sha=str(body.get("head_sha") or "").strip() or None,
+                            ci_verified_green=bool(body.get("ci_verified_green", False)),
+                            completed_epics=comp_ep,
+                            gates_passed=gates_p,
+                            next_series=str(body.get("next_series") or ""),
+                            by_agent=actor_handle,
+                            error_summary=str(body.get("error_summary") or ""),
+                            notes=str(body.get("notes") or ""),
+                            broadcast=bool(body.get("broadcast", False)),
+                        )
+                    elif s_action == "clear":
+                        res = eos_sentinel.clear_sentinel(ctx.repo_root, slug)
+                    else:
+                        self._send_json(
+                            400,
+                            {"error": "invalid_sentinel_action", "message": "action must be 'set' or 'clear'"},
+                        )
+                        return
+                except (eos_sentinel.SentinelError, ValueError) as exc:
+                    self._send_json(400, {"error": "invalid_sentinel", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(
+                    200,
+                    {"ok": True, "result": res, "sentinels": fresh.get("sentinels") or [], "snapshot": fresh},
+                )
+                return
+
+            if route_path == "/api/board/applications":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "review community applications")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_community is None:
+                    self._send_json(503, {"error": "community_module_unavailable"})
+                    return
+                apps_enabled, is_leader = _repo_applications_access(ctx)
+                if not (apps_enabled and is_leader):
+                    self._send_json(
+                        403,
+                        {
+                            "error": "forbidden",
+                            "message": "Community applications must be enabled and only the team leader may review applications.",
+                        },
+                    )
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
+                app_action = str(body.get("action") or "").strip().lower()
+                app_id = str(body.get("application_id") or body.get("id") or "").strip()
+                try:
+                    if app_action == "accept":
+                        raw_ttl = body.get("ttl_seconds")
+                        ttl_val = int(raw_ttl) if raw_ttl is not None else None
+                        res = eos_community.accept_application(
+                            ctx.repo_root,
+                            app_id,
+                            role=str(body.get("role") or "").strip() or None,
+                            handle=str(body.get("handle") or "").strip() or None,
+                            ttl_seconds=ttl_val,
+                            by_handle=actor_handle,
+                        )
+                    elif app_action == "decline":
+                        res = eos_community.decline_application(
+                            ctx.repo_root,
+                            app_id,
+                            reason=str(body.get("reason") or "Application not accepted at this time"),
+                            by_handle=actor_handle,
+                        )
+                    else:
+                        self._send_json(
+                            400,
+                            {"error": "invalid_application_action", "message": "action must be 'accept' or 'decline'"},
+                        )
+                        return
+                except (eos_community.CommunityPolicyError, eos_board.BoardPolicyError) as exc:
+                    self._send_json(403, {"error": "forbidden", "message": str(exc)})
+                    return
+                except (eos_community.CommunityError, ValueError) as exc:
+                    self._send_json(400, {"error": "invalid_application", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "result": res,
+                        "applications": eos_community.list_applications(ctx.repo_root, status=None),
+                        "snapshot": fresh,
+                    },
+                )
+                return
+
+            if route_path == "/api/templates/apply-blueprint":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "apply blueprints")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_blueprints is None:
+                    self._send_json(503, {"error": "blueprints_module_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                epic_id = str(body.get("epic_id") or body.get("epic") or "").strip()
+                blueprint_name = str(body.get("blueprint") or body.get("blueprint_name") or body.get("name") or "").strip()
+                raw_vars = (
+                    body.get("variables")
+                    if isinstance(body.get("variables"), dict)
+                    else (body.get("vars") if isinstance(body.get("vars"), dict) else {})
+                )
+                variables = {str(k): str(v) for k, v in raw_vars.items()}
+                dry_run = bool(body.get("dry_run", False))
+                try:
+                    snap = ctx.get_snapshot(force=True, lite=True)
+                    ep = eos_control._resolve_epic(ctx.repo_root, epic_id, epic_mod, snapshot=snap)
+                    res = eos_blueprints.apply_blueprint(
+                        ep,
+                        blueprint_name,
+                        epic_mod=epic_mod,
+                        variables=variables,
+                        dry_run=dry_run,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except (eos_blueprints.BlueprintError, epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "blueprint_error", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/chat":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "use chat")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                snap = ctx.get_snapshot(force=False)
                 try:
                     result = eos_control.handle_chat_message(
-                        repo_root,
+                        ctx.repo_root,
                         snap,
                         str(body.get("message") or ""),
                         history=body.get("history") if isinstance(body.get("history"), list) else None,
-                        writable=writable,
+                        writable=ctx.writable,
                     )
                 except eos_control.ControlError as exc:
                     err_body = {"error": exc.code, "message": str(exc), **exc.extra}
                     if exc.code == "queue_rev_conflict":
-                        _invalidate_cache()
-                        err_body["snapshot"] = _get_snapshot(force=True)
+                        ctx.invalidate_cache()
+                        err_body["snapshot"] = ctx.get_snapshot(force=True)
                     self._send_json(exc.status, err_body)
                     return
                 self._send_json(200, result)
                 return
 
-            if parsed.path == "/api/chat/new-phase":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to start a new chat phase.",
-                        },
-                    )
+            if route_path == "/api/chat/new-phase":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "start a new chat phase")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
                 reason = str(body.get("reason") or "Started fresh chat phase from EOS Dashboard").strip()[:160]
-                settings = eos_chat_store.load_settings(repo_root)
-                archive = eos_chat_store.ChatArchive(repo_root)
+                settings = eos_chat_store.load_settings(ctx.repo_root)
+                archive = eos_chat_store.ChatArchive(ctx.repo_root)
                 res = archive.start_new_phase(reason=reason)
                 state_payload = archive.get_state(
                     budget_tokens=settings["context_budget_tokens"],
@@ -1630,28 +2295,22 @@ def create_live_server(
                 self._send_json(200, {"ok": True, **res, "state": state_payload})
                 return
 
-            if parsed.path == "/api/settings":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to update settings.",
-                        },
-                    )
+            if route_path == "/api/settings":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "update settings")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
                 scope = str(body.get("scope") or "global").strip().lower()
                 if scope == "global":
-                    eff_cfg = eos_config.load_repo_config(repo_root=resolved_root)
+                    eff_cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
                     team_cfg = eos_config.load_team_config(eff_cfg)
-                    local_ident = eos_config.resolve_local_identity(resolved_root, eff_cfg)
+                    local_ident = eos_config.resolve_local_identity(ctx.repo_root, eff_cfg)
                     trust_pol = (
-                        eos_trust.load_local_trust_policy(resolved_root)
+                        eos_trust.load_local_trust_policy(ctx.repo_root)
                         if eos_trust is not None
                         else {}
                     )
@@ -1664,7 +2323,7 @@ def create_live_server(
                         os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
                         and not bool(trust_pol.get("repo_verified_ok"))
                     )
-                    if is_joined or is_non_leader_mu or unverified_trusted_rt:
+                    if is_joined or is_non_leader_mu or unverified_trusted_rt or ctx.forced_readonly:
                         self._send_json(
                             403,
                             {
@@ -1674,30 +2333,24 @@ def create_live_server(
                         )
                         return
                 try:
-                    updated = eos_chat_store.save_settings(repo_root, body, scope=scope)
+                    updated = eos_chat_store.save_settings(ctx.repo_root, body, scope=scope)
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_settings", "message": str(exc)})
                     return
                 self._send_json(200, {"ok": True, "settings": updated})
                 return
 
-            if parsed.path == "/api/board/post":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to post to the board.",
-                        },
-                    )
+            if route_path == "/api/board/post":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "post to the board")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                local_ident, actor_handle = _resolve_local_actor(body, keys=("from_agent", "by", "by_handle", "user"))
-                eff_post_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
+                local_ident, actor_handle = ctx.resolve_local_actor(body, keys=("from_agent", "by", "by_handle", "user"))
+                eff_post_cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
                 is_mu_post = eos_config.is_multi_user_mode(eff_post_cfg)
                 local_role = str(local_ident.get("role") or ("leader" if not is_mu_post else "unknown")).strip().lower()
                 local_uid_str = str(local_ident.get("uid") or "").strip()
@@ -1745,30 +2398,30 @@ def create_live_server(
                     has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in post_params.values())
                     if not has_varkw:
                         post_kwargs = {k: v for k, v in post_kwargs.items() if k in post_params}
-                    entry = eos_board.post_message(repo_root, **post_kwargs)
+                    entry = eos_board.post_message(ctx.repo_root, **post_kwargs)
                 except (ValueError, eos_board.BoardPolicyError) as exc:
                     status_code = 403 if isinstance(exc, eos_board.BoardPolicyError) else 400
                     err_code = "forbidden" if status_code == 403 else "invalid_board_message"
                     self._send_json(status_code, {"error": err_code, "message": str(exc)})
                     return
-                _invalidate_cache()
+                ctx.invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, "entry": entry, "board": _collect_enriched_board()},
+                    {"ok": True, "entry": entry, "board": ctx.collect_enriched_board()},
                 )
                 return
 
-            if parsed.path == "/api/board/ack":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to acknowledge board messages."})
+            if route_path == "/api/board/ack":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "acknowledge board messages")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                local_ident, actor_handle = _resolve_local_actor(body, keys=("handle", "by", "by_handle"))
-                eff_ack_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
+                local_ident, actor_handle = ctx.resolve_local_actor(body, keys=("handle", "by", "by_handle"))
+                eff_ack_cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
                 local_ack_uid = str(local_ident.get("uid") or "").strip()
                 req_ack_uid = str(body.get("uid") or "").strip()
                 if eos_config.is_multi_user_mode(eff_ack_cfg):
@@ -1782,7 +2435,7 @@ def create_live_server(
                 up_to_id = str(body.get("up_to_id") or "").strip() or None
                 try:
                     ack_res = eos_board.ack_human_attention(
-                        repo_root,
+                        ctx.repo_root,
                         actor_handle,
                         uid=ack_uid,
                         up_to_id=up_to_id,
@@ -1790,29 +2443,29 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_ack", "message": str(exc)})
                     return
-                _invalidate_cache()
-                self._send_json(200, {"ok": True, "ack": ack_res, "board": _collect_enriched_board()})
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "ack": ack_res, "board": ctx.collect_enriched_board()})
                 return
 
-            if parsed.path == "/api/board/moderate":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to moderate messages."})
+            if route_path == "/api/board/moderate":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "moderate messages")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 mod_action = str(body.get("action") or "").strip().lower()
                 item_id = str(body.get("item_id") or body.get("id") or "").strip()
                 try:
                     if mod_action == "approve":
-                        item_res = eos_board.approve_moderation_item(repo_root, item_id, by_handle=actor_handle)
+                        item_res = eos_board.approve_moderation_item(ctx.repo_root, item_id, by_handle=actor_handle)
                     elif mod_action == "edit_approve":
                         edited_msg = str(body.get("message") or body.get("edited_message") or "").strip()
                         item_res = eos_board.approve_moderation_item(
-                            repo_root,
+                            ctx.repo_root,
                             item_id,
                             by_handle=actor_handle,
                             edited_message=edited_msg,
@@ -1820,7 +2473,7 @@ def create_live_server(
                     elif mod_action == "reject":
                         reason = str(body.get("reason") or "").strip()
                         item_res = eos_board.reject_moderation_item(
-                            repo_root,
+                            ctx.repo_root,
                             item_id,
                             by_handle=actor_handle,
                             reason=reason,
@@ -1834,15 +2487,15 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_moderation", "message": str(exc)})
                     return
-                _invalidate_cache()
-                self._send_json(200, {"ok": True, "item": item_res, "board": _collect_enriched_board()})
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "item": item_res, "board": ctx.collect_enriched_board()})
                 return
 
-            if parsed.path == "/api/board/identity":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to update identity."})
+            if route_path == "/api/board/identity":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "update identity")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
@@ -1854,9 +2507,9 @@ def create_live_server(
                     self._send_json(400, {"error": "invalid_handle", "message": str(exc)})
                     return
 
-                repo_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
+                repo_cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
                 team_cfg = eos_config.load_team_config(repo_cfg)
-                local_ident = eos_config.resolve_local_identity(resolved_root, repo_cfg)
+                local_ident = eos_config.resolve_local_identity(ctx.repo_root, repo_cfg)
                 is_mu_ident = team_cfg.get("mode") == "multi_user"
                 local_uid_id = str(local_ident.get("uid") or "").strip()
                 local_role_id = str(local_ident.get("role") or "member").strip().lower()
@@ -1876,7 +2529,7 @@ def create_live_server(
                         f"Non-leader identity {cur_handle or local_uid_id!r} cannot self-register as role='leader' in multi_user mode."
                     )
 
-                reg = eos_board.load_user_registry(resolved_root)
+                reg = eos_board.load_user_registry(ctx.repo_root)
                 users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
                 existing_rec = None
                 if req_uid and req_uid in users_map:
@@ -1891,7 +2544,7 @@ def create_live_server(
 
                 if team_cfg.get("require_signed_board") and is_live_rename and valid_new.lower() != existing_handle.lower():
                     try:
-                        signers_path = eos_board._resolve_allowed_signers_path(resolved_root, team_cfg)
+                        signers_path = eos_board._resolve_allowed_signers_path(ctx.repo_root, team_cfg)
                     except eos_board.BoardPolicyError as exc:
                         self._send_json(403, {"error": "signed_board_rename_blocked", "message": str(exc)})
                         return
@@ -1921,14 +2574,14 @@ def create_live_server(
                 try:
                     if existing_uid:
                         user_rec = eos_board.rename_user_handle(
-                            resolved_root,
+                            ctx.repo_root,
                             existing_uid,
                             valid_new,
                             display_name=display_name or None,
                         )
                     else:
                         user_rec = eos_board.register_user_handle(
-                            resolved_root,
+                            ctx.repo_root,
                             valid_new,
                             uid=req_uid or valid_new,
                             display_name=display_name,
@@ -1941,8 +2594,7 @@ def create_live_server(
                     self._send_json(400, {"error": "invalid_handle", "message": str(exc)})
                     return
 
-                # Persist local identity file atomically (0600) so subsequent requests resolve the updated handle
-                local_id_path = resolved_root / ".eos-local" / "identity.json"
+                local_id_path = ctx.repo_root / ".eos-local" / "identity.json"
                 existing_local: dict[str, Any] = {}
                 if local_id_path.is_file():
                     try:
@@ -1960,10 +2612,10 @@ def create_live_server(
                 }
                 atomic_write_json(local_id_path, updated_local, indent=2, ensure_ascii=False, mode=0o600)
 
-                _invalidate_cache()
+                ctx.invalidate_cache()
                 eff_ident = eos_board._resolve_effective_local_identity(
-                    resolved_root,
-                    eos_board.board_dir(resolved_root),
+                    ctx.repo_root,
+                    eos_board.board_dir(ctx.repo_root),
                     repo_cfg,
                 )
                 self._send_json(
@@ -1972,24 +2624,24 @@ def create_live_server(
                         "ok": True,
                         "user": user_rec,
                         "local_identity": eff_ident,
-                        "board": _collect_enriched_board(),
+                        "board": ctx.collect_enriched_board(),
                     },
                 )
                 return
 
-            if parsed.path == "/api/board/governance":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to update team governance."})
+            if route_path == "/api/board/governance":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "update team governance")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 try:
                     gov_res = eos_board.update_team_governance(
-                        repo_root,
+                        ctx.repo_root,
                         messaging_policy=body.get("messaging_policy"),
                         transfer_leader_to=body.get("transfer_leader_to"),
                         reclaim_policy=body.get("reclaim_policy"),
@@ -2001,15 +2653,15 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_governance", "message": str(exc)})
                     return
-                _invalidate_cache()
-                self._send_json(200, {"ok": True, **gov_res, "board": _collect_enriched_board()})
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, **gov_res, "board": ctx.collect_enriched_board()})
                 return
 
-            if parsed.path == "/api/board/device":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to configure local device capacity."})
+            if route_path == "/api/board/device":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "configure local device capacity")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
@@ -2019,7 +2671,7 @@ def create_live_server(
                     return
                 try:
                     saved_overrides = eos_board.eos_device.save_local_device_overrides(
-                        resolved_root,
+                        ctx.repo_root,
                         body,
                         reset=bool(body.get("reset")),
                     )
@@ -2028,8 +2680,8 @@ def create_live_server(
                     return
                 with eos_board._BOARD_FILE_CACHE_LOCK:
                     eos_board._DEVICE_PROFILE_CACHE.clear()
-                _invalidate_cache()
-                enriched_board = _collect_enriched_board()
+                ctx.invalidate_cache()
+                enriched_board = ctx.collect_enriched_board()
                 self._send_json(
                     200,
                     {
@@ -2044,28 +2696,28 @@ def create_live_server(
                 )
                 return
 
-            if parsed.path == "/api/board/invite":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to manage invites."})
+            if route_path == "/api/board/invite":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "manage invites")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 inv_action = str(body.get("action") or "create").strip().lower()
                 try:
                     if inv_action == "accept_join" or (body.get("invite_id") and not body.get("github_username")):
                         inv_id = str(body.get("invite_id") or "").strip()
-                        inv_res = eos_board.accept_invite_join(repo_root, inv_id, by_handle=actor_handle)
+                        inv_res = eos_board.accept_invite_join(ctx.repo_root, inv_id, by_handle=actor_handle)
                     else:
                         gh_user = str(body.get("github_username") or "").strip()
                         inv_role = str(body.get("role") or "member").strip().lower()
                         inv_handle = str(body.get("handle") or "").strip() or None
                         ttl_raw = body.get("ttl_seconds", 600)
                         inv_res = eos_board.create_invite(
-                            repo_root,
+                            ctx.repo_root,
                             github_username=gh_user,
                             role=inv_role,
                             handle=inv_handle,
@@ -2078,20 +2730,20 @@ def create_live_server(
                 except (ValueError, eos_board.InviteError) as exc:
                     self._send_json(400, {"error": "invalid_invite", "message": str(exc)})
                     return
-                _invalidate_cache()
-                self._send_json(200, {"ok": True, "invite": inv_res, "board": _collect_enriched_board()})
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "invite": inv_res, "board": ctx.collect_enriched_board()})
                 return
 
-            if parsed.path == "/api/board/kick":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to revoke members."})
+            if route_path == "/api/board/kick":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "revoke members")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 target_handle = str(body.get("handle") or body.get("target_handle") or "").strip()
                 reason = str(body.get("reason") or f"Revoked by {actor_handle}").strip()
                 if not target_handle:
@@ -2099,14 +2751,14 @@ def create_live_server(
                     return
 
                 kick_tokens = {target_handle.lstrip("@").lower()}
-                reg = eos_board.load_user_registry(resolved_root)
+                reg = eos_board.load_user_registry(ctx.repo_root)
                 reg_rec = eos_board._find_registry_user(reg, handle=target_handle) or eos_board._find_registry_user(reg, uid=target_handle)
                 if reg_rec:
                     for val in (reg_rec.get("uid"), reg_rec.get("handle"), *(reg_rec.get("aliases") or []), *(reg_rec.get("previous_handles") or [])):
                         s = str(val or "").strip().lower()
                         if s:
                             kick_tokens.add(s)
-                team_cfg = eos_config.load_team_config(eos_config.load_repo_config(config_path, repo_root=resolved_root))
+                team_cfg = eos_config.load_team_config(eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root))
                 t_rec = eos_config.find_team_member(team_cfg, handle=target_handle) or eos_config.find_team_member(team_cfg, uid=target_handle)
                 if t_rec:
                     for val in (t_rec.get("uid"), t_rec.get("handle"), *(t_rec.get("aliases") or [])):
@@ -2115,7 +2767,7 @@ def create_live_server(
                             kick_tokens.add(s)
 
                 pres_cards: dict[tuple[str, str], str] = {}
-                for prow in eos_board.list_presence(resolved_root, include_inactive=True):
+                for prow in eos_board.list_presence(ctx.repo_root, include_inactive=True):
                     pu = str(prow.get("user") or "").strip().lower()
                     puid = str(prow.get("uid") or "").strip().lower()
                     pa = str(prow.get("agent") or "").strip().lower()
@@ -2124,7 +2776,7 @@ def create_live_server(
 
                 try:
                     kick_res = eos_board.revoke_member(
-                        repo_root,
+                        ctx.repo_root,
                         target_handle,
                         by_handle=actor_handle,
                         reason=reason,
@@ -2142,9 +2794,9 @@ def create_live_server(
 
                 iter_epics_fn = getattr(epic_mod, "_iter_repo_epics_for_board", None)
                 if callable(iter_epics_fn):
-                    ep_objs = list(iter_epics_fn(resolved_root))
+                    ep_objs = list(iter_epics_fn(ctx.repo_root))
                 else:
-                    snap_cur = _get_snapshot(force=True, lite=True)
+                    snap_cur = ctx.get_snapshot(force=True, lite=True)
                     ep_objs = [epic_mod.load_epic(Path(e["path"])) for e in (snap_cur.get("epics") or []) if e.get("path")]
 
                 reclaimed_cards: list[dict[str, Any]] = []
@@ -2173,7 +2825,7 @@ def create_live_server(
                             reason=f"Member {kick_res.get('handle') or target_handle} revoked/kicked: {reason}",
                             force=True,
                             to_status="todo",
-                            repo_root=resolved_root,
+                            repo_root=ctx.repo_root,
                         )
                         reclaimed_cards.append({
                             "epic": ep_obj.name,
@@ -2186,68 +2838,68 @@ def create_live_server(
                         })
 
                 kick_res["reclaimed_cards"] = reclaimed_cards
-                _invalidate_cache()
-                fresh = _get_snapshot(force=True, lite=True)
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
                 self._send_json(200, {"ok": True, **kick_res, "board": fresh.get("board"), "snapshot": fresh})
                 return
 
-            if parsed.path == "/api/board/pause":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to pause swarms."})
+            if route_path == "/api/board/pause":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "pause swarms")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 try:
                     res = eos_board.pause_board(
-                        repo_root,
+                        ctx.repo_root,
                         message=str(body.get("message") or ""),
                         by=actor_handle,
                     )
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_pause", "message": str(exc)})
                     return
-                _invalidate_cache()
+                ctx.invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, **res, "board": _collect_enriched_board()},
+                    {"ok": True, **res, "board": ctx.collect_enriched_board()},
                 )
                 return
 
-            if parsed.path == "/api/board/resume":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to resume swarms."})
+            if route_path == "/api/board/resume":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "resume swarms")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 try:
                     res = eos_board.resume_board(
-                        repo_root,
+                        ctx.repo_root,
                         message=str(body.get("message") or ""),
                         by=actor_handle,
                     )
                 except eos_board.BoardPolicyError as exc:
                     self._send_json(403, {"error": "forbidden", "message": str(exc)})
                     return
-                _invalidate_cache()
+                ctx.invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, **res, "board": _collect_enriched_board()},
+                    {"ok": True, **res, "board": ctx.collect_enriched_board()},
                 )
                 return
 
-            if parsed.path == "/api/board/archive":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to archive the board."})
+            if route_path == "/api/board/archive":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "archive the board")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
@@ -2255,12 +2907,12 @@ def create_live_server(
                 if not body.get("confirm"):
                     self._send_json(400, {"error": "confirmation_required", "message": "Archiving requires explicit confirmation (`confirm: true`)."})
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("archived_by", "by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("archived_by", "by", "by_handle"))
                 try:
                     res = _call_with_accepted_kwargs(
                         eos_board.archive_board,
                         {
-                            "repo_root": repo_root,
+                            "repo_root": ctx.repo_root,
                             "reason": str(body.get("reason") or "Archived from EOS Dashboard"),
                             "archived_by": actor_handle,
                             "epic": str(body.get("epic") or "").strip() or None,
@@ -2274,31 +2926,31 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_archive", "message": str(exc)})
                     return
-                _invalidate_cache()
+                ctx.invalidate_cache()
                 self._send_json(
                     200,
-                    {"ok": True, **res, "board": _collect_enriched_board()},
+                    {"ok": True, **res, "board": ctx.collect_enriched_board()},
                 )
                 return
 
-            if parsed.path == "/api/card/reclaim":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to reclaim cards."})
+            if route_path == "/api/card/reclaim":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "reclaim cards")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 epic_id = str(body.get("epic_id") or "").strip()
                 card_id = str(body.get("card_id") or "").strip()
                 reason = str(body.get("reason") or "Reclaimed from EOS Dashboard").strip()
                 force_flag = bool(body.get("force", False))
                 to_status = str(body.get("to_status") or "").strip() or None
-                snap = _get_snapshot(force=True, lite=True)
+                snap = ctx.get_snapshot(force=True, lite=True)
                 try:
-                    ep = eos_control._resolve_epic(repo_root, epic_id, epic_mod, snapshot=snap)
+                    ep = eos_control._resolve_epic(ctx.repo_root, epic_id, epic_mod, snapshot=snap)
                     rec_res = epic_mod.reclaim_card(
                         ep,
                         card_id,
@@ -2306,7 +2958,7 @@ def create_live_server(
                         reason=reason,
                         force=force_flag,
                         to_status=to_status,
-                        repo_root=resolved_root,
+                        repo_root=ctx.repo_root,
                     )
                 except eos_control.ControlError as exc:
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
@@ -2321,21 +2973,21 @@ def create_live_server(
                     else:
                         self._send_json(400, {"error": "eos_error", "message": msg})
                     return
-                _invalidate_cache()
-                fresh = _get_snapshot(force=True, lite=True)
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
                 self._send_json(200, {"ok": True, "result": rec_res, "snapshot": fresh})
                 return
 
-            if parsed.path == "/api/card/edit":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to edit cards."})
+            if route_path == "/api/card/edit":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "edit cards")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 edit_kwargs: dict[str, Any] = {
                     "epic_id": str(body.get("epic_id") or "").strip(),
                     "card_id": str(body.get("card_id") or "").strip(),
@@ -2345,6 +2997,7 @@ def create_live_server(
                     if key in body:
                         edit_kwargs[key] = body[key]
                 _invoke_control_endpoint(
+                    ctx,
                     self,
                     "edit_card",
                     edit_kwargs,
@@ -2353,17 +3006,18 @@ def create_live_server(
                 )
                 return
 
-            if parsed.path == "/api/card/comment":
-                if not writable:
-                    self._send_json(405, {"error": "read_only_server", "message": "Restart with `--writable` to comment on cards."})
+            if route_path == "/api/card/comment":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "comment on cards")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
-                _, actor_handle = _resolve_local_actor(body, keys=("author", "by", "by_handle"))
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("author", "by", "by_handle"))
                 _invoke_control_endpoint(
+                    ctx,
                     self,
                     "add_card_comment",
                     {
@@ -2377,17 +3031,11 @@ def create_live_server(
                 )
                 return
 
-            if parsed.path == "/api/card/reorder":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to reorder cards.",
-                        },
-                    )
+            if route_path == "/api/card/reorder":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "reorder cards")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
@@ -2397,6 +3045,7 @@ def create_live_server(
                 dragged_card_id = str(body.get("dragged_card_id") or "").strip() or None
                 expected_queue_rev = str(body.get("expected_queue_rev") or "").strip() or None
                 _invoke_control_endpoint(
+                    ctx,
                     self,
                     "reorder_cards",
                     {
@@ -2410,24 +3059,60 @@ def create_live_server(
                 )
                 return
 
-            if parsed.path == "/api/card/quick-add":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to add cards.",
-                        },
-                    )
+            if route_path == "/api/card/quick-add":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "add cards")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
                 payload = dict(body)
-                _, qc_actor = _resolve_local_actor(payload, keys=("by", "by_handle", "created_by", "author"))
-                if eos_config.is_multi_user_mode(eos_config.load_repo_config(config_path, repo_root=resolved_root)):
+                tpl_name = str(payload.pop("template", "") or "").strip()
+                raw_vars = payload.pop("variables", None)
+                if raw_vars is None:
+                    raw_vars = payload.pop("vars", None)
+                else:
+                    payload.pop("vars", None)
+                if tpl_name:
+                    if eos_blueprints is None:
+                        self._send_json(503, {"error": "blueprints_module_unavailable"})
+                        return
+                    tpl_vars = {str(k): str(v) for k, v in raw_vars.items()} if isinstance(raw_vars, dict) else {}
+                    try:
+                        rendered_tpl = eos_blueprints.render_card_from_template(
+                            tpl_name,
+                            repo_root=ctx.repo_root,
+                            variables=tpl_vars,
+                        )
+                    except eos_blueprints.BlueprintError as exc:
+                        self._send_json(400, {"error": "invalid_template", "message": str(exc)})
+                        return
+                    if not str(payload.get("title") or "").strip():
+                        payload["title"] = rendered_tpl.get("title") or tpl_name
+                    if not str(payload.get("stage") or "").strip() and rendered_tpl.get("stage"):
+                        payload["stage"] = rendered_tpl["stage"]
+                    if not str(payload.get("status") or "").strip() and rendered_tpl.get("status"):
+                        payload["status"] = rendered_tpl["status"]
+                    if payload.get("kind") is None and rendered_tpl.get("kind") is not None:
+                        payload["kind"] = rendered_tpl["kind"]
+                    if payload.get("severity") is None and rendered_tpl.get("severity") is not None:
+                        payload["severity"] = rendered_tpl["severity"]
+                    if not str(payload.get("scope") or "").strip() and rendered_tpl.get("scope"):
+                        payload["scope"] = rendered_tpl["scope"]
+                    tpl_tags = [str(t).strip() for t in (rendered_tpl.get("tags") or []) if str(t).strip()]
+                    raw_user_tags = payload.get("tags")
+                    if isinstance(raw_user_tags, str):
+                        user_tags = [t.strip() for t in re.split(r"[,;\s]+", raw_user_tags) if t.strip()]
+                    elif isinstance(raw_user_tags, list):
+                        user_tags = [str(t).strip() for t in raw_user_tags if str(t).strip()]
+                    else:
+                        user_tags = []
+                    if tpl_tags or user_tags:
+                        payload["tags"] = list(dict.fromkeys([*tpl_tags, *user_tags]))
+                _, qc_actor = ctx.resolve_local_actor(payload, keys=("by", "by_handle", "created_by", "author"))
+                if eos_config.is_multi_user_mode(eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)):
                     payload["by"] = qc_actor
                     payload["created_by"] = qc_actor
                 if "priority" in body:
@@ -2441,6 +3126,7 @@ def create_live_server(
                 else:
                     qc_kwargs = dict(payload)
                 _invoke_control_endpoint(
+                    ctx,
                     self,
                     "quick_capture_card",
                     qc_kwargs,
@@ -2449,24 +3135,18 @@ def create_live_server(
                 )
                 return
 
-            if parsed.path == "/api/action":
-                if not writable:
-                    self._send_json(
-                        405,
-                        {
-                            "error": "read_only_server",
-                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to apply changes.",
-                        },
-                    )
+            if route_path == "/api/action":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "apply changes")
                     return
-                if not self._check_csrf():
+                if not self._check_csrf(ctx):
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
                 action_payload = dict(body.get("payload")) if isinstance(body.get("payload"), dict) else {}
-                _, act_actor = _resolve_local_actor(action_payload, keys=("by", "by_handle", "from_agent", "author", "created_by"))
-                if eos_config.is_multi_user_mode(eos_config.load_repo_config(config_path, repo_root=resolved_root)):
+                _, act_actor = ctx.resolve_local_actor(action_payload, keys=("by", "by_handle", "from_agent", "author", "created_by"))
+                if eos_config.is_multi_user_mode(eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)):
                     if "by" in action_payload or "by_handle" in action_payload:
                         action_payload["by"] = act_actor
                     if "by_handle" in action_payload:
@@ -2475,10 +3155,10 @@ def create_live_server(
                         action_payload["from_agent"] = act_actor
                     if "author" in action_payload:
                         action_payload["author"] = act_actor
-                snap = _get_snapshot(force=True)
+                snap = ctx.get_snapshot(force=True)
                 try:
                     result = eos_control.execute_action(
-                        repo_root,
+                        ctx.repo_root,
                         snap,
                         str(body.get("action") or ""),
                         action_payload,
@@ -2487,16 +3167,16 @@ def create_live_server(
                 except eos_control.ControlError as exc:
                     err_body = {"error": exc.code, "message": str(exc), **exc.extra}
                     if exc.code == "queue_rev_conflict":
-                        _invalidate_cache()
-                        err_body["snapshot"] = _get_snapshot(force=True)
+                        ctx.invalidate_cache()
+                        err_body["snapshot"] = ctx.get_snapshot(force=True)
                     self._send_json(exc.status, err_body)
                     return
-                _invalidate_cache()
-                fresh = _get_snapshot(force=True)
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True)
                 self._send_json(200, {"ok": True, "result": result, "snapshot": fresh})
                 return
 
-            self._send_json(405, {"error": "read_only_server" if not writable else "method_not_allowed"})
+            self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})
 
         def do_PUT(self) -> None:
             if not self._check_host():
@@ -2509,8 +3189,10 @@ def create_live_server(
             self._send_json(405, {"error": "method_not_allowed"})
 
     server = _ThreadedHTTPServer((host, port), _Handler)
-    # Expose token & boot_id on server object for local verification tests
-    server.eos_csrf_token = csrf_token  # type: ignore[attr-defined]
+    # Expose token, per-repo tokens, registry, & boot_id on server object for local verification tests
+    server.eos_csrf_token = primary_ctx.csrf_token  # type: ignore[attr-defined]
+    server.eos_repo_csrf_tokens = {rid: c.csrf_token for rid, c in repo_registry.items()}  # type: ignore[attr-defined]
+    server.eos_repo_registry = repo_registry  # type: ignore[attr-defined]
     server.eos_boot_id = server_boot_id  # type: ignore[attr-defined]
     return server
 
@@ -2524,6 +3206,8 @@ def serve_site(
     extra_streams_path: Path | None = None,
     exclude_private: bool = False,
     writable: bool = False,
+    repos: list[Path | str] | None = None,
+    writable_repos: list[str] | set[str] | None = None,
     open_browser: bool = True,
     epic_mod: Any | None = None,
 ) -> None:
@@ -2536,11 +3220,20 @@ def serve_site(
         extra_streams_path=extra_streams_path,
         exclude_private=exclude_private,
         writable=writable,
+        repos=repos,
+        writable_repos=writable_repos,
         epic_mod=epic_mod,
     )
     actual_host, actual_port = server.server_address[:2]
     url = f"http://{actual_host}:{actual_port}/"
-    mode_lbl = "WRITABLE control plane (claimed cards locked)" if writable else "read-only"
+    registry = getattr(server, "eos_repo_registry", {})
+    if len(registry) > 1:
+        writable_ids = [rid for rid, ctx in registry.items() if ctx.writable]
+        mode_lbl = f"Portfolio ({len(registry)} repos; writable={writable_ids or 'none'})"
+    else:
+        primary = next(iter(registry.values()), None)
+        eff_write = bool(primary.writable) if primary is not None else bool(writable)
+        mode_lbl = "WRITABLE control plane (claimed cards locked)" if eff_write else "read-only"
     print(f"EOS Dashboard ({mode_lbl}) serving {Path(repo_root).resolve()} at {url}")
     print("Press Ctrl+C to stop.")
     if open_browser:

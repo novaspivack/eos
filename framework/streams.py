@@ -14,6 +14,7 @@ import collections
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -55,6 +56,26 @@ try:
     import audit_state as _audit_state
 except Exception:  # pragma: no cover - optional sibling module
     _audit_state = None
+
+try:
+    import eos_device as _eos_device
+except Exception:  # pragma: no cover - optional sibling module
+    _eos_device = None
+
+try:
+    import eos_sentinel as _eos_sentinel
+except Exception:  # pragma: no cover - optional sibling module
+    _eos_sentinel = None
+
+try:
+    import eos_orchestrator as _eos_orchestrator
+except Exception:  # pragma: no cover - optional sibling module
+    _eos_orchestrator = None
+
+try:
+    import eos_community as _eos_community
+except Exception:  # pragma: no cover - optional sibling module
+    _eos_community = None
 
 SKIP_DIRS = frozenset({
     ".git",
@@ -278,6 +299,41 @@ def _parse_card_history(body: str) -> list[dict[str, str]]:
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "stream"
+
+
+def _nonneg_int(val: Any) -> int:
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        num = int(val)
+    except (TypeError, ValueError):
+        return 0
+    return num if num > 0 else 0
+
+
+def _nonneg_float(val: Any) -> float:
+    if isinstance(val, bool) or val is None:
+        return 0.0
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return 0.0
+    return num if (math.isfinite(num) and num > 0.0) else 0.0
+
+
+def _parse_utc_epoch(ts_utc: str) -> float | None:
+    s = str(ts_utc or "").strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
 
 
 def _rel_display(path: Path, repo_root: Path) -> str:
@@ -527,7 +583,29 @@ def _infer_epic_category(epic_id: str, rel_path: str) -> str:
     return "epics"
 
 
-def _discover_epic_dirs(base_dir: Path, *, max_depth: int = 5) -> list[Path]:
+AUTO_DISCOVER_PRUNE_DIRS = frozenset({"examples", "fixtures", "test_fixtures"})
+
+
+def _is_nested_eos_or_git_project(directory: Path) -> bool:
+    """Return True when ``directory`` is an independent nested Git or EOS project root."""
+    try:
+        git_entry = directory / ".git"
+        if git_entry.is_symlink() or git_entry.exists():
+            return True
+    except OSError:
+        return True
+    return (
+        (directory / "eos" / "eos_repo_config.yaml").is_file()
+        or (directory / "framework" / "eos_repo_config.yaml").is_file()
+    )
+
+
+def _discover_epic_dirs(
+    base_dir: Path,
+    *,
+    max_depth: int = 5,
+    prune_nested_projects: bool = True,
+) -> list[Path]:
     """Find all directories under ``base_dir`` containing ``_eos/EPIC.md``."""
     found: list[Path] = []
     if not base_dir.is_dir():
@@ -536,21 +614,27 @@ def _discover_epic_dirs(base_dir: Path, *, max_depth: int = 5) -> list[Path]:
     for dirpath, dirnames, _filenames in os.walk(base_dir, followlinks=False):
         current = Path(dirpath)
         depth = len(current.resolve().parts) - base_depth
-        if (current / "_eos" / "EPIC.md").is_file():
+        is_epic_dir = (current / "_eos" / "EPIC.md").is_file()
+        if is_epic_dir:
             found.append(current)
-            # Do not descend into _eos or nested generated dirs of this epic
-            dirnames[:] = [
-                d for d in sorted(dirnames)
-                if d not in SKIP_DIRS and d != "_eos" and not (current / d).is_symlink()
-            ]
-            continue
-        if depth >= max_depth:
+        if not is_epic_dir and depth >= max_depth:
             dirnames[:] = []
             continue
-        dirnames[:] = [
-            d for d in sorted(dirnames)
-            if d not in SKIP_DIRS and not (current / d).is_symlink()
-        ]
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            if d in SKIP_DIRS:
+                continue
+            if is_epic_dir and d == "_eos":
+                continue
+            child = current / d
+            if child.is_symlink():
+                continue
+            if prune_nested_projects and (
+                d in AUTO_DISCOVER_PRUNE_DIRS or _is_nested_eos_or_git_project(child)
+            ):
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
     return sorted(found, key=lambda p: p.as_posix())
 
 
@@ -1617,6 +1701,33 @@ def collect_repo_snapshot(
             card_kind = (card.opt("kind") or ("bug" if card_is_bug else "task")).strip().lower()
             card_severity = epic_mod.bug_severity(card) or ""
             card_created_by = (card.opt("created_by") or "").strip()
+            card_created_at = normalize_et_to_utc(card.opt("created_at") or card.opt("created"))
+            card_claimed_at = normalize_et_to_utc(card.opt("claimed_at"))
+            card_declared_updated_at = normalize_et_to_utc(card.opt("updated_at") or card.opt("updated"))
+            card_started_at = normalize_et_to_utc(card.opt("started_at") or card.opt("started"))
+            raw_completed = card.opt("completed_at") or card.opt("completed") or card.opt("done_at")
+            card_completed_at = normalize_et_to_utc(raw_completed) if raw_completed else ""
+            if not card_completed_at and card.status == "done":
+                for h_entry in reversed(card_history):
+                    h_txt = str(h_entry.get("text") or "")
+                    if re.search(r"(?:→|->)\s*done\b", h_txt, re.IGNORECASE) and h_entry.get("ts_utc"):
+                        card_completed_at = str(h_entry["ts_utc"])
+                        break
+            raw_tel = card.meta.get("telemetry") if isinstance(card.meta.get("telemetry"), dict) else {}
+            yaml_tokens = _nonneg_int(raw_tel.get("tokens") if "tokens" in raw_tel else card.meta.get("tokens"))
+            yaml_cost = _nonneg_float(raw_tel.get("cost_usd") if "cost_usd" in raw_tel else card.meta.get("cost_usd"))
+            yaml_wall = _nonneg_float(
+                raw_tel.get("wall_clock_seconds")
+                if "wall_clock_seconds" in raw_tel
+                else card.meta.get("wall_clock_seconds")
+            )
+            if yaml_wall <= 0.0:
+                start_ts = card_claimed_at or card_started_at or (card_created_at if card_completed_at else "")
+                end_ts = card_completed_at or (card_declared_updated_at if card.status in ("done", "moved") else "")
+                start_ep = _parse_utc_epoch(start_ts)
+                end_ep = _parse_utc_epoch(end_ts)
+                if start_ep is not None and end_ep is not None and end_ep > start_ep:
+                    yaml_wall = round(end_ep - start_ep, 2)
             card_trust_tier = _eos_security.compute_trust_tier(
                 card_created_by or None,
                 local_handle or None,
@@ -1678,6 +1789,16 @@ def collect_repo_snapshot(
                 "external_refs": card.lst("external_refs"),
                 "epic_num": epic_num_val,
                 "updated_at": card_updated_map.get(cid) or _fuse_date_and_mtime(card.opt("updated") or card.opt("created"), card.path),
+                "created_at": card_created_at,
+                "claimed_at": card_claimed_at,
+                "declared_updated_at": card_declared_updated_at,
+                "started_at": card_started_at,
+                "completed_at": card_completed_at,
+                "telemetry": {
+                    "tokens": yaml_tokens,
+                    "cost_usd": round(yaml_cost, 6),
+                    "wall_clock_seconds": round(yaml_wall, 2),
+                },
                 "path": card_path_str,
                 "rel_path": card_rel_path,
                 "excerpt": scope_excerpt,
@@ -1961,7 +2082,11 @@ def collect_repo_snapshot(
                 if not target.is_dir():
                     continue
                 any_exists = True
-                for ep_dir in _discover_epic_dirs(target, max_depth=int(raw_stream.get("max_depth", 4))):
+                for ep_dir in _discover_epic_dirs(
+                    target,
+                    max_depth=int(raw_stream.get("max_depth", 4)),
+                    prune_nested_projects=False,
+                ):
                     if ep_dir.resolve() in claimed_epic_dirs:
                         continue
                     item_count += _ingest_epic(
@@ -2210,6 +2335,220 @@ def collect_repo_snapshot(
     chronology_static_out.sort(key=lambda e: (e.get("ts_utc", ""), e.get("id", "")), reverse=True)
 
     card_items = [it for it in items_out if it["item_kind"] == "card"]
+    card_by_uid = {it["uid"]: it for it in card_items}
+
+    # Build progress_map matching export_public_progress schema + non-fabricated timestamps
+    progress_nodes: list[dict[str, Any]] = []
+    for dn in dag_nodes:
+        uid = str(dn.get("uid") or "")
+        card_it = card_by_uid.get(uid) or {}
+        actor_val = str(dn.get("claimed_by") or card_it.get("agent") or "").strip()
+        progress_nodes.append({
+            "uid": uid,
+            "id": str(dn.get("id") or ""),
+            "epic_id": str(dn.get("epic_id") or ""),
+            "epic_num": int(dn.get("epic_num") or 0),
+            "epic_title": str(dn.get("epic_title") or ""),
+            "title": str(dn.get("title") or ""),
+            "status": str(dn.get("status") or "todo"),
+            "effective_status": str(dn.get("effective_status") or dn.get("status") or "todo"),
+            "stage": str(dn.get("stage") or ""),
+            "priority": int(dn.get("priority") or 0),
+            "is_bug": bool(dn.get("is_bug", False)),
+            "depth": int(dn.get("depth") or 0),
+            "in_degree": int(dn.get("in_degree") or 0),
+            "out_degree": int(dn.get("out_degree") or 0),
+            "critical_path": bool(dn.get("critical_path", False)),
+            "actor": actor_val,
+            "created_at": str(card_it.get("created_at") or ""),
+            "claimed_at": str(card_it.get("claimed_at") or ""),
+            "updated_at": str(card_it.get("declared_updated_at") or ""),
+            "started_at": str(card_it.get("started_at") or ""),
+            "completed_at": str(card_it.get("completed_at") or ""),
+        })
+    progress_edges = [
+        {
+            "from": str(e.get("from") or ""),
+            "to": str(e.get("to") or ""),
+            "rel": str(e.get("rel") or "depends_on"),
+            "cross_epic": bool(e.get("cross_epic", False)),
+        }
+        for e in dag_edges
+        if isinstance(e, dict)
+    ]
+
+    # Aggregate cost, tokens, and wall-clock telemetry from .eos-local/usage_ledger.json + card YAML
+    ledger_by_card: dict[str, dict[str, Any]] = {}
+    ledger_total_tokens = 0
+    ledger_total_cost = 0.0
+    usage_24h: dict[str, Any] = {"tokens_24h": 0, "cost_usd_24h": 0.0}
+    if _eos_device is not None:
+        try:
+            ledger_data = _eos_device.load_usage_ledger(root)
+            for ev in ledger_data.get("events") or []:
+                if not isinstance(ev, dict):
+                    continue
+                ev_tok = _nonneg_int(ev.get("tokens"))
+                ev_cost = _nonneg_float(ev.get("cost_usd"))
+                ledger_total_tokens += ev_tok
+                ledger_total_cost += ev_cost
+                ev_uid = str(ev.get("card_uid") or "").strip()
+                if ev_uid:
+                    slot = ledger_by_card.setdefault(ev_uid, {"tokens": 0, "cost_usd": 0.0})
+                    slot["tokens"] += ev_tok
+                    slot["cost_usd"] += ev_cost
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            u24 = _eos_device.summarize_rolling_24h_usage(root)
+            if isinstance(u24, dict):
+                usage_24h = u24
+        except Exception:  # noqa: BLE001
+            pass
+
+    telemetry_by_card: dict[str, dict[str, Any]] = {}
+    telemetry_by_epic: dict[str, dict[str, Any]] = {}
+    yaml_total_tokens = 0
+    yaml_total_cost = 0.0
+    total_wall_clock = 0.0
+    cards_with_telemetry = 0
+    for card_it in card_items:
+        uid = str(card_it.get("uid") or "")
+        ep_id = str(card_it.get("epic_id") or "")
+        base_tel = card_it.get("telemetry") if isinstance(card_it.get("telemetry"), dict) else {}
+        y_tok = _nonneg_int(base_tel.get("tokens"))
+        y_cost = _nonneg_float(base_tel.get("cost_usd"))
+        c_wall = round(_nonneg_float(base_tel.get("wall_clock_seconds")), 2)
+        yaml_total_tokens += y_tok
+        yaml_total_cost += y_cost
+        total_wall_clock += c_wall
+
+        led_slot = ledger_by_card.get(uid) or {}
+        c_tok = y_tok + _nonneg_int(led_slot.get("tokens"))
+        c_cost = round(y_cost + _nonneg_float(led_slot.get("cost_usd")), 6)
+        card_it["telemetry"] = {
+            "tokens": c_tok,
+            "cost_usd": c_cost,
+            "wall_clock_seconds": c_wall,
+        }
+        has_tel = bool(c_tok > 0 or c_cost > 0.0 or c_wall > 0.0)
+        if has_tel:
+            cards_with_telemetry += 1
+        telemetry_by_card[uid] = {
+            "tokens": c_tok,
+            "cost_usd": c_cost,
+            "wall_clock_seconds": c_wall,
+            "created_at": str(card_it.get("created_at") or ""),
+            "claimed_at": str(card_it.get("claimed_at") or ""),
+            "updated_at": str(card_it.get("declared_updated_at") or ""),
+        }
+        if ep_id:
+            ep_slot = telemetry_by_epic.setdefault(
+                ep_id,
+                {"tokens": 0, "cost_usd": 0.0, "wall_clock_seconds": 0.0, "cards_counted": 0},
+            )
+            ep_slot["tokens"] += c_tok
+            ep_slot["cost_usd"] += c_cost
+            ep_slot["wall_clock_seconds"] += c_wall
+            if has_tel:
+                ep_slot["cards_counted"] += 1
+
+    for ep_rec in epics_out:
+        ep_id = str(ep_rec.get("id") or "")
+        ep_slot = telemetry_by_epic.setdefault(
+            ep_id,
+            {"tokens": 0, "cost_usd": 0.0, "wall_clock_seconds": 0.0, "cards_counted": 0},
+        )
+        ep_slot["cost_usd"] = round(float(ep_slot["cost_usd"]), 6)
+        ep_slot["wall_clock_seconds"] = round(float(ep_slot["wall_clock_seconds"]), 2)
+        ep_rec["telemetry"] = {
+            "tokens": int(ep_slot["tokens"]),
+            "cost_usd": ep_slot["cost_usd"],
+            "wall_clock_seconds": ep_slot["wall_clock_seconds"],
+        }
+
+    telemetry_out: dict[str, Any] = {
+        "total_tokens": ledger_total_tokens + yaml_total_tokens,
+        "total_cost_usd": round(ledger_total_cost + yaml_total_cost, 6),
+        "wall_clock_seconds": round(total_wall_clock, 2),
+        "cards_with_telemetry": cards_with_telemetry,
+        "tokens_24h": _nonneg_int(usage_24h.get("tokens_24h")),
+        "cost_usd_24h": round(_nonneg_float(usage_24h.get("cost_usd_24h")), 6),
+        "by_epic": telemetry_by_epic,
+        "by_card": telemetry_by_card,
+    }
+
+    # Enabled optional modules
+    try:
+        enabled_mods = sorted({
+            str(m).strip()
+            for m in eos_config.enabled_modules(
+                repo_root=root,
+                config=repo_full_cfg if repo_full_cfg else None,
+            )
+            if str(m).strip()
+        })
+    except Exception:  # noqa: BLE001
+        enabled_mods = sorted({
+            str(n).strip()
+            for n, _ in _module_hooks_by_name_or_empty(root)
+            if str(n).strip()
+        })
+
+    # Sentinels, Orchestrator, and Community counts (zero PII)
+    sentinels_out: list[dict[str, Any]] = []
+    if _eos_sentinel is not None:
+        try:
+            sentinels_out = _eos_sentinel.list_sentinels(root)
+        except Exception:  # noqa: BLE001
+            sentinels_out = []
+
+    orchestrator_out: dict[str, Any] = {
+        "ok": False,
+        "enabled": False,
+        "mode": "off",
+        "zero_overhead": True,
+        "effective_policy": {},
+        "circuit_breaker": {},
+        "recent_adjudications": [],
+        "recent_skeptic_audits": [],
+        "pending_escalations": [],
+    }
+    if _eos_orchestrator is not None:
+        try:
+            raw_orch = _eos_orchestrator.orchestrator_status(root)
+            if isinstance(raw_orch, dict):
+                orchestrator_out = dict(raw_orch)
+                pol_obj = orchestrator_out.get("policy") if isinstance(orchestrator_out.get("policy"), dict) else {}
+                orchestrator_out.setdefault("effective_policy", pol_obj)
+                orchestrator_out.setdefault("circuit_breaker", pol_obj.get("circuit_breaker") if isinstance(pol_obj.get("circuit_breaker"), dict) else {})
+                orchestrator_out.setdefault("recent_adjudications", [])
+                orchestrator_out.setdefault("recent_skeptic_audits", [])
+                orchestrator_out.setdefault("pending_escalations", [])
+        except Exception:  # noqa: BLE001
+            pass
+
+    community_out: dict[str, Any] = {
+        "applications_enabled": False,
+        "pending_applications": 0,
+        "total_applications": 0,
+    }
+    if _eos_community is not None:
+        try:
+            comm_cfg = _eos_community.load_community_config(root)
+            apps_enabled = bool(comm_cfg.get("applications_enabled", False))
+            community_out["applications_enabled"] = apps_enabled
+            if apps_enabled:
+                all_apps = _eos_community.list_applications(root, status=None)
+                community_out["total_applications"] = len(all_apps)
+                community_out["pending_applications"] = sum(
+                    1
+                    for a in all_apps
+                    if str(a.get("status") or "pending").strip().lower() == "pending"
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
     specs_count = sum(
         (1 if e.get("master_doc") else 0) + len(e.get("specs") or [])
         for e in epics_out
@@ -2299,6 +2638,9 @@ def collect_repo_snapshot(
             "private_streams_omitted": private_streams_omitted,
             "lite": bool(lite),
             "snapshot_hash": snapshot_hash,
+            "enabled_modules": enabled_mods,
+            "untrusted_forced_readonly": False,
+            "trust_warnings": [],
             "counts": counts_summary,
         },
         "streams": streams_out,
@@ -2308,6 +2650,14 @@ def collect_repo_snapshot(
         "owner_inbox": owner_inbox_out,
         "chronology_count": len(chronology_static_out),
         "board": board_snap,
+        "progress_map": {
+            "nodes": progress_nodes,
+            "edges": progress_edges,
+        },
+        "telemetry": telemetry_out,
+        "sentinels": sentinels_out,
+        "orchestrator": orchestrator_out,
+        "community": community_out,
         "dag": {
             "nodes": dag_nodes,
             "edges": dag_edges,
@@ -2535,7 +2885,11 @@ def scan_repo_stale_evidence(
                 target = (root / str(bp)).resolve()
                 if not target.is_dir():
                     continue
-                for ep_dir in _discover_epic_dirs(target, max_depth=int(raw_stream.get("max_depth", 4))):
+                for ep_dir in _discover_epic_dirs(
+                    target,
+                    max_depth=int(raw_stream.get("max_depth", 4)),
+                    prune_nested_projects=False,
+                ):
                     resolved = ep_dir.resolve()
                     if resolved in claimed_epic_dirs or resolved in seen_epic_dirs:
                         continue
