@@ -237,7 +237,10 @@ def _validate_tool_arguments(schema: dict[str, Any], arguments: Any) -> list[str
             errors.append(f"Missing required argument {req_key!r}")
 
     for key, val in arguments.items():
-        if key not in props or val is None:
+        if key not in props:
+            continue
+        if val is None:
+            errors.append(f"Argument {key!r} must not be null")
             continue
         spec = props[key]
         expected_type = spec.get("type")
@@ -397,6 +400,64 @@ def _discover_repo_epics(repo_root: Path) -> list[epic_mod.Epic]:
     return epics
 
 
+def _validate_safe_card_id(ep: epic_mod.Epic, raw_card_id: str) -> str:
+    clean = str(raw_card_id or "").strip()
+    if not clean or "\x00" in clean or "/" in clean or "\\" in clean or ".." in clean:
+        raise ValueError(f"Invalid card_id {raw_card_id!r}: path traversal or separator characters are forbidden")
+    if not epic_mod.CARD_ID_RE.match(clean) or epic_mod.D_ID_RE.match(clean):
+        raise ValueError(f"Invalid card_id {raw_card_id!r}: must match canonical EOS card ID format")
+    work_root = ep.work.resolve()
+    cand_path = (ep.work / f"{clean}.md").resolve()
+    if not cand_path.is_relative_to(work_root):
+        raise ValueError(f"Invalid card_id {raw_card_id!r}: resolves outside epic work directory")
+    return clean
+
+
+def _validate_repo_relative_paths(raw_paths: Any, *, field_name: str = "owns_paths") -> list[str] | None:
+    if raw_paths is None:
+        return None
+    out: list[str] = []
+    for raw_p in raw_paths:
+        s = str(raw_p or "").strip()
+        if not s:
+            continue
+        if (
+            "\x00" in s
+            or s.startswith("/")
+            or s.startswith("\\")
+            or s.startswith("~")
+            or ".." in Path(s).parts
+            or ".." in s.replace("\\", "/").split("/")
+        ):
+            raise ValueError(f"{field_name} entry {s!r} escapes repository boundary")
+        out.append(s)
+    return out
+
+
+def _validate_worktree_arg(repo_root: Path, raw_wt: Any, *, field_name: str = "worktree") -> str | None:
+    if raw_wt is None:
+        return None
+    s = str(raw_wt).strip()
+    if not s:
+        return None
+    if "\x00" in s or ".." in Path(s).parts:
+        raise ValueError(f"{field_name} {s!r} contains forbidden path characters")
+    cand = Path(s).expanduser()
+    resolved = cand.resolve() if cand.is_absolute() else (repo_root / cand).resolve()
+    if not resolved.is_relative_to(repo_root.resolve()):
+        raise ValueError(f"{field_name} {s!r} resolves outside repository root")
+    return str(resolved)
+
+
+def _strip_raw_messages(obj: Any) -> Any:
+    """Recursively strip unfenced ``raw_message`` keys from MCP response payloads."""
+    if isinstance(obj, dict):
+        return {k: _strip_raw_messages(v) for k, v in obj.items() if k != "raw_message"}
+    if isinstance(obj, list):
+        return [_strip_raw_messages(x) for x in obj]
+    return obj
+
+
 def _resolve_epic_and_card(
     repo_root: Path,
     epic_arg: str | None = None,
@@ -412,6 +473,7 @@ def _resolve_epic_and_card(
         if clean_epic is None and prefix.strip():
             clean_epic = prefix.strip()
 
+    resolved_ep: epic_mod.Epic | None = None
     if clean_epic is not None:
         if "\x00" in clean_epic:
             raise ValueError("epic argument contains null byte")
@@ -420,45 +482,53 @@ def _resolve_epic_and_card(
         if not resolved_cand.is_relative_to(repo_root):
             raise ValueError(f"Epic path {clean_epic!r} resolves outside repository root {repo_root}")
         if (resolved_cand / "_eos").is_dir() or (resolved_cand.name == "_eos" and resolved_cand.is_dir()):
-            return epic_mod.load_epic(resolved_cand), clean_card
+            resolved_ep = epic_mod.load_epic(resolved_cand)
+        else:
+            norm_target = clean_epic.rstrip("/")
+            for ep in _discover_repo_epics(repo_root):
+                if (
+                    ep.name == norm_target
+                    or ep.root.name == norm_target
+                    or ep.display(ep.root).rstrip("/") == norm_target
+                ):
+                    resolved_ep = ep
+                    break
+            if resolved_ep is None:
+                raise epic_mod.EosError(f"Epic {clean_epic!r} not found under {repo_root}")
+    elif (repo_root / "_eos" / "work").is_dir():
+        resolved_ep = epic_mod.load_epic(repo_root)
+    else:
+        epics = _discover_repo_epics(repo_root)
+        if len(epics) == 1:
+            resolved_ep = epics[0]
+        elif not epics:
+            raise epic_mod.EosError(f"No EOS epics found under {repo_root}")
+        else:
+            names = ", ".join(ep.name for ep in epics[:8])
+            raise epic_mod.EosError(f"Multiple epics exist in {repo_root}; specify 'epic' ({names})")
 
-        norm_target = clean_epic.rstrip("/")
-        for ep in _discover_repo_epics(repo_root):
-            if (
-                ep.name == norm_target
-                or ep.root.name == norm_target
-                or ep.display(ep.root).rstrip("/") == norm_target
-            ):
-                return ep, clean_card
-        raise epic_mod.EosError(f"Epic {clean_epic!r} not found under {repo_root}")
-
-    if (repo_root / "_eos" / "work").is_dir():
-        return epic_mod.load_epic(repo_root), clean_card
-
-    epics = _discover_repo_epics(repo_root)
-    if len(epics) == 1:
-        return epics[0], clean_card
-    if not epics:
-        raise epic_mod.EosError(f"No EOS epics found under {repo_root}")
-    names = ", ".join(ep.name for ep in epics[:8])
-    raise epic_mod.EosError(f"Multiple epics exist in {repo_root}; specify 'epic' ({names})")
+    if clean_card is not None:
+        clean_card = _validate_safe_card_id(resolved_ep, clean_card)
+    return resolved_ep, clean_card
 
 
 def _fence_inbox_entry(entry: dict[str, Any], sec_ctx: dict[str, Any]) -> dict[str, Any]:
     out = dict(entry)
+    out.pop("raw_message", None)
     if not sec_ctx["multi_user"]:
         return out
     author = str(entry.get("author") or "").strip()
-    tier = str(
-        entry.get("trust_tier")
-        or eos_security.compute_trust_tier(author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"])
+    is_local_source = str(entry.get("source") or "").strip().lower() == "local"
+    tier = eos_security.compute_trust_tier(
+        author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
     )
+    if sec_ctx["strict_authorship"] and not is_local_source and tier == "local_self":
+        tier = "unverified_peer"
     out["trust_tier"] = tier
     if tier != "local_self":
         out["peer_cannot_authorize_execution"] = True
-        out["raw_message"] = str(entry.get("message") or "")
         out["message"] = eos_security.fence_untrusted(
-            out["raw_message"],
+            str(entry.get("message") or ""),
             kind="inbox_content",
             author=author,
             trust_tier=tier,
@@ -472,13 +542,17 @@ def _resolve_local_control_actor(repo_root: Path, requested_by: str | None) -> s
     if not sec_ctx["multi_user"]:
         return clean_by or "owner"
     local_handle = sec_ctx["local_handle"]
+    if not local_handle:
+        raise eos_board.BoardPolicyError(
+            "Local identity handle is not configured in multi_user mode; cannot execute control action"
+        )
     if not clean_by or clean_by.lower() == "owner":
-        return local_handle or "owner"
-    if local_handle and clean_by.lower() != local_handle.lower():
+        return local_handle
+    if clean_by.lower() != local_handle.lower():
         raise eos_board.BoardPolicyError(
             f"Actor {clean_by!r} does not match local identity {local_handle!r} in multi_user mode"
         )
-    return clean_by
+    return local_handle
 
 
 def _check_new_card_pause_gate(repo_root: Path, action_label: str) -> None:
@@ -763,6 +837,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
         raise ValueError("query must not be empty")
     scope = str(args.get("scope") or "all")
     epic_filter = str(args.get("epic") or "").strip() or None
+    exclude_private = bool(args.get("exclude_private", False))
     include_archive = bool(args.get("include_archive", True))
     limit = int(args.get("limit") or 20)
     terms = [t for t in re.findall(r"[a-z0-9_./:-]+", query.lower()) if t]
@@ -774,6 +849,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
         snap = streams_mod.collect_repo_snapshot(
             server.repo_root,
             config_path=_resolve_repo_cfg_path(server.repo_root),
+            exclude_private=exclude_private,
             epic_mod=epic_mod,
             lite=True,
         )
@@ -788,6 +864,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             )
 
         if scope in ("all", "cards"):
+            epics_by_name = {ep.name: ep for ep in _discover_repo_epics(server.repo_root)}
             card_hits: list[dict[str, Any]] = []
             for it in snap.get("items") or []:
                 if not _matches_epic(it):
@@ -797,8 +874,25 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                     for k in ("uid", "id", "title", "status", "lane", "tags", "owner", "agent", "contact", "org")
                 ).lower()
                 if terms and all(t in hay for t in terms):
-                    tier = str(it.get("trust_tier") or "local_self")
                     author = str(it.get("created_by") or "")
+                    tier = "local_self"
+                    if sec_ctx["multi_user"]:
+                        ep_obj = epics_by_name.get(str(it.get("epic_id") or ""))
+                        cid_str = str(it.get("id") or "")
+                        if ep_obj is not None and cid_str and epic_mod.CARD_ID_RE.match(cid_str):
+                            c_path = ep_obj.work / f"{cid_str}.md"
+                            if c_path.is_file():
+                                parsed_c = epic_mod.parse_card(c_path)
+                                if not parsed_c.error:
+                                    tier, author, _, _ = _compute_card_trust(
+                                        parsed_c, ep_obj, server.repo_root, sec_ctx
+                                    )
+                        else:
+                            tier = eos_security.compute_trust_tier(
+                                author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+                            )
+                            if sec_ctx["strict_authorship"] and tier == "local_self":
+                                tier = "unverified_peer"
                     title_val = (
                         eos_security.fence_untrusted(
                             str(it.get("title") or ""),
@@ -834,16 +928,35 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                     str(d.get(k) or "") for k in ("uid", "id", "title", "decision", "rationale")
                 ).lower()
                 if terms and all(t in hay for t in terms):
-                    dec_hits.append(
-                        {
-                            "uid": d.get("uid"),
-                            "epic": d.get("epic_id"),
-                            "id": d.get("id"),
-                            "title": d.get("title"),
-                            "by": d.get("by"),
-                            "decision": d.get("decision"),
-                        }
-                    )
+                    d_author = str(d.get("by") or "").strip()
+                    d_tier = "local_self"
+                    if sec_ctx["multi_user"]:
+                        d_tier = eos_security.compute_trust_tier(
+                            d_author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+                        )
+                        if sec_ctx["strict_authorship"] and d_tier == "local_self":
+                            d_tier = "unverified_peer"
+                    d_title = str(d.get("title") or "")
+                    d_body = str(d.get("decision") or "")
+                    if d_tier != "local_self":
+                        d_title = eos_security.fence_untrusted(
+                            d_title, kind="decision_content", author=d_author, trust_tier=d_tier
+                        )
+                        d_body = eos_security.fence_untrusted(
+                            d_body, kind="decision_content", author=d_author, trust_tier=d_tier
+                        )
+                    dec_row: dict[str, Any] = {
+                        "uid": d.get("uid"),
+                        "epic": d.get("epic_id"),
+                        "id": d.get("id"),
+                        "title": d_title,
+                        "by": d.get("by"),
+                        "decision": d_body,
+                        "trust_tier": d_tier,
+                    }
+                    if d_tier != "local_self":
+                        dec_row["peer_cannot_authorize_execution"] = True
+                    dec_hits.append(dec_row)
                     if len(dec_hits) >= limit:
                         break
             results["decisions"] = dec_hits
@@ -863,12 +976,14 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             results["inbox"] = inbox_hits
 
     if scope in ("all", "board"):
-        results["board"] = eos_board.search_messages(
-            server.repo_root,
-            query,
-            include_archive=include_archive,
-            limit=limit,
-            fence=True,
+        results["board"] = _strip_raw_messages(
+            eos_board.search_messages(
+                server.repo_root,
+                query,
+                include_archive=include_archive,
+                limit=limit,
+                fence=True,
+            )
         )
 
     return results
@@ -878,27 +993,89 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     message_limit = int(args.get("message_limit") or 50)
     for_agent = str(args.get("for_agent") or "").strip() or None
     unread_only = bool(args.get("unread_only", False))
+    sec_ctx = _security_context(server.repo_root)
 
     snap = eos_board.collect_board_snapshot(server.repo_root, message_limit=message_limit)
-    fenced_messages = eos_board.read_messages(
-        server.repo_root,
-        for_agent=for_agent,
-        unread_only=unread_only,
-        limit=message_limit,
-        fence=True,
+    fenced_messages = _strip_raw_messages(
+        eos_board.read_messages(
+            server.repo_root,
+            for_agent=for_agent,
+            unread_only=unread_only,
+            limit=message_limit,
+            fence=True,
+        )
     )
     snap["messages"] = fenced_messages
     snap["messages_fenced"] = True
+
+    def _peer_tier(author_val: str) -> str:
+        if not sec_ctx["multi_user"]:
+            return "local_self"
+        return eos_security.compute_trust_tier(
+            author_val or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+        )
+
+    # Fence moderation_queue pending peer messages
+    mod_out: list[dict[str, Any]] = []
+    for item in snap.get("moderation_queue") or []:
+        if not isinstance(item, dict):
+            continue
+        row = _strip_raw_messages(dict(item))
+        author = str(row.get("user") or row.get("from_agent") or "")
+        tier = _peer_tier(author)
+        row["trust_tier"] = tier
+        if tier != "local_self":
+            row["peer_cannot_authorize_execution"] = True
+            if isinstance(row.get("message"), str) and row["message"]:
+                row["message"] = eos_security.fence_untrusted(
+                    row["message"], kind="peer_content", author=author, trust_tier=tier
+                )
+        mod_out.append(row)
+    snap["moderation_queue"] = mod_out
+
+    # Fence peer presence / recently_completed notes
+    for pres_key in ("presence", "recently_completed"):
+        pres_out: list[dict[str, Any]] = []
+        for item in snap.get(pres_key) or []:
+            if not isinstance(item, dict):
+                continue
+            row = dict(item)
+            author = str(row.get("user") or row.get("agent") or "")
+            tier = _peer_tier(author)
+            if tier != "local_self" and isinstance(row.get("note"), str) and row["note"]:
+                row["peer_cannot_authorize_execution"] = True
+                row["note"] = eos_security.fence_untrusted(
+                    row["note"], kind="peer_content", author=author, trust_tier=tier
+                )
+            pres_out.append(row)
+        snap[pres_key] = pres_out
+
+    # Fence peer reservation reasons
+    res_out: list[dict[str, Any]] = []
+    for item in snap.get("reservations") or []:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        author = str(row.get("user") or row.get("agent") or "")
+        tier = _peer_tier(author)
+        if tier != "local_self" and isinstance(row.get("reason"), str) and row["reason"]:
+            row["peer_cannot_authorize_execution"] = True
+            row["reason"] = eos_security.fence_untrusted(
+                row["reason"], kind="peer_content", author=author, trust_tier=tier
+            )
+        res_out.append(row)
+    snap["reservations"] = res_out
 
     att_items = []
     for item in snap.get("human_attention_items") or []:
         if not isinstance(item, dict):
             continue
-        row = dict(item)
-        tier = str(row.get("trust_tier") or "local_self")
+        row = _strip_raw_messages(dict(item))
+        author = str(row.get("author") or row.get("user") or row.get("from_agent") or "")
+        tier = _peer_tier(author)
+        row["trust_tier"] = tier
         if tier != "local_self":
             row["peer_cannot_authorize_execution"] = True
-            author = str(row.get("author") or row.get("from_agent") or "")
             for field_name in ("message", "summary", "text"):
                 if isinstance(row.get(field_name), str) and row[field_name]:
                     row[field_name] = eos_security.fence_untrusted(
@@ -909,7 +1086,7 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                     )
         att_items.append(row)
     snap["human_attention_items"] = att_items
-    return snap
+    return _strip_raw_messages(snap)
 
 
 def _tool_verify_repo(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -981,6 +1158,21 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     _check_new_card_pause_gate(server.repo_root, f"create card {card_id}")
+    safe_owns = _validate_repo_relative_paths(args.get("owns_paths"), field_name="owns_paths")
+    sec_ctx = _security_context(server.repo_root)
+    prot_hits, risk_hits = eos_trust.check_peer_card_safety(
+        {"title": args["title"], "owns_paths": safe_owns or []},
+        str(args.get("scope") or ""),
+        protected_paths=sec_ctx["protected_paths"],
+    )
+    if prot_hits or risk_hits:
+        raise eos_trust.DangerousCardError(
+            f"{ep.name}/{card_id}",
+            protected_hits=prot_hits,
+            risk_hits=risk_hits,
+            epic_hint=ep.display(ep.root),
+            card_id=card_id,
+        )
     path = epic_mod.new_card(
         ep,
         card_id,
@@ -999,10 +1191,11 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
         tags=args.get("tags"),
         kind=args.get("kind"),
         severity=args.get("severity"),
-        owns_paths=args.get("owns_paths"),
+        owns_paths=safe_owns,
         related=args.get("related"),
         priority=args.get("priority"),
         insert_position=args.get("insert_position"),
+        auto_approve_dangerous=False,
     )
     return {
         "ok": True,
@@ -1016,6 +1209,21 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     raw_cid = args.get("card_id")
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=raw_cid)
     _check_new_card_pause_gate(server.repo_root, f"create bug {card_id or 'BUG'}")
+    safe_owns = _validate_repo_relative_paths(args.get("owns_paths"), field_name="owns_paths")
+    sec_ctx = _security_context(server.repo_root)
+    prot_hits, risk_hits = eos_trust.check_peer_card_safety(
+        {"title": args["title"], "owns_paths": safe_owns or []},
+        str(args.get("scope") or ""),
+        protected_paths=sec_ctx["protected_paths"],
+    )
+    if prot_hits or risk_hits:
+        raise eos_trust.DangerousCardError(
+            f"{ep.name}/{card_id or 'BUG'}",
+            protected_hits=prot_hits,
+            risk_hits=risk_hits,
+            epic_hint=ep.display(ep.root),
+            card_id=card_id or "BUG",
+        )
     severity = str(args.get("severity") or "P1")
     stage = str(args.get("stage") or "BUG")
     status = str(args.get("status") or "todo")
@@ -1047,11 +1255,12 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             tags=args.get("tags"),
             kind="bug",
             severity=severity,
-            owns_paths=args.get("owns_paths"),
+            owns_paths=safe_owns,
             related=args.get("related"),
             priority=args.get("priority"),
             insert_position=args.get("insert_position"),
             _locked=True,
+            auto_approve_dangerous=False,
         )
         actual_id = epic_mod.parse_card(path).id
     return {
@@ -1102,6 +1311,11 @@ def _tool_inbox_ack(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
 
 def _tool_board_post(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     from_agent = str(args.get("from_agent") or "").strip() or server.agent
+    if from_agent.lstrip("@").lower() in ("owner", "leader", "human", "human_owner"):
+        raise eos_board.BoardPolicyError(
+            f"MCP agents cannot spoof reserved human sender handle {from_agent!r}"
+        )
+    safe_paths = _validate_repo_relative_paths(args.get("paths"), field_name="paths")
     auto_tool, auto_sid = epic_mod.detect_agent_session()
     entry = eos_board.post_message(
         server.repo_root,
@@ -1115,11 +1329,12 @@ def _tool_board_post(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
         session_id=auto_sid,
         epic=args.get("epic"),
         card=args.get("card"),
-        paths=args.get("paths"),
+        paths=safe_paths,
         presence_status="released" if args.get("done") else None,
         priority=args.get("priority"),
+        sender_type="agent",
     )
-    return {"ok": True, "message": entry}
+    return {"ok": True, "message": _strip_raw_messages(entry)}
 
 
 def _tool_pause(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -1173,15 +1388,17 @@ def _tool_claim(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     eff_agent = str(args.get("agent") or "").strip() or server.agent
+    safe_owns = _validate_repo_relative_paths(args.get("owns_paths"), field_name="owns_paths")
+    safe_wt = _validate_worktree_arg(server.repo_root, args.get("worktree"), field_name="worktree")
     # Zero-trust non-bypassability: override_quota and accept_remote_card are ALWAYS False over MCP.
     updated_path = epic_mod.claim_card(
         ep,
         card_id,
         agent=eff_agent,
         note=str(args.get("note") or "Claimed for execution"),
-        worktree=args.get("worktree"),
+        worktree=safe_wt,
         branch=args.get("branch"),
-        owns_paths=args.get("owns_paths") or None,
+        owns_paths=safe_owns or None,
         strict_paths=bool(args.get("strict_paths", False)),
         allow_overlap=bool(args.get("allow_overlap", False)),
         override_capacity=bool(args.get("override_capacity", False)),
@@ -1209,6 +1426,9 @@ def _tool_release(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     eff_agent = str(args.get("agent") or "").strip() or server.agent
+    safe_accept_wt = _validate_worktree_arg(
+        server.repo_root, args.get("accept_worktree"), field_name="accept_worktree"
+    )
     updated_path = epic_mod.release_card(
         ep,
         card_id,
@@ -1216,7 +1436,7 @@ def _tool_release(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
         agent=eff_agent,
         note=str(args.get("note") or "Released card"),
         clear_worktree=bool(args.get("clear_worktree", False)),
-        accept_worktree=args.get("accept_worktree"),
+        accept_worktree=safe_accept_wt,
         force=bool(args.get("force", False)),
         expected_claim_epoch=args.get("expected_claim_epoch"),
     )
@@ -1288,6 +1508,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                         "description": "Search scope (default: all).",
                     },
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude gitignored private streams (default: false)."},
                     "include_archive": {"type": "boolean", "description": "Include archived board messages (default: true)."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Max results per scope (default: 20)."},
                 },
@@ -1857,6 +2078,12 @@ class EosMcpServer:
 
         has_id = "id" in request
         req_id = request.get("id")
+        if has_id and (isinstance(req_id, (bool, dict, list)) or (req_id is not None and not isinstance(req_id, (int, str)))):
+            return {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 'id' type (must be string, integer, or null)"},
+            }
         method = request.get("method")
         if not isinstance(method, str) or not method:
             if not has_id:
@@ -1953,18 +2180,25 @@ class _JsonRpcError(Exception):
         self.message = message
 
 
+MAX_MCP_MESSAGE_BYTES = 4 * 1024 * 1024
+MAX_MCP_HEADER_LINES = 32
+
+
 def _read_next_jsonrpc_message(stream: Any) -> tuple[bool, Any, str | None]:
-    """Read one JSON-RPC message (line-delimited or Content-Length framed).
+    """Read one JSON-RPC message (line-delimited or Content-Length framed) with strict size bounds.
 
     Returns ``(has_message, parsed_obj, parse_error_msg)``.
     When EOF is reached before any content, returns ``(False, None, None)``.
     """
     is_bytes = False
     while True:
-        raw_line = stream.readline()
+        raw_line = stream.readline(MAX_MCP_MESSAGE_BYTES + 1)
         if raw_line == b"" or raw_line == "":
             return (False, None, None)
         is_bytes = isinstance(raw_line, (bytes, bytearray))
+        line_bytes = len(raw_line) if is_bytes else len(str(raw_line).encode("utf-8"))
+        if line_bytes > MAX_MCP_MESSAGE_BYTES:
+            return (True, None, f"Parse error: message exceeds maximum size ({MAX_MCP_MESSAGE_BYTES} bytes)")
         text_line = raw_line.decode("utf-8", errors="replace") if is_bytes else str(raw_line)
         stripped = text_line.strip()
         if not stripped:
@@ -1982,10 +2216,12 @@ def _read_next_jsonrpc_message(stream: Any) -> tuple[bool, Any, str | None]:
     headers: list[str] = [stripped]
     content_length: int | None = None
     while True:
+        if len(headers) > MAX_MCP_HEADER_LINES:
+            return (True, None, f"Parse error: too many framing headers (max {MAX_MCP_HEADER_LINES})")
         m = _HEADER_LENGTH_RE.match(headers[-1])
         if m:
             content_length = int(m.group(1))
-        next_raw = stream.readline()
+        next_raw = stream.readline(8192)
         if next_raw == b"" or next_raw == "":
             break
         next_text = (
@@ -1999,19 +2235,25 @@ def _read_next_jsonrpc_message(stream: Any) -> tuple[bool, Any, str | None]:
 
     if content_length is None:
         return (True, None, f"Parse error: expected JSON or Content-Length header, got {stripped!r}")
-    if content_length <= 0:
-        return (True, None, f"Parse error: invalid Content-Length {content_length}")
+    if content_length <= 0 or content_length > MAX_MCP_MESSAGE_BYTES:
+        return (True, None, f"Parse error: invalid Content-Length {content_length} (max {MAX_MCP_MESSAGE_BYTES})")
 
-    payload_raw = stream.read(content_length)
-    if payload_raw is None:
-        return (True, None, "Parse error: unexpected EOF reading Content-Length body")
-    payload_text = (
-        payload_raw.decode("utf-8", errors="replace")
-        if isinstance(payload_raw, (bytes, bytearray))
-        else str(payload_raw)
-    )
-    if len(payload_raw) < content_length:
-        return (True, None, "Parse error: truncated Content-Length body")
+    if is_bytes:
+        payload_raw = stream.read(content_length)
+        if payload_raw is None or len(payload_raw) < content_length:
+            return (True, None, "Parse error: truncated Content-Length body")
+        payload_text = payload_raw.decode("utf-8", errors="replace")
+    else:
+        # Read exact UTF-8 byte count on text streams
+        chunks: list[str] = []
+        bytes_read = 0
+        while bytes_read < content_length:
+            ch = stream.read(1)
+            if not ch:
+                return (True, None, "Parse error: truncated Content-Length body")
+            chunks.append(ch)
+            bytes_read += len(ch.encode("utf-8"))
+        payload_text = "".join(chunks)
     try:
         return (True, json.loads(payload_text), None)
     except json.JSONDecodeError as exc:

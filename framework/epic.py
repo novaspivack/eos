@@ -2374,7 +2374,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              priority: int | None = None,
              insert_position: str | None = None,
              handle_suffix: str | bool | None = None,
-             _locked: bool = False) -> Path:
+             _locked: bool = False,
+             auto_approve_dangerous: bool = True) -> Path:
     repo_root = epic.repo_root or epic.root
     eff_cfg = _effective_repo_config(repo_root)
     if created_by is not None and str(created_by).strip():
@@ -2506,8 +2507,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
                             new_sha,
                             approved_by=str(local_ident.get("handle") or resolved_created_by or "").strip(),
                             actor_uid=str(local_ident.get("uid") or "").strip(),
-                            allow_protected_paths=True,
-                            allow_high_risk=True,
+                            allow_protected_paths=bool(auto_approve_dangerous),
+                            allow_high_risk=bool(auto_approve_dangerous),
                         )
         except Exception:
             pass
@@ -5786,9 +5787,13 @@ def add_card_comment_epic(
     if not clean_msg:
         raise EosError("comment message (--message) must not be empty")
 
+    if not CARD_ID_RE.match(str(card_id or "").strip()) or D_ID_RE.match(str(card_id or "").strip()):
+        raise EosError(f"invalid card id {card_id!r}")
     target_epic = resolve_shared_epic_for_claim(epic)
     with epic_lock(target_epic):
-        path = target_epic.work / f"{card_id}.md"
+        path = (target_epic.work / f"{card_id}.md").resolve()
+        if not path.is_relative_to(target_epic.work.resolve()):
+            raise EosError(f"card path for {card_id!r} resolves outside epic work directory")
         if not path.is_file():
             raise EosError(f"no card {card_id} at {target_epic.display(path)}")
         card = parse_card(path)
@@ -6096,7 +6101,24 @@ def build_brief(epic: Epic, card_id: str) -> str:
         team_cfg = eos_config.load_team_config(eff_cfg)
         protected_paths = eos_config.get_protected_paths(eff_cfg)
         local_git_email = eos_config._read_git_email(repo_root)
-        if _author_matches_local(card_author, local_id, team_cfg, local_git_email=local_git_email):
+        trust_pol_brief = eos_trust.load_local_trust_policy(repo_root)
+        strict_brief = bool(
+            trust_pol_brief.get("joined_multi_user") is True
+            or bool(team_cfg.get("require_signed_board"))
+        )
+        local_uid_brief = str(local_id.get("uid") or "").strip()
+        if strict_brief:
+            brief_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
+            approved_brief = eos_security.is_card_approved(
+                repo_root, f"{epic.name}/{card.id}", brief_sha, actor_uid=local_uid_brief
+            )
+            if approved_brief and _author_matches_local(card_author, local_id, team_cfg, local_git_email=local_git_email):
+                card_tier = "local_self"
+            else:
+                card_tier = eos_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
+                if card_tier == "local_self" and not approved_brief:
+                    card_tier = "unverified_peer"
+        elif _author_matches_local(card_author, local_id, team_cfg, local_git_email=local_git_email):
             card_tier = "local_self"
         else:
             card_tier = eos_security.compute_trust_tier(card_author or None, local_handle, team_cfg)
