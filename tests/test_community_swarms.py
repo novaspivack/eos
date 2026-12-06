@@ -670,3 +670,59 @@ def test_cli_community_and_export_public_roundtrip(tmp_path: Path) -> None:
     assert Path(exp_data["status_path"]).is_file()
     assert Path(exp_data["widget_path"]).is_file()
     assert Path(exp_data["embed_path"]).is_file()
+
+
+def test_p1_6_p1_11_p2_13_public_module_schema_leader_leave_and_widget_csp(tmp_path: Path) -> None:
+    # P1-6: _extract_public_lean_burndown & _extract_public_experiment_leaderboard match real module schemas + filter private
+    lean_proj = {
+        "summary": {"sorry_count": 3, "proved_decls": 7, "total_decls": 10},
+        "sorry_burndown": [{"file": "Proofs/A.lean", "sorry_count": 3, "proved_decls": 7, "total_decls": 10}],
+    }
+    lean_pub = eos_site._extract_public_lean_burndown({"lean": lean_proj})
+    assert lean_pub["available"] is True
+    assert lean_pub["total_sorrys"] == 3 and lean_pub["proved_count"] == 7 and lean_pub["theorems_total"] == 10
+    assert len(lean_pub["modules"]) == 1 and lean_pub["modules"][0]["proved_count"] == 7
+
+    exp_proj = {
+        "leaderboard": [
+            {"epic": "EPIC_001_PUB", "card_id": "EXP-01", "title": "Public", "metric_name": "loss", "metric_direction": "min", "candidate_value": 0.2},
+            {"epic": "EPIC_002_PRV", "card_id": "EXP-02", "title": "Secret", "metric_name": "loss", "metric_direction": "min", "candidate_value": 0.1},
+        ]
+    }
+    exp_pub = eos_site._extract_public_experiment_leaderboard(
+        {"experiments": exp_proj},
+        public_uids={"EPIC_001_PUB/EXP-01"},
+        excluded_epic_ids={"EPIC_002_PRV"},
+    )
+    assert exp_pub["metric_name"] == "loss" and exp_pub["metric_direction"] == "min"
+    assert [e["card_id"] for e in exp_pub["entries"]] == ["EXP-01"]
+
+    # P1-11: leader cannot leave without transferring leadership; comma-separated allowed_signers pruned cleanly
+    repo = _make_community_repo(tmp_path, "leave_hardening")
+    with pytest.raises(eos_community.CommunityPolicyError, match="transferring leadership"):
+        eos_community.leave_team(repo, by_handle="alice", reason="oops")
+
+    # Switch local identity to member bob with comma-separated allowed_signers principal
+    signers = repo / "eos" / "allowed_signers"
+    signers.write_text(
+        "alice,bob ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\n",
+        encoding="utf-8",
+    )
+    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
+    (repo / ".eos-local" / "identity.json").write_text(
+        json.dumps({"uid": "bob", "handle": "bob", "role": "member"}),
+        encoding="utf-8",
+    )
+    eos_board.register_user_handle(repo, "bob", uid="bob", role="member")
+    res_leave = eos_community.leave_team(repo, by_handle="bob", reason="done")
+    assert res_leave["allowed_signers_updated"] is True
+    after_signers = signers.read_text(encoding="utf-8")
+    assert "alice ssh-ed25519" in after_signers and "bob" not in after_signers
+    reg = eos_board.load_user_registry(repo)
+    assert reg["users"]["bob"].get("revoked") is True
+
+    # P2-13: embed.html has CSP meta tag and eos-widget.js rejects blob: / https:host in validateStatusUrl
+    embed_html = (FRAMEWORK / "site_assets" / "embed.html").read_text(encoding="utf-8")
+    assert 'http-equiv="Content-Security-Policy"' in embed_html
+    widget_js = (FRAMEWORK / "site_assets" / "eos-widget.js").read_text(encoding="utf-8")
+    assert "/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)" in widget_js

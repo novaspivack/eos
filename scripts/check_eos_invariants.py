@@ -267,8 +267,8 @@ def check_dangerous_apis(errors: list[str]) -> None:
 
 
 def check_lock_ordering(errors: list[str]) -> None:
-    """Forbid nested epic_lock() and board_lock() context managers in either order."""
-    framework_dir = REPO_ROOT / "framework"
+    """Forbid nested epic_lock() and board_lock() context managers in either order across framework/ and modules/."""
+    scan_dirs = [REPO_ROOT / "framework", REPO_ROOT / "modules"]
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
         expr = withitem.context_expr
@@ -280,30 +280,35 @@ def check_lock_ordering(errors: list[str]) -> None:
             return name
         return None
 
-    for py_file in sorted(framework_dir.rglob("*.py")):
-        rel = _rel(py_file)
-        tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+    for base_dir in scan_dirs:
+        if not base_dir.is_dir():
+            continue
+        for py_file in sorted(base_dir.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = _rel(py_file)
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
 
-        class LockVisitor(ast.NodeVisitor):
-            def __init__(self) -> None:
-                self.active_locks: list[str] = []
+            class LockVisitor(ast.NodeVisitor):
+                def __init__(self) -> None:
+                    self.active_locks: list[str] = []
 
-            def visit_With(self, node: ast.With) -> None:
-                entered: list[str] = []
-                for item in node.items:
-                    lk = _lock_kind(item)
-                    if lk:
-                        if self.active_locks and any(prev != lk for prev in self.active_locks):
-                            errors.append(
-                                f"Nested cross-lock ({' -> '.join(self.active_locks)} -> {lk}) in {rel}:{node.lineno}"
-                            )
-                        entered.append(lk)
-                        self.active_locks.append(lk)
-                self.generic_visit(node)
-                for _ in entered:
-                    self.active_locks.pop()
+                def visit_With(self, node: ast.With) -> None:
+                    entered: list[str] = []
+                    for item in node.items:
+                        lk = _lock_kind(item)
+                        if lk:
+                            if self.active_locks and any(prev != lk for prev in self.active_locks):
+                                errors.append(
+                                    f"Nested cross-lock ({' -> '.join(self.active_locks)} -> {lk}) in {rel}:{node.lineno}"
+                                )
+                            entered.append(lk)
+                            self.active_locks.append(lk)
+                    self.generic_visit(node)
+                    for _ in entered:
+                        self.active_locks.pop()
 
-        LockVisitor().visit(tree)
+            LockVisitor().visit(tree)
 
 
 def check_site_assets(errors: list[str]) -> None:

@@ -1016,6 +1016,13 @@ def leave_team(
     if not local_handle:
         raise CommunityPolicyError("No active local identity handle found")
 
+    if team_cfg["mode"] == "multi_user":
+        leader_tok = str(team_cfg.get("leader") or "").strip().lower()
+        if local_role == "leader" or (leader_tok and leader_tok in {local_handle.lower(), local_uid.lower()}):
+            raise CommunityPolicyError(
+                f"Team leader {local_handle!r} cannot leave in multi_user mode without transferring leadership first"
+            )
+
     if by_handle is not None and str(by_handle).strip():
         requested = str(by_handle).strip().lstrip("@").lower()
         if requested != local_handle.lower() and (not local_uid or requested != local_uid.lower()):
@@ -1122,15 +1129,39 @@ def leave_team(
             for line in signers_path.read_text(encoding="utf-8", errors="replace").splitlines():
                 stripped = line.strip()
                 if stripped and not stripped.startswith("#"):
-                    principal_tok = stripped.split(None, 1)[0].strip().lower()
-                    if principal_tok in leave_tokens:
+                    parts_line = stripped.split(None, 1)
+                    principals_col = parts_line[0]
+                    rest_col = parts_line[1] if len(parts_line) > 1 else ""
+                    principals = [p.strip() for p in principals_col.split(",") if p.strip()]
+                    remaining = [p for p in principals if p.lower() not in leave_tokens]
+                    if len(remaining) != len(principals):
                         removed_signer = True
+                        if remaining:
+                            kept_lines.append(f"{','.join(remaining)} {rest_col}".rstrip())
                         continue
                 kept_lines.append(line)
             if removed_signer:
                 text_out = ("\n".join(kept_lines) + "\n") if kept_lines else ""
                 atomic_write_text(signers_path, text_out, encoding="utf-8")
                 allowed_signers_updated = True
+
+        # Mark departing user inactive/revoked in users.json & control.json revoked_members
+        reg = eos_board._load_user_registry_unlocked(bdir)
+        users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
+        reg_dirty = False
+        for _uk, urec in users_map.items():
+            if not isinstance(urec, dict):
+                continue
+            if any(
+                str(urec.get(f) or "").strip().lower() in leave_tokens
+                for f in ("uid", "handle")
+            ):
+                urec["status"] = "left"
+                urec["revoked"] = True
+                urec["left_at"] = now_str
+                reg_dirty = True
+        if reg_dirty:
+            eos_board._save_user_registry_unlocked(bdir, reg)
 
         # Record voluntary departure in control.json without elevating authority
         ctrl = eos_board._load_control_unlocked(bdir)
@@ -1148,6 +1179,20 @@ def leave_team(
             }
         )
         ctrl["left_members"] = left_list
+        revoked_list = [
+            entry
+            for entry in (ctrl.get("revoked_members") or [])
+            if isinstance(entry, dict) and str(entry.get("handle") or "").strip().lower() != local_handle.lower()
+        ]
+        revoked_list.append(
+            {
+                "uid": local_uid,
+                "handle": local_handle,
+                "revoked_at": now_str,
+                "reason": f"voluntary_leave: {clean_reason}",
+            }
+        )
+        ctrl["revoked_members"] = revoked_list
         ctrl["updated_at"] = now_str
         eos_board._save_control_unlocked(bdir, ctrl)
 

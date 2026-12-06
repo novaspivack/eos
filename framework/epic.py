@@ -144,6 +144,11 @@ FRONT_MATTER_ORDER = (
 
 PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not restate the design.>"
 PLACEHOLDER_ACCEPTANCE = "<What 'done' means for this card, checkably.>"
+PLACEHOLDER_KEY_FACTS = "<Numbers, commits, paths, agent ids this work depends on or produced.>"
+_EXTRA_META_FORBIDDEN_KEYS = frozenset({
+    "id", "created_by", "agent", "claim_epoch", "claimed_at", "owner_pid",
+    "session_tool", "session_id", "chat_title", "worktree", "branch", "started",
+})
 
 REQUIRED_EOS_FILES = ("EPIC.md", "DECISIONS.md", "STATE.md")
 STATE_SOFT_LINE_WARNING_THRESHOLD = 250
@@ -333,16 +338,17 @@ def _effective_moved_to_re(repo_root: Path | None = None) -> re.Pattern[str]:
         return MOVED_TO_RE
 
 
-def card_sort_key(card_id: str, stage: str | None = None) -> tuple[Any, ...]:
-    eff_stages = _effective_stages()
+def card_sort_key(card_id: str, stage: str | None = None, *, repo_root: Path | None = None) -> tuple[Any, ...]:
+    eff_stages = _effective_stages(repo_root)
     st = stage if stage in eff_stages else card_id.split("-", 1)[0]
     rank = eff_stages.index(st) if st in eff_stages else len(eff_stages)
     return (rank, natural_key(card_id))
 
 
-def is_ledger_card(card: "Card") -> bool:
+def is_ledger_card(card: "Card", *, repo_root: Path | None = None) -> bool:
     """A standing ledger card (stage PAP/CRM/IDE/WCH/NOT or module EXTRA_LEDGER_STAGES): never part of work queue."""
-    return card.stage in _effective_ledger_stages()
+    rr = repo_root or (find_repo_root(card.path) if getattr(card, "path", None) else None)
+    return card.stage in _effective_ledger_stages(rr)
 
 
 def work_cards(cards: "dict[str, Card]") -> "dict[str, Card]":
@@ -2363,7 +2369,7 @@ def card_text(meta: dict[str, Any], body_scope: str = "") -> str:
         "", f"# {meta['id']} — {meta['title']}", "",
         "## Scope", "", body_scope or PLACEHOLDER_SCOPE, "",
         "## Acceptance", "", PLACEHOLDER_ACCEPTANCE, "",
-        "## Key facts", "", "<Numbers, commits, paths, agent ids this work depends on or produced.>", "",
+        "## Key facts", "", PLACEHOLDER_KEY_FACTS, "",
         "## History", "", f"- {stamp} — created ({meta['status']}).", "",
         "## Remaining", "", "<What is left; 'none' when done.>", "",
     ]
@@ -2459,7 +2465,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         raise EosError(f"stage {stage!r} not in {', '.join(eff_stages)}")
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
-    if not title.strip():
+    clean_title = " ".join(str(title or "").splitlines()).strip()
+    if not clean_title:
         raise EosError("--title must not be empty")
     if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
         raise EosError("--priority must be an integer")
@@ -2506,7 +2513,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         if path.exists():
             raise EosError(f"card {card_id} already exists: {epic.display(path)}")
         meta: dict[str, Any] = {
-            "id": card_id, "title": title.strip(), "stage": stage, "lane": lane, "gate": gate, "status": status,
+            "id": card_id, "title": clean_title, "stage": stage, "lane": lane, "gate": gate, "status": status,
             "owner": owner, "depends_on": depends_on or [], "decisions": decisions or [], "spec": spec or [],
             "evidence": evidence or [], "created": today, "updated": today,
         }
@@ -2543,16 +2550,23 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         if question:
             meta["question"] = question
         if extra_meta:
-            allowed_extra = set(OPTIONAL_KEYS) | set(_module_card_schema(repo_root).keys())
+            allowed_extra = (set(OPTIONAL_KEYS) | set(_module_card_schema(repo_root).keys())) - _EXTRA_META_FORBIDDEN_KEYS
             for ek, ev in extra_meta.items():
+                if ek in _EXTRA_META_FORBIDDEN_KEYS:
+                    raise EosError(f"extra_meta cannot override protected runtime/provenance key {ek!r}")
                 if ek in allowed_extra and ev is not None:
                     meta[ek] = ev
-        epic.work.mkdir(parents=True, exist_ok=True)
         rendered_md = card_text(meta, scope)
         if acceptance and str(acceptance).strip():
             rendered_md = rendered_md.replace(PLACEHOLDER_ACCEPTANCE, str(acceptance).strip(), 1)
         if key_facts and str(key_facts).strip():
-            rendered_md = rendered_md.replace("## Key facts\n\n(none yet)", f"## Key facts\n\n{str(key_facts).strip()}", 1)
+            rendered_md = rendered_md.replace(PLACEHOLDER_KEY_FACTS, str(key_facts).strip(), 1)
+        fm_text_chk, body_chk, _ = split_front_matter(rendered_md)
+        parsed_fm_chk = eos_config.yaml_safe_load(fm_text_chk or "") or {}
+        probe_errs = validate_card_schema(Card(path=path, meta=parsed_fm_chk, body=body_chk), repo_root=repo_root)
+        if probe_errs:
+            raise EosError(f"Card {card_id!r} failed schema validation: {'; '.join(probe_errs)}")
+        epic.work.mkdir(parents=True, exist_ok=True)
         atomic_write_text(path, rendered_md, encoding="utf-8")
         # In multi_user mode, record local authorship/approval in gitignored .eos-local/approvals.json
         # so locally-created cards work seamlessly while forged YAML `created_by` on peer cards can never bypass consent/danger gates.
@@ -6712,7 +6726,8 @@ def init_epic(folder: str | Path, epic_id: str, title: str, light: bool = False,
     """Create `_eos/` in an epic folder from the templates. Refuses if `_eos/` exists; never overwrites. Returns the paths written."""
     if not EPIC_ID_RE.match(epic_id):
         raise EosError(f"--id {epic_id!r} is not an epic id like EPIC_912_XYZ (EPIC_<number>_<3 letters or digits>)")
-    if not title.strip():
+    clean_title = " ".join(str(title or "").splitlines()).strip()
+    if not clean_title:
         raise EosError("--title must not be empty")
     root = Path(folder).expanduser().resolve()
     if not eos_config.folder_matches_epic_id(root, epic_id):
@@ -9765,6 +9780,7 @@ def main(argv: list[str] | None = None) -> int:
                 acceptance=tpl_data.get("acceptance") if tpl_data else None,
                 key_facts=tpl_data.get("key_facts") if tpl_data else None,
                 extra_meta=tpl_data.get("extra_meta") if tpl_data else None,
+                auto_approve_dangerous=(tpl_data.get("source") == "builtin") if tpl_data else True,
             )
             print(f"created {epic.display(path)}; run render when done editing")
             return 0

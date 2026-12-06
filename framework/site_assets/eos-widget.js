@@ -78,17 +78,7 @@
     if (raw.length > 2048 || /[\x00-\x1f\x7f]/.test(raw)) {
       return null;
     }
-    var lower = raw.toLowerCase();
-    if (
-      lower.indexOf("javascript:") === 0 ||
-      lower.indexOf("data:") === 0 ||
-      lower.indexOf("vbscript:") === 0 ||
-      lower.indexOf("file:") === 0 ||
-      lower.indexOf("http:") === 0
-    ) {
-      return null;
-    }
-    if (raw.indexOf("://") !== -1 || raw.indexOf("//") === 0) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) || raw.indexOf("//") === 0) {
       return validateApplyUrl(raw);
     }
     return raw;

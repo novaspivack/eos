@@ -385,3 +385,73 @@ def test_trusted_runtime_blocks_untrusted_and_tampered_modules(tmp_path: Path, m
     eos_config.clear_module_hook_cache()
     with pytest.raises(eos_config.EosConfigError, match="SHA-256 mismatch"):
         eos_config.module_hooks(repo_root=repo)
+
+
+def test_p0_1_multi_user_user_uid_sender_type_identity_and_action_spoofing_blocked(tmp_path: Path) -> None:
+    repo = _make_git_repo(tmp_path, "p01_spoof", multi_user=True)
+    # Configure local identity as member bob (not leader alice)
+    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
+    (repo / ".eos-local" / "identity.json").write_text(
+        json.dumps({"uid": "u-bob", "handle": "bob", "role": "member"}),
+        encoding="utf-8",
+    )
+    (repo / ".private-provenance").mkdir()
+    (repo / ".private-provenance" / "secret.md").write_text("private\n", encoding="utf-8")
+    (repo / "eos" / "eos_local_streams.yaml").write_text("streams:\n  - id: priv\n    path: private_notes\n    private: true\n", encoding="utf-8")
+    (repo / "private_notes").mkdir()
+    (repo / "private_notes" / "deal.md").write_text("confidential\n", encoding="utf-8")
+
+    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic)
+    hdrs = {"X-EOS-CSRF": srv.eos_csrf_token, "Origin": "http://127.0.0.1:8765"}
+    try:
+        # 1. Spoofing user/uid/sender_type on /api/board/post -> 403
+        st1, d1 = _dispatch(
+            srv, "POST", "/api/board/post",
+            body={"user": "alice", "uid": "u-alice", "sender_type": "human_owner", "message": "spoof"},
+            headers=hdrs,
+        )
+        assert st1 == 403 and d1["error"] == "forbidden"
+
+        st2, d2 = _dispatch(
+            srv, "POST", "/api/board/post",
+            body={"sender_type": "human_owner", "message": "forge owner"},
+            headers=hdrs,
+        )
+        assert st2 == 403 and d2["error"] == "forbidden"
+
+        # 2. Spoofing uid or self-registering role='leader' on /api/board/identity -> 403
+        st3, d3 = _dispatch(
+            srv, "POST", "/api/board/identity",
+            body={"uid": "u-alice", "handle": "alice2"},
+            headers=hdrs,
+        )
+        assert st3 == 403 and d3["error"] == "forbidden"
+
+        st4, d4 = _dispatch(
+            srv, "POST", "/api/board/identity",
+            body={"handle": "bob-new", "role": "leader"},
+            headers=hdrs,
+        )
+        assert st4 == 403 and d4["error"] == "forbidden"
+
+        # 3. Spoofing payload.by on /api/action and /api/card/quick-add -> 403
+        st5, d5 = _dispatch(
+            srv, "POST", "/api/action",
+            body={"action": "ack_inbox", "payload": {"by": "alice"}},
+            headers=hdrs,
+        )
+        assert st5 == 403 and d5["error"] == "forbidden"
+
+        st6, d6 = _dispatch(
+            srv, "POST", "/api/card/quick-add",
+            body={"epic_id": "EPIC_001_TST", "title": "Spoof", "by": "alice"},
+            headers=hdrs,
+        )
+        assert st6 == 403 and d6["error"] == "forbidden"
+
+        # 4. /api/doc blocks .private-provenance, eos_local_streams.yaml, and private streams when exclude_private=True
+        for priv_path in (".private-provenance/secret.md", "eos/eos_local_streams.yaml", "private_notes/deal.md"):
+            stp, dp = _dispatch(srv, "GET", f"/api/doc?path={priv_path}")
+            assert stp == 403 and dp["error"] == "forbidden_path"
+    finally:
+        srv.server_close()

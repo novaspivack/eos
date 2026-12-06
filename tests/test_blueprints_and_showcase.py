@@ -229,3 +229,38 @@ def test_showcase_deck_zero_cdn_xss_escaping_and_history_mode(tmp_path: Path) ->
     assert rc == 0
     hist_html = out_hist.read_text(encoding="utf-8")
     assert "EPIC_001_TST" in hist_html and "EPIC_002_UIX" in hist_html
+
+
+def test_p1_5_and_p1_7_template_key_facts_extra_meta_guards_and_control_stages(tmp_path: Path) -> None:
+    import eos_control
+
+    eos_config.clear_module_hook_cache()
+    repo, ep_dir = _init_repo(tmp_path, "p15_repo", modules=["experiments"])
+    # Give experiments module EXTRA_STAGES=("EXP",)
+    (repo / "eos" / "modules" / "experiments" / "hooks.py").write_text(
+        'EXTRA_STAGES = ("EXP",)\nCARD_SCHEMA = {"wave": "int", "score": "float"}\n',
+        encoding="utf-8",
+    )
+    eos_config.clear_module_hook_cache()
+    ep = epic.load_epic(ep_dir)
+
+    # P1-5: key_facts placeholder replaced on templates & title newlines stripped
+    rc = epic.main(["new", "S1-01", "--epic", str(ep_dir), "--template", "crucible", "--var", "topic=Core"])
+    assert rc == 0
+    txt = (ep.work / "S1-01.md").read_text(encoding="utf-8")
+    assert "Template: crucible" in txt
+    assert epic.PLACEHOLDER_KEY_FACTS not in txt
+
+    # P1-5: forbidden lock/provenance keys in extra_meta rejected; invalid schema rejected; title newline stripped
+    with pytest.raises(epic.EosError, match="protected runtime/provenance key"):
+        epic.new_card(ep, "S1-02", "Bad", "S1", extra_meta={"created_by": "spoof"})
+    with pytest.raises(epic.EosError, match="failed schema validation"):
+        epic.new_card(ep, "EXP-01", "Bad schema", "EXP", extra_meta={"wave": "not-an-int"})
+    p_clean = epic.new_card(ep, "EXP-02", "Line1\nLine2", "EXP", extra_meta={"wave": 2, "score": 0.42})
+    cards, _ = epic.load_cards(ep)
+    assert "\n" not in cards["EXP-02"].title
+    assert cards["EXP-02"].meta["wave"] == 2 and cards["EXP-02"].meta["score"] == 0.42
+    assert p_clean.is_file()
+
+    # P1-7: eos_control._next_card_id_unlocked honors module EXTRA_STAGES (EXP -> EXP-03, not S1)
+    assert eos_control._next_card_id_unlocked(ep, "EXP", epic, repo_root=repo) == "EXP-03"

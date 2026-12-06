@@ -359,10 +359,15 @@ def _next_card_id_unlocked(
     """Choose the next unused sequential card ID matching ``<STAGE>-NN``, excluding reserved IDs."""
     if cards is None:
         cards, _ = epic_mod.load_cards(epic_obj)
-    prefix = stage_prefix.upper()
-    if prefix not in epic_mod.STAGES:
-        prefix = "S1"
     eff_root = repo_root or getattr(epic_obj, "repo_root", None) or epic_obj.root
+    eff_stages = (
+        epic_mod._effective_stages(Path(eff_root))
+        if hasattr(epic_mod, "_effective_stages")
+        else epic_mod.STAGES
+    )
+    prefix = stage_prefix.upper()
+    if prefix not in eff_stages:
+        prefix = "S1"
     used = set(cards.keys()) | _reserved_card_ids_unlocked(eff_root, epic_obj.name)
     max_num = 0
     pat = re.compile(rf"^{re.escape(prefix)}-(\d+)$")

@@ -45,7 +45,7 @@ class LocalActorError(Exception):
     """Raised when a POST body's actor handle mismatches local_handle in multi_user mode."""
 
 
-_DOC_FORBIDDEN_DIRS = frozenset({".git", ".eos-local", ".eos-board", ".eos-chat"})
+_DOC_FORBIDDEN_DIRS = frozenset({".git", ".eos-local", ".eos-board", ".eos-chat", ".private-provenance"})
 
 
 def _has_symlink_component(path: Path, *, stop_at: Path) -> bool:
@@ -68,7 +68,7 @@ def _is_forbidden_doc_path(rel_parts: tuple[str, ...]) -> bool:
         low = part.lower()
         if part in _DOC_FORBIDDEN_DIRS:
             return True
-        if low == ".env" or low.startswith(".env."):
+        if low == ".env" or low.startswith(".env.") or low == "eos_local_streams.yaml":
             return True
     return False
 
@@ -344,29 +344,52 @@ def _extract_public_lean_burndown(modules_snap: dict[str, Any]) -> dict[str, Any
             "theorems_total": 0,
             "modules": [],
         }
-    raw_mods = lean_raw.get("modules") if isinstance(lean_raw.get("modules"), list) else []
+    summary = lean_raw.get("summary") if isinstance(lean_raw.get("summary"), dict) else {}
+    raw_mods = lean_raw.get("modules")
+    if not isinstance(raw_mods, list):
+        raw_mods = lean_raw.get("sorry_burndown") if isinstance(lean_raw.get("sorry_burndown"), list) else []
     mods_out: list[dict[str, Any]] = []
     for m in raw_mods:
         if not isinstance(m, dict):
             continue
         mods_out.append(
             {
-                "name": str(m.get("name") or m.get("module") or ""),
+                "name": str(m.get("name") or m.get("module") or m.get("file") or ""),
                 "sorry_count": int(m.get("sorry_count") or m.get("sorrys") or 0),
-                "proved_count": int(m.get("proved_count") or 0),
+                "proved_count": int(m.get("proved_count") or m.get("proved_decls") or 0),
                 "total_decls": int(m.get("total_decls") or 0),
             }
         )
+    total_sorrys = int(
+        summary.get("sorry_count")
+        if "sorry_count" in summary
+        else (lean_raw.get("total_sorrys") or lean_raw.get("sorry_count") or 0)
+    )
+    proved_count = int(
+        summary.get("proved_decls")
+        if "proved_decls" in summary
+        else (lean_raw.get("proved_count") or lean_raw.get("theorems_proved") or 0)
+    )
+    theorems_total = int(
+        summary.get("total_decls")
+        if "total_decls" in summary
+        else (lean_raw.get("theorems_total") or lean_raw.get("total_theorems") or 0)
+    )
     return {
         "available": True,
-        "total_sorrys": int(lean_raw.get("total_sorrys") or lean_raw.get("sorry_count") or 0),
-        "proved_count": int(lean_raw.get("proved_count") or lean_raw.get("theorems_proved") or 0),
-        "theorems_total": int(lean_raw.get("theorems_total") or lean_raw.get("total_theorems") or 0),
+        "total_sorrys": total_sorrys,
+        "proved_count": proved_count,
+        "theorems_total": theorems_total,
         "modules": mods_out,
     }
 
 
-def _extract_public_experiment_leaderboard(modules_snap: dict[str, Any]) -> dict[str, Any]:
+def _extract_public_experiment_leaderboard(
+    modules_snap: dict[str, Any],
+    *,
+    public_uids: set[str] | None = None,
+    excluded_epic_ids: set[str] | None = None,
+) -> dict[str, Any]:
     exp_raw = modules_snap.get("experiments")
     if not isinstance(exp_raw, dict):
         return {
@@ -379,14 +402,31 @@ def _extract_public_experiment_leaderboard(modules_snap: dict[str, Any]) -> dict
     if not isinstance(raw_entries, list):
         raw_entries = exp_raw.get("entries") if isinstance(exp_raw.get("entries"), list) else []
     entries_out: list[dict[str, Any]] = []
+    first_metric_name = str(exp_raw.get("metric_name") or "").strip()
+    first_metric_dir = str(exp_raw.get("metric_direction") or "").strip()
     for row in raw_entries:
         if not isinstance(row, dict):
             continue
+        row_epic = str(row.get("epic") or row.get("epic_id") or "").strip()
+        row_cid = str(row.get("card_id") or row.get("id") or "").strip()
+        row_uid = str(row.get("uid") or (f"{row_epic}/{row_cid}" if row_epic and row_cid else "")).strip()
+        if excluded_epic_ids and row_epic and row_epic in excluded_epic_ids:
+            continue
+        if public_uids is not None and row_uid and row_uid not in public_uids:
+            continue
+        m_name = str(row.get("metric_name") or first_metric_name or "").strip()
+        m_dir = str(row.get("metric_direction") or first_metric_dir or "").strip()
+        if m_name and not first_metric_name:
+            first_metric_name = m_name
+        if m_dir and not first_metric_dir:
+            first_metric_dir = m_dir
         entries_out.append(
             {
-                "card_id": str(row.get("card_id") or row.get("id") or ""),
+                "card_id": row_cid,
+                "epic_id": row_epic,
                 "title": str(row.get("title") or ""),
-                "metric_name": str(row.get("metric_name") or exp_raw.get("metric_name") or ""),
+                "metric_name": m_name,
+                "metric_direction": m_dir,
                 "baseline_value": row.get("baseline_value"),
                 "candidate_value": row.get("candidate_value"),
                 "keep_decision": str(row.get("keep_decision") or ""),
@@ -395,8 +435,8 @@ def _extract_public_experiment_leaderboard(modules_snap: dict[str, Any]) -> dict
         )
     return {
         "available": True,
-        "metric_name": str(exp_raw.get("metric_name") or ""),
-        "metric_direction": str(exp_raw.get("metric_direction") or ""),
+        "metric_name": first_metric_name,
+        "metric_direction": first_metric_dir,
         "entries": entries_out,
     }
 
@@ -630,7 +670,11 @@ def export_public_progress(
             "edges": public_edges,
         },
         "lean_sorry_burndown": _extract_public_lean_burndown(modules_snap),
-        "experiment_leaderboard": _extract_public_experiment_leaderboard(modules_snap),
+        "experiment_leaderboard": _extract_public_experiment_leaderboard(
+            modules_snap,
+            public_uids=public_uids,
+            excluded_epic_ids=excluded_epic_ids,
+        ),
     }
 
     hygiene_violations = check_public_secret_hygiene(public_payload, repo_root=resolved_root)
@@ -1311,6 +1355,35 @@ def create_live_server(
                         head_only=head_only,
                     )
                     return
+                if exclude_private:
+                    try:
+                        scfg = eos_config.load_streams_config(
+                            base_config_path=config_path,
+                            extra_config_path=extra_streams_path,
+                            repo_root=resolved_root,
+                        )
+                        for st_entry in scfg.get("streams") or []:
+                            if not isinstance(st_entry, dict) or not st_entry.get("private"):
+                                continue
+                            raw_sp = str(st_entry.get("path") or "").strip()
+                            if not raw_sp:
+                                continue
+                            priv_p = Path(raw_sp).expanduser()
+                            if not priv_p.is_absolute():
+                                priv_p = resolved_root / priv_p
+                            try:
+                                priv_res = priv_p.resolve()
+                            except OSError:
+                                continue
+                            if resolved_doc == priv_res or resolved_doc.is_relative_to(priv_res):
+                                self._send_json(
+                                    403,
+                                    {"error": "forbidden_path", "message": "Access to private stream document refused."},
+                                    head_only=head_only,
+                                )
+                                return
+                    except Exception:
+                        pass
                 if not resolved_doc.is_file():
                     self._send_json(404, {"error": "doc_not_found", "message": "Document file not found."}, head_only=head_only)
                     return
@@ -1623,13 +1696,34 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
-                local_ident, actor_handle = _resolve_local_actor(body, keys=("from_agent", "by", "by_handle"))
-                local_role = str(local_ident.get("role") or "leader").strip().lower()
+                local_ident, actor_handle = _resolve_local_actor(body, keys=("from_agent", "by", "by_handle", "user"))
+                eff_post_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
+                is_mu_post = eos_config.is_multi_user_mode(eff_post_cfg)
+                local_role = str(local_ident.get("role") or ("leader" if not is_mu_post else "unknown")).strip().lower()
+                local_uid_str = str(local_ident.get("uid") or "").strip()
                 default_sender_type = "human_owner" if local_role == "leader" else "human_collaborator"
+                if is_mu_post:
+                    req_uid = str(body.get("uid") or "").strip()
+                    if req_uid and local_uid_str and req_uid.lower() != local_uid_str.lower():
+                        raise LocalActorError(
+                            f"UID {req_uid!r} does not match local identity UID {local_uid_str!r} in multi_user mode."
+                        )
+                    req_sender_type = str(body.get("sender_type") or "").strip()
+                    if req_sender_type and local_role != "leader" and req_sender_type == "human_owner":
+                        raise LocalActorError(
+                            f"Non-leader role {local_role!r} cannot forge sender_type='human_owner' in multi_user mode."
+                        )
+                    eff_user = actor_handle
+                    eff_uid = local_uid_str or None
+                    eff_sender_type = req_sender_type or default_sender_type
+                else:
+                    eff_user = str(body.get("user") or local_ident.get("handle") or actor_handle).strip() or actor_handle
+                    eff_uid = str(body.get("uid") or local_uid_str).strip() or None
+                    eff_sender_type = str(body.get("sender_type") or default_sender_type).strip() or default_sender_type
                 post_kwargs: dict[str, Any] = {
                     "from_agent": actor_handle,
-                    "user": str(body.get("user") or local_ident.get("handle") or actor_handle).strip() or actor_handle,
-                    "uid": str(body.get("uid") or local_ident.get("uid") or "").strip() or None,
+                    "user": eff_user,
+                    "uid": eff_uid,
                     "to": str(body.get("to") or "@all").strip() or "@all",
                     "message": str(body.get("message") or ""),
                     "kind": str(body.get("kind") or "note"),
@@ -1639,7 +1733,7 @@ def create_live_server(
                     "tool": "dashboard",
                     "epic": str(body.get("epic") or "").strip() or None,
                     "card": str(body.get("card") or "").strip() or None,
-                    "sender_type": str(body.get("sender_type") or default_sender_type).strip() or default_sender_type,
+                    "sender_type": eff_sender_type,
                 }
                 if body.get("priority") not in (None, ""):
                     post_kwargs["priority"] = str(body.get("priority")).strip()
@@ -1674,7 +1768,17 @@ def create_live_server(
                 if body is None:
                     return
                 local_ident, actor_handle = _resolve_local_actor(body, keys=("handle", "by", "by_handle"))
-                ack_uid = str(body.get("uid") or local_ident.get("uid") or "").strip()
+                eff_ack_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
+                local_ack_uid = str(local_ident.get("uid") or "").strip()
+                req_ack_uid = str(body.get("uid") or "").strip()
+                if eos_config.is_multi_user_mode(eff_ack_cfg):
+                    if req_ack_uid and local_ack_uid and req_ack_uid.lower() != local_ack_uid.lower():
+                        raise LocalActorError(
+                            f"UID {req_ack_uid!r} does not match local identity UID {local_ack_uid!r} in multi_user mode."
+                        )
+                    ack_uid = local_ack_uid
+                else:
+                    ack_uid = req_ack_uid or local_ack_uid
                 up_to_id = str(body.get("up_to_id") or "").strip() or None
                 try:
                     ack_res = eos_board.ack_human_attention(
@@ -1753,12 +1857,24 @@ def create_live_server(
                 repo_cfg = eos_config.load_repo_config(config_path, repo_root=resolved_root)
                 team_cfg = eos_config.load_team_config(repo_cfg)
                 local_ident = eos_config.resolve_local_identity(resolved_root, repo_cfg)
-                req_uid = str(body.get("uid") or local_ident.get("uid") or "").strip()
+                is_mu_ident = team_cfg.get("mode") == "multi_user"
+                local_uid_id = str(local_ident.get("uid") or "").strip()
+                local_role_id = str(local_ident.get("role") or "member").strip().lower()
+                raw_req_uid = str(body.get("uid") or "").strip()
+                if is_mu_ident and raw_req_uid and local_uid_id and raw_req_uid.lower() != local_uid_id.lower():
+                    raise LocalActorError(
+                        f"Cannot modify another user's identity UID {raw_req_uid!r} (local UID is {local_uid_id!r}) in multi_user mode."
+                    )
+                req_uid = local_uid_id if (is_mu_ident and local_uid_id) else (raw_req_uid or local_uid_id)
                 cur_handle = str(local_ident.get("handle") or "").strip()
                 display_name = str(body.get("display_name") or local_ident.get("display_name") or valid_new).strip() or valid_new
                 role_val = str(body.get("role") or local_ident.get("role") or "member").strip().lower()
                 if role_val not in eos_config.VALID_TEAM_ROLES:
                     role_val = "member"
+                if is_mu_ident and role_val == "leader" and local_role_id != "leader":
+                    raise LocalActorError(
+                        f"Non-leader identity {cur_handle or local_uid_id!r} cannot self-register as role='leader' in multi_user mode."
+                    )
 
                 reg = eos_board.load_user_registry(resolved_root)
                 users_map = reg.get("users") if isinstance(reg.get("users"), dict) else {}
@@ -2310,6 +2426,10 @@ def create_live_server(
                 if body is None:
                     return
                 payload = dict(body)
+                _, qc_actor = _resolve_local_actor(payload, keys=("by", "by_handle", "created_by", "author"))
+                if eos_config.is_multi_user_mode(eos_config.load_repo_config(config_path, repo_root=resolved_root)):
+                    payload["by"] = qc_actor
+                    payload["created_by"] = qc_actor
                 if "priority" in body:
                     payload["priority"] = body.get("priority")
                 if "insert_position" in body:
@@ -2344,13 +2464,24 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
+                action_payload = dict(body.get("payload")) if isinstance(body.get("payload"), dict) else {}
+                _, act_actor = _resolve_local_actor(action_payload, keys=("by", "by_handle", "from_agent", "author", "created_by"))
+                if eos_config.is_multi_user_mode(eos_config.load_repo_config(config_path, repo_root=resolved_root)):
+                    if "by" in action_payload or "by_handle" in action_payload:
+                        action_payload["by"] = act_actor
+                    if "by_handle" in action_payload:
+                        action_payload["by_handle"] = act_actor
+                    if "from_agent" in action_payload:
+                        action_payload["from_agent"] = act_actor
+                    if "author" in action_payload:
+                        action_payload["author"] = act_actor
                 snap = _get_snapshot(force=True)
                 try:
                     result = eos_control.execute_action(
                         repo_root,
                         snap,
                         str(body.get("action") or ""),
-                        body.get("payload") if isinstance(body.get("payload"), dict) else {},
+                        action_payload,
                         epic_mod=epic_mod,
                     )
                 except eos_control.ControlError as exc:

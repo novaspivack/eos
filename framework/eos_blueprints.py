@@ -249,6 +249,7 @@ def render_card_from_template(
 
     out: dict[str, Any] = {
         "template": tpl.get("name", template_name),
+        "source": str(tpl.get("_source") or "builtin"),
         "title": _substitute_str(str(tpl.get("title") or template_name), resolved_vars),
         "stage": _substitute_str(str(tpl.get("stage") or "S1"), resolved_vars),
         "status": _substitute_str(str(tpl.get("status") or "todo"), resolved_vars),
@@ -318,11 +319,15 @@ def _build_card_markdown(
     if acceptance:
         base_md = base_md.replace(epic_mod.PLACEHOLDER_ACCEPTANCE, acceptance, 1)
     if key_facts:
-        base_md = base_md.replace(
-            "## Key facts\n\n(none yet)",
-            f"## Key facts\n\n{key_facts}",
-            1,
-        )
+        ph_kf = getattr(epic_mod, "PLACEHOLDER_KEY_FACTS", "<Numbers, commits, paths, agent ids this work depends on or produced.>")
+        if ph_kf in base_md:
+            base_md = base_md.replace(ph_kf, key_facts, 1)
+        else:
+            base_md = base_md.replace(
+                "## Key facts\n\n(none yet)",
+                f"## Key facts\n\n{key_facts}",
+                1,
+            )
     return base_md
 
 
@@ -442,8 +447,12 @@ def apply_blueprint(
             if isinstance(entry.get("extra_meta"), dict):
                 extra_meta.update(_substitute_value(entry["extra_meta"], resolved_vars))
 
-            # Keep only extra_meta keys allowed by core or enabled modules
-            allowed_extra = set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())
+            # Keep only extra_meta keys allowed by core or enabled modules, never lock/provenance keys
+            forbidden_extra = getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", frozenset({
+                "id", "created_by", "agent", "claim_epoch", "claimed_at", "owner_pid",
+                "session_tool", "session_id", "chat_title", "worktree", "branch", "started",
+            }))
+            allowed_extra = (set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())) - set(forbidden_extra)
             filtered_extra = {k: v for k, v in extra_meta.items() if k in allowed_extra}
 
             planned_specs.append({
