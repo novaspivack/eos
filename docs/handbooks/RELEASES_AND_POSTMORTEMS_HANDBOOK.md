@@ -23,7 +23,7 @@ Enable `modules/releases/` in repositories that manage versioned releases, relea
 python scripts/install.py --destination /path/to/repo --upgrade --with-module releases
 ```
 
-This copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/eos_repo_config.yaml`, enables `REL` and `INC` card stages, and registers `epic.py rel ...` plus `snapshot["modules"]["releases"]`.
+This copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/eos_repo_config.yaml`, enables `REL` and `INC` card stages, and registers `epic.py rel ...` plus `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the EOS Dashboard).
 
 [↑ Back to Table of Contents](#table-of-contents)
 

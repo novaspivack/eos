@@ -18,7 +18,7 @@ Research programmes fail in ways that regular software projects do not. A promis
 4. [The Five Typed Reasoning Relations and Derived States](#4-the-five-typed-reasoning-relations-and-derived-states)
 5. [SHA-256 Evidence Binding for Proofs, Simulations, and Lean 4 Artifacts](#5-sha-256-evidence-binding-for-proofs-simulations-and-lean-4-artifacts)
 6. [Querying Supersession Heads, Reasoning Chains, and Contested Premises](#6-querying-supersession-heads-reasoning-chains-and-contested-premises)
-7. [Using the Knowledge Graph and Reasoning Dashboard Tab](#7-using-the-knowledge-graph-and-reasoning-dashboard-tab)
+7. [Using the Knowledge Graph and Theory Module View](#7-using-the-knowledge-graph-and-theory-module-view)
 8. [Coordinating Multi-Agent Research Epics Safely](#8-coordinating-multi-agent-research-epics-safely)
 9. [Copy-Paste Templates and Stream Configuration](#9-copy-paste-templates-and-stream-configuration)
 10. [Honest Operational Boundaries](#10-honest-operational-boundaries)
@@ -274,7 +274,7 @@ python eos/epic.py ledger --epic specs/EPIC_001_THY --awaiting-only
 
 ---
 
-## 7. Using the Knowledge Graph and Reasoning Dashboard Tab
+## 7. Using the Knowledge Graph and Theory Module View
 
 Build or serve the zero-CDN local Dashboard to explore your research graph visually:
 
@@ -286,14 +286,14 @@ python eos/epic.py site build --out .eos-site
 python eos/epic.py site serve --port 8765
 ```
 
-When `modules: [theory]` is active in `eos/eos_repo_config.yaml`, `hooks.site_snapshot()` populates the `reasoning` section of `.eos-site/snapshot.json` and unlocks the **Reasoning** tab in the Dashboard (hidden when the module is off):
+When `modules: [theory]` is active in `eos/eos_repo_config.yaml`, `hooks.site_snapshot()` populates `snapshot["modules"]["theory"]` (retaining `snapshot["reasoning"]` for compatibility) and mounts **`Modules ▾ → Theory & Reasoning`** in the Dashboard tab bar (`#reasoning` redirects cleanly; hidden when the module is off):
 
 - **KPI Strip:** Live counts for `Links`, `Live heads`, `Dead heads`, `Refuted`, `Contested`, `Undermined`, `Stale premise`, and `Errors`.
 - **Relation Errors & Warnings:** Immediate list of broken references, forks, cycles, or verdict-vs-link mismatches.
-- **Chain Explorer:** Select any card, claim, or decision to inspect its `Latest version` (when superseded), upstream **`Rests on (premises, upstream)`** tree, downstream **`Leads to (conclusions, downstream)`** tree, and other links (`refutes`, `contradicts`, `supersedes`), with one-click jumps to open the card, open the decision, or center it in the **Knowledge Graph**.
+- **Chain Explorer:** Select any card, claim, or decision to inspect its `Latest version` (when superseded), upstream **`Rests on (premises, upstream)`** tree, downstream **`Leads to (conclusions, downstream)`** tree, and other links (`refutes`, `contradicts`, `supersedes`), with one-click jumps to open the card, open the decision, or center it in **Graphs → Knowledge Graph**.
 - **Latest Versions Panel:** Displays every supersession chain oldest → head, badged `LIVE` or `DEAD`.
 - **Needs Review Panel:** Groups `Refuted`, `Contested`, `Undermined`, and `Stale premise` items under the reminder: *"Derived states are review signals, not verdicts."*
-- **Knowledge Graph Tab:** Combines epics, specs, cards, decisions, claims, notes, watchlists, and optional `knowledge.py` inventories in one searchable neighborhood viewer, coloring reasoning edges (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) alongside `depends_on`, `related`, `cites_decision`, `implements_spec`, and `owned_by`.
+- **Graphs Tab (`Knowledge Graph`):** Combines epics, specs, cards, decisions, claims, notes, watchlists, and optional `knowledge.py` inventories in one searchable neighborhood viewer, coloring reasoning edges (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) alongside `depends_on`, `related`, `cites_decision`, `implements_spec`, and `owned_by`.
 
 [↑ Back to Top](#table-of-contents)
 

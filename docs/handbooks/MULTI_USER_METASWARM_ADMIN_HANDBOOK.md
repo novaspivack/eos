@@ -271,7 +271,7 @@ Quota keys: `max_concurrent_agents`, `max_subagents_per_card`, `max_cards_per_da
 
 All non-`local_self` board messages and peer cards are sanitized (stripping ANSI/VT100, C0/C1, bidi overrides, and `U+E0000..U+E007F` Unicode tags), stamped `peer_cannot_authorize_execution: true`, and wrapped in `<untrusted_peer_content>` fences.
 
-When `team.messaging_policy` is `moderated` (or `leader_only` for targeted non-broadcast posts), non-leader messages enter `.eos-board/moderation.json` (`pending_moderation`). The Leader reviews them in the Dashboard **Moderation Queue** or via CLI:
+When `team.messaging_policy` is `moderated` (or `leader_only` for targeted non-broadcast posts), non-leader messages enter `.eos-board/moderation.json` (`pending_moderation`). The Leader reviews them in the Dashboard **Board & Swarms** tab (**Moderation Queue**, plus opt-in **`🔔 Alerts`** desktop notifications for escalations and pauses) or via CLI:
 
 ```sh
 # List pending (or --all) moderated messages
@@ -349,7 +349,7 @@ python3 eos/epic.py team kick bob --by alice --reason "Contract ended"
 python3 eos/epic.py board sync
 ```
 
-`team kick` atomically:
+`team kick` atomically (verified across `CommunityMembershipMatrix.lean` `288` states and `EOSCommunityApplicationFlow.tla` `401` states):
 
 1. Records `bob` in `control.revoked_members` (bumping `pause_epoch` / `control_id`) so peers stop ingesting `refs/eos/users/bob`.
 2. Marks any open invites for `bob` as `revoked`.

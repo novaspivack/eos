@@ -106,16 +106,18 @@ Run it locally anytime:
 python3 scripts/check_eos_invariants.py
 ```
 
-In the EOS repository, [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) checks eight concrete invariants:
+In the EOS repository, [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) checks ten concrete invariants:
 
-1. **Zero-dependency import boundary:** Every module under `framework/` and `scripts/` may import only Python stdlib modules, `yaml` (`PyYAML`), or sibling EOS modules.
-2. **Dangerous API bans:** Forbids `eval()`, `exec()`, `__import__()`, `pickle`, `marshal`, `os.system()`, `subprocess(..., shell=True)`, runtime `os.umask()` outside `_atomic.py`, unallowlisted `importlib.import_module()`, and raw `yaml.load()` outside explicit safe loaders (`eos_config.yaml_safe_load`, `claim_store.parse`).
-3. **Lock-order discipline:** AST-walks every `with` block in `framework/` and fails if `epic_lock(...)` and `board_lock(...)` are ever nested inside one another in either order.
-4. **Dashboard asset hygiene:** Scans `framework/site_assets/` to ban `openDialogSafe`, `window.open('file:...')`, and external CDN `<script>`/`<link>` tags.
-5. **Invisible Unicode tag ban:** Scans tracked text files for hidden Unicode tag characters (`U+E0000..U+E007F`) used in prompt-injection smuggling.
-6. **Core instruction isolation:** Ensures `instructions/AGENTS.example.md` and `instructions/EOS_AGENT_RULES.md` stay free of optional `theory` module keywords and peer templates forbid `file://` links.
-7. **Public secret & local-path hygiene:** Scans `specs/`, `docs/`, `framework/`, `scripts/`, `README.md`, and `QUICKSTART.md` for API keys, PEM headers, and local `/Users/<name>/` or `/home/<name>/` paths.
-8. **Formal verification sync:** Verifies every `formal/tla/*.tla` has a `Models: <path>` header pointing to an existing repo file, and runs `scripts/export_eos_tables_to_lean.py --check` to ensure zero drift between Python code and Lean proofs.
+1. **Zero-dependency import boundary:** Every module under `framework/`, `scripts/`, and `modules/` may import only Python stdlib modules, `yaml` (`PyYAML`), or sibling EOS modules. Strictly forbids `framework/ -> modules/` imports and cross-module `modules/A -> modules/B` imports, enforces tight relative/nested import containment, and permits only the targeted `scripts/export_eos_tables_to_lean.py -> lean_audit` allowlist.
+2. **Dangerous API bans:** Forbids `eval()`, `exec()`, `__import__()`, `pickle`, `marshal`, `os.system()`, `os.popen()`, `subprocess(..., shell=True)`, runtime `os.umask()` outside `_atomic.py`, unallowlisted `importlib.import_module()`, unallowlisted `importlib.util.spec_from_file_location()`, and raw `yaml.load()` outside explicit safe loaders (`eos_config.yaml_safe_load`, `claim_store.parse`).
+3. **Lock-order discipline:** AST-walks every `with` block in `framework/` and `modules/` and fails if `epic_lock(...)` and `board_lock(...)` are ever nested inside one another in either order.
+4. **Dashboard & embed UI asset hygiene:** Scans `framework/site_assets/` to ban `openDialogSafe`, `window.open('file:...')`, and external CDN `<script>`/`<link>`/URL tags, and enforces zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, and `document.write` in `eos-widget.js` and `embed.html`.
+5. **HTTP POST security gate enforcement:** AST-checks `framework/eos_site.py` to ensure `_RepoContext.writable` honors `forced_readonly`, `_handle_post` runs top-level `_check_host()`, and every mutating `POST` route gates on `ctx.writable` and `_check_csrf(ctx)` before reading payloads or mutating state (and read-only `POST /api/rules-check` enforces `_check_csrf(ctx)` with zero mutations).
+6. **`ops` PII/secret tracked-file gate:** Rejects Git-tracked private/CRM/ops export paths (`.eos-local`, `.eos-board`, `.eos-chat`, `.eos-site`, `founder-private`, `*.pem`/`*.key`/`*.p12`, non-example `.env*`, `ops-export*`/`crm-export*`/`pii-dump*`) and raw PII/secret leaks in tracked `CRM-*`/ops data files.
+7. **Invisible Unicode tag ban:** Scans tracked text files for hidden Unicode tag characters (`U+E0000..U+E007F`) used in prompt-injection smuggling.
+8. **Core instruction isolation:** Ensures `instructions/AGENTS.example.md` and `instructions/EOS_AGENT_RULES.md` stay free of optional `theory` module keywords and peer templates forbid `file://` links.
+9. **Public secret & local-path hygiene:** Scans `specs/`, `docs/`, `framework/`, `modules/`, `scripts/`, `README.md`, and `QUICKSTART.md` for API keys, PEM headers, and local `/Users/<name>/` or `/home/<name>/` paths.
+10. **Formal verification sync:** Verifies every `formal/tla/*.tla` has a `Models: <path>` header pointing to an existing repo file, and runs `scripts/export_eos_tables_to_lean.py --check` to ensure zero drift between Python code and Lean proofs.
 
 ### Applying AST Ratchets in Your Own Project
 
@@ -171,19 +173,24 @@ Hand-written authorization tables and multi-dimensional `if/elif` trees rot quic
 Never transcribe a policy table into Lean by hand. Instead:
 
 1. **Extract a pure, finite decision function** in your application code (zero I/O, bounded enums/booleans as inputs, enum/boolean decision as output).
-   - Example in EOS: `eos_trust.evaluate_zero_trust_claim_gate(...)` (384 finite input states) and `eos_mcp.evaluate_mcp_tool_gate(...)` (12 finite input states).
+   - Examples in EOS: `eos_trust.evaluate_zero_trust_claim_gate(...)` (`384` finite input states), `eos_mcp.evaluate_mcp_tool_gate(...)` (`12` finite states), and `eos_orchestrator.evaluate_orchestrator_authority_gate(...)` (`1,296` finite gate states).
 2. **Write an auto-exporter script** (like [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py)) that imports the live code, evaluates every combination in the finite space, and generates `formal/lean/<Pkg>/<Matrix>.lean`.
 3. **Prove universal invariants via Lean's kernel `decide` tactic:** Because the input types are finite `inductive` enums (`deriving DecidableEq, Repr, BEq`), Lean exhaustively checks every case at compile time with **zero `sorry`**, **zero custom `axiom`**, and **zero Mathlib** (pure Lean 4 core builds in seconds).
 4. **Gate CI on `--check` + `lake build`:** If someone changes the live Python function without regenerating and re-proving the Lean file, `--check` fails immediately.
 
 ### EOS Lean 4 Modules and Commands
 
-EOS verifies **39 machine-checked `decide` theorems** across four Lean 4 modules in `formal/lean/EOSFormal/` (see [VERIFICATION.md](../VERIFICATION.md)):
+EOS verifies **74 public machine-checked `decide` theorems** across **9 Lean 4 modules** in `formal/lean/EOSFormal/` (`0 sorry`, `0 axiom`, zero Mathlib, `lake -d formal/lean build` builds `22` jobs cleanly; see [VERIFICATION.md](../VERIFICATION.md)):
 
-- `GovernanceMatrix.lean` — 10 theorems over the 45-arm `evaluateMessaging` matrix.
-- `ControlLattice.lean` — 14 theorems over the causal Pause/Resume lattice and card lifecycle transitions.
-- `ZeroTrustClaimMatrix.lean` — 9 theorems over all 384 finite states of `eos_trust.evaluate_zero_trust_claim_gate`.
-- `McpProfileMatrix.lean` — 6 theorems over all 12 finite states of `eos_mcp.evaluate_mcp_tool_gate` (proving `human_only_escape` always returns `deny_human_only` across `readonly`, `cos`, and `full`).
+- `GovernanceMatrix.lean` — `10` theorems over the `45`-arm `evaluateMessaging` matrix and `15`-arm role rank matrix.
+- `ControlLattice.lean` — `14` theorems over the causal Pause/Resume lattice (`201` arms) and card lifecycle transitions.
+- `ZeroTrustClaimMatrix.lean` — `9` theorems over all `384` finite states of `eos_trust.evaluate_zero_trust_claim_gate`.
+- `McpProfileMatrix.lean` — `6` theorems over all `12` finite states of `eos_mcp.evaluate_mcp_tool_gate` (proving `human_only_escape` always returns `deny_human_only` across `readonly`, `cos`, and `full`).
+- `CommunityMembershipMatrix.lean` — `7` theorems over all `288` finite states of `eos_community.evaluate_community_membership_gate` (proving non-leaders never accept/decline/kick, revoked members cannot escalate, and unsigned identities cannot mutate membership).
+- `PublicExportFilterMatrix.lean` — `8` theorems over all `216` finite states of `eos_site.evaluate_public_export_filter` (proving private streams, `ops` PII, `repo_root`, `board`, and `owner_inbox` are unconditionally stripped).
+- `PortfolioHttpGateMatrix.lean` — `5` theorems over all `144` finite states of `eos_site.evaluate_portfolio_http_gate` (proving invalid Host/Origin fails closed, untrusted/read-only repos and cross-repo CSRF mismatches never mutate, and disallowed HTTP methods fail closed).
+- `LeanProofAuditMatrix.lean` — `5` theorems over all `48` finite states of `lean_audit.evaluate_lean_proof_audit_gate` (proving `sorryAx`, `native_decide`, or custom axioms never yield `accept`, and unallowlisted metaprogramming, protected spec changes, or unsandboxed runs never silently `accept`).
+- `OrchestratorAuthorityMatrix.lean` — `10` public theorems (+ `9` private bridge lemmas) over all `1,296` finite gate states of `eos_orchestrator.evaluate_orchestrator_authority_gate` (proving monotonic Master→Parent→Project policy inheritance, bounded-depth/cycle termination at Root Human, and unconditional denial of human-only escapes at every depth).
 
 Run the sync check and Lean compiler locally:
 
@@ -219,10 +226,12 @@ Unit tests rarely hit the exact 2-microsecond interleaving where Thread A reads 
 
 ### EOS TLA+ Models and Runner
 
-EOS ships two TLA+ models under `formal/tla/`:
+EOS ships **4 TLA+ models** (**8 configs**: `4` Fixed PASS, `4` Buggy FAIL counterexamples) under `formal/tla/`:
 
-- `EOSClaimReorder.tla` (`EOSClaimReorder_Fixed.cfg` passes `11,448` distinct states; `EOSClaimReorder_Buggy.cfg` intentionally fails `NoNestedLockDeadlock` in `67–78` states).
-- `EOSControlSync.tla` (`EOSControlSync_Fixed.cfg` passes `2,922,408` distinct states; `EOSControlSync_Buggy.cfg` intentionally fails `PauseBeatsConcurrentResume` in `1,314–1,941` states).
+- `EOSClaimReorder.tla` (`Models: framework/epic.py`, `framework/eos_board.py`): `EOSClaimReorder_Fixed.cfg` passes `11,448` distinct states; `EOSClaimReorder_Buggy.cfg` intentionally fails `NoNestedLockDeadlock` in `22` states.
+- `EOSControlSync.tla` (`Models: framework/eos_board.py`, `framework/eos_control.py`): `EOSControlSync_Fixed.cfg` passes `2,922,408` distinct states; `EOSControlSync_Buggy.cfg` intentionally fails `PauseBeatsConcurrentResume` in `1,822` states.
+- `EOSCommunityApplicationFlow.tla` (`Models: framework/eos_community.py`): `EOSCommunityApplicationFlow_Fixed.cfg` passes `401` distinct states; `EOSCommunityApplicationFlow_Buggy.cfg` intentionally fails `RevokedNeverReplaysInvite` in `200` states.
+- `EOSPortfolioCsrfIsolation.tla` (`Models: framework/eos_site.py`): `EOSPortfolioCsrfIsolation_Fixed.cfg` passes `270` distinct states; `EOSPortfolioCsrfIsolation_Buggy.cfg` intentionally fails `NoCrossRepoCsrfMutation` in `39` states.
 
 Run TLC locally using [`scripts/run_tlc.py`](../../scripts/run_tlc.py):
 

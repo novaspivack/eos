@@ -29,7 +29,7 @@ EOS separates **durable execution state** (cards in `_eos/work/`) from **reusabl
 
 ## 2. Built-In Card Templates (`epic.py new --template`)
 
-List all available card templates (built-in, enabled modules, and repo-local):
+List all available card templates (built-in, enabled modules, and repo-local) — or pick them directly inside the Dashboard **`+ Quick Add`** modal (`+ From Template` & **Blueprint Quick-Apply**):
 
 ```bash
 python3 eos/epic.py template list

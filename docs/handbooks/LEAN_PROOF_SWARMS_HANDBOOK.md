@@ -183,7 +183,7 @@ When `lake` is not installed on a machine, `check_axioms_with_lake()` degrades g
 6. **Signature drift:** Theorem signatures in proof files diverging from frozen `*Stmt.lean`
 7. **Unused named hypotheses:** Named premise `(h_unused : Q)` never referenced in later types, conclusion, or proof body
 
-`epic.py validate` enforces the soundness and anti-vacuity gate on every `done` Lean card automatically.
+`epic.py validate` enforces the soundness and anti-vacuity gate on every `done` Lean card automatically, backed by the formally verified `LeanProofAuditMatrix.lean` decision table (`48` states, `5` theorems, `0 sorry`) and `scripts/check_eos_invariants.py`.
 
 [↑ Back to Table of Contents](#table-of-contents)
 
@@ -242,7 +242,7 @@ Inspect live proof progress from the CLI:
 python3 eos/epic.py lean status --repo . --json
 ```
 
-When `modules: [lean]` is enabled, `streams.collect_repo_snapshot()` mounts the JSON projection under `snapshot["modules"]["lean"]` containing:
+When `modules: [lean]` is enabled, `streams.collect_repo_snapshot()` mounts the JSON projection under `snapshot["modules"]["lean"]` and surfaces **Modules ▾ → Lean** in the Dashboard tab bar (showing Sorry Burndown KPIs, per-file table, and audit findings), containing:
 
 - `summary`: `total_files`, `locked_files`, `total_decls`, `proved_decls`, `sorry_count`, `sorry_files`, `load_bearing_decls`, `dead_branch_decls`, `total_cards`, `done_cards`, `axioms_checked_cards`, `completion_pct`, `soundness_errors`, `vacuity_warnings`, `cycle_count`
 - `sorry_burndown`: per-file declaration, `sorry_count`, `load_bearing`, and `locked` breakdown

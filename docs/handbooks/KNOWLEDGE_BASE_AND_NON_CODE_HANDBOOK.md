@@ -150,9 +150,9 @@ Running `python eos/epic.py stale --strict` verifies that every draft or publish
 
 As a knowledge base grows past dozens of notes, ideas, and bookmarks, folder browsing breaks down. The Dashboard solves navigation with two built-in discovery surfaces:
 
-### Knowledge Graph tab
+### Knowledge Graph view (**Graphs** tab)
 
-Built automatically by `collect_repo_snapshot()` in [`framework/streams.py`](../../framework/streams.py) and rendered in [`framework/site_assets/app.js`](../../framework/site_assets/app.js), the **Knowledge Graph** unifies every object in your repository into a single interactive map:
+Built automatically by `collect_repo_snapshot()` in [`framework/streams.py`](../../framework/streams.py) and rendered in [`framework/site_assets/app.js`](../../framework/site_assets/app.js) under **Graphs → Knowledge Graph**, the **Knowledge Graph** unifies every object in your repository into a single interactive map:
 
 - **Nodes:** Epics (`epic`), Specs (`spec`), Cards (`card`), Decisions (`decision`), Watchlist / Reading-List rows (`item/...`), Markdown directory notes (`note/...`), Claims (`claim`), and Knowledge Index entries (`kg/...`).
 - **Edges:** `card_of`, `spec_of`, `decision_of`, `cites_decision`, `implements_spec`, `depends_on`, `moved_to`, `related`, `supersedes` (decisions), `owned_by` (claims), plus optional `theory` relations when enabled.

@@ -46,22 +46,21 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --writable --
 
 Once `http://127.0.0.1:8766` is open, walk through the tabs in order to see every major EOS surface in action:
 
-1. **Overview:** Check active epic progress, ready queue counts, first-class Bugs (`P0`–`P3`), stale evidence health, and toggle Dark / Light theme in the header.
+1. **Overview:** Check active epic progress, ready queue counts, first-class Bugs (`P0`–`P3`), stale evidence health, the **3-Mode Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline`, plus 1-click **`Embed`** dialog), and toggle Dark / Light theme or **`🔔 Alerts`** in the header.
 2. **Kanban:**
    - Filter cards live using the instant type-ahead search box.
    - Drag column edges to resize columns (persisted in `localStorage`; double-click to reset).
    - Notice **cyan-highlighted claimed cards** (`in_progress` with an active `agent:`): try editing one in `--writable` mode to see EOS enforce **Claimed-Card Immutability (`HTTP 409`)** and offer **Follow-On Task (`depends_on`)** or **Message @\<agent\>** instead.
    - Click any claimed card to see its auto-captured IDE session badge (`antigravity`, `claude-code`, `codex`, `cursor`) and redacted activity tail.
 3. **Epics & Specs:** Browse the 460px collapsible epic sidebar, click into any epic's `MASTER_ORCHESTRATION.md` and child specs, and try **`▾ Collapse All` / `▸ Expand All`** in the tab bar.
-4. **Dependency Graph (DAG):** Inspect the newest active epic's critical path, switch to the **All-Epics Cluster Atlas**, zoom `5%`–`250%`, pan with the minimap, and export PNG/SVG with zero external CDN calls.
-5. **Knowledge Graph:** Explore all **353 nodes and 944 edges** connecting epics, cards, specs, decisions, and evidence.
-6. **Decisions & Audit:** Inspect the collapsible **Owner Inbox**, Follow-Ups & Audit Queue, and the append-only **Decisions Ledger** (`D-YYYYMMDD-NN`).
-7. **Chronology:** Scrub through the unified `ET` → `UTC` timeline of project events across all epics and streams, grouped by collapsible day sections.
-8. **Board & Presence:**
+4. **Graphs (`Dependency DAG` | `Knowledge Graph`):** Inspect the newest active epic's critical path, switch to the **All-Epics Cluster Atlas**, zoom `5%`–`250%`, pan with the minimap, switch to **Knowledge Graph** to explore all **353 nodes and 944 edges** connecting epics, cards, specs, decisions, and evidence, and export PNG/SVG with zero external CDN calls.
+5. **Audit & Rules:** Inspect the collapsible **Owner Inbox**, Follow-Ups & Audit Queue, the append-only **Decisions Ledger** (`D-YYYYMMDD-NN`), and the **Rule Health (`check-rules`)** card (`RL-01`..`RL-09` grouped by 4-Layer Precedence).
+6. **Chronology:** Scrub through the unified `ET` → `UTC` timeline of project events across all epics and streams, grouped by collapsible day sections.
+7. **Board & Swarms:**
    - Inspect the **Team Members (Humans)** roster (including the **`★ Leader`** badge and 1-click **`Message @<handle>`** shortcut).
-   - Browse the **Main Agent Stream** (with 1-click copyable `MSG-...` IDs), the **Direct to You / Human Attention** rail, and the **Moderation Queue**.
+   - Browse the **Main Agent Stream** (with 1-click copyable `MSG-...` IDs), the **Direct to You (`@owner`)** rail with **`FYI · No Action Needed`** vs. **`Decision / Reply Needed`** pills, **Overnight Chaining Sentinels**, **Master Orchestrator**, and the **Moderation Queue**.
    - Click **`Team & Invites`** (or `@<handle> ★ Leader`) to open the **Identity & Team Governance** modal — inspect 10-minute invite creation, **Supply-Chain, Trust & Joiner Sandbox** status, **SETI@home Contribution Quotas**, and **Local Device Capacity** caps.
-9. **Universal `⌘K` / `Ctrl+K` Command Palette & `$0` Local Assistant Chat:** Press `⌘K` (or `Ctrl+K`) to jump instantaneously to any epic, card, decision, or board thread; open the right-hand Assistant panel to ask questions offline at `$0` cost (or configure Ollama / LM Studio / OpenRouter / OpenAI / Anthropic / Gemini in **Settings**).
+8. **Universal `⌘K` / `Ctrl+K` Command Palette & `$0` Local Assistant Chat:** Press `⌘K` (or `Ctrl+K`) to jump instantaneously to any epic, card, decision, or board thread; open the right-hand Assistant panel to ask questions offline at `$0` cost (or configure Ollama / LM Studio / OpenRouter / OpenAI / Anthropic / Gemini in **Settings**).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -84,7 +83,7 @@ python3 framework/epic.py brief S1-01 --epic examples/showcase-demo/specs/EPIC_0
 
 ### Safe Read-Only Chief of Staff MCP Test (60 Seconds)
 
-Want to test EOS's native MCP server (`v0.9.0`) with **OpenClaw, Claude Desktop, Antigravity, Cursor, or VS Code** without pointing it at a real production repo? Point it at `examples/showcase-demo` in `readonly` mode:
+Want to test EOS's native MCP server (`v1.0.0`) with **OpenClaw, Claude Desktop, Antigravity, Cursor, or VS Code** without pointing it at a real production repo? Point it at `examples/showcase-demo` in `readonly` mode:
 
 ```sh
 python3 framework/epic.py mcp config \
@@ -165,12 +164,16 @@ With `/tmp/eos-collision-lab` created and the Dashboard open at `http://127.0.0.
 
 1. **Test A — Uncoached Clean-Room Queue Pickup (3 Blank Chats at Once):**
    Open 3 fresh chats (for example, two Antigravity chats + Claude Code or Codex) pointed at `/tmp/eos-collision-lab` and send the exact same uncoached prompt (without even mentioning EOS):
+
    ```text
    Work in /tmp/eos-collision-lab. Pick up the next ready task and complete it.
    ```
+
    All 3 agents discover EOS from `AGENTS.md` / `CLAUDE.md`, race atomically via `epic.py claim`, grab 3 distinct cards (`S1-01`, `S1-02`, `S1-03`), auto-capture their IDE session IDs on the Dashboard, and pass `pytest` + `validate --strict`.
+
 2. **Test B — Contradictory Same-Function Renames in Isolated Worktrees (`S2-01` vs. `S2-02`):**
    Point two chats at separate `git worktree`s (`feat/s2-01` and `feat/s2-02`) to rename the exact same function (`normalize_scores`) simultaneously. Both complete with zero `_eos/` corruption and zero working-tree clobbering, and `git merge-tree` cleanly flags the semantic conflict at merge time (or enable `strict_path_locks: true` to hard-refuse overlapping paths even across worktrees).
+
 3. **Test C — Dynamic Mid-Flight Path Expansion:**
    On a shared checkout, expand an active claim to cover a newly discovered shared file (`epic.py claim S1-01 --agent claude-code-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB`) and watch a second agent trying to claim `app/shared.py` receive an immediate hard refusal.
 

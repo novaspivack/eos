@@ -110,7 +110,7 @@ def site_snapshot(repo_root):
     }
 ```
 
-`streams.collect_repo_snapshot()` mounts the return value under `snapshot["modules"][name]` (retaining the legacy `snapshot["reasoning"]` alias for `theory`). Never return raw HTML, `<script>` tags, or host-private paths in snapshot projections.
+`streams.collect_repo_snapshot()` mounts the return value under `snapshot["modules"][name]` (retaining the legacy `snapshot["reasoning"]` alias for `theory`), and the Dashboard automatically renders enabled modules inside the unclipped **`Modules ▾`** dropdown in `.tabs-bar` (strictly zero DOM nodes when no modules are enabled). Never return raw HTML, `<script>` tags, or host-private paths in snapshot projections.
 
 [↑ Back to Table of Contents](#table-of-contents)
 

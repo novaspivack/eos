@@ -198,11 +198,14 @@ orchestrator:
   max_escalation_depth: 3
 ```
 
-**Formal termination guarantees:**
-1. A parent agent may resolve a child escalation **only** if the action is within the parent's own monotonic effective ceiling (`min_authority(master, parent_project)`).
-2. Anything above that ceiling bubbles up to the parent's `escalation_target`.
-3. `escalation_chain` visited IDs catch cycles (`A -> B -> A`) immediately and route to `root_human`.
-4. `max_escalation_depth` (default `3`, monotonically bounded) guarantees every chain terminates at `root_human`.
+**Formal verification & termination guarantees (`OrchestratorAuthorityMatrix.lean`, `1,296` gate states, `10` public `decide` theorems, `0 sorry`):**
+
+1. `EnabledFlag = false` yields `disabled` (while human-only escapes remain unconditionally denied).
+2. `IsHumanOnlyEscape = true` is **always** denied (`deny_human_only`) at every depth, policy, and ceiling.
+3. A parent agent may resolve a child escalation **only** if the action is within the parent's own monotonic effective ceiling (`min_authority(master, parent, project)`).
+4. Anything above that ceiling bubbles up to the parent's `escalation_target`.
+5. `escalation_chain` visited IDs catch cycles (`A -> B -> A`) immediately and route to `root_human`.
+6. `max_escalation_depth` (default `3`, monotonically bounded) guarantees every chain terminates cleanly at `root_human` (`DepthExceeded = true` → `escalate_root_human`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -223,11 +226,14 @@ python3 eos/epic.py orchestrator tick --json
 python3 eos/epic.py orchestrator tick --apply --json
 ```
 
-### Driving Watchdog via Chief of Staff MCP
+### Driving Watchdog via Chief of Staff MCP & Dashboard
 
 Under `eos mcp serve`:
+
 - **`eos_orchestrator_tick`** (`read` tier — safe for `readonly`, `cos`, and `full` profiles; always read-only) returns the Watchdog Action Plan JSON with `<untrusted_peer_content>` fencing in `multi_user` mode.
 - **`cos_metaswarm_watchdog`** (MCP prompt) bundles the live Watchdog Action Plan and board control state for an executive CoS check-in.
+
+In the Dashboard, open **Board & Swarms** to inspect the collapsible **Metaswarm Master Orchestrator** card (`GET /api/orchestrator`: effective policy ceiling, circuit-breaker status, recent adjudications/skeptic checks, and pending `escalate_and_wait` items), and turn on **`🔔 Alerts`** in the header for instant desktop notifications on `PAUSED` or `BLOCKED` Sentinel trips. When running 2–3+ Sentinel-chained chats, you can also enable an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -263,6 +269,7 @@ Via MCP (`cos` and `full` profiles): call **`eos_adjudicate_conflict`** or fetch
 ### Skeptic QA Audit (`epic.py orchestrator skeptic`)
 
 Audits every `done` work card across the repo for:
+
 - Fresh non-stale `evidence:` artifacts (cross-checked with `scan_repo_stale_evidence` and on-disk existence).
 - Non-empty `## Acceptance` criteria with zero unchecked `- [ ]` boxes.
 - Closed `## Remaining` sections (zero open work items or `- [ ]` boxes).
@@ -282,6 +289,7 @@ Via MCP (`cos` and `full` profiles): call **`eos_skeptic_audit`**.
 ### Circuit-Breaker Auto-Pause
 
 During `orchestrator tick --apply`, the orchestrator automatically trips `circuit_breaker_pause` (`eos_board.pause_board`) when any threshold fires:
+
 - `consecutive_ci_failures >= max_consecutive_ci_failures` (default `3`)
 - `protected_path_edits` detected when `protected_path_edit_tripwire: true`
 - `tamper_alerts >= max_tamper_alerts` (default `2`)

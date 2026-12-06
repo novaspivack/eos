@@ -16,7 +16,8 @@ On a single machine, EOS resolves `.eos-board/` to your primary Git checkout via
 6. [Steering Running Swarms Without Breaking Locks](#steering-running-swarms-without-breaking-locks)
 7. [Avoiding Main Branch Commit Collisions](#avoiding-main-branch-commit-collisions)
 8. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
-9. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
+9. [Tool-Agnostic Launch Prompts & Executive Chain Watcher](#tool-agnostic-launch-prompts--executive-chain-watcher)
+10. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
 
 ---
 
@@ -171,7 +172,12 @@ python3 eos/epic.py board reservations
 python3 eos/epic.py board unreserve path:src/telemetry/ring_buffer.py --agent ag-auth
 ```
 
-### Setting Up Linked Git Worktrees
+### Setting Up Linked Git Worktrees & the Pre-Dispatch Claim Rule
+
+**Mandatory Pre-Dispatch `epic.py claim` Rule:** Before a `/swarm` coordinator (or any multi-subagent orchestrator) spawns isolated worker branches or linked `git worktree`s, it **MUST** run `epic.py claim <ID>` on the primary checkout first (and `release --status done` on merge). Why?
+
+- Live locks (`status: in_progress`, `agent:`, `owns_paths`) prevent a second chat or tool from claiming the same card while your workers are mid-flight.
+- Live Dashboard presence and **Overview Subway Map** pulsing live-train halo rings light up in real time instead of appearing idle until merge.
 
 Standard `git worktree add` works cleanly out of the box even while `worktree.enabled: false` stays set in `eos/eos_repo_config.yaml`:
 
@@ -202,12 +208,13 @@ Start the local writable Dashboard on loopback `127.0.0.1` alongside your Metasw
 python3 eos/epic.py site serve --writable --port 8765
 ```
 
-Open the **Board & Presence** tab to monitor everything in one place:
+Open **Overview** (for the 3-mode **Live Visual Progress Map**: `Subway Map | Completion Grid | Gantt Timeline`) and the **Board & Swarms** tab to monitor everything in one place:
 
 - **Active Sessions & Presence Roster:** Shows every active coordinator/standalone session (`agent`, `role`, `tool`, `host`, active `epic`/`card`, declared `owns_paths`, and `last_seen`).
 - **Recently Completed / Released:** Shows sessions that posted `--done` or released their card.
 - **Main Agent Stream & Threads:** Displays threaded messages with 1-click copyable `MSG-...` ID chips and type-ahead autocomplete on `To` and `Reply To`.
-- **Direct to You / Human Attention Rail:** Surfaces escalations and messages directed to `@owner` with a cross-tab unread amber badge.
+- **Direct to You (`@owner`) & Action-Intent Pills:** Surfaces escalations and messages directed to `@owner` with clear **`FYI · No Action Needed`** vs. **`Decision / Reply Needed`** pills and 1-click **`✓ Mark Read`**.
+- **Opt-In Browser Desktop Alerts (`🔔 Alerts`):** Click **`🔔 Alerts`** in the Dashboard header utility bar (available when live API + HTML5 `Notification` API are active) to get native OS desktop notifications on live refreshes for (1) actionable unread `Decision / Reply Needed` direct messages, (2) cards `Awaiting Your Decision`, (3) Overnight Sentinels flipping to `READY` or `BLOCKED`, (4) Metaswarm `PAUSED` events, and (5) `100%` epic completions. Existing backlog items are seeded on opt-in so old items never spam you, and fired event IDs are deduplicated in `localStorage`.
 - **Live Session Jump & Redacted Transcript Peek:** Clicking any claimed card in Kanban or Overview shows tool-specific session links (`conversation://`, `claude --resume`, `codex resume`, `cursor://file/...`) and a secret-redacted live transcript tail via `GET /api/transcript`.
 - **Archived Board History:** Active `.eos-board/messages.jsonl` rolls past 500 messages (or on `eos/epic.py board archive --confirm`) into `.eos-board/archive/<epic>/board-NNN.jsonl`, searchable from the CLI:
 
@@ -302,6 +309,7 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 Inside an epic, use card-to-card `depends_on:` edges. When you want to chain **two separate overnight or multi-epic swarm chats sequentially** (e.g., Chat A finishes Series 1, pushes, and waits for green CI before Chat B automatically starts Series 2), use EOS's native **Swarm Chaining Sentinels** (`epic.py sentinel`, stored atomically in gitignored `.eos-board/sentinels/<slug>.json`).
 
 Why Sentinels complement cards:
+
 - **Post-card external exit gates:** Flips to `READY` only *after* `git push` and confirmed green CI (`ci_verified_green: true`), recording the exact `head_sha`.
 - **Fail-closed `BLOCKED` signaling:** If the upstream swarm hits red CI or an unresolvable blocker, writing `BLOCKED` + `--error` tells the waiting chat to cancel its timer immediately and alert you instead of polling all night.
 - **High-water-mark offsets:** Passes exact next-number offsets (`--hwm last_migration=0104 --hwm last_doc=067`) so Series B never collides on sequential numbers.
@@ -349,15 +357,49 @@ Manage existing sentinels with `python3 eos/epic.py sentinel list` and `python3 
 
 ---
 
+## Tool-Agnostic Launch Prompts & Executive Chain Watcher
+
+### 1. Tool-Agnostic Ready-to-Paste Launch Prompts
+
+Whenever planning, epics, and cards are locked and ready to execute, generate clean, copy-ready fresh-session launch prompt(s) tailored to the user's coding tool rather than forcing IDE-specific jargon:
+
+- **Claude Code, Cursor, Codex, Windsurf, Cline, or CLI:** Use plain-English task prompts referencing the exact EOS entrypoint (`specs/EOS_HOME.md`), epic/card IDs, pre-dispatch `epic.py claim` step, and verification gates.
+- **Antigravity:** Prefix multi-agent prompts with `/swarm` (or `/boost` for thorough verification) so Antigravity launches workers automatically.
+- **2–3+ Sentinel-Chained Prompts + 1-Chat Override:** For large multi-wave roadmaps (`>= 3` epics or distinct foundation → UI/QA → formal verification/release phases), emit 2–3 fresh-session prompts chained via `epic.py sentinel check <slug> --require-ci --verify-head` **plus** an effortless 1-chat fallback note (*"Or paste Waves 1–3 into one chat to run everything sequentially in a single session"*).
+
+```text
+# Example Fresh-Session Prompt (Wave 2 — Plain English / Tool-Agnostic; prefix with /swarm in Antigravity)
+First wait until `python3 eos/epic.py sentinel check wave-1-complete --require-ci --verify-head` exits 0 (exit 3 = BLOCKED, stop and report).
+Rehydrate from `specs/EOS_HOME.md` and `specs/EPIC_002_UI/_eos/STATE.md`.
+Claim each ready card via `eos/epic.py claim` BEFORE dispatching parallel branches/worktrees, verify UI + pytest + `validate --strict`, merge & checkpoint on `main`, push, confirm CI green, and emit `eos/epic.py sentinel set wave-2-complete --status READY --ci-green`.
+```
+
+### 2. Proactive Automation Recommendation & Read-Only Executive Chain Watcher
+
+Do **not** suggest an extra watcher automation for a single standalone swarm chat (the single session already supervises itself).
+
+When chaining **2–3+ Sentinel-linked chats** across a multi-wave or overnight roadmap, proactively recommend (and **ask for user approval first** before creating) a lightweight **Read-Only Executive Chain Watcher**:
+
+- **Strict read-only scope (`~10-minute` cadence):** Monitors active Sentinels (`epic.py sentinel list --json`), Board control/escalations (`epic.py board status --json`), per-epic card counts (`epic.py ready --json` / `epic.py overview`), and remote CI run status. **Never edits repo files, never runs `git commit`/`push`, and never claims cards.**
+- **Auto-cancel on completion or blocker:** Stops automatically as soon as the final wave's Sentinel flips `READY` with CI green, or alerts the user immediately if any Sentinel reports `BLOCKED`, `board status` reports `paused`, or an escalation hits `@owner`.
+- **Wire via native IDE/CLI scheduler:** Use whatever native recurring scheduler the user's environment supports — Antigravity Automations / `/schedule`, Claude scheduled tasks, OpenClaw cron, GitHub Actions `schedule:`, or local `cron`/`launchd` — and also offer domain-specific automations when relevant (e.g., Master Orchestrator `eos orchestrator tick` watchdogs, community PR/Discussion stewards, or morning `ops due` / `cos_daily_briefing` digests).
+- **Persist in `_eos/AUTOMATIONS.md`:** Record every active automation's name/ID, cadence, source session, cursor, and auto-stop rule in `<EPIC_DIR>/_eos/AUTOMATIONS.md` (template: [`framework/eos_templates/AUTOMATIONS.md`](../../framework/eos_templates/AUTOMATIONS.md)) so handoffs never leak or duplicate timers.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
 ## Pre-Flight Checklist and Honest Boundaries
 
 ### Local Metaswarm Pre-Flight Checklist
 
 - [ ] `.eos-board/`, `.eos-site/`, `.eos-chat/`, `.eos-local/`, and `**/.eos.lock` are in `.gitignore`.
 - [ ] Every active chat/tool has a distinct `--agent` handle.
+- [ ] Coordinators run `eos/epic.py claim <ID>` on the primary checkout **before** dispatching isolated worker branches/worktrees (and `release --status done` on merge) so live locks & Overview Subway Map trains reflect active work.
 - [ ] Every claimed card declares bounded `--owns-paths` (and uses a separate `git worktree` + `--branch` whenever running concurrent builds, tests, or commits).
 - [ ] Workers inside a single IDE swarm stay on their native IDE board and never write `_eos/**` or `eos/**`.
 - [ ] `eos/epic.py checkpoint --epic <EPIC>` runs on `main` after merging feature branches.
+- [ ] Multi-wave Sentinel chains have clean Launch Prompts (plus 1-chat override) and any approved Read-Only Executive Chain Watcher recorded in `_eos/AUTOMATIONS.md`.
 - [ ] Optional Master Orchestrator: `orchestrator.enabled` defaults to **`false`** in `solo` mode (zero overhead). Add `orchestrator: {enabled: true}` in `eos/eos_repo_config.yaml` for multi-worktree/overnight watchdogs (`epic.py orchestrator tick | adjudicate | skeptic`), bounded monotonically by `~/.eos/master_policy.yaml` — see [METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 ### Honest Operational Boundaries

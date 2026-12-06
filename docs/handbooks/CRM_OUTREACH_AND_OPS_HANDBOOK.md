@@ -157,7 +157,7 @@ EOS ships built-in structured fields in [`framework/epic.py`](../../framework/ep
 | `entity_type` | Category of entity (`investor`, `partner`, `vendor`, `advisor`, `competitor`, `press`, `customer`, `cloud_provider`) | `cloud_provider` |
 | `contact` | Primary person and email/handle | `"Hannah Park <hannah@northwind.example>"` |
 | `org` | Company, fund, publication, or organization | `"Northwind Cloud"` |
-| `account` | Which outbound email/calendar inbox owns the thread | `"partnerships@meridian-oss.example"` |
+| `account` | Which outbound email/calendar inbox owns the thread | `"partnerships@northwind-oss.example"` |
 | `pipeline_stage` | Current funnel or outreach state (`watching`, `researching`, `drafted`, `awaiting_reply`, `call_scheduled`, `evaluating`, `negotiating`, `won`, `archived`) | `negotiating` |
 | `last_touch` | Date/time of last outbound or inbound touch (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM`) | `"2026-11-21"` |
 | `next_due` | Next scheduled follow-up (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM`). Items due within 7 days or overdue surface automatically in Dashboard `overdue_ledger` | `"2026-11-28"` |
@@ -228,7 +228,7 @@ Non-coders can operate the entire workflow from the browser:
 
 ### Option C: Via a Chief of Staff Agent Over Native MCP (`eos mcp serve`)
 
-EOS v0.9.0 ships a zero-dependency `stdio` MCP server (`framework/eos_mcp.py`) compatible with **OpenClaw** (24/7 via Telegram, WhatsApp, Slack, or Discord), **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code**, **Windsurf**, and custom frameworks.
+EOS `v1.0.0` ships a zero-dependency `stdio` MCP server (`framework/eos_mcp.py`) compatible with **OpenClaw** (24/7 via Telegram, WhatsApp, Slack, or Discord), **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code**, **Windsurf**, and custom frameworks.
 
 Generate your user client config once (never commit repo `.mcp.json` files):
 
@@ -293,6 +293,7 @@ python eos/epic.py ledger --epic path/to/EPIC_CRM --stage WCH --include-closed
   ```
 
   Any Git-tracked or non-gitignored `CRM-*` card containing unredacted emails, phone numbers, SSNs, postal addresses, or secret tokens fails `epic.py validate` unless moved to a `.gitignore`d private stream or scrubbed with `pii_redacted: true`.
+
 - **Recurring follow-up timers (`_eos/AUTOMATIONS.md`):** If you run a scheduled morning CRM/inbox briefing via an AI agent cron/timer, record the timer name, source session ID, cursor, and exact prompt in `_eos/AUTOMATIONS.md` (template: [`framework/eos_templates/AUTOMATIONS.md`](../../framework/eos_templates/AUTOMATIONS.md)) so handoffs across chats never lose or duplicate scheduled nudges.
 
 [↑ Back to Top](#table-of-contents)
@@ -317,7 +318,7 @@ Verbal agreements in Slack, Zoom, or email are the easiest commitments to forget
 ### Why this gives zero-SaaS auditability
 
 1. **Append-only enforcement:** `epic.py validate --strict` diffs `_eos/DECISIONS.md` against `git HEAD` and fails if any existing decision block was edited or deleted. To revise a term later, append a new `D-YYYYMMDD-NN` entry with `Supersedes: D-20261106-01`.
-2. **Bi-directional traceability:** Cite the decision ID in every dependent card (`decisions: [D-20261106-01]`). The Dashboard **Decisions & Audit** tab and **Knowledge Graph** automatically display `cited_by` links from every partner, legal, and engineering card back to the exact ruling.
+2. **Bi-directional traceability:** Cite the decision ID in every dependent card (`decisions: [D-20261106-01]`). The Dashboard **Audit & Rules** tab and **Graphs** (`Knowledge Graph`) tab automatically display `cited_by` links from every partner, legal, and engineering card back to the exact ruling (and with `--with-module ops`, **Modules ▾ → Ops** shows due items and PII scan health).
 
 [↑ Back to Top](#table-of-contents)
 

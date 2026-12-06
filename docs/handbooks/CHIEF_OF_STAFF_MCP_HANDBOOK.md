@@ -15,7 +15,8 @@ No Node.js, no Docker daemon, and no third-party MCP SDK are required: core EOS 
 5. [Multi-Repo Portfolio Chief of Staff Setup](#multi-repo-portfolio-chief-of-staff-setup)
 6. [Choosing a Profile: readonly vs. cos vs. full](#choosing-a-profile-readonly-vs-cos-vs-full)
 7. [Built-In Resources and Chief of Staff Prompts](#built-in-resources-and-chief-of-staff-prompts)
-8. [Zero-Trust Boundaries and Security Guarantees](#zero-trust-boundaries-and-security-guarantees)
+8. [Browser Desktop Alerts & Chief of Staff Mobile/Email Alert Bridges](#browser-desktop-alerts--chief-of-staff-mobileemail-alert-bridges)
+9. [Zero-Trust Boundaries and Security Guarantees](#zero-trust-boundaries-and-security-guarantees)
 
 ---
 
@@ -255,9 +256,9 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :--- | :--- |
-| **`readonly`** | `read` | 12 tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel, Master Orchestrator watchdog & external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | 25 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, sentinels, conflict adjudication, Skeptic QA, checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | 27 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
+| **`readonly`** | `read` | 13 tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar & external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | 26 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, sentinels, conflict adjudication, Skeptic QA, checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | 28 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -275,6 +276,7 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 | `eos_check_rules` | `read` | Yes | Yes | Yes | `strict` |
 | `eos_sentinel_check` | `read` | Yes | Yes | Yes | `slug`, `require_ci`, `verify_head` |
 | `eos_orchestrator_tick` | `read` | Yes | Yes | Yes | `epic`, `include_policy`, `ci_failures`, `tamper_alerts`, `max_stall_minutes`, `protected_path_edits` (always read-only) |
+| `eos_ops_due` | `read` | Yes | Yes | Yes | `days`, `include_closed`, `exclude_private` (CRM/outreach due radar; PII-masked in `readonly`) |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -315,6 +317,27 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 ---
 
+## Browser Desktop Alerts & Chief of Staff Mobile/Email Alert Bridges
+
+EOS pairs local browser alerts with Chief of Staff mobile/email relays without forcing any cloud daemon into core EOS:
+
+1. **Browser Desktop Alerts (`🔔 Alerts` in Dashboard):** When serving the live Dashboard (`epic.py site serve`), click **`🔔 Alerts`** in the top utility bar to enable native HTML5 `Notification` alerts for five high-signal transitions:
+   - Actionable unread **`Decision / Reply Needed`** `@owner` messages on **Board & Swarms**
+   - Cards **`Awaiting Your Decision`** (`awaiting: owner`)
+   - Overnight Chaining **Sentinels** transitioning to `READY` or `BLOCKED`
+   - Metaswarm **`PAUSED`** emergency holds
+   - Epics reaching **`100%` completion**
+
+   Existing events are seeded at opt-in so you are never flooded by historical items, and fired notifications are deduplicated per event ID in `localStorage`.
+
+2. **Chief of Staff Mobile & Email Alert Bridges:** For away-from-desk notifications (phone push, Telegram, WhatsApp, Slack, Discord, or email digests), pair an external Chief of Staff agent (such as **OpenClaw** or a scheduled Antigravity/Claude session) with EOS's read-only MCP surfaces:
+   - Run **`cos_daily_briefing`**, **`cos_metaswarm_watchdog`**, or **`eos_ops_due`** on a recurring schedule (record active timers in `_eos/AUTOMATIONS.md`).
+   - Route urgent escalations (`human_attention_items`, `BLOCKED` sentinels, circuit-breaker pauses, or overdue CRM follow-ups) to your mobile chat or email notification bridge — always drafting and gating any *outbound third-party* email or shared message behind explicit human approval.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
 ## Zero-Trust Boundaries and Security Guarantees
 
 EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, verified by `McpProfileMatrix.lean`):
@@ -328,7 +351,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ve
 
 ### Further Reading
 
-- [FAQ (20 Q&A)](../FAQ.md)
+- [EOS FAQ](../FAQ.md)
 - [Security Policy](../../SECURITY.md)
 - [EOS Global Safety Rule](../../instructions/EOS_GLOBAL_SAFETY_RULE.md)
 - [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)

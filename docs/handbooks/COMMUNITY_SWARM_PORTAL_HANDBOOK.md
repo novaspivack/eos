@@ -35,7 +35,9 @@ EOS keeps local team coordination (`eos/epic.py site serve`) strictly bound to l
 
 ## Exporting Public Progress JSON and Embed Bundle
 
-Generate `public-status.json` alone or alongside the zero-CDN embeddable widget bundle (`eos-widget.js` and `embed.html`):
+Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline` with `Color by Status` vs. `Color by Agent / User`) and the public widget bundle render the exact same zero-CDN pure-SVG map. From the Dashboard Overview Progress Map header, click **`Embed`** (`#embedCodeDialog`) to copy ready-to-paste `<iframe>` (`embed.html`), `<eos-progress-map>` (`eos-widget.js`), or GitHub Actions workflow snippets with strict `https://`-only Apply URL validation.
+
+Generate `public-status.json` alone or alongside the zero-CDN embeddable widget bundle (`eos-widget.js` and `embed.html`) from the CLI:
 
 ```bash
 # Export only public-status.json
@@ -246,7 +248,7 @@ Then add `.github/ISSUE_TEMPLATE/contributor-application.yml` so prospective con
 
 ```yaml
 name: Contributor Swarm Application
-description: Apply to join the EOS community metaswarm (SSH proof-of-possession required)
+description: Apply to join the EOS community Metaswarm (SSH proof-of-possession required)
 title: "[Apply] @<your-github-handle>"
 labels: ["community-application"]
 body:
@@ -378,6 +380,6 @@ python3 eos/epic.py team leave --reason "Rotating off campaign"
 
 `team leave` strictly verifies the caller's own local identity (refusing to act on another member's handle), releases their active card claims back to `todo`, drops their board path reservations, marks their presence offline, removes their key from `eos/allowed_signers`, and revokes their local `.eos-local/identity.json`.
 
-Both `accept-application`, `decline-application`, and `team leave` are strictly human-only escapes (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents.
+All three (`accept-application`, `decline-application`, and `team leave`) are strictly human-only escapes (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`EOSCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS `v1.0.0`.
 
 [↑ Back to Top](#table-of-contents)

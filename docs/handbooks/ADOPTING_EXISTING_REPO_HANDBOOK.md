@@ -40,7 +40,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 # Optional: also scaffold a 4-card onboarding epic (specs/EPIC_000_EOS + specs/EOS_HOME.md)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
 
-# Optional: ONLY for math/physics/theoretical-reasoning repos (off by default for code repos)
+# Optional: enable domain modules (`theory`, `lean`, `experiments`, `releases`, `ops`) as needed
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory
 ```
 
@@ -253,7 +253,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgra
    - **Strictly preserves (`PRESERVED_ON_UPGRADE`):** `eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`, `eos/allowed_signers`, custom files in `eos/footers/`, and your project's `AGENTS.md` / `CLAUDE.md`.
    - **Optional flags:**
      - `--refresh-guide`: Also refreshes `AGENTS.eos.example.md` (still never touches `AGENTS.md`).
-     - `--with-module theory`: Installs and enables `modules/theory` in `eos_repo_config.yaml` (plain `--upgrade` refreshes already-installed modules without enabling new ones).
+     - `--with-module <name>`: Installs and enables an optional module (`theory`, `lean`, `experiments`, `releases`, or `ops`) in `eos_repo_config.yaml` (plain `--upgrade` refreshes already-installed modules without enabling new ones).
      - `--force`: Overrides drift or `in_progress` card checks and regenerates `EOS_MANIFEST.json`.
 
 ### Why `--upgrade` May Refuse (and How to Resolve)
@@ -281,6 +281,6 @@ python3 eos/epic.py upgrade-check --force-check
 - [ ] Lean localized summary wired into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/eos.mdc` pointing to `eos/EOS_AGENT_RULES.md`.
 - [ ] 1–3 focused initial epics initialized (`specs/EOS_HOME.md` created), with zero bloated historical ticket backfills.
 - [ ] `python3 eos/epic.py checkpoint --epic <EPIC_DIR>` passes `validate --strict` cleanly on every active epic.
-- [ ] `python3 eos/epic.py site serve --writable --port 8765` renders all streams, DAGs, and Knowledge Graph cleanly on `127.0.0.1`.
+- [ ] `python3 eos/epic.py site serve --writable --port 8765` renders all streams, the **Graphs** tab (`Dependency DAG` | `Knowledge Graph`), and **Audit & Rules** cleanly on `127.0.0.1`.
 
 [↑ Back to Top](#table-of-contents)

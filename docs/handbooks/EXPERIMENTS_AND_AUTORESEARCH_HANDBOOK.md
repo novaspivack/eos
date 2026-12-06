@@ -25,7 +25,7 @@ Enable `modules/experiments/` only in repositories doing iterative empirical or 
 python scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
 ```
 
-This installs `eos/modules/experiments/` (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`), enables `experiments` in `eos/eos_repo_config.yaml`, activates the `EXP` work-card stage, and mounts `epic.py exp evaluate | compare | leaderboard` plus `snapshot["modules"]["experiments"]` in the EOS Dashboard.
+This installs `eos/modules/experiments/` (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`), enables `experiments` in `eos/eos_repo_config.yaml`, activates the `EXP` work-card stage, and mounts `epic.py exp evaluate | compare | leaderboard` plus `snapshot["modules"]["experiments"]` (**Modules ▾ → Experiments** in the EOS Dashboard).
 
 [↑ Back to Table of Contents](#table-of-contents)
 
@@ -132,6 +132,7 @@ python eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
 > **Never run `git reset --hard HEAD~1` on `main` or shared checkouts.** In multi-agent or shared working trees, a hard reset destroys sibling work, uncommitted notes, and EOS ledgers.
 
 `modules/experiments/` enforces non-destructive isolation:
+
 - Run active AutoResearch loops on a dedicated disposable branch or isolated `git worktree` (`exp/<slug>`).
 - Pass `--restore-discard` to `epic.py exp evaluate`: before running `eval_cmd`, EOS captures an in-memory snapshot of **only** the declared `editable_paths` and restores solely those files on `discard` (or falls back to targeted `git checkout <baseline_sha> -- <editable_path>`), leaving `main`, unrelated edits, and `_eos/experiments/ledger.jsonl` untouched.
 

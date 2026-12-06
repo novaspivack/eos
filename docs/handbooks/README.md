@@ -1,8 +1,128 @@
-# EOS Handbooks & Operational Runbooks
+# EOS Handbooks & Operational Runbooks (`v1.0.0`)
 
-Step-by-step, copy-pasteable operational playbooks for running **EOS (Epic Operating System)** across single-device Metaswarms, multi-user teams, Chief of Staff MCP setups, formal verification, crash recovery, scientific research, CRM/outreach, and non-code Git-native knowledge bases.
+Step-by-step, copy-pasteable operational playbooks for running **EOS (Epic Operating System) `v1.0.0`** across solo workflows, local multi-IDE Metaswarms, distributed community teams, Chief of Staff MCP setups, Lean 4 proof campaigns, AutoResearch ratchets, Master Orchestrators, formal verification, crash recovery, CRM/outreach, and non-code Git-native knowledge bases.
 
 ## Table of Contents
+
+1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
+2. [All 20 Handbooks by Domain](#all-20-handbooks-by-domain)
+3. [Quick Reference Map](#quick-reference-map)
+
+---
+
+## 7 Copy-Ready Quick-Start Runbooks
+
+### 1. Solo Coding (Single Repo, Zero Overhead)
+
+```sh
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --with-starter
+python3 eos/epic.py ready --epic specs/EPIC_000_EOS
+python3 eos/epic.py claim S1-01 --agent solo-dev --epic specs/EPIC_000_EOS --owns-paths src/app.py
+# ...implement, test, verify...
+python3 eos/epic.py release S1-01 --agent solo-dev --status done --note "Tests green" --epic specs/EPIC_000_EOS
+python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
+python3 eos/epic.py site serve --writable --port 8765
+```
+
+- **Full guide:** [Adopting an Existing Repo](ADOPTING_EXISTING_REPO_HANDBOOK.md) & [EOS Best Practices](EOS_BEST_PRACTICES_HANDBOOK.md).
+
+### 2. Local Multi-IDE Swarm & Metaswarm (1 Machine, Zero Invites)
+
+```sh
+# Coordinator claims BEFORE dispatching worker branches/worktrees (live locks + Subway Map trains)
+python3 eos/epic.py claim S1-01 --agent ag-coord --epic specs/EPIC_001_APP --owns-paths src/auth/ --worktree ../wt-s1-01 --branch feat/s1-01
+python3 eos/epic.py claim S1-02 --agent claude-1 --epic specs/EPIC_001_APP --owns-paths src/billing/ --worktree ../wt-s1-02 --branch feat/s1-02
+
+# Cross-session handoff & overnight sentinel chaining
+python3 eos/epic.py board post --from ag-coord --to @claude-1 --kind note --card S1-01 --message "Auth token schema locked"
+python3 eos/epic.py release S1-01 --agent ag-coord --status done --clear-worktree --epic specs/EPIC_001_APP
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green --broadcast
+```
+
+- **Dashboard:** Open **Overview** (3-mode Progress Map) + **Board & Swarms**, and click **`🔔 Alerts`** for opt-in browser desktop notifications.
+- **Full guide:** [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md).
+
+### 3. Distributed / Community Team Swarm + Embeddable Portal
+
+```sh
+# Leader: issue 10-min invite (or accept SSH PoP application) and push hidden refs
+python3 eos/epic.py team invite --github bob-dev --role member --handle bob
+python3 eos/epic.py board sync --push-only
+
+# Joiner: verify strictly out-of-repo first, then join & work inside hardened OCI sandbox
+~/.eos/bin/eos verify-repo --strict --repo target-repo
+~/.eos/bin/eos board sync --pull-only --repo target-repo
+~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo
+~/.eos/bin/eos sandbox run --repo target-repo -- python3 -m pytest -q
+
+# Public zero-PII static portal + <eos-progress-map> embed bundle
+python3 eos/epic.py site export-public --out ./public-site --with-embed --json
+```
+
+- **Full guides:** [Multi-User Metaswarm Admin](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md), [Cloud Workers & Sandbox](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md), and [Community Swarm Portal](COMMUNITY_SWARM_PORTAL_HANDBOOK.md).
+
+### 4. Lean 4 Proof Swarm (`--with-module lean`)
+
+```sh
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module lean
+python3 eos/epic.py verify-repo --strict
+python3 eos/epic.py lean sync --epic specs/EPIC_001_LEN --goals MainTheorem
+python3 eos/epic.py ready --epic specs/EPIC_001_LEN
+python3 eos/epic.py lean prune --epic specs/EPIC_001_LEN --goals MainTheorem
+python3 eos/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --lake --strict
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_LEN
+```
+
+- **Full guide:** [Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md).
+
+### 5. Generalized AutoResearch / Eval Ratchet (`--with-module experiments`)
+
+```sh
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
+python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var target=train.py --var eval_cmd="python3 eval.py"
+python3 eos/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3 --restore-discard
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
+```
+
+- **Full guide:** [Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md).
+
+### 6. Metaswarm Master Orchestrator / Chief of Staff
+
+```sh
+# Install Global Trusted CLI & generate Chief of Staff MCP config (readonly | cos | full)
+python3 /path/to/eos/scripts/install_global.py
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client claude
+
+# Inspect monotonic Master -> Parent -> Project policy & run outer-loop watchdog / QA
+python3 eos/epic.py orchestrator policy --json
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator adjudicate --json
+python3 eos/epic.py orchestrator skeptic --json
+```
+
+- **Full guides:** [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) and [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
+
+### 7. Demo + Collision Lab (5-Minute Verification)
+
+```sh
+# Launch 16-epic, 152-card, 4-stream Demo Dashboard (127.0.0.1:8766)
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+
+# Spin up disposable Collision Lab & run real multi-process claim races + 50-epic scale bench
+python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
+python3 /tmp/eos-collision-lab/scripts/stress_race.py
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
+```
+
+- **Full guide:** [Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md).
+
+[↑ Back to Table of Contents](#table-of-contents)
+
+---
+
+## All 20 Handbooks by Domain
 
 **Metaswarms, Multi-User Admin & Chief of Staff**
 

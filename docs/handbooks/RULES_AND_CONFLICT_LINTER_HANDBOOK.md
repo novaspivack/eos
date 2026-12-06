@@ -89,10 +89,13 @@ Suppose **User A** and **User B** both participate in a multi-user Metaswarm, an
 
 1. **Mechanical Rejection (Layer 2):** If User B's agent tries to create `TASK-01.md`, rewrite an old ruling in `_eos/DECISIONS.md`, or edit a card claimed by User A, `epic.py` and `validate --strict` reject the action immediately before it can pollute the repo.
 2. **Pre-Flight Personal Audit (`--include-global`):** When joining a Metaswarm, User B runs:
+
    ```sh
    ~/.eos/bin/eos check-rules --repo /path/to/repo --include-global
    ```
+
    This scans both the repository's rules **and** User B's personal global IDE rules (`~/.gemini/config/rules/`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/`) read-only, immediately flagging any personal rule that clashes with the repo's EOS contract.
+
 3. **Zero-Trust Peer Boundaries (Layer 1):** Even if a teammate's agent sends a board message or authors a card that tries to override another user's rules, `<untrusted_peer_content>` fencing, `DangerousCardError`, and mandatory joiner sandboxing ensure one user's personal rules can never hijack another user's machine.
 
 [↑ Back to Top](#table-of-contents)
@@ -140,7 +143,9 @@ python3 eos/epic.py check-rules --extra-file /path/to/proposed-rule.md
 python3 eos/epic.py check-rules --json
 ```
 
-### Calling via MCP (`eos_check_rules`)
+### Calling via Dashboard (**Audit & Rules**) & MCP (`eos_check_rules`)
+
+In the EOS Dashboard, open the **Audit & Rules** tab to inspect the collapsible **Rule Health (`check-rules`)** card showing `RL-01`..`RL-09` grouped by 4-Layer Precedence with a 1-click **Refresh** button (`GET/POST /api/rules-check`).
 
 Chief of Staff agents connected over MCP (`readonly`, `cos`, or `full` profiles) can invoke `eos_check_rules` directly (`{"strict": true}` or `{}`). For host isolation, MCP calls are strictly scoped to the configured repository (`include_global` and `extra_files` are never exposed over MCP), and finding excerpts are automatically fenced with `<untrusted_rule_content>` in `multi_user` mode.
 
@@ -219,6 +224,6 @@ Most AI coding tools enforce a hidden character or token ceiling on always-on ru
 - [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
 - [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
-- [EOS FAQ (Q19–Q22)](../FAQ.md)
+- [EOS FAQ](../FAQ.md)
 
 [↑ Back to Top](#table-of-contents)
