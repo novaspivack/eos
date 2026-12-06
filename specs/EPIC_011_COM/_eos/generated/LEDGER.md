@@ -25,7 +25,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | Build framework/eos_community.py & CLI (apply/applications/accept/decline/leave) | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Build strict allowlist-only epic.py site export-public JSON exporter | todo | — | — | — | — | S1-01 |
+| [S1-02](../work/S1-02.md) | Build allowlist-only site export-public JSON & zero-CDN embeddable widget bundle | todo | — | — | — | — | S1-01 |
 
 ### S2
 

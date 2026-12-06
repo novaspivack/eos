@@ -1,7 +1,7 @@
 # 012_000_UIV — Dashboard IA Overhaul, Live Subway/Grid/Gantt Map, Multi-Repo Portfolio & Visual QA
 
 **Epic:** `specs/EPIC_012_UIV`  
-**Depends On:** `EPIC_008_BPL`, `EPIC_009_MOD`, `EPIC_010_LEN`, `EPIC_011_COM`  
+**Depends On:** `EPIC_008_BPL`, `EPIC_009_MOD`, `EPIC_010_LEN`, `EPIC_011_COM`, `EPIC_014_ORC`  
 **Target Release:** EOS `v1.0.0`
 
 ---
@@ -30,11 +30,11 @@ Solve top-level tab crowding while surfacing every new `v0.9`–`v1.0` capabilit
      - `Completion Grid`: dense epic-grouped tile heatmap (`18×18px`) scaling cleanly to `500+` cards.
      - `Gantt Timeline`: pure-SVG bars from card `created`, `claimed_at`, and `updated_at` timestamps + live pulsing "in-flight now" bar to `Now` hairline + orthogonal `depends_on` connectors (explicit unscheduled markers for undated cards — never fabricating dates).
    - **`Color by Status` vs. `Color by Agent / User` toggle:** Deterministic FNV-1a hash mapping active agents/users to 8 WCAG-AA light/dark `--actor-0..7` tokens + inline live legend.
-   - Delegated hover tooltips + click-to-open Card Inspector + PNG/SVG export; backed by `SNAP.progress_map` (shared with `site export-public`).
+   - Delegated hover tooltips + click-to-open Card Inspector + PNG/SVG export + **1-click `Embed` button** (opening a copy-ready modal with `<iframe>` (`embed.html`), `<eos-progress-map>` (`eos-widget.js`) Web Component, optional `https://` "Apply to Join Swarm" URL, and GitHub Actions auto-refresh workflow snippets); backed by `SNAP.progress_map` (shared with `site export-public`).
 2. **Multi-Repo Portfolio Switcher (`epic.py site serve --repos repoA repoB ...`):**
    - Frozen boot-time `dict[str, RepoContext]` keyed by canonical slug (`404` on miss — zero path joining), per-repo `HMAC(boot_secret, repo_id)` CSRF tokens, per-repo `--writable-repos <id>` flags (default read-only), and startup `verify_repo_security()` forcing unverified/critical-failed repos read-only with visible warning banner.
    - Header repo switcher dropdown + **Portfolio Overview `<dialog>` drawer** showing per-repo active swarms, open bugs, unread Human Attention counts, and Sentinels.
-3. **Overnight Sentinels Panel (`Board & Swarms`):** Live `PENDING` / `READY` / `BLOCKED` status pills, `ci_verified_green`, short `head_sha`, `error_summary`, and 1-click `Set READY`/`Set BLOCKED`/`Clear` in `--writable` mode (plus 1-line Overview alert pill when any sentinel is `PENDING`/`BLOCKED`).
+3. **Overnight Sentinels & Master Orchestrator Status Panel (`Board & Swarms`):** Live `PENDING` / `READY` / `BLOCKED` Sentinel pills, `ci_verified_green`, short `head_sha`, `error_summary`, and 1-click `Set READY`/`Set BLOCKED`/`Clear` in `--writable` mode (plus 1-line Overview alert pill when any sentinel is `PENDING`/`BLOCKED`); plus a collapsible **Metaswarm Master Orchestrator** status card (shown when `orchestrator.enabled` or multi-user active) displaying effective policy ceiling (`Master` + `Project`), recent adjudications/skeptic checks, circuit-breaker status, and pending `escalate_and_wait` items.
 4. **Community Applications Review Queue (`Board & Swarms`):** Rendered strictly when `community.applications_enabled && isLeader`; click applicant to inspect GitHub/hardware/statement and `Accept` or `Decline` with message.
 5. **Interactive "+ From Template" Picker (`+ Quick Add` Modal):** Dropdown offering `Blank Card`, all 10 built-in card templates, and blueprint quick-apply (`userTouchedDetails` guard preserves manual edits).
 6. **Per-Card & Per-Epic Cost/Time Telemetry Rollup:** Zero extra pills on `.k-card`; surfaced cleanly in Overview KPI sub-lines, Epics reader header (`tokens · $USD · wall-clock`), and Card Inspector metadata grid.

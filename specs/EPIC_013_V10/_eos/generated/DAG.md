@@ -8,7 +8,7 @@
 
 #### Stream (no stream)
 
-- [S1-01](../work/S1-01.md) — Export & prove 4 new zero-sorry Lean 4 matrices, 2 TLA+ models & extended AST ratchets
+- [S1-01](../work/S1-01.md) — Export & prove 5 new zero-sorry Lean 4 matrices, 2 TLA+ models & extended AST ratchets
 
 ## In progress
 
@@ -35,7 +35,7 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_01["S1-01 · Export & prove 4 new zero-sorry Lean 4 matrices, 2 TLA+ mod…"]:::todo
+    S1_01["S1-01 · Export & prove 5 new zero-sorry Lean 4 matrices, 2 TLA+ mod…"]:::todo
     S1_02["S1-02 · Bump EOS_VERSION to 1.0.0 and synchronize all docs, handboo…"]:::todo
   end
   subgraph stage_S2 [S2]

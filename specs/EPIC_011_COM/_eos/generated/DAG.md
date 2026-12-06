@@ -36,7 +36,7 @@ graph TD
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
     S1_01["S1-01 · Build framework/eos_community.py & CLI (apply/applications/…"]:::todo
-    S1_02["S1-02 · Build strict allowlist-only epic.py site export-public JSON…"]:::todo
+    S1_02["S1-02 · Build allowlist-only site export-public JSON & zero-CDN emb…"]:::todo
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Add security, DoS, SSH-binding & zero-PII export tests (tes…"]:::todo
