@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.3 — 2026-12-06
+
+Ships **EOS v1.0.3** — cross-repo `sys.executable` Doctor accuracy on Conda/venv repos and clearer Dashboard supply-chain skew guidance:
+
+### Fixed & Improved
+- **Target-Repo & Conda/Venv-Safe Post-Upgrade Doctor (`scripts/install.py`, `framework/eos_doctor.py`, `framework/epic.py`):**
+  - `scripts/install.py --upgrade` and cross-repo `eos_doctor.run_doctor(..., check_epics=True)` now invoke the target repository's own upgraded `<destination>/eos/epic.py doctor` via `sys.executable` (preserving Conda/venv Python and validating against the target repo's own `eos/eos_repo_config.yaml` rather than EOS's source config), eliminating false `DOC-05` failures during upgrades.
+  - Added optional `--from-version` flag to `epic.py doctor` and clear informational fallback when a target Python lacks `PyYAML`.
+- **Actionable Manifest-Skew Guidance in Dashboard (`framework/site_assets/app.js`):**
+  - Added a clear **Common benign cause** hint beneath `OFFICIAL_MANIFEST.json` digest-mismatch alerts in both the Overview banner and the **Inspect Trust & Sandbox** modal — explaining that an out-of-sync upgrade between a repo's `eos/` and `~/.eos/trusted/` can trigger the mismatch and showing the exact refresh commands for your own trusted repo, while keeping strict fail-closed protection and untrusted-repo verification guidance intact.
+- **Immutable Releases Guardrail (`AGENTS.md`):**
+  - Documented the immutable-release rule in the Release Process Checklist so post-release `framework/` fixes always cut a new patch version rather than re-tagging an existing version.
+
 ## 1.0.2 — 2026-12-06
 
 Ships **EOS v1.0.2** — **Post-Upgrade Doctor**, universal per-machine upgrade hygiene checks, clean legacy pre-manifest migrations, and real-world scanner refinements:

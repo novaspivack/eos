@@ -5376,6 +5376,15 @@
     });
   }
 
+  function renderManifestSkewHintHtml(findings) {
+    const list = Array.isArray(findings) ? findings : [];
+    const hasSkew = list.some((f) => /OFFICIAL_MANIFEST\.json/i.test(String(f || "")));
+    if (!hasSkew) return "";
+    return `<div class="trust-alert-meta" style="margin-top:6px">
+      <strong>Common benign cause:</strong> If you recently upgraded EOS or updated <code>~/.eos/trusted/</code>, this repo's vendored <code>eos/</code> copy and your local reference manifest may simply be out of sync. On your own trusted repo, re-run <code>scripts/install.py --destination &lt;repo&gt; --upgrade</code> (and <code>scripts/install_global.py --upgrade</code>) and restart <code>epic.py site serve</code>. On an untrusted or external repo, do not execute its vendored <code>eos/</code> — verify with <code>eos verify-repo --strict</code> first.
+    </div>`;
+  }
+
   function renderTrustAlertBannerHtml(trustSummary) {
     if (!trustSummary || trustSummary.ok) return "";
     const findings = Array.isArray(trustSummary.critical_findings) ? trustSummary.critical_findings : [];
@@ -5385,10 +5394,12 @@
     const listHtml = findings.length
       ? `<ul class="trust-alert-list">${findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`
       : `<div style="font-size:12.5px;margin-top:4px">Critical supply-chain or IDE/Git hook trap findings detected. Run <code>eos verify-repo --strict</code> before trusting this checkout.</div>`;
+    const skewHintHtml = renderManifestSkewHintHtml(findings);
     return `<div class="board-trust-alert-banner" role="alert">
       <div style="flex:1 1 320px">
         <strong>🚨 Repository Supply-Chain / Security Alert${critCount ? ` (${esc(critCount)} critical)` : ""}</strong>
         ${listHtml}
+        ${skewHintHtml}
         <div class="trust-alert-meta">
           Verify against official EOS (${safeOfficial ? `<a href="${esc(safeOfficial)}" target="_blank" rel="noopener noreferrer">${esc(officialUrl)}</a>` : `<code>${esc(officialUrl)}</code>`}) and run <code>eos verify-repo --strict</code>.
         </div>
@@ -6198,6 +6209,7 @@
             ? `<div class="gov-trust-findings is-critical">
                 <strong style="color:var(--danger)">Critical Findings (${esc(trustCritCount)})</strong>
                 <ul>${trustCritList.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+                ${renderManifestSkewHintHtml(trustCritList)}
               </div>`
             : ""
         }

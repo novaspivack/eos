@@ -42,10 +42,13 @@ command, Dashboard control, or coordination safeguard is added or changed, updat
    `python framework/epic.py check-rules --strict`,
    `python framework/epic.py stale --strict`, and
    `python framework/epic.py validate --strict --epic examples/EPIC_001_DEM`.
-3. **Wait for green GitHub Actions CI, then tag & publish the GitHub Release:**
+3. **Wait for green GitHub Actions CI, then tag & publish the GitHub Release (Immutable Releases — Never Re-Tag):**
    After CI passes on `main`, create an annotated tag (`git tag -a vX.Y.Z <sha> -m "EOS vX.Y.Z"`),
    push the tag (`git push origin vX.Y.Z`), and publish the matching GitHub Release marked
-   as **Latest** (with maintainer approval).
+   as **Latest** (with maintainer approval). **Never move or re-tag an already-published
+   `vX.Y.Z` tag after `framework/` changes** — because `~/.eos/trusted/OFFICIAL_MANIFEST.json`
+   verifies exact per-version SHA-256 digests, any post-release fix must always bump the
+   patch version (`vX.Y.(Z+1)`) cleanly.
 4. **Sync Discussions & external surfaces:** Post or update the `Announcements` thread in
    GitHub Discussions (and mark any superseded pre-release thread as updated with a link to
    the live release), update any shipped feature request in the community tracker, and run

@@ -414,3 +414,8 @@ def test_install_upgrade_and_cross_repo_doctor_use_target_config_and_sys_executa
     assert upg.returncode == 0, upg.stderr
     assert "EOS Doctor (" in upg.stdout
     assert "DOC-05" not in upg.stdout
+
+    # 3. Dashboard app.js includes calm benign-cause guidance for OFFICIAL_MANIFEST.json hash skew
+    app_js = (ROOT / "framework" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    assert "renderManifestSkewHintHtml" in app_js
+    assert "Common benign cause:" in app_js

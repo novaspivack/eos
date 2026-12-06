@@ -1,5 +1,16 @@
 # Verification
 
+## v1.0.3 verification (Target-Repo `sys.executable` Doctor Fix, Dashboard Manifest-Skew Remediation Guidance & Immutable Releases Rule)
+
+Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest, Node.js):
+
+- **Full test suite (Python 3.12.16):** `631 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration). Includes the new regression test in `tests/test_doctor_and_upgrade_hygiene.py` verifying that both `scripts/install.py --upgrade` and cross-repo `eos_doctor.run_doctor()` invoke the target repo's own `eos/epic.py` via `sys.executable` against its own `eos/eos_repo_config.yaml` (0 false `DOC-05` failures) and verifying the calm `OFFICIAL_MANIFEST.json` skew remediation guidance in `framework/site_assets/app.js` (`node --check` syntax verified).
+- **Static AST, hygiene & Lean export sync:** `scripts/check_eos_invariants.py` and `scripts/export_eos_tables_to_lean.py --check` both exited `0`.
+- **Rule linter, stale evidence, doc/version sync & strict validation:** `EOS_VERSION = "1.0.3"` synchronized across `framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`, `README.md`, and `QUICKSTART.md`; `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.2 verification (Post-Upgrade Doctor, Universal Upgrade Watermark, Legacy Pre-Manifest Migration & Scanner Fixes)
 
 Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest):
