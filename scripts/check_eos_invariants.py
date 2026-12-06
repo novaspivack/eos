@@ -3,23 +3,30 @@
 
 Runs in <1s using only the Python standard library. Enforces:
 1. Zero-dependency import boundary in ``framework/``, ``scripts/``, and ``modules/`` (stdlib + PyYAML + sibling EOS modules),
-   zero ``framework/ -> modules/`` imports, and zero cross-module ``modules/A -> modules/B`` imports.
+   zero ``framework/ -> modules/`` imports, zero cross-module ``modules/A -> modules/B`` imports,
+   tight relative/nested import containment, and targeted ``scripts/export_eos_tables_to_lean.py -> lean_audit`` allowlist.
 2. Dangerous API bans across ``framework/``, ``scripts/``, and ``modules/`` (no ``eval``, ``exec``, ``pickle``,
-   ``marshal``, unsafe ``yaml.load``, ``os.system``, ``subprocess(..., shell=True)``, runtime
+   ``marshal``, unsafe ``yaml.load``, ``os.system``, ``os.popen``, ``subprocess(..., shell=True)``, runtime
    ``os.umask``, unallowlisted ``importlib.import_module`` / ``__import__``, or unallowlisted
    ``importlib.util.spec_from_file_location``).
 3. Lock-order discipline: zero nested ``epic_lock`` + ``board_lock`` (in either order) in
-   ``framework/``.
-4. Dashboard UI asset hygiene in ``framework/site_assets/``: no ``openDialogSafe``, no unsafe
-   ``file:`` URI launches, and no external CDN ``<script>``/``<link>`` tags.
-5. Invisible Unicode tag character ban (U+E0000..U+E007F) across tracked repository text files.
-6. Core instruction template isolation & safety: ``instructions/AGENTS.example.md`` and
+   ``framework/`` and ``modules/``.
+4. Dashboard & embed UI asset hygiene in ``framework/site_assets/``: no ``openDialogSafe``, no unsafe
+   ``file:`` URI launches, zero external CDN ``<script>``/``<link>``/URL tags, and zero ``innerHTML`` /
+   ``outerHTML`` / ``insertAdjacentHTML`` / ``document.write`` in ``eos-widget.js`` and ``embed.html``.
+5. HTTP POST security gate enforcement in ``framework/eos_site.py``: mandatory ``_check_host``,
+   ``_check_csrf``, and ``ctx.writable`` (including ``forced_readonly`` trust lock) across every
+   mutating POST route.
+6. ``ops`` PII/secret tracked-file gate: rejects Git-tracked private/CRM/ops export files or raw
+   PII/secret leaks in tracked repo paths.
+7. Invisible Unicode tag character ban (U+E0000..U+E007F) across tracked repository text files.
+8. Core instruction template isolation & safety: ``instructions/AGENTS.example.md`` and
    ``instructions/EOS_AGENT_RULES.md`` stay free of optional theory-module terminology, and
    ``instructions/**/*.md`` peer templates forbid unsafe ``file://`` / ``file:`` links.
-7. Public repository secret & local-path hygiene (D-20261205-03): ``specs/``, ``docs/``,
-   ``framework/``, ``scripts/``, ``README.md``, and ``QUICKSTART.md`` contain zero real API
+9. Public repository secret & local-path hygiene (D-20261205-03): ``specs/``, ``docs/``,
+   ``framework/``, ``modules/``, ``scripts/``, ``README.md``, and ``QUICKSTART.md`` contain zero real API
    tokens, private keys, or local home-directory paths.
-8. Formal verification sync (when ``formal/`` exists): every ``formal/tla/*.tla`` has a
+10. Formal verification sync (when ``formal/`` exists): every ``formal/tla/*.tla`` has a
    ``Models:`` header pointing to an existing repo file, and ``scripts/export_eos_tables_to_lean.py
    --check`` passes with zero drift.
 """
@@ -27,6 +34,7 @@ Runs in <1s using only the Python standard library. Enforces:
 from __future__ import annotations
 
 import ast
+import os
 import pathlib
 import re
 import subprocess
@@ -40,6 +48,14 @@ ALLOWED_LOCAL_MODULES = {
     "worktree_cap_check",
     "worktree_common",
     "paper_reconcile",
+}
+
+ALLOWED_SCRIPT_MODULE_IMPORTS: dict[str, set[str]] = {
+    "scripts/export_eos_tables_to_lean.py": {
+        "lean_audit",
+        "modules.lean",
+        "modules.lean.lean_audit",
+    },
 }
 
 ALLOWED_YAML_LOAD_FUNCS = {
@@ -79,16 +95,38 @@ THEORY_KEYWORDS = ("hypothes", "refut", "supersession", "derives_from", "contrad
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("OpenAI/Anthropic-style key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
-    ("GitHub personal access token", re.compile(r"\bgh[po]_[A-Za-z0-9]{20,}\b")),
+    ("GitHub personal access token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("AWS access key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("JWT token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     ("Private key PEM header", re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----")),
     ("Local macOS/Linux user home path", re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)")),
 )
 
+READONLY_POST_ROUTES: frozenset[str] = frozenset({"/api/rules-check"})
 
-def _rel(path: pathlib.Path) -> str:
-    return path.relative_to(REPO_ROOT).as_posix()
+_READONLY_MUTATION_CALL_PREFIXES = (
+    "_read_json_body",
+    "invalidate_cache",
+    "execute_action",
+    "_invoke_control_endpoint",
+    "save_",
+    "post_message",
+    "accept_",
+    "decline_",
+    "revoke_",
+    "reclaim_",
+    "create_",
+    "apply_",
+    "set_",
+    "clear_",
+    "start_new_phase",
+)
+
+
+def _rel(path: pathlib.Path, repo_root: pathlib.Path = REPO_ROOT) -> str:
+    return path.relative_to(repo_root).as_posix()
 
 
 def _stdlib_module_names() -> set[str]:
@@ -113,12 +151,40 @@ def _stdlib_module_names() -> set[str]:
     return found
 
 
-def check_zero_dep_imports(errors: list[str]) -> None:
+def _parsed_ast(
+    py_file: pathlib.Path,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> ast.Module:
+    if ast_cache is not None and py_file in ast_cache:
+        return ast_cache[py_file]
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+    if ast_cache is not None:
+        ast_cache[py_file] = tree
+    return tree
+
+
+def _is_allowed_script_module_import(rel: str, module_name: str, imported_names: list[str] | None = None) -> bool:
+    allowed = ALLOWED_SCRIPT_MODULE_IMPORTS.get(rel)
+    if not allowed:
+        return False
+    if module_name in ("lean_audit", "modules.lean.lean_audit"):
+        return True
+    if module_name == "modules.lean" and imported_names:
+        return all(name == "lean_audit" for name in imported_names)
+    return False
+
+
+def check_zero_dep_imports(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
     stdlib = _stdlib_module_names()
-    framework_dir = REPO_ROOT / "framework"
-    scripts_dir = REPO_ROOT / "scripts"
-    modules_dir = REPO_ROOT / "modules"
-    framework_stems = {p.stem for p in framework_dir.rglob("*.py")}
+    framework_dir = repo_root / "framework"
+    scripts_dir = repo_root / "scripts"
+    modules_dir = repo_root / "modules"
+    framework_stems = {p.stem for p in framework_dir.rglob("*.py")} if framework_dir.is_dir() else set()
     allowed_local = (
         framework_stems
         | ({p.stem for p in scripts_dir.rglob("*.py")} if scripts_dir.is_dir() else set())
@@ -128,40 +194,89 @@ def check_zero_dep_imports(errors: list[str]) -> None:
     if modules_dir.is_dir():
         for mod_sub in sorted(modules_dir.iterdir()):
             if mod_sub.is_dir() and not mod_sub.name.startswith("."):
-                module_stems_by_name[mod_sub.name] = {p.stem for p in mod_sub.rglob("*.py")}
+                module_stems_by_name[mod_sub.name] = {
+                    p.stem for p in mod_sub.rglob("*.py") if "__pycache__" not in p.parts
+                }
+    all_module_stems = set().union(*module_stems_by_name.values()) if module_stems_by_name else set()
+    exclusive_module_stems = all_module_stems - framework_stems - stdlib - ALLOWED_LOCAL_MODULES
 
     for subdir in (framework_dir, scripts_dir):
         if not subdir.is_dir():
             continue
         for py_file in sorted(subdir.rglob("*.py")):
-            rel = _rel(py_file)
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = _rel(py_file, repo_root)
+            depth = len(py_file.relative_to(subdir).parts)
+            tree = _parsed_ast(py_file, ast_cache)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
                         top = alias.name.split(".")[0]
-                        if subdir == framework_dir and top == "modules":
+                        if subdir == scripts_dir and _is_allowed_script_module_import(rel, alias.name):
+                            continue
+                        if subdir == framework_dir and (
+                            top == "modules" or top in module_stems_by_name or top in exclusive_module_stems
+                        ):
                             errors.append(f"Forbidden framework/ -> modules/ import {alias.name!r} in {rel}:{node.lineno}")
                         elif top not in stdlib and top != "yaml" and top not in allowed_local:
                             errors.append(f"Disallowed import {top!r} in {rel}:{node.lineno}")
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                    top = node.module.split(".")[0]
-                    if subdir == framework_dir and top == "modules":
-                        errors.append(f"Forbidden framework/ -> modules/ from-import {node.module!r} in {rel}:{node.lineno}")
-                    elif top not in stdlib and top != "yaml" and top not in allowed_local:
-                        errors.append(f"Disallowed from-import {top!r} in {rel}:{node.lineno}")
+                elif isinstance(node, ast.ImportFrom):
+                    if node.level > 0:
+                        if node.level > depth:
+                            errors.append(
+                                f"Forbidden escaping relative import (level={node.level}) in {rel}:{node.lineno}"
+                            )
+                            continue
+                        mod_parts = node.module.split(".") if node.module else []
+                        if subdir == framework_dir and (
+                            "modules" in mod_parts
+                            or (mod_parts and (mod_parts[0] in module_stems_by_name or mod_parts[0] in exclusive_module_stems))
+                        ):
+                            errors.append(
+                                f"Forbidden framework/ -> modules/ relative import {node.module!r} in {rel}:{node.lineno}"
+                            )
+                            continue
+                        if node.level == depth:
+                            targets = [mod_parts[0]] if mod_parts else [a.name.split(".")[0] for a in node.names]
+                            for t in targets:
+                                if subdir == framework_dir and (
+                                    t == "modules" or t in module_stems_by_name or t in exclusive_module_stems
+                                ):
+                                    errors.append(
+                                        f"Forbidden framework/ -> modules/ relative import {t!r} in {rel}:{node.lineno}"
+                                    )
+                                elif t not in stdlib and t != "yaml" and t not in allowed_local:
+                                    errors.append(f"Disallowed relative import {t!r} in {rel}:{node.lineno}")
+                    elif node.module:
+                        top = node.module.split(".")[0]
+                        imported_names = [a.name for a in node.names]
+                        if subdir == scripts_dir and _is_allowed_script_module_import(rel, node.module, imported_names):
+                            continue
+                        if subdir == framework_dir and (
+                            top == "modules" or top in module_stems_by_name or top in exclusive_module_stems
+                        ):
+                            errors.append(f"Forbidden framework/ -> modules/ from-import {node.module!r} in {rel}:{node.lineno}")
+                        elif top not in stdlib and top != "yaml" and top not in allowed_local:
+                            errors.append(f"Disallowed from-import {top!r} in {rel}:{node.lineno}")
 
     if modules_dir.is_dir():
         for mod_name, own_stems in sorted(module_stems_by_name.items()):
             mod_dir = modules_dir / mod_name
             other_module_names = set(module_stems_by_name.keys()) - {mod_name}
-            other_stems = set().union(*(stems for other, stems in module_stems_by_name.items() if other != mod_name)) - own_stems - framework_stems - stdlib
+            other_stems = (
+                set().union(*(stems for other, stems in module_stems_by_name.items() if other != mod_name))
+                - own_stems
+                - framework_stems
+                - stdlib
+            )
             allowed_for_mod = framework_stems | ALLOWED_LOCAL_MODULES | own_stems
             for py_file in sorted(mod_dir.rglob("*.py")):
                 if "__pycache__" in py_file.parts:
                     continue
-                rel = _rel(py_file)
-                tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+                rel = _rel(py_file, repo_root)
+                depth = len(py_file.relative_to(mod_dir).parts)
+                tree = _parsed_ast(py_file, ast_cache)
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
                         for alias in node.names:
@@ -171,19 +286,48 @@ def check_zero_dep_imports(errors: list[str]) -> None:
                                 errors.append(f"Forbidden cross-module import {alias.name!r} in {rel}:{node.lineno}")
                             elif top not in stdlib and top != "yaml" and top not in allowed_for_mod:
                                 errors.append(f"Disallowed import {top!r} in {rel}:{node.lineno}")
-                    elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                        parts = node.module.split(".")
-                        top = parts[0]
-                        if top == "modules" or top in other_module_names or top in other_stems:
-                            errors.append(f"Forbidden cross-module from-import {node.module!r} in {rel}:{node.lineno}")
-                        elif top not in stdlib and top != "yaml" and top not in allowed_for_mod:
-                            errors.append(f"Disallowed from-import {top!r} in {rel}:{node.lineno}")
+                    elif isinstance(node, ast.ImportFrom):
+                        if node.level > 0:
+                            if node.level > depth:
+                                errors.append(
+                                    f"Forbidden escaping relative import (level={node.level}) in {rel}:{node.lineno}"
+                                )
+                                continue
+                            mod_parts = node.module.split(".") if node.module else []
+                            if "modules" in mod_parts or (
+                                mod_parts and (mod_parts[0] in other_module_names or mod_parts[0] in other_stems)
+                            ):
+                                errors.append(
+                                    f"Forbidden cross-module relative import {node.module!r} in {rel}:{node.lineno}"
+                                )
+                                continue
+                            if node.level == depth:
+                                targets = [mod_parts[0]] if mod_parts else [a.name.split(".")[0] for a in node.names]
+                                for t in targets:
+                                    if t == "modules" or t in other_module_names or t in other_stems:
+                                        errors.append(
+                                            f"Forbidden cross-module relative import {t!r} in {rel}:{node.lineno}"
+                                        )
+                                    elif t not in stdlib and t != "yaml" and t not in allowed_for_mod:
+                                        errors.append(f"Disallowed relative import {t!r} in {rel}:{node.lineno}")
+                        elif node.module:
+                            parts = node.module.split(".")
+                            top = parts[0]
+                            if top == "modules" or top in other_module_names or top in other_stems:
+                                errors.append(f"Forbidden cross-module from-import {node.module!r} in {rel}:{node.lineno}")
+                            elif top not in stdlib and top != "yaml" and top not in allowed_for_mod:
+                                errors.append(f"Disallowed from-import {top!r} in {rel}:{node.lineno}")
 
 
-def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> None:
-    rel = _rel(py_file)
-    src = py_file.read_text(encoding="utf-8")
-    tree = ast.parse(src, str(py_file))
+def _check_dangerous_apis_in_file(
+    py_file: pathlib.Path,
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    rel = _rel(py_file, repo_root)
+    tree = _parsed_ast(py_file, ast_cache)
 
     class Visitor(ast.NodeVisitor):
         def __init__(self) -> None:
@@ -211,12 +355,17 @@ def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> N
                 errors.append(f"Forbidden serialization import {node.module!r} in {rel}:{node.lineno}")
             if node.module == "importlib.util":
                 for alias in node.names:
-                    if alias.name == "spec_from_file_location" and rel not in ALLOWED_SPEC_FROM_FILE_FILES:
+                    if alias.name in ("spec_from_file_location", "*") and rel not in ALLOWED_SPEC_FROM_FILE_FILES:
                         errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
             elif node.module == "importlib":
                 for alias in node.names:
-                    if alias.name == "import_module" and rel not in ALLOWED_IMPORTLIB_FILES:
+                    if alias.name in ("import_module", "*") and rel not in ALLOWED_IMPORTLIB_FILES:
                         errors.append(f"Unallowlisted importlib.import_module() in {rel}:{node.lineno}")
+            self.generic_visit(node)
+
+        def visit_Attribute(self, node: ast.Attribute) -> None:
+            if node.attr == "spec_from_file_location" and rel not in ALLOWED_SPEC_FROM_FILE_FILES:
+                errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
             self.generic_visit(node)
 
         def visit_Call(self, node: ast.Call) -> None:
@@ -229,14 +378,23 @@ def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> N
                     errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
                 elif func.id == "import_module" and rel not in ALLOWED_IMPORTLIB_FILES:
                     errors.append(f"Unallowlisted importlib.import_module() in {rel}:{node.lineno}")
+                elif func.id == "getattr" and len(node.args) >= 2:
+                    attr_arg = node.args[1]
+                    if isinstance(attr_arg, ast.Constant) and isinstance(attr_arg.value, str):
+                        target_attr = attr_arg.value
+                        if target_attr in ("eval", "exec", "__import__", "system", "popen"):
+                            errors.append(f"Forbidden dynamic getattr({target_attr!r}) in {rel}:{node.lineno}")
+                        elif target_attr == "spec_from_file_location" and rel not in ALLOWED_SPEC_FROM_FILE_FILES:
+                            errors.append(f"Unallowlisted dynamic spec_from_file_location in {rel}:{node.lineno}")
+                        elif target_attr == "import_module" and rel not in ALLOWED_IMPORTLIB_FILES:
+                            errors.append(f"Unallowlisted dynamic import_module in {rel}:{node.lineno}")
             elif isinstance(func, ast.Attribute):
                 owner = func.value.id if isinstance(func.value, ast.Name) else ""
                 attr = func.attr
-                if attr == "spec_from_file_location":
-                    if rel not in ALLOWED_SPEC_FROM_FILE_FILES:
-                        errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
-                elif owner == "os" and attr == "system":
-                    errors.append(f"Forbidden os.system() in {rel}:{node.lineno}")
+                if owner == "builtins" and attr in ("eval", "exec", "__import__"):
+                    errors.append(f"Forbidden builtins.{attr}() in {rel}:{node.lineno}")
+                elif owner == "os" and attr in ("system", "popen"):
+                    errors.append(f"Forbidden os.{attr}() in {rel}:{node.lineno}")
                 elif owner == "os" and attr == "umask":
                     if (rel, cur_fn) not in ALLOWED_UMASK_FUNCS:
                         errors.append(f"Forbidden runtime os.umask() in {rel}:{node.lineno} ({cur_fn})")
@@ -257,20 +415,30 @@ def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> N
     Visitor().visit(tree)
 
 
-def check_dangerous_apis(errors: list[str]) -> None:
+def check_dangerous_apis(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
     for subdir in ("framework", "scripts", "modules"):
-        root = REPO_ROOT / subdir
+        root = repo_root / subdir
         if not root.is_dir():
             continue
         for py_file in sorted(root.rglob("*.py")):
             if "__pycache__" in py_file.parts:
                 continue
-            _check_dangerous_apis_in_file(py_file, errors)
+            _check_dangerous_apis_in_file(py_file, errors, repo_root=repo_root, ast_cache=ast_cache)
 
 
-def check_lock_ordering(errors: list[str]) -> None:
+def check_lock_ordering(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
     """Forbid nested epic_lock() and board_lock() context managers in either order across framework/ and modules/."""
-    scan_dirs = [REPO_ROOT / "framework", REPO_ROOT / "modules"]
+    scan_dirs = [repo_root / "framework", repo_root / "modules"]
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
         expr = withitem.context_expr
@@ -288,8 +456,8 @@ def check_lock_ordering(errors: list[str]) -> None:
         for py_file in sorted(base_dir.rglob("*.py")):
             if "__pycache__" in py_file.parts:
                 continue
-            rel = _rel(py_file)
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+            rel = _rel(py_file, repo_root)
+            tree = _parsed_ast(py_file, ast_cache)
 
             class LockVisitor(ast.NodeVisitor):
                 def __init__(self) -> None:
@@ -313,41 +481,386 @@ def check_lock_ordering(errors: list[str]) -> None:
             LockVisitor().visit(tree)
 
 
-def check_site_assets(errors: list[str]) -> None:
-    assets_dir = REPO_ROOT / "framework" / "site_assets"
-    if not assets_dir.is_dir():
+_ALLOWED_XML_NS_PREFIXES = (
+    "http://www.w3.org/2000/svg",
+    "http://www.w3.org/1999/xhtml",
+    "http://www.w3.org/1999/xlink",
+)
+
+
+def check_site_assets(
+    errors: list[str],
+    *,
+    assets_dir: pathlib.Path | None = None,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    target_dir = assets_dir if assets_dir is not None else (repo_root / "framework" / "site_assets")
+    if not target_dir.is_dir():
         return
-    cdn_re = re.compile(r"<(?:script|link)\b[^>]+(?:src|href)\s*=\s*['\"]https?://", re.IGNORECASE)
+    cdn_tag_re = re.compile(r"<(?:script|link|img|iframe)\b[^>]+(?:src|href)\s*=\s*['\"](?:https?:)?//", re.IGNORECASE)
+    external_url_re = re.compile(
+        r"(?:https?://[A-Za-z0-9.-]+(?:/[^\s'\"`)]*)?|['\"]//[A-Za-z0-9.-]+\.[A-Za-z]{2,}/|@import\s+(?:url\s*\(\s*)?['\"]?(?:https?:)?//|\bimportScripts\s*\()",
+        re.IGNORECASE,
+    )
+    dom_html_sink_re = re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write(?:ln)?)\b")
     file_open_re = re.compile(r"window\.open\s*\(\s*['\"]file:", re.IGNORECASE)
-    for asset in sorted(assets_dir.rglob("*")):
+    for asset in sorted(target_dir.rglob("*")):
         if not asset.is_file():
             continue
-        rel = _rel(asset)
+        rel = _rel(asset, repo_root) if asset.is_relative_to(repo_root) else str(asset)
         text = asset.read_text(encoding="utf-8", errors="replace")
         if "openDialogSafe" in text:
             errors.append(f"Deprecated openDialogSafe reference found in {rel}")
         if file_open_re.search(text):
             errors.append(f"Unsafe window.open('file:...') found in {rel}")
-        if asset.suffix in (".html", ".htm") and cdn_re.search(text):
+        if asset.suffix in (".html", ".htm") and cdn_tag_re.search(text):
             errors.append(f"External CDN <script>/<link> tag found in {rel}")
         if asset.suffix == ".js" and re.search(r"</script\b", text, re.IGNORECASE):
             errors.append(f"Raw </script> closing tag found in inline JS asset {rel} (breaks inline <script> parsing)")
         if asset.suffix == ".css" and re.search(r"</style\b", text, re.IGNORECASE):
             errors.append(f"Raw </style> closing tag found in inline CSS asset {rel} (breaks inline <style> parsing)")
+        if asset.name in ("eos-widget.js", "embed.html"):
+            sink_m = dom_html_sink_re.search(text)
+            if sink_m:
+                errors.append(f"Forbidden DOM HTML sink {sink_m.group(0)!r} in embed asset {rel}")
+            cdn_m = cdn_tag_re.search(text)
+            if cdn_m:
+                errors.append(f"Forbidden external CDN/URL reference {cdn_m.group(0)!r} in embed asset {rel}")
+            else:
+                for url_m in external_url_re.finditer(text):
+                    matched_url = url_m.group(0)
+                    if matched_url.startswith(_ALLOWED_XML_NS_PREFIXES):
+                        continue
+                    errors.append(f"Forbidden external CDN/URL reference {matched_url!r} in embed asset {rel}")
+                    break
+
+
+def _is_early_self_check_guard(stmt: ast.stmt, method_name: str) -> bool:
+    """Return True if ``stmt`` is ``if not self.<method_name>(...): ... return``."""
+    if not isinstance(stmt, ast.If):
+        return False
+    test = stmt.test
+    if not (isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not) and isinstance(test.operand, ast.Call)):
+        return False
+    func = test.operand.func
+    if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "self" and func.attr == method_name):
+        return False
+    return any(isinstance(s, ast.Return) for s in stmt.body)
+
+
+def _is_early_writable_guard(stmt: ast.stmt) -> bool:
+    """Return True if ``stmt`` is ``if not ctx.writable: ... return``."""
+    if not isinstance(stmt, ast.If):
+        return False
+    test = stmt.test
+    if not (
+        isinstance(test, ast.UnaryOp)
+        and isinstance(test.op, ast.Not)
+        and isinstance(test.operand, ast.Attribute)
+        and isinstance(test.operand.value, ast.Name)
+        and test.operand.value.id == "ctx"
+        and test.operand.attr == "writable"
+    ):
+        return False
+    return any(isinstance(s, ast.Return) for s in stmt.body)
+
+
+def _stmt_call_names(stmt: ast.AST) -> list[str]:
+    names: list[str] = []
+    for node in ast.walk(stmt):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Name):
+                names.append(fn.id)
+            elif isinstance(fn, ast.Attribute):
+                names.append(fn.attr)
+    return names
+
+
+def _extract_route_literals(test: ast.expr) -> list[str] | None:
+    """Return matched route path literal(s) if ``test`` inspects ``route_path`` or ``parsed.path``."""
+    def _is_route_var(expr: ast.expr) -> bool:
+        if isinstance(expr, ast.Name) and expr.id == "route_path":
+            return True
+        return (
+            isinstance(expr, ast.Attribute)
+            and isinstance(expr.value, ast.Name)
+            and expr.value.id == "parsed"
+            and expr.attr == "path"
+        )
+
+    if isinstance(test, ast.Compare) and len(test.ops) == 1 and len(test.comparators) == 1:
+        op = test.ops[0]
+        left, right = test.left, test.comparators[0]
+        if isinstance(op, ast.Eq) and _is_route_var(left) and isinstance(right, ast.Constant) and isinstance(right.value, str):
+            return [right.value]
+        if isinstance(op, ast.In) and _is_route_var(left) and isinstance(right, (ast.Tuple, ast.List, ast.Set)):
+            vals = [e.value for e in right.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+            if len(vals) == len(right.elts) and vals:
+                return vals
+    return None
+
+
+def _is_repo_prefix_dispatch_if(test: ast.expr) -> bool:
+    return (
+        isinstance(test, ast.Call)
+        and isinstance(test.func, ast.Attribute)
+        and test.func.attr == "startswith"
+        and isinstance(test.func.value, ast.Attribute)
+        and isinstance(test.func.value.value, ast.Name)
+        and test.func.value.value.id == "parsed"
+        and test.func.value.attr == "path"
+    )
+
+
+def check_eos_site_post_gates(
+    errors: list[str],
+    *,
+    site_path: pathlib.Path | None = None,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Verify every POST route in ``framework/eos_site.py`` enforces ``_check_host``, ``_check_csrf``, and ``writable``."""
+    target = site_path if site_path is not None else (repo_root / "framework" / "eos_site.py")
+    if not target.is_file():
+        return
+    rel = _rel(target, repo_root) if target.is_relative_to(repo_root) else str(target)
+    tree = ast.parse(target.read_text(encoding="utf-8"), str(target))
+
+    repo_ctx_init: ast.FunctionDef | None = None
+    do_post_fn: ast.FunctionDef | None = None
+    handle_post_fn: ast.FunctionDef | None = None
+    other_write_handlers: dict[str, ast.FunctionDef] = {}
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == "_RepoContext":
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == "__init__":
+                    repo_ctx_init = item
+        elif isinstance(node, ast.FunctionDef):
+            if node.name == "do_POST":
+                do_post_fn = node
+            elif node.name == "_handle_post":
+                handle_post_fn = node
+            elif node.name in ("do_PUT", "do_DELETE"):
+                other_write_handlers[node.name] = node
+
+    if repo_ctx_init is None:
+        errors.append(f"Missing _RepoContext.__init__ in {rel}")
+    else:
+        writable_ok = False
+        for node in ast.walk(repo_ctx_init):
+            if isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if (
+                        isinstance(tgt, ast.Attribute)
+                        and isinstance(tgt.value, ast.Name)
+                        and tgt.value.id == "self"
+                        and tgt.attr == "writable"
+                    ):
+                        val_names = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+                        if "forced_readonly" in val_names:
+                            writable_ok = True
+        if not writable_ok:
+            errors.append(f"_RepoContext.__init__ must gate self.writable with forced_readonly in {rel}")
+
+    if do_post_fn is None:
+        errors.append(f"Missing do_POST handler in {rel}")
+    else:
+        calls_handle_post = any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and isinstance(n.func.value, ast.Name)
+            and n.func.value.id == "self"
+            and n.func.attr == "_handle_post"
+            for n in ast.walk(do_post_fn)
+        )
+        has_host = any(_is_early_self_check_guard(s, "_check_host") for s in do_post_fn.body)
+        if not calls_handle_post and not has_host:
+            errors.append(f"do_POST must delegate to self._handle_post() or guard with self._check_host() in {rel}")
+
+    for mname, fn in sorted(other_write_handlers.items()):
+        if not any(_is_early_self_check_guard(s, "_check_host") for s in fn.body):
+            errors.append(f"{mname} must guard with self._check_host() in {rel}:{fn.lineno}")
+
+    if handle_post_fn is None:
+        errors.append(f"Missing _handle_post handler in {rel}")
+        return
+
+    body = handle_post_fn.body
+    host_guard_idx = next((idx for idx, s in enumerate(body) if _is_early_self_check_guard(s, "_check_host")), None)
+    if host_guard_idx is None:
+        errors.append(f"_handle_post missing mandatory top-level `if not self._check_host(): return` in {rel}:{handle_post_fn.lineno}")
+        return
+
+    route_count = 0
+    for idx, stmt in enumerate(body):
+        if not isinstance(stmt, ast.If):
+            continue
+        if _is_early_self_check_guard(stmt, "_check_host"):
+            continue
+        if _is_repo_prefix_dispatch_if(stmt.test):
+            if idx < host_guard_idx:
+                errors.append(f"Portfolio path dispatch precedes _check_host() in {rel}:{stmt.lineno}")
+            continue
+        routes = _extract_route_literals(stmt.test)
+        if routes is None:
+            # Reject any hidden route_path / parsed.path dispatch that bypasses literal routing
+            test_text_names = {n.id for n in ast.walk(stmt.test) if isinstance(n, ast.Name)}
+            if "route_path" in test_text_names or (
+                isinstance(stmt.test, ast.Call)
+                and any(isinstance(n, ast.Name) and n.id in ("route_path", "parsed") for n in ast.walk(stmt.test))
+            ):
+                errors.append(f"Unrecognized POST route dispatch condition in {rel}:{stmt.lineno}")
+            continue
+
+        if idx < host_guard_idx:
+            errors.append(f"POST route {routes} precedes _check_host() in {rel}:{stmt.lineno}")
+        route_count += 1
+
+        csrf_idx = next((i for i, s in enumerate(stmt.body) if _is_early_self_check_guard(s, "_check_csrf")), None)
+        writable_idx = next((i for i, s in enumerate(stmt.body) if _is_early_writable_guard(s)), None)
+
+        if csrf_idx is None:
+            errors.append(f"POST route {routes} missing mandatory `if not self._check_csrf(ctx): return` in {rel}:{stmt.lineno}")
+
+        all_readonly = all(r in READONLY_POST_ROUTES for r in routes)
+        if all_readonly:
+            for sub in stmt.body:
+                for cname in _stmt_call_names(sub):
+                    if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
+                        errors.append(
+                            f"Read-only POST route {routes} calls mutating helper {cname}() without ctx.writable in {rel}:{sub.lineno}"
+                        )
+        else:
+            if writable_idx is None:
+                errors.append(f"Mutating POST route {routes} missing mandatory `if not ctx.writable: ... return` in {rel}:{stmt.lineno}")
+
+        gate_limit = max(i for i in (csrf_idx, writable_idx) if i is not None) if (csrf_idx is not None or writable_idx is not None) else 0
+        for i, sub in enumerate(stmt.body):
+            if i >= gate_limit:
+                break
+            if i in (csrf_idx, writable_idx):
+                continue
+            for cname in _stmt_call_names(sub):
+                if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
+                    errors.append(
+                        f"POST route {routes} calls {cname}() BEFORE _check_csrf/writable gate in {rel}:{sub.lineno}"
+                    )
+
+    if route_count == 0:
+        errors.append(f"No POST routes discovered in _handle_post in {rel}")
+
+
+_OPS_TRACKED_FORBIDDEN_DIRS = frozenset({
+    ".eos-local",
+    "internal",
+    ".private-provenance",
+    ".eos-board",
+    ".eos-chat",
+    ".eos-site",
+    "founder-private",
+})
+_OPS_TRACKED_ENV_ALLOWLIST = frozenset({".env.example", ".env.sample", ".env.template"})
+_OPS_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+_OPS_SYNTHETIC_DOMAIN_SUFFIXES = (".example", ".example.com", ".example.org", ".example.net", ".invalid", ".test", ".localhost")
+_OPS_SYNTHETIC_EMAILS = frozenset({"noreply@anthropic.com", "noreply@openai.com"})
+_OPS_PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("SSN", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
+    ("US phone number", re.compile(r"(?<![\d-])(?:\+?1[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?![\d-])")),
+    ("International phone number", re.compile(r"(?<![\w-])\+[1-9]\d{0,2}[-.\s]\d{2,4}[-.\s]\d{3,4}[-.\s]\d{3,4}(?![\w-])")),
+    ("Postal street address", re.compile(r"(?i)\b\d{1,5}\s+(?:[A-Z][a-zA-Z0-9]+\s+){1,3}(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|Way|Court|Ct\.?)\b")),
+)
+
+
+def _git_tracked_files(repo_root: pathlib.Path) -> list[str]:
+    res = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-files"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return []
+    return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+
+def check_ops_pii_tracked_gate(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    tracked_files: list[str] | None = None,
+) -> None:
+    """Reject Git-tracked private/CRM/ops files and unredacted PII or secret leaks in tracked ops/CRM paths."""
+    files = tracked_files if tracked_files is not None else _git_tracked_files(repo_root)
+    export_name_re = re.compile(r"^(?:ops[-_]export|crm[-_]export|pii[-_]dump).*\.(?:json|csv|ya?ml|md|txt)$", re.IGNORECASE)
+    crm_or_ops_data_re = re.compile(r"^(?:CRM-[^/]+\.md|(?:ops|crm)[-_][^/]*\.(?:json|csv|ya?ml))$", re.IGNORECASE)
+
+    for rel in files:
+        norm = rel.replace("\\", "/")
+        parts = pathlib.PurePosixPath(norm).parts
+        lowered_parts = [p.lower() for p in parts]
+        fname = parts[-1] if parts else ""
+        fname_low = fname.lower()
+
+        if any(part in _OPS_TRACKED_FORBIDDEN_DIRS for part in lowered_parts):
+            errors.append(f"Forbidden Git-tracked private/ops path: {norm}")
+            continue
+        if fname_low.endswith((".pem", ".key", ".p12")):
+            errors.append(f"Forbidden Git-tracked private key file: {norm}")
+            continue
+        if (fname_low == ".env" or fname_low.startswith(".env.")) and fname_low not in _OPS_TRACKED_ENV_ALLOWLIST:
+            errors.append(f"Forbidden Git-tracked .env file: {norm}")
+            continue
+        if export_name_re.match(fname):
+            errors.append(f"Forbidden Git-tracked ops/CRM PII export file: {norm}")
+            continue
+
+        # Scan non-example, non-test, non-doc tracked CRM-* cards or ops/crm data files for raw PII/secrets
+        top_dir = lowered_parts[0] if lowered_parts else ""
+        if top_dir in ("examples", "tests", "docs", "formal"):
+            continue
+        if not crm_or_ops_data_re.match(fname):
+            continue
+        full_path = repo_root / norm
+        if not full_path.is_file():
+            continue
+        try:
+            text = full_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for em in _OPS_EMAIL_RE.finditer(line):
+                full_email = em.group(0).lower()
+                domain = em.group(1).lower()
+                if (
+                    full_email not in _OPS_SYNTHETIC_EMAILS
+                    and not domain.endswith(_OPS_SYNTHETIC_DOMAIN_SUFFIXES)
+                    and not full_email.endswith("users.noreply.github.com")
+                ):
+                    errors.append(f"Unredacted email PII in tracked {norm}:{lineno}")
+            for label, pat in (*_OPS_PII_PATTERNS, *SECRET_PATTERNS):
+                if pat.search(line):
+                    errors.append(f"Unredacted {label} in tracked {norm}:{lineno}")
+
+
+_UNICODE_TAG_RE = re.compile(r"[\U000E0000-\U000E007F]")
 
 
 def check_unicode_tags(errors: list[str]) -> None:
-    for path in sorted(REPO_ROOT.rglob("*")):
-        if not path.is_file() or any(part in SKIP_DIRS for part in path.parts):
-            continue
-        if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".jar", ".woff2"):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        if any(0xE0000 <= ord(ch) <= 0xE007F for ch in text):
-            errors.append(f"Invisible Unicode tag characters (U+E0000..U+E007F) in {_rel(path)}")
+    skip_exts = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".jar", ".woff2"}
+    for dirpath, dirnames, filenames in os.walk(REPO_ROOT, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        cur_dir = pathlib.Path(dirpath)
+        for fname in sorted(filenames):
+            path = cur_dir / fname
+            if path.suffix.lower() in skip_exts:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if _UNICODE_TAG_RE.search(text):
+                errors.append(f"Invisible Unicode tag characters (U+E0000..U+E007F) in {_rel(path)}")
 
 
 def check_core_instruction_isolation(errors: list[str]) -> None:
@@ -380,17 +893,19 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
         REPO_ROOT / "README.md",
         REPO_ROOT / "QUICKSTART.md",
     ]
+    skip_exts = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".svg"}
     files: list[pathlib.Path] = []
     for target in scan_targets:
         if target.is_file():
             files.append(target)
         elif target.is_dir():
-            for p in sorted(target.rglob("*")):
-                if not p.is_file() or any(part in SKIP_DIRS for part in p.parts):
-                    continue
-                if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".svg"):
-                    continue
-                files.append(p)
+            for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
+                dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+                cur_dir = pathlib.Path(dirpath)
+                for fname in sorted(filenames):
+                    p = cur_dir / fname
+                    if p.suffix.lower() not in skip_exts:
+                        files.append(p)
     for path in files:
         rel = _rel(path)
         if rel == "scripts/check_eos_invariants.py":
@@ -398,6 +913,8 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
+            continue
+        if not any(pat.search(text) for _label, pat in SECRET_PATTERNS):
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
             for label, pat in SECRET_PATTERNS:
@@ -432,10 +949,13 @@ def check_formal_sync(errors: list[str]) -> None:
 
 def main() -> int:
     errors: list[str] = []
-    check_zero_dep_imports(errors)
-    check_dangerous_apis(errors)
-    check_lock_ordering(errors)
+    ast_cache: dict[pathlib.Path, ast.Module] = {}
+    check_zero_dep_imports(errors, ast_cache=ast_cache)
+    check_dangerous_apis(errors, ast_cache=ast_cache)
+    check_lock_ordering(errors, ast_cache=ast_cache)
     check_site_assets(errors)
+    check_eos_site_post_gates(errors)
+    check_ops_pii_tracked_gate(errors)
     check_unicode_tags(errors)
     check_core_instruction_isolation(errors)
     check_public_secret_hygiene(errors)
@@ -445,7 +965,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("OK: all EOS AST, lock-order, asset, Unicode, isolation, secret-hygiene, and formal sync invariants passed.")
+    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, and formal sync invariants passed.")
     return 0
 
 

@@ -16,6 +16,7 @@ TLA_DIR = ROOT / "formal" / "tla"
 RUN_TLC = ROOT / "scripts" / "run_tlc.py"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import check_eos_invariants  # noqa: E402
 import run_tlc  # noqa: E402
 
 
@@ -40,6 +41,25 @@ EXPECTED_MODELS: dict[str, dict[str, object]] = {
             "PausedBlocksNewClaims",
             "SingleWinnerReservation",
             "NoCrossUserMessageTamper",
+        ],
+    },
+    "EOSCommunityApplicationFlow": {
+        "models": ["framework/eos_community.py"],
+        "flag": "BuggyMode",
+        "invariants": [
+            "RevokedNeverReplaysInvite",
+            "NonLeaderNeverAcceptsOrKicks",
+            "NoDuplicateActiveMembership",
+            "MonotonicRevocations",
+        ],
+    },
+    "EOSPortfolioCsrfIsolation": {
+        "models": ["framework/eos_site.py"],
+        "flag": "BuggyMode",
+        "invariants": [
+            "NoCrossRepoCsrfMutation",
+            "ReadOnlyOrUntrustedNeverMutated",
+            "NoStalePostMutationCacheRead",
         ],
     },
 }
@@ -126,6 +146,10 @@ def test_run_tlc_discover_and_list() -> None:
         "EOSClaimReorder_Fixed.cfg": "pass",
         "EOSControlSync_Buggy.cfg": "fail",
         "EOSControlSync_Fixed.cfg": "pass",
+        "EOSCommunityApplicationFlow_Buggy.cfg": "fail",
+        "EOSCommunityApplicationFlow_Fixed.cfg": "pass",
+        "EOSPortfolioCsrfIsolation_Buggy.cfg": "fail",
+        "EOSPortfolioCsrfIsolation_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -138,7 +162,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 4
+    assert len(payload["configs"]) == 8
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -220,4 +244,326 @@ def test_run_single_config_pass_and_buggy_fail(tmp_path: Path, monkeypatch: pyte
 
     res_fixed_failed = run_tlc.run_single_config(fixed_entry, java_bin="java", jar_path=fake_jar)
     assert res_fixed_failed["ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# AST & Hygiene Ratchet Tests (scripts/check_eos_invariants.py)
+# ---------------------------------------------------------------------------
+
+
+def _write_tree(base: Path, files: dict[str, str]) -> Path:
+    for rel, content in files.items():
+        p = base / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+    return base
+
+
+def test_ratchet_import_boundaries_allowlist_and_relative_escapes(tmp_path: Path) -> None:
+    # Valid-pass: export_eos_tables_to_lean.py imports lean_audit; framework uses intra-package relative import
+    valid_root = _write_tree(
+        tmp_path / "valid_repo",
+        {
+            "framework/_atomic.py": "def w(): pass\n",
+            "framework/good.py": "from . import _atomic\nimport yaml\n",
+            "modules/lean/lean_audit.py": "def audit(): pass\n",
+            "modules/lean/sub.py": "from . import lean_audit\n",
+            "modules/ops/ops.py": "import json\n",
+            "scripts/export_eos_tables_to_lean.py": "import lean_audit\nfrom modules.lean import lean_audit as la\n",
+        },
+    )
+    errs_ok: list[str] = []
+    check_eos_invariants.check_zero_dep_imports(errs_ok, repo_root=valid_root)
+    assert errs_ok == [], errs_ok
+
+    # Negative: disallowed module import in export_eos_tables_to_lean, other script importing lean_audit,
+    # framework -> modules, cross-module modules/A -> modules/B, and escaping relative imports
+    bad_root = _write_tree(
+        tmp_path / "bad_repo",
+        {
+            "framework/_atomic.py": "def w(): pass\n",
+            "framework/bad_mod.py": "import lean_audit\nfrom ..modules.ops import ops\n",
+            "modules/lean/lean_audit.py": "def audit(): pass\n",
+            "modules/ops/bad_cross.py": "from modules.lean import lean_audit\nfrom ...framework import _atomic\n",
+            "scripts/export_eos_tables_to_lean.py": "import ops\n",
+            "scripts/other_script.py": "import lean_audit\n",
+        },
+    )
+    errs_bad: list[str] = []
+    check_eos_invariants.check_zero_dep_imports(errs_bad, repo_root=bad_root)
+    joined = "\n".join(errs_bad)
+    assert "Forbidden framework/ -> modules/ import 'lean_audit'" in joined
+    assert "Forbidden escaping relative import" in joined
+    assert "Forbidden cross-module from-import 'modules.lean'" in joined
+    assert "Disallowed import 'ops' in scripts/export_eos_tables_to_lean.py" in joined
+    assert "Disallowed import 'lean_audit' in scripts/other_script.py" in joined
+
+
+def test_ratchet_dangerous_apis_and_spec_from_file_location(tmp_path: Path) -> None:
+    ok_root = _write_tree(
+        tmp_path / "ok_apis",
+        {
+            "framework/eos_config.py": (
+                "import importlib.util\n"
+                "def load_it(p):\n"
+                "    return importlib.util.spec_from_file_location('m', p)\n"
+            ),
+            "modules/ops/clean.py": "import json\ndef f(): return json.dumps({'ok': True})\n",
+        },
+    )
+    errs_ok: list[str] = []
+    check_eos_invariants.check_dangerous_apis(errs_ok, repo_root=ok_root)
+    assert errs_ok == [], errs_ok
+
+    bad_root = _write_tree(
+        tmp_path / "bad_apis",
+        {
+            "modules/ops/sneaky.py": (
+                "import builtins\n"
+                "import os\n"
+                "from importlib.util import *\n"
+                "def f(x):\n"
+                "    ref = importlib.util.spec_from_file_location\n"
+                "    fn = getattr(builtins, 'eval')\n"
+                "    os.popen('id')\n"
+                "    return builtins.exec(x)\n"
+            ),
+        },
+    )
+    errs_bad: list[str] = []
+    check_eos_invariants.check_dangerous_apis(errs_bad, repo_root=bad_root)
+    joined = "\n".join(errs_bad)
+    assert "spec_from_file_location" in joined
+    assert "Forbidden dynamic getattr('eval')" in joined
+    assert "Forbidden os.popen()" in joined
+    assert "Forbidden builtins.exec()" in joined
+
+
+def test_ratchet_eos_site_post_gates_live_and_synthetic(tmp_path: Path) -> None:
+    # Live repository framework/eos_site.py must pass cleanly
+    live_errs: list[str] = []
+    check_eos_invariants.check_eos_site_post_gates(live_errs, repo_root=ROOT)
+    assert live_errs == [], live_errs
+
+    # Synthetic valid-pass eos_site.py
+    valid_site = tmp_path / "valid_eos_site.py"
+    valid_site.write_text(
+        """
+class _RepoContext:
+    def __init__(self, requested_writable, forced_readonly):
+        self.forced_readonly = bool(forced_readonly)
+        self.writable = bool(requested_writable and not forced_readonly)
+
+class _Handler:
+    def do_POST(self):
+        self._handle_post()
+
+    def _handle_post(self):
+        if not self._check_host():
+            return
+        if parsed.path.startswith("/api/repos/"):
+            ctx = repo_registry.get("r1")
+            route_path = "/api/sentinels"
+        else:
+            ctx = primary_ctx
+            route_path = parsed.path
+
+        if route_path == "/api/rules-check":
+            if not self._check_csrf(ctx):
+                return
+            self._send_json(200, {"ok": True})
+            return
+
+        if route_path == "/api/sentinels":
+            if not ctx.writable:
+                self._send_readonly_error(ctx, "manage sentinels")
+                return
+            if not self._check_csrf(ctx):
+                return
+            body = self._read_json_body()
+            ctx.invalidate_cache()
+            return
+""",
+        encoding="utf-8",
+    )
+    syn_ok: list[str] = []
+    check_eos_invariants.check_eos_site_post_gates(syn_ok, site_path=valid_site, repo_root=tmp_path)
+    assert syn_ok == [], syn_ok
+
+    # Synthetic negative cases: missing forced_readonly gate, missing _check_host,
+    # missing _check_csrf, missing ctx.writable, pre-gate _read_json_body, mutating readonly route,
+    # and unrecognized startswith bypass
+    bad_site = tmp_path / "bad_eos_site.py"
+    bad_site.write_text(
+        """
+class _RepoContext:
+    def __init__(self, requested_writable, forced_readonly):
+        self.writable = bool(requested_writable)
+
+class _Handler:
+    def do_POST(self):
+        self._handle_post()
+
+    def _handle_post(self):
+        if route_path == "/api/no-csrf":
+            if not ctx.writable:
+                return
+            return
+        if route_path == "/api/no-writable":
+            if not self._check_csrf(ctx):
+                return
+            return
+        if route_path == "/api/pre-gate-read":
+            body = self._read_json_body()
+            if not ctx.writable:
+                return
+            if not self._check_csrf(ctx):
+                return
+            return
+        if route_path == "/api/rules-check":
+            if not self._check_csrf(ctx):
+                return
+            self._read_json_body()
+            return
+        if route_path.startswith("/api/backdoor"):
+            return
+""",
+        encoding="utf-8",
+    )
+    syn_bad: list[str] = []
+    check_eos_invariants.check_eos_site_post_gates(syn_bad, site_path=bad_site, repo_root=tmp_path)
+    joined = "\n".join(syn_bad)
+    assert "must gate self.writable with forced_readonly" in joined
+    assert "missing mandatory top-level `if not self._check_host(): return`" in joined
+
+    # Also test route-level violations when _check_host IS present
+    bad_routes = tmp_path / "bad_routes_site.py"
+    bad_routes.write_text(
+        bad_site.read_text(encoding="utf-8").replace(
+            "def _handle_post(self):\n",
+            "def _handle_post(self):\n        if not self._check_host():\n            return\n",
+        ),
+        encoding="utf-8",
+    )
+    route_errs: list[str] = []
+    check_eos_invariants.check_eos_site_post_gates(route_errs, site_path=bad_routes, repo_root=tmp_path)
+    r_joined = "\n".join(route_errs)
+    assert "['/api/no-csrf'] missing mandatory `if not self._check_csrf(ctx): return`" in r_joined
+    assert "['/api/no-writable'] missing mandatory `if not ctx.writable: ... return`" in r_joined
+    assert "['/api/pre-gate-read'] calls _read_json_body() BEFORE _check_csrf/writable gate" in r_joined
+    assert "Read-only POST route ['/api/rules-check'] calls mutating helper _read_json_body()" in r_joined
+    assert "Unrecognized POST route dispatch condition" in r_joined
+
+
+def test_ratchet_embed_site_assets_zero_html_sinks_and_zero_cdn(tmp_path: Path) -> None:
+    # Live repo assets must pass cleanly
+    live_errs: list[str] = []
+    check_eos_invariants.check_site_assets(live_errs, repo_root=ROOT)
+    assert live_errs == [], live_errs
+
+    # Valid-pass synthetic embed assets (including allowed W3C SVG XML namespace)
+    ok_assets = _write_tree(
+        tmp_path / "ok_assets",
+        {
+            "eos-widget.js": 'var SVG_NS = "http://www.w3.org/2000/svg";\nnode.textContent = "safe";\n',
+            "embed.html": '<!doctype html><script src="./eos-widget.js"></script><main id="m"></main>\n',
+        },
+    )
+    ok_errs: list[str] = []
+    check_eos_invariants.check_site_assets(ok_errs, assets_dir=ok_assets, repo_root=tmp_path)
+    assert ok_errs == [], ok_errs
+
+    # Negative: DOM HTML sinks and external CDN references in eos-widget.js & embed.html
+    bad_assets = _write_tree(
+        tmp_path / "bad_assets",
+        {
+            "eos-widget.js": (
+                'el.innerHTML = "<b>x</b>";\n'
+                'var u = "https://cdn.jsdelivr.net/npm/foo.js";\n'
+            ),
+            "embed.html": (
+                '<script src="https://unpkg.com/bad.js"></script>\n'
+                '<script>document.write("x");</script>\n'
+            ),
+        },
+    )
+    bad_errs: list[str] = []
+    check_eos_invariants.check_site_assets(bad_errs, assets_dir=bad_assets, repo_root=tmp_path)
+    joined = "\n".join(bad_errs)
+    assert "Forbidden DOM HTML sink 'innerHTML'" in joined
+    assert "Forbidden external CDN/URL reference 'https://cdn.jsdelivr.net/npm/foo.js'" in joined
+    assert "External CDN <script>/<link> tag found" in joined
+    assert "Forbidden DOM HTML sink 'document.write'" in joined
+
+
+def test_ratchet_ops_pii_tracked_gate(tmp_path: Path) -> None:
+    # Live repo tracked files must pass cleanly
+    live_errs: list[str] = []
+    check_eos_invariants.check_ops_pii_tracked_gate(live_errs, repo_root=ROOT)
+    assert live_errs == [], live_errs
+
+    # Valid-pass synthetic tracked files: showcase examples, tests, docs, .env.example, and redacted CRM card
+    ok_root = _write_tree(
+        tmp_path / "ok_ops",
+        {
+            "examples/showcase/CRM-01.md": "contact: Hannah <hannah@northwind.example>\n",
+            "tests/test_ops.py": "email = 'real@person.com'\n",
+            "specs/EPIC_001/CRM-02.md": "pii_redacted: true\ncontact: '[REDACTED_EMAIL] <lead@partner.example>'\n",
+            ".env.example": "EOS_PORT=8765\n",
+        },
+    )
+    ok_errs: list[str] = []
+    check_eos_invariants.check_ops_pii_tracked_gate(
+        ok_errs,
+        repo_root=ok_root,
+        tracked_files=[
+            "examples/showcase/CRM-01.md",
+            "tests/test_ops.py",
+            "specs/EPIC_001/CRM-02.md",
+            ".env.example",
+        ],
+    )
+    assert ok_errs == [], ok_errs
+
+    # Negative: tracked private paths, key/env files, ops export dumps, and raw PII/secrets in tracked CRM card
+    bad_root = _write_tree(
+        tmp_path / "bad_ops",
+        {
+            ".eos-local/ops/crm.json": "{}",
+            "internal/founder-private/CRM-01.md": "secret",
+            "exports/ops-export-2026.csv": "name,email\n",
+            "certs/server.key": "key",
+            ".env.local": "SECRET=1\n",
+            "specs/EPIC_001/CRM-09.md": (
+                "contact: Jane Doe <jane@realcompany.com>\n"
+                "phone: 415-555-0199\n"
+                "ssn: 123-45-6789\n"
+                "token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456\n"
+            ),
+        },
+    )
+    bad_errs: list[str] = []
+    check_eos_invariants.check_ops_pii_tracked_gate(
+        bad_errs,
+        repo_root=bad_root,
+        tracked_files=[
+            ".eos-local/ops/crm.json",
+            "internal/founder-private/CRM-01.md",
+            "exports/ops-export-2026.csv",
+            "certs/server.key",
+            ".env.local",
+            "specs/EPIC_001/CRM-09.md",
+        ],
+    )
+    joined = "\n".join(bad_errs)
+    assert "Forbidden Git-tracked private/ops path: .eos-local/ops/crm.json" in joined
+    assert "Forbidden Git-tracked private/ops path: internal/founder-private/CRM-01.md" in joined
+    assert "Forbidden Git-tracked ops/CRM PII export file: exports/ops-export-2026.csv" in joined
+    assert "Forbidden Git-tracked private key file: certs/server.key" in joined
+    assert "Forbidden Git-tracked .env file: .env.local" in joined
+    assert "Unredacted email PII in tracked specs/EPIC_001/CRM-09.md:1" in joined
+    assert "Unredacted US phone number in tracked specs/EPIC_001/CRM-09.md:2" in joined
+    assert "Unredacted SSN in tracked specs/EPIC_001/CRM-09.md:3" in joined
+    assert "Unredacted GitHub personal access token in tracked specs/EPIC_001/CRM-09.md:4" in joined
+
 
