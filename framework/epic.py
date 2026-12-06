@@ -7938,6 +7938,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     si_serve.add_argument("--writable", action="store_true", help="opt-in: enable CSRF-protected human control-plane actions & chat proposals (never mutates claimed cards)")
     si_serve.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
 
+    si_pub = si_sub.add_parser("export-public", help="export allowlist-only zero-PII public-status.json (and optional embed widget)")
+    si_pub.add_argument("--out", type=Path, default=Path(".eos-public"), help="output directory for public-status.json (default: .eos-public)")
+    si_pub.add_argument("--with-embed", dest="with_embed", action="store_true", help="also emit zero-CDN eos-widget.js and embed.html")
+    si_pub.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
+    si_pub.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
+    si_pub.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     dev = sub.add_parser("device", help="detect or show local device capacity profile (~/.eos/device_profile.json)")
     dev_sub = dev.add_subparsers(dest="device_cmd", required=True)
     dev_detect = dev_sub.add_parser("detect", help="detect local CPU, RAM, disk, GPU, and Docker capacity and save ~/.eos/device_profile.json")
@@ -8057,6 +8064,43 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tm_kick.add_argument("--reason", default="Removed from team", help="reason logged to control state, cards, and board")
     tm_kick.add_argument("--repo", type=Path, default=None, help="repository root")
     tm_kick.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_apply = tm_sub.add_parser("apply", help="issue a challenge or submit a contributor application (requires community.applications_enabled: true)")
+    tm_apply.add_argument("--github", default="", help="applicant GitHub username")
+    tm_apply.add_argument("--request-challenge", dest="request_challenge", action="store_true", help="mint a single-use SSH proof-of-possession challenge nonce")
+    tm_apply.add_argument("--ssh-pub", dest="ssh_pub", default="", help="SSH public key file path or inline public key")
+    tm_apply.add_argument("--challenge", default="", help="challenge ID (CHG-...) or challenge text")
+    tm_apply.add_argument("--sig", default="", help="SSH signature file path (.sig) or inline armored SSH signature")
+    tm_apply.add_argument("--hardware", default="", help="hardware specs summary")
+    tm_apply.add_argument("--experience", default="", help="experience level summary")
+    tm_apply.add_argument("--statement", default="", help="statement of purpose (<= 2 KB)")
+    tm_apply.add_argument("--role", default="", help="requested role (contributor|member|observer)")
+    tm_apply.add_argument("--issue-file", dest="issue_file", type=Path, default=None, help="optional GitHub Issue/PR JSON or Markdown file")
+    tm_apply.add_argument("--ttl", type=int, default=3600, help="challenge TTL in seconds when using --request-challenge")
+    tm_apply.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_apps = tm_sub.add_parser("applications", help="list contributor applications with untrusted_application fencing")
+    tm_apps.add_argument("--status", default="pending", choices=("pending", "accepted", "declined", "all"), help="filter applications by status (default: pending)")
+    tm_apps.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_apps.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_acc_app = tm_sub.add_parser("accept-application", help="leader-only: accept a pending application and mint an SSH-bound invite")
+    tm_acc_app.add_argument("application_id", help="application ID (APP-...)")
+    tm_acc_app.add_argument("--role", default=None, choices=("member", "contributor", "observer"), help="assigned team role")
+    tm_acc_app.add_argument("--handle", default=None, help="optional team handle override")
+    tm_acc_app.add_argument("--ttl", type=int, default=None, help="invite TTL in seconds (default: 600)")
+    tm_acc_app.add_argument("--by", default=None, help="accepting leader handle")
+    tm_acc_app.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_acc_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_dec_app = tm_sub.add_parser("decline-application", help="leader-only: decline a pending application with a polite message")
+    tm_dec_app.add_argument("application_id", help="application ID (APP-...)")
+    tm_dec_app.add_argument("--reason", default="Application not accepted at this time", help="decline reason")
+    tm_dec_app.add_argument("--by", default=None, help="declining leader handle")
+    tm_dec_app.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_dec_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    tm_leave = tm_sub.add_parser("leave", help="self-service: leave team, release own claims/reservations, and revoke local identity")
+    tm_leave.add_argument("--reason", default="Voluntary team departure", help="departure reason")
+    tm_leave.add_argument("--by", default=None, help="optional handle (must match local identity)")
+    tm_leave.add_argument("--repo", type=Path, default=None, help="repository root")
+    tm_leave.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     cm = sub.add_parser("comment", parents=[common], help="append a timestamped comment under ## Comments on any card")
     cm.add_argument("id", help="card ID")
@@ -9036,6 +9080,125 @@ def main(argv: list[str] | None = None) -> int:
                         if res.get("github_access_url"):
                             print(f"GitHub collaborator access settings: {res['github_access_url']}")
                     return 0
+                if args.team_cmd == "apply":
+                    import eos_community as _eos_comm
+
+                    if args.request_challenge:
+                        chal = _eos_comm.issue_application_challenge(
+                            t_repo,
+                            github_handle=args.github,
+                            ttl_seconds=args.ttl,
+                        )
+                        if args.as_json:
+                            print(json.dumps(chal, indent=2))
+                        else:
+                            print(f"challenge_id:   {chal['challenge_id']}")
+                            print(f"challenge_text: {chal['challenge_text']}")
+                            print(f"expires_at:     {chal['expires_at']}")
+                            print(f"sign_command:   {chal['sign_command']}")
+                        return 0
+
+                    issue_raw: str | None = None
+                    if args.issue_file is not None:
+                        ip = args.issue_file.expanduser()
+                        if not ip.is_file():
+                            raise EosError(f"Application issue file not found: {ip}")
+                        issue_raw = ip.read_text(encoding="utf-8", errors="replace")
+
+                    ssh_pub_val = str(args.ssh_pub or "").strip()
+                    if ssh_pub_val:
+                        cand_pub = Path(ssh_pub_val).expanduser()
+                        if cand_pub.is_file():
+                            ssh_pub_val = cand_pub.read_text(encoding="utf-8", errors="replace").strip()
+
+                    sig_val = str(args.sig or "").strip()
+                    if sig_val and "BEGIN SSH SIGNATURE" not in sig_val:
+                        cand_sig = Path(sig_val).expanduser()
+                        if cand_sig.is_file():
+                            sig_val = cand_sig.read_text(encoding="utf-8", errors="replace").strip()
+
+                    chal_id = args.challenge.strip() if args.challenge.strip().startswith("CHG-") else ""
+                    chal_txt = "" if chal_id else args.challenge.strip()
+                    res = _eos_comm.apply_contributor(
+                        t_repo,
+                        github_handle=args.github,
+                        ssh_pub_key=ssh_pub_val,
+                        challenge_id=chal_id,
+                        challenge_text=chal_txt,
+                        ssh_signature=sig_val,
+                        hardware=args.hardware,
+                        experience=args.experience,
+                        statement=args.statement,
+                        role_requested=args.role,
+                        issue_payload=issue_raw,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"submitted application {res['application_id']} for @{res['github_handle']} "
+                            f"(key={res['ssh_key_fingerprint']}, warnings={len(res.get('suspicious_warnings') or [])})"
+                        )
+                    return 0
+                if args.team_cmd == "applications":
+                    import eos_community as _eos_comm
+
+                    rows = _eos_comm.list_applications(t_repo, status=args.status)
+                    if args.as_json:
+                        print(json.dumps({"count": len(rows), "applications": rows}, indent=2))
+                    elif not rows:
+                        print("(no matching applications)")
+                    else:
+                        for app_row in rows:
+                            print(app_row["fenced_summary"])
+                    return 0
+                if args.team_cmd == "accept-application":
+                    import eos_community as _eos_comm
+
+                    res = _eos_comm.accept_application(
+                        t_repo,
+                        args.application_id,
+                        role=args.role,
+                        handle=args.handle,
+                        ttl_seconds=args.ttl,
+                        by_handle=args.by,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(res["welcome_message"])
+                    return 0
+                if args.team_cmd == "decline-application":
+                    import eos_community as _eos_comm
+
+                    res = _eos_comm.decline_application(
+                        t_repo,
+                        args.application_id,
+                        reason=args.reason,
+                        by_handle=args.by,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(res["decline_message"])
+                    return 0
+                if args.team_cmd == "leave":
+                    import eos_community as _eos_comm
+
+                    res = _eos_comm.leave_team(
+                        t_repo,
+                        reason=args.reason,
+                        by_handle=args.by,
+                        epic_mod=sys.modules[__name__],
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"left team as {res['handle']} (released_cards={len(res['released_cards'])}, "
+                            f"removed_reservations={res['removed_reservations']}, identity={res['identity_path']})"
+                        )
+                    return 0
             except (_eos_board.BoardPolicyError, _eos_board.InviteError, ValueError, RuntimeError, PermissionError) as exc:
                 raise EosError(str(exc)) from exc
             return 2
@@ -9093,6 +9256,36 @@ def main(argv: list[str] | None = None) -> int:
                     open_browser=not args.no_open,
                     epic_mod=sys.modules[__name__],
                 )
+                return 0
+            if args.site_cmd == "export-public":
+                out_dir = args.out if args.out.is_absolute() else (repo_root / args.out)
+                try:
+                    res = eos_site.export_public_progress(
+                        repo_root,
+                        out_dir,
+                        with_embed=args.with_embed,
+                        config_path=resolved_cfg,
+                        extra_streams_path=extra_cfg,
+                        epic_mod=sys.modules[__name__],
+                    )
+                except eos_site.PublicExportHygieneError as exc:
+                    raise EosError(str(exc)) from exc
+                out_summary = {
+                    "status_path": str(res["status_path"]),
+                    "widget_path": str(res["widget_path"]) if res.get("widget_path") else None,
+                    "embed_path": str(res["embed_path"]) if res.get("embed_path") else None,
+                    "velocity": res["payload"]["velocity"],
+                }
+                if args.as_json:
+                    print(json.dumps(out_summary, indent=2))
+                else:
+                    vel = res["payload"]["velocity"]
+                    print(
+                        f"exported public progress to {res['status_path']} "
+                        f"({vel['epics_total']} epics, {vel['total_cards']} public cards, {vel['completion_pct']}% done)"
+                    )
+                    if res.get("embed_path"):
+                        print(f"emitted embed bundle: {res['widget_path']} + {res['embed_path']}")
                 return 0
             return 2
         if args.cmd == "verify-repo":
