@@ -873,13 +873,231 @@ def _verify_eos_manifest_and_files(
     return (len(critical) == 0, eos_ver)
 
 
+def _strip_lean_comments_only(text: str) -> str:
+    """Strip Lean 4 nested ``/- ... -/`` and ``--`` comments while preserving string literals."""
+    n = len(text)
+    out: list[str] = []
+    i = 0
+    depth = 0
+    in_str = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if depth > 0:
+            if ch == "/" and nxt == "-":
+                depth += 1
+                out.append("  ")
+                i += 2
+                continue
+            if ch == "-" and nxt == "/":
+                depth -= 1
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            i += 1
+            continue
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == "/" and nxt == "-":
+            depth = 1
+            out.append("  ")
+            i += 2
+            continue
+        if ch == "-" and nxt == "-":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _strip_toml_comments_only(text: str) -> str:
+    """Strip ``#`` TOML comments while preserving quoted strings."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_dq = False
+    in_sq = False
+    while i < n:
+        ch = text[i]
+        if in_dq:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if in_sq:
+            out.append(ch)
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if ch == '"':
+            in_dq = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "'":
+            in_sq = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "#":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_LEAN_HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_LEAN_MUTABLE_REFS = frozenset({"main", "master", "head", "develop", "dev", "latest", "*"})
+_LAKE_LEAN_TRAP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("IO.Process host command execution", re.compile(r"\bIO\.Process\b")),
+    ("IO.FS host filesystem access", re.compile(r"\bIO\.FS\b")),
+    ("@[extern] FFI native code escape", re.compile(r"@\[[^\]]*\bextern\b")),
+    ("precompileModules native shared-library loading", re.compile(r"\bprecompileModules\b")),
+    ("moreLinkArgs linker flag injection", re.compile(r"\bmoreLinkArgs\b")),
+    ("Lake `script` build-time command hook", re.compile(r"(?m)^\s*(?:private\s+|protected\s+)?script\s+")),
+)
+_LAKE_TOML_TRAP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("IO.Process host command execution", re.compile(r"\bIO\.Process\b")),
+    ("IO.FS host filesystem access", re.compile(r"\bIO\.FS\b")),
+    ("@[extern] FFI native code escape", re.compile(r"@\[[^\]]*\bextern\b")),
+    ("precompileModules native shared-library loading", re.compile(r"\bprecompileModules\s*=\s*true\b", re.IGNORECASE)),
+    ("moreLinkArgs linker flag injection", re.compile(r"\bmoreLinkArgs\b")),
+    ("Lake script build-time command hook", re.compile(r"(?m)^\s*(?:\[\[lean_script\]\]|\[scripts(?:\.|\])|script\s*=)")),
+)
+_LAKE_LEAN_GIT_REQ_RE = re.compile(
+    r"""\brequire\b[^\n;]*?\bfrom\s+git\s+"([^"]+)"(?:\s*@\s*"([^"]*)")?""",
+    re.DOTALL,
+)
+
+
+def _scan_lean_traps(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
+    """Scan ``lakefile.lean`` and ``lakefile.toml`` for Lake build-time RCE and unpinned git dep traps."""
+    skip_dirs = {".git", ".lake", "node_modules", ".eos-local", ".eos-board", ".eos-chat", ".eos-site", "__pycache__"}
+    lakefile_rels: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(repo_root, followlinks=False):
+        cur = Path(dirpath)
+        if cur.is_symlink():
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+        for fn in sorted(filenames):
+            if fn in ("lakefile.lean", "lakefile.toml"):
+                rel = (cur / fn).relative_to(repo_root).as_posix()
+                lakefile_rels.append(rel)
+
+    for rel in lakefile_rels:
+        lf_path = _check_safe_repo_path(repo_root, rel, critical, f"Lakefile ({rel})")
+        if lf_path is None:
+            continue
+        try:
+            raw = lf_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+
+        if rel.endswith(".lean"):
+            cleaned = _strip_lean_comments_only(raw)
+            for label, pat in _LAKE_LEAN_TRAP_PATTERNS:
+                if pat.search(cleaned):
+                    critical.append(f"{rel} contains {label} (Lake build/LSP execution risk)")
+            for m in _LAKE_LEAN_GIT_REQ_RE.finditer(cleaned):
+                url = m.group(1).strip()
+                ref = (m.group(2) or "").strip()
+                if not ref or ref.lower() in _LEAN_MUTABLE_REFS:
+                    critical.append(
+                        f"{rel} declares unpinned git dependency {url!r}"
+                        + (f" at mutable ref {ref!r}" if ref else " without a commit SHA pin")
+                    )
+                elif not _LEAN_HEX_SHA_RE.fullmatch(ref):
+                    warnings.append(
+                        f"{rel} pins git dependency {url!r} to non-SHA ref {ref!r}; prefer a commit SHA"
+                    )
+        else:
+            cleaned = _strip_toml_comments_only(raw)
+            for label, pat in _LAKE_TOML_TRAP_PATTERNS:
+                if pat.search(cleaned):
+                    critical.append(f"{rel} contains {label} (Lake build/LSP execution risk)")
+            # Parse TOML requires using tomllib (Python 3.11+) or section-based fallback
+            reqs: list[dict[str, Any]] = []
+            try:
+                import tomllib  # type: ignore[import-not-found]
+
+                parsed_toml = tomllib.loads(raw)
+                if isinstance(parsed_toml, dict):
+                    raw_reqs = parsed_toml.get("require")
+                    if isinstance(raw_reqs, list):
+                        reqs = [r for r in raw_reqs if isinstance(r, dict)]
+                    elif isinstance(raw_reqs, dict):
+                        reqs = [raw_reqs]
+                    if parsed_toml.get("precompileModules") is True and not any(
+                        rel in c and "precompileModules" in c for c in critical
+                    ):
+                        critical.append(f"{rel} sets precompileModules = true (native shared-library loading)")
+                    if parsed_toml.get("moreLinkArgs") and not any(
+                        rel in c and "moreLinkArgs" in c for c in critical
+                    ):
+                        critical.append(f"{rel} sets moreLinkArgs (linker flag injection)")
+                    if (parsed_toml.get("lean_script") or parsed_toml.get("scripts")) and not any(
+                        rel in c and "script" in c.lower() for c in critical
+                    ):
+                        critical.append(f"{rel} defines Lake script build-time command hook")
+            except Exception:
+                # Fallback regex block extraction for Python 3.10 or malformed TOML
+                for blk in re.split(r"(?m)^\s*\[\[require\]\]\s*$", cleaned)[1:]:
+                    blk_body = re.split(r"(?m)^\s*\[", blk, maxsplit=1)[0]
+                    m_git = re.search(r"""(?m)^\s*git\s*=\s*["']([^"']+)["']""", blk_body)
+                    m_rev = re.search(r"""(?m)^\s*rev\s*=\s*["']([^"']*)["']""", blk_body)
+                    if m_git:
+                        reqs.append({"git": m_git.group(1), "rev": m_rev.group(1) if m_rev else ""})
+
+            for req in reqs:
+                git_url = str(req.get("git") or "").strip()
+                if not git_url:
+                    continue
+                rev = str(req.get("rev") or "").strip()
+                if not rev or rev.lower() in _LEAN_MUTABLE_REFS:
+                    critical.append(
+                        f"{rel} declares unpinned git dependency {git_url!r}"
+                        + (f" at mutable ref {rev!r}" if rev else " without a commit SHA `rev` pin")
+                    )
+                elif not _LEAN_HEX_SHA_RE.fullmatch(rev):
+                    warnings.append(
+                        f"{rel} pins git dependency {git_url!r} to non-SHA rev {rev!r}; prefer a commit SHA"
+                    )
+
+
 def verify_repo_security(
     repo_root: Path | str,
     *,
     trusted_manifest_path: Path | None = None,
     check_signature: bool = True,
 ) -> dict[str, Any]:
-    """Run full supply-chain, Git-config, IDE-trap, and instruction-poisoning audit on ``repo_root``."""
+    """Run full supply-chain, Git-config, IDE-trap, Lean Lakefile, and instruction-poisoning audit on ``repo_root``."""
     root = Path(repo_root).expanduser().resolve()
     critical: list[str] = []
     warnings: list[str] = []
@@ -893,6 +1111,7 @@ def verify_repo_security(
     )
     _scan_git_config_traps(root, critical, warnings)
     _scan_ide_and_mcp_traps(root, critical, warnings)
+    _scan_lean_traps(root, critical, warnings)
     _scan_instruction_files(root, critical, warnings)
 
     if critical:

@@ -47,6 +47,8 @@ DEFAULT_PROTECTED_PATHS: tuple[str, ...] = (
     ".codex/**",
     ".env",
     ".env.*",
+    "lakefile.lean",
+    "lakefile.toml",
 )
 
 TRUST_TIERS: tuple[str, ...] = (
