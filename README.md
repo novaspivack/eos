@@ -6,7 +6,7 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**FAQ (23 Q&A)**](docs/FAQ.md) · [**Handbooks (11 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**FAQ (26 Q&A)**](docs/FAQ.md) · [**Handbooks (11 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
@@ -489,7 +489,7 @@ Full rules: [modules/theory/THEORY_RULES.md](modules/theory/THEORY_RULES.md); mo
 
 ## Documentation & Examples
 
-- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (23 Q&A covering collisions, laptop crashes/reclaim, local vs. cross-device Metaswarms, review gates & live swarm controls, zero-trust security, Chief of Staff MCP, cost & licensing)
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (26 Q&A covering collisions, laptop crashes/reclaim, local vs. cross-device Metaswarms, review gates & live swarm controls, agentic memory & rule conflict resolution, zero-trust security, Chief of Staff MCP, cost & licensing)
 - **[docs/handbooks/README.md](docs/handbooks/README.md)** — **Operational Handbooks & Runbooks (11 step-by-step guides):**
   - [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Metaswarm Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
   - [EOS Best Practices & Crucibles](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification (TLA+ / Lean 4)](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery Runbook](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)

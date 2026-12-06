@@ -28,6 +28,24 @@ When installing EOS into a repository, replace these placeholders in your projec
 
 > **Watch Your Always-On Rule Context Limit (Avoid Silent Eviction):** Many AI IDEs and CLIs (including Antigravity, Grok Build / Cursor, Claude Code, and Codex) enforce a **fixed character/token budget on always-on injected rules**—rules past that cap are **silently truncated or evicted** without warning, so agents never see them. Always check your tool's always-on rule budget, keep your always-on file lean and crisp (trim prose without losing substance), and use the **Always-On Index pattern**: put only core standing invariants in your always-on rule and point to separate on-demand files (like `<EOS_DIR>/EOS_AGENT_RULES.md` and `<EOS_DIR>/EPIC_DEVELOPMENT_DISCIPLINE.md`) with clear *"when to read"* triggers.
 
+### Rule Precedence, Conflict Detection & Coexisting With External Agentic Memory
+
+Your repository's existing rules (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `docs/000.*`, and global user rules) remain **sovereign** — EOS never silently overwrites or deletes them. However, overlapping or contradictory rules cause silent drift and broken coordination.
+
+- **Active Conflict Detection (On Adoption & Ongoing):** Whenever you onboard EOS into a repo, review instruction files, or notice **at any point during work** that an existing user/repo rule conflicts or overlaps ambiguously with EOS rules — for example:
+  - A rule telling agents to track live task checkboxes in `ROADMAP.md` / `TODO.md` (clashes with `_eos/work/<ID>.md` single-source-of-truth),
+  - A rule allowing in-place rewrites of `DECISIONS.md` (clashes with append-only `DECISIONS.md` enforced by `validate --strict`),
+  - A rule instructing agents to edit files directly without `claim`/`owns_paths` locks or to run `git add -A` in multi-agent sessions, or
+  - A competing spec/card naming scheme or external tracker rule —
+  **do NOT silently pick one side or rewrite the user's rules.** Instead:
+  1. **Raise the exact conflict to the user** (quoting both rules and explaining the concrete clash).
+  2. **Propose a recommended resolution** (alongside clean alternatives — e.g., delegating repo task/decision state to EOS while keeping all user coding/style/security rules, or adapting `eos_repo_config.yaml`).
+  3. **Ask for explicit user approval** before editing either rule file, and record the settled boundary so future sessions never hit the ambiguity again.
+- **Coexisting With an External Agentic Memory:** If the user already runs a separate agentic memory system (e.g., Mem0, Letta/MemGPT, Zep/Graphiti, Obsidian/Notion MCP, OpenClaw/Claude memory files), **split responsibilities cleanly rather than duplicating live state**:
+  - **EOS (`_eos/` + streams)** is the single source of truth for **repo-scoped operational state** (epics, cards, live status, claims, `DECISIONS.md`, hash-bound evidence, and project streams).
+  - **External memory** owns **personal / cross-project context** (user preferences, global contacts, broad domain libraries, or legacy archives too large to migrate).
+  - Never mirror live card status or active repo locks into external memory; if a rule tells you to write task state to both systems, flag it as a rule conflict above and ask the user how to scope them.
+
 ### Core EOS Vocabulary & Prompt Triggers
 
 Agents and humans share one compact vocabulary: **Epic** (initiative/backlog folder), **Spec** (design truth, zero status checkboxes), **Card** (`_eos/work/<ID>.md`, live state + dependencies + evidence), **Decision** (append-only `D-YYYYMMDD-NN`), and **Stream** (unlimited named lanes in `eos_repo_config.yaml` or gitignored `eos_local_streams.yaml`—e.g. epics, ideas, sales/marketing, advisory, CRM, watchlists for external companies/repos/standards, notes, or research). Combine stages (`S1..S7`, `BUG`, `IDE`, `NOT`, `CRM`, `WCH`, `PAP`), `kind:`, and open-ended `tags:` to model any domain archetype:

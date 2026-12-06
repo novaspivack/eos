@@ -26,8 +26,9 @@ Follow this exact 3-phase process and STOP after Phase 2 to get my approval befo
    - Roadmaps, changelogs, task lists (`ROADMAP.md`, `TODO.md`, `BACKLOG.md`, `PLAN.md`, `CHANGELOG.md`)
    - Open GitHub Issues / Milestones / PRs (if `gh` CLI is authenticated and available; skip gracefully if not)
    - Active feature branches or obvious `TODO`/`FIXME` hotspots if relevant
-   - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`)
-3. **Do NOT move, rename, or rewrite any existing docs or code.**
+   - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`) and any configured external agentic memory tools or trackers (e.g., `TODO.md` tracking rules, Mem0/Letta/Notion/Obsidian memory instructions)
+3. **Audit for Rule Conflicts & Memory Overlap:** Compare existing agent instructions against `eos/EOS_AGENT_RULES.md` and note any contradictions or ambiguities (e.g., competing task trackers, in-place edits to `DECISIONS.md`, bypassing `claim`/`owns_paths`, `git add -A` in multi-agent workflows, or duplicating live repo state into an external agentic memory).
+4. **Do NOT move, rename, or rewrite any existing docs, rules, or code.**
 
 ### Phase 2 — Propose an EOS Adoption Map (STOP & ASK MY APPROVAL)
 Present a concise, actionable onboarding plan covering:
@@ -42,8 +43,9 @@ Present a concise, actionable onboarding plan covering:
      - Known open bugs or high-priority tech debt (`todo`), and
      - Optionally a `DEFERRED/EPIC_099_IDE` Ideas Backlog for unscheduled future ideas (`deferred`).
    - For each proposed card, show which existing PRD / RFC / ADR / design doc it will point to via `spec: [...]` (keeping existing file paths!), or flag major active features that currently have no design doc so I can decide whether to write a short spec.
-3. **Agent Rules Wiring:**
+3. **Agent Rules Wiring & Conflict Resolution:**
    - Show the exact short section you plan to merge into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/eos.mdc` pointing to `eos/EOS_AGENT_RULES.md` (and ask whether I also want to opt into the recommended spec numbering in `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` or keep my repo's existing doc naming).
+   - List every rule conflict or external-agentic-memory overlap found in Phase 1, with a **recommended resolution** for each, and ask for my explicit approval before changing any existing rule.
 4. **Ask me to confirm or tweak the plan before running Phase 3.**
 
 ### Phase 3 — Scaffold, Configure & Verify (ONLY AFTER I APPROVE)
