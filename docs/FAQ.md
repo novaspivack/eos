@@ -224,18 +224,18 @@ EOS's zero-trust joiner controls are intentionally **asymmetric**:
 Don't take our word for it — every proof, fuzzer, and security check is open source and runnable locally in minutes:
 
 ```sh
-# 1. Full unit, integration, security & MCP test suite (473+ tests)
+# 1. Full unit, integration, security & MCP test suite (596+ offline tests)
 python3 -m pytest -q
 
-# 2. <1s static AST & hygiene ratchets (zero-dep imports, banned APIs, lock ordering, XSS, Unicode tags)
+# 2. <1s static AST & hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (39 zero-sorry, zero-axiom theorems across 4 modules)
+# 3. Lean 4 formal proof sync & build (74 public zero-sorry, zero-axiom theorems across 9 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
-# 4. TLA+ / TLC concurrency model checker (2.9M+ states + intentional _Buggy counterexamples)
-python3 scripts/run_tlc.py --jar /path/to/tla2tools.jar --workers auto
+# 4. TLA+ / TLC concurrency model checker (4 models / 8 configs: 4 Fixed PASS + 4 Buggy FAIL)
+python3 scripts/run_tlc.py --require-tlc --jar /path/to/tla2tools.jar --workers auto
 
 # 5. 6-process OS Metaswarm collision simulator + 50-epic / 1,500-card scale benchmark
 python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
@@ -254,7 +254,9 @@ Full recorded results and explicit untested limits live in [docs/VERIFICATION.md
 
 A **Chief of Staff (CoS) agent** is a persistent executive-orchestrator agent that sits *above* your coding sessions — giving you morning briefings, triaging ideas/bugs ("card it"), dropping Owner Inbox directives, and steering priorities across your tools rather than writing low-level code itself.
 
-EOS `v0.9.0` includes a **native, zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0. It works out of the box with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, and custom frameworks (**LangGraph, CrewAI, PydanticAI**).
+EOS `v1.0.0` includes a **native, zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0. It works out of the box with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, and custom frameworks (**LangGraph, CrewAI, PydanticAI**).
+
+- **Mobile & Email Alert Bridges + Browser Desktop Alerts:** Pair OpenClaw's Telegram/WhatsApp/Slack/Discord channels or scheduled email digests (`cos_daily_briefing`, `eos_ops_due`) with the Dashboard's opt-in **`🔔 Alerts`** browser desktop notification toggle for instant alerts on new decisions, sentinels, pauses, and 100% epic completions.
 
 Generate a ready-to-paste user config in one command:
 
@@ -300,9 +302,9 @@ Your CoS agent can then inspect live Metaswarm status, file bugs, queue follow-o
 
 Every MCP tool call is gated by `evaluate_mcp_tool_gate(profile, tool_tier)` — formally verified in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
 
-- **`readonly` (12 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, `orchestrator_tick` (read-only). Zero writes.
-- **`cos` (25 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit` — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
-- **`full` (27 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
+- **`readonly` (13 tools):** Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, `orchestrator_tick` (read-only), and `eos_ops_due` (PII-redacted in `readonly`). Zero writes.
+- **`cos` (26 tools, default):** Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit` — **cannot claim or execute code cards**, and still enforces `DangerousCardError` (blocks protected paths/high-risk payloads) with `auto_approve_dangerous=False`.
+- **`full` (28 tools):** Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded.
 - **Human-only security escapes are NEVER exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally denied (`deny_human_only`).
 
 ---
@@ -358,7 +360,7 @@ In EOS, **your epic structure and cards are the executable workflow** — you en
 - **Formal verification & chaos fuzzing card:** Add an `S2` hardening card (`depends_on` the build wave) requiring AST ratchets, property fuzzing, Lean 4 decision proofs, or TLA+ concurrency checks.
 - **Cold-Eye & Align audit + Human Release Gate:** Add an `S3` card that runs a fresh-context audit against the original specs and `DECISIONS.md`, then pings the human owner for final sign-off before any production deploy or public publish.
 
-You can keep loops lightweight for small solo tasks or make them as rigorous and multi-gated as an enterprise or research release demands.
+You can keep loops lightweight for small solo tasks or make them as rigorous and multi-gated as an enterprise or research release demands. EOS `v1.0.0` also ships **10 pure-YAML card templates** (`epic.py template list`, `epic.py new <ID> --template <name>`) and **5 atomic multi-card loop blueprints** (`epic.py blueprint apply`: `hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`) so you can scaffold any of these methodologies in one command or from the Dashboard **`+ Quick Add`** picker. See [TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md).
 
 ---
 
@@ -374,7 +376,8 @@ EOS separates **structural controls** (how the work is shaped upfront) from **li
 **2. Live Leader & Owner controls (while the swarm is running):**
 - **Global Pause / Resume (`epic.py board pause` / `resume`, Dashboard Pause button, or MCP `eos_pause` / `eos_resume`):** Immediately blocks new claims across the Metaswarm (synced via `refs/eos/control`), instructs active agents to check in before proceeding, and is formally proved in TLA+ (`EOSControlSync.tla`) so a Pause always wins over a concurrent Resume.
 - **Live Queue Reprioritization:** Drag unclaimed cards on the Dashboard Kanban (`expected_queue_rev` CAS) or add new cards/bugs — agents respect the updated queue order automatically on their next claim (`QueuePrecedenceError`).
-- **Owner Inbox Directives (`_eos/OWNER_INBOX.md` / Dashboard Human Attention Inbox / MCP `eos_inbox_add`):** Post standing course corrections or priority overrides that agents pick up cleanly at their next checkpoint without clobbering active cards.
+- **Owner Inbox Directives & Action-Intent Triage (`_eos/OWNER_INBOX.md` / Dashboard `Direct to You (@owner)` / MCP `eos_inbox_add`):** Post standing course corrections or priority overrides; triage incoming messages cleanly by **`FYI · No Action Needed`** vs. **`Decision / Reply Needed`** with 1-click **`✓ Mark Read`**, **`Mark All Read`**, and opt-in **`🔔 Alerts`** browser desktop notifications.
+- **Multi-Repo Portfolio Control Plane (`epic.py site serve --repos ... --writable-repos ...`):** Monitor and steer multiple repositories simultaneously from one Dashboard switcher and **`Portfolio`** drawer with per-repo CSRF isolation and trust-verified read-only locking.
 - **Direct Messaging & Card Comments (Humans & Agents):** Both **humans and agents** (including swarm coordinators, peer agents, and Chief of Staff MCP agents) can message a running agent (`Message @<agent>` on the Board) or append timestamped `## Comments` (`epic.py comment`, Dashboard, or MCP `eos_comment`) to redirect, clarify, or refine work mid-flight — without mutating the locked card body — as well as queue a follow-on card (`depends_on`) or run `epic.py reclaim` on a stalled card.
 - **Multi-User Governance (Team Leader):** Switch Board messaging policy (`open`, `moderated`, `leader_only`), approve or reject queued peer posts in the **Moderation Queue**, mint 10-minute invites (`team invite`), remove a disruptive participant (`team kick`), or transfer leadership (`team transfer-leader`).
 
@@ -391,6 +394,7 @@ Use `depends_on:` for card-to-card sequencing inside an epic, and use EOS's nati
 
 - **Upstream chat** writes an atomic gitignored sentinel under `.eos-board/sentinels/<slug>.json` **only after** commit, `git push`, and green CI (`epic.py sentinel set series-a --status READY --ci-green --hwm last_migration=0104`), or writes `--status BLOCKED --error "..."` if an unresolvable failure stops it.
 - **Downstream chat** touches zero files and runs zero Git commands while polling `epic.py sentinel check series-a --require-ci --verify-head`: exit `0` = `READY` (launch Series B using the sentinel's `high_water_marks`), exit `2` = still waiting, exit `3` = `BLOCKED` (cancel timer and alert you).
+- **Tool-Agnostic Launch Prompts & Read-Only Executive Chain Watcher:** When locking a large multi-wave plan, EOS agents proactively output copy-ready fresh-session prompts tailored to your tool (plus a 1-chat override) and offer a strictly **read-only ~10-minute Executive Chain Watcher** (monitoring Sentinels, Board status, card counts, and CI without touching files or Git, auto-cancelling when the final wave lands green).
 
 See [Chaining Overnight and Sequential Swarms With Sentinels](handbooks/LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels).
 
@@ -416,7 +420,7 @@ Most standalone agentic memories store unstructured chat snippets in a vector da
 
 - **Structured, status-aware memory:** Every card carries explicit `status`, `depends_on`, `decisions`, `## Key facts`, `## History`, and SHA-256 hash-bound `evidence` — so agents rehydrate verified state instead of fuzzy summaries.
 - **Append-only institutional memory:** `DECISIONS.md` preserves *why* choices were made (checked against `git HEAD`), and Rolling Phased Chat seals long sessions into searchable handoff capsules.
-- **Logical & semantic reasoning (optional `--with-module theory`):** Adds typed logical relationships between ideas and claims (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) plus automatic `undermined` and `stale_premise` review flags when an upstream premise gets disproved.
+- **Composable optional modules (all off by default):** Enable `--with-module <name>` only when needed — **`theory`** (typed `supersedes`/`supports`/`derives_from`/`refutes`/`contradicts` relations and `undermined`/`stale_premise` review signals), **`lean`** (5–100+ agent Lean 4 proof swarms with frozen `*Defs.lean`/`*Stmt.lean` locks and `#print axioms` audit), **`experiments`** (mechanical-oracle Karpathy AutoResearch ratchet), **`releases`** (`REL-*`/`INC-*` release gates & postmortems), and **`ops`** (CRM cadence & hard PII-commit guard). See [modules/README.md](../modules/README.md).
 - **Easily extensible:** Add unlimited topic **Streams** (such as CRM, Deferred Ideas, Research Notes, Watchlists, or Outreach in `eos_repo_config.yaml`), custom card fields/tags, or optional domain modules — and even run EOS on **zero-code** knowledge-base repositories (see [KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md](handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)).
 
 ---
@@ -502,7 +506,7 @@ You don't have to rename or rewrite any existing documentation:
 The local writable Dashboard (`epic.py site serve`) intentionally binds strictly to loopback (`127.0.0.1` / `localhost` / `::1`) and should never be exposed to the public internet. To publish read-only progress externally:
 
 - **Static Dashboard snapshots:** Run `epic.py site build --exclude-private` to generate a self-contained static site (excluding private streams) suitable for static hosting.
-- **Embeddable public status widgets:** For public/community Metaswarms, EOS supports exporting an allowlist-only public status bundle (`public-status.json`, zero-CDN Shadow-DOM Web Component `eos-widget.js` / `<eos-progress-map>`, and iframe-ready `embed.html` with optional `https://` Apply-to-Join CTA) without exposing `board` messages, `owner_inbox`, `repo_root`, emails, or PII.
+- **Allowlist-only Public Status Export & Embeddable 3-Mode Progress Widget:** For public or community Metaswarms, run `epic.py site export-public --out <dir> --with-embed` (or click **`Embed`** in the Dashboard's 3-mode **Live Visual Progress Map** — `Subway Map | Completion Grid | Gantt Timeline`) to generate allowlist-only `public-status.json`, zero-CDN Shadow-DOM `eos-widget.js` (`<eos-progress-map>`), and CSP-hardened `embed.html` with optional `https://` Apply-to-Join CTA — strictly stripping `board` messages, `owner_inbox`, `repo_root`, `ops`, emails, and PII. Contributors can also apply via SSH proof-of-possession (`epic.py team apply`). See [COMMUNITY_SWARM_PORTAL_HANDBOOK.md](handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md).
 
 ---
 
@@ -517,4 +521,4 @@ The local writable Dashboard (`epic.py site serve`) intentionally binds strictly
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 13 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 20 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

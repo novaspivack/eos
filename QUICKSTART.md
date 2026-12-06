@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v0.9.0`)
+# EOS Quick Start (2 Minutes — `v1.0.0`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes — with zero databases, zero API keys, and crash-safe multi-agent coordination.
 
@@ -87,9 +87,46 @@ python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrad
 
 ---
 
-## 5. Multi-User Metaswarm Zero-Trust Setup & Cloud Nodes (`v0.8.0`)
+## 5. Quick-Start Runbooks (All 7 Major Workflows)
 
-`solo` repositories and the `team.leader` keep zero extra friction. When joining an external `multi_user` Metaswarm or attaching a Cloud Agent / elastic GPU container node:
+Pick the copy-ready runbook that matches how you work today — every workflow runs offline on Git-versioned Markdown & YAML with Python 3.10+ stdlib + `PyYAML` only.
+
+### Runbook 1 — Solo Coding (1 Repo, Zero Ceremony)
+
+```sh
+# Install EOS + starter epic once
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# Run the local writable Dashboard (loopback 127.0.0.1 only)
+python3 eos/epic.py site serve --writable --port 8765
+
+# Pick next card, work, checkpoint, and verify evidence freshness
+python3 eos/epic.py ready --epic specs/EPIC_000_EOS
+python3 eos/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_EOS
+python3 eos/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_EOS
+python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
+python3 eos/epic.py stale --strict
+```
+
+### Runbook 2 — Local Multi-IDE Swarm / Metaswarm (Same Machine, Zero Invites)
+
+Run Antigravity `/swarm`, Claude Code, Codex, and Cursor simultaneously against one repo — `/swarm` coordinators run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches/worktrees so live locks and Dashboard Subway Map trains update in real time:
+
+```sh
+# 1. Atomically reserve IDs or not-yet-created paths, then claim before dispatching workers
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
+python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
+
+# 2. Coordinate across IDEs/chats, check rule conflicts, or chain multi-wave overnight runs
+python3 eos/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
+python3 eos/epic.py check-rules --strict
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+```
+
+### Runbook 3 — Distributed / Community Team Swarm + Embeddable Portal
+
+`solo` repositories and `team.leader` keep zero friction. When joining an external `multi_user` Metaswarm or opening community contributions:
 
 ```sh
 # 1. Install the Global Trusted CLI once from official novaspivack/eos (~/.eos/bin/eos)
@@ -98,46 +135,82 @@ python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/conf
 # 2. Verify any external checkout BEFORE opening it in an AI IDE
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
 
-# 3. Join safely (enables require_sandbox: true & conservative local quotas) and work inside the sandbox
+# 3. Join via Leader invite (enables require_sandbox: true & conservative local quotas) & work sandboxed
 ~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
 ~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
 ~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
-
-# 4. Inspect or record rolling 24h SETI@home contribution quotas
 ~/.eos/bin/eos usage show --repo /path/to/external-repo
+
+# 4. Community contributor applications (opt-in) & allowlist-only zero-PII embed portal
+python3 eos/epic.py team apply --handle contributor-1 --github octocat --statement "Proof worker" --ssh-key ~/.ssh/id_ed25519.pub
+python3 eos/epic.py team applications --pending
+python3 eos/epic.py site export-public --out .eos-public --with-embed
 ```
 
-- Native **Cloud Agents** (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are recognized automatically via root-owned container markers. See [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md) and [SECURITY.md](SECURITY.md).
+Native **Cloud Agents** (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are recognized automatically via root-owned container markers. See [examples/zero-trust-sandbox/README.md](examples/zero-trust-sandbox/README.md), [docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md), and [SECURITY.md](SECURITY.md).
 
----
+### Runbook 4 — Lean 4 Proof Swarm (`--with-module lean`)
 
-## 6. Connect a Chief of Staff Agent via MCP (`eos mcp serve` — `v0.9.0`)
-
-Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or any MCP agent framework (**LangGraph, CrewAI, PydanticAI**) to one or more EOS repos over local `stdio` JSON-RPC 2.0 with zero new dependencies:
+Scale 5–100+ agents across a Lean 4 formalization campaign with frozen `*Defs.lean` / `*Stmt.lean` interfaces and `#print axioms` soundness auditing:
 
 ```sh
-# Print a ready-to-paste client config using the default least-privilege 'cos' profile
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+python3 /path/to/eos/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
+python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var target=TheoremA
+python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --roots src/Main.lean
+python3 eos/epic.py lean status --epic specs/EPIC_001_PRV
+python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
+```
 
-# OpenClaw (~/.openclaw/openclaw.json) or VS Code / GitHub Copilot formats
+### Runbook 5 — Generalized AutoResearch / Eval Ratchet (`--with-module experiments`)
+
+Run Karpathy-style mechanical-oracle optimization loops (`greedy` or top-$k$ `beam`) with locked `eval_script_sha256` and append-only `_eos/experiments/ledger.jsonl`:
+
+```sh
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
+python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric=val_loss
+python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --strategy beam --beam-keep 3
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
+```
+
+### Runbook 6 — Metaswarm Master Orchestrator / Chief of Staff & Alert Bridges
+
+Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or custom MCP agents (**LangGraph, CrewAI, PydanticAI**) over local `stdio` JSON-RPC 2.0, monitor multiple repos in Portfolio mode, and enable real-time alerts:
+
+```sh
+# 1. Generate user-level MCP config (never commit a repo-local .mcp.json)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+
+# 2. Outer-loop Master Orchestrator (watchdog tick, worktree conflict adjudication, Skeptic QA)
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
+python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --json
+
+# 3. Multi-Repo Portfolio Dashboard + opt-in Browser Desktop Alerts (🔔 Alerts)
+python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
 ```
 
-Paste the generated block into your **user** MCP client config (never commit a repo-local `.mcp.json`):
+- **Profiles:** `readonly` (`13` tools), `cos` *(default — `26` tools: cards/bugs/comments, Owner Inbox, Board, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, checkpoints)*, or `full` (`28` tools: adds `eos_claim` / `eos_release`). Human-only security escapes never appear over MCP.
+- **Alert Bridges:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on decisions, sentinels, pauses, and 100% epic completions, and pair OpenClaw mobile/chat relays (Telegram, WhatsApp, Slack, Discord) or email digests with `cos_daily_briefing` / `eos_ops_due`. See [docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) and [docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
-```json
-{
-  "mcpServers": {
-    "eos": {
-      "command": "~/.eos/bin/eos",
-      "args": ["--repo", "/path/to/repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
-    }
-  }
-}
+### Runbook 7 — Demo Project + 30-Second Collision Lab & Formal Verification
+
+```sh
+# Tour the 16-epic Demo Project & inspect 10 card templates / 5 loop blueprints
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+python3 framework/epic.py template list
+python3 framework/epic.py blueprint list
+
+# Spin up a disposable multi-IDE Collision Lab & 6-process OS Metaswarm simulator
+python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+
+# Run <1s static AST ratchets & Lean/TLA+ formal checks in the EOS repo
+python3 scripts/check_eos_invariants.py
+python3 scripts/export_eos_tables_to_lean.py --check
 ```
-
-- **Profiles:** `readonly` (status/search/verify/watchdog tick only), `cos` *(default — carding tasks/bugs/comments, Owner Inbox directives, Board posts, pause/resume, sentinels, conflict adjudication, Skeptic QA, checkpoints)*, or `full` (adds `eos_claim` / `eos_release` with all zero-trust gates enforced). Human-only security escapes (`trust allow-unsandboxed`, `--allow-protected-paths`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`) are never exposed over MCP.
-- **Outer-loop Master Orchestrator:** Run `python3 eos/epic.py orchestrator status | policy | tick | adjudicate | skeptic` (zero-overhead `enabled: false` default in `solo` mode; `enabled: true` by default in `multi_user` mode, bounded monotonically by `~/.eos/master_policy.yaml`). See [docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 See [docs/FAQ.md](docs/FAQ.md), [docs/handbooks/README.md](docs/handbooks/README.md), [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) for full details.

@@ -175,6 +175,22 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "EOSControlSync.tla",
         "2,922,408",
         "PauseBeatsConcurrentResume",
+        "EOSCommunityApplicationFlow.tla",
+        "401",
+        "RevokedNeverReplaysInvite",
+        "EOSPortfolioCsrfIsolation.tla",
+        "270",
+        "NoCrossRepoCsrfMutation",
+        "GovernanceMatrix.lean",
+        "ControlLattice.lean",
+        "ZeroTrustClaimMatrix.lean",
+        "McpProfileMatrix.lean",
+        "CommunityMembershipMatrix.lean",
+        "PublicExportFilterMatrix.lean",
+        "PortfolioHttpGateMatrix.lean",
+        "LeanProofAuditMatrix.lean",
+        "OrchestratorAuthorityMatrix.lean",
+        "74 public machine-checked `decide` theorems",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
@@ -220,5 +236,81 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
         "scripts/install.py --destination /path/to/your-repo --upgrade",
     )
     for cmd in required_commands:
-        assert cmd in quickstart, f"QUICKSTART.md missing v0.7 command snippet: {cmd}"
-        assert cmd in readme, f"README.md missing synchronized v0.7 command snippet: {cmd}"
+        assert cmd in quickstart, f"QUICKSTART.md missing command snippet: {cmd}"
+        assert cmd in readme, f"README.md missing synchronized command snippet: {cmd}"
+
+    # All 7 Quick-Start Runbooks must be present in QUICKSTART.md and README.md
+    for workflow in (
+        "Solo Coding",
+        "Local Multi-IDE Swarm",
+        "Community Team Swarm",
+        "Lean 4 Proof Swarm",
+        "AutoResearch / Eval Ratchet",
+        "Master Orchestrator / Chief of Staff",
+        "Demo",
+        "Collision Lab",
+    ):
+        assert workflow in quickstart, f"QUICKSTART.md missing workflow runbook: {workflow}"
+        assert workflow in readme, f"README.md missing workflow runbook: {workflow}"
+
+
+def test_core_docs_have_no_broken_anchors_relative_links_or_list_errors() -> None:
+    core_docs = (
+        "README.md",
+        "QUICKSTART.md",
+        "docs/FAQ.md",
+        "docs/ARCHITECTURE.md",
+        "SECURITY.md",
+        "modules/README.md",
+    )
+    for rel_doc in core_docs:
+        doc_path = ROOT / rel_doc
+        text = doc_path.read_text(encoding="utf-8")
+        headings = _extract_headings(text)
+        slug_set = {slug for _, _, slug, _ in headings}
+
+        # Check internal #anchors, relative file links, and cross-file #anchors
+        for _label, target in _extract_markdown_links(text):
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            if target.startswith("#"):
+                anchor = target[1:]
+                assert anchor in slug_set, f"{rel_doc} has broken internal anchor #{anchor}"
+                continue
+            rel_part, _, frag = target.partition("#")
+            resolved = (doc_path.parent / rel_part).resolve()
+            assert resolved.exists(), f"{rel_doc} links to missing path {target!r} (resolved {resolved})"
+            if frag and resolved.is_file() and resolved.suffix.lower() == ".md":
+                target_slugs = {s for _, _, s, _ in _extract_headings(resolved.read_text(encoding="utf-8"))}
+                assert frag in target_slugs, f"{rel_doc} links to missing anchor #{frag} in {rel_part}"
+
+        # Check CommonMark balanced fences & blank line before top-level lists after paragraphs
+        lines = text.splitlines()
+        in_fence = False
+        fence_char = ""
+        for idx, line in enumerate(lines):
+            stripped = line.lstrip()
+            if stripped.startswith(("```", "~~~")):
+                ch = stripped[:3]
+                if not in_fence:
+                    in_fence = True
+                    fence_char = ch
+                elif fence_char == ch:
+                    in_fence = False
+                continue
+            if in_fence:
+                continue
+            if re.match(r"^(?:[-*+]|\d+\.)\s+", line):
+                if idx > 0:
+                    prev = lines[idx - 1].strip()
+                    if (
+                        prev
+                        and not re.match(r"^(?:[-*+]|\d+\.)\s+", lines[idx - 1])
+                        and not prev.startswith(("#", ">", "|", "<", "---"))
+                        and not prev.endswith((":", ":**", ":*"))
+                        and not lines[idx - 1].startswith(("  ", "\t"))
+                    ):
+                        raise AssertionError(
+                            f"{rel_doc}:{idx + 1} list item needs a preceding blank line: {line!r} (after {prev!r})"
+                        )
+        assert not in_fence, f"{rel_doc} has an unclosed fenced code block"

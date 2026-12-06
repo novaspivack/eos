@@ -11,16 +11,17 @@
 
 ## Contributor License Agreement (CLA) / Dual-License Grant
 
-- [ ] **Contribution Grant:** I confirm that this contribution is my original work (or I have rights to submit it) and that by submitting this pull request I grant copyright and patent rights under **both** `AGPL-3.0` and commercial dual-licensing terms to Nova Spivack as described in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- [ ] **Contribution Grant:** I confirm that this contribution is my original work (or I have rights to submit it) and that by submitting this pull request I grant copyright and patent rights under **both** `AGPL-3.0` and commercial dual-licensing terms to Nova Spivack as described in [`CONTRIBUTING.md`](https://github.com/novaspivack/eos/blob/main/CONTRIBUTING.md).
 
 ## Verification Checklist
 
-- [ ] `python -m pytest -q` passes locally (offline, no skipped assertions)
-- [ ] `python framework/epic.py validate --strict --epic examples/EPIC_001_DEM` passes
-- [ ] `python framework/epic.py stale --strict` passes
+- [ ] `python -m pytest -q` passes offline (no skipped assertions)
+- [ ] `python scripts/check_eos_invariants.py` passes (`0` errors — zero third-party deps in `framework/` & `modules/`, no cross-module imports, HTTP/XSS/AST ratchets)
+- [ ] `examples/EPIC_001_DEM` reference fixture is untouched and `python framework/epic.py validate --strict --epic examples/EPIC_001_DEM` passes
+- [ ] `python framework/epic.py stale --strict` and `python framework/epic.py check-rules --strict` pass
 - [ ] `python framework/epic.py site build --out .eos-site --exclude-private` succeeds
-- [ ] `framework/` uses Python 3.10+ stdlib + `PyYAML` only (no new external dependencies, no external CDNs)
-- [ ] If any EOS feature, CLI command, Dashboard control, or coordination safeguard changed: `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `framework/eos_version.py`, and `CHANGELOG.md` are synchronized
+- [ ] Zero secrets, PII, or local machine home paths (`/Users/...`, `/home/...`) in tracked files
+- [ ] If any EOS feature, CLI command, Dashboard control, or coordination safeguard changed: `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `framework/eos_version.py`, and `CHANGELOG.md` are synchronized (see `AGENTS.md`)
 
 ## AI Assistance Disclosure (Optional)
 
