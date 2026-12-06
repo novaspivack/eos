@@ -1,0 +1,245 @@
+# Cloud Workers, Elastic Nodes & Hardened Sandboxes Handbook
+
+Run untrusted multi-user repositories safely inside isolated local OCI containers (`eos sandbox`), connect native **Cloud Coding Agents** (**Grok Build / Cursor Cloud**, **OpenAI Codex Cloud**, **GitHub Codespaces**), attach elastic **Docker and GPU cloud worker nodes** to your Metaswarm, and cap CPU, RAM, thread-pool, and rolling 24-hour LLM/token contributions using **SETI@home quotas**.
+
+---
+
+## Table of Contents
+
+1. [Asymmetric Zero-Trust Sandbox Model](#asymmetric-zero-trust-sandbox-model)
+2. [Hardened Local Container Sandboxes (eos sandbox)](#hardened-local-container-sandboxes-eos-sandbox)
+3. [Kernel CFS Limits and Thread-Pool Throttling](#kernel-cfs-limits-and-thread-pool-throttling)
+4. [Native Cloud Coding Agents (Cursor Cloud, Codex Cloud, Codespaces)](#native-cloud-coding-agents-cursor-cloud-codex-cloud-codespaces)
+5. [Running Elastic Docker and GPU Worker Nodes](#running-elastic-docker-and-gpu-worker-nodes)
+6. [SETI@home Rolling 24-Hour Contribution Quotas](#setihome-rolling-24-hour-contribution-quotas)
+7. [Verification Checklist and Honest Boundaries](#verification-checklist-and-honest-boundaries)
+
+---
+
+## Asymmetric Zero-Trust Sandbox Model
+
+EOS keeps `solo` repositories and `team.leader` on their own repository **100% zero-friction** — no container sandbox is required when you own the repo.
+
+When you **join someone else's `multi_user` Metaswarm** (`eos team join`), EOS sets `joined_multi_user: true` and `require_sandbox: true` in `.eos-local/policy.json` (`0600`):
+
+- Attempting to claim cards on bare metal outside a verified container fails closed with `SandboxRequiredError`.
+- A human who inspects and fully trusts a repository on bare metal may explicitly opt out or re-enable enforcement from a local terminal:
+
+```sh
+# Inspect repo verification, trust policy, sandbox detection, and approved card count
+~/.eos/bin/eos trust status --repo /path/to/repo
+
+# Human-only bare-metal opt-out (agents MUST NEVER run this autonomously)
+~/.eos/bin/eos trust allow-unsandboxed --ack-host-risk --repo /path/to/repo
+
+# Re-enable mandatory sandbox enforcement at any time
+~/.eos/bin/eos trust require-sandbox --repo /path/to/repo
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Hardened Local Container Sandboxes (eos sandbox)
+
+EOS ships a reference OCI image and DevContainer specification in [`examples/zero-trust-sandbox/`](../../examples/zero-trust-sandbox/README.md), managed via `eos sandbox` (`framework/eos_sandbox.py`).
+
+### 1. Build the Reference Image Once
+
+```sh
+docker build -t eos-zero-trust-sandbox:0.8 examples/zero-trust-sandbox
+```
+
+### 2. Inspect, Launch a Shell, or Run Commands
+
+```sh
+# Check OS/kernel sandbox detection, Docker daemon state, offered caps, and throttle env
+~/.eos/bin/eos sandbox status --repo /path/to/repo
+
+# Open an interactive isolated shell inside the container (default --network=none)
+~/.eos/bin/eos sandbox shell --repo /path/to/repo
+
+# Run an untrusted test command inside the container with network disabled
+~/.eos/bin/eos sandbox run --repo /path/to/repo -- pytest -q
+
+# Allow outbound bridge networking only when explicitly needed (e.g. package fetch)
+~/.eos/bin/eos sandbox run --repo /path/to/repo --network bridge -- pytest -q
+
+# For human-opted-out bare-metal runs, apply nice -n 10 + thread-pool caps
+~/.eos/bin/eos sandbox run --repo /path/to/repo --local-nice -- pytest -q
+```
+
+### 3. Or Open a Clean DevContainer (VS Code / Cursor / Antigravity)
+
+```sh
+~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/repo
+```
+
+This generates a profile-tuned `.eos-local/devcontainer/devcontainer.json` and `Dockerfile` (gitignored, never touching `.devcontainer/`).
+
+### What the Hardened Container Enforces
+
+Both `build_docker_run_args()` and `write_safe_devcontainer()` enforce:
+
+- **Non-root user & isolated `$HOME`:** Runs as `eosuser` with `HOME=/workspace/.eos-local/sandbox-home` and a root-owned `0444` `/.eos-sandbox-verified` marker.
+- **Dropped capabilities & no privilege escalation:** `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--pids-limit=256`, and `--tmpfs /tmp:rw,noexec,nosuid,size=512m`.
+- **Offline by default:** `--network=none` unless `--network bridge` is explicitly requested.
+- **Zero host secret mounts:** Never mounts host `$HOME`, `~/.ssh`, cloud credential directories, or `/var/run/docker.sock`, and writes zero host `initializeCommand` hooks.
+- **Read-only `.eos-local/` protection:** Bind-mounts `/workspace/.eos-local` **read-only** (explicitly pinning `policy.json`, `approvals.json`, `identity.json`, `device_profile.json`, and `devcontainer` read-only) with selective read-write mounts **only** for `.eos-local/sandbox-home` and `.eos-local/usage_ledger.json` — preventing code inside the container from forging approvals or trust policies.
+- **Optional read-only trusted CLI mount:** When `~/.eos/trusted` exists on the host, mounts it read-only at `/opt/eos-trusted`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Kernel CFS Limits and Thread-Pool Throttling
+
+Untrusted build scripts or test suites often hardcode `multiprocessing.Pool(64)` or `pytest -n auto` and starve your machine. `framework/eos_sandbox.py` reads your offered hardware limits from `.eos-local/device_profile.json` (merged over `~/.eos/device_profile.json`) and enforces **two layers**:
+
+### Layer 1: Linux Kernel Cgroup Limits
+
+- `--cpus=<cpu_cores>` — caps total CPU scheduler quota at the kernel CFS level regardless of how many processes are spawned.
+- `--memory=<ram_gb>g` — enforces a hard memory limit so runaway allocations cannot OOM-crash the host.
+- `--pids-limit=256` — stops fork bombs and runaway worker trees.
+
+### Layer 2: Thread-Pool Environment Throttles
+
+`build_resource_throttle_env()` sets the following environment variables from `cpu_cores`, `ram_gb`, and `max_subagents_per_card`:
+
+- `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`, `NUMEXPR_NUM_THREADS` -> `cpu_cores`
+- `RAYON_NUM_THREADS`, `GOMAXPROCS`, `JULIA_NUM_THREADS` -> `cpu_cores`
+- `CMAKE_BUILD_PARALLEL_LEVEL`, `PYTEST_XDIST_AUTO_NUM_WORKERS`, `EOS_OFFERED_CPU_CORES` -> `cpu_cores`
+- `EOS_OFFERED_RAM_GB` -> `ram_gb`
+- `EOS_MAX_SUBAGENTS` -> `max_subagents_per_card`
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Native Cloud Coding Agents (Cursor Cloud, Codex Cloud, Codespaces)
+
+Cloud coding environments (**Grok Build / Cursor Cloud Agents**, **OpenAI Codex Cloud**, **GitHub Codespaces**, **Railway**, and **Kubernetes** pods) already execute inside Linux OCI containers.
+
+### Kernel-Verified Detection (Anti-Spoofing)
+
+`eos_trust.detect_sandbox_environment()` **never** trusts spoofable unprivileged environment variables like `DEVCONTAINER=1` to grant sandbox clearance. Instead, it checks root-owned (`st_uid == 0`, non-symlink) OS and kernel markers:
+
+- `/.eos-sandbox-verified` (root-owned `0444` marker)
+- `/.dockerenv` and `/run/.containerenv` (root-owned on Linux)
+- `/proc/1/cgroup` container cgroup strings (`docker`, `containerd`, `kubepods`, `libpod`, `buildkit`, `colima`)
+- `/proc/self/mountinfo` `overlay` root mount
+
+Once kernel containment is verified, `sandbox_status()` also reports informational `cloud_agent_hints` from environment indicators (`cursor-cloud-agent`, `grok-build-cloud`, `openai-codex-cloud`, `github-codespaces`, `railway`, `kubernetes`, `devcontainer`).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Running Elastic Docker and GPU Worker Nodes
+
+Teams can attach elastic cloud Docker or CUDA GPU containers to a Metaswarm so heavy build/ML/evaluation cards (`resources.tier: heavy` or `gpu`, `gpu_required: true`, `min_vram_gb`) execute safely off developer laptops.
+
+### Step-by-Step Elastic Node Onboarding
+
+1. **Build or run inside a verified container:** Use `eos-zero-trust-sandbox:0.8` or a CUDA base image containing a root-owned `0444` `/.eos-sandbox-verified` marker and `~/.eos/bin/eos` installed from `https://github.com/novaspivack/eos`.
+2. **Verify the repository strictly before opening or claiming:**
+
+   ```sh
+   ~/.eos/bin/eos verify-repo --strict --repo /workspace
+   ```
+
+3. **Fetch control refs, redeem a Leader invite, and sync the node's ref:**
+
+   ```sh
+   ~/.eos/bin/eos board sync --pull-only --repo /workspace
+   ~/.eos/bin/eos team join "eos-invite://v1/..." --handle gpu-worker-1 --repo /workspace
+   ~/.eos/bin/eos board sync --push-only --repo /workspace
+   ```
+
+   *(After the Leader runs `eos team accept-join <INV-...>` and `board sync`, the worker node is authorized on its own `refs/eos/users/gpu-worker-1` ref.)*
+
+4. **Detect node hardware and adjust offered capacity:**
+
+   ```sh
+   # Auto-detect CPU, RAM, free disk, NVIDIA GPU/VRAM (`nvidia-smi`), and Docker
+   ~/.eos/bin/eos device detect --repo /workspace --json
+   ~/.eos/bin/eos device show --repo /workspace
+   ```
+
+   *(Note: `team join` initializes conservative `.eos-local/device_profile.json` defaults with `max_tier: standard` and `gpu.available: false`. For an authorized dedicated GPU worker pod, update `.eos-local/device_profile.json` or Dashboard **Identity & Team Governance** -> **Save Capacity & Quota Limits** to offer `max_tier: gpu` and `gpu: {"available": true}`.)*
+
+5. **Claim locally eligible cards and sync progress:**
+
+   ```sh
+   ~/.eos/bin/eos ready --fit-local --epic specs/EPIC_001_APP --repo /workspace
+   ~/.eos/bin/eos trust approve GPU-01 --epic specs/EPIC_001_APP --repo /workspace
+   ~/.eos/bin/eos claim GPU-01 --agent gpu-worker-1 --epic specs/EPIC_001_APP --repo /workspace
+   ~/.eos/bin/eos board sync --repo /workspace
+   ```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## SETI@home Rolling 24-Hour Contribution Quotas
+
+Just like volunteer computing in SETI@home, you decide exactly how much CPU, RAM, and LLM token/USD spend your device or cloud node contributes to an external Metaswarm.
+
+### Quota Keys in Local Device Profile
+
+| Key | Joiner Default | Meaning |
+| :--- | :--- | :--- |
+| `max_concurrent_agents` | `1` | Max simultaneous active local claims on this repo |
+| `max_subagents_per_card` | `2` | Exported as `EOS_MAX_SUBAGENTS` inside sandboxes |
+| `max_cards_per_day` | `5` | Max `claim` events allowed in a rolling 24-hour window |
+| `max_daily_tokens` | `null` *(unlimited)* | Max tokens logged in rolling 24-hour window |
+| `max_daily_cost_usd` | `null` *(unlimited)* | Max USD cost logged in rolling 24-hour window |
+
+*(Solo repositories have `null` / unlimited quota defaults and `max_tier: unrestricted`.)*
+
+### Managing and Inspecting Usage (`eos usage`)
+
+Rolling 24-hour events are recorded in gitignored `.eos-local/usage_ledger.json` (`0600`, pruned after 7 days):
+
+```sh
+# Show rolling 24h claims, tokens, USD cost, and active caps
+~/.eos/bin/eos usage show --repo /path/to/repo
+
+# Record token and USD spend for a card
+~/.eos/bin/eos usage record --tokens 25000 --cost-usd 0.15 --card S1-02 --repo /path/to/repo
+
+# Reset the local usage ledger
+~/.eos/bin/eos usage reset --repo /path/to/repo
+```
+
+When any quota is reached, `claim` fails closed with `QuotaExceededError`. Adjust your caps in `.eos-local/device_profile.json` or Dashboard **Identity & Team Governance**, or pass human-only `--override-quota` interactively in a local terminal (never over MCP and never autonomously by an agent).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Verification Checklist and Honest Boundaries
+
+### Sandbox & Cloud Worker Checklist
+
+- [ ] Global Trusted CLI installed from official `https://github.com/novaspivack/eos` (`~/.eos/bin/eos`).
+- [ ] `eos verify-repo --strict --repo <path>` passed before opening or joining.
+- [ ] `eos sandbox status --repo <path>` confirms `sandboxed / OCI: YES` (or human explicitly opted out locally via `trust allow-unsandboxed --ack-host-risk`).
+- [ ] `.eos-local/device_profile.json` reflects intended `cpu_cores`, `ram_gb`, `max_tier`, GPU/Docker toggles, and rolling 24h SETI@home quotas.
+
+### Honest Operational Boundaries
+
+- **Container strength depends on the host OCI runtime:** `eos sandbox` hardens `docker run` and DevContainers (`--cap-drop=ALL`, `no-new-privileges`, `--network=none`, read-only `.eos-local/`), but relies on your underlying Docker/Colima/Linux kernel isolation.
+- **`--network=bridge` opens outbound network access:** Keep `--network=none` (default) whenever executing untrusted code that does not require network access.
+- **Remote Git credentials on cloud worker pods:** Elastic worker pods pushing to `refs/eos/users/<handle>` need repository Git push credentials; keep those credentials scoped only to the worker's intended repository and follow least privilege.
+- **Usage ledger relies on cooperative reporting:** Claim counts (`claims_24h`) are tracked automatically on `claim`; token and USD spend totals (`tokens_24h`, `cost_usd_24h`) reflect events recorded via `eos usage record` or MCP `eos_usage_record`.
+
+### Further Reading
+
+- [Zero-Trust Sandbox Example README](../../examples/zero-trust-sandbox/README.md)
+- [Zero-Trust Sandbox Dockerfile](../../examples/zero-trust-sandbox/Dockerfile)
+- [Security Policy](../../SECURITY.md)
+- [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
+- [Chief of Staff & MCP Integration Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)
+
+[↑ Back to Top](#table-of-contents)
