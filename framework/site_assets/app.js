@@ -91,6 +91,24 @@
     boardArchiveData: null,
     boardSearchQuery: "",
     boardSearchHits: null,
+    graphsMode: "dag", // "dag" | "knowledge"
+    activeModule: null,
+    rulesCheckReport: null,
+    rulesCheckLoading: false,
+    rulesCheckError: "",
+    rulesCheckRepo: null,
+    templatesCatalog: null,
+    templatesLoading: false,
+    boardApplicationsData: null,
+    boardApplicationsLoading: false,
+    boardApplicationsError: "",
+    desktopAlertsEnabled: (() => {
+      try {
+        return localStorage.getItem("eos-desktop-alerts") === "1";
+      } catch (e) {
+        return false;
+      }
+    })(),
     isDragging: false,
     kanbanColLimits: {},
     chronologyGroup: "all", // "all" | "cards" | "decisions" | "owner_inbox" | "board" | "pause" | "checkpoints"
@@ -224,6 +242,338 @@
 
   function getLocalHandle() {
     return getLocalIdentity().handle;
+  }
+
+  function getActiveRepoId() {
+    return String((RUNTIME && RUNTIME.repo_id) || (SNAP && SNAP.meta && SNAP.meta.repo_id) || "repo");
+  }
+
+  function formatTokensCompact(n) {
+    const num = Number(n || 0);
+    if (!Number.isFinite(num) || num <= 0) return "";
+    if (num >= 1000000) return `${(num / 1000000).toFixed(2)}M tok`;
+    if (num >= 1000) return `${(num / 1000).toFixed(1)}k tok`;
+    return `${Math.round(num)} tok`;
+  }
+
+  function formatCostUsd(usd) {
+    const num = Number(usd || 0);
+    if (!Number.isFinite(num) || num <= 0) return "";
+    if (num >= 1) return `$${num.toFixed(2)}`;
+    if (num >= 0.01) return `$${num.toFixed(3)}`;
+    return `$${num.toFixed(4)}`;
+  }
+
+  function formatWallClock(seconds) {
+    const num = Number(seconds || 0);
+    if (!Number.isFinite(num) || num <= 0) return "";
+    if (num < 60) return `${Math.round(num)}s`;
+    if (num < 3600) return `${Math.round(num / 60)}m`;
+    return `${(num / 3600).toFixed(1)}h`;
+  }
+
+  function formatTelemetrySummary(tel) {
+    if (!tel || typeof tel !== "object") return "";
+    const tok = formatTokensCompact(tel.tokens != null ? tel.tokens : tel.total_tokens);
+    const cost = formatCostUsd(tel.cost_usd != null ? tel.cost_usd : tel.total_cost_usd);
+    const wall = formatWallClock(tel.wall_clock_seconds);
+    return [tok, cost, wall].filter(Boolean).join(" · ");
+  }
+
+  const ACTIONABLE_BOARD_KINDS = new Set([
+    "question",
+    "request",
+    "proposal",
+    "escalation",
+    "warning",
+    "directive",
+  ]);
+  const INFO_BOARD_KINDS = new Set(["note", "handoff", "answer", "checkin"]);
+
+  function isActionableBoardMessage(m) {
+    if (!m || typeof m !== "object") return false;
+    const kind = String(m.kind || "note").toLowerCase();
+    const reasons = Array.isArray(m.attention_reasons) ? m.attention_reasons : [];
+    if (ACTIONABLE_BOARD_KINDS.has(kind)) return true;
+    if (INFO_BOARD_KINDS.has(kind) && !reasons.includes("escalation") && !reasons.includes("needs_human") && !m.needs_human) {
+      return false;
+    }
+    return Boolean(m.needs_human || reasons.includes("escalation") || reasons.includes("needs_human"));
+  }
+
+  function getLocalReadAttKey() {
+    return `eos_read_human_att:${getActiveRepoId()}`;
+  }
+
+  function getLocalReadAttSet() {
+    if (!_HAS_WINDOW) return new Set();
+    try {
+      const raw = localStorage.getItem(getLocalReadAttKey());
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.map(String) : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function addLocalReadAttIds(ids) {
+    if (!_HAS_WINDOW) return;
+    try {
+      const cur = getLocalReadAttSet();
+      (ids || []).forEach((id) => {
+        if (id) cur.add(String(id));
+      });
+      const trimmed = Array.from(cur).slice(-400);
+      localStorage.setItem(getLocalReadAttKey(), JSON.stringify(trimmed));
+    } catch (e) {}
+  }
+
+  function getEffectiveHumanAttentionState() {
+    const b = (SNAP && SNAP.board) || {};
+    const rawItems = Array.isArray(b.human_attention_items) ? b.human_attention_items : [];
+    const localRead = !RUNTIME.writable ? getLocalReadAttSet() : new Set();
+    let effectiveUnread = 0;
+    const items = rawItems.map((it) => {
+      const serverUnread = Boolean(it && it.unread);
+      const isUnread = RUNTIME.writable ? serverUnread : serverUnread && !localRead.has(String(it.id || ""));
+      if (isUnread) effectiveUnread += 1;
+      return { ...it, _effectiveUnread: isUnread };
+    });
+    if (RUNTIME.writable && typeof b.unread_human_count === "number" && b.unread_human_count > effectiveUnread) {
+      effectiveUnread = Number(b.unread_human_count || 0);
+    }
+    return { items, unreadCount: effectiveUnread };
+  }
+
+  async function markHumanAttentionRead(itemIds, opts) {
+    const options = opts || {};
+    const ids = Array.isArray(itemIds) ? itemIds.filter(Boolean) : itemIds ? [itemIds] : [];
+    if (RUNTIME.writable && RUNTIME.board_ack_api) {
+      const ident = getLocalIdentity();
+      const payload = { handle: ident.handle, uid: ident.uid };
+      if (ids.length === 1 && !options.all) payload.up_to_id = ids[0];
+      try {
+        const { res, data } = await apiPostJson(RUNTIME.board_ack_api, payload);
+        if (!res.ok) {
+          if (!options.silent) showToast(data.message || "Failed to mark message read.", "error");
+          return false;
+        }
+        if (data.board) SNAP.board = data.board;
+        rebuildSnapIndex(SNAP);
+        updateHeader();
+        if (!options.skipRender && state.tab === "board") renderBoard();
+        if (!options.silent) showToast(options.all ? "Marked all messages read." : "Marked read.", "ok");
+        return true;
+      } catch (err) {
+        if (!options.silent) showToast("Could not reach board ack endpoint.", "error");
+        return false;
+      }
+    }
+    // Read-only mode fallback persisted in localStorage keyed by repo_id
+    const b = (SNAP && SNAP.board) || {};
+    const allIds = options.all
+      ? (Array.isArray(b.human_attention_items) ? b.human_attention_items.map((x) => x.id).filter(Boolean) : [])
+      : ids;
+    addLocalReadAttIds(allIds);
+    updateHeader();
+    if (!options.skipRender && state.tab === "board") renderBoard();
+    if (!options.silent) {
+      showToast(options.all ? "Marked all read locally (read-only browser state)." : "Marked read locally (read-only mode).", "info");
+    }
+    return true;
+  }
+
+  function isDesktopAlertsSupported() {
+    return _HAS_WINDOW && typeof Notification !== "undefined";
+  }
+
+  function isDesktopAlertsActive() {
+    return isDesktopAlertsSupported() && Notification.permission === "granted" && Boolean(state.desktopAlertsEnabled);
+  }
+
+  function getNotifiedEventsKey() {
+    return `eos_notified_events:${getActiveRepoId()}`;
+  }
+
+  function getNotifiedEventsSet() {
+    if (!_HAS_WINDOW) return new Set();
+    try {
+      const raw = localStorage.getItem(getNotifiedEventsKey());
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.map(String) : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function recordNotifiedEventIds(ids) {
+    if (!_HAS_WINDOW || !ids || !ids.length) return;
+    try {
+      const cur = getNotifiedEventsSet();
+      ids.forEach((id) => {
+        if (id) cur.add(String(id));
+      });
+      const trimmed = Array.from(cur).slice(-300);
+      localStorage.setItem(getNotifiedEventsKey(), JSON.stringify(trimmed));
+    } catch (e) {}
+  }
+
+  function collectDesktopAlertCandidates(snap) {
+    const s = snap || {};
+    const out = [];
+    const b = s.board || {};
+    const att = Array.isArray(b.human_attention_items) ? b.human_attention_items : [];
+    att.forEach((m) => {
+      if (m && m.id && m.unread && isActionableBoardMessage(m)) {
+        out.push({
+          eventId: `board_att:${m.id}`,
+          title: `Decision / Reply Needed · @${m.from_agent || "agent"}`,
+          body: String(m.message || "").slice(0, 160),
+          onClick: () => {
+            setTab("board", true);
+            openBoardMessageDrawer(m);
+          },
+        });
+      }
+    });
+    const awaiting = (s.audit && Array.isArray(s.audit.awaiting_owner)) ? s.audit.awaiting_owner : [];
+    awaiting.forEach((a) => {
+      if (a && a.uid) {
+        out.push({
+          eventId: `awaiting:${a.uid}`,
+          title: `Awaiting Your Decision · ${a.id || a.uid}`,
+          body: `${a.title || ""}${a.question ? " — " + a.question : ""}`.slice(0, 160),
+          onClick: () => openItemInspector(a.uid),
+        });
+      }
+    });
+    const sentinels = Array.isArray(s.sentinels) ? s.sentinels : [];
+    sentinels.forEach((sn) => {
+      const st = String((sn && sn.status) || "").toUpperCase();
+      if (sn && sn.slug && (st === "READY" || st === "BLOCKED")) {
+        out.push({
+          eventId: `sentinel:${sn.slug}:${st}:${sn.updated_at_utc || ""}`,
+          title: `Sentinel ${sn.slug}: ${st}`,
+          body: String(sn.error_summary || sn.notes || (st === "READY" ? "Downstream series unblocked." : "Sentinel reported BLOCKED.")).slice(0, 160),
+          onClick: () => setTab("board", true),
+        });
+      }
+    });
+    const ctrl = b.control || {};
+    if (ctrl.paused) {
+      out.push({
+        eventId: `pause:${ctrl.pause_epoch || ctrl.paused_at || "paused"}`,
+        title: "Metaswarm PAUSED",
+        body: String(ctrl.reason || "Hold for further instructions").slice(0, 160),
+        onClick: () => setTab("board", true),
+      });
+    }
+    const epics = Array.isArray(s.epics) ? s.epics : [];
+    epics.forEach((e) => {
+      const st = (e && e.status_summary) || {};
+      const tot = Number(st.total || 0);
+      const done = Number(st.done || 0) + Number(st.moved || 0);
+      if (e && e.id && tot > 0 && done >= tot) {
+        out.push({
+          eventId: `epic100:${e.id}`,
+          title: `Epic ${e.id} Complete (100%)`,
+          body: String(e.title || `${done}/${tot} cards done`).slice(0, 160),
+          onClick: () => {
+            state.selectedEpicId = e.id;
+            state.selectedSpecKey = "master";
+            setTab("epics", true);
+          },
+        });
+      }
+    });
+    return out;
+  }
+
+  function seedCurrentDesktopAlertEvents(snap) {
+    const candidates = collectDesktopAlertCandidates(snap);
+    recordNotifiedEventIds(candidates.map((c) => c.eventId));
+  }
+
+  function checkAndFireDesktopAlerts(prevSnap, nextSnap) {
+    if (!isDesktopAlertsActive()) return;
+    const seen = getNotifiedEventsSet();
+    const prevCandidates = prevSnap ? new Set(collectDesktopAlertCandidates(prevSnap).map((c) => c.eventId)) : new Set();
+    const nextCandidates = collectDesktopAlertCandidates(nextSnap);
+    const newlyFired = [];
+    for (const item of nextCandidates) {
+      if (seen.has(item.eventId)) continue;
+      if (prevSnap && prevCandidates.has(item.eventId)) {
+        newlyFired.push(item.eventId);
+        continue;
+      }
+      try {
+        const notif = new Notification(item.title, {
+          body: item.body,
+          tag: item.eventId,
+        });
+        notif.onclick = () => {
+          try {
+            if (_HAS_WINDOW && typeof window.focus === "function") window.focus();
+            if (typeof item.onClick === "function") item.onClick();
+            notif.close();
+          } catch (e) {}
+        };
+      } catch (e) {}
+      newlyFired.push(item.eventId);
+    }
+    recordNotifiedEventIds(newlyFired);
+  }
+
+  function syncAlertsToggleButton() {
+    if (!_HAS_DOCUMENT) return;
+    const btn = document.getElementById("alertsToggleBtn");
+    if (!btn) return;
+    if (!LIVE_API || !isDesktopAlertsSupported()) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    const active = isDesktopAlertsActive();
+    btn.classList.toggle("btn-alerts-on", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.textContent = active ? "🔔 Alerts On" : "🔔 Alerts";
+    btn.title = active
+      ? "Browser desktop alerts enabled for decisions, sentinels, pauses, and 100% epic completions (click to turn off)"
+      : "Opt in to browser desktop alerts for decisions, sentinels, pauses, and epic completions";
+  }
+
+  async function toggleDesktopAlerts() {
+    if (!isDesktopAlertsSupported()) {
+      showToast("Your browser does not support native desktop notifications.", "warn");
+      return;
+    }
+    if (isDesktopAlertsActive()) {
+      state.desktopAlertsEnabled = false;
+      try { localStorage.setItem("eos-desktop-alerts", "0"); } catch (e) {}
+      syncAlertsToggleButton();
+      showToast("Desktop alerts turned off.", "info");
+      return;
+    }
+    let perm = Notification.permission;
+    if (perm === "default") {
+      try {
+        perm = await Notification.requestPermission();
+      } catch (e) {
+        perm = "denied";
+      }
+    }
+    if (perm !== "granted") {
+      state.desktopAlertsEnabled = false;
+      try { localStorage.setItem("eos-desktop-alerts", "0"); } catch (e) {}
+      syncAlertsToggleButton();
+      showToast("Browser notification permission was denied. Enable notifications in browser site settings to turn on Alerts.", "warn");
+      return;
+    }
+    seedCurrentDesktopAlertEvents(SNAP);
+    state.desktopAlertsEnabled = true;
+    try { localStorage.setItem("eos-desktop-alerts", "1"); } catch (e) {}
+    syncAlertsToggleButton();
+    showToast("Desktop alerts enabled for new decisions, sentinels, pauses, and epic completions.", "ok");
   }
 
   function incrementFetchSeq() {
@@ -1285,6 +1635,9 @@
     if (it.priority != null) addCell("Priority", `P${esc(it.priority)}`);
     if (it.hold) addCell("Owner Hold", esc(it.hold_reason || "Paused by owner"));
     if (it.awaiting) addCell("Awaiting", `${esc(it.awaiting)}${it.question ? " — " + esc(it.question) : ""}`);
+    const cardTel = it.telemetry || (SNAP.telemetry && SNAP.telemetry.by_card && SNAP.telemetry.by_card[it.uid]) || null;
+    const cardTelText = formatTelemetrySummary(cardTel);
+    if (cardTelText) addCell("Telemetry", esc(cardTelText));
     if (it.org) addCell("Organization", esc(it.org));
     if (it.contact) addCell("Contact", esc(it.contact));
     if (it.entity_type) addCell("Entity Type", esc(it.entity_type));
@@ -1729,6 +2082,26 @@
     }
   }
 
+  async function loadTemplatesCatalog() {
+    if (state.templatesCatalog) return state.templatesCatalog;
+    if (!RUNTIME.templates_api) return { templates: [], blueprints: [] };
+    state.templatesLoading = true;
+    try {
+      const res = await fetch(RUNTIME.templates_api, { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data) {
+        state.templatesCatalog = {
+          templates: Array.isArray(data.templates) ? data.templates : [],
+          blueprints: Array.isArray(data.blueprints) ? data.blueprints : [],
+        };
+      }
+    } catch (e) {
+    } finally {
+      state.templatesLoading = false;
+    }
+    return state.templatesCatalog || { templates: [], blueprints: [] };
+  }
+
   function openQuickAddModal(opts) {
     const options = opts || {};
     const epics = getSortedEpics(SNAP.epics || [], "newest");
@@ -1748,8 +2121,60 @@
             <option value="top">Top of queue</option>
           </select>
         </label>`;
+    const cachedCat = state.templatesCatalog || { templates: [], blueprints: [] };
+    const buildTemplateOptionsHtml = (tpls) => [
+      '<option value="">Blank Card (Custom)</option>',
+      ...(tpls || []).map(
+        (t) => `<option value="${esc(t.name)}">${esc(t.title || t.name)} [${esc(t.stage || "S1")}${t.kind ? " · " + esc(t.kind) : ""}]</option>`
+      ),
+    ].join("");
+    const buildBlueprintBoxHtml = (bps) => {
+      if (!RUNTIME.apply_blueprint_api || !bps || !bps.length) return "";
+      return `
+        <div class="qa-blueprint-box" id="qaBlueprintBox">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+            <strong style="font-size:13px">Apply Loop Blueprint</strong>
+            <span class="pill">${bps.length} available</span>
+          </div>
+          <form class="inline-form" id="qaBlueprintApplyForm">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <label>
+                <div class="meta-cell-label" style="margin-bottom:4px">Blueprint</div>
+                <select name="blueprint" id="qaBlueprintSel">
+                  ${bps.map((bp) => `<option value="${esc(bp.name)}">${esc(bp.title || bp.name)} (${esc(bp.card_count || 0)} cards)</option>`).join("")}
+                </select>
+              </label>
+              <label>
+                <div class="meta-cell-label" style="margin-bottom:4px">Target Epic</div>
+                <select name="epic_id" id="qaBlueprintEpicSel">
+                  ${epics.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEpicId ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 36))}</option>`).join("")}
+                </select>
+              </label>
+            </div>
+            <div id="qaBlueprintMeta" style="font-size:12px;color:var(--text-secondary)"></div>
+            <div id="qaBlueprintVarsHost"></div>
+            <div style="display:flex;gap:8px">
+              <button type="submit" class="btn btn-sm btn-primary">Apply Blueprint</button>
+            </div>
+          </form>
+        </div>`;
+    };
     const bodyHtml = `
       <form class="inline-form" id="quickAddForm">
+        ${
+          RUNTIME.templates_api
+            ? `<label id="qaTemplateRow">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+                  <span class="meta-cell-label">+ From Template</span>
+                  <button type="button" class="btn btn-sm" id="qaApplyTemplateForceBtn" hidden>Apply Template Fields</button>
+                </div>
+                <select name="template" id="qaTemplateSel">
+                  ${buildTemplateOptionsHtml(cachedCat.templates)}
+                </select>
+                <div id="qaTemplateDesc" style="font-size:11.5px;color:var(--text-secondary);margin-top:3px"></div>
+              </label>`
+            : ""
+        }
         <label>
           <div class="meta-cell-label" style="margin-bottom:4px">Action Type</div>
           <select name="kind" id="qaKindSel">
@@ -1766,6 +2191,10 @@
             ${epics.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEpicId ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 48))}</option>`).join("")}
           </select>
         </label>
+        <label id="qaStageRow" hidden>
+          <div class="meta-cell-label" style="margin-bottom:4px">Stage</div>
+          <input name="stage" id="qaStageInput" type="text" value="S1" placeholder="S1, S2, BUG, …">
+        </label>
         <label id="qaSeverityRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Bug Severity</div>
           <select name="severity" id="qaSeveritySel">
@@ -1778,7 +2207,7 @@
         ${insertPosRowHtml}
         <label id="qaTitleRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Title / Item Name</div>
-          <input name="title" type="text" required autofocus placeholder="${defaultKind === "bug" ? "Short symptom summary…" : "Concise title or tool name…"}">
+          <input name="title" id="qaTitleInput" type="text" required autofocus placeholder="${defaultKind === "bug" ? "Short symptom summary…" : "Concise title or tool name…"}">
         </label>
         <label id="qaUrlRow" hidden>
           <div class="meta-cell-label" style="margin-bottom:4px">URL / Repo (optional)</div>
@@ -1786,16 +2215,17 @@
         </label>
         <label>
           <div class="meta-cell-label" style="margin-bottom:4px">Details / Repro / Directive</div>
-          <textarea name="details" placeholder="Repro steps, expected vs actual, scope, or instruction for agents…">${relatedCardUid ? `Found while reviewing ${esc(relatedCardUid)}.\n` : ""}</textarea>
+          <textarea name="details" id="qaDetailsInput" placeholder="Repro steps, expected vs actual, scope, or instruction for agents…">${relatedCardUid ? `Found while reviewing ${esc(relatedCardUid)}.\n` : ""}</textarea>
         </label>
         <label id="qaTagsRow">
           <div class="meta-cell-label" style="margin-bottom:4px">Tags (comma-separated, optional)</div>
-          <input name="tags" type="text" placeholder="bug, ux, security">
+          <input name="tags" id="qaTagsInput" type="text" placeholder="bug, ux, security">
         </label>
         <div style="display:flex;gap:8px">
           <button type="submit" class="btn btn-primary">Save to EOS</button>
         </div>
       </form>
+      <div id="qaBlueprintContainer">${buildBlueprintBoxHtml(cachedCat.blueprints)}</div>
     `;
     openInspector({
       title: defaultKind === "bug" ? "Report Bug to EOS" : "Quick Add to EOS",
@@ -1805,9 +2235,28 @@
     const kindSel = document.getElementById("qaKindSel");
     const epicSel = document.getElementById("qaEpicSel");
     const sevSel = document.getElementById("qaSeveritySel");
+    const stageRow = document.getElementById("qaStageRow");
+    const stageInput = document.getElementById("qaStageInput");
+    const titleInput = document.getElementById("qaTitleInput");
+    const detailsInput = document.getElementById("qaDetailsInput");
+    const tagsInput = document.getElementById("qaTagsInput");
+    const tplSel = document.getElementById("qaTemplateSel");
+    const tplDesc = document.getElementById("qaTemplateDesc");
+    const tplForceBtn = document.getElementById("qaApplyTemplateForceBtn");
     const insertPosRow = document.getElementById("qaInsertPosRow");
     const insertPosSel = document.getElementById("qaInsertPosSel");
     let userTouchedInsertPos = false;
+    let userTouchedDetails = false;
+
+    [titleInput, detailsInput, tagsInput, stageInput].forEach((inp) => {
+      if (inp) {
+        inp.addEventListener("input", () => {
+          userTouchedDetails = true;
+          if (tplForceBtn && tplSel && tplSel.value) tplForceBtn.hidden = false;
+        });
+      }
+    });
+
     const syncInsertPosForSeverity = () => {
       if (!insertPosSel || userTouchedInsertPos) return;
       if (kindSel.value === "bug" && sevSel && sevSel.value === "P0") {
@@ -1820,6 +2269,7 @@
       const k = kindSel.value;
       document.getElementById("qaEpicRow").hidden = k === "watchlist";
       document.getElementById("qaSeverityRow").hidden = k !== "bug";
+      if (stageRow) stageRow.hidden = k !== "card";
       if (insertPosRow) insertPosRow.hidden = k !== "bug" && k !== "card";
       document.getElementById("qaUrlRow").hidden = k !== "watchlist";
       document.getElementById("qaTagsRow").hidden = k === "inbox" || k === "watchlist";
@@ -1829,6 +2279,44 @@
       }
       syncInsertPosForSeverity();
     };
+    const applyTemplateSelection = (forceOverwrite) => {
+      if (!tplSel) return;
+      const tName = tplSel.value;
+      const tpls = (state.templatesCatalog && state.templatesCatalog.templates) || [];
+      const tpl = tpls.find((x) => x.name === tName) || null;
+      if (!tpl) {
+        if (tplDesc) tplDesc.textContent = "";
+        if (tplForceBtn) tplForceBtn.hidden = true;
+        return;
+      }
+      if (tplDesc) {
+        const reqMods = (tpl.required_modules || []).length ? ` · Requires module: ${tpl.required_modules.join(", ")}` : "";
+        tplDesc.textContent = `${tpl.description || ""}${reqMods}`;
+      }
+      if (userTouchedDetails && !forceOverwrite) {
+        if (tplForceBtn) tplForceBtn.hidden = false;
+        showToast("Kept your manual edits — click 'Apply Template Fields' to overwrite.", "info");
+        return;
+      }
+      if (tplForceBtn) tplForceBtn.hidden = true;
+      kindSel.value = tpl.kind === "bug" ? "bug" : "card";
+      if (stageInput) stageInput.value = tpl.stage || (tpl.kind === "bug" ? "BUG" : "S1");
+      if (titleInput) titleInput.value = tpl.title || "";
+      const scopeParts = [];
+      if (tpl.scope) scopeParts.push(String(tpl.scope).trim());
+      else if (tpl.description) scopeParts.push(String(tpl.description).trim());
+      if (tpl.acceptance) scopeParts.push(`Acceptance:\n${String(tpl.acceptance).trim()}`);
+      if (detailsInput) detailsInput.value = scopeParts.join("\n\n");
+      if (tagsInput) tagsInput.value = Array.isArray(tpl.tags) ? tpl.tags.join(", ") : "";
+      userTouchedDetails = false;
+      syncFields();
+    };
+    if (tplSel) {
+      tplSel.addEventListener("change", () => applyTemplateSelection(false));
+    }
+    if (tplForceBtn) {
+      tplForceBtn.addEventListener("click", () => applyTemplateSelection(true));
+    }
     if (insertPosSel) {
       insertPosSel.addEventListener("change", () => {
         userTouchedInsertPos = true;
@@ -1847,14 +2335,93 @@
     kindSel.addEventListener("change", syncFields);
     syncFields();
 
+    const bindBlueprintForm = () => {
+      const bpSel = document.getElementById("qaBlueprintSel");
+      const bpMeta = document.getElementById("qaBlueprintMeta");
+      const bpVarsHost = document.getElementById("qaBlueprintVarsHost");
+      const bpForm = document.getElementById("qaBlueprintApplyForm");
+      const bps = (state.templatesCatalog && state.templatesCatalog.blueprints) || [];
+      const syncBpDetails = () => {
+        if (!bpSel) return;
+        const bp = bps.find((x) => x.name === bpSel.value);
+        if (!bp) return;
+        if (bpMeta) {
+          const reqMods = (bp.required_modules || []).length ? ` · Modules: ${bp.required_modules.join(", ")}` : "";
+          bpMeta.textContent = `${bp.description || ""}${reqMods}`;
+        }
+        if (bpVarsHost) {
+          const reqVars = Array.isArray(bp.required_vars) ? bp.required_vars : [];
+          const defVars = (bp.vars && typeof bp.vars === "object") ? bp.vars : {};
+          const allVarNames = Array.from(new Set([...reqVars, ...Object.keys(defVars)]));
+          bpVarsHost.innerHTML = allVarNames.length
+            ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+                ${allVarNames
+                  .map(
+                    (vn) => `<label>
+                      <div class="meta-cell-label" style="margin-bottom:3px">${esc(vn)}${reqVars.includes(vn) ? " *" : ""}</div>
+                      <input type="text" data-bp-var="${esc(vn)}" value="${esc(defVars[vn] || "")}" ${reqVars.includes(vn) ? "required" : ""} placeholder="Value for ${esc(vn)}">
+                    </label>`
+                  )
+                  .join("")}
+              </div>`
+            : "";
+        }
+      };
+      if (bpSel) {
+        bpSel.addEventListener("change", syncBpDetails);
+        syncBpDetails();
+      }
+      if (bpForm && RUNTIME.apply_blueprint_api) {
+        bpForm.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(bpForm);
+          const variables = {};
+          bpForm.querySelectorAll("[data-bp-var]").forEach((inp) => {
+            if (inp.value.trim()) variables[inp.dataset.bpVar] = inp.value.trim();
+          });
+          try {
+            const { res, data } = await apiPostJson(RUNTIME.apply_blueprint_api, {
+              blueprint: fd.get("blueprint"),
+              epic_id: fd.get("epic_id"),
+              variables,
+            });
+            if (!res.ok) {
+              showToast(data.message || data.error || "Failed to apply blueprint.", "error");
+              return;
+            }
+            await _applyControlResponse(data, fd.get("epic_id"));
+            if (inspectorDialog.open) inspectorDialog.close();
+            showToast(`Applied blueprint ${fd.get("blueprint")} to ${fd.get("epic_id")}.`, "ok");
+          } catch (err) {
+            showToast("Could not reach apply-blueprint endpoint.", "error");
+          }
+        });
+      }
+    };
+    bindBlueprintForm();
+
+    if (RUNTIME.templates_api && !state.templatesCatalog) {
+      loadTemplatesCatalog().then((cat) => {
+        if (!inspectorDialog.open) return;
+        const selEl = document.getElementById("qaTemplateSel");
+        if (selEl) selEl.innerHTML = buildTemplateOptionsHtml(cat.templates);
+        const bpCont = document.getElementById("qaBlueprintContainer");
+        if (bpCont) {
+          bpCont.innerHTML = buildBlueprintBoxHtml(cat.blueprints);
+          bindBlueprintForm();
+        }
+      });
+    }
+
     document.getElementById("quickAddForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const kind = fd.get("kind");
       const insertPos = String(fd.get("insert_position") || "bottom");
+      const chosenTpl = String(fd.get("template") || "").trim();
       let ok = null;
       if (kind === "bug") {
-        ok = await quickAddCardRequest({
+        const req = {
           epic_id: fd.get("epic_id"),
           title: fd.get("title"),
           kind: "bug",
@@ -1865,7 +2432,9 @@
           scope: fd.get("details") || fd.get("title"),
           tags: fd.get("tags") || "bug",
           related: relatedCardUid ? [relatedCardUid] : [],
-        });
+        };
+        if (chosenTpl) req.template = chosenTpl;
+        ok = await quickAddCardRequest(req);
       } else if (kind === "idea") {
         ok = await quickAddCardRequest({
           epic_id: fd.get("epic_id"),
@@ -1877,14 +2446,17 @@
           tags: fd.get("tags") || "idea,deferred",
         });
       } else if (kind === "card") {
-        ok = await quickAddCardRequest({
+        const req = {
           epic_id: fd.get("epic_id"),
           title: fd.get("title"),
+          stage: String(fd.get("stage") || "S1").trim() || "S1",
           status: "todo",
           insert_position: insertPos,
           scope: fd.get("details") || fd.get("title"),
           tags: fd.get("tags") || "",
-        });
+        };
+        if (chosenTpl) req.template = chosenTpl;
+        ok = await quickAddCardRequest(req);
       } else if (kind === "inbox") {
         ok = await executeControlAction("queue_inbox", {
           epic_id: fd.get("epic_id"),
@@ -1926,11 +2498,161 @@
     });
   }
 
+  function isMultiRepoMode() {
+    return Boolean(RUNTIME.is_multi_repo || (Array.isArray(RUNTIME.portfolio) && RUNTIME.portfolio.length > 1));
+  }
+
+  function navigateToRepo(slug) {
+    if (!slug || !_HAS_WINDOW) return;
+    const hash = window.location.hash || "";
+    window.location.assign(`/?repo=${encodeURIComponent(slug)}${hash}`);
+  }
+
+  function syncPortfolioHeader() {
+    if (!_HAS_DOCUMENT) return;
+    const wrap = document.getElementById("portfolioControlsWrap");
+    const sel = document.getElementById("portfolioRepoSelect");
+    const cnt = document.getElementById("portfolioCountBadge");
+    if (!wrap || !sel) return;
+    if (!isMultiRepoMode()) {
+      wrap.hidden = true;
+      return;
+    }
+    const list = Array.isArray(RUNTIME.portfolio) && RUNTIME.portfolio.length
+      ? RUNTIME.portfolio
+      : [{ repo_id: getActiveRepoId(), repo_name: (SNAP.meta && SNAP.meta.repo_name) || getActiveRepoId(), writable: RUNTIME.writable }];
+    const activeId = getActiveRepoId();
+    sel.innerHTML = list
+      .map((r) => {
+        const rid = String(r.repo_id || "");
+        const rname = String(r.repo_name || rid);
+        const roTag = r.forced_readonly ? " [forced RO]" : r.writable ? "" : " [RO]";
+        return `<option value="${esc(rid)}" ${rid === activeId ? "selected" : ""}>${esc(rname)}${esc(roTag)}</option>`;
+      })
+      .join("");
+    if (cnt) cnt.textContent = String(list.length);
+    wrap.hidden = false;
+    if (!sel.dataset.boundPortfolio) {
+      sel.dataset.boundPortfolio = "1";
+      sel.addEventListener("change", () => {
+        if (sel.value && sel.value !== getActiveRepoId()) {
+          navigateToRepo(sel.value);
+        }
+      });
+    }
+    const drawerBtn = document.getElementById("portfolioDrawerBtn");
+    if (drawerBtn && !drawerBtn.dataset.boundPortfolioBtn) {
+      drawerBtn.dataset.boundPortfolioBtn = "1";
+      drawerBtn.addEventListener("click", () => openPortfolioDrawer());
+    }
+  }
+
+  async function openPortfolioDrawer() {
+    if (!_HAS_DOCUMENT) return;
+    const dlg = document.getElementById("portfolioDialog");
+    const badgesEl = document.getElementById("portfolioDialogBadges");
+    const bodyEl = document.getElementById("portfolioDialogBody");
+    if (!dlg || !bodyEl) return;
+
+    const renderPortfolioList = (repos, activeId, fromLive) => {
+      if (badgesEl) {
+        badgesEl.innerHTML = [
+          `<span class="pill pill-mono">${repos.length} repo${repos.length === 1 ? "" : "s"}</span>`,
+          fromLive ? '<span class="pill pill-live">Live Portfolio</span>' : '<span class="pill">Cached Summary</span>',
+        ].join("");
+      }
+      if (!repos.length) {
+        bodyEl.innerHTML = '<div class="empty-state">No repositories configured in this portfolio.</div>';
+        return;
+      }
+      bodyEl.innerHTML = `<div class="portfolio-grid">
+        ${repos
+          .map((r) => {
+            const rid = String(r.repo_id || "");
+            const isCurrent = rid === activeId;
+            const forcedRo = Boolean(r.forced_readonly);
+            const writable = Boolean(r.writable) && !forcedRo;
+            const trustSt = String(r.trust_status || (forcedRo ? "untrusted" : "verified"));
+            const warnings = Array.isArray(r.trust_warnings) ? r.trust_warnings : [];
+            const sentinels = Array.isArray(r.sentinels) ? r.sentinels : [];
+            const swarms = Number(r.active_swarms || 0);
+            const bugs = Number(r.open_bugs || 0);
+            const unread = Number(r.unread_attention || 0);
+            const modePill = forcedRo
+              ? '<span class="pill pill-danger">Forced Read-Only</span>'
+              : writable
+              ? '<span class="pill pill-writable">Writable</span>'
+              : '<span class="pill">Read-Only</span>';
+            const trustPill = trustSt === "ok" || trustSt === "verified"
+              ? `<span class="pill pill-ready">Trust: ${esc(trustSt)}</span>`
+              : `<span class="pill pill-held">Trust: ${esc(trustSt)}</span>`;
+            const sentinelSummary = sentinels.length
+              ? sentinels
+                  .map((s) => `<span class="pill pill-sentinel-${esc(String(s.status || "pending").toLowerCase())}">${esc(s.slug)}: ${esc(s.status || "PENDING")}</span>`)
+                  .join(" ")
+              : "";
+            return `<div class="portfolio-repo-card ${isCurrent ? "is-active" : ""} ${forcedRo ? "is-forced-readonly" : ""}">
+              <div class="portfolio-repo-head">
+                <div style="min-width:0">
+                  <div style="font-weight:700;font-size:14px">${esc(r.repo_name || rid)}</div>
+                  <div style="font-size:11.5px;color:var(--text-muted)"><code>${esc(rid)}</code></div>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
+                  ${isCurrent ? '<span class="pill pill-ready">Active</span>' : ""}
+                  ${modePill}
+                </div>
+              </div>
+              <div class="portfolio-repo-stats">
+                <span class="pill ${swarms > 0 ? "pill-claimed" : ""}">${swarms} active swarm${swarms === 1 ? "" : "s"}</span>
+                <span class="pill ${bugs > 0 ? "pill-bug" : ""}">${bugs} open bug${bugs === 1 ? "" : "s"}</span>
+                <span class="pill ${unread > 0 ? "pill-held" : ""}">${unread} unread attention</span>
+                ${trustPill}
+              </div>
+              ${sentinelSummary ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${sentinelSummary}</div>` : ""}
+              ${warnings.length ? `<div style="font-size:11.5px;color:var(--danger)">${warnings.map((w) => esc(w)).join(" · ")}</div>` : ""}
+              <div style="display:flex;justify-content:flex-end;margin-top:auto">
+                ${
+                  isCurrent
+                    ? '<span class="pill pill-mono">Viewing now</span>'
+                    : `<button type="button" class="btn btn-sm btn-primary" data-switch-portfolio-repo="${esc(rid)}">Switch to Repo →</button>`
+                }
+              </div>
+            </div>`;
+          })
+          .join("")}
+      </div>`;
+      bodyEl.querySelectorAll("[data-switch-portfolio-repo]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          navigateToRepo(btn.dataset.switchPortfolioRepo);
+        });
+      });
+    };
+
+    const initialList = Array.isArray(RUNTIME.portfolio) ? RUNTIME.portfolio : [];
+    renderPortfolioList(initialList, getActiveRepoId(), false);
+    if (typeof dlg.showModal === "function") {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "");
+    }
+
+    if (RUNTIME.portfolio_api) {
+      try {
+        const res = await fetch(RUNTIME.portfolio_api, { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data && Array.isArray(data.repos)) {
+          renderPortfolioList(data.repos, getActiveRepoId(), true);
+        }
+      } catch (e) {}
+    }
+  }
+
   // --- Header & Tab Switching ---
   function updateHeader() {
     const m = SNAP.meta || {};
     const c = m.counts || {};
     document.getElementById("repoTitle").textContent = m.repo_name || m.repo_id || "EOS Dashboard";
+    const isForcedRo = Boolean(RUNTIME.untrusted_forced_readonly || m.untrusted_forced_readonly);
     const metaBits = [
       `<span>Repo: <code>${esc(m.repo_id || "")}</code></span>`,
       m.eos_version ? `<span class="pill pill-mono">EOS v${esc(m.eos_version)}</span>` : "",
@@ -1941,12 +2663,16 @@
     if (boardCtrl.paused) {
       metaBits.push(`<span class="pill pill-danger">⏸ METASWARM PAUSED</span>`);
     }
-    if (LIVE_API) {
+    if (isForcedRo) {
+      metaBits.push(`<span class="pill pill-danger">⚠ Untrusted · Forced Read-Only</span>`);
+    } else if (LIVE_API) {
       metaBits.push(
         RUNTIME.writable
           ? `<span class="pill pill-writable">Control Plane Active (Claimed Cards Locked)</span>`
           : `<span class="pill pill-live">Live Read-Only Server</span>`
       );
+    }
+    if (LIVE_API) {
       document.getElementById("refreshBtn").hidden = false;
       const arWrap = document.getElementById("autoRefreshWrap");
       const arChk = document.getElementById("autoRefreshChk");
@@ -1963,8 +2689,12 @@
 
     document.getElementById("count-kanban").textContent = String(c.items || 0);
     document.getElementById("count-epics").textContent = String(c.epics || 0);
-    document.getElementById("count-dag").textContent = String(SNAP.dag && SNAP.dag.nodes ? SNAP.dag.nodes.length : 0);
-    document.getElementById("count-knowledge").textContent = String(c.knowledge_nodes || 0);
+    const dagNodesCount = SNAP.dag && Array.isArray(SNAP.dag.nodes) ? SNAP.dag.nodes.length : 0;
+    const kgNodesCount = typeof c.knowledge_nodes === "number"
+      ? c.knowledge_nodes
+      : (SNAP.knowledge && Array.isArray(SNAP.knowledge.nodes) ? SNAP.knowledge.nodes.length : 0);
+    const graphsCountEl = document.getElementById("count-graphs");
+    if (graphsCountEl) graphsCountEl.textContent = String(dagNodesCount + kgNodesCount);
     syncReasoningTab();
     document.getElementById("count-audit").textContent = String(
       (c.decisions || 0) + (c.stale_evidence || 0) + (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0)
@@ -1980,6 +2710,8 @@
         : 0;
       chronCountEl.textContent = String(chronTotal);
     }
+    syncPortfolioHeader();
+    syncAlertsToggleButton();
     syncBoardTab();
   }
 
@@ -1991,21 +2723,54 @@
     const res = Array.isArray(b.reservations) ? b.reservations : [];
     const arcs = Array.isArray(b.archives) ? b.archives : [];
     const paused = Boolean(b.control && b.control.paused);
-    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || comp.length > 0 || msgs.length > 0 || res.length > 0 || arcs.length > 0 || paused || RUNTIME.board_post_api);
+    const hasSentinels = Array.isArray(SNAP.sentinels) && SNAP.sentinels.length > 0;
+    const hasOrch = Boolean(SNAP.orchestrator && SNAP.orchestrator.enabled);
+    const hasCommunity = Boolean(SNAP.community && SNAP.community.applications_enabled);
+    return Boolean((b.active_count || 0) > 0 || pres.length > 0 || comp.length > 0 || msgs.length > 0 || res.length > 0 || arcs.length > 0 || paused || hasSentinels || hasOrch || hasCommunity || RUNTIME.board_post_api);
   }
 
   function setTab(tabName, updateHash) {
-    const valid = ["overview", "kanban", "epics", "dag", "knowledge", "audit", "chronology"];
-    if (SNAP.reasoning) valid.push("reasoning");
+    let rawTab = String(tabName || "overview").trim();
+    const enabledMods = getEnabledModules();
+    if (rawTab === "dag") {
+      state.graphsMode = "dag";
+      rawTab = "graphs";
+    } else if (rawTab === "knowledge") {
+      state.graphsMode = "knowledge";
+      rawTab = "graphs";
+    } else if (rawTab === "reasoning") {
+      if (enabledMods.includes("theory") || SNAP.reasoning) {
+        state.activeModule = "theory";
+        rawTab = "module";
+      } else {
+        rawTab = "overview";
+      }
+    } else if (rawTab.startsWith("module:")) {
+      const mName = rawTab.slice("module:".length).trim();
+      if (enabledMods.includes(mName)) {
+        state.activeModule = mName;
+        rawTab = "module";
+      } else {
+        rawTab = "overview";
+      }
+    }
+
+    const valid = ["overview", "kanban", "epics", "graphs", "audit", "chronology"];
+    if (enabledMods.length > 0) valid.push("module");
     if (hasBoardTab()) valid.push("board");
-    if (!valid.includes(tabName)) tabName = "overview";
-    if (state.tab === "dag" && tabName !== "dag") {
+    if (!valid.includes(rawTab)) rawTab = "overview";
+    if (rawTab === "module" && (!state.activeModule || !enabledMods.includes(state.activeModule))) {
+      state.activeModule = enabledMods[0] || null;
+      if (!state.activeModule) rawTab = "overview";
+    }
+
+    if (state.tab === "graphs" && rawTab !== "graphs") {
       stopDagRuntime();
     }
-    state.tab = tabName;
+    state.tab = rawTab;
     let activeBtn = null;
     document.querySelectorAll(".tab-btn").forEach((btn) => {
-      const isSelected = btn.dataset.tab === tabName;
+      const isSelected = btn.dataset.tab === rawTab;
       btn.setAttribute("aria-selected", String(isSelected));
       if (isSelected) activeBtn = btn;
     });
@@ -2017,10 +2782,12 @@
       }
     }
     document.querySelectorAll(".tab-panel").forEach((panel) => {
-      panel.classList.toggle("active", panel.id === `panel-${tabName}`);
+      panel.classList.toggle("active", panel.id === `panel-${rawTab}`);
     });
-    if (updateHash !== false && window.location.hash !== `#${tabName}`) {
-      history.replaceState(null, "", `#${tabName}`);
+    syncModulesMenu();
+    const targetHash = rawTab === "module" && state.activeModule ? `#module:${state.activeModule}` : `#${rawTab}`;
+    if (updateHash !== false && window.location.hash !== targetHash) {
+      history.replaceState(null, "", targetHash);
     }
     renderActiveTab();
   }
@@ -2162,13 +2929,49 @@
     if (state.tab === "overview") renderOverview();
     else if (state.tab === "kanban") renderKanban();
     else if (state.tab === "epics") renderEpics();
-    else if (state.tab === "dag") renderDag();
-    else if (state.tab === "knowledge") renderKnowledge();
+    else if (state.tab === "graphs") renderGraphs();
     else if (state.tab === "audit") renderAudit();
     else if (state.tab === "chronology") renderChronology();
-    else if (state.tab === "reasoning" && SNAP.reasoning) renderReasoning();
+    else if (state.tab === "module") renderModulePanel(state.activeModule);
     else if (state.tab === "board" && hasBoardTab()) renderBoard();
     applyCollapsiblePanes(document.getElementById(`panel-${state.tab}`));
+  }
+
+  function renderGraphs() {
+    const el = document.getElementById("panel-graphs");
+    if (!el) return;
+    const mode = state.graphsMode === "knowledge" ? "knowledge" : "dag";
+    const dagCount = (SNAP.dag && Array.isArray(SNAP.dag.nodes)) ? SNAP.dag.nodes.length : 0;
+    const kgCount = (SNAP.knowledge && Array.isArray(SNAP.knowledge.nodes)) ? SNAP.knowledge.nodes.length : 0;
+    el.innerHTML = `
+      <div class="graphs-subbar">
+        <div class="segmented" role="group" aria-label="Graph view mode">
+          <button type="button" data-graphs-mode="dag" aria-pressed="${mode === "dag"}">Dependency DAG (${dagCount})</button>
+          <button type="button" data-graphs-mode="knowledge" aria-pressed="${mode === "knowledge"}">Knowledge Graph (${kgCount})</button>
+        </div>
+        <span style="font-size:12px;color:var(--text-secondary)">
+          ${mode === "dag" ? "Card dependency & critical-path map" : "Cross-repo specs, cards, decisions, and evidence links"}
+        </span>
+      </div>
+      <div id="graphsContentHost"></div>
+    `;
+    el.querySelectorAll("[data-graphs-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.graphsMode;
+        if (nextMode !== state.graphsMode) {
+          stopDagRuntime();
+          state.graphsMode = nextMode;
+          renderGraphs();
+        }
+      });
+    });
+    const host = document.getElementById("graphsContentHost");
+    if (mode === "knowledge") {
+      stopDagRuntime();
+      renderKnowledge(host);
+    } else {
+      renderDag(host);
+    }
   }
 
   // --- Optional Reasoning tab (only when the snapshot carries a "reasoning" section: theory module enabled) ---
@@ -2189,38 +2992,245 @@
     live: "pill-ready",
   };
 
-  function syncReasoningTab() {
-    const existing = document.getElementById("tab-reasoning");
-    if (!SNAP.reasoning) {
-      if (existing) existing.remove();
-      const panel = document.getElementById("panel-reasoning");
-      if (panel) panel.remove();
-      return;
-    }
-    if (!existing) {
-      const anchor = document.getElementById("tab-knowledge");
-      const btn = document.createElement("button");
-      btn.className = "tab-btn";
-      btn.setAttribute("role", "tab");
-      btn.id = "tab-reasoning";
-      btn.setAttribute("aria-selected", "false");
-      btn.setAttribute("aria-controls", "panel-reasoning");
-      btn.dataset.tab = "reasoning";
-      btn.innerHTML = 'Reasoning <span class="tab-count" id="count-reasoning">0</span>';
-      btn.addEventListener("click", () => setTab("reasoning"));
-      anchor.insertAdjacentElement("afterend", btn);
-      const panel = document.createElement("section");
-      panel.id = "panel-reasoning";
-      panel.className = "tab-panel";
-      panel.setAttribute("role", "tabpanel");
-      panel.setAttribute("aria-labelledby", "tab-reasoning");
-      document.getElementById("panel-knowledge").insertAdjacentElement("afterend", panel);
-    }
-    document.getElementById("count-reasoning").textContent = String((SNAP.reasoning.counts || {}).links || 0);
+  const MODULE_DISPLAY_LABELS = {
+    theory: "Theory & Reasoning",
+    lean: "Lean 4 Proofs",
+    experiments: "Experiments",
+    releases: "Releases",
+    ops: "Ops & Runbooks",
+  };
+
+  function formatModuleLabel(modName) {
+    const key = String(modName || "").trim();
+    if (MODULE_DISPLAY_LABELS[key]) return MODULE_DISPLAY_LABELS[key];
+    return key ? key.charAt(0).toUpperCase() + key.slice(1) : "Module";
   }
 
-  function renderReasoning() {
-    const el = document.getElementById("panel-reasoning");
+  function getEnabledModules() {
+    const metaMods = (SNAP && SNAP.meta && Array.isArray(SNAP.meta.enabled_modules)) ? SNAP.meta.enabled_modules : [];
+    const dataMods = (SNAP && SNAP.modules && typeof SNAP.modules === "object") ? Object.keys(SNAP.modules) : [];
+    const seen = new Set();
+    const out = [];
+    const add = (m) => {
+      const k = String(m || "").trim();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    };
+    metaMods.forEach(add);
+    dataMods.forEach(add);
+    if (SNAP && SNAP.reasoning) add("theory");
+    return out;
+  }
+
+  function syncModulesMenu() {
+    if (!_HAS_DOCUMENT) return;
+    const mods = getEnabledModules();
+    const existingWrap = document.getElementById("modulesMenuWrap");
+    const existingPanel = document.getElementById("panel-module");
+    if (!mods.length) {
+      if (existingWrap) existingWrap.remove();
+      if (existingPanel) existingPanel.remove();
+      return;
+    }
+
+    let wrap = existingWrap;
+    if (!wrap) {
+      const tabsBar = document.querySelector(".tabs-bar");
+      const collapseBtn = document.getElementById("tabCollapseAllBtn");
+      if (!tabsBar) return;
+      wrap = document.createElement("div");
+      wrap.id = "modulesMenuWrap";
+      wrap.className = "modules-menu-wrap";
+      wrap.innerHTML = `
+        <button type="button" id="modulesMenuBtn" class="btn btn-sm btn-quiet modules-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="modulesDropdown"></button>
+        <div id="modulesDropdown" class="modules-dropdown" role="menu" aria-label="Enabled EOS modules" hidden></div>
+      `;
+      if (collapseBtn && collapseBtn.parentNode === tabsBar) {
+        tabsBar.insertBefore(wrap, collapseBtn);
+      } else {
+        tabsBar.appendChild(wrap);
+      }
+      const btn = wrap.querySelector("#modulesMenuBtn");
+      const menu = wrap.querySelector("#modulesDropdown");
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const willOpen = menu.hidden;
+        menu.hidden = !willOpen;
+        btn.setAttribute("aria-expanded", String(willOpen));
+      });
+      if (!document.body.dataset.boundModulesOutsideClick) {
+        document.body.dataset.boundModulesOutsideClick = "1";
+        document.addEventListener("click", (ev) => {
+          const w = document.getElementById("modulesMenuWrap");
+          const m = document.getElementById("modulesDropdown");
+          const b = document.getElementById("modulesMenuBtn");
+          if (w && m && !m.hidden && !w.contains(ev.target)) {
+            m.hidden = true;
+            if (b) b.setAttribute("aria-expanded", "false");
+          }
+        });
+        document.addEventListener("keydown", (ev) => {
+          const m = document.getElementById("modulesDropdown");
+          const b = document.getElementById("modulesMenuBtn");
+          if (ev.key === "Escape" && m && !m.hidden) {
+            m.hidden = true;
+            if (b) b.setAttribute("aria-expanded", "false");
+          }
+        });
+      }
+    }
+
+    let panel = existingPanel;
+    if (!panel) {
+      const mainEl = document.querySelector("main.main");
+      if (mainEl) {
+        panel = document.createElement("section");
+        panel.id = "panel-module";
+        panel.className = state.tab === "module" ? "tab-panel active" : "tab-panel";
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", "modulesMenuBtn");
+        mainEl.appendChild(panel);
+      }
+    }
+
+    const btn = document.getElementById("modulesMenuBtn");
+    const menu = document.getElementById("modulesDropdown");
+    const isModActive = state.tab === "module" && state.activeModule && mods.includes(state.activeModule);
+    if (btn) {
+      btn.classList.toggle("is-active", Boolean(isModActive));
+      btn.innerHTML = isModActive
+        ? `Modules: ${esc(formatModuleLabel(state.activeModule))} ▾`
+        : `Modules ▾ <span class="tab-count">${mods.length}</span>`;
+    }
+    if (menu) {
+      menu.innerHTML = mods
+        .map((m) => {
+          const cur = isModActive && state.activeModule === m;
+          const badge = m === "theory" && SNAP.reasoning && SNAP.reasoning.counts
+            ? `${SNAP.reasoning.counts.links || 0} links`
+            : "";
+          return `<button type="button" class="export-menu-item modules-menu-item" role="menuitem" data-open-module="${esc(m)}" aria-current="${cur ? "true" : "false"}">
+            <span>${esc(formatModuleLabel(m))}</span>
+            ${badge ? `<span class="pill pill-mono">${esc(badge)}</span>` : ""}
+          </button>`;
+        })
+        .join("");
+      menu.querySelectorAll("[data-open-module]").forEach((itemBtn) => {
+        itemBtn.addEventListener("click", () => {
+          const chosen = itemBtn.dataset.openModule;
+          menu.hidden = true;
+          if (btn) btn.setAttribute("aria-expanded", "false");
+          state.activeModule = chosen;
+          setTab("module");
+        });
+      });
+    }
+  }
+
+  function syncReasoningTab() {
+    syncModulesMenu();
+  }
+
+  function renderModulePanel(modName) {
+    const el = document.getElementById("panel-module");
+    if (!el) return;
+    const mods = getEnabledModules();
+    const mod = modName && mods.includes(modName) ? modName : mods[0];
+    if (!mod) {
+      el.innerHTML = '<div class="empty-state">No optional EOS modules are enabled in this repository.</div>';
+      return;
+    }
+    state.activeModule = mod;
+
+    if (_HAS_WINDOW && typeof window.__EOS_RENDER_MODULE__ === "function") {
+      try {
+        const handled = window.__EOS_RENDER_MODULE__(mod, el, SNAP, {
+          esc,
+          openItemInspector,
+          openDecisionInspector,
+          setTab,
+          renderReasoning,
+        });
+        if (handled) {
+          applyCollapsiblePanes(el);
+          return;
+        }
+      } catch (err) {
+        el.innerHTML = `<div class="panel" style="border-color:var(--danger)"><strong>Module Renderer Error (${esc(mod)})</strong><div style="font-size:12.5px;margin-top:4px">${esc(err && err.message ? err.message : String(err))}</div></div>`;
+        return;
+      }
+    }
+
+    if (mod === "theory" && SNAP.reasoning) {
+      renderReasoning(el);
+      return;
+    }
+
+    const modData = (SNAP.modules && SNAP.modules[mod]) || null;
+    const modSelectorHtml = mods.length > 1
+      ? `<div class="segmented" role="group" aria-label="Switch enabled module">
+          ${mods.map((m) => `<button type="button" data-switch-mod="${esc(m)}" aria-pressed="${m === mod}">${esc(formatModuleLabel(m))}</button>`).join("")}
+        </div>`
+      : "";
+
+    let bodyHtml = "";
+    if (!modData || typeof modData !== "object") {
+      bodyHtml = `<div class="panel"><div class="empty-state">Module <code>${esc(mod)}</code> is enabled in <code>eos_repo_config.yaml</code>. No snapshot payload entries recorded yet.</div></div>`;
+    } else {
+      const scalarEntries = [];
+      const complexEntries = [];
+      Object.entries(modData).forEach(([k, v]) => {
+        if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+          scalarEntries.push([k, v]);
+        } else {
+          complexEntries.push([k, v]);
+        }
+      });
+      const kvHtml = scalarEntries.length
+        ? `<div class="module-kv-grid">
+            ${scalarEntries
+              .map(
+                ([k, v]) => `<div class="kpi-card" style="cursor:default">
+                  <div class="kpi-label">${esc(k.replace(/_/g, " "))}</div>
+                  <div class="kpi-value" style="font-size:18px">${esc(String(v))}</div>
+                </div>`
+              )
+              .join("")}
+          </div>`
+        : "";
+      const sectionsHtml = complexEntries
+        .map(
+          ([k, v]) => `<div class="panel" style="margin-bottom:12px" data-collapse-key="module:${esc(mod)}:${esc(k)}">
+            <h3 class="section-heading"><span>${esc(k.replace(/_/g, " "))}</span><span class="pill pill-mono">${Array.isArray(v) ? v.length + " items" : "object"}</span></h3>
+            <pre class="module-json-pre"><code>${esc(JSON.stringify(v, null, 2))}</code></pre>
+          </div>`
+        )
+        .join("");
+      bodyHtml = `${kvHtml}${sectionsHtml || '<div class="panel"><div class="empty-state">No detailed items in module snapshot.</div></div>'}`;
+    }
+
+    el.innerHTML = `
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <strong style="font-size:15px">${esc(formatModuleLabel(mod))}</strong>
+          <span class="pill pill-mono">module:${esc(mod)}</span>
+        </div>
+        ${modSelectorHtml}
+      </div>
+      ${bodyHtml}
+    `;
+    el.querySelectorAll("[data-switch-mod]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.activeModule = b.dataset.switchMod;
+        setTab("module");
+      });
+    });
+  }
+
+  function renderReasoning(targetEl) {
+    const el = targetEl || document.getElementById("panel-module") || document.getElementById("panel-reasoning");
     if (!el || !SNAP.reasoning) return;
     const R = SNAP.reasoning;
     const nodes = R.nodes || [];
@@ -2358,7 +3368,7 @@
     el.querySelectorAll("[data-reason-kg]").forEach((b) => b.addEventListener("click", () => { state.kgSelectedNodeId = b.dataset.reasonKg; }));
   }
 
-  // --- Dynamic Board & Presence tab (shown when presence, messages, reservations, or writable API exist) ---
+  // --- Dynamic Board & Swarms tab (shown when presence, messages, reservations, sentinels, orchestrator, or writable API exist) ---
   function syncBoardTab() {
     const existing = document.getElementById("tab-board");
     const topInboxBtn = document.getElementById("topInboxBtn");
@@ -2378,7 +3388,7 @@
       btn.setAttribute("aria-selected", String(state.tab === "board"));
       btn.setAttribute("aria-controls", "panel-board");
       btn.dataset.tab = "board";
-      btn.innerHTML = 'Board &amp; Presence <span class="tab-count" id="count-board">0</span><span class="tab-unread-dot" id="boardUnreadBadge" hidden>0</span>';
+      btn.innerHTML = 'Board &amp; Swarms <span class="tab-count" id="count-board">0</span><span class="tab-unread-dot" id="boardUnreadBadge" hidden>0</span>';
       btn.addEventListener("click", () => setTab("board"));
       anchor.insertAdjacentElement("afterend", btn);
 
@@ -2397,7 +3407,8 @@
     const countEl = document.getElementById("count-board");
     if (countEl) countEl.textContent = String(badgeCount);
 
-    const unreadHuman = Number(b.unread_human_count || 0);
+    const effAtt = getEffectiveHumanAttentionState();
+    const unreadHuman = effAtt.unreadCount;
     for (const badgeId of ["boardUnreadBadge", "topInboxUnreadBadge"]) {
       const unreadEl = document.getElementById(badgeId);
       if (unreadEl) {
@@ -2463,12 +3474,37 @@
     const host = document.getElementById("globalTrustAlertBanner");
     if (!host) return;
     const trustSummary = SNAP && SNAP.board ? SNAP.board.trust_summary : null;
-    if (!trustSummary || trustSummary.ok) {
+    const forcedRo = Boolean(
+      RUNTIME.untrusted_forced_readonly ||
+      (SNAP && SNAP.meta && SNAP.meta.untrusted_forced_readonly)
+    );
+    const trustWarnings = Array.isArray(RUNTIME.trust_warnings) && RUNTIME.trust_warnings.length
+      ? RUNTIME.trust_warnings
+      : (SNAP && SNAP.meta && Array.isArray(SNAP.meta.trust_warnings) ? SNAP.meta.trust_warnings : []);
+    const hasTrustIssue = Boolean(trustSummary && !trustSummary.ok);
+    if (!hasTrustIssue && !forcedRo) {
       host.innerHTML = "";
       host.hidden = true;
       return;
     }
-    host.innerHTML = renderTrustAlertBannerHtml(trustSummary);
+    const parts = [];
+    if (forcedRo) {
+      parts.push(`<div class="board-trust-alert-banner" role="alert">
+        <div style="flex:1 1 320px">
+          <strong>🔒 Read-Only Isolation Enforced (Untrusted / Unverified Repository)</strong>
+          <div style="font-size:12.5px;margin-top:4px">
+            Writes are locked to read-only mode for <code>${esc(getActiveRepoId())}</code> until repository integrity verification passes.
+          </div>
+          ${trustWarnings.length ? `<ul class="trust-alert-list">${trustWarnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+          <div class="trust-alert-meta">Run <code>eos verify-repo --strict</code> in this repository and restart the server after resolving findings.</div>
+        </div>
+        ${hasBoardTab() ? '<button type="button" class="btn btn-danger btn-sm" data-open-trust-governance>Inspect Trust &amp; Sandbox</button>' : ""}
+      </div>`);
+    }
+    if (hasTrustIssue) {
+      parts.push(renderTrustAlertBannerHtml(trustSummary));
+    }
+    host.innerHTML = parts.join("");
     host.hidden = false;
     host.querySelectorAll("[data-open-trust-governance]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2664,11 +3700,18 @@
     const linkedUid = msg.card ? findItemUidByCardRef(msg.epic, msg.card) : null;
     const kind = String(msg.kind || "note").toLowerCase();
     const reasons = Array.isArray(msg.attention_reasons) ? msg.attention_reasons : [];
+    const msgActionable = isActionableBoardMessage(msg);
+    const intentPill = msgActionable
+      ? '<span class="pill pill-intent-action">Decision / Reply Needed</span>'
+      : '<span class="pill pill-intent-fyi">FYI · No Action Needed</span>';
+    const localReadSet = !RUNTIME.writable ? getLocalReadAttSet() : new Set();
+    const isEffectiveUnread = Boolean(msg.unread) && (RUNTIME.writable || !localReadSet.has(String(msg.id || "")));
     const badgesHtml = [
       `<span class="pill pill-kind-${esc(kind)}">${esc(kind)}</span>`,
+      intentPill,
       `<span class="pill pill-mono">${esc(msg.from_agent || "agent")} → ${esc(msg.to || "@all")}</span>`,
       msg.card ? `<span class="pill pill-mono">${esc(msg.card)}</span>` : "",
-      msg.unread ? '<span class="pill pill-held">Unread</span>' : "",
+      isEffectiveUnread ? '<span class="pill pill-held">Unread</span>' : "",
       ...reasons.map((r) => `<span class="pill ${r === "escalation" || r === "needs_human" ? "pill-danger" : "pill-mono"}">${esc(r)}</span>`),
     ].filter(Boolean).join("");
 
@@ -2716,7 +3759,7 @@
         ${(msg.paths || []).length ? `<div class="meta-chip-list" style="margin-bottom:14px">${msg.paths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}</div>` : ""}
         <div class="toolbar-group" style="margin-bottom:14px;flex-wrap:wrap">
           ${linkedUid ? `<button type="button" class="btn btn-primary btn-sm" id="drawerOpenLinkedCardBtn">Open Card ${esc(msg.card)}</button>` : ""}
-          ${RUNTIME.writable && RUNTIME.board_ack_api && msg.unread ? `<button type="button" class="btn btn-sm" id="drawerAckMsgBtn">Ack / Mark Read</button>` : ""}
+          ${isEffectiveUnread ? `<button type="button" class="btn btn-sm" id="drawerAckMsgBtn" title="${RUNTIME.writable ? "Persist read cursor on board" : "Read-only mode: marks read locally in your browser"}">✓ Mark Read</button>` : ""}
         </div>
         ${threadHtml}
         ${replyFormHtml}
@@ -2728,19 +3771,13 @@
       openCardBtn.addEventListener("click", () => openItemInspector(linkedUid));
     }
     const ackMsgBtn = document.getElementById("drawerAckMsgBtn");
-    if (ackMsgBtn && RUNTIME.board_ack_api) {
+    if (ackMsgBtn) {
       ackMsgBtn.addEventListener("click", async () => {
-        const { res, data } = await apiPostJson(RUNTIME.board_ack_api, { handle: ident.handle, uid: ident.uid, up_to_id: msg.id });
-        if (!res.ok) {
-          showToast(data.message || "Failed to acknowledge item.", "error");
-          return;
+        const ok = await markHumanAttentionRead(msg.id, { skipRender: false });
+        if (ok) {
+          renderActiveTab();
+          inspectorDialog.close();
         }
-        if (data.board) SNAP.board = data.board;
-        rebuildSnapIndex(SNAP);
-        updateHeader();
-        renderActiveTab();
-        inspectorDialog.close();
-        showToast("Marked read.", "ok");
       });
     }
     const replyForm = document.getElementById("drawerBoardReplyForm");
@@ -3682,6 +4719,120 @@
     });
   }
 
+  async function fetchBoardApplications(showToastOnDone) {
+    if (!RUNTIME.applications_api || state.boardApplicationsLoading) return;
+    state.boardApplicationsLoading = true;
+    state.boardApplicationsError = "";
+    try {
+      const res = await fetch(RUNTIME.applications_api, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) {
+        state.boardApplicationsError = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+      } else {
+        state.boardApplicationsData = data;
+      }
+      if (showToastOnDone) showToast("Refreshed contributor applications.", "ok");
+    } catch (err) {
+      state.boardApplicationsError = "Could not load contributor applications.";
+    } finally {
+      state.boardApplicationsLoading = false;
+      if (state.tab === "board") renderBoard();
+    }
+  }
+
+  function openApplicationInspector(app) {
+    if (!app) return;
+    const st = String(app.status || "pending").toLowerCase();
+    const warns = Array.isArray(app.suspicious_warnings) ? app.suspicious_warnings : [];
+    const badges = [
+      `<span class="pill pill-mono">${esc(app.application_id || "")}</span>`,
+      `<span class="pill ${st === "pending" ? "pill-held" : st === "accepted" ? "pill-ready" : "pill-danger"}">${esc(st)}</span>`,
+      `<span class="pill pill-mono">${esc(app.role_requested || "contributor")}</span>`,
+      app.ssh_pop_verified ? '<span class="pill pill-ready">SSH PoP Verified</span>' : '<span class="pill pill-held">SSH PoP Unverified</span>',
+    ];
+    const isPending = st === "pending";
+    const actionFormHtml = isPending && RUNTIME.writable && RUNTIME.applications_api
+      ? `<form id="appReviewForm" class="inline-form" style="margin-top:14px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <label>
+              <div class="meta-cell-label" style="margin-bottom:4px">Assigned Role</div>
+              <select name="role">
+                <option value="contributor" ${app.role_requested === "contributor" ? "selected" : ""}>contributor</option>
+                <option value="worker" ${app.role_requested === "worker" ? "selected" : ""}>worker</option>
+                <option value="reviewer" ${app.role_requested === "reviewer" ? "selected" : ""}>reviewer</option>
+              </select>
+            </label>
+            <label>
+              <div class="meta-cell-label" style="margin-bottom:4px">Reason / Welcome Note (optional)</div>
+              <input name="message" type="text" placeholder="Welcome message or decline reason…">
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ok btn-sm" id="appAcceptBtn">✓ Accept Application</button>
+            <button type="button" class="btn btn-danger btn-sm" id="appDeclineBtn">✕ Decline Application</button>
+          </div>
+        </form>`
+      : "";
+
+    openInspector({
+      title: `Contributor Application · @${app.github_handle || "applicant"}`,
+      badgesHtml: badges.join(""),
+      bodyHtml: `
+        <div class="board-trust-alert-banner" style="margin-bottom:12px" role="note">
+          <div>
+            <strong>Untrusted External Application Fence</strong>
+            <div style="font-size:12px;margin-top:2px">Applicant fields below are untrusted user-submitted text. Verify GitHub identity and SSH fingerprint before accepting.</div>
+          </div>
+        </div>
+        ${warns.length ? `<div class="panel" style="border-color:var(--danger);margin-bottom:12px"><strong style="color:var(--danger)">Suspicious Warnings</strong><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+        <div class="meta-grid">
+          <div class="meta-cell"><div class="meta-cell-label">GitHub Handle</div><div class="meta-cell-val"><code>@${esc(app.github_handle || "")}</code></div></div>
+          <div class="meta-cell"><div class="meta-cell-label">Submitted</div><div class="meta-cell-val">${esc(app.submitted_at || "—")}</div></div>
+          <div class="meta-cell"><div class="meta-cell-label">SSH Fingerprint</div><div class="meta-cell-val"><code>${esc(app.ssh_key_fingerprint || "—")}</code></div></div>
+          <div class="meta-cell"><div class="meta-cell-label">Source</div><div class="meta-cell-val">${esc(app.source || "cli")} ${app.source_ref ? `(${esc(app.source_ref)})` : ""}</div></div>
+          <div class="meta-cell meta-cell-full"><div class="meta-cell-label">Hardware</div><div class="meta-cell-val">${esc(app.hardware || "—")}</div></div>
+          <div class="meta-cell meta-cell-full"><div class="meta-cell-label">Experience</div><div class="meta-cell-val">${esc(app.experience || "—")}</div></div>
+        </div>
+        <div class="section-heading" style="margin-top:12px">Statement</div>
+        <div class="msg-reader-box">${esc(app.statement || "No statement provided.")}</div>
+        ${actionFormHtml}
+      `,
+    });
+
+    const handleDecision = async (action) => {
+      const form = document.getElementById("appReviewForm");
+      if (!form) return;
+      const fd = new FormData(form);
+      const ident = getLocalIdentity();
+      const payload = {
+        action,
+        application_id: app.application_id,
+        role: String(fd.get("role") || app.role_requested || "contributor"),
+        message: String(fd.get("message") || "").trim(),
+        reason: String(fd.get("message") || "").trim(),
+        by_handle: ident.handle,
+      };
+      try {
+        const { res, data } = await apiPostJson(RUNTIME.applications_api, payload);
+        if (!res.ok) {
+          showToast(data.message || data.error || `Failed to ${action} application.`, "error");
+          return;
+        }
+        state.boardApplicationsData = null;
+        if (inspectorDialog.open) inspectorDialog.close();
+        await fetchBoardApplications(false);
+        await refreshSnapshot(true);
+        showToast(action === "accept" ? `Accepted @${app.github_handle}.` : `Declined @${app.github_handle}.`, action === "accept" ? "ok" : "warn");
+      } catch (err) {
+        showToast("Could not reach applications endpoint.", "error");
+      }
+    };
+    const accBtn = document.getElementById("appAcceptBtn");
+    if (accBtn) accBtn.addEventListener("click", () => handleDecision("accept"));
+    const decBtn = document.getElementById("appDeclineBtn");
+    if (decBtn) decBtn.addEventListener("click", () => handleDecision("decline"));
+  }
+
   function renderBoard() {
     const el = document.getElementById("panel-board");
     if (!el) return;
@@ -3709,8 +4860,9 @@
     const reservations = Array.isArray(b.reservations) ? b.reservations : [];
     const control = b.control || { paused: false };
     const archives = Array.isArray(b.archives) ? b.archives : [];
-    const humanAttItems = Array.isArray(b.human_attention_items) ? b.human_attention_items : [];
-    const unreadHumanCount = Number(b.unread_human_count || 0);
+    const effAtt = getEffectiveHumanAttentionState();
+    const humanAttItems = effAtt.items;
+    const unreadHumanCount = effAtt.unreadCount;
     const modQueueAll = Array.isArray(b.moderation_queue) ? b.moderation_queue : [];
     const pendingModItems = modQueueAll.filter((m) => String(m.approval_state || "").toLowerCase() === "pending_moderation");
 
@@ -3969,7 +5121,7 @@
       : '<div class="empty-state">No cross-session messages match this filter.</div>';
 
     // Right Rail 1: Direct to You / Human Attention Panel
-    const hasEscalation = humanAttItems.some((it) => it.unread && ((it.attention_reasons || []).includes("escalation") || (it.attention_reasons || []).includes("needs_human") || it.kind === "escalation"));
+    const hasEscalation = humanAttItems.some((it) => it._effectiveUnread && ((it.attention_reasons || []).includes("escalation") || (it.attention_reasons || []).includes("needs_human") || it.kind === "escalation"));
     const zeroActiveAttention = unreadHumanCount === 0 && humanAttItems.length === 0;
     const isAttCollapsed = zeroActiveAttention || (state.humanAttentionCollapsed === null ? unreadHumanCount === 0 : state.humanAttentionCollapsed);
 
@@ -3996,8 +5148,8 @@
           <span class="toolbar-group">
             ${unreadHumanCount > 0 ? `<span class="pill pill-held">${unreadHumanCount} unread</span>` : '<span class="pill">0 unread</span>'}
             ${
-              RUNTIME.writable && RUNTIME.board_ack_api && unreadHumanCount > 0
-                ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn">Ack All</button>`
+              unreadHumanCount > 0
+                ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn" title="${RUNTIME.writable ? "Acknowledge and persist read cursor on board" : "Read-only mode: marks all read locally in your browser"}">Mark All Read</button>`
                 : ""
             }
             ${unreadHumanCount === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">Collapse</button>` : ""}
@@ -4008,14 +5160,19 @@
             .map((it) => {
               const reasons = Array.isArray(it.attention_reasons) ? it.attention_reasons : [];
               const isEsc = reasons.includes("escalation") || reasons.includes("needs_human") || it.kind === "escalation";
+              const actionable = isActionableBoardMessage(it);
+              const intentPill = actionable
+                ? '<span class="pill pill-intent-action">Decision / Reply Needed</span>'
+                : '<span class="pill pill-intent-fyi">FYI · No Action Needed</span>';
               const tid = it.thread_id || it.id;
-              return `<div class="attention-item ${it.unread ? "is-unread" : ""} ${isEsc ? "is-escalation" : ""}" data-open-board-msg="${esc(it.id)}" title="Click to open full message & reply in side tray">
+              return `<div class="attention-item ${it._effectiveUnread ? "is-unread" : ""} ${actionable ? "is-action-needed" : "is-fyi"} ${isEsc ? "is-escalation" : ""}" data-open-board-msg="${esc(it.id)}" title="Click to open full message & mark read">
                 <div class="attention-item-head">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <strong>${esc(it.from_agent || "agent")}</strong>
                     <span class="pill pill-kind-${esc(String(it.kind || "note").toLowerCase())}">${esc(it.kind || "note")}</span>
+                    ${intentPill}
                     ${reasons.map((r) => `<span class="pill ${r === "escalation" || r === "needs_human" ? "pill-danger" : "pill-mono"}">${esc(r)}</span>`).join("")}
-                    ${it.unread ? '<span class="pill pill-held">Unread</span>' : ""}
+                    ${it._effectiveUnread ? '<span class="pill pill-held">Unread</span>' : ""}
                   </div>
                   <span style="color:var(--text-muted)">${esc(it.ts || "")}</span>
                 </div>
@@ -4027,8 +5184,8 @@
                       : ""
                   }
                   ${
-                    RUNTIME.writable && RUNTIME.board_ack_api && it.unread
-                      ? `<button type="button" class="btn btn-sm" data-ack-human-id="${esc(it.id)}">Ack / Mark Read</button>`
+                    it._effectiveUnread
+                      ? `<button type="button" class="btn btn-sm" data-ack-human-id="${esc(it.id)}" title="${RUNTIME.writable ? "Mark read on board" : "Read-only mode: marks read locally in your browser"}">✓ Mark Read</button>`
                       : ""
                   }
                   ${it.card && findItemUidByCardRef(it.epic, it.card) ? `<button type="button" class="btn btn-sm" data-open-item="${esc(findItemUidByCardRef(it.epic, it.card))}">${esc(it.card)}</button>` : ""}
@@ -4286,6 +5443,188 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
     </div>`;
 
+    const sentinelsList = Array.isArray(SNAP.sentinels) ? SNAP.sentinels : [];
+    const sentinelsSectionHtml = sentinelsList.length
+      ? `<div class="panel" style="margin-bottom:16px" data-collapse-key="board:sentinels">
+          <div class="pane-header-bar">
+            <h2 class="section-heading">
+              <span>Overnight Chaining Sentinels</span>
+              <span class="pill">${sentinelsList.length}</span>
+            </h2>
+            ${RUNTIME.sentinels_api ? '<button type="button" class="btn btn-sm" id="refreshSentinelsBtn" style="margin-left:auto">↻ Refresh</button>' : ""}
+          </div>
+          <div class="sentinel-grid">
+            ${sentinelsList
+              .map((sn) => {
+                const st = String(sn.status || "PENDING").toUpperCase();
+                const stLow = st.toLowerCase();
+                const shortSha = sn.head_sha ? String(sn.head_sha).slice(0, 12) : "";
+                const epicsTxt = Array.isArray(sn.completed_epics) && sn.completed_epics.length ? sn.completed_epics.join(", ") : "";
+                return `<div class="sentinel-card is-${esc(stLow)}">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                    <strong style="font-size:13.5px">${esc(sn.slug || "sentinel")}</strong>
+                    <span class="pill pill-sentinel-${esc(stLow)}">${esc(st)}</span>
+                  </div>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;font-size:11.5px">
+                    <span class="pill ${sn.ci_verified_green ? "pill-ready" : "pill-held"}">${sn.ci_verified_green ? "✓ CI Green" : "CI Unverified"}</span>
+                    ${shortSha ? `<span class="pill pill-mono" title="${esc(sn.head_sha)}">HEAD ${esc(shortSha)}</span>` : ""}
+                    ${sn.by_agent ? `<span class="pill">by ${esc(sn.by_agent)}</span>` : ""}
+                  </div>
+                  ${epicsTxt ? `<div style="font-size:11.5px;color:var(--text-secondary)">Epics: <code>${esc(epicsTxt)}</code></div>` : ""}
+                  ${sn.error_summary ? `<div style="font-size:12px;color:var(--danger)"><strong>Error:</strong> ${esc(sn.error_summary)}</div>` : ""}
+                  ${sn.notes ? `<div style="font-size:12px;color:var(--text-secondary)">${esc(sn.notes)}</div>` : ""}
+                  ${sn.updated_at_utc ? `<div style="font-size:11px;color:var(--text-muted)">Updated ${esc(sn.updated_at_utc)}</div>` : ""}
+                  ${
+                    RUNTIME.writable && RUNTIME.sentinels_api
+                      ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                          <button type="button" class="btn btn-sm btn-ok" data-sentinel-set-ready="${esc(sn.slug)}">Set READY</button>
+                          <button type="button" class="btn btn-sm btn-danger" data-sentinel-set-blocked="${esc(sn.slug)}">Set BLOCKED</button>
+                          <button type="button" class="btn btn-sm" data-sentinel-clear="${esc(sn.slug)}">Clear</button>
+                        </div>`
+                      : ""
+                  }
+                </div>`;
+              })
+              .join("")}
+          </div>
+        </div>`
+      : "";
+
+    const orch = SNAP.orchestrator || null;
+    const showOrchCard = Boolean((orch && orch.enabled) || humanRoster.length > 1);
+    let orchestratorSectionHtml = "";
+    if (showOrchCard) {
+      const o = orch || {};
+      const pol = o.effective_policy || o.policy || {};
+      const cb = o.circuit_breaker || pol.circuit_breaker || {};
+      const cbTripped = Boolean(cb.tripped);
+      const cbReasons = Array.isArray(cb.reasons) ? cb.reasons : [];
+      const adjudications = Array.isArray(o.recent_adjudications) ? o.recent_adjudications : [];
+      const skepticAudits = Array.isArray(o.recent_skeptic_audits) ? o.recent_skeptic_audits : [];
+      const pendingEsc = Array.isArray(o.pending_escalations) ? o.pending_escalations : [];
+      const ceilingLabel = [
+        pol.has_master_policy ? "Master Policy" : null,
+        pol.has_parent_policy ? "Parent Policy" : null,
+        "Project Policy",
+      ].filter(Boolean).join(" + ");
+      orchestratorSectionHtml = `<div class="panel" style="margin-bottom:16px" data-collapse-key="board:orchestrator">
+        <div class="pane-header-bar">
+          <h2 class="section-heading">
+            <span>Metaswarm Master Orchestrator</span>
+            <span class="pill ${o.enabled ? "pill-ready" : ""}">${o.enabled ? esc(o.mode || "enabled") : "Standby (Multi-User)"}</span>
+            <span class="pill ${cbTripped ? "pill-danger" : "pill-ready"}">${cbTripped ? "⚠ Circuit Breaker Tripped" : "Circuit Breaker OK"}</span>
+          </h2>
+          ${RUNTIME.orchestrator_api ? '<button type="button" class="btn btn-sm" id="refreshOrchestratorBtn" style="margin-left:auto">↻ Refresh</button>' : ""}
+        </div>
+        <div class="orchestrator-kv-grid">
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Effective Ceiling</div><div><strong>${esc(ceilingLabel)}</strong></div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Leader / Root Human</div><div><code>@${esc(pol.root_human_handle || ident.handle)}</code> · ${esc(pol.leader_type || "human")}</div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Escalation Target</div><div><code>${esc(pol.escalation_target || "owner_inbox")}</code> (max depth ${esc(String(pol.max_escalation_depth != null ? pol.max_escalation_depth : 3))})</div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Pending Escalations</div><div><strong>${esc(String(pendingEsc.length || o.pending_inbox_count || 0))}</strong></div></div>
+        </div>
+        ${cbReasons.length ? `<div style="font-size:12px;color:var(--danger);margin-bottom:8px">Circuit-Breaker Reasons: ${cbReasons.map((r) => esc(r)).join("; ")}</div>` : ""}
+        ${
+          pendingEsc.length
+            ? `<div style="margin-bottom:8px">
+                <strong style="font-size:12.5px">Pending escalate_and_wait (${pendingEsc.length})</strong>
+                <div class="list-stack" style="margin-top:4px">
+                  ${pendingEsc
+                    .slice(0, 6)
+                    .map((pe) => `<div class="list-row" style="cursor:default"><div><strong>${esc(pe.action || pe.id || "escalation")}</strong> — ${esc(pe.reason || pe.summary || JSON.stringify(pe))}</div><span class="pill pill-held">Waiting</span></div>`)
+                    .join("")}
+                </div>
+              </div>`
+            : ""
+        }
+        ${
+          adjudications.length || skepticAudits.length
+            ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
+                ${
+                  adjudications.length
+                    ? `<div>
+                        <strong style="font-size:12.5px">Recent Adjudications (${adjudications.length})</strong>
+                        <div class="list-stack" style="margin-top:4px">
+                          ${adjudications
+                            .slice(0, 4)
+                            .map((adj) => `<div class="list-row" style="cursor:default"><div><strong>${esc(adj.action || adj.topic || adj.id || "adjudication")}</strong><div class="list-row-meta">${esc(adj.tier || adj.decision || adj.outcome || "")} ${adj.ts ? "· " + esc(adj.ts) : ""}</div></div></div>`)
+                            .join("")}
+                        </div>
+                      </div>`
+                    : ""
+                }
+                ${
+                  skepticAudits.length
+                    ? `<div>
+                        <strong style="font-size:12.5px">Recent Skeptic Checks (${skepticAudits.length})</strong>
+                        <div class="list-stack" style="margin-top:4px">
+                          ${skepticAudits
+                            .slice(0, 4)
+                            .map((sk) => `<div class="list-row" style="cursor:default"><div><strong>${esc(sk.card_id || sk.target || sk.id || "audit")}</strong><div class="list-row-meta">${esc(sk.verdict || sk.status || "")} ${sk.summary ? "— " + esc(sk.summary) : ""}</div></div></div>`)
+                            .join("")}
+                        </div>
+                      </div>`
+                    : ""
+                }
+              </div>`
+            : '<div style="font-size:12px;color:var(--text-muted)">No recent adjudications or skeptic audits recorded.</div>'
+        }
+      </div>`;
+    }
+
+    const commMeta = SNAP.community || {};
+    const appsEnabled = Boolean(
+      isLeader &&
+      (commMeta.applications_enabled || (state.boardApplicationsData && state.boardApplicationsData.enabled && state.boardApplicationsData.is_leader))
+    );
+    if (appsEnabled && RUNTIME.applications_api && !state.boardApplicationsData && !state.boardApplicationsLoading && !state.boardApplicationsError) {
+      fetchBoardApplications(false);
+    }
+    let applicationsSectionHtml = "";
+    if (appsEnabled) {
+      const appsPayload = state.boardApplicationsData || {};
+      const appRows = Array.isArray(appsPayload.applications) ? appsPayload.applications : [];
+      const pendingApps = appRows.filter((a) => String(a.status || "pending").toLowerCase() === "pending");
+      const pendingBadgeCount = appRows.length ? pendingApps.length : Number(commMeta.pending_applications || 0);
+      applicationsSectionHtml = `<div class="panel applications-queue-card" data-collapse-key="board:community_applications">
+        <h2 class="section-heading">
+          <span>Community Applications Queue</span>
+          <span class="toolbar-group">
+            <span class="pill ${pendingBadgeCount > 0 ? "pill-held" : ""}">${pendingBadgeCount} pending</span>
+            ${RUNTIME.applications_api ? '<button type="button" class="btn btn-sm" id="refreshApplicationsBtn">↻ Refresh</button>' : ""}
+          </span>
+        </h2>
+        ${
+          state.boardApplicationsLoading && !appRows.length
+            ? '<div style="font-size:12.5px;color:var(--text-secondary)">Loading contributor applications…</div>'
+            : state.boardApplicationsError
+            ? `<div style="font-size:12.5px;color:var(--danger)">${esc(state.boardApplicationsError)}</div>`
+            : appRows.length
+            ? `<div class="list-stack" style="max-height:280px;overflow-y:auto">
+                ${appRows
+                  .map((app) => {
+                    const st = String(app.status || "pending").toLowerCase();
+                    const warnCount = Array.isArray(app.suspicious_warnings) ? app.suspicious_warnings.length : 0;
+                    return `<button type="button" class="list-row application-item" data-open-application="${esc(app.application_id)}">
+                      <div style="min-width:0">
+                        <div class="list-row-title">
+                          <strong>@${esc(app.github_handle || "applicant")}</strong>
+                          <span class="pill pill-mono">${esc(app.role_requested || "contributor")}</span>
+                          <span class="pill ${st === "pending" ? "pill-held" : st === "accepted" ? "pill-ready" : "pill-danger"}">${esc(st)}</span>
+                          ${app.ssh_pop_verified ? '<span class="pill pill-ready">SSH PoP ✓</span>' : ""}
+                          ${warnCount ? `<span class="pill pill-danger">⚠ ${warnCount} warning${warnCount === 1 ? "" : "s"}</span>` : ""}
+                        </div>
+                        <div class="list-row-meta">${esc(app.hardware || "No hardware listed")} · ${esc(app.submitted_at || "")}</div>
+                      </div>
+                      <span class="pill">Inspect →</span>
+                    </button>`;
+                  })
+                  .join("")}
+              </div>`
+            : '<div class="empty-state">No contributor applications yet.</div>'
+        }
+      </div>`;
+    }
+
     el.innerHTML = `
       ${renderPauseBannerHtml(control)}
       ${controlBarHtml}
@@ -4302,6 +5641,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           .join("")}
       </div>
 
+      ${sentinelsSectionHtml}
+      ${orchestratorSectionHtml}
       ${humanRosterPanelHtml}
 
       <div class="panel" style="margin-bottom:16px">
@@ -4378,6 +5719,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
         <div class="board-human-rail">
           ${humanAttentionHtml}
+          ${applicationsSectionHtml}
           ${moderationHtml}
           ${composeHtml}
           ${
@@ -4461,44 +5803,113 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
 
     const ackAllBtn = el.querySelector("#ackAllHumanAttBtn");
-    if (ackAllBtn && RUNTIME.board_ack_api) {
+    if (ackAllBtn) {
       ackAllBtn.addEventListener("click", async () => {
-        try {
-          const { res, data } = await apiPostJson(RUNTIME.board_ack_api, { handle: ident.handle, uid: ident.uid });
-          if (!res.ok) {
-            showToast(data.message || "Failed to acknowledge messages.", "error");
-            return;
-          }
-          if (data.board) SNAP.board = data.board;
-          rebuildSnapIndex(SNAP);
-          updateHeader();
-          renderBoard();
-          showToast("Marked all human attention items read.", "ok");
-        } catch (err) {
-          showToast("Could not reach ack endpoint.", "error");
-        }
+        await markHumanAttentionRead([], { all: true });
       });
     }
 
     el.querySelectorAll("[data-ack-human-id]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        await markHumanAttentionRead(btn.dataset.ackHumanId);
+      });
+    });
+
+    const refSentinelsBtn = el.querySelector("#refreshSentinelsBtn");
+    if (refSentinelsBtn && RUNTIME.sentinels_api) {
+      refSentinelsBtn.addEventListener("click", async () => {
         try {
-          const { res, data } = await apiPostJson(RUNTIME.board_ack_api, {
-            handle: ident.handle,
-            uid: ident.uid,
-            up_to_id: btn.dataset.ackHumanId,
-          });
-          if (!res.ok) {
-            showToast(data.message || "Failed to acknowledge item.", "error");
-            return;
+          const res = await fetch(RUNTIME.sentinels_api, { cache: "no-store" });
+          const data = await res.json();
+          if (res.ok && Array.isArray(data.sentinels)) {
+            SNAP.sentinels = data.sentinels;
+            renderBoard();
+            showToast("Refreshed sentinel states.", "ok");
           }
-          if (data.board) SNAP.board = data.board;
-          rebuildSnapIndex(SNAP);
-          updateHeader();
-          renderBoard();
         } catch (err) {
-          showToast("Could not reach ack endpoint.", "error");
+          showToast("Could not refresh sentinels.", "error");
         }
+      });
+    }
+
+    const postSentinelAction = async (payload, okMsg) => {
+      try {
+        const { res, data } = await apiPostJson(RUNTIME.sentinels_api, payload);
+        if (!res.ok) {
+          showToast(data.message || data.error || "Sentinel update failed.", "error");
+          return;
+        }
+        if (Array.isArray(data.sentinels)) {
+          SNAP.sentinels = data.sentinels;
+        } else {
+          await refreshSnapshot(true);
+        }
+        renderBoard();
+        showToast(okMsg, "ok");
+      } catch (err) {
+        showToast("Could not reach sentinels endpoint.", "error");
+      }
+    };
+
+    el.querySelectorAll("[data-sentinel-set-ready]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slug = btn.dataset.sentinelSetReady;
+        postSentinelAction(
+          { action: "set", slug, status: "READY", ci_verified_green: true, by_agent: getLocalHandle() },
+          `Marked sentinel ${slug} READY.`
+        );
+      });
+    });
+
+    el.querySelectorAll("[data-sentinel-set-blocked]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slug = btn.dataset.sentinelSetBlocked;
+        const reason = window.prompt(`Reason for marking sentinel ${slug} BLOCKED:`, "Marked BLOCKED via Dashboard");
+        if (reason === null) return;
+        const cleanReason = reason.trim() || "Marked BLOCKED via Dashboard";
+        postSentinelAction(
+          { action: "set", slug, status: "BLOCKED", error_summary: cleanReason, by_agent: getLocalHandle() },
+          `Marked sentinel ${slug} BLOCKED.`
+        );
+      });
+    });
+
+    el.querySelectorAll("[data-sentinel-clear]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slug = btn.dataset.sentinelClear;
+        postSentinelAction({ action: "clear", slug }, `Cleared sentinel ${slug}.`);
+      });
+    });
+
+    const refOrchBtn = el.querySelector("#refreshOrchestratorBtn");
+    if (refOrchBtn && RUNTIME.orchestrator_api) {
+      refOrchBtn.addEventListener("click", async () => {
+        try {
+          const res = await fetch(RUNTIME.orchestrator_api, { cache: "no-store" });
+          const data = await res.json();
+          if (res.ok && data.orchestrator) {
+            SNAP.orchestrator = data.orchestrator;
+            renderBoard();
+            showToast("Refreshed orchestrator status.", "ok");
+          }
+        } catch (err) {
+          showToast("Could not refresh orchestrator status.", "error");
+        }
+      });
+    }
+
+    const refAppsBtn = el.querySelector("#refreshApplicationsBtn");
+    if (refAppsBtn) {
+      refAppsBtn.addEventListener("click", () => fetchBoardApplications(true));
+    }
+
+    el.querySelectorAll("[data-open-application]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const appId = btn.dataset.openApplication;
+        const appRows = (state.boardApplicationsData && Array.isArray(state.boardApplicationsData.applications)) ? state.boardApplicationsData.applications : [];
+        const app = appRows.find((a) => a.application_id === appId);
+        if (app) openApplicationInspector(app);
       });
     });
 
@@ -4849,11 +6260,28 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       })
       .slice(0, 6);
 
+    const repoTelText = formatTelemetrySummary(SNAP.telemetry);
+    const alertSentinels = (Array.isArray(SNAP.sentinels) ? SNAP.sentinels : []).filter((sn) => {
+      const st = String((sn && sn.status) || "").toUpperCase();
+      return st === "PENDING" || st === "BLOCKED";
+    });
+    const blockedSentinelsCount = alertSentinels.filter((sn) => String(sn.status || "").toUpperCase() === "BLOCKED").length;
+    const overviewSentinelPillHtml = alertSentinels.length
+      ? `<button type="button" class="overview-sentinel-alert ${blockedSentinelsCount > 0 ? "is-blocked" : ""}" data-kpi-jump="board" title="Open Board &amp; Swarms to inspect or update Overnight Sentinels">
+          <span>
+            <span class="pill ${blockedSentinelsCount > 0 ? "pill-sentinel-blocked" : "pill-sentinel-pending"}">${blockedSentinelsCount > 0 ? "SENTINEL BLOCKED" : "SENTINEL PENDING"}</span>
+            <strong>${alertSentinels.map((s) => esc(s.slug)).join(", ")}</strong>
+            ${alertSentinels[0] && (alertSentinels[0].error_summary || alertSentinels[0].notes) ? ` — ${esc(alertSentinels[0].error_summary || alertSentinels[0].notes)}` : ""}
+          </span>
+          <span class="pill">Open Board &amp; Swarms →</span>
+        </button>`
+      : "";
+
     const kpis = [
       { label: "Streams", val: c.streams || 0, sub: `${c.epics || 0} epics · ${c.specs || 0} specs`, jump: "epics" },
       { label: "Claimed (Locked)", val: c.claimed || 0, sub: `Active agent work · ${c.held || 0} held`, color: c.claimed ? "var(--claimed)" : "", jump: "kanban-status" },
       { label: "Ready Now", val: c.ready_now || 0, sub: `${c.blocked || 0} blocked${openBugs.length ? ` · ${openBugs.length} open bug${openBugs.length === 1 ? "" : "s"}` : " · priority-ordered"}`, color: "var(--ok)", jump: "kanban-ready" },
-      { label: "Completed", val: c.done || 0, sub: `of ${c.cards || 0} total EOS cards`, jump: "kanban-status" },
+      { label: "Completed", val: c.done || 0, sub: `of ${c.cards || 0} total EOS cards${repoTelText ? " · " + repoTelText : ""}`, jump: "kanban-status" },
       { label: "Awaiting & Inbox", val: (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0), sub: `${c.owner_inbox_pending || 0} pending inbox · ${c.overdue_ledger || 0} due ≤7d`, color: (c.awaiting_owner || c.owner_inbox_pending) ? "var(--warn)" : "", jump: "audit" },
       { label: "Knowledge Graph", val: c.knowledge_nodes || 0, sub: `${c.knowledge_edges || 0} edges · ${c.stale_evidence || 0} stale`, color: c.stale_evidence ? "var(--danger)" : "", jump: "knowledge" },
     ];
@@ -4872,6 +6300,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           )
           .join("")}
       </div>
+      ${overviewSentinelPillHtml}
+      <section id="overviewProgressMapHost"></section>
 
       ${
         openBugs.length
@@ -4938,7 +6368,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 <span>Cross-Session Presence &amp; Message Board</span>
                 <span class="toolbar-group">
                   <span class="pill">${pres.length} active · ${res.length} lock${res.length === 1 ? "" : "s"} · ${msgs.length} msg${msgs.length === 1 ? "" : "s"}</span>
-                  <button type="button" class="btn btn-sm" data-kpi-jump="board">Open Board &amp; Presence →</button>
+                  <button type="button" class="btn btn-sm" data-kpi-jump="board">Open Board &amp; Swarms →</button>
                 </span>
               </h2>
               ${
@@ -5139,6 +6569,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
       </div>
     `;
+    const progressHost = document.getElementById("overviewProgressMapHost");
+    if (progressHost && _HAS_WINDOW && typeof window.__EOS_RENDER_PROGRESS_MAP__ === "function") {
+      try {
+        window.__EOS_RENDER_PROGRESS_MAP__(progressHost, SNAP, {
+          esc,
+          openItemInspector,
+          setTab,
+        });
+      } catch (e) {}
+    }
     applyCollapsiblePanes(el);
   }
 
@@ -5721,6 +7161,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       <span class="pill">${esc(active.stream_title)}</span>
                       ${active.private ? '<span class="pill pill-private">Private</span>' : ""}
                       ${active.last_checkpoint ? `<span class="pill">Checkpoint: ${esc(active.last_checkpoint)}</span>` : ""}
+                      ${(() => {
+                        const eTel = active.telemetry || (SNAP.telemetry && SNAP.telemetry.by_epic && SNAP.telemetry.by_epic[active.id]) || null;
+                        const eTelTxt = formatTelemetrySummary(eTel);
+                        return eTelTxt ? `<span class="pill pill-mono" title="Epic aggregated telemetry">${esc(eTelTxt)}</span>` : "";
+                      })()}
                     </div>
                     <h2 style="margin:0 0 6px;font-size:19px">${esc(active.title)}</h2>
                     ${active.scope ? `<p style="margin:0;color:var(--text-secondary);font-size:13px">${esc(active.scope)}</p>` : ""}
@@ -5811,9 +7256,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   // --- Tab 4: Interactive Dependency Graph (DAG) ---
-  function renderDag() {
+  function renderDag(targetEl) {
     stopDagRuntime();
-    const el = document.getElementById("panel-dag");
+    const el = targetEl || document.getElementById("graphsContentHost") || document.getElementById("panel-graphs") || document.getElementById("panel-dag");
+    if (!el) return;
     const sortedEpics = getSortedEpics(SNAP.epics || [], "newest");
     const epicById = new Map(sortedEpics.map((e) => [e.id, e]));
     const allNodes = (SNAP.dag && SNAP.dag.nodes) || [];
@@ -6567,8 +8013,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   // --- Tab 5: Knowledge Graph & Universal Search ---
-  function renderKnowledge() {
-    const el = document.getElementById("panel-knowledge");
+  function renderKnowledge(targetEl) {
+    const el = targetEl || document.getElementById("graphsContentHost") || document.getElementById("panel-graphs") || document.getElementById("panel-knowledge");
+    if (!el) return;
     const nodes = (SNAP.knowledge && SNAP.knowledge.nodes) || [];
     const edges = (SNAP.knowledge && SNAP.knowledge.edges) || [];
     const streams = SNAP.streams || [];
@@ -6838,9 +8285,75 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
-  // --- Tab 6: Decisions & Evidence Audit ---
+  const RULE_LAYERS_CATALOG = [
+    {
+      layer: "L1_host_safety",
+      title: "Layer 1 · Host Safety",
+      desc: "Local zero-trust protections (never weakened by repo rules)",
+      rules: [
+        { code: "RL-04", title: "No automated verify-repo, sandbox, or quota bypasses" },
+      ],
+    },
+    {
+      layer: "L2_mechanical",
+      title: "Layer 2 · Mechanical Invariants",
+      desc: "Non-negotiable invariants enforced by epic.py & validate --strict",
+      rules: [
+        { code: "RL-01", title: "Canonical card ID format (<STAGE>-<ALNUM>)" },
+        { code: "RL-02", title: "Append-only DECISIONS.md (no in-place rewrites)" },
+        { code: "RL-03", title: "Claim / owns_paths & Claimed-Card Immutability" },
+      ],
+    },
+    {
+      layer: "L3_repo_contract",
+      title: "Layer 3 · Repo Contract",
+      desc: "Shared team conventions, context budget & unique naming",
+      rules: [
+        { code: "RL-05", title: "Single source of truth (no competing status trackers)" },
+        { code: "RL-06", title: "Scoped multi-agent git add / stash hygiene" },
+        { code: "RL-08", title: "Always-on rule context budget (≤12,000 chars)" },
+        { code: "RL-09", title: "EOS instruction wiring & unique EPIC/spec keys" },
+      ],
+    },
+    {
+      layer: "L4_personal",
+      title: "Layer 4 · Personal Boundaries",
+      desc: "User-local preferences & external agentic memory split",
+      rules: [
+        { code: "RL-07", title: "External agentic memory boundary vs EOS state" },
+      ],
+    },
+  ];
+
+  async function fetchRulesCheck(forceRefresh) {
+    if (!RUNTIME.rules_check_api || state.rulesCheckLoading) return;
+    state.rulesCheckLoading = true;
+    state.rulesCheckError = "";
+    if (forceRefresh && state.tab === "audit") renderAudit();
+    try {
+      const res = await fetch(RUNTIME.rules_check_api, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data || !data.report) {
+        state.rulesCheckError = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+      } else {
+        state.rulesCheckReport = data.report;
+        state.rulesCheckRepo = getActiveRepoId();
+      }
+    } catch (err) {
+      state.rulesCheckError = "Could not reach rules-check endpoint.";
+    } finally {
+      state.rulesCheckLoading = false;
+      if (state.tab === "audit") renderAudit();
+    }
+  }
+
+  // --- Tab 6: Audit & Rules ---
   function renderAudit() {
     const el = document.getElementById("panel-audit");
+    const activeRepo = getActiveRepoId();
+    if (RUNTIME.rules_check_api && state.rulesCheckRepo !== activeRepo && !state.rulesCheckLoading && !state.rulesCheckError) {
+      fetchRulesCheck(false);
+    }
     const q = (state.auditQuery || state.globalQuery || "").trim();
     const decFilterQ = [q, state.auditDecisionsQuery || ""].filter(Boolean).join(" ").trim();
     const decisions = (SNAP.decisions || [])
@@ -7036,6 +8549,100 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           : ""
       }
 
+      <div class="panel" data-collapse-key="audit:rule_health" style="margin-bottom:16px">
+        <div class="pane-header-bar">
+          <h2 class="section-heading">
+            <span>Rule Health (<code>check-rules</code>)</span>
+            ${(() => {
+              const rep = state.rulesCheckReport;
+              if (!rep) return state.rulesCheckLoading ? '<span class="pill">Scanning…</span>' : '<span class="pill">Not scanned yet</span>';
+              const cnt = rep.counts || {};
+              const errN = Number(cnt.errors || 0);
+              const warnN = Number(cnt.warnings || 0);
+              const infoN = Number(cnt.info || 0);
+              return [
+                `<span class="pill ${errN > 0 ? "pill-danger" : warnN > 0 ? "pill-held" : "pill-ready"}">${errN > 0 ? `${errN} error(s)` : warnN > 0 ? `${warnN} warning(s)` : "All 4 Layers Healthy"}</span>`,
+                infoN > 0 ? `<span class="pill">${infoN} info</span>` : "",
+                `<span class="pill">${(rep.scanned_files || []).length} file(s) · ${rep.epics_scanned || 0} epic(s)</span>`,
+              ].filter(Boolean).join(" ");
+            })()}
+          </h2>
+          ${
+            RUNTIME.rules_check_api
+              ? `<button type="button" class="btn btn-sm" id="refreshRulesCheckBtn" style="margin-left:auto" ${state.rulesCheckLoading ? "disabled" : ""}>${state.rulesCheckLoading ? "Scanning…" : "↻ Refresh"}</button>`
+              : '<span class="pill" style="margin-left:auto">Live server required</span>'
+          }
+        </div>
+        ${(() => {
+          if (state.rulesCheckError) {
+            return `<div style="font-size:12.5px;color:var(--danger)">${esc(state.rulesCheckError)}</div>`;
+          }
+          const rep = state.rulesCheckReport;
+          const findings = (rep && Array.isArray(rep.findings)) ? rep.findings : [];
+          return `<div class="rule-health-grid">
+            ${RULE_LAYERS_CATALOG.map((grp) => {
+              const layerFindings = findings.filter((f) => f.layer === grp.layer);
+              const layerErrs = layerFindings.filter((f) => f.severity === "error").length;
+              const layerWarns = layerFindings.filter((f) => f.severity === "warning").length;
+              const layerPill = !rep
+                ? '<span class="pill">—</span>'
+                : layerErrs > 0
+                ? `<span class="pill pill-danger">${layerErrs} error</span>`
+                : layerWarns > 0
+                ? `<span class="pill pill-held">${layerWarns} warn</span>`
+                : '<span class="pill pill-ready">Pass</span>';
+              return `<div class="rule-layer-card">
+                <div class="rule-layer-head">
+                  <span>${esc(grp.title)}</span>
+                  ${layerPill}
+                </div>
+                <div style="font-size:11.5px;color:var(--text-secondary)">${esc(grp.desc)}</div>
+                ${grp.rules
+                  .map((r) => {
+                    const ruleFindings = findings.filter((f) => f.code === r.code);
+                    const hasErr = ruleFindings.some((f) => f.severity === "error");
+                    const hasWarn = ruleFindings.some((f) => f.severity === "warning");
+                    const hasInfo = ruleFindings.some((f) => f.severity === "info");
+                    const stPill = !rep
+                      ? '<span class="pill">Pending</span>'
+                      : hasErr
+                      ? `<span class="pill pill-danger">${ruleFindings.length} err</span>`
+                      : hasWarn
+                      ? `<span class="pill pill-held">${ruleFindings.length} warn</span>`
+                      : hasInfo
+                      ? `<span class="pill">${ruleFindings.length} info</span>`
+                      : '<span class="pill pill-ready">Pass</span>';
+                    return `<div class="rule-item-row">
+                      <span><code style="font-weight:700">${esc(r.code)}</code> ${esc(r.title)}</span>
+                      ${stPill}
+                    </div>`;
+                  })
+                  .join("")}
+                ${
+                  layerFindings.length
+                    ? layerFindings
+                        .slice(0, 6)
+                        .map(
+                          (f) => `<div class="rule-finding-box">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">
+                              <span class="pill ${f.severity === "error" ? "pill-danger" : f.severity === "warning" ? "pill-held" : "pill-mono"}">${esc(String(f.severity || "info").toUpperCase())}</span>
+                              <code>${esc(f.code)}</code>
+                              <code>${esc(f.file)}:${esc(String(f.line || 1))}</code>
+                            </div>
+                            <div style="font-weight:600">${esc(f.summary)}</div>
+                            ${f.excerpt ? `<div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px"><code>${esc(f.excerpt)}</code></div>` : ""}
+                            ${f.recommendation ? `<div style="font-size:11.5px;color:var(--text-secondary);margin-top:3px">Fix: ${esc(f.recommendation)}</div>` : ""}
+                          </div>`
+                        )
+                        .join("")
+                    : ""
+                }
+              </div>`;
+            }).join("")}
+          </div>`;
+        })()}
+      </div>
+
       <div class="panel" data-collapse-key="audit:followups_queue" style="margin-bottom:16px">
         <div class="pane-header-bar">
           <h2 class="section-heading">Follow-Ups &amp; Audit Queue</h2>
@@ -7105,6 +8712,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
     `;
 
+    const refRulesBtn = document.getElementById("refreshRulesCheckBtn");
+    if (refRulesBtn) {
+      refRulesBtn.addEventListener("click", () => fetchRulesCheck(true));
+    }
     const aInput = document.getElementById("auditSearch");
     const debouncedAuditSearch = debounce((val) => {
       state.auditQuery = val;
@@ -7618,6 +9229,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         selected_epic: selected,
         selected_epic_cards: selected ? (s.items || []).filter((i) => i.epic_id === selected.id) : [],
       };
+    } else if (tab === "graphs") {
+      if (state.graphsMode === "knowledge") {
+        activeFilters = { ...activeFilters, submode: "knowledge", kgKind: state.kgKind, kgStream: state.kgStream, kgStaleOnly: state.kgStaleOnly, kgQuery: state.kgQuery };
+        data = { submode: "knowledge", nodes: (s.knowledge && s.knowledge.nodes) || [], edges: (s.knowledge && s.knowledge.edges) || [] };
+      } else {
+        activeFilters = { ...activeFilters, submode: "dag", dagEpic: state.dagEpic, dagLayout: state.dagLayout, showRelated: state.dagShowRelated };
+        const nodes = ((s.dag && s.dag.nodes) || []).filter((n) => !state.dagEpic || state.dagEpic === "all" || n.epic_id === state.dagEpic);
+        const nSet = new Set(nodes.map((n) => n.uid));
+        const edges = ((s.dag && s.dag.edges) || []).filter((e) => nSet.has(e.from) && nSet.has(e.to));
+        data = { submode: "dag", nodes, edges };
+      }
     } else if (tab === "dag") {
       activeFilters = { ...activeFilters, dagEpic: state.dagEpic, dagLayout: state.dagLayout, showRelated: state.dagShowRelated };
       const nodes = ((s.dag && s.dag.nodes) || []).filter((n) => !state.dagEpic || state.dagEpic === "all" || n.epic_id === state.dagEpic);
@@ -7627,6 +9249,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     } else if (tab === "knowledge") {
       activeFilters = { ...activeFilters, kgKind: state.kgKind, kgStream: state.kgStream, kgStaleOnly: state.kgStaleOnly, kgQuery: state.kgQuery };
       data = { nodes: (s.knowledge && s.knowledge.nodes) || [], edges: (s.knowledge && s.knowledge.edges) || [] };
+    } else if (tab === "module") {
+      const mod = state.activeModule || getEnabledModules()[0] || "module";
+      activeFilters = { ...activeFilters, module: mod };
+      data = (s.modules && s.modules[mod]) || (mod === "theory" ? s.reasoning : null) || {};
     } else if (tab === "audit") {
       activeFilters = { ...activeFilters, auditSort: state.auditSort, auditQueueView: state.auditQueueView, auditQuery: state.auditQuery };
       data = {
@@ -8047,6 +9673,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   function getActiveGraphSvgElement() {
+    if (state.tab === "graphs") {
+      if (state.graphsMode === "knowledge") return document.querySelector("#panel-graphs .kg-graph-box svg");
+      return document.getElementById("dagSvg");
+    }
     if (state.tab === "dag") return document.getElementById("dagSvg");
     if (state.tab === "knowledge") return document.querySelector("#panel-knowledge .kg-graph-box svg");
     return null;
@@ -8118,10 +9748,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   async function captureActiveTabPngBlob(opts) {
     const options = opts || {};
     const tab = state.tab || "overview";
+    const isDagGraph = tab === "dag" || (tab === "graphs" && state.graphsMode !== "knowledge");
+    const isKgGraph = tab === "knowledge" || (tab === "graphs" && state.graphsMode === "knowledge");
     const svgEl = getActiveGraphSvgElement();
-    if (svgEl && (options.fullGraph || tab === "dag" || tab === "knowledge")) {
+    if (svgEl && (options.fullGraph || isDagGraph || isKgGraph)) {
       let fullDagBounds = null;
-      if (options.fullGraph && tab === "dag") {
+      if (options.fullGraph && isDagGraph) {
         const nodes = (SNAP.dag && SNAP.dag.nodes) || [];
         fullDagBounds = { minX: 0, minY: 0, maxW: Math.max(1200, nodes.length * 60), maxH: Math.max(700, nodes.length * 36) };
         const vp = svgEl.querySelector("#dagViewport");
@@ -8220,7 +9852,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const renderMenu = () => {
       const hasGraph = Boolean(getActiveGraphSvgElement());
-      const isDag = state.tab === "dag" && hasGraph;
+      const isDag = (state.tab === "dag" || (state.tab === "graphs" && state.graphsMode !== "knowledge")) && hasGraph;
       menu.innerHTML = `
         <button type="button" class="export-menu-item" role="menuitem" data-exp-act="copy_png">
           <span>📷 Copy Screenshot (PNG)</span>
@@ -8332,6 +9964,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             </div>`
           : ""
       }
+      ${
+        isDesktopAlertsSupported()
+          ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div>
+                <strong style="font-size:13.5px">🔔 Browser Desktop Alerts</strong>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Opt in to OS notifications when live auto-refresh detects new Decision / Reply Needed messages, Awaiting Owner cards, Sentinels READY/BLOCKED, Metaswarm pauses, or 100% epic completions.</div>
+              </div>
+              <button type="button" id="settingsAlertsToggleBtn" class="btn btn-sm ${isDesktopAlertsActive() ? "btn-alerts-on" : ""}">${isDesktopAlertsActive() ? "🔔 Alerts On" : "Enable Alerts"}</button>
+            </div>`
+          : ""
+      }
       <div class="settings-note">
         <strong>Core EOS is 100% model-agnostic and zero-overhead:</strong> your AI IDE or agent
         (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) always uses its own model directly with <code>eos/epic.py</code>.
@@ -8404,6 +10047,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const settingsOpenGovBtn = document.getElementById("settingsOpenGovBtn");
     if (settingsOpenGovBtn) {
       settingsOpenGovBtn.addEventListener("click", () => openGovernanceModal());
+    }
+    const settingsAlertsBtn = document.getElementById("settingsAlertsToggleBtn");
+    if (settingsAlertsBtn) {
+      settingsAlertsBtn.addEventListener("click", async () => {
+        await toggleDesktopAlerts();
+        const active = isDesktopAlertsActive();
+        settingsAlertsBtn.classList.toggle("btn-alerts-on", active);
+        settingsAlertsBtn.textContent = active ? "🔔 Alerts On" : "Enable Alerts";
+      });
     }
 
     const provSel = document.getElementById("settingsProviderSelect");
@@ -8861,10 +10513,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (openBoardMsgEl && !e.target.closest("button, a, input, textarea")) {
       const mid = openBoardMsgEl.dataset.openBoardMsg;
       const b = SNAP.board || {};
-      const msg =
-        (b.human_attention_items || []).find((x) => x.id === mid) ||
-        (b.messages || []).find((x) => x.id === mid);
+      const effAtt = getEffectiveHumanAttentionState();
+      const attMatch = effAtt.items.find((x) => x.id === mid);
+      const msg = attMatch || (b.messages || []).find((x) => x.id === mid);
       if (msg) {
+        if (attMatch && attMatch._effectiveUnread) {
+          markHumanAttentionRead(mid, { silent: true, skipRender: false });
+        }
         openBoardMessageDrawer(msg);
         return;
       }
@@ -8993,7 +10648,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       state.dagPanX = 16;
       state.dagPanY = 16;
       state.dagZoom = null;
-      setTab("dag");
+      state.graphsMode = "dag";
+      setTab("graphs");
       return;
     }
     const jumpKanbanEpic = e.target.closest("[data-jump-kanban-epic]");
@@ -9076,7 +10732,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const prevHash = SNAP.board && SNAP.board.board_hash;
       const nextHash = nextBoard && nextBoard.board_hash;
       if (prevHash !== nextHash) {
+        const prevSnapCopy = { ...SNAP };
         SNAP.board = nextBoard;
+        checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
         rebuildSnapIndex(SNAP);
         updateHeader();
         if (state.tab === "board") renderBoard();
@@ -9109,7 +10767,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const prevBoardHash = SNAP.board && SNAP.board.board_hash;
       const nextBoardHash = next.board && next.board.board_hash;
       if (force || prevHash !== nextHash || prevBoardHash !== nextBoardHash) {
+        const prevSnapCopy = SNAP;
         SNAP = next;
+        if (!force) checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
         rebuildSnapIndex(SNAP);
         syncQueueRevsFromSnapshot(SNAP);
         updateHeader();
@@ -9135,7 +10795,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const q = (query || "").trim();
       const rows = [];
       const actions = [
-        { badge: "action", title: "Dependency Graph — All Epics Bird's-Eye Map", sub: "Zoom-to-fit cluster map across all epics", run: () => { state.dagEpic = "all"; state.dagZoom = null; setTab("dag"); } },
+        { badge: "action", title: "Graphs: Dependency DAG — All Epics Bird's-Eye Map", sub: "Zoom-to-fit cluster map across all epics", run: () => { state.dagEpic = "all"; state.dagZoom = null; state.graphsMode = "dag"; setTab("graphs"); } },
+        { badge: "action", title: "Graphs: Knowledge Graph", sub: "Explore cross-repo specs, cards, decisions, and evidence links", run: () => { state.graphsMode = "knowledge"; setTab("graphs"); } },
+        { badge: "action", title: "Audit & Rules (Rule Health)", sub: "Inspect Decisions, Owner Inbox, Evidence, and 4-Layer Rule Health", run: () => setTab("audit") },
         { badge: "action", title: "Filter Open Bugs in Kanban", sub: "Show all open bug cards ordered by severity", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "bugs"; state.kanbanHideDone = true; setTab("kanban"); } },
         { badge: "action", title: "Filter Ready Now in Kanban", sub: "Priority-ordered ready cards across streams", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "ready"; state.kanbanHideDone = true; setTab("kanban"); } },
         { badge: "action", title: "Open EOS Assistant Chat", sub: "Ask what's claimed, ready, or propose safe actions", run: () => { state.chatOpen = true; renderChat(); } },
@@ -9144,26 +10806,37 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           applyTheme(cur === "dark" ? "light" : "dark", true);
         } },
       ];
+      if (isMultiRepoMode()) {
+        actions.push({ badge: "action", title: "Open Multi-Repo Portfolio Drawer", sub: "Compare swarms, bugs, attention & sentinels across repos", run: () => openPortfolioDrawer() });
+      }
       if (RUNTIME.writable) {
         actions.unshift({ badge: "bug", title: "Report New Bug (Quick Add)", sub: "Create an atomic BUG-NN card with severity P0–P3", run: () => openQuickAddModal({ defaultKind: "bug" }) });
-        actions.push({ badge: "action", title: "Quick Add Idea / Card / Inbox Note", sub: "Capture directly into EOS", run: () => openQuickAddModal({ defaultKind: "idea" }) });
+        actions.push({ badge: "action", title: "Quick Add Idea / Card / Template / Blueprint", sub: "Capture or instantiate from template directly into EOS", run: () => openQuickAddModal({ defaultKind: "card" }) });
       }
       if (LIVE_API) {
         actions.push({ badge: "action", title: "Refresh Live Snapshot", sub: "Reload latest EOS state from disk", run: () => refreshSnapshot(true) });
       }
       if (hasBoardTab()) {
-        actions.push({ badge: "action", title: "Open Board & Presence", sub: "Active cross-IDE sessions, reservations & Human Attention rail", run: () => setTab("board") });
+        actions.push({ badge: "action", title: "Open Board & Swarms", sub: "Active sessions, Sentinels, Orchestrator & Direct to You inbox", run: () => setTab("board") });
         actions.push({ badge: "action", title: "Identity & Team Governance", sub: "Handle, invites, messaging policy & auto-reclaim thresholds", run: () => openGovernanceModal() });
       }
+      getEnabledModules().forEach((modName) => {
+        actions.push({
+          badge: "module",
+          title: `Module: ${formatModuleLabel(modName)}`,
+          sub: `Open optional ${modName} module view`,
+          run: () => { state.activeModule = modName; setTab("module"); },
+        });
+      });
       actions.push({ badge: "action", title: "Open Chronology Timeline", sub: "Unified UTC timeline across cards, decisions, inbox & board", run: () => setTab("chronology") });
       actions.push({ badge: "export", title: "Copy Screenshot (PNG)", sub: `Capture current ${state.tab} view to clipboard`, run: () => {
         const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
         copyPngWithGesture(() => captureActiveTabPngBlob({ fullGraph: false }), `eos-${repoId}-${state.tab}.png`, state.tab);
       } });
-      if (state.tab === "dag" && getActiveGraphSvgElement()) {
+      if ((state.tab === "dag" || (state.tab === "graphs" && state.graphsMode !== "knowledge")) && getActiveGraphSvgElement()) {
         actions.push({ badge: "export", title: "Copy Full Graph PNG (DAG)", sub: "Rasterize entire dependency graph at 2x Retina", run: () => {
           const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
-          copyPngWithGesture(() => captureActiveTabPngBlob({ fullGraph: true }), `eos-${repoId}-dag-full.png`, "dag");
+          copyPngWithGesture(() => captureActiveTabPngBlob({ fullGraph: true }), `eos-${repoId}-dag-full.png`, "graphs");
         } });
       }
       if (getActiveGraphSvgElement()) {
@@ -9361,6 +11034,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       arChkInit.addEventListener("change", () => setAutoRefresh(arChkInit.checked));
     }
     document.getElementById("quickAddBtn").addEventListener("click", () => openQuickAddModal());
+    const alertsToggleBtn = document.getElementById("alertsToggleBtn");
+    if (alertsToggleBtn) alertsToggleBtn.addEventListener("click", () => toggleDesktopAlerts());
     const settingsBtn = document.getElementById("settingsBtn");
     if (settingsBtn) settingsBtn.addEventListener("click", () => openSettingsModal());
     const chatSettingsBtn = document.getElementById("chatSettingsBtn");
@@ -9422,6 +11097,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
 
     syncQueueRevsFromSnapshot(SNAP);
+    if (isDesktopAlertsActive()) seedCurrentDesktopAlertEvents(SNAP);
     updateHeader();
     const hashTab = (window.location.hash || "").replace(/^#/, "");
     setTab(hashTab || "overview", false);
@@ -9475,6 +11151,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       serializeHtmlToForeignObjectSvg,
       incrementFetchSeq,
       getFetchSeq,
+      formatTelemetrySummary,
+      isActionableBoardMessage,
       setTestSnapshot: (nextSnap) => {
         SNAP = nextSnap || SNAP;
         return rebuildSnapIndex(SNAP);
