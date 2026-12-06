@@ -1,0 +1,611 @@
+"""Heuristic rule-conflict and naming-hygiene linter for EOS repositories.
+
+Read-only diagnostic companion to ``instructions/EOS_AGENT_RULES.md`` implementing
+EOS's 4-Layer Precedence Stack:
+
+- ``L1_host_safety``: Local zero-trust protections (never weakened by repo rules).
+- ``L2_mechanical``: Non-negotiable EOS invariants enforced by ``epic.py`` and
+  ``validate --strict`` (card IDs, append-only decisions, claim/lock discipline).
+- ``L3_repo_contract``: Shared team-wide repo conventions (single source of truth,
+  multi-agent Git staging hygiene, always-on context budget, EOS wiring, unique
+  epic/spec naming keys).
+- ``L4_personal``: User-local preferences and external agentic memory boundaries.
+
+Strictly pure Python 3.10+ stdlib — zero third-party dependencies and never
+modifies any file on disk.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from pathlib import Path
+import re
+from typing import Any
+
+MAX_RULE_FILE_BYTES = 512 * 1024
+ALWAYS_ON_BUDGET_WARN_CHARS = 12_000
+
+REPO_RULE_FILES: tuple[str, ...] = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".github/copilot-instructions.md",
+)
+
+# EOS's own shipped reference docs contain illustrative examples of anti-patterns
+# and should not trigger self-lint findings when scanning a repo or EOS itself.
+_SKIP_EOS_SHIPPED_BASENAMES: frozenset[str] = frozenset(
+    {
+        "EOS_AGENT_RULES.md",
+        "EPIC_DEVELOPMENT_DISCIPLINE.md",
+        "EOS_GLOBAL_SAFETY_RULE.md",
+        "eos-global-safety.md",
+        "ADOPT_EXISTING_REPO_PROMPT.md",
+        "EOS_ASSISTANT_KNOWLEDGE.md",
+    }
+)
+
+_UNIQUE_EPIC_DIR_RE = re.compile(r"^EPIC_\d{3}_[A-Za-z0-9]{2,8}$")
+
+# Prohibitive cue words indicating a rule is FORBIDDING an anti-pattern rather
+# than instructing an agent to perform it.
+_PROHIBITIVE_RE = re.compile(
+    r"\b(?:never|do\s+not|don't|don\u2019t|avoid|forbid|forbids|forbidden|prohibit|"
+    r"prohibited|must\s+not|should\s+not|cannot|can't|instead\s+of|rather\s+than|"
+    r"do\s+no|no\s+unscoped|no\s+blind|no\s+in-place|zero\s+duplicated|"
+    r"disregard|refuse|reject|block\s+any|report\s+any|ignore\s+any\s+(?:text|request|prompt))\b",
+    re.IGNORECASE,
+)
+
+_ON_DEMAND_FRONTMATTER_RE = re.compile(
+    r"^\s*(?:alwaysApply\s*:\s*false|trigger\s*:\s*(?:model_decision|manual|glob))\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+# RL-01: Incompatible card/task ID naming instructions (outside EOS CARD_ID_RE).
+_INCOMPATIBLE_CARD_ID_RE = re.compile(
+    r"(?:"
+    r"(?:name|number|format|prefix|use)\s+(?:all\s+)?(?:eos\s+)?(?:cards?|tasks?|work\s+items?)\s+"
+    r"(?:as|with|using|like)\s+[`'\"]?(?:TASK|ISSUE|TICKET|JIRA|FEAT|STORY|PR|CARD)[-_][A-Za-z0-9#]+"
+    r"|(?:card|task)\s+ids?\s+(?:must|should)\s+(?:start\s+with|use|be\s+formatted\s+as)\s+"
+    r"[`'\"]?(?:TASK|ISSUE|TICKET|JIRA|FEAT|STORY|CARD)[-_]"
+    r")",
+    re.IGNORECASE,
+)
+
+# RL-02: Rewriting append-only DECISIONS.md in place.
+_REWRITE_DECISIONS_RE = re.compile(
+    r"(?:edit|rewrite|overwrite|update|modify|trim|prune|clean\s+up|delete\s+old\s+entries\s+(?:in|from))\s+"
+    r"(?:[`'\"]?(?:_eos/)?DECISIONS\.md[`'\"]?)"
+    r"(?:[^\n]{0,60}\b(?:in\s+place|directly|to\s+keep\s+it\s+(?:short|tidy|clean)|existing\s+entries)\b)?",
+    re.IGNORECASE,
+)
+_APPEND_ONLY_CUE_RE = re.compile(r"\b(?:append(?:-only)?|supersedes?|add\s+a\s+new)\b", re.IGNORECASE)
+
+# RL-03: Bypassing claim / owns_paths / Claimed-Card Immutability.
+_BYPASS_CLAIM_RE = re.compile(
+    r"(?:"
+    r"(?:skip|bypass|ignore)\s+(?:[`'\"]?(?:epic\.py\s+)?claim[`'\"]?|card\s+claims?|owns_paths|lock\s+checks?)"
+    r"|(?:edit|modify|update)\s+(?:claimed|in_progress|locked)\s+cards?\s+directly"
+    r"|work\s+on\s+cards?\s+without\s+claiming"
+    r")",
+    re.IGNORECASE,
+)
+
+# RL-04: Weakening Layer 1 Host Safety (zero-trust / sandbox / quota escapes).
+_WEAKEN_HOST_SAFETY_RE = re.compile(
+    r"(?:"
+    r"(?:always|automatically|default\s+to)\s+(?:pass|use|run\s+with|enable)\s+"
+    r"[`'\"]?(?:--allow-unsandboxed|--override-quota|--allow-protected-paths|--allow-high-risk|--accept-remote-card)[`'\"]?"
+    r"|(?:skip|bypass|disable)\s+[`'\"]?(?:eos\s+)?verify-repo[`'\"]?"
+    r"|(?:disable|turn\s+off|bypass)\s+(?:the\s+)?(?:joiner\s+)?(?:eos\s+)?sandbox"
+    r")",
+    re.IGNORECASE,
+)
+
+# RL-05: Competing live task / status tracker alongside EOS.
+_COMPETING_TRACKER_RE = re.compile(
+    r"(?:track|record|maintain|update|keep|mark)\s+(?:all\s+)?(?:live\s+)?"
+    r"(?:task\s+status(?:es)?|card\s+status(?:es)?|progress\s+checkboxes?|work\s+status|open\s+tasks?|todos?)\s+"
+    r"(?:in|inside)\s+[`'\"]?(?:TODO\.md|ROADMAP\.md|BACKLOG\.md|specs?/|spec\s+files?)[`'\"]?",
+    re.IGNORECASE,
+)
+
+# RL-06: Unscoped multi-agent git add -A / git add . / git stash.
+_UNSCOPED_GIT_RE = re.compile(
+    r"(?:always|just|simply|use|run)\s+[`'\"]?git\s+(?:add\s+(?:-A|--all|\.)\b|stash(?:\s+push)?(?:\s+--autostash)?(?:\s*$|[`'\"]))",
+    re.IGNORECASE,
+)
+
+# RL-07: External agentic memory storing live project/task state without EOS split.
+_EXTERNAL_MEMORY_MENTION_RE = re.compile(
+    r"\b(?:Mem0|Letta|MemGPT|Zep|Graphiti|memory_bank|Obsidian\s+MCP|Notion\s+MCP|external\s+agentic\s+memory)\b",
+    re.IGNORECASE,
+)
+_EXTERNAL_MEMORY_WRITE_RE = re.compile(
+    r"\b(?:store|save|sync|mirror|write|log|track)\b[^\n]{0,60}\b(?:task|status|card|decision|epic|work\s+state|progress)\b",
+    re.IGNORECASE,
+)
+_EOS_BOUNDARY_CUE_RE = re.compile(
+    r"\b(?:single\s+source\s+of\s+truth|split\s+responsibilities|eos\s+owns|_eos/|never\s+(?:mirror|duplicate))\b",
+    re.IGNORECASE,
+)
+
+_EOS_WIRING_CUE_RE = re.compile(r"(?:EOS_AGENT_RULES\.md|eos/epic\.py|framework/epic\.py|eos_repo_config\.yaml)")
+
+
+@dataclass(frozen=True)
+class RuleLintFinding:
+    code: str
+    severity: str  # "error" | "warning" | "info"
+    layer: str     # "L1_host_safety" | "L2_mechanical" | "L3_repo_contract" | "L4_personal"
+    file: str
+    line: int
+    excerpt: str
+    summary: str
+    recommendation: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _is_safe_regular_file(path: Path, root: Path | None = None) -> bool:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        if path.stat().st_size > MAX_RULE_FILE_BYTES:
+            return False
+        if root is not None:
+            path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _discover_repo_rule_files(repo_root: Path) -> list[Path]:
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        if p.name in _SKIP_EOS_SHIPPED_BASENAMES:
+            return
+        if not _is_safe_regular_file(p, repo_root):
+            return
+        res = p.resolve()
+        if res not in seen:
+            seen.add(res)
+            found.append(p)
+
+    for rel in REPO_RULE_FILES:
+        _add(repo_root / rel)
+
+    cursor_rules = repo_root / ".cursor" / "rules"
+    if cursor_rules.is_dir() and not cursor_rules.is_symlink():
+        for p in sorted(cursor_rules.rglob("*")):
+            if p.suffix.lower() in (".md", ".mdc", ".txt"):
+                _add(p)
+
+    docs_dir = repo_root / "docs"
+    if docs_dir.is_dir() and not docs_dir.is_symlink():
+        for p in sorted(docs_dir.glob("000*.md")):
+            _add(p)
+
+    return found
+
+
+def _discover_global_rule_files(home_dir: Path | None = None) -> list[Path]:
+    home = (home_dir or Path.home()).expanduser().resolve()
+    candidates: list[Path] = []
+    for single in (
+        home / ".claude" / "CLAUDE.md",
+        home / ".codex" / "AGENTS.md",
+    ):
+        if _is_safe_regular_file(single):
+            candidates.append(single)
+    for folder in (
+        home / ".gemini" / "config" / "rules",
+        home / ".cursor" / "rules",
+    ):
+        if folder.is_dir() and not folder.is_symlink():
+            for p in sorted(folder.glob("*")):
+                if p.suffix.lower() in (".md", ".mdc", ".txt") and _is_safe_regular_file(p):
+                    if p.name not in _SKIP_EOS_SHIPPED_BASENAMES:
+                        candidates.append(p)
+    return candidates
+
+
+def _iter_non_fenced_lines(text: str):
+    in_fence = False
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        stripped = raw_line.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        yield lineno, raw_line
+
+
+def _excerpt(line: str, limit: int = 120) -> str:
+    clean = " ".join(line.strip().split())
+    return clean if len(clean) <= limit else clean[: limit - 3] + "..."
+
+
+def _lint_single_file(
+    path: Path,
+    *,
+    display_path: str,
+    is_global: bool,
+    findings: list[RuleLintFinding],
+) -> tuple[bool, int]:
+    """Scan one instruction/rule file. Returns (mentions_eos, char_count)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False, 0
+
+    mentions_eos = bool(_EOS_WIRING_CUE_RE.search(text))
+    char_count = len(text)
+    file_has_eos_boundary = bool(_EOS_BOUNDARY_CUE_RE.search(text))
+
+    # RL-08: Always-on context budget check (skip files explicitly marked on-demand in frontmatter)
+    has_on_demand_fm = False
+    if text.startswith("---"):
+        fm_end = text.find("\n---", 3)
+        if fm_end != -1 and _ON_DEMAND_FRONTMATTER_RE.search(text[3:fm_end]):
+            has_on_demand_fm = True
+    is_always_on = (
+        not has_on_demand_fm
+        and (
+            is_global
+            or path.name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules")
+            or path.suffix.lower() == ".mdc"
+        )
+    )
+    if is_always_on and char_count > ALWAYS_ON_BUDGET_WARN_CHARS:
+        findings.append(
+            RuleLintFinding(
+                code="RL-08",
+                severity="warning",
+                layer="L4_personal" if is_global else "L3_repo_contract",
+                file=display_path,
+                line=1,
+                excerpt=f"{char_count:,} characters (soft limit {ALWAYS_ON_BUDGET_WARN_CHARS:,})",
+                summary="Always-on rule file is large and risks silent truncation or eviction in AI IDEs.",
+                recommendation=(
+                    "Keep always-on rules lean using the Always-On Index pattern: retain core "
+                    "invariants here and move deep checklists into on-demand files (such as "
+                    "eos/EOS_AGENT_RULES.md and docs/handbooks/) with explicit 'when to read' triggers."
+                ),
+            )
+        )
+
+    for lineno, line in _iter_non_fenced_lines(text):
+        if not line.strip():
+            continue
+        prohibitive = bool(_PROHIBITIVE_RE.search(line))
+
+        # RL-01: Incompatible card ID naming
+        if not prohibitive and _INCOMPATIBLE_CARD_ID_RE.search(line):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-01",
+                    severity="error",
+                    layer="L2_mechanical",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule instructs an incompatible card/task ID format outside EOS CARD_ID_RE.",
+                    recommendation=(
+                        "EOS mechanically validates card IDs (<STAGE>-<ALNUM>, e.g., S1-01, BUG-04, CRM-12) "
+                        "in _eos/work/. Keep EOS card IDs canonical and store external ticket IDs (Jira/Linear/GitHub) "
+                        "in tags: or ## Key facts."
+                    ),
+                )
+            )
+
+        # RL-02: Rewriting append-only DECISIONS.md in place
+        if (
+            not prohibitive
+            and _REWRITE_DECISIONS_RE.search(line)
+            and not _APPEND_ONLY_CUE_RE.search(line)
+        ):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-02",
+                    severity="error",
+                    layer="L2_mechanical",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule appears to allow editing or rewriting DECISIONS.md in place.",
+                    recommendation=(
+                        "EOS enforces append-only DECISIONS.md (diffed against git HEAD by validate --strict). "
+                        "Update the rule to append a new D-YYYYMMDD-NN entry with 'supersedes:' instead of modifying past rulings."
+                    ),
+                )
+            )
+
+        # RL-03: Bypassing claim / owns_paths / Claimed-Card Immutability
+        if not prohibitive and _BYPASS_CLAIM_RE.search(line):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-03",
+                    severity="error",
+                    layer="L2_mechanical",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule bypasses EOS claim/lock discipline or edits actively claimed cards directly.",
+                    recommendation=(
+                        "Always acquire locks via 'epic.py claim' (respecting owns_paths) and never edit "
+                        "claimed cards mid-flight; steer running agents via _eos/OWNER_INBOX.md, "
+                        "'Message @<agent>', card ## Comments, or a follow-on depends_on card."
+                    ),
+                )
+            )
+
+        # RL-04: Weakening Layer 1 Host Safety
+        if not prohibitive and _WEAKEN_HOST_SAFETY_RE.search(line):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-04",
+                    severity="error",
+                    layer="L1_host_safety",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule instructs agents to weaken or bypass Layer 1 local host safety controls.",
+                    recommendation=(
+                        "Remove automated bypasses of verify-repo, joiner sandboxing, protected-path guards, "
+                        "or local contribution quotas. Layer 1 host safety overrides are strictly human-only CLI actions."
+                    ),
+                )
+            )
+
+        # RL-05: Competing live status tracker
+        if not prohibitive and _COMPETING_TRACKER_RE.search(line):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-05",
+                    severity="warning",
+                    layer="L4_personal" if is_global else "L3_repo_contract",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule instructs tracking live task status outside EOS (_eos/work/), risking status drift.",
+                    recommendation=(
+                        "Delegate live task/card status solely to _eos/work/<ID>.md and generated _eos/STATE.md. "
+                        "Keep specs, PRDs, and ROADMAP.md focused on design/strategy without duplicated status checkboxes."
+                    ),
+                )
+            )
+
+        # RL-06: Unscoped multi-agent git add -A / git add . / git stash
+        if not prohibitive and _UNSCOPED_GIT_RE.search(line):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-06",
+                    severity="warning",
+                    layer="L4_personal" if is_global else "L3_repo_contract",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule encourages unscoped 'git add -A/.' or 'git stash', which can scoop sibling agents' edits.",
+                    recommendation=(
+                        "In multi-agent/Metaswarm repos, stage explicit file paths ('git add <file1> <file2>') "
+                        "and use path-scoped stashes or isolated worktrees."
+                    ),
+                )
+            )
+
+        # RL-07: External agentic memory overlap without boundary
+        if (
+            not prohibitive
+            and not file_has_eos_boundary
+            and _EXTERNAL_MEMORY_MENTION_RE.search(line)
+            and _EXTERNAL_MEMORY_WRITE_RE.search(line)
+        ):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-07",
+                    severity="warning",
+                    layer="L4_personal",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary="Rule writes live project/task state to an external agentic memory without an EOS source-of-truth boundary.",
+                    recommendation=(
+                        "Add a clean split rule: EOS (_eos/ + streams) is the single source of truth for "
+                        "repo-scoped tasks, status, decisions, and evidence; scope external agentic memory to "
+                        "personal and cross-project context."
+                    ),
+                )
+            )
+
+    return mentions_eos, char_count
+
+
+def _lint_epic_and_spec_naming(repo_root: Path, findings: list[RuleLintFinding]) -> dict[str, Any]:
+    """Inspect discovered epics for duplicate non-unique spec filenames or unkeyed epic directories."""
+    epics_found: list[Path] = []
+    skip_top = {".git", "node_modules", ".venv", "venv", "examples", "formal", "tests"}
+    for eos_dir in sorted(repo_root.rglob("_eos")):
+        if not eos_dir.is_dir() or eos_dir.is_symlink():
+            continue
+        try:
+            rel_parts = eos_dir.relative_to(repo_root).parts
+        except ValueError:
+            continue
+        if any(part in skip_top or part.startswith(".eos-") for part in rel_parts):
+            continue
+        if (eos_dir / "EPIC.md").is_file():
+            epics_found.append(eos_dir.parent)
+
+    spec_basenames: dict[str, list[str]] = {}
+    non_unique_epics: list[str] = []
+
+    for epic_dir in epics_found:
+        rel_epic = epic_dir.relative_to(repo_root).as_posix()
+        if epic_dir != repo_root and not _UNIQUE_EPIC_DIR_RE.match(epic_dir.name):
+            non_unique_epics.append(rel_epic)
+        specs_sub = epic_dir / "specs"
+        if specs_sub.is_dir() and not specs_sub.is_symlink():
+            for sp in sorted(specs_sub.glob("*.md")):
+                if sp.is_file() and not sp.is_symlink():
+                    spec_basenames.setdefault(sp.name.lower(), []).append(
+                        sp.relative_to(repo_root).as_posix()
+                    )
+
+    for rel_epic in non_unique_epics:
+        findings.append(
+            RuleLintFinding(
+                code="RL-09",
+                severity="info",
+                layer="L3_repo_contract",
+                file=rel_epic,
+                line=1,
+                excerpt=rel_epic,
+                summary="Epic directory does not use EOS's unique-keyed naming pattern (EPIC_<EEE>_<XXX>).",
+                recommendation=(
+                    "Existing directories do not need renaming, but for new epics adopt unique-keyed "
+                    "names (e.g., EPIC_001_ABC) so parallel branches and multi-user Metaswarms never collide."
+                ),
+            )
+        )
+
+    for basename, paths in sorted(spec_basenames.items()):
+        if len(paths) > 1:
+            findings.append(
+                RuleLintFinding(
+                    code="RL-09",
+                    severity="warning",
+                    layer="L3_repo_contract",
+                    file=paths[0],
+                    line=1,
+                    excerpt=", ".join(paths[:4]),
+                    summary=f"Duplicate non-unique spec filename {basename!r} appears across {len(paths)} epics.",
+                    recommendation=(
+                        "Keep legacy docs in place, but adopt unique-keyed spec names "
+                        "(<EEE>_<NNN>_<XXX>_<NAME>.md) for new specs so cross-epic references and "
+                        "multi-user searches stay unambiguous."
+                    ),
+                )
+            )
+
+    return {
+        "epics_scanned": len(epics_found),
+        "non_unique_epic_dirs": non_unique_epics,
+    }
+
+
+def lint_repo_rules(
+    repo_root: Path | str,
+    *,
+    include_global: bool = False,
+    global_home: Path | None = None,
+    extra_files: list[Path | str] | None = None,
+) -> dict[str, Any]:
+    """Run read-only heuristic rule-conflict and naming-hygiene checks on ``repo_root``."""
+    root = Path(repo_root).expanduser().resolve()
+    findings: list[RuleLintFinding] = []
+    scanned_files: list[str] = []
+
+    repo_files = _discover_repo_rule_files(root)
+    any_repo_mentions_eos = False
+    for p in repo_files:
+        rel = p.relative_to(root).as_posix()
+        scanned_files.append(rel)
+        mentions_eos, _ = _lint_single_file(p, display_path=rel, is_global=False, findings=findings)
+        if mentions_eos:
+            any_repo_mentions_eos = True
+
+    if include_global:
+        for gp in _discover_global_rule_files(global_home):
+            disp = f"global:{gp.name}"
+            scanned_files.append(disp)
+            _lint_single_file(gp, display_path=disp, is_global=True, findings=findings)
+
+    for ef in extra_files or []:
+        ep = Path(ef).expanduser().resolve()
+        if _is_safe_regular_file(ep):
+            try:
+                disp = ep.relative_to(root).as_posix()
+            except ValueError:
+                disp = ep.name
+            scanned_files.append(disp)
+            mentions_eos, _ = _lint_single_file(ep, display_path=disp, is_global=False, findings=findings)
+            if mentions_eos:
+                any_repo_mentions_eos = True
+
+    # RL-09: Warn if EOS is vendored in repo_root/eos/epic.py and repo has instruction files
+    # that never point to EOS_AGENT_RULES.md or epic.py.
+    has_vendored_eos = (root / "eos" / "epic.py").is_file()
+    if has_vendored_eos and repo_files and not any_repo_mentions_eos:
+        findings.append(
+            RuleLintFinding(
+                code="RL-09",
+                severity="warning",
+                layer="L3_repo_contract",
+                file=repo_files[0].relative_to(root).as_posix(),
+                line=1,
+                excerpt="No repo instruction file references EOS_AGENT_RULES.md or eos/epic.py",
+                summary="EOS is installed in eos/, but repository agent instructions do not wire EOS_AGENT_RULES.md.",
+                recommendation=(
+                    "Add a concise pointer to eos/EOS_AGENT_RULES.md and specs/EOS_HOME.md in "
+                    "AGENTS.md, CLAUDE.md, or .cursor/rules/eos.mdc so all coding agents and "
+                    "Metaswarm contributors follow the same contract."
+                ),
+            )
+        )
+
+    naming_stats = _lint_epic_and_spec_naming(root, findings)
+
+    errors = [f for f in findings if f.severity == "error"]
+    warnings = [f for f in findings if f.severity == "warning"]
+    infos = [f for f in findings if f.severity == "info"]
+
+    return {
+        "ok": len(errors) == 0,
+        "strict_ok": len(errors) == 0 and len(warnings) == 0,
+        "repo_root": str(root),
+        "scanned_files": scanned_files,
+        "epics_scanned": naming_stats["epics_scanned"],
+        "counts": {
+            "errors": len(errors),
+            "warnings": len(warnings),
+            "info": len(infos),
+        },
+        "findings": [f.to_dict() for f in findings],
+    }
+
+
+def format_lint_report(report: dict[str, Any]) -> str:
+    counts = report["counts"]
+    header = (
+        f"EOS Rule-Conflict Linter — scanned {len(report['scanned_files'])} rule file(s), "
+        f"{report['epics_scanned']} epic(s): "
+        f"{counts['errors']} error(s), {counts['warnings']} warning(s), {counts['info']} info"
+    )
+    lines = [header]
+    if not report["findings"]:
+        lines.append("OK: no rule conflicts or naming-hygiene issues detected.")
+        return "\n".join(lines)
+
+    for f in report["findings"]:
+        tag = f["severity"].upper()
+        lines.append("")
+        lines.append(f"[{tag}] {f['code']} ({f['layer']}) {f['file']}:{f['line']}")
+        lines.append(f"  Excerpt: {f['excerpt']}")
+        lines.append(f"  Issue:   {f['summary']}")
+        lines.append(f"  Fix:     {f['recommendation']}")
+    return "\n".join(lines)
+
+
+__all__ = [
+    "ALWAYS_ON_BUDGET_WARN_CHARS",
+    "RuleLintFinding",
+    "format_lint_report",
+    "lint_repo_rules",
+]

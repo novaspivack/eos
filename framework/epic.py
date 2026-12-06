@@ -8033,6 +8033,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="target MCP client format (default: generic)",
     )
     mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
+
+    cr = sub.add_parser(
+        "check-rules",
+        help="read-only heuristic linter detecting conflicts between repo/personal agent rules and EOS invariants",
+    )
+    cr.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    cr.add_argument("--strict", action="store_true", help="exit 1 on warnings as well as errors")
+    cr.add_argument("--include-global", dest="include_global", action="store_true", help="also scan personal global IDE rule files (~/.gemini, ~/.claude, ~/.codex, ~/.cursor)")
+    cr.add_argument("--extra-file", dest="extra_files", action="append", default=[], help="additional rule file to scan (repeatable)")
+    cr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     return p
 
 
@@ -8047,6 +8057,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
             return 0
+        if args.cmd == "check-rules":
+            import eos_rules_lint as _eos_rules_lint
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            report = _eos_rules_lint.lint_repo_rules(
+                repo_root,
+                include_global=bool(args.include_global),
+                extra_files=list(args.extra_files or []),
+            )
+            if args.as_json:
+                print(json.dumps(report, indent=2))
+            else:
+                print(_eos_rules_lint.format_lint_report(report))
+            if args.strict:
+                return 0 if report["strict_ok"] else 1
+            return 0 if report["ok"] else 1
         if args.cmd == "mcp":
             import eos_mcp as _eos_mcp
 

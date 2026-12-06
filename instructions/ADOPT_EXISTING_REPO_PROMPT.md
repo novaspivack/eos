@@ -27,7 +27,7 @@ Follow this exact 3-phase process and STOP after Phase 2 to get my approval befo
    - Open GitHub Issues / Milestones / PRs (if `gh` CLI is authenticated and available; skip gracefully if not)
    - Active feature branches or obvious `TODO`/`FIXME` hotspots if relevant
    - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`) and any configured external agentic memory tools or trackers (e.g., `TODO.md` tracking rules, Mem0/Letta/Notion/Obsidian memory instructions)
-3. **Audit for Rule Conflicts & Memory Overlap:** Compare existing agent instructions against `eos/EOS_AGENT_RULES.md` and note any contradictions or ambiguities (e.g., competing task trackers, in-place edits to `DECISIONS.md`, bypassing `claim`/`owns_paths`, `git add -A` in multi-agent workflows, or duplicating live repo state into an external agentic memory).
+3. **Audit for Rule Conflicts & Memory Overlap:** Run `eos/epic.py check-rules` (read-only) and semantically compare existing agent instructions against `eos/EOS_AGENT_RULES.md`, noting any contradictions or ambiguities (e.g., incompatible card/spec numbering, competing task trackers, in-place edits to `DECISIONS.md`, bypassing `claim`/`owns_paths`, `git add -A` in multi-agent workflows, or duplicating live repo state into an external agentic memory).
 4. **Do NOT move, rename, or rewrite any existing docs, rules, or code.**
 
 ### Phase 2 — Propose an EOS Adoption Map (STOP & ASK MY APPROVAL)

@@ -379,7 +379,7 @@ EOS never silently overwrites or deletes your existing `AGENTS.md`, `CLAUDE.md`,
 
 - **Cards & Decisions inside `_eos/`** always follow EOS's mechanical schema (`S1-01`, `BUG-04`, `D-YYYYMMDD-NN`, append-only `DECISIONS.md`) enforced by `epic.py validate --strict`.
 - **Legacy PRDs, RFCs, and ADRs** can stay right where they are (`spec: ["docs/rfcs/auth.md"]`) — zero forced renames. For *new* epics and specs, EOS strongly recommends unique-keyed naming (`EPIC_<EEE>_<XXX>` + `<EEE>_<NNN>_<XXX>_<NAME>.md`) so parallel branches and agents never collide; if a repo's legacy naming lacks unique keys, agents flag the collision risk and recommend adopting unique suffixes for new work.
-- **Whenever an agent detects a rule conflict** (on adoption or ongoing — e.g., tracking checkboxes in `TODO.md`, rewriting `DECISIONS.md` in place, bypassing `claim`/`owns_paths`, or mirroring live state to external memory), it surfaces the exact clash with a **recommended resolution** and asks for your approval before editing either rule file.
+- **Whenever an agent detects a rule conflict** (on adoption or ongoing — e.g., tracking checkboxes in `TODO.md`, rewriting `DECISIONS.md` in place, bypassing `claim`/`owns_paths`, or mirroring live state to external memory), it surfaces the exact clash with a **recommended resolution** and asks for your approval before editing either rule file. You can also run the built-in read-only heuristic linter anytime via `eos/epic.py check-rules` (add `--strict` for CI or `--include-global` to scan personal IDE rules too). See the full [Rules Deep Dive & Conflict Linter Handbook](handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md).
 
 ---
 
@@ -448,4 +448,4 @@ You don't have to rename or rewrite any existing documentation:
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 11 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 12 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
