@@ -1,13 +1,13 @@
 ---
 id: EPIC_010_LEN
 title: "Large-Scale Lean 4 Proof Swarm Module (modules/lean)"
-status: active
+status: complete
 scope: "Interface-first locked Lean 4 decomposition, pure-stdlib import/declaration DAG card sync (lean_dag.py), static+lake anti-vacuity/axiom/dead-branch proof auditor (lean_audit.py), Lakefile trap scanning, fast-prover/smart-reviewer pipeline, and handbook."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

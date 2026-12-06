@@ -1,13 +1,13 @@
 ---
 id: EPIC_011_COM
 title: "Community Swarm Applications, Proof-of-Possession Onboarding & Public Progress Export API"
-status: active
+status: complete
 scope: "Opt-in community application queue (GitHub handle, SSH proof-of-possession, machine specs, Leader accept/decline/kick & member leave), strict allowlist-only public-status.json export, and Community Portal handbook."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

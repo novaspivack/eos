@@ -1,13 +1,13 @@
 ---
 id: EPIC_014_ORC
 title: "Metaswarm Master Orchestrator, Monotonic Policy Engine & Recursive Escalation Tree"
-status: active
+status: complete
 scope: "Metaswarm Master Orchestrator, Monotonic Policy Engine & Recursive Escalation Tree (replace with one line: what this epic is the authority for)"
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

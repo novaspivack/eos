@@ -1,13 +1,13 @@
 ---
 id: EPIC_009_MOD
 title: "Composable Optional Modules: experiments (AutoResearch), releases, and ops (CRM + PII Guard)"
-status: active
+status: complete
 scope: "Ship 3 opt-in zero-dep modules under modules/ (experiments with Karpathy AutoResearch ratchet, releases with changelog & postmortems, ops with CRM cadence & PII-commit guard), trusted module installer, AST isolation ratchets, and handbooks."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

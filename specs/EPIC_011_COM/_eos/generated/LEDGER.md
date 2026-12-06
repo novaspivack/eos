@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 011_000_COM_MASTER_ORCHESTRATION | 011_000_COM_MASTER_ORCHESTRATION: 0 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
+| 011_000_COM_MASTER_ORCHESTRATION | 011_000_COM_MASTER_ORCHESTRATION: 4 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
 
 ## Cards
 
@@ -24,12 +24,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Build framework/eos_community.py & CLI (apply/applications/accept/decline/leave) | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Build allowlist-only site export-public JSON & zero-CDN embeddable widget bundle | todo | — | — | — | — | S1-01 |
+| [S1-01](../work/S1-01.md) | Build framework/eos_community.py & CLI (apply/applications/accept/decline/leave) | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Build allowlist-only site export-public JSON & zero-CDN embeddable widget bundle | done | — | — | — | — | S1-01 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add security, DoS, SSH-binding & zero-PII export tests (test_community_swarms.py) | todo | — | — | — | — | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Write Community Swarms & Public Portal API Handbook | todo | — | — | — | — | S1-01, S1-02 |
+| [S2-01](../work/S2-01.md) | Add security, DoS, SSH-binding & zero-PII export tests (test_community_swarms.py) | done | — | — | — | — | S1-01, S1-02 |
+| [S2-02](../work/S2-02.md) | Write Community Swarms & Public Portal API Handbook | done | — | — | — | — | S1-01, S1-02 |

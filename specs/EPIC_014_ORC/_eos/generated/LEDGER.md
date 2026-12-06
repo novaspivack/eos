@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 014_000_ORC_MASTER_ORCHESTRATION | 014_000_ORC_MASTER_ORCHESTRATION: 0 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
+| 014_000_ORC_MASTER_ORCHESTRATION | 014_000_ORC_MASTER_ORCHESTRATION: 4 of 4 done | — | — | S1-01, S1-02, S2-01, S2-02 |
 
 ## Cards
 
@@ -24,12 +24,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Build framework/eos_orchestrator.py policy engine, watchdog tick, adjudication & recursive escalation tree | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Wire Master Orchestrator watchdog, adjudication & skeptic MCP tools and prompts into eos_mcp.py | todo | — | — | — | — | S1-01 |
+| [S1-01](../work/S1-01.md) | Build framework/eos_orchestrator.py policy engine, watchdog tick, adjudication & recursive escalation tree | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Wire Master Orchestrator watchdog, adjudication & skeptic MCP tools and prompts into eos_mcp.py | done | — | — | — | — | S1-01 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add unit & adversarial security tests for Master Orchestrator, policy ceilings & escalation trees | todo | — | — | — | — | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Author Metaswarm Master Orchestrator Handbook and sync FAQ, handbooks, README & Assistant Knowledge | todo | — | — | — | — | S2-01 |
+| [S2-01](../work/S2-01.md) | Add unit & adversarial security tests for Master Orchestrator, policy ceilings & escalation trees | done | — | — | — | — | S1-01, S1-02 |
+| [S2-02](../work/S2-02.md) | Author Metaswarm Master Orchestrator Handbook and sync FAQ, handbooks, README & Assistant Knowledge | done | — | — | — | — | S2-01 |
