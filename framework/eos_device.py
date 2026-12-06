@@ -45,6 +45,23 @@ RESOURCE_SCHEMA_KEYS = {
 }
 
 DEFAULT_TTL_SECONDS = 86400
+USAGE_LEDGER_RETENTION_SECONDS = 7 * 86400
+ROLLING_USAGE_WINDOW_SECONDS = 86400
+CONTRIBUTION_QUOTA_KEYS: tuple[str, ...] = (
+    "max_concurrent_agents",
+    "max_subagents_per_card",
+    "max_cards_per_day",
+    "max_daily_tokens",
+    "max_daily_cost_usd",
+)
+JOINER_DEFAULT_DEVICE_CAPS: dict[str, Any] = {
+    "max_tier": "standard",
+    "gpu": {"available": False},
+    "docker_available": False,
+    "max_concurrent_agents": 1,
+    "max_subagents_per_card": 2,
+    "max_cards_per_day": 5,
+}
 _TIER_ORDER = {
     "light": 0,
     "standard": 1,
@@ -77,6 +94,43 @@ class CapacityExceededError(RuntimeError):
         super().__init__(message)
 
 
+class QuotaExceededError(RuntimeError):
+    """Raised when claiming a card would exceed local SETI@home contribution quotas."""
+
+    def __init__(
+        self,
+        first: list[str] | str = "",
+        second: list[str] | None = None,
+        *,
+        card_id: str = "",
+        profile: dict[str, Any] | None = None,
+        usage: dict[str, Any] | None = None,
+    ) -> None:
+        if second is not None:
+            resolved_card_id = str(first or "").strip()
+            resolved_reasons = list(second)
+        elif isinstance(first, (list, tuple)):
+            resolved_card_id = str(card_id or "").strip()
+            resolved_reasons = [str(r) for r in first]
+        else:
+            resolved_card_id = str(card_id or "").strip()
+            resolved_reasons = [str(first)] if first else []
+
+        self.card_id = resolved_card_id
+        self.reasons = resolved_reasons
+        self.profile = dict(profile) if profile is not None else {}
+        self.usage = dict(usage) if usage is not None else {}
+        detail = "; ".join(self.reasons) if self.reasons else "local contribution quota exceeded"
+        target = f" for card {self.card_id!r}" if self.card_id else ""
+        message = (
+            f"Local contribution quota exceeded{target}: {detail}. "
+            "Pass --override-quota interactively (human override only), "
+            "wait for the rolling 24h window to advance, or update "
+            ".eos-local/device_profile.json."
+        )
+        super().__init__(message)
+
+
 def global_profile_path() -> Path:
     """Return the user-global device profile path (``~/.eos/device_profile.json``)."""
     return Path.home() / ".eos" / "device_profile.json"
@@ -85,6 +139,11 @@ def global_profile_path() -> Path:
 def local_profile_path(repo_root: Path | str) -> Path:
     """Return the gitignored per-repo override path (``.eos-local/device_profile.json``)."""
     return Path(repo_root) / ".eos-local" / "device_profile.json"
+
+
+def usage_ledger_path(repo_root: Path | str) -> Path:
+    """Return the gitignored rolling 24h usage ledger path (``.eos-local/usage_ledger.json``)."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "usage_ledger.json"
 
 
 def _is_non_negative_number(value: Any) -> bool:
@@ -435,6 +494,12 @@ def _is_cache_fresh(profile: dict[str, Any], path: Path, ttl_seconds: int) -> bo
     return age < float(ttl_seconds)
 
 
+def _ensure_quota_defaults(profile: dict[str, Any]) -> dict[str, Any]:
+    for qk in CONTRIBUTION_QUOTA_KEYS:
+        profile.setdefault(qk, None)
+    return profile
+
+
 def _merge_profiles(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = dict(base)
     for key, val in override.items():
@@ -444,7 +509,7 @@ def _merge_profiles(base: dict[str, Any], override: dict[str, Any]) -> dict[str,
             merged[key] = val
     if "max_tier" not in merged or merged["max_tier"] is None:
         merged["max_tier"] = "unrestricted"
-    return merged
+    return _ensure_quota_defaults(merged)
 
 
 def load_detected_device_profile(
@@ -470,13 +535,58 @@ def load_detected_device_profile(
 
     if "max_tier" not in base or base["max_tier"] is None:
         base["max_tier"] = "unrestricted"
-    return base
+    return _ensure_quota_defaults(base)
 
 
 def load_local_device_overrides(repo_root: Path | str) -> dict[str, Any]:
     """Read gitignored per-repo capacity overrides from ``.eos-local/device_profile.json``."""
     data = _read_json_dict(local_profile_path(repo_root))
     return dict(data) if data else {}
+
+
+def _parse_optional_positive_int(raw: Any, field_name: str) -> int | None:
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        return None
+    if isinstance(raw, bool):
+        raise ValueError(f"{field_name} must be a positive integer (>= 1).")
+    if isinstance(raw, int):
+        if raw < 1:
+            raise ValueError(f"{field_name} must be a positive integer (>= 1).")
+        return raw
+    if isinstance(raw, float):
+        if not math.isfinite(raw) or not raw.is_integer() or int(raw) < 1:
+            raise ValueError(f"{field_name} must be a positive integer (>= 1).")
+        return int(raw)
+    if isinstance(raw, str):
+        s = raw.strip()
+        try:
+            val = int(s)
+        except ValueError:
+            try:
+                fval = float(s)
+            except ValueError as exc:
+                raise ValueError(f"{field_name} must be a positive integer (>= 1).") from exc
+            if not math.isfinite(fval) or not fval.is_integer() or int(fval) < 1:
+                raise ValueError(f"{field_name} must be a positive integer (>= 1).")
+            return int(fval)
+        if val < 1:
+            raise ValueError(f"{field_name} must be a positive integer (>= 1).")
+        return val
+    raise ValueError(f"{field_name} must be a positive integer (>= 1).")
+
+
+def _parse_optional_positive_float(raw: Any, field_name: str) -> float | None:
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        return None
+    if isinstance(raw, bool):
+        raise ValueError(f"{field_name} must be a positive finite number (> 0).")
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be a positive finite number (> 0).") from exc
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError(f"{field_name} must be greater than 0.")
+    return val
 
 
 def save_local_device_overrides(
@@ -562,8 +672,48 @@ def save_local_device_overrides(
             raise ValueError("docker_available must be a boolean.")
         clean["docker_available"] = overrides["docker_available"]
 
+    for int_field in (
+        "max_concurrent_agents",
+        "max_subagents_per_card",
+        "max_cards_per_day",
+        "max_daily_tokens",
+    ):
+        if int_field in overrides:
+            parsed_int = _parse_optional_positive_int(overrides[int_field], int_field)
+            if parsed_int is not None:
+                clean[int_field] = parsed_int
+
+    if "max_daily_cost_usd" in overrides:
+        parsed_cost = _parse_optional_positive_float(overrides["max_daily_cost_usd"], "max_daily_cost_usd")
+        if parsed_cost is not None:
+            clean["max_daily_cost_usd"] = parsed_cost
+
     save_device_profile(clean, lpath)
     return clean
+
+
+def apply_joiner_default_device_caps(repo_root: Path | str) -> dict[str, Any]:
+    """Write conservative joiner device & quota caps if ``.eos-local/device_profile.json`` is absent or ``{}``."""
+    lpath = local_profile_path(repo_root)
+    if lpath.is_file():
+        raw_text = lpath.read_text(encoding="utf-8", errors="replace").strip()
+        if raw_text:
+            existing = _read_json_dict(lpath)
+            if existing is None:
+                raise ValueError(f"Invalid JSON in {lpath}")
+            if existing:
+                return dict(existing)
+
+    caps: dict[str, Any] = {
+        "max_tier": "standard",
+        "gpu": {"available": False},
+        "docker_available": False,
+        "max_concurrent_agents": 1,
+        "max_subagents_per_card": 2,
+        "max_cards_per_day": 5,
+    }
+    save_device_profile(caps, lpath)
+    return caps
 
 
 def load_effective_device_profile(
@@ -587,7 +737,214 @@ def load_effective_device_profile(
         if local_override:
             base = _merge_profiles(base, local_override)
 
-    return base
+    return _ensure_quota_defaults(base)
+
+
+def _write_ledger_atomically(path: Path, ledger: dict[str, Any]) -> None:
+    payload = json.dumps(ledger, indent=2, sort_keys=True) + "\n"
+    write_kwargs: dict[str, Any] = {}
+    if "mode" in inspect.signature(atomic_write_text).parameters:
+        write_kwargs["mode"] = 0o600
+    atomic_write_text(path, payload, **write_kwargs)
+    if "mode" not in write_kwargs:
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+
+def _event_epoch(event: dict[str, Any]) -> float | None:
+    epoch = event.get("ts_epoch")
+    if not isinstance(epoch, bool) and isinstance(epoch, (int, float)) and math.isfinite(float(epoch)):
+        return float(epoch)
+    ts = event.get("ts")
+    if isinstance(ts, str) and ts.strip():
+        raw = ts.strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def load_usage_ledger(repo_root: Path | str) -> dict[str, Any]:
+    """Load ``.eos-local/usage_ledger.json`` (returns empty structure when absent)."""
+    path = usage_ledger_path(repo_root)
+    if not path.is_file():
+        return {"version": 1, "events": []}
+    raw = path.read_text(encoding="utf-8")
+    if not raw.strip():
+        return {"version": 1, "events": []}
+    try:
+        loaded = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in {path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise ValueError(f"Usage ledger {path} must be a JSON object, got {type(loaded).__name__}")
+    events = loaded.get("events")
+    if events is None:
+        events = []
+    elif not isinstance(events, list):
+        raise ValueError(f"Usage ledger {path} 'events' field must be a JSON list")
+    clean_events = [dict(ev) for ev in events if isinstance(ev, dict)]
+    return {
+        "version": int(loaded.get("version") or 1),
+        "events": clean_events,
+    }
+
+
+def reset_usage_ledger(repo_root: Path | str) -> dict[str, Any]:
+    """Atomically reset ``.eos-local/usage_ledger.json`` to an empty ledger with ``0o600`` (no deletion)."""
+    empty: dict[str, Any] = {"version": 1, "events": []}
+    _write_ledger_atomically(usage_ledger_path(repo_root), empty)
+    return {"version": 1, "events": []}
+
+
+def record_usage_event(
+    repo_root: Path | str,
+    *,
+    kind: str = "claim",
+    card_uid: str = "",
+    tokens: int = 0,
+    cost_usd: float = 0.0,
+    actor: str = "",
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Append a usage event to ``.eos-local/usage_ledger.json`` (0600) and prune events > 7 days old."""
+    if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+        raise ValueError("tokens must be a non-negative integer.")
+    if isinstance(cost_usd, bool) or not isinstance(cost_usd, (int, float)) or not math.isfinite(float(cost_usd)) or float(cost_usd) < 0.0:
+        raise ValueError("cost_usd must be a non-negative finite number.")
+
+    ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+    if not math.isfinite(ref_epoch):
+        raise ValueError("now_epoch must be finite.")
+
+    clean_kind = str(kind or "claim").strip() or "claim"
+    ts_iso = (
+        datetime.fromtimestamp(ref_epoch, tz=timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+    event: dict[str, Any] = {
+        "kind": clean_kind,
+        "card_uid": str(card_uid or "").strip(),
+        "tokens": int(tokens),
+        "cost_usd": float(cost_usd),
+        "actor": str(actor or "").strip(),
+        "ts": ts_iso,
+        "ts_epoch": ref_epoch,
+    }
+
+    ledger = load_usage_ledger(repo_root)
+    retention_cutoff = ref_epoch - float(USAGE_LEDGER_RETENTION_SECONDS)
+    kept: list[dict[str, Any]] = []
+    for ev in ledger.get("events") or []:
+        ev_ts = _event_epoch(ev)
+        if ev_ts is not None and ev_ts >= retention_cutoff:
+            kept.append(ev)
+    kept.append(event)
+
+    _write_ledger_atomically(
+        usage_ledger_path(repo_root),
+        {"version": int(ledger.get("version") or 1), "events": kept},
+    )
+    return event
+
+
+def summarize_rolling_24h_usage(
+    repo_root: Path | str,
+    *,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Return rolling 24-hour claim, token, cost, and event totals from ``.eos-local/usage_ledger.json``."""
+    ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+    cutoff = ref_epoch - float(ROLLING_USAGE_WINDOW_SECONDS)
+    ledger = load_usage_ledger(repo_root)
+
+    claims_24h = 0
+    tokens_24h = 0
+    cost_usd_24h = 0.0
+    events_24h = 0
+
+    for ev in ledger.get("events") or []:
+        ev_ts = _event_epoch(ev)
+        if ev_ts is None or ev_ts < cutoff:
+            continue
+        events_24h += 1
+        ev_kind = str(ev.get("kind") or "claim").strip().lower()
+        if ev_kind == "claim":
+            claims_24h += 1
+        raw_tok = ev.get("tokens")
+        if not isinstance(raw_tok, bool) and isinstance(raw_tok, int) and raw_tok > 0:
+            tokens_24h += raw_tok
+        raw_cost = ev.get("cost_usd")
+        if not isinstance(raw_cost, bool) and isinstance(raw_cost, (int, float)) and math.isfinite(float(raw_cost)) and float(raw_cost) > 0.0:
+            cost_usd_24h += float(raw_cost)
+
+    return {
+        "claims_24h": claims_24h,
+        "tokens_24h": tokens_24h,
+        "cost_usd_24h": round(cost_usd_24h, 6),
+        "events_24h": events_24h,
+    }
+
+
+def check_contribution_quotas(
+    repo_root: Path | str,
+    profile: dict[str, Any] | None,
+    *,
+    active_local_claims: int = 0,
+) -> tuple[bool, list[str]]:
+    """Check local SETI@home contribution quotas against ``profile`` and rolling 24h usage."""
+    if not isinstance(profile, dict):
+        return (True, [])
+
+    max_agents = profile.get("max_concurrent_agents")
+    max_cards = profile.get("max_cards_per_day")
+    max_tokens = profile.get("max_daily_tokens")
+    max_cost = profile.get("max_daily_cost_usd")
+
+    if max_agents is None and max_cards is None and max_tokens is None and max_cost is None:
+        return (True, [])
+
+    reasons: list[str] = []
+
+    if max_agents is not None and not isinstance(max_agents, bool):
+        limit_agents = int(max_agents)
+        if active_local_claims >= limit_agents:
+            reasons.append(
+                f"active local claims ({active_local_claims}) reached max_concurrent_agents ({limit_agents})"
+            )
+
+    if max_cards is not None or max_tokens is not None or max_cost is not None:
+        summary = summarize_rolling_24h_usage(repo_root)
+        if max_cards is not None and not isinstance(max_cards, bool):
+            limit_cards = int(max_cards)
+            if summary["claims_24h"] >= limit_cards:
+                reasons.append(
+                    f"rolling 24h claims ({summary['claims_24h']}) reached max_cards_per_day ({limit_cards})"
+                )
+        if max_tokens is not None and not isinstance(max_tokens, bool):
+            limit_tokens = int(max_tokens)
+            if summary["tokens_24h"] >= limit_tokens:
+                reasons.append(
+                    f"rolling 24h tokens ({summary['tokens_24h']}) reached max_daily_tokens ({limit_tokens})"
+                )
+        if max_cost is not None and not isinstance(max_cost, bool):
+            limit_cost = float(max_cost)
+            if summary["cost_usd_24h"] >= limit_cost:
+                reasons.append(
+                    f"rolling 24h cost (${summary['cost_usd_24h']:g}) reached max_daily_cost_usd (${limit_cost:g})"
+                )
+
+    return (len(reasons) == 0, reasons)
 
 
 def check_card_capacity(
@@ -719,6 +1076,17 @@ def format_device_profile(profile: dict[str, Any]) -> str:
     else:
         docker_line = "not probed"
 
+    max_agents = profile.get("max_concurrent_agents")
+    max_subagents = profile.get("max_subagents_per_card")
+    max_cards = profile.get("max_cards_per_day")
+    max_tokens = profile.get("max_daily_tokens")
+    max_cost = profile.get("max_daily_cost_usd")
+    if max_cost is not None:
+        cost_f = float(max_cost)
+        cost_line = f"${cost_f:.2f}" if cost_f >= 0.01 and round(cost_f, 2) == cost_f else f"${cost_f:g}"
+    else:
+        cost_line = "unlimited"
+
     lines = [
         f"Device Capacity Profile ({hostname} — {plat})",
         f"  max_tier:     {max_tier}",
@@ -727,26 +1095,43 @@ def format_device_profile(profile: dict[str, Any]) -> str:
         f"  disk_free_gb: {f'{disk_gb} GB' if disk_gb is not None else 'unknown'}",
         f"  gpu:          {gpu_line}",
         f"  docker:       {docker_line}",
+        f"  max_concurrent_agents: {max_agents if max_agents is not None else 'unlimited'}",
+        f"  max_subagents_per_card: {max_subagents if max_subagents is not None else 'unlimited'}",
+        f"  max_cards_per_day:     {max_cards if max_cards is not None else 'unlimited'}",
+        f"  max_daily_tokens:      {max_tokens if max_tokens is not None else 'unlimited'}",
+        f"  max_daily_cost_usd:    {cost_line}",
         f"  detected_at:  {detected_at}",
     ]
     return "\n".join(lines)
 
 
 __all__ = [
+    "CONTRIBUTION_QUOTA_KEYS",
     "CapacityExceededError",
     "DEFAULT_TTL_SECONDS",
+    "JOINER_DEFAULT_DEVICE_CAPS",
     "MAX_TIER_CHOICES",
+    "QuotaExceededError",
     "RESOURCE_SCHEMA_KEYS",
+    "ROLLING_USAGE_WINDOW_SECONDS",
+    "USAGE_LEDGER_RETENTION_SECONDS",
     "VALID_RESOURCE_TIERS",
+    "apply_joiner_default_device_caps",
     "check_card_capacity",
+    "check_contribution_quotas",
     "detect_device_profile",
     "format_device_profile",
     "global_profile_path",
     "load_detected_device_profile",
     "load_effective_device_profile",
     "load_local_device_overrides",
+    "load_usage_ledger",
     "local_profile_path",
+    "record_usage_event",
+    "reset_usage_ledger",
     "save_device_profile",
     "save_local_device_overrides",
+    "summarize_rolling_24h_usage",
+    "usage_ledger_path",
     "validate_card_resources",
 ]

@@ -701,7 +701,14 @@ def check_peer_card_safety(
         s = str(raw_p or "").strip()
         if not s:
             continue
-        if s.startswith("/") or s.startswith("~") or ".." in Path(s).parts:
+        norm_s = eos_security._normalize_rel_path(s)
+        if (
+            s.startswith("/")
+            or s.startswith("\\")
+            or s.startswith("~")
+            or ".." in Path(s).parts
+            or ".." in norm_s.split("/")
+        ):
             protected_hits.append(f"owns_paths escapes repository boundary ({s!r})")
             continue
         for pat in eff_protected:

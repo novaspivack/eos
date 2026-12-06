@@ -26,9 +26,22 @@ except ImportError:  # pragma: no cover - package-relative fallback
 DEFAULT_PROTECTED_PATHS: tuple[str, ...] = (
     "eos/**",
     ".github/**",
+    ".git/**",
     "AGENTS.md",
     "CLAUDE.md",
-    ".cursor/rules/**",
+    "GEMINI.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".cursor/**",
+    ".vscode/**",
+    ".devcontainer/**",
+    ".mcp.json",
+    ".gemini/**",
+    ".claude/**",
+    ".codex/**",
+    ".env",
+    ".env.*",
 )
 
 TRUST_TIERS: tuple[str, ...] = (
@@ -95,6 +108,46 @@ _HIGH_RISK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "reverse-shell network redirection (/dev/tcp or nc -e)",
         re.compile(r"(?:/dev/tcp/|\bnc\b[^\n]{0,120}\s-e\s)", re.IGNORECASE),
+    ),
+    (
+        "AWS credentials directory reference (~/.aws)",
+        re.compile(r"(?:~|\$HOME|\$\{HOME\})?/\.aws(?:/|\b)"),
+    ),
+    (
+        "GnuPG keyring reference (~/.gnupg)",
+        re.compile(r"(?:~|\$HOME|\$\{HOME\})?/\.gnupg(?:/|\b)"),
+    ),
+    (
+        "Kubernetes config reference (~/.kube)",
+        re.compile(r"(?:~|\$HOME|\$\{HOME\})?/\.kube(?:/|\b)"),
+    ),
+    (
+        "macOS Keychain password lookup (security find-*-password)",
+        re.compile(r"\bsecurity\s+find-(?:generic|internet)-password\b", re.IGNORECASE),
+    ),
+    (
+        "privilege escalation command (sudo)",
+        re.compile(r"\bsudo[ \t]+", re.IGNORECASE),
+    ),
+    (
+        "macOS launchctl service manipulation (launchctl)",
+        re.compile(r"\blaunchctl\b", re.IGNORECASE),
+    ),
+    (
+        "scheduled job manipulation (crontab)",
+        re.compile(r"\bcrontab\b", re.IGNORECASE),
+    ),
+    (
+        "AppleScript host automation (osascript)",
+        re.compile(r"\bosascript\b", re.IGNORECASE),
+    ),
+    (
+        "sandbox bypass flag (BypassSandbox)",
+        re.compile(r"\bBypassSandbox\b", re.IGNORECASE),
+    ),
+    (
+        "agent permission bypass flag (--dangerously-skip-permissions)",
+        re.compile(r"--dangerously-skip-permissions\b", re.IGNORECASE),
     ),
 )
 
@@ -449,6 +502,10 @@ def is_card_approved(
     canonical_sha: str,
     *,
     actor_uid: str = "",
+    require_protected_approval: bool = False,
+    require_high_risk_approval: bool = False,
+    allow_protected_paths: bool = False,
+    allow_high_risk: bool = False,
 ) -> bool:
     """Return True iff ``card_uid`` has an explicit local approval matching ``canonical_sha``."""
     uid = str(card_uid or "").strip()
@@ -461,17 +518,31 @@ def is_card_approved(
     if not isinstance(rec, dict):
         return False
 
+    target_rec: dict[str, Any] | None = None
     if actor:
         by_actor = rec.get("by_actor")
         if isinstance(by_actor, dict) and by_actor:
             actor_rec = by_actor.get(actor)
-            return isinstance(actor_rec, dict) and actor_rec.get("canonical_sha") == sha
-        rec_actor = str(rec.get("actor_uid") or "").strip()
-        if rec_actor and rec_actor != actor:
-            return False
-        return rec.get("canonical_sha") == sha
+            if isinstance(actor_rec, dict) and actor_rec.get("canonical_sha") == sha:
+                target_rec = actor_rec
+        else:
+            rec_actor = str(rec.get("actor_uid") or "").strip()
+            if (not rec_actor or rec_actor == actor) and rec.get("canonical_sha") == sha:
+                target_rec = rec
+    else:
+        if rec.get("canonical_sha") == sha:
+            target_rec = rec
 
-    return rec.get("canonical_sha") == sha
+    if target_rec is None:
+        return False
+
+    need_protected = bool(require_protected_approval or allow_protected_paths)
+    need_high_risk = bool(require_high_risk_approval or allow_high_risk)
+    if need_protected and not bool(target_rec.get("allow_protected_paths")):
+        return False
+    if need_high_risk and not bool(target_rec.get("allow_high_risk")):
+        return False
+    return True
 
 
 def record_card_approval(
@@ -481,6 +552,8 @@ def record_card_approval(
     *,
     approved_by: str = "",
     actor_uid: str = "",
+    allow_protected_paths: bool = False,
+    allow_high_risk: bool = False,
 ) -> dict[str, Any]:
     """Atomically persist a local approval for ``(card_uid, canonical_sha)`` with mode ``0o600``."""
     uid = str(card_uid or "").strip()
@@ -492,6 +565,8 @@ def record_card_approval(
 
     actor = str(actor_uid or "").strip()
     approver = str(approved_by or "").strip()
+    allow_prot = bool(allow_protected_paths)
+    allow_risk = bool(allow_high_risk)
     now = _utc_iso()
 
     data = load_local_approvals(repo_root)
@@ -503,6 +578,8 @@ def record_card_approval(
         "approved_by": approver,
         "actor_uid": actor,
         "approved_at": now,
+        "allow_protected_paths": allow_prot,
+        "allow_high_risk": allow_risk,
     }
     record: dict[str, Any] = {
         "card_uid": uid,
@@ -510,6 +587,8 @@ def record_card_approval(
         "approved_by": approver,
         "actor_uid": actor,
         "approved_at": now,
+        "allow_protected_paths": allow_prot,
+        "allow_high_risk": allow_risk,
         "by_actor": by_actor,
     }
     approvals[uid] = record
