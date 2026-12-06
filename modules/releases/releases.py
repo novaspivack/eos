@@ -92,8 +92,35 @@ def evaluate_release_gates(epic: Any, cards: dict[str, Any], rel_card: Any) -> d
     blockers: list[str] = []
     warnings: list[str] = []
 
+    epic_root_resolved = Path(epic.root).resolve()
+    other_epics_cards: list[tuple[Any, dict[str, Any]]] = []
+    epics_by_name: dict[str, tuple[Any, dict[str, Any]]] = {epic.name: (epic, cards)}
+    for other_ep in _repo_epics(epic):
+        if Path(other_ep.root).resolve() == epic_root_resolved:
+            continue
+        other_cards, _ = epic_mod.load_cards(other_ep)
+        other_epics_cards.append((other_ep, other_cards))
+        epics_by_name.setdefault(other_ep.name, (other_ep, other_cards))
+        epics_by_name.setdefault(Path(other_ep.root).name, (other_ep, other_cards))
+
     follow = epic_mod.moved_follow(epic, cards)
     for dep_id in rel_card.deps:
+        if "/" in dep_id:
+            target_ep_name, target_card_id = dep_id.split("/", 1)
+            target_entry = epics_by_name.get(target_ep_name)
+            if target_entry is None or target_card_id not in target_entry[1]:
+                blockers.append(f"unresolved depends_on {dep_id!r} (missing card)")
+                continue
+            dep_ep, dep_cards = target_entry
+            dep = dep_cards[target_card_id]
+            if dep.status == "moved":
+                eff = epic_mod.resolve_moved_to(dep_ep, dep.opt("moved_to"), dep.id).status
+                if eff is None or eff in epic_mod.OPEN_STATUSES:
+                    blockers.append(f"depends_on {dep_id} moved to {dep.opt('moved_to')} (unresolved)")
+            elif dep.status not in ("done", "dropped"):
+                blockers.append(f"unresolved depends_on {dep_id} (status={dep.status})")
+            continue
+
         if dep_id not in cards:
             blockers.append(f"unresolved depends_on {dep_id!r} (missing card)")
             continue
@@ -126,10 +153,7 @@ def evaluate_release_gates(epic: Any, cards: dict[str, Any], rel_card: Any) -> d
             sev = c.meta.get("incident_severity") or c.meta.get("severity")
             open_incs.append(f"{c.id} ({sev}, {c.status})")
 
-    for other_ep in _repo_epics(epic):
-        if Path(other_ep.root).resolve() == Path(epic.root).resolve():
-            continue
-        other_cards, _ = epic_mod.load_cards(other_ep)
+    for other_ep, other_cards in other_epics_cards:
         for c in other_cards.values():
             if (other_ep.name, c.id) in seen_cards:
                 continue
@@ -186,17 +210,25 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
                     )
 
 
+def _validate_git_ref(ref: str) -> str:
+    clean = str(ref or "").strip()
+    if not clean or clean.startswith("-") or any(ch.isspace() for ch in clean) or "\x00" in clean:
+        raise epic_mod.EosError(f"Invalid git ref/tag {ref!r}")
+    return clean
+
+
 def _git_changed_files_since(repo_root: Path, since_ref: str) -> set[str]:
+    clean_ref = _validate_git_ref(since_ref)
     verify = subprocess.run(
-        ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet", f"{since_ref}^{{commit}}"],
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet", f"{clean_ref}^{{commit}}"],
         capture_output=True,
         text=True,
         check=False,
     )
     if verify.returncode != 0:
-        raise epic_mod.EosError(f"Git ref/tag {since_ref!r} not found in {repo_root}")
+        raise epic_mod.EosError(f"Git ref/tag {clean_ref!r} not found in {repo_root}")
     proc = subprocess.run(
-        ["git", "-C", str(repo_root), "diff", "--name-only", f"{since_ref}..HEAD"],
+        ["git", "-C", str(repo_root), "diff", "--name-only", f"{clean_ref}..HEAD", "--"],
         capture_output=True,
         text=True,
         check=False,
@@ -224,8 +256,9 @@ def _git_changed_files_since(repo_root: Path, since_ref: str) -> set[str]:
 
 
 def _git_tag_date(repo_root: Path, ref: str) -> str | None:
+    clean_ref = _validate_git_ref(ref)
     proc = subprocess.run(
-        ["git", "-C", str(repo_root), "log", "-1", "--format=%cs", ref],
+        ["git", "-C", str(repo_root), "log", "-1", "--format=%cs", clean_ref, "--"],
         capture_output=True,
         text=True,
         check=False,
