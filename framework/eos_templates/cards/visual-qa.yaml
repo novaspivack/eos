@@ -1,0 +1,16 @@
+name: visual-qa
+title: "Live Chrome Visual QA (1440x900 @2x): {{surface}}"
+description: "Headless Chrome Light & Dark mode visual verification with zero console errors and zero CDN URLs."
+stage: S2
+kind: task
+tags: [visual-qa, ui]
+vars:
+  surface: "Dashboard Views"
+scope: |
+  Visually verify {{surface}} in live Chrome at 1440x900 @2x across both Light and Dark themes:
+  1. Check layout alignment, overflow, contrast, responsive breakpoints, and interactive controls.
+  2. Assert zero browser console errors, zero uncaught page errors, and zero external CDN requests.
+  3. Inspect rendered screenshots directly and fix any visual defects.
+acceptance: |
+  All target views captured and inspected at 1440x900 @2x in Light & Dark mode with zero console errors and zero layout defects.
+key_facts: "Template: visual-qa"

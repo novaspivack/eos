@@ -1,0 +1,16 @@
+name: cold-eye-align
+title: "Cold-Eye Walkthrough & Spec-vs-Code Align Audit: {{milestone}}"
+description: "Fresh-context read-only audit from tracked docs + live surface and alignment verification against specs & DECISIONS.md."
+stage: S2
+kind: task
+tags: [cold-eye, align, audit]
+vars:
+  milestone: "Milestone Gate"
+scope: |
+  Run an independent Cold-Eye + Align audit before closing {{milestone}}:
+  1. Cold-Eye: walk through tracked README/docs and live CLI/UI as a first-time engineer/user.
+  2. Align: compare implemented code/config line-by-line against owning specs, acceptance criteria, and DECISIONS.md.
+  3. Fix every discovered defect and add regression tests.
+acceptance: |
+  Cold-Eye and Align audits completed with zero unresolved P0/P1 findings and VERIFICATION.md updated.
+key_facts: "Template: cold-eye-align"

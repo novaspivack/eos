@@ -1,0 +1,16 @@
+name: lean-audit
+title: "Lean 4 Soundness, Anti-Vacuity & Load-Bearing Audit: {{target}}"
+description: "Smart-reviewer audit verifying #print axioms, anti-vacuity, signature lock, and load-bearing reachability."
+stage: S3
+kind: task
+tags: [lean, audit, smart-reviewer]
+vars:
+  target: "GoalTheorem"
+scope: |
+  Audit Lean 4 proofs for `{{target}}` via `epic.py lean audit`:
+  1. Verify zero `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `@[implemented_by]`, `@[extern]`, or `Lean.ofReduceBool`.
+  2. Check `#print axioms {{target}}` is a subset of `{propext, Classical.choice, Quot.sound}`.
+  3. Verify zero vacuous/tautological statements (`False -> P`, contradictory hypotheses) and prune dead branches via `epic.py lean prune`.
+acceptance: |
+  `epic.py lean audit` passes cleanly for `{{target}}` with standard axioms only, zero vacuity warnings, and load-bearing graph verified.
+key_facts: "Template: lean-audit ({{target}})"

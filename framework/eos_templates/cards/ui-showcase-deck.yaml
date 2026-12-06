@@ -1,0 +1,13 @@
+name: ui-showcase-deck
+title: "Build Optional Zero-CDN UI Highlight Deck: {{feature}}"
+description: "Opt-in visual evolution slide deck via `epic.py showcase build` (keyboard nav, lightbox, dark/light toggle)."
+stage: S3
+kind: task
+tags: [showcase, ui, optional]
+vars:
+  feature: "UI Milestone"
+scope: |
+  Capture verified UI screenshots for {{feature}} and build a self-contained zero-CDN Highlight Deck via `epic.py showcase build --epic <EPIC_DIR>`.
+acceptance: |
+  Self-contained zero-CDN HTML Highlight Deck generated with verified screenshots, captions, card IDs, and strict XSS escaping.
+key_facts: "Template: ui-showcase-deck (opt-in for UI epics)"

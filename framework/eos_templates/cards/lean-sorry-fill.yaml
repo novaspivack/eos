@@ -1,0 +1,17 @@
+name: lean-sorry-fill
+title: "Lean 4 Leaf Proof Fill: {{lemma_name}}"
+description: "Disjoint leaf proof card importing only frozen interfaces (*Defs.lean / *Stmt.lean) with exclusive owns_paths."
+stage: S2
+kind: task
+tags: [lean, proof, fast-prover]
+vars:
+  lemma_name: "TargetLemma"
+  lean_file: "Proofs/TargetLemma.lean"
+scope: |
+  Prove `{{lemma_name}}` inside `{{lean_file}}` importing only frozen `*Defs.lean` / `*Stmt.lean` interfaces:
+  1. Do NOT modify any frozen interface or theorem signature under `lean.locked_paths`.
+  2. Discharge all `sorry` goals cleanly without introducing custom `axiom`, `admit`, `native_decide`, `unsafe`, or `@[extern]`.
+  3. Verify `lake build` compiles `{{lean_file}}` cleanly.
+acceptance: |
+  `{{lean_file}}` compiles with 0 sorry, 0 custom axioms, and untouched frozen interface files.
+key_facts: "Template: lean-sorry-fill ({{lean_file}})"

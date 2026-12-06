@@ -1,0 +1,15 @@
+name: human-gate
+title: "Human Review & Release Sign-Off Gate: {{gate_name}}"
+description: "Explicit human owner decision gate (sets awaiting: owner and question)."
+stage: S3
+kind: task
+tags: [human-gate, approval]
+awaiting: owner
+question: "Approve {{gate_name}} for release / next wave?"
+vars:
+  gate_name: "Milestone Gate"
+scope: |
+  Present verified evidence, audit summaries, and open tradeoffs for {{gate_name}} to the Project Owner for explicit sign-off.
+acceptance: |
+  Project Owner has reviewed evidence, recorded approval in DECISIONS.md (or answered awaiting question), and cleared awaiting.
+key_facts: "Template: human-gate (awaiting: owner)"

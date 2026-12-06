@@ -27,6 +27,7 @@ _FRAMEWORK_DIR = str(ROOT / "framework")
 if _FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, _FRAMEWORK_DIR)
 from eos_version import EOS_VERSION  # noqa: E402
+from eos_config import KNOWN_MODULES  # noqa: E402
 
 MANIFEST_FILENAME = "EOS_MANIFEST.json"
 DEFAULT_UPSTREAM_REPO = "novaspivack/eos"
@@ -51,12 +52,15 @@ _SCAN_SKIP_DIRS = frozenset({
 })
 
 # Optional modules: name -> folder under modules/ (installed to eos/modules/<name>/). Opt-in only.
-MODULES = {
-    "theory": "modules/theory",
-}
+# Derived directly from eos_config.KNOWN_MODULES so registry stays single-source-of-truth.
+MODULES = {name: f"modules/{name}" for name in KNOWN_MODULES}
 MODULE_POINTERS = {
     "theory": "Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and "
               "support/refutation chains) follows `eos/modules/theory/THEORY_RULES.md` (EOS optional module `theory`).",
+    "lean": "Large-scale Lean 4 proof swarm work follows `eos/modules/lean/LEAN_RULES.md` (EOS optional module `lean`).",
+    "experiments": "Benchmark & AutoResearch experiment ratchets follow `eos/modules/experiments/EXPERIMENTS_RULES.md` (EOS optional module `experiments`).",
+    "releases": "Release engineering & incident postmortems follow `eos/modules/releases/RELEASES_RULES.md` (EOS optional module `releases`).",
+    "ops": "Structured CRM & outreach operations follow `eos/modules/ops/OPS_RULES.md` (EOS optional module `ops`).",
 }
 
 PRESERVED_ON_UPGRADE = frozenset({
@@ -93,6 +97,8 @@ def _resolve_modules(modules) -> list[str]:
     for name in modules or ():
         if name not in MODULES:
             raise ValueError(f"Unknown module {name!r}; available: {', '.join(sorted(MODULES))}")
+        if not (ROOT / "modules" / name / "hooks.py").is_file():
+            raise ValueError(f"Module {name!r} is registered in KNOWN_MODULES but not present in {ROOT / 'modules' / name}")
         if name not in names:
             names.append(name)
     return names
@@ -100,6 +106,8 @@ def _resolve_modules(modules) -> list[str]:
 
 def _module_files(name: str):
     src = ROOT / 'modules' / name
+    if not src.is_dir():
+        return
     for source in sorted(src.rglob('*')):
         if '__pycache__' in source.parts or source.is_symlink() or not source.is_file():
             continue

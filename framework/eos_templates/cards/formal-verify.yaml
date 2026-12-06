@@ -1,0 +1,16 @@
+name: formal-verify
+title: "Formal Verification & AST Ratchets: {{target}}"
+description: "Surgical TLA+ / Lean 4 decision-matrix proofs, property-based fuzzing, and static AST CI ratchets."
+stage: S2
+kind: task
+tags: [formal-verification, security, invariants]
+vars:
+  target: "Core State Machine"
+scope: |
+  Formally verify critical invariants for {{target}}:
+  1. Model concurrent state transitions in TLA+ with both a failing *_Buggy.cfg and passing *_Fixed.cfg.
+  2. Auto-export finite policy/decision matrices to zero-sorry Lean 4 modules verified by `decide`.
+  3. Add static AST CI ratchets and stateful chaos fuzzing tests.
+acceptance: |
+  TLA+ fixed model passes (buggy model catches injected defect), Lean 4 proofs compile with 0 sorry / 0 axiom, and AST ratchets pass.
+key_facts: "Template: formal-verify"

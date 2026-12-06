@@ -1,0 +1,43 @@
+name: lean-proof-campaign
+title: "Large-Scale Lean 4 Proof Swarm Campaign"
+description: "Frozen interface lock -> lean_dag sync -> Parallel lean-sorry-fill leaves -> lean-audit reviewers -> Assembly & #print axioms gate."
+required_modules: [lean]
+vars:
+  goal_theorem: "MainTheorem"
+  namespace: "Proofs"
+cards:
+  - key: lock_interfaces
+    stage: S1
+    title: "Lock Frozen Lean 4 Interfaces (*Defs.lean & *Stmt.lean) for {{goal_theorem}}"
+    tags: [lean, interface-lock]
+    scope: "Finalize definitions and theorem statements for {{goal_theorem}} and lock paths under lean.locked_paths in eos_repo_config.yaml."
+    acceptance: "Frozen *Defs.lean and *Stmt.lean compile cleanly and are protected under lean.locked_paths."
+  - key: dag_sync
+    stage: S1
+    title: "Sync Lean 4 Proof DAG & Partition Leaf Cards ({{goal_theorem}})"
+    depends_on: [lock_interfaces]
+    tags: [lean, dag-sync]
+    scope: "Run `epic.py lean sync --goals {{goal_theorem}}` to generate disjoint leaf proof cards with exclusive owns_paths and exact depends_on edges."
+    acceptance: "Module and declaration DAGs are acyclic and leaf proof cards are synchronized."
+  - key: leaf_a
+    template: lean-sorry-fill
+    stage: S2
+    title: "Prove Leaf Partition A ({{namespace}} / {{goal_theorem}})"
+    depends_on: [dag_sync]
+  - key: leaf_b
+    template: lean-sorry-fill
+    stage: S2
+    title: "Prove Leaf Partition B ({{namespace}} / {{goal_theorem}})"
+    depends_on: [dag_sync]
+  - key: audit_leaves
+    template: lean-audit
+    stage: S3
+    title: "Audit Leaf Proofs & Prune Dead Branches ({{goal_theorem}})"
+    depends_on: [leaf_a, leaf_b]
+  - key: assembly_gate
+    stage: S3
+    title: "Assemble {{goal_theorem}} & Verify #print axioms Gate"
+    depends_on: [audit_leaves]
+    tags: [lean, assembly, axioms-gate]
+    scope: "Assemble audited leaf proofs in Assembly.lean, run sandboxed `lake build` and `#print axioms {{goal_theorem}}` asserting axioms subset of {propext, Classical.choice, Quot.sound}."
+    acceptance: "{{goal_theorem}} compiles cleanly with 0 sorry, standard axioms only, and full load-bearing audit pass."

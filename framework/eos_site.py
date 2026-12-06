@@ -18,6 +18,7 @@ import html
 import http.server
 import inspect
 import json
+import os
 import secrets
 import socketserver
 import threading
@@ -32,7 +33,53 @@ import eos_board
 import eos_chat_store
 import eos_config
 import eos_control
+try:
+    import eos_trust
+except ImportError:  # pragma: no cover
+    eos_trust = None  # type: ignore[assignment]
 import streams
+
+class LocalActorError(Exception):
+    """Raised when a POST body's actor handle mismatches local_handle in multi_user mode."""
+
+
+_DOC_FORBIDDEN_DIRS = frozenset({".git", ".eos-local", ".eos-board", ".eos-chat"})
+
+
+def _has_symlink_component(path: Path, *, stop_at: Path) -> bool:
+    """Return True if ``path`` or any ancestor below ``stop_at`` is a symlink."""
+    cur = path
+    while True:
+        try:
+            if cur.is_symlink():
+                return True
+        except OSError:
+            return True
+        if cur == stop_at or cur.parent == cur:
+            break
+        cur = cur.parent
+    return False
+
+
+def _is_forbidden_doc_path(rel_parts: tuple[str, ...]) -> bool:
+    for part in rel_parts:
+        low = part.lower()
+        if part in _DOC_FORBIDDEN_DIRS:
+            return True
+        if low == ".env" or low.startswith(".env."):
+            return True
+    return False
+
+
+def _extract_host_port(host_header: str) -> int | None:
+    raw = str(host_header or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(f"http://{raw}")
+        return parsed.port
+    except ValueError:
+        return None
 
 ASSETS_DIR = Path(__file__).resolve().parent / "site_assets"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -325,8 +372,31 @@ def create_live_server(
         *,
         keys: tuple[str, ...] = ("by", "by_handle", "from_agent", "author"),
     ) -> tuple[dict[str, Any], str]:
-        ident = eos_config.resolve_local_identity(resolved_root)
-        default_handle = str(ident.get("handle") or "").strip() or "owner"
+        eff_cfg = eos_config.load_repo_config(repo_root=resolved_root)
+        if not eff_cfg:
+            try:
+                eff_cfg = eos_config.load_config()
+            except Exception:
+                eff_cfg = {}
+        multi_user = eos_config.is_multi_user_mode(eff_cfg)
+        ident = eos_config.resolve_local_identity(resolved_root, eff_cfg)
+        local_handle = str(ident.get("handle") or "").strip()
+        if multi_user:
+            if not local_handle:
+                raise LocalActorError(
+                    "Local identity handle is not configured in multi_user mode; cannot execute control action."
+                )
+            if isinstance(body, dict):
+                for k in keys:
+                    val = str(body.get(k) or "").strip()
+                    if not val or val.lower() == "owner":
+                        continue
+                    if val.lower() != local_handle.lower():
+                        raise LocalActorError(
+                            f"Actor {val!r} does not match local identity {local_handle!r} in multi_user mode."
+                        )
+            return ident, local_handle
+        default_handle = local_handle or "owner"
         if isinstance(body, dict):
             for k in keys:
                 val = str(body.get(k) or "").strip()
@@ -645,11 +715,33 @@ def create_live_server(
                     },
                 )
                 return False
+            sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                self._send_json(
+                    403,
+                    {
+                        "error": "invalid_origin",
+                        "message": f"Cross-origin Sec-Fetch-Site ({sec_fetch_site!r}) refused.",
+                    },
+                )
+                return False
             origin = (self.headers.get("Origin") or "").strip()
             if origin:
                 parsed_o = urllib.parse.urlsplit(origin)
-                if parsed_o.hostname not in LOOPBACK_HOSTS:
+                if parsed_o.scheme not in ("http", "https") or parsed_o.hostname not in LOOPBACK_HOSTS:
                     self._send_json(403, {"error": "invalid_origin", "message": "Cross-origin requests are refused."})
+                    return False
+                host_port = _extract_host_port(self.headers.get("Host") or "")
+                expected_port = host_port if host_port is not None else int(self.server.server_address[1])
+                origin_port = parsed_o.port or (443 if parsed_o.scheme == "https" else 80)
+                if origin_port != expected_port:
+                    self._send_json(
+                        403,
+                        {
+                            "error": "invalid_origin",
+                            "message": f"Cross-port loopback Origin (port {origin_port} != {expected_port}) refused.",
+                        },
+                    )
                     return False
             return True
 
@@ -788,14 +880,21 @@ def create_live_server(
                         head_only=head_only,
                     )
                     return
+                if _has_symlink_component(target_path, stop_at=resolved_root):
+                    self._send_json(
+                        403,
+                        {"error": "forbidden_path", "message": "Symlink access is refused."},
+                        head_only=head_only,
+                    )
+                    return
                 try:
                     rel_parts = resolved_doc.relative_to(resolved_root).parts
                 except ValueError:
                     rel_parts = ()
-                if ".git" in rel_parts or ".eos-local" in rel_parts:
+                if _is_forbidden_doc_path(rel_parts):
                     self._send_json(
                         403,
-                        {"error": "forbidden_path", "message": "Access to internal path refused."},
+                        {"error": "forbidden_path", "message": "Access to internal or sensitive path refused."},
                         head_only=head_only,
                     )
                     return
@@ -976,10 +1075,25 @@ def create_live_server(
             self._dispatch(head_only=True)
 
         def do_POST(self) -> None:
+            try:
+                self._handle_post()
+            except LocalActorError as exc:
+                self._send_json(403, {"error": "forbidden", "reason": "actor_mismatch", "message": str(exc)})
+
+        def _handle_post(self) -> None:
             if not self._check_host():
                 return
             parsed = urllib.parse.urlsplit(self.path)
             if parsed.path == "/api/chat":
+                if not writable:
+                    self._send_json(
+                        405,
+                        {
+                            "error": "read_only_server",
+                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to use chat.",
+                        },
+                    )
+                    return
                 if not self._check_csrf():
                     return
                 body = self._read_json_body()
@@ -1005,6 +1119,15 @@ def create_live_server(
                 return
 
             if parsed.path == "/api/chat/new-phase":
+                if not writable:
+                    self._send_json(
+                        405,
+                        {
+                            "error": "read_only_server",
+                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to start a new chat phase.",
+                        },
+                    )
+                    return
                 if not self._check_csrf():
                     return
                 body = self._read_json_body()
@@ -1022,12 +1145,48 @@ def create_live_server(
                 return
 
             if parsed.path == "/api/settings":
+                if not writable:
+                    self._send_json(
+                        405,
+                        {
+                            "error": "read_only_server",
+                            "message": "Server is running read-only. Restart with `epic.py site serve --writable` to update settings.",
+                        },
+                    )
+                    return
                 if not self._check_csrf():
                     return
                 body = self._read_json_body()
                 if body is None:
                     return
                 scope = str(body.get("scope") or "global").strip().lower()
+                if scope == "global":
+                    eff_cfg = eos_config.load_repo_config(repo_root=resolved_root)
+                    team_cfg = eos_config.load_team_config(eff_cfg)
+                    local_ident = eos_config.resolve_local_identity(resolved_root, eff_cfg)
+                    trust_pol = (
+                        eos_trust.load_local_trust_policy(resolved_root)
+                        if eos_trust is not None
+                        else {}
+                    )
+                    is_joined = bool(trust_pol.get("joined_multi_user"))
+                    is_non_leader_mu = (
+                        team_cfg.get("mode") == "multi_user"
+                        and str(local_ident.get("role") or "").strip().lower() != "leader"
+                    )
+                    unverified_trusted_rt = (
+                        os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
+                        and not bool(trust_pol.get("repo_verified_ok"))
+                    )
+                    if is_joined or is_non_leader_mu or unverified_trusted_rt:
+                        self._send_json(
+                            403,
+                            {
+                                "error": "global_settings_blocked",
+                                "message": "Global ~/.eos/settings.json writes are blocked from joined or untrusted repository contexts; use scope='repo'.",
+                            },
+                        )
+                        return
                 try:
                     updated = eos_chat_store.save_settings(repo_root, body, scope=scope)
                 except ValueError as exc:

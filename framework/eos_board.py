@@ -6923,20 +6923,74 @@ def _require_team_leader_actor(
     return actor_handle, actor_role, actor_rank, team_cfg, cfg
 
 
+ALLOWED_SSH_KEY_TYPES: frozenset[str] = frozenset({
+    "ssh-ed25519",
+    "sk-ssh-ed25519@openssh.com",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+})
+_MAX_SSH_COMMENT_LEN = 128
+_SSH_COMMENT_FORBIDDEN_RE = re.compile(r"[\x00-\x1f\x7f*?,\"'`\\]")
+
+
 def _validate_ssh_pub_key(raw_key: str) -> str:
+    """Strictly validate an OpenSSH public key line (allowlisted modern key types + decoded wire-format blob)."""
     clean = str(raw_key or "").strip()
     if not clean:
         return ""
-    if "\n" in clean or "\r" in clean:
-        raise InviteError("ssh_pub_key must be a single line")
-    parts = clean.split()
-    if len(parts) < 2 or not (
-        parts[0].startswith("ssh-")
-        or parts[0].startswith("sk-ssh-")
-        or parts[0].startswith("ecdsa-sha2-")
-    ):
-        raise InviteError("Invalid ssh_pub_key format (expected e.g. 'ssh-ed25519 AAAA...')")
-    return clean
+    if "\n" in clean or "\r" in clean or "\x00" in clean:
+        raise InviteError("ssh_pub_key must be a single line without control characters")
+    parts = clean.split(None, 2)
+    if len(parts) < 2:
+        raise InviteError("Invalid ssh_pub_key format (expected '<key-type> <base64-blob> [comment]')")
+    key_type, b64_blob = parts[0], parts[1]
+    comment = parts[2].strip() if len(parts) == 3 else ""
+    if key_type not in ALLOWED_SSH_KEY_TYPES:
+        raise InviteError(
+            f"Unsupported ssh_pub_key type {key_type!r}; allowed: {', '.join(sorted(ALLOWED_SSH_KEY_TYPES))}"
+        )
+    if len(b64_blob) > 2048 or any(ch in b64_blob for ch in ("*", "?", ",")):
+        raise InviteError("Invalid ssh_pub_key base64 payload")
+    try:
+        decoded = base64.b64decode(b64_blob.encode("ascii"), validate=True)
+    except Exception as exc:
+        raise InviteError(f"Invalid ssh_pub_key base64 encoding: {exc}") from exc
+    if len(decoded) < 16 or len(decoded) > 1024:
+        raise InviteError("Invalid ssh_pub_key decoded key length")
+    wire_type_len = int.from_bytes(decoded[:4], "big")
+    if wire_type_len <= 0 or 4 + wire_type_len >= len(decoded):
+        raise InviteError("Malformed OpenSSH public key blob header")
+    wire_type = decoded[4 : 4 + wire_type_len].decode("ascii", errors="replace")
+    if wire_type != key_type:
+        raise InviteError(f"ssh_pub_key header mismatch: prefix {key_type!r} != blob {wire_type!r}")
+    rest = decoded[4 + wire_type_len :]
+    if key_type == "ssh-ed25519":
+        # OpenSSH ed25519 wire payload: uint32(32) + 32-byte public key
+        if len(rest) != 36 or int.from_bytes(rest[:4], "big") != 32:
+            raise InviteError("Malformed ssh-ed25519 public key material (expected 32-byte Ed25519 key)")
+    elif key_type == "sk-ssh-ed25519@openssh.com":
+        # uint32(32) + 32-byte pubkey + uint32(app_len) + app_bytes
+        if len(rest) < 40 or int.from_bytes(rest[:4], "big") != 32:
+            raise InviteError("Malformed sk-ssh-ed25519@openssh.com public key material")
+    else:
+        # ECDSA: uint32(curve_len) + curve + uint32(point_len) + point
+        if len(rest) < 16:
+            raise InviteError(f"Malformed {key_type} public key material")
+        curve_len = int.from_bytes(rest[:4], "big")
+        if curve_len <= 0 or 4 + curve_len + 4 >= len(rest):
+            raise InviteError(f"Malformed {key_type} curve header")
+        point_offset = 4 + curve_len
+        point_len = int.from_bytes(rest[point_offset : point_offset + 4], "big")
+        if point_len < 32 or point_offset + 4 + point_len != len(rest):
+            raise InviteError(f"Malformed {key_type} EC point payload")
+    if comment:
+        if len(comment) > _MAX_SSH_COMMENT_LEN:
+            raise InviteError(f"ssh_pub_key comment exceeds {_MAX_SSH_COMMENT_LEN} characters")
+        if _SSH_COMMENT_FORBIDDEN_RE.search(comment):
+            raise InviteError("ssh_pub_key comment contains forbidden characters or wildcards")
+        return f"{key_type} {b64_blob} {comment}"
+    return f"{key_type} {b64_blob}"
 
 
 def _github_access_settings_url(root: Path) -> str:

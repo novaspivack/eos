@@ -1,0 +1,40 @@
+name: autoresearch
+title: "Karpathy AutoResearch Swarm Optimization Loop"
+description: "Baseline capture -> Parallel mechanical-oracle candidate runs -> Greedy/Beam ratchet evaluation -> Next-wave sentinel."
+required_modules: [experiments]
+vars:
+  campaign: "AutoResearch Campaign"
+  wave: "1"
+  metric_name: "val_loss"
+  metric_direction: "min"
+cards:
+  - key: baseline
+    stage: S1
+    title: "Lock mechanical oracle & record baseline ({{campaign}})"
+    tags: [autoresearch, baseline]
+    scope: "Pin eval_script_sha256, verify editable_paths isolation, and record baseline {{metric_name}} in _eos/experiments/ledger.jsonl."
+    acceptance: "Baseline SHA, oracle SHA-256, and baseline {{metric_name}} recorded cleanly."
+  - key: run_a
+    template: autoresearch-run
+    stage: S2
+    title: "AutoResearch Wave {{wave}} Candidate A ({{campaign}})"
+    depends_on: [baseline]
+  - key: run_b
+    template: autoresearch-run
+    stage: S2
+    title: "AutoResearch Wave {{wave}} Candidate B ({{campaign}})"
+    depends_on: [baseline]
+  - key: ratchet
+    stage: S3
+    title: "Evaluate Wave {{wave}} Ratchet & Frontier Update ({{campaign}})"
+    depends_on: [run_a, run_b]
+    tags: [autoresearch, ratchet]
+    scope: "Run `epic.py exp evaluate --wave {{wave}}` verifying unchanged oracle SHA-256, advancing greedy/beam frontier and safely discarding non-improving candidates."
+    acceptance: "Ratchet verdict recorded in ledger.jsonl and card statuses finalized with zero main-branch reset."
+  - key: next_wave
+    stage: S3
+    title: "Emit AutoResearch Wave {{wave}} Sentinel & Plan Next Frontier"
+    depends_on: [ratchet]
+    tags: [autoresearch, sentinel]
+    scope: "Emit sentinel with high_water_mark best {{metric_name}} and queue next wave if improvement target remains open."
+    acceptance: "Wave {{wave}} leaderboard summarized and sentinel emitted."

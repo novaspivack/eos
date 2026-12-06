@@ -92,7 +92,7 @@ STATUSES = ("todo", "in_progress", "blocked", "done", "deferred", "dropped", "mo
 OPEN_STATUSES = frozenset({"todo", "in_progress", "blocked", "deferred"})
 # A `moved` card now lives in another epic (`moved_to: <EPIC_ID>/<card id>`); it is closed here, and a
 # `depends_on` that points at it follows `moved_to`.
-MOVED_TO_RE = eos_config.moved_to_re()
+MOVED_TO_RE = eos_config.moved_to_re(include_modules=False)
 EPIC_ID_RE = eos_config.epic_id_re()
 MAX_MOVED_HOPS = 5
 # D is the legacy "dropped" stage of ledgers that predate EOS (legacy D-stage cards).
@@ -305,15 +305,44 @@ def natural_key(s: str) -> tuple[Any, ...]:
     return tuple(int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s))
 
 
+def _effective_stages(repo_root: Path | None = None) -> tuple[str, ...]:
+    try:
+        return eos_config.all_stages(repo_root=repo_root)
+    except Exception:
+        return STAGES
+
+
+def _effective_ledger_stages(repo_root: Path | None = None) -> frozenset[str]:
+    try:
+        return eos_config.all_ledger_stages(repo_root=repo_root)
+    except Exception:
+        return LEDGER_STAGES
+
+
+def _effective_card_id_re(repo_root: Path | None = None) -> re.Pattern[str]:
+    try:
+        return eos_config.card_id_re(repo_root=repo_root)
+    except Exception:
+        return CARD_ID_RE
+
+
+def _effective_moved_to_re(repo_root: Path | None = None) -> re.Pattern[str]:
+    try:
+        return eos_config.moved_to_re(repo_root=repo_root)
+    except Exception:
+        return MOVED_TO_RE
+
+
 def card_sort_key(card_id: str, stage: str | None = None) -> tuple[Any, ...]:
-    st = stage if stage in STAGES else card_id.split("-", 1)[0]
-    rank = STAGES.index(st) if st in STAGES else len(STAGES)
+    eff_stages = _effective_stages()
+    st = stage if stage in eff_stages else card_id.split("-", 1)[0]
+    rank = eff_stages.index(st) if st in eff_stages else len(eff_stages)
     return (rank, natural_key(card_id))
 
 
 def is_ledger_card(card: "Card") -> bool:
-    """A standing ledger card (stage PAP): tracked, rendered in its own ledger, never part of the work queue."""
-    return card.stage in LEDGER_STAGES
+    """A standing ledger card (stage PAP/CRM/IDE/WCH/NOT or module EXTRA_LEDGER_STAGES): never part of work queue."""
+    return card.stage in _effective_ledger_stages()
 
 
 def work_cards(cards: "dict[str, Card]") -> "dict[str, Card]":
@@ -1033,9 +1062,9 @@ def _next_card_id_unlocked(
     if cards is None:
         cards, _ = load_cards(epic)
     prefix = stage_prefix.upper()
-    if prefix not in STAGES:
-        prefix = "S1"
     eff_root = repo_root or epic.repo_root or epic.root
+    if prefix not in _effective_stages(eff_root):
+        prefix = "S1"
     used = set(cards.keys()) | _reserved_card_ids_unlocked(eff_root, epic.name)
     max_num = 0
     pat = re.compile(rf"^{re.escape(prefix)}-(\d+)(?:-|$)", re.IGNORECASE)
@@ -1212,7 +1241,7 @@ def resolve_moved_to(epic: Epic, moved_to: str | None, label: str, hops: int = 0
     """Resolve `moved_to`. A target epic without `_eos/` (or not found) is a warning; a missing card is an error."""
     if not moved_to:
         return MovedTarget(None, [f"{label}: status moved needs 'moved_to: <EPIC_ID>/<card id>'"])
-    m = MOVED_TO_RE.match(moved_to)
+    m = _effective_moved_to_re(epic.repo_root or epic.root).match(moved_to)
     if not m:
         return MovedTarget(None, [f"{label}: moved_to {moved_to!r} is not '<EPIC_ID>/<card id>' (for example EPIC_901_DPF/S2-04)"])
     target_epic, target_card = m.group(1), m.group(2)
@@ -1263,24 +1292,27 @@ class Report:
         return not self.errors
 
 
-def validate_card_schema(card: Card) -> list[str]:
+def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[str]:
     errs: list[str] = []
     name = card.path.name
     if card.error:
         return [f"{name}: {card.error}"]
     meta = card.meta
+    eff_stages = _effective_stages(repo_root)
+    eff_cid_re = _effective_card_id_re(repo_root)
+    eff_moved_re = _effective_moved_to_re(repo_root)
     for k in REQUIRED_KEYS:
         if k not in meta:
             errs.append(f"{name}: missing front-matter key '{k}'")
     cid = str(meta.get("id", ""))
     if cid and cid != card.path.stem:
         errs.append(f"{name}: id {cid!r} does not match the file name")
-    if cid and (D_ID_RE.match(cid) or not CARD_ID_RE.match(cid)):
-        errs.append(f"{name}: id {cid!r} is not a card id (stage prefix S1-S7, X, Z or D, then '-' and letters/digits)")
+    if cid and (D_ID_RE.match(cid) or not eff_cid_re.match(cid)):
+        errs.append(f"{name}: id {cid!r} is not a card id (stage prefix {', '.join(eff_stages)}, then '-' and letters/digits)")
     if "title" in meta and (not isinstance(meta["title"], str) or not meta["title"].strip()):
         errs.append(f"{name}: title must be a non-empty string")
-    if "stage" in meta and meta["stage"] not in STAGES:
-        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(STAGES)}")
+    if "stage" in meta and meta["stage"] not in eff_stages:
+        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(eff_stages)}")
     if "status" in meta and meta["status"] not in STATUSES:
         errs.append(f"{name}: status {meta['status']!r} not in {', '.join(STATUSES)}")
     for k in LIST_KEYS:
@@ -1299,7 +1331,7 @@ def validate_card_schema(card: Card) -> list[str]:
             errs.append(f"{name}: '{dk}' must be 'YYYY-MM-DD' (optionally ' HH:MM') or null")
     if meta.get("status") == "moved":
         mt = meta.get("moved_to")
-        if not isinstance(mt, str) or not MOVED_TO_RE.match(mt):
+        if not isinstance(mt, str) or not eff_moved_re.match(mt):
             errs.append(f"{name}: status moved needs 'moved_to: <EPIC_ID>/<card id>' (for example EPIC_901_DPF/S2-04)")
     elif meta.get("moved_to") not in (None, ""):
         errs.append(f"{name}: 'moved_to' is only for status moved (status is {meta.get('status')!r}); remove it or set status moved")
@@ -1333,11 +1365,13 @@ def validate_card_schema(card: Card) -> list[str]:
     if "resources" in meta and meta["resources"] is not None:
         for rerr in eos_device.validate_card_resources(meta["resources"]):
             errs.append(f"{name}: {rerr}")
-    module_keys = _module_card_keys()
-    for k in module_keys:
-        if k in meta and not (isinstance(meta[k], list) and all(isinstance(x, str) and x.strip() for x in meta[k])):
-            errs.append(f"{name}: '{k}' must be a list of non-empty strings (use [] for none)")
-    unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS) - set(module_keys))
+    module_schema = _module_card_schema(repo_root)
+    for k, type_spec in module_schema.items():
+        if k in meta:
+            terr = eos_config.validate_typed_field(k, meta[k], type_spec)
+            if terr:
+                errs.append(f"{name}: {terr}")
+    unknown = sorted(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS) - set(module_schema.keys()))
     if unknown:
         errs.append(f"{name}: unknown front-matter keys {unknown} (allowed: {', '.join(FRONT_MATTER_ORDER)})")
     body_heads = {h.text.strip().lower() for h in parse_headings(card.body) if h.level == 2}
@@ -1347,18 +1381,23 @@ def validate_card_schema(card: Card) -> list[str]:
     return errs
 
 
-def _module_card_keys() -> tuple[str, ...]:
-    """Card keys allowed by enabled optional modules; () when none is enabled (core behaviour unchanged)."""
+def _module_card_schema(repo_root: Path | None = None) -> dict[str, str]:
+    """Typed card schema ``{key: type_spec}`` allowed by enabled optional modules; {} when none enabled."""
     try:
-        return eos_config.module_card_keys()
+        return eos_config.module_card_schema(repo_root=repo_root)
     except eos_config.EosConfigError:
-        return ()  # reported once by _run_module_validators
+        return {}  # reported once by _run_module_validators
+
+
+def _module_card_keys(repo_root: Path | None = None) -> tuple[str, ...]:
+    """Card keys allowed by enabled optional modules; () when none is enabled (core behaviour unchanged)."""
+    return tuple(_module_card_schema(repo_root).keys())
 
 
 def _run_module_validators(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
     """Run the validators of optional modules enabled in the repo config (none by default)."""
     try:
-        hooks = eos_config.module_hooks()
+        hooks = eos_config.module_hooks(repo_root=epic.repo_root or epic.root)
     except eos_config.EosConfigError as exc:
         rep.errors.append(str(exc))
         return
@@ -1460,7 +1499,7 @@ def validate(
         follow = moved_follow(epic, cards)
 
     for c in cards.values():
-        rep.errors.extend(validate_card_schema(c))
+        rep.errors.extend(validate_card_schema(c, repo_root=epic.repo_root or epic.root))
     # A card whose History records a cleared agent has had its agent finish (`status --clear-agent`); it is not an undispatched card.
     no_agent = [c.id for c in cards.values() if not c.error and c.status == "in_progress" and not c.opt("agent")
                 and "; cleared agent " not in c.body]
@@ -1472,7 +1511,7 @@ def validate(
     for c in cards.values():
         if c.error:
             continue
-        if c.status == "moved" and MOVED_TO_RE.match(c.opt("moved_to") or ""):
+        if c.status == "moved" and _effective_moved_to_re(epic.repo_root or epic.root).match(c.opt("moved_to") or ""):
             mt = resolve_moved_to(epic, c.opt("moved_to"), c.id)
             rep.errors.extend(mt.errors)
             rep.warnings.extend(mt.warnings)
@@ -1740,7 +1779,7 @@ def check_prose_dependencies(cards: dict[str, Card], epic: Epic | None = None) -
                 phrase = f"{m.group(0).lower()} {tok}"
                 if phrase in missing or tok == c.id:
                     continue
-                if CARD_ID_RE.match(tok):
+                if _effective_card_id_re().match(tok):
                     target = cards.get(tok)
                     if target is None or target.status in _CLOSED or tok in up:
                         continue
@@ -2114,7 +2153,8 @@ def render_ledger(epic: Epic, cards: dict[str, Card]) -> str:
     by_stage: dict[str, list[Card]] = {}
     for c in valid.values():
         by_stage.setdefault(c.stage or "?", []).append(c)
-    by_stage = dict(sorted(by_stage.items(), key=lambda kv: STAGES.index(kv[0]) if kv[0] in STAGES else 99))
+    eff_stages = _effective_stages(epic.repo_root or epic.root)
+    by_stage = dict(sorted(by_stage.items(), key=lambda kv: eff_stages.index(kv[0]) if kv[0] in eff_stages else 99))
     lines += _counts_table("Stage", by_stage) if by_stage else ["_No cards yet._"]
     streams: dict[str, list[Card]] = {}
     for c in valid.values():
@@ -2239,7 +2279,8 @@ def render_dag(epic: Epic, cards: dict[str, Card], *, follow: dict[str, str | No
     stages: dict[str, list[Card]] = {}
     for c in open_cards.values():
         stages.setdefault(c.stage, []).append(c)
-    for st in sorted(stages, key=lambda s: STAGES.index(s) if s in STAGES else 99):
+    eff_stages = _effective_stages(epic.repo_root or epic.root)
+    for st in sorted(stages, key=lambda s: eff_stages.index(s) if s in eff_stages else 99):
         lines.append(f"  subgraph stage_{st} [{st}]")
         for c in stages[st]:
             lines.append(f'    {_mermaid_id(c.id)}["{c.id} · {_mermaid_label(c.title)}"]:::{c.status}')
@@ -2374,6 +2415,11 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              priority: int | None = None,
              insert_position: str | None = None,
              handle_suffix: str | bool | None = None,
+             awaiting: str | None = None,
+             question: str | None = None,
+             acceptance: str | None = None,
+             key_facts: str | None = None,
+             extra_meta: dict[str, Any] | None = None,
              _locked: bool = False,
              auto_approve_dangerous: bool = True) -> Path:
     repo_root = epic.repo_root or epic.root
@@ -2392,10 +2438,13 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         if sfx and not card_id.lower().endswith(f"-{sfx}"):
             card_id = f"{card_id}-{sfx}"
 
-    if D_ID_RE.match(card_id) or not CARD_ID_RE.match(card_id):
+    eff_stages = _effective_stages(repo_root)
+    eff_ledger_stages = _effective_ledger_stages(repo_root)
+    eff_cid_re = _effective_card_id_re(repo_root)
+    if D_ID_RE.match(card_id) or not eff_cid_re.match(card_id):
         raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, BUG-01, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
-    if stage not in STAGES:
-        raise EosError(f"stage {stage!r} not in {', '.join(STAGES)}")
+    if stage not in eff_stages:
+        raise EosError(f"stage {stage!r} not in {', '.join(eff_stages)}")
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
     if not title.strip():
@@ -2433,7 +2482,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     need_top_calc = (
         assigned_priority is None
         and eff_pos == "top"
-        and stage not in LEDGER_STAGES
+        and stage not in eff_ledger_stages
         and status in ("todo", "blocked", "deferred")
     )
 
@@ -2477,8 +2526,22 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
                 meta[k] = v
         if external_refs:
             meta["external_refs"] = external_refs
+        if awaiting:
+            meta["awaiting"] = awaiting
+        if question:
+            meta["question"] = question
+        if extra_meta:
+            allowed_extra = set(OPTIONAL_KEYS) | set(_module_card_schema(repo_root).keys())
+            for ek, ev in extra_meta.items():
+                if ek in allowed_extra and ev is not None:
+                    meta[ek] = ev
         epic.work.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(path, card_text(meta, scope), encoding="utf-8")
+        rendered_md = card_text(meta, scope)
+        if acceptance and str(acceptance).strip():
+            rendered_md = rendered_md.replace(PLACEHOLDER_ACCEPTANCE, str(acceptance).strip(), 1)
+        if key_facts and str(key_facts).strip():
+            rendered_md = rendered_md.replace("## Key facts\n\n(none yet)", f"## Key facts\n\n{str(key_facts).strip()}", 1)
+        atomic_write_text(path, rendered_md, encoding="utf-8")
         # In multi_user mode, record local authorship/approval in gitignored .eos-local/approvals.json
         # so locally-created cards work seamlessly while forged YAML `created_by` on peer cards can never bypass consent/danger gates.
         try:
@@ -2757,7 +2820,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                       file=sys.stderr)
     if status == "moved":
         target = moved_to or card.opt("moved_to")
-        if not target or not MOVED_TO_RE.match(target):
+        if not target or not _effective_moved_to_re(epic.repo_root or epic.root).match(target):
             raise EosError("status moved needs --moved-to <EPIC_ID>/<card id> (for example EPIC_901_DPF/S2-04)")
         moved_to = target
     elif moved_to:
@@ -5787,7 +5850,7 @@ def add_card_comment_epic(
     if not clean_msg:
         raise EosError("comment message (--message) must not be empty")
 
-    if not CARD_ID_RE.match(str(card_id or "").strip()) or D_ID_RE.match(str(card_id or "").strip()):
+    if not _effective_card_id_re(epic.repo_root or epic.root).match(str(card_id or "").strip()) or D_ID_RE.match(str(card_id or "").strip()):
         raise EosError(f"invalid card id {card_id!r}")
     target_epic = resolve_shared_epic_for_claim(epic)
     with epic_lock(target_epic):
@@ -6888,7 +6951,7 @@ def check_destination(epic: Epic, dest: str, cards: dict[str, Card], decision_id
     d = dest.strip()
     if D_ID_RE.match(d):
         return None if d in decision_ids else f"decision {d} not in DECISIONS.md"
-    if CARD_ID_RE.match(d):
+    if _effective_card_id_re(epic.repo_root or epic.root).match(d):
         return None if d in cards else f"card {d} not in work/"
     if d.startswith("spec:"):
         doc, sec = parse_spec_ref(d[5:])
@@ -7506,7 +7569,7 @@ def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
     return found
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
     p = argparse.ArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
@@ -7541,8 +7604,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     n = sub.add_parser("new", parents=[common], help="create a card")
     n.add_argument("id")
-    n.add_argument("--title", required=True)
-    n.add_argument("--stage", required=True, choices=STAGES)
+    n.add_argument("--template", default=None, help="optional YAML card template name (see `epic.py template list`)")
+    n.add_argument("--var", dest="template_vars", action="append", default=[], help="template variable assignment KEY=VALUE (repeatable)")
+    n.add_argument("--title", default=None, help="card title (required unless --template provides a default)")
+    n.add_argument("--stage", default=None, help="card stage (required unless --template provides a default)")
     n.add_argument("--status", default="todo", choices=STATUSES)
     n.add_argument("--kind", choices=CARD_KINDS, help="optional card kind: task, bug, chore, or spike")
     n.add_argument("--severity", choices=SEVERITIES, help="optional severity for bugs/urgent work: P0..P3")
@@ -7574,7 +7639,7 @@ def build_parser() -> argparse.ArgumentParser:
     bg.add_argument("id", nargs="?", default=None, help="optional bug card id (default: next BUG-NN)")
     bg.add_argument("--title", required=True)
     bg.add_argument("--severity", default="P1", choices=SEVERITIES, help="bug severity P0 (blocker) .. P3 (low); default P1")
-    bg.add_argument("--stage", default="BUG", choices=STAGES, help="stage (default: BUG)")
+    bg.add_argument("--stage", default="BUG", help="stage (default: BUG)")
     bg.add_argument("--status", default="todo", choices=STATUSES)
     bg.add_argument("--owner")
     bg.add_argument("--depends-on", nargs="*", default=[])
@@ -7838,7 +7903,7 @@ def build_parser() -> argparse.ArgumentParser:
     lg.add_argument("--tag", help="filter by YAML tag")
     lg.add_argument("--entity-type", help="filter by entity_type (investor, partner, vendor, advisor, competitor, ...)")
     lg.add_argument("--pipeline-stage", help="filter by pipeline_stage")
-    lg.add_argument("--stage", choices=STAGES, help="filter by card stage")
+    lg.add_argument("--stage", help="filter by card stage")
     lg.add_argument("--related", help="filter by substring in related/depends_on/moved_to links")
     lg.add_argument("--awaiting-only", action="store_true", help="only cards currently awaiting someone")
     lg.add_argument("--due-before", help="only cards with next_due <= YYYY-MM-DD")
@@ -8057,13 +8122,14 @@ def build_parser() -> argparse.ArgumentParser:
     sn_set.add_argument("--head-sha", dest="head_sha", default=None, help="pushed Git commit SHA (auto-detected from HEAD if omitted)")
     sn_set.add_argument("--ci-green", dest="ci_green", action="store_true", help="mark post-push CI / staging verification as green")
     sn_set.add_argument("--completed-epic", dest="completed_epics", action="append", default=[], help="completed epic ID (repeatable)")
+    sn_set.add_argument("--completed-epics", dest="completed_epics_multi", nargs="+", default=[], help="one or more completed epic IDs")
     sn_set.add_argument("--gate", dest="gates_passed", action="append", default=[], help="passed gate ID (repeatable)")
     sn_set.add_argument("--ci-run", dest="ci_runs", action="append", default=[], help="CI run link as key=url (repeatable)")
     sn_set.add_argument("--hwm", dest="hwm", action="append", default=[], help="high-water-mark offset as key=value (repeatable, e.g. last_migration=0104)")
     sn_set.add_argument("--next-series", dest="next_series", default="", help="name of downstream series/chat")
     sn_set.add_argument("--by", dest="by_agent", default="coordinator", help="producing agent identifier")
     sn_set.add_argument("--error", dest="error_summary", default="", help="blocker summary (required when --status BLOCKED)")
-    sn_set.add_argument("--notes", default="", help="concise handoff note")
+    sn_set.add_argument("--notes", "--summary", dest="notes", default="", help="concise handoff note / summary")
     sn_set.add_argument("--broadcast", action="store_true", help="also post a handoff notice onto .eos-board/ for cross-device visibility")
     sn_set.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -8082,14 +8148,80 @@ def build_parser() -> argparse.ArgumentParser:
     sn_clr.add_argument("slug", help="sentinel slug to clear")
     sn_clr.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     sn_clr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    bp = sub.add_parser("blueprint", help="list, inspect, or atomically apply multi-card YAML loop blueprints")
+    bp_sub = bp.add_subparsers(dest="blueprint_cmd", required=True)
+    bp_ls = bp_sub.add_parser("list", help="list available loop blueprints and card templates")
+    bp_ls.add_argument("--repo", type=Path, default=None, help="repository root")
+    bp_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bp_show = bp_sub.add_parser("show", help="inspect a loop blueprint definition")
+    bp_show.add_argument("name", help="blueprint slug")
+    bp_show.add_argument("--repo", type=Path, default=None, help="repository root")
+    bp_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    bp_apply = bp_sub.add_parser("apply", parents=[common], help="atomically apply a loop blueprint to an epic")
+    bp_apply.add_argument("name", help="blueprint slug")
+    bp_apply.add_argument("--var", dest="bp_vars", action="append", default=[], help="blueprint variable KEY=VALUE (repeatable)")
+    bp_apply.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview cards and DAG without writing files")
+    bp_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    tpl = sub.add_parser("template", help="list or inspect pure-YAML card templates")
+    tpl_sub = tpl.add_subparsers(dest="template_cmd", required=True)
+    tpl_ls = tpl_sub.add_parser("list", help="list available card templates")
+    tpl_ls.add_argument("--repo", type=Path, default=None, help="repository root")
+    tpl_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sc = sub.add_parser("showcase", help="build optional zero-CDN UI Highlight Decks for UI epics")
+    sc_sub = sc.add_subparsers(dest="showcase_cmd", required=True)
+    sc_b = sc_sub.add_parser("build", help="build a self-contained HTML UI Highlight Deck")
+    sc_b.add_argument("--epic", type=Path, default=None, help="epic directory containing screenshots/ or evidence/")
+    sc_b.add_argument("--repo", type=Path, default=None, help="repository root")
+    sc_b.add_argument("--images-dir", dest="images_dir", type=Path, default=None, help="optional explicit screenshots directory")
+    sc_b.add_argument("--out", type=Path, default=None, help="output HTML file path (default: .eos-site/showcase-*.html)")
+    sc_b.add_argument("--title", default=None, help="custom deck title")
+    sc_b.add_argument("--history", action="store_true", help="build chronological multi-epic UI evolution deck across repo")
+    sc_b.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    # Allow enabled optional modules to register their own CLI subcommands dynamically.
+    try:
+        for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
+            reg = getattr(_mod, "register_cli", None)
+            if callable(reg):
+                reg(sub, common)
+    except eos_config.EosConfigError:
+        pass
     return p
 
 
+def _prescan_repo_root(argv: list[str] | None) -> Path | None:
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    for idx, tok in enumerate(tokens):
+        if tok == "--repo" and idx + 1 < len(tokens):
+            return Path(tokens[idx + 1]).expanduser().resolve()
+        if tok.startswith("--repo="):
+            return Path(tok.split("=", 1)[1]).expanduser().resolve()
+    for idx, tok in enumerate(tokens):
+        val = None
+        if tok == "--epic" and idx + 1 < len(tokens):
+            val = tokens[idx + 1]
+        elif tok.startswith("--epic="):
+            val = tok.split("=", 1)[1]
+        if val:
+            cand = Path(val).expanduser().resolve()
+            for parent in (cand, *cand.parents):
+                if (parent / "eos" / "eos_repo_config.yaml").is_file() or (parent / "framework" / "eos_repo_config.yaml").is_file():
+                    return parent
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    pre_root = _prescan_repo_root(argv)
+    args = build_parser(_pre_repo_root=pre_root).parse_args(argv)
     if getattr(args, "top_repo", None) is not None and getattr(args, "repo", None) is None:
         args.repo = args.top_repo
     try:
+        mod_handler = getattr(args, "_module_handler", None)
+        if callable(mod_handler):
+            return int(mod_handler(args, sys.modules[__name__]))
         if args.cmd == "init":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope)
             root = Path(args.epic).expanduser().resolve()
@@ -8109,7 +8241,7 @@ def main(argv: list[str] | None = None) -> int:
                     status=args.status,
                     head_sha=args.head_sha,
                     ci_verified_green=bool(args.ci_green),
-                    completed_epics=list(args.completed_epics or []),
+                    completed_epics=list(args.completed_epics or []) + list(getattr(args, "completed_epics_multi", None) or []),
                     gates_passed=list(args.gates_passed or []),
                     ci_runs=ci_runs_map,
                     high_water_marks=hwm_map,
@@ -8160,6 +8292,99 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print(f"sentinel {res['slug']}: {'cleared' if res['cleared'] else 'not found'}")
                 return 0
+            return 2
+        if args.cmd == "blueprint":
+            import eos_blueprints as _eos_bp
+
+            try:
+                if args.blueprint_cmd == "list":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    bps = _eos_bp.list_blueprints(repo_root=repo_root)
+                    tpls = _eos_bp.list_card_templates(repo_root=repo_root)
+                    if args.as_json:
+                        print(json.dumps({"blueprints": bps, "templates": tpls}, indent=2))
+                    else:
+                        print("Loop Blueprints:")
+                        for b in bps:
+                            mods = f" [requires: {', '.join(b['required_modules'])}]" if b["required_modules"] else ""
+                            print(f"  - {b['name']} ({b['card_count']} cards){mods}: {b['description']}")
+                        print("\nCard Templates:")
+                        for t in tpls:
+                            print(f"  - {t['name']} (stage {t['stage']}): {t['description']}")
+                    return 0
+                if args.blueprint_cmd == "show":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    bp_data = _eos_bp.load_blueprint(args.name, repo_root=repo_root)
+                    if args.as_json:
+                        print(json.dumps({k: v for k, v in bp_data.items() if not k.startswith("_")}, indent=2))
+                    else:
+                        print(f"{bp_data.get('name')}: {bp_data.get('title')}")
+                        if bp_data.get("description"):
+                            print(f"  {bp_data['description']}")
+                        for c in bp_data.get("cards") or []:
+                            deps = ", ".join(c.get("depends_on") or []) or "none"
+                            print(f"  - {c.get('key') or c.get('id')} [{c.get('stage', '?')}] -> {c.get('title') or c.get('template')} (depends_on: {deps})")
+                    return 0
+                if args.blueprint_cmd == "apply":
+                    ep = load_epic(args.epic)
+                    bp_vars = _eos_bp.parse_var_assignments(args.bp_vars)
+                    res = _eos_bp.apply_blueprint(
+                        ep,
+                        args.name,
+                        epic_mod=sys.modules[__name__],
+                        variables=bp_vars,
+                        dry_run=bool(args.dry_run),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    elif res["dry_run"]:
+                        print(f"DRY RUN blueprint {res['blueprint']!r} on {res['epic']} ({len(res['cards'])} cards):")
+                        for c in res["cards"]:
+                            deps = ", ".join(c["depends_on"]) or "none"
+                            print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
+                    else:
+                        print(f"applied blueprint {res['blueprint']!r} to {res['epic']}: created {', '.join(res['created_ids'])}")
+                    return 0
+            except _eos_bp.BlueprintError as exc:
+                raise EosError(str(exc)) from exc
+            return 2
+        if args.cmd == "template":
+            import eos_blueprints as _eos_bp
+
+            try:
+                if args.template_cmd == "list":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    tpls = _eos_bp.list_card_templates(repo_root=repo_root)
+                    if args.as_json:
+                        print(json.dumps({"templates": tpls}, indent=2))
+                    else:
+                        for t in tpls:
+                            print(f"{t['name']}\t[{t['stage']}]\t{t['description']}")
+                    return 0
+            except _eos_bp.BlueprintError as exc:
+                raise EosError(str(exc)) from exc
+            return 2
+        if args.cmd == "showcase":
+            import eos_showcase as _eos_sc
+
+            try:
+                if args.showcase_cmd == "build":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None)) if (args.repo or args.history) else None
+                    res = _eos_sc.build_showcase_deck(
+                        epic_dir=args.epic,
+                        repo_root=repo_root,
+                        images_dir=args.images_dir,
+                        out_path=args.out,
+                        title=args.title,
+                        history=bool(args.history),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"built UI Highlight Deck ({res['slide_count']} slides) -> {res['out']}")
+                    return 0
+            except _eos_sc.ShowcaseError as exc:
+                raise EosError(str(exc)) from exc
             return 2
         if args.cmd == "check-rules":
             import eos_rules_lint as _eos_rules_lint
@@ -9154,15 +9379,43 @@ def main(argv: list[str] | None = None) -> int:
                         _eos_board_new.ensure_not_paused(new_root, action=f"create card {args.id}")
                     except _eos_board_new.BoardPausedError as exc:
                         raise EosError(str(exc)) from exc
+            tpl_data: dict[str, Any] | None = None
+            if getattr(args, "template", None):
+                import eos_blueprints as _eos_bp
+                try:
+                    tpl_vars = _eos_bp.parse_var_assignments(getattr(args, "template_vars", None))
+                    tpl_data = _eos_bp.render_card_from_template(
+                        args.template,
+                        repo_root=new_root,
+                        variables=tpl_vars,
+                    )
+                except _eos_bp.BlueprintError as exc:
+                    raise EosError(str(exc)) from exc
+            eff_title = args.title if args.title is not None else (tpl_data["title"] if tpl_data else None)
+            eff_stage = args.stage if args.stage is not None else (tpl_data["stage"] if tpl_data else None)
+            if not eff_title:
+                raise EosError("--title is required (or specify --template with a default title)")
+            if not eff_stage:
+                raise EosError("--stage is required (or specify --template with a default stage)")
+            eff_scope = args.scope if args.scope else (tpl_data["scope"] if tpl_data else "")
+            eff_tags = list(dict.fromkeys([*(tpl_data["tags"] if tpl_data else []), *list(args.tags or [])]))
+            eff_kind = args.kind if args.kind is not None else (tpl_data["kind"] if tpl_data else None)
+            eff_sev = args.severity if args.severity is not None else (tpl_data["severity"] if tpl_data else None)
+            eff_status = args.status if args.status != "todo" else (tpl_data["status"] if tpl_data else "todo")
             path = new_card(
-                epic, args.id, args.title, args.stage, args.stream, args.lane, args.gate, args.owner,
-                args.depends_on, args.decisions, args.spec, args.evidence, args.scope,
-                status=args.status, tags=args.tags, kind=args.kind, severity=args.severity,
+                epic, args.id, eff_title, eff_stage, args.stream, args.lane, args.gate, args.owner,
+                args.depends_on, args.decisions, args.spec, args.evidence, eff_scope,
+                status=eff_status, tags=eff_tags, kind=eff_kind, severity=eff_sev,
                 owns_paths=args.owns_paths,
                 related=args.related, entity_type=args.entity_type,
                 contact=args.contact, org=args.org, account=args.account, pipeline_stage=args.pipeline_stage,
                 last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
                 priority=args.priority, insert_position=args.insert_position, handle_suffix=args.handle_suffix,
+                awaiting=tpl_data.get("awaiting") if tpl_data else None,
+                question=tpl_data.get("question") if tpl_data else None,
+                acceptance=tpl_data.get("acceptance") if tpl_data else None,
+                key_facts=tpl_data.get("key_facts") if tpl_data else None,
+                extra_meta=tpl_data.get("extra_meta") if tpl_data else None,
             )
             print(f"created {epic.display(path)}; run render when done editing")
             return 0

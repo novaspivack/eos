@@ -1,0 +1,40 @@
+name: nested-program
+title: "Nested Program Loop (Outer Coordinator + Sentinel-Chained Inner Waves)"
+description: "Outer Program Loop epic coordinating multi-wave inner epics via eos_sentinel.py (PENDING/READY/BLOCKED, --require-ci, --verify-head, high_water_marks)."
+vars:
+  program: "Program Roadmap"
+  sentinel_slug: "wave-1-complete"
+cards:
+  - key: outer_plan
+    stage: S1
+    title: "Outer Loop: Lock program architecture & wave boundaries ({{program}})"
+    tags: [program, outer-loop]
+    scope: "Define wave dependency DAG, shared contracts, high_water_marks, and sentinel slugs for {{program}}."
+    acceptance: "All child epics initialized with strictly acyclic wave dependencies and sentinel contracts."
+  - key: wave1_exec
+    stage: S1
+    title: "Inner Loop Wave 1: Execute foundation epics & push green CI"
+    depends_on: [outer_plan]
+    tags: [inner-loop, wave-1]
+    scope: "Complete Wave 1 foundation epics, verify full pytest + invariants + validate --strict, and confirm GitHub Actions CI is green."
+    acceptance: "Wave 1 merged and CI green on origin/main."
+  - key: sentinel_emit
+    stage: S2
+    title: "Emit Sentinel {{sentinel_slug}} (READY + --ci-green + high_water_marks)"
+    depends_on: [wave1_exec]
+    tags: [sentinel, handoff]
+    scope: "Run `epic.py sentinel set {{sentinel_slug}} --status READY --ci-green --broadcast` after confirming remote CI green."
+    acceptance: "`epic.py sentinel check {{sentinel_slug}} --require-ci --verify-head` exits 0."
+  - key: wave2_exec
+    stage: S2
+    title: "Inner Loop Wave 2: Consume {{sentinel_slug}} & execute downstream wave"
+    depends_on: [sentinel_emit]
+    tags: [inner-loop, wave-2]
+    scope: "Verify upstream sentinel with `--require-ci --verify-head`, pull latest main, and execute Wave 2 epics."
+    acceptance: "Wave 2 completed, cross-model reviewed, and CI green."
+  - key: program_gate
+    template: human-gate
+    stage: S3
+    title: "Outer Loop Sign-Off: {{program}}"
+    depends_on: [wave2_exec]
+    question: "Approve {{program}} cross-wave verification and final release?"

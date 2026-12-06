@@ -8,15 +8,15 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **5** | **0** | **0** | **0** | **0** | **0** | **0** | **5** |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **5** | **0** | **0** | **0** | **5** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 008_000_BPL_MASTER_ORCHESTRATION | 008_000_BPL_MASTER_ORCHESTRATION: 0 of 5 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02 |
+| 008_000_BPL_MASTER_ORCHESTRATION | 008_000_BPL_MASTER_ORCHESTRATION: 5 of 5 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02 |
 
 ## Cards
 
@@ -24,13 +24,13 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Close Crucible security seams & multi-module core foundation | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Build data-driven Card Templates & 5 Loop Blueprints engine | todo | — | — | — | — | S1-01 |
-| [S1-03](../work/S1-03.md) | Build optional zero-CDN UI Highlight Deck generator (epic.py showcase) | todo | — | — | — | — | S1-02 |
+| [S1-01](../work/S1-01.md) | Close Crucible security seams & multi-module core foundation | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Build data-driven Card Templates & 5 Loop Blueprints engine | done | — | — | — | — | S1-01 |
+| [S1-03](../work/S1-03.md) | Build optional zero-CDN UI Highlight Deck generator (epic.py showcase) | done | — | — | — | — | S1-02 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add unit & security tests for seams, templates, blueprints & highlight decks | todo | — | — | — | — | S1-01, S1-02, S1-03 |
-| [S2-02](../work/S2-02.md) | Write Methodologies/Blueprints/Decks & Custom Modules Development handbooks | todo | — | — | — | — | S1-02, S1-03 |
+| [S2-01](../work/S2-01.md) | Add unit & security tests for seams, templates, blueprints & highlight decks | done | — | — | — | — | S1-01, S1-02, S1-03 |
+| [S2-02](../work/S2-02.md) | Write Methodologies/Blueprints/Decks & Custom Modules Development handbooks | done | — | — | — | — | S1-02, S1-03 |

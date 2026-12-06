@@ -272,7 +272,7 @@ def test_team_invite_join_accept_and_kick_auto_reclaims_blocking_cards(
 
     # 2. Invitee redeems invite with an SSH public key file
     ssh_pub = tmp_path / "eve.pub"
-    ssh_pub.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEveMockPublicKeyForTest eve@example.com\n", encoding="utf-8")
+    ssh_pub.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVF eve@example.com\n", encoding="utf-8")
     assert epic_mod.main([
         "team", "join", inv["token"], "--ssh-pub", str(ssh_pub), "--json", "--repo", str(repo)
     ]) == 0
@@ -441,7 +441,7 @@ def test_verifier_syn_p1_regressions(
     subprocess.run(["git", "-C", str(clone_eve), "config", "user.name", "Eve"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(clone_eve), "config", "user.email", "eve@example.com"], check=True, capture_output=True)
     eos_board.sync_git_ref(clone_eve, user_handle="eve", pull_only=True)
-    eos_board.redeem_invite(clone_eve, inv["token"], handle="eve", ssh_pub_key="ssh-ed25519 AAAAC3NzaEve eve@example.com")
+    eos_board.redeem_invite(clone_eve, inv["token"], handle="eve", ssh_pub_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVF eve@example.com")
     # Eve MUST be able to push her join_requested receipt without hitting BoardPolicyError!
     sync_eve = eos_board.sync_git_ref(clone_eve, user_handle="eve")
     assert sync_eve["pushed"] is True

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -92,9 +93,43 @@ def epic_id_re() -> re.Pattern[str]:
     return re.compile(pat)
 
 
-def moved_to_re() -> re.Pattern[str]:
+CORE_STAGES: tuple[str, ...] = (
+    "S1", "S2", "S3", "S4", "S5", "S6", "S7",
+    "X", "Z", "D", "COND", "BUG", "PAP", "CRM", "IDE", "WCH", "NOT",
+)
+CORE_LEDGER_STAGES: frozenset[str] = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
+_STAGE_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
+_TYPED_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
+
+
+def stage_regex_fragment(extra_stages: tuple[str, ...] = ()) -> str:
+    """Return the regex alternation fragment for core + optional module stage prefixes."""
+    base = [r"S[1-9][0-9]*", "X", "Z", "D", "COND", "BUG", "PAP", "CRM", "IDE", "WCH", "NOT"]
+    seen = set(base) | set(CORE_STAGES)
+    for st in extra_stages:
+        clean = str(st or "").strip().upper()
+        if clean and clean not in seen and _STAGE_TOKEN_RE.fullmatch(clean):
+            seen.add(clean)
+            base.append(re.escape(clean))
+    return "|".join(base)
+
+
+def card_id_re(*, repo_root: Path | None = None, config: dict[str, Any] | None = None, include_modules: bool = True) -> re.Pattern[str]:
+    extra = module_extra_stages(repo_root=repo_root, config=config) if include_modules else ()
+    frag = stage_regex_fragment(extra)
+    return re.compile(rf"^(?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+
+
+def moved_to_re(*, repo_root: Path | None = None, config: dict[str, Any] | None = None, include_modules: bool = True) -> re.Pattern[str]:
     epic_part = r"EPIC_\d+_[A-Z0-9]{3}"
-    card = r"(?:S[1-9][0-9]*|X|Z|D|COND|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
+    extra: tuple[str, ...] = ()
+    if include_modules:
+        try:
+            extra = module_extra_stages(repo_root=repo_root, config=config)
+        except EosConfigError:
+            extra = ()
+    frag = stage_regex_fragment(extra)
+    card = rf"(?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
     return re.compile(rf"^({epic_part})/({card})$")
 
 
@@ -306,12 +341,22 @@ def load_streams_config(
 
 #: Optional modules EOS knows about. A module is active only when the repo config lists it under ``modules:``
 #: (for example ``modules: [theory]``); otherwise nothing from it is imported and core behaviour is unchanged.
-KNOWN_MODULES = ("theory",)
+KNOWN_MODULES: tuple[str, ...] = ("theory", "lean", "experiments", "releases", "ops")
 
 
-def enabled_modules() -> list[str]:
+def _is_trusted_runtime() -> bool:
+    return os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
+
+
+def enabled_modules(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> list[str]:
     """Module names listed under ``modules:`` in the repo config (a list, or a mapping of name -> true)."""
-    raw = load_config().get("modules")
+    if config is not None:
+        raw = config.get("modules")
+    elif repo_root is not None:
+        cfg = load_repo_config(repo_root=repo_root)
+        raw = cfg.get("modules") if cfg else None
+    else:
+        raw = load_config().get("modules")
     if not raw:
         return []
     if isinstance(raw, dict):
@@ -321,47 +366,255 @@ def enabled_modules() -> list[str]:
     raise EosConfigError("repo config 'modules' must be a list of module names, e.g. modules: [theory]")
 
 
-def module_dir(name: str) -> Path | None:
-    """Folder of an installed optional module: ``<eos>/modules/<name>`` (installed copy) or ``<source>/modules/<name>``."""
+def module_dir(name: str, *, repo_root: Path | None = None) -> Path | None:
+    """Folder of an installed optional module.
+
+    Under ``EOS_TRUSTED_RUNTIME=1`` (Global Trusted CLI), strictly restricts lookup
+    to ``<trusted_dir>/modules/<name>`` (read-only ``0444``) and never falls back to
+    a target repository's ``eos/modules/``.
+    """
     here = Path(__file__).resolve().parent
-    for base in (here / "modules", here.parent / "modules"):
-        if (base / name / "hooks.py").is_file():
-            return base / name
+    candidates: list[Path] = []
+    if _is_trusted_runtime():
+        candidates.append(here / "modules")
+    else:
+        if repo_root is not None:
+            resolved_rr = Path(repo_root).expanduser().resolve()
+            candidates.append(resolved_rr / "eos" / "modules")
+            candidates.append(resolved_rr / "modules")
+        candidates.append(here / "modules")
+        candidates.append(here.parent / "modules")
+    seen: set[Path] = set()
+    for base in candidates:
+        try:
+            resolved_base = base.resolve()
+        except OSError:
+            continue
+        if resolved_base in seen:
+            continue
+        seen.add(resolved_base)
+        cand = resolved_base / name
+        if (cand / "hooks.py").is_file() and not (cand / "hooks.py").is_symlink():
+            return cand
     return None
 
 
-_MODULE_HOOKS: dict[str, Any] = {}
+def _verify_module_manifest_sha256(folder: Path, name: str) -> None:
+    """Verify module Python files against OFFICIAL_MANIFEST.json or EOS_MANIFEST.json before exec_module."""
+    here = Path(__file__).resolve().parent.resolve()
+    resolved_folder = folder.resolve()
+    trusted_rt = _is_trusted_runtime()
+
+    manifest_path: Path | None = None
+    require_listed = False
+    if trusted_rt:
+        if not resolved_folder.is_relative_to(here):
+            raise EosConfigError(
+                f"Refusing to load module {name!r} from untrusted path {resolved_folder} under EOS_TRUSTED_RUNTIME=1"
+            )
+        manifest_path = here / "OFFICIAL_MANIFEST.json"
+        if not manifest_path.is_file():
+            manifest_path = here / "EOS_MANIFEST.json"
+        if not manifest_path.is_file():
+            raise EosConfigError(
+                f"Missing OFFICIAL_MANIFEST.json / EOS_MANIFEST.json in trusted runtime {here}; refusing to load module {name!r}"
+            )
+        require_listed = True
+    else:
+        # If running from an installed copy with EOS_MANIFEST.json alongside the module's parent eos/ dir,
+        # verify hashes for any manifest-tracked module file (fail closed on tamper).
+        parent_eos = resolved_folder.parent.parent  # <eos>/modules/<name> -> <eos>
+        cand_manifest = parent_eos / "EOS_MANIFEST.json"
+        if cand_manifest.is_file() and not cand_manifest.is_symlink():
+            manifest_path = cand_manifest
+            require_listed = False
+
+    if manifest_path is None:
+        return
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EosConfigError(f"Failed to read module manifest {manifest_path}: {exc}") from exc
+    file_sha256 = manifest.get("file_sha256") if isinstance(manifest, dict) else None
+    if not isinstance(file_sha256, dict):
+        raise EosConfigError(f"Invalid manifest {manifest_path}: missing 'file_sha256'")
+
+    base_dir = manifest_path.parent.resolve()
+    for py_file in sorted(resolved_folder.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        if py_file.is_symlink():
+            raise EosConfigError(f"Refusing to load symlinked module file {py_file}")
+        try:
+            rel_posix = py_file.relative_to(base_dir).as_posix()
+        except ValueError as exc:
+            raise EosConfigError(f"Module file {py_file} escapes manifest root {base_dir}") from exc
+        expected = file_sha256.get(rel_posix)
+        if expected is None:
+            if require_listed:
+                raise EosConfigError(
+                    f"Module file {rel_posix!r} is not pinned in {manifest_path.name}; refusing to load under EOS_TRUSTED_RUNTIME=1"
+                )
+            continue
+        actual = hashlib.sha256(py_file.read_bytes()).hexdigest()
+        if actual != str(expected).strip().lower():
+            raise EosConfigError(
+                f"SHA-256 mismatch for module file {rel_posix!r} against {manifest_path.name}; refusing to execute tampered module"
+            )
 
 
-def module_hooks() -> list[Any]:
-    """Imported ``hooks`` of every enabled module; raises EosConfigError for an unknown or uninstalled module."""
-    out = []
-    for name in enabled_modules():
+_MODULE_HOOKS: dict[tuple[str, str], Any] = {}
+
+
+def clear_module_hook_cache() -> None:
+    """Clear the cached module hooks (used in tests or multi-repo reloads)."""
+    _MODULE_HOOKS.clear()
+
+
+def module_hooks_by_name(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+) -> list[tuple[str, Any]]:
+    """Return ``[(module_name, hooks_module), ...]`` for every enabled module; keyed by ``(resolved_dir, name)``."""
+    out: list[tuple[str, Any]] = []
+    for name in enabled_modules(repo_root=repo_root, config=config):
         if name not in KNOWN_MODULES:
             raise EosConfigError(f"repo config lists unknown module {name!r} (known: {', '.join(KNOWN_MODULES)})")
-        if name not in _MODULE_HOOKS:
-            folder = module_dir(name)
-            if folder is None:
-                raise EosConfigError(
-                    f"module {name!r} is enabled in the repo config but not installed; run "
-                    f"scripts/install.py --destination <repo> --upgrade --with-module {name}")
+        folder = module_dir(name, repo_root=repo_root)
+        if folder is None:
+            raise EosConfigError(
+                f"module {name!r} is enabled in the repo config but not installed; run "
+                f"scripts/install.py --destination <repo> --upgrade --with-module {name}")
+        resolved_folder = str(folder.resolve())
+        cache_key = (resolved_folder, name)
+        if cache_key not in _MODULE_HOOKS:
+            _verify_module_manifest_sha256(folder, name)
             import importlib.util
             import sys as _sys
-            spec = importlib.util.spec_from_file_location(f"eos_module_{name}_hooks", folder / "hooks.py")
+            dir_hash = hashlib.sha256(resolved_folder.encode("utf-8")).hexdigest()[:10]
+            mod_ident = f"eos_module_{name}_{dir_hash}_hooks"
+            spec = importlib.util.spec_from_file_location(mod_ident, folder / "hooks.py")
+            if spec is None or spec.loader is None:
+                raise EosConfigError(f"Could not create module spec for {name!r} at {folder / 'hooks.py'}")
             mod = importlib.util.module_from_spec(spec)
-            _sys.modules[spec.name] = mod
+            _sys.modules[mod_ident] = mod
             spec.loader.exec_module(mod)  # type: ignore[union-attr]
-            _MODULE_HOOKS[name] = mod
-        out.append(_MODULE_HOOKS[name])
+            if not getattr(mod, "MODULE_NAME", None):
+                setattr(mod, "MODULE_NAME", name)
+            _MODULE_HOOKS[cache_key] = mod
+        out.append((name, _MODULE_HOOKS[cache_key]))
     return out
 
 
-def module_card_keys() -> tuple[str, ...]:
+def module_hooks(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> list[Any]:
+    """Imported ``hooks`` of every enabled module; raises EosConfigError for an unknown or uninstalled module."""
+    return [mod for _name, mod in module_hooks_by_name(repo_root=repo_root, config=config)]
+
+
+def module_card_schema(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> dict[str, str]:
+    """Return merged typed card front-matter schema ``{key: type_spec}`` across enabled modules.
+
+    Supported ``type_spec`` values: ``list[str]``, ``str``, ``int``, ``float``, ``bool``, ``date``,
+    or ``enum:val1,val2,...``. Legacy ``CARD_KEYS`` entries default to ``list[str]``.
+    """
+    schema: dict[str, str] = {}
+    for _name, mod in module_hooks_by_name(repo_root=repo_root, config=config):
+        raw_schema = getattr(mod, "CARD_SCHEMA", None)
+        if isinstance(raw_schema, dict):
+            for k, v in raw_schema.items():
+                if isinstance(k, str) and k.strip():
+                    schema[k.strip()] = str(v or "str").strip()
+        for k in getattr(mod, "CARD_KEYS", ()):
+            if isinstance(k, str) and k.strip() and k.strip() not in schema:
+                schema[k.strip()] = "list[str]"
+    return schema
+
+
+def validate_typed_field(key: str, value: Any, type_spec: str) -> str | None:
+    """Validate a single card front-matter value against a ``CARD_SCHEMA`` type spec; return error or None."""
+    if value is None:
+        return None
+    spec = str(type_spec or "str").strip()
+    if spec == "list[str]":
+        if not (isinstance(value, list) and all(isinstance(x, str) and x.strip() for x in value)):
+            return f"'{key}' must be a list of non-empty strings (use [] for none)"
+        return None
+    if spec == "str":
+        if not isinstance(value, str):
+            return f"'{key}' must be a string or null"
+        return None
+    if spec == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            return f"'{key}' must be an integer or null"
+        return None
+    if spec == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return f"'{key}' must be a number (float/int) or null"
+        return None
+    if spec == "bool":
+        if not isinstance(value, bool):
+            return f"'{key}' must be true, false, or null"
+        return None
+    if spec == "date":
+        if not (isinstance(value, str) and _TYPED_DATE_RE.match(value)):
+            return f"'{key}' must be 'YYYY-MM-DD' (optionally ' HH:MM') or null"
+        return None
+    if spec.startswith("enum:"):
+        allowed = [opt.strip() for opt in spec[5:].split(",") if opt.strip()]
+        if not isinstance(value, str) or value not in allowed:
+            return f"'{key}' must be one of {', '.join(allowed)} or null (got {value!r})"
+        return None
+    return f"'{key}' has unsupported CARD_SCHEMA type {spec!r}"
+
+
+def module_card_keys(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> tuple[str, ...]:
     """Extra card front-matter keys that enabled modules allow (empty when no module is enabled)."""
-    keys: list[str] = []
-    for mod in module_hooks():
-        keys.extend(getattr(mod, "CARD_KEYS", ()))
-    return tuple(keys)
+    return tuple(module_card_schema(repo_root=repo_root, config=config).keys())
+
+
+def module_extra_stages(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """Extra card stage prefixes contributed by enabled modules (``EXTRA_STAGES`` + ``EXTRA_LEDGER_STAGES``)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for _name, mod in module_hooks_by_name(repo_root=repo_root, config=config):
+        for attr in ("EXTRA_STAGES", "EXTRA_LEDGER_STAGES"):
+            for raw in getattr(mod, attr, ()) or ():
+                st = str(raw or "").strip().upper()
+                if st and _STAGE_TOKEN_RE.fullmatch(st) and st not in seen:
+                    seen.add(st)
+                    out.append(st)
+    return tuple(out)
+
+
+def module_extra_ledger_stages(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> frozenset[str]:
+    """Extra standing ledger stage prefixes contributed by enabled modules (``EXTRA_LEDGER_STAGES``)."""
+    out: set[str] = set()
+    for _name, mod in module_hooks_by_name(repo_root=repo_root, config=config):
+        for raw in getattr(mod, "EXTRA_LEDGER_STAGES", ()) or ():
+            st = str(raw or "").strip().upper()
+            if st and _STAGE_TOKEN_RE.fullmatch(st):
+                out.add(st)
+    return frozenset(out)
+
+
+def all_stages(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """Return core stages unioned with enabled module ``EXTRA_STAGES``."""
+    try:
+        extras = module_extra_stages(repo_root=repo_root, config=config)
+    except EosConfigError:
+        extras = ()
+    return CORE_STAGES + tuple(st for st in extras if st not in CORE_STAGES)
+
+
+def all_ledger_stages(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> frozenset[str]:
+    """Return core ledger stages unioned with enabled module ``EXTRA_LEDGER_STAGES``."""
+    try:
+        extras = module_extra_ledger_stages(repo_root=repo_root, config=config)
+    except EosConfigError:
+        extras = frozenset()
+    return CORE_LEDGER_STAGES | extras
 
 
 def _read_policy_json(path: Path) -> dict[str, Any]:

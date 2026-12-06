@@ -1,0 +1,16 @@
+name: crucible
+title: "Adversarial Design Crucible: {{topic}}"
+description: "Parallel specialist review (Security Red-Team, Architecture/Scale, UX/Governance) with Round-2 cross-examination."
+stage: S1
+kind: spike
+tags: [crucible, review, architecture]
+vars:
+  topic: "Target Architecture"
+scope: |
+  Run a multi-specialist parallel adversarial Crucible on {{topic}}:
+  1. Launch 2-4 read-only specialists (Red-Team Security, Scale/Architecture, Product/UX/Governance) grounded in live code/metrics.
+  2. Run Round-2 cross-examination resolving tensions and identifying hidden seams.
+  3. Update owning specs and record explicit tradeoffs in DECISIONS.md.
+acceptance: |
+  Crucible findings synthesized, spec refined to close uncovered seams, and open owner tradeoffs recorded cleanly.
+key_facts: "Template: crucible"

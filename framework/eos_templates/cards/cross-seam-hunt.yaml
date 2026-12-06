@@ -1,0 +1,16 @@
+name: cross-seam-hunt
+title: "Cross-Seam Bug Hunt: {{subsystem}}"
+description: "Systematic hunt for integration, auth, cache, contract-drift, and lifecycle defects across subsystem boundaries."
+stage: S2
+kind: task
+tags: [cross-seam, security, qa]
+vars:
+  subsystem: "Subsystem Boundaries"
+scope: |
+  Audit all subsystem seams around {{subsystem}}:
+  1. Check auth/RBAC, path containment, serialization, cache invalidation, and error-propagation boundaries.
+  2. Sweep sibling modules for every defect class found.
+  3. Add positive and negative regression tests for each closed seam.
+acceptance: |
+  All discovered cross-seam defects fixed or explicitly carded, with regression tests passing 100%.
+key_facts: "Template: cross-seam-hunt"

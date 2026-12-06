@@ -1,0 +1,53 @@
+name: hardened-epic
+title: "Hardened Engineering Epic Loop"
+description: "Crucible -> Parallel Build Wave -> Cross-Seam Hunt + Formal Verify -> Cold-Eye/Align -> Optional UI Highlight Deck -> Human Gate."
+vars:
+  feature: "Core Feature"
+  has_ui: "false"
+cards:
+  - key: crucible
+    template: crucible
+    stage: S1
+    title: "Design Crucible: {{feature}}"
+    tags: [crucible, planning]
+  - key: build_a
+    stage: S1
+    title: "Implement core backend & contracts: {{feature}}"
+    depends_on: [crucible]
+    tags: [build, backend]
+    scope: "Implement core logic, schemas, and unit tests for {{feature}} per Crucible-refined spec."
+    acceptance: "Core implementation complete with unit tests passing."
+  - key: build_b
+    stage: S1
+    title: "Implement CLI/API integration & surface: {{feature}}"
+    depends_on: [crucible]
+    tags: [build, integration]
+    scope: "Wire CLI, API, and user-facing integration paths for {{feature}}."
+    acceptance: "Integration surface complete and tested end-to-end."
+  - key: cross_seam
+    template: cross-seam-hunt
+    stage: S2
+    title: "Cross-Seam Bug Hunt: {{feature}}"
+    depends_on: [build_a, build_b]
+  - key: formal
+    template: formal-verify
+    stage: S2
+    title: "Formal Verification & AST Ratchets: {{feature}}"
+    depends_on: [build_a, build_b]
+  - key: cold_eye
+    template: cold-eye-align
+    stage: S2
+    title: "Cold-Eye & Align Audit: {{feature}}"
+    depends_on: [cross_seam, formal]
+  - key: ui_deck
+    template: ui-showcase-deck
+    stage: S3
+    when: "has_ui=true"
+    title: "Build UI Highlight Deck: {{feature}}"
+    depends_on: [cold_eye]
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Human Release Gate: {{feature}}"
+    depends_on: [cold_eye, ui_deck]
+    question: "Approve {{feature}} after Cold-Eye/Align and verification?"

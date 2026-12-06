@@ -1,13 +1,13 @@
 ---
 id: EPIC_008_BPL
 title: "Templates, Nested-Loop Blueprints, Optional Highlight Decks & Module Core Foundation"
-status: active
+status: complete
 scope: "Close Crucible pre-existing security & multi-module seams; ship data-driven card templates, 5 loop blueprints (incl. Outer/Inner & AutoResearch), optional zero-CDN UI Highlight Deck builder, and Methodologies/Custom Modules handbooks."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-06"
 ---
 

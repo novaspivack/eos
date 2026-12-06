@@ -1,0 +1,46 @@
+name: research-discovery
+title: "First-Principles Research Discovery Loop"
+description: "Hypothesis -> Prior art -> Adversarial critique -> Proof/simulation -> Theory premise check -> Freeze."
+required_modules: [theory]
+vars:
+  topic: "Research Hypothesis"
+cards:
+  - key: hypothesis
+    stage: S1
+    title: "Formulate Falsifiable Hypothesis: {{topic}}"
+    tags: [research, hypothesis]
+    scope: "State precise, falsifiable claims, assumptions, and failure conditions for {{topic}}."
+    acceptance: "Hypothesis card and claim entries recorded with explicit falsification criteria."
+  - key: prior_art
+    stage: S1
+    title: "Prior Art & Contradiction Survey: {{topic}}"
+    depends_on: [hypothesis]
+    tags: [research, prior-art]
+    scope: "Map existing theorems, counterexamples, and competing approaches; record contradicts/supports links."
+    acceptance: "Prior art documented with explicit relation edges in the theory graph."
+  - key: critique
+    template: crucible
+    stage: S2
+    title: "Adversarial Critique & Counterexample Hunt: {{topic}}"
+    depends_on: [prior_art]
+    tags: [research, critique]
+  - key: verify_exp
+    stage: S2
+    title: "Proof or Simulation Verification: {{topic}}"
+    depends_on: [critique]
+    tags: [research, verification]
+    scope: "Execute formal proof or reproducible simulation testing the surviving hypothesis for {{topic}}."
+    acceptance: "Reproducible evidence linked and verdict updated cleanly."
+  - key: premise_check
+    stage: S3
+    title: "Theory Module Premise, Refutation & Supersession Audit: {{topic}}"
+    depends_on: [verify_exp]
+    tags: [research, theory-audit]
+    scope: "Run `epic.py validate --strict` and theory chain checks ensuring zero undermined conclusions or unresolved contradictions."
+    acceptance: "Zero theory relation errors or unresolved refutation warnings."
+  - key: freeze
+    template: human-gate
+    stage: S3
+    title: "Freeze Verified Research Result: {{topic}}"
+    depends_on: [premise_check]
+    question: "Freeze and approve {{topic}} research results for publication/downstream use?"

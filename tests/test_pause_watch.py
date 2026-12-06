@@ -541,7 +541,7 @@ def test_serverless_invites_redeem_accept_and_single_use(tmp_path: Path) -> None
 
     # Redeem with raw b64 token OR full URI works; writes 0600 identity.json
     raw_b64 = inv["token"][len("eos-invite://v1/"):]
-    ssh_pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyDataForTestingOnly eve@example.com"
+    ssh_pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVF eve@example.com"
     redeemed = eos_board.redeem_invite(repo, raw_b64, ssh_pub_key=ssh_pub)
     assert redeemed["status"] == "join_requested"
     assert redeemed["ssh_pub_key"] == ssh_pub

@@ -25,13 +25,28 @@ from zoneinfo import ZoneInfo
 import yaml
 
 
-def _module_hooks_or_empty() -> list[Any]:
-    """Hooks of optional modules enabled in the repo config; [] when none is enabled or the config is unreadable."""
+def _module_hooks_by_name_or_empty(repo_root: Path | None = None) -> list[tuple[str, Any]]:
+    """``[(name, hooks_mod), ...]`` of enabled optional modules; [] when none is enabled or unreadable."""
     try:
         import eos_config as _cfg
-        return _cfg.module_hooks()
+        return _cfg.module_hooks_by_name(repo_root=repo_root)
     except Exception:  # noqa: BLE001 — the dashboard must still build; `validate` reports module problems
         return []
+
+
+def _module_hooks_or_empty(repo_root: Path | None = None) -> list[Any]:
+    """Hooks of optional modules enabled in the repo config; [] when none is enabled or the config is unreadable."""
+    return [mod for _name, mod in _module_hooks_by_name_or_empty(repo_root=repo_root)]
+
+
+def card_id_ref_re(repo_root: Path | None = None) -> re.Pattern[str]:
+    """Return CARD_ID_REF_RE dynamically unioned with enabled modules' EXTRA_STAGES."""
+    try:
+        extra = eos_config.module_extra_stages(repo_root=repo_root)
+    except Exception:
+        extra = ()
+    frag = eos_config.stage_regex_fragment(extra)
+    return re.compile(rf"\b(?:(EPIC_\d+_[A-Z0-9]{{3}})/)?((?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b")
 
 import eos_config
 from eos_version import EOS_VERSION
@@ -75,7 +90,7 @@ STREAM_PALETTE: dict[str, str] = {
 }
 
 CARD_ID_REF_RE = re.compile(
-    r"\b(?:(EPIC_\d+_[A-Z0-9]{3})/)?((?:S[1-9][0-9]*|X|Z|D|COND|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
+    r"\b(?:(EPIC_\d+_[A-Z0-9]{3})/)?((?:S[1-9][0-9]*|X|Z|D|COND|BUG|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
 )
 DECISION_REF_RE = re.compile(r"\bD-\d{8}-\d{2,}\b")
 URL_RE = re.compile(r"https?://[^\s)\]>\"'`]+")
@@ -1364,7 +1379,7 @@ def collect_repo_snapshot(
                         kg_edges.append({"from": claim_node_id, "to": f"card/{ep.name}/{owner_cid}", "rel": "owned_by"})
                     for dep_claim in claim.get("depends_on") or []:
                         kg_edges.append({"from": claim_node_id, "to": f"claim/{ep.name}/{dep_claim}", "rel": "depends_on"})
-                    for _hooks in _module_hooks_or_empty():
+                    for _hooks in _module_hooks_or_empty(root):
                         if hasattr(_hooks, "claim_kg_edges"):
                             kg_edges.extend(_hooks.claim_kg_edges(ep.name, claim))
             except Exception as exc:
@@ -1541,8 +1556,9 @@ def collect_repo_snapshot(
                 kg_edges.append({"from": f"card/{uid}", "to": f"card/{moved_to}", "rel": "moved_to"})
 
             related_links = card.lst("related")
+            ref_re = card_id_ref_re(root)
             for rel_ref in related_links:
-                for m_ref in CARD_ID_REF_RE.finditer(rel_ref):
+                for m_ref in ref_re.finditer(rel_ref):
                     r_ep = m_ref.group(1) or ep.name
                     r_cid = m_ref.group(2)
                     r_uid = f"{r_ep}/{r_cid}"
@@ -1555,7 +1571,7 @@ def collect_repo_snapshot(
                         })
                         kg_edges.append({"from": f"card/{uid}", "to": f"card/{r_uid}", "rel": "related"})
 
-            for _hooks in _module_hooks_or_empty():
+            for _hooks in _module_hooks_or_empty(root):
                 if hasattr(_hooks, "card_kg_edges"):
                     kg_edges.extend(_hooks.card_kg_edges(ep.name, card.id, card.meta))
 
@@ -1991,7 +2007,7 @@ def collect_repo_snapshot(
                                 um = URL_RE.search(v)
                                 if um:
                                     url_val = um.group(0).rstrip(".,;)")
-                            for cm in CARD_ID_REF_RE.finditer(v):
+                            for cm in card_id_ref_re(root).finditer(v):
                                 linked_cards.append(cm.group(0))
                         row_id = f"{sid.upper()}-{row_idx:02d}"
                         uid = f"{sid}/{row_id}"
@@ -2113,7 +2129,7 @@ def collect_repo_snapshot(
                         "depends_on": [],
                         "depends_on_raw": [],
                         "moved_to": "",
-                        "related": list(dict.fromkeys(m.group(0) for m in CARD_ID_REF_RE.finditer(text)))[:20],
+                        "related": list(dict.fromkeys(m.group(0) for m in card_id_ref_re(root).finditer(text)))[:20],
                         "decisions": list(dict.fromkeys(DECISION_REF_RE.findall(text)))[:20],
                         "specs": [],
                         "evidence": [],
@@ -2309,13 +2325,19 @@ def collect_repo_snapshot(
     }
     if not lite:
         snapshot_out["chronology_static"] = chronology_static_out
-    # Optional modules may add a section (the theory module adds "reasoning"); absent when no module is enabled.
-    for _hooks in _module_hooks_or_empty():
+    # Optional modules project under snapshot["modules"][name] (with legacy "reasoning" alias for theory).
+    module_snapshots: dict[str, Any] = {}
+    for _mod_name, _hooks in _module_hooks_by_name_or_empty(root):
         if hasattr(_hooks, "site_snapshot"):
             try:
-                snapshot_out["reasoning"] = _hooks.site_snapshot(root)
+                proj = _hooks.site_snapshot(root)
+                module_snapshots[_mod_name] = proj
+                if _mod_name == "theory":
+                    snapshot_out["reasoning"] = proj
             except Exception as exc:  # noqa: BLE001 — keep the dashboard building; validate reports the cause
-                parse_errors.append(f"reasoning view: {exc}")
+                parse_errors.append(f"{_mod_name} view: {exc}")
+    if module_snapshots:
+        snapshot_out["modules"] = module_snapshots
     return snapshot_out
 
 

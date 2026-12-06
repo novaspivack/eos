@@ -1,0 +1,19 @@
+name: autoresearch-run
+title: "AutoResearch Candidate Run (Wave {{wave}}): {{hypothesis}}"
+description: "Karpathy-style mechanical-oracle experiment run over declared editable_paths with append-only ledger tracking."
+stage: S2
+kind: task
+tags: [autoresearch, experiments]
+vars:
+  wave: "1"
+  hypothesis: "Candidate Experiment"
+  metric_name: "val_loss"
+  metric_direction: "min"
+scope: |
+  Execute an isolated AutoResearch candidate run for Wave {{wave}} testing {{hypothesis}}:
+  1. Verify locked mechanical oracle SHA-256 before running evaluation.
+  2. Modify only declared editable_paths inside a disposable branch/worktree (never `git reset --hard` on main).
+  3. Record candidate metric ({{metric_name}}, direction={{metric_direction}}), params, and verdict in `_eos/experiments/ledger.jsonl`.
+acceptance: |
+  Candidate evaluated against unchanged mechanical oracle and logged to `_eos/experiments/ledger.jsonl` with reproducible diff.
+key_facts: "Template: autoresearch-run (Wave {{wave}})"
