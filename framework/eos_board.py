@@ -6993,6 +6993,18 @@ def _validate_ssh_pub_key(raw_key: str) -> str:
     return f"{key_type} {b64_blob}"
 
 
+def compute_ssh_key_fingerprint(raw_key: str) -> str:
+    """Validate an OpenSSH public key and return its OpenSSH ``SHA256:<b64>`` fingerprint."""
+    clean = _validate_ssh_pub_key(raw_key)
+    if not clean:
+        raise InviteError("ssh_pub_key is required to compute SSH key fingerprint")
+    parts = clean.split(None, 2)
+    decoded = base64.b64decode(parts[1].encode("ascii"), validate=True)
+    digest = hashlib.sha256(decoded).digest()
+    b64_fp = base64.b64encode(digest).decode("ascii").rstrip("=")
+    return f"SHA256:{b64_fp}"
+
+
 def _github_access_settings_url(root: Path) -> str:
     proc = _git_plumbing(root, ["remote", "get-url", "origin"])
     if proc.returncode != 0:
@@ -7013,6 +7025,7 @@ def create_invite(
     handle: str | None = None,
     ttl_seconds: int = 600,
     by_handle: str | None = None,
+    ssh_key_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     """Create a single-use, expiring serverless invite (storing ONLY SHA-256 ``token_hash`` on disk/Git)."""
     clean_gh = str(github_username or "").strip().lstrip("@")
@@ -7021,6 +7034,9 @@ def create_invite(
     clean_role = str(role or "member").strip().lower()
     if clean_role not in VALID_INVITE_ROLES:
         raise ValueError(f"role must be one of {', '.join(VALID_INVITE_ROLES)} (got {role!r})")
+    clean_fp = str(ssh_key_fingerprint or "").strip()
+    if clean_fp and not re.fullmatch(r"SHA256:[A-Za-z0-9+/=]{16,128}", clean_fp):
+        raise ValueError(f"ssh_key_fingerprint must be an OpenSSH SHA256:<base64> fingerprint (got {ssh_key_fingerprint!r})")
     eff_handle = (
         eos_config.validate_handle(handle)
         if (handle is not None and str(handle).strip())
@@ -7038,7 +7054,7 @@ def create_invite(
     invite_id = f"INV-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
     nonce = secrets.token_urlsafe(24)
 
-    payload_obj = {
+    payload_obj: dict[str, Any] = {
         "v": 1,
         "id": invite_id,
         "gh": clean_gh,
@@ -7047,6 +7063,8 @@ def create_invite(
         "exp": expires_at_str,
         "n": nonce,
     }
+    if clean_fp:
+        payload_obj["fp"] = clean_fp
     raw_json = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64_token = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
     invite_uri = f"eos-invite://v1/{b64_token}"
@@ -7064,6 +7082,8 @@ def create_invite(
         "ttl_seconds": eff_ttl,
         "status": "pending",
     }
+    if clean_fp:
+        record["ssh_key_fingerprint"] = clean_fp
     with board_lock(root) as bdir:
         data = _load_invites_unlocked(bdir)
         data["invites"][invite_id] = record
@@ -7092,7 +7112,7 @@ def create_invite(
             f"Redeem invite:\n  {cli_command}"
         )
 
-    return {
+    out_dict: dict[str, Any] = {
         "invite_id": invite_id,
         "token": invite_uri,
         "invite_uri": invite_uri,
@@ -7111,6 +7131,9 @@ def create_invite(
         "email_snippet": security_notice,
         "security_notice": security_notice,
     }
+    if clean_fp:
+        out_dict["ssh_key_fingerprint"] = clean_fp
+    return out_dict
 
 
 def list_invites(
@@ -7241,6 +7264,20 @@ def redeem_invite(
                 f"GitHub username {clean_gh_override!r} does not match invite target {inv.get('github_username')!r}"
             )
 
+        expected_fp = str(inv.get("ssh_key_fingerprint") or payload.get("fp") or "").strip()
+        actual_fp = compute_ssh_key_fingerprint(clean_ssh) if clean_ssh else ""
+        if expected_fp:
+            if not clean_ssh:
+                raise InviteError(
+                    f"Invite {invite_id!r} is bound to SSH key fingerprint {expected_fp}; "
+                    "provide matching ssh_pub_key (--ssh-pub) to redeem"
+                )
+            if not secrets.compare_digest(actual_fp, expected_fp):
+                raise InviteError(
+                    f"SSH key fingerprint mismatch for invite {invite_id!r}: "
+                    f"expected {expected_fp}, got {actual_fp}"
+                )
+
         eff_handle = (
             eos_config.validate_handle(handle)
             if (handle is not None and str(handle).strip())
@@ -7252,6 +7289,7 @@ def redeem_invite(
         inv["redeemed_handle"] = eff_handle
         if clean_ssh:
             inv["ssh_pub_key"] = clean_ssh
+            inv["ssh_key_fingerprint"] = actual_fp
         invites[invite_id] = inv
         _save_invites_unlocked(bdir, data)
 
@@ -7264,6 +7302,8 @@ def redeem_invite(
         "invite_id": invite_id,
         "joined_at": _utc_iso(now),
     }
+    if actual_fp:
+        identity_payload["ssh_key_fingerprint"] = actual_fp
     atomic_write_json(identity_path, identity_payload, indent=2, ensure_ascii=False, mode=0o600)
 
     sandbox_required = not opt_out_sandbox

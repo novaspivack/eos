@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EOS Public Swarm Progress</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+    main#eos-embed-root {
+      padding: 8px;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+<body>
+  <main id="eos-embed-root"></main>
+  <script src="./eos-widget.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var params = new URLSearchParams(window.location.search || "");
+      var w = window.EosProgressWidget || {};
+      var mode = w.normalizeMode ? w.normalizeMode(params.get("mode")) : "subway";
+      var color = w.normalizeColor ? w.normalizeColor(params.get("color")) : "status";
+      var theme = w.normalizeTheme ? w.normalizeTheme(params.get("theme")) : "auto";
+      var safeApply = w.validateApplyUrl ? w.validateApplyUrl(params.get("apply")) : null;
+      var safeSrc = w.validateStatusUrl ? w.validateStatusUrl(params.get("src")) : "./public-status.json";
+
+      var widget = document.createElement("eos-progress-map");
+      widget.setAttribute("mode", mode);
+      widget.setAttribute("color", color);
+      widget.setAttribute("theme", theme);
+      widget.setAttribute("src", safeSrc || "./public-status.json");
+      if (safeApply) {
+        widget.setAttribute("apply-url", safeApply);
+      }
+
+      var mount = document.getElementById("eos-embed-root");
+      if (mount) {
+        mount.appendChild(widget);
+      }
+    })();
+  </script>
+</body>
+</html>

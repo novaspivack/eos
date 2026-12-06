@@ -19,12 +19,14 @@ import http.server
 import inspect
 import json
 import os
+import re
 import secrets
 import socketserver
 import threading
 import time
 import urllib.parse
 import webbrowser
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -240,6 +242,417 @@ def build_site(
         "index_path": index_path,
         "snapshot_path": snapshot_path,
         "snapshot": snapshot,
+    }
+
+
+class PublicExportHygieneError(ValueError):
+    """Raised when a public progress export payload fails secret, PII, or local-path hygiene."""
+
+
+_PUBLIC_HYGIENE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Email address / PII", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    ("OpenAI/Anthropic-style key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    ("GitHub personal access token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("AWS access key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("Private key PEM header", re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")),
+    ("Bearer/JWT token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+    ("Local macOS/Linux user home path", re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)")),
+    ("Local Windows user home path", re.compile(r"[A-Za-z]:\\\\Users\\\\[A-Za-z0-9._-]+\\\\")),
+)
+
+_FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
+    {
+        "repo_root",
+        "board",
+        "owner_inbox",
+        "messages",
+        "moderation_queue",
+        "applications",
+        "invites",
+        "ops",
+        "email",
+        "git_emails",
+        "contact",
+        "phone",
+        "ssh_pub_key",
+        "token_hash",
+    }
+)
+
+
+def _find_forbidden_public_keys(obj: Any, *, prefix: str = "") -> list[str]:
+    hits: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            key_s = str(k)
+            path_s = f"{prefix}.{key_s}" if prefix else key_s
+            if key_s in _FORBIDDEN_PUBLIC_KEYS:
+                hits.append(f"Forbidden private/internal field {path_s!r}")
+            hits.extend(_find_forbidden_public_keys(v, prefix=path_s))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            hits.extend(_find_forbidden_public_keys(item, prefix=f"{prefix}[{idx}]"))
+    return hits
+
+
+def check_public_secret_hygiene(
+    payload: Any,
+    *,
+    repo_root: Path | str | None = None,
+) -> list[str]:
+    """Fail-closed scanner checking serialized public export JSON for secrets, PII, local paths, and private keys."""
+    violations: list[str] = []
+    if not isinstance(payload, str):
+        violations.extend(_find_forbidden_public_keys(payload))
+        serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    else:
+        serialized = payload
+
+    for label, pat in _PUBLIC_HYGIENE_PATTERNS:
+        if pat.search(serialized):
+            violations.append(f"Public export hygiene violation ({label})")
+
+    if repo_root is not None:
+        resolved = str(Path(repo_root).expanduser().resolve())
+        if len(resolved) > 3 and resolved in serialized:
+            violations.append("Public export hygiene violation (local repo_root path leaked)")
+    return violations
+
+
+def _sanitize_public_actor(raw_actor: Any) -> str:
+    s = str(raw_actor or "").strip()
+    if not s:
+        return ""
+    # Never leak email domains or filesystem paths in actor coloring slot
+    if "@" in s:
+        local_part = s.split("@", 1)[0].strip()
+        return local_part if local_part and "/" not in local_part and "\\" not in local_part else ""
+    if "/" in s or "\\" in s:
+        return ""
+    return s
+
+
+def _extract_public_lean_burndown(modules_snap: dict[str, Any]) -> dict[str, Any]:
+    lean_raw = modules_snap.get("lean")
+    if not isinstance(lean_raw, dict):
+        return {
+            "available": False,
+            "total_sorrys": 0,
+            "proved_count": 0,
+            "theorems_total": 0,
+            "modules": [],
+        }
+    raw_mods = lean_raw.get("modules") if isinstance(lean_raw.get("modules"), list) else []
+    mods_out: list[dict[str, Any]] = []
+    for m in raw_mods:
+        if not isinstance(m, dict):
+            continue
+        mods_out.append(
+            {
+                "name": str(m.get("name") or m.get("module") or ""),
+                "sorry_count": int(m.get("sorry_count") or m.get("sorrys") or 0),
+                "proved_count": int(m.get("proved_count") or 0),
+                "total_decls": int(m.get("total_decls") or 0),
+            }
+        )
+    return {
+        "available": True,
+        "total_sorrys": int(lean_raw.get("total_sorrys") or lean_raw.get("sorry_count") or 0),
+        "proved_count": int(lean_raw.get("proved_count") or lean_raw.get("theorems_proved") or 0),
+        "theorems_total": int(lean_raw.get("theorems_total") or lean_raw.get("total_theorems") or 0),
+        "modules": mods_out,
+    }
+
+
+def _extract_public_experiment_leaderboard(modules_snap: dict[str, Any]) -> dict[str, Any]:
+    exp_raw = modules_snap.get("experiments")
+    if not isinstance(exp_raw, dict):
+        return {
+            "available": False,
+            "metric_name": "",
+            "metric_direction": "",
+            "entries": [],
+        }
+    raw_entries = exp_raw.get("leaderboard")
+    if not isinstance(raw_entries, list):
+        raw_entries = exp_raw.get("entries") if isinstance(exp_raw.get("entries"), list) else []
+    entries_out: list[dict[str, Any]] = []
+    for row in raw_entries:
+        if not isinstance(row, dict):
+            continue
+        entries_out.append(
+            {
+                "card_id": str(row.get("card_id") or row.get("id") or ""),
+                "title": str(row.get("title") or ""),
+                "metric_name": str(row.get("metric_name") or exp_raw.get("metric_name") or ""),
+                "baseline_value": row.get("baseline_value"),
+                "candidate_value": row.get("candidate_value"),
+                "keep_decision": str(row.get("keep_decision") or ""),
+                "wave": row.get("wave"),
+            }
+        )
+    return {
+        "available": True,
+        "metric_name": str(exp_raw.get("metric_name") or ""),
+        "metric_direction": str(exp_raw.get("metric_direction") or ""),
+        "entries": entries_out,
+    }
+
+
+def export_public_progress(
+    repo_root: Path | str,
+    out_dir: Path | str,
+    *,
+    with_embed: bool = False,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Export an allowlist-only, zero-PII ``public-status.json`` (+ optional embed bundle) atomically."""
+    resolved_root = Path(repo_root).expanduser().resolve()
+    out = Path(out_dir).expanduser().resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    snapshot = streams.collect_repo_snapshot(
+        resolved_root,
+        config_path=config_path,
+        extra_streams_path=extra_streams_path,
+        exclude_private=True,
+        epic_mod=epic_mod,
+        lite=True,
+    )
+
+    raw_streams = snapshot.get("streams") if isinstance(snapshot.get("streams"), list) else []
+    excluded_stream_ids: set[str] = set()
+    for s in raw_streams:
+        if not isinstance(s, dict):
+            continue
+        sid = str(s.get("id") or "").strip()
+        cat = str(s.get("category") or "").strip().lower()
+        if s.get("private") or cat == "ops" or sid.lower() == "ops":
+            if sid:
+                excluded_stream_ids.add(sid)
+
+    raw_epics = snapshot.get("epics") if isinstance(snapshot.get("epics"), list) else []
+    excluded_epic_ids: set[str] = set()
+    public_epics_by_id: dict[str, dict[str, Any]] = {}
+    for ep in raw_epics:
+        if not isinstance(ep, dict):
+            continue
+        ep_id = str(ep.get("id") or "").strip()
+        sid = str(ep.get("stream_id") or "").strip()
+        cat = str(ep.get("category") or "").strip().lower()
+        if ep.get("private") or sid in excluded_stream_ids or cat == "ops":
+            if ep_id:
+                excluded_epic_ids.add(ep_id)
+            continue
+        if not ep_id:
+            continue
+        public_epics_by_id[ep_id] = ep
+
+    raw_items = snapshot.get("items") if isinstance(snapshot.get("items"), list) else []
+    public_cards: list[dict[str, Any]] = []
+    public_uids: set[str] = set()
+    epic_stage_counts: dict[str, dict[str, int]] = {eid: {} for eid in public_epics_by_id}
+    epic_status_counts: dict[str, dict[str, int]] = {
+        eid: {"todo": 0, "in_progress": 0, "blocked": 0, "done": 0, "deferred": 0, "ready": 0, "total": 0}
+        for eid in public_epics_by_id
+    }
+
+    for item in raw_items:
+        if not isinstance(item, dict) or item.get("item_kind") != "card":
+            continue
+        ep_id = str(item.get("epic_id") or "").strip()
+        sid = str(item.get("stream_id") or "").strip()
+        cat = str(item.get("category") or "").strip().lower()
+        stage = str(item.get("stage") or "").strip()
+        if (
+            item.get("private")
+            or ep_id in excluded_epic_ids
+            or sid in excluded_stream_ids
+            or cat == "ops"
+            or stage.upper() == "CRM"
+        ):
+            continue
+        uid = str(item.get("uid") or "").strip()
+        cid = str(item.get("id") or "").strip()
+        if not uid or not cid:
+            continue
+        public_uids.add(uid)
+        status_val = str(item.get("status") or "todo").strip().lower()
+        eff_val = str(item.get("effective_status") or status_val).strip().lower()
+        actor_val = _sanitize_public_actor(item.get("claimed_by") or item.get("agent") or "")
+        public_cards.append(
+            {
+                "uid": uid,
+                "id": cid,
+                "epic_id": ep_id,
+                "title": str(item.get("title") or cid),
+                "status": status_val,
+                "effective_status": eff_val,
+                "stage": stage,
+                "priority": int(item.get("priority") or 0),
+                "card_kind": str(item.get("card_kind") or "task"),
+                "is_bug": bool(item.get("is_bug", False)),
+                "actor": actor_val,
+                "depends_on": [str(d) for d in (item.get("depends_on") or []) if str(d)],
+            }
+        )
+        if ep_id in epic_stage_counts and stage:
+            epic_stage_counts[ep_id][stage] = epic_stage_counts[ep_id].get(stage, 0) + 1
+        if ep_id in epic_status_counts:
+            ec = epic_status_counts[ep_id]
+            ec["total"] += 1
+            if status_val in ec:
+                ec[status_val] += 1
+            if eff_val == "ready":
+                ec["ready"] += 1
+
+    # Filter card depends_on strictly to public card UIDs
+    for card in public_cards:
+        card["depends_on"] = [d for d in card["depends_on"] if d in public_uids]
+
+    public_epics: list[dict[str, Any]] = []
+    for ep_id, ep in public_epics_by_id.items():
+        ec = epic_status_counts[ep_id]
+        ep_total = ec["total"]
+        ep_done = ec["done"]
+        ep_pct = round((ep_done / ep_total) * 100.0, 1) if ep_total > 0 else 0.0
+        ep_status = (
+            "blocked" if ec["blocked"] > 0 else
+            "in_progress" if ec["in_progress"] > 0 else
+            "todo" if ec["todo"] > 0 else
+            "done" if ep_done > 0 and ec["deferred"] == 0 else
+            "deferred" if ec["deferred"] > 0 else "empty"
+        )
+        public_epics.append(
+            {
+                "id": ep_id,
+                "title": str(ep.get("title") or ep_id),
+                "epic_num": int(ep.get("epic_num") or 0),
+                "stream_id": str(ep.get("stream_id") or ""),
+                "status": ep_status,
+                "counts": ec,
+                "stage_counts": epic_stage_counts[ep_id],
+                "completion_pct": ep_pct,
+            }
+        )
+
+    raw_dag = snapshot.get("dag") if isinstance(snapshot.get("dag"), dict) else {}
+    raw_nodes = raw_dag.get("nodes") if isinstance(raw_dag.get("nodes"), list) else []
+    raw_edges = raw_dag.get("edges") if isinstance(raw_dag.get("edges"), list) else []
+
+    public_nodes: list[dict[str, Any]] = []
+    for node in raw_nodes:
+        if not isinstance(node, dict):
+            continue
+        uid = str(node.get("uid") or "").strip()
+        if uid not in public_uids:
+            continue
+        public_nodes.append(
+            {
+                "uid": uid,
+                "id": str(node.get("id") or ""),
+                "epic_id": str(node.get("epic_id") or ""),
+                "epic_num": int(node.get("epic_num") or 0),
+                "epic_title": str(node.get("epic_title") or ""),
+                "title": str(node.get("title") or ""),
+                "status": str(node.get("status") or "todo"),
+                "effective_status": str(node.get("effective_status") or node.get("status") or "todo"),
+                "stage": str(node.get("stage") or ""),
+                "priority": int(node.get("priority") or 0),
+                "is_bug": bool(node.get("is_bug", False)),
+                "depth": int(node.get("depth") or 0),
+                "in_degree": int(node.get("in_degree") or 0),
+                "out_degree": int(node.get("out_degree") or 0),
+                "critical_path": bool(node.get("critical_path", False)),
+                "actor": _sanitize_public_actor(node.get("claimed_by") or ""),
+            }
+        )
+
+    public_edges: list[dict[str, Any]] = []
+    for edge in raw_edges:
+        if not isinstance(edge, dict):
+            continue
+        src_u = str(edge.get("from") or "").strip()
+        dst_u = str(edge.get("to") or "").strip()
+        if src_u in public_uids and dst_u in public_uids:
+            public_edges.append(
+                {
+                    "from": src_u,
+                    "to": dst_u,
+                    "rel": str(edge.get("rel") or "depends_on"),
+                    "cross_epic": bool(edge.get("cross_epic", False)),
+                }
+            )
+
+    total_cards = len(public_cards)
+    done_cards = sum(1 for c in public_cards if c["status"] == "done")
+    in_progress_cards = sum(1 for c in public_cards if c["status"] == "in_progress")
+    blocked_cards = sum(1 for c in public_cards if c["status"] == "blocked")
+    todo_cards = sum(1 for c in public_cards if c["status"] == "todo")
+    deferred_cards = sum(1 for c in public_cards if c["status"] == "deferred")
+    ready_cards = sum(1 for c in public_cards if c["effective_status"] == "ready")
+    claimed_cards = sum(1 for c in public_cards if c["effective_status"] == "claimed")
+    open_bugs = sum(1 for c in public_cards if c["is_bug"] and c["status"] not in ("done", "moved", "dropped"))
+
+    meta = snapshot.get("meta") if isinstance(snapshot.get("meta"), dict) else {}
+    modules_snap = snapshot.get("modules") if isinstance(snapshot.get("modules"), dict) else {}
+
+    public_payload: dict[str, Any] = {
+        "schema_version": 1,
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "project": {
+            "repo_id": str(meta.get("repo_id") or resolved_root.name),
+            "title": str(meta.get("repo_name") or meta.get("repo_id") or resolved_root.name),
+            "eos_version": str(meta.get("eos_version") or ""),
+        },
+        "velocity": {
+            "total_cards": total_cards,
+            "done": done_cards,
+            "in_progress": in_progress_cards,
+            "ready": ready_cards,
+            "blocked": blocked_cards,
+            "todo": todo_cards,
+            "deferred": deferred_cards,
+            "claimed": claimed_cards,
+            "open_bugs": open_bugs,
+            "completion_pct": round((done_cards / total_cards) * 100.0, 1) if total_cards > 0 else 0.0,
+            "epics_total": len(public_epics),
+            "epics_done": sum(1 for e in public_epics if e["status"] == "done"),
+        },
+        "epics": public_epics,
+        "cards": public_cards,
+        "progress_map": {
+            "nodes": public_nodes,
+            "edges": public_edges,
+        },
+        "lean_sorry_burndown": _extract_public_lean_burndown(modules_snap),
+        "experiment_leaderboard": _extract_public_experiment_leaderboard(modules_snap),
+    }
+
+    hygiene_violations = check_public_secret_hygiene(public_payload, repo_root=resolved_root)
+    if hygiene_violations:
+        raise PublicExportHygieneError(
+            "Refusing to write public-status.json: " + "; ".join(hygiene_violations)
+        )
+
+    status_path = atomic_write_json(out / "public-status.json", public_payload, indent=2, ensure_ascii=False)
+    widget_path: Path | None = None
+    embed_path: Path | None = None
+    if with_embed:
+        widget_src = (ASSETS_DIR / "eos-widget.js").read_text(encoding="utf-8")
+        embed_src = (ASSETS_DIR / "embed.html").read_text(encoding="utf-8")
+        widget_path = atomic_write_text(out / "eos-widget.js", widget_src, encoding="utf-8")
+        embed_path = atomic_write_text(out / "embed.html", embed_src, encoding="utf-8")
+
+    return {
+        "status_path": status_path,
+        "widget_path": widget_path,
+        "embed_path": embed_path,
+        "payload": public_payload,
     }
 
 
