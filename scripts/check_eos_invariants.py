@@ -2,10 +2,12 @@
 """Static AST and repository-hygiene invariant ratchets for EOS.
 
 Runs in <1s using only the Python standard library. Enforces:
-1. Zero-dependency import boundary in ``framework/`` and ``scripts/`` (stdlib + PyYAML + sibling EOS modules).
-2. Dangerous API bans across ``framework/`` and ``scripts/`` (no ``eval``, ``exec``, ``pickle``,
+1. Zero-dependency import boundary in ``framework/``, ``scripts/``, and ``modules/`` (stdlib + PyYAML + sibling EOS modules),
+   zero ``framework/ -> modules/`` imports, and zero cross-module ``modules/A -> modules/B`` imports.
+2. Dangerous API bans across ``framework/``, ``scripts/``, and ``modules/`` (no ``eval``, ``exec``, ``pickle``,
    ``marshal``, unsafe ``yaml.load``, ``os.system``, ``subprocess(..., shell=True)``, runtime
-   ``os.umask``, or unallowlisted ``importlib.import_module`` / ``__import__``).
+   ``os.umask``, unallowlisted ``importlib.import_module`` / ``__import__``, or unallowlisted
+   ``importlib.util.spec_from_file_location``).
 3. Lock-order discipline: zero nested ``epic_lock`` + ``board_lock`` (in either order) in
    ``framework/``.
 4. Dashboard UI asset hygiene in ``framework/site_assets/``: no ``openDialogSafe``, no unsafe
@@ -51,6 +53,11 @@ ALLOWED_UMASK_FUNCS = {
 
 ALLOWED_IMPORTLIB_FILES = {
     "framework/eos_board.py",
+    "framework/epic.py",
+}
+
+ALLOWED_SPEC_FROM_FILE_FILES = {
+    "framework/eos_config.py",
     "framework/epic.py",
 }
 
@@ -108,26 +115,67 @@ def check_zero_dep_imports(errors: list[str]) -> None:
     stdlib = _stdlib_module_names()
     framework_dir = REPO_ROOT / "framework"
     scripts_dir = REPO_ROOT / "scripts"
+    modules_dir = REPO_ROOT / "modules"
+    framework_stems = {p.stem for p in framework_dir.rglob("*.py")}
     allowed_local = (
-        {p.stem for p in framework_dir.rglob("*.py")}
+        framework_stems
         | ({p.stem for p in scripts_dir.rglob("*.py")} if scripts_dir.is_dir() else set())
         | ALLOWED_LOCAL_MODULES
     )
+    module_stems_by_name: dict[str, set[str]] = {}
+    if modules_dir.is_dir():
+        for mod_sub in sorted(modules_dir.iterdir()):
+            if mod_sub.is_dir() and not mod_sub.name.startswith("."):
+                module_stems_by_name[mod_sub.name] = {p.stem for p in mod_sub.rglob("*.py")}
+
     for subdir in (framework_dir, scripts_dir):
         if not subdir.is_dir():
             continue
         for py_file in sorted(subdir.rglob("*.py")):
+            rel = _rel(py_file)
             tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
                         top = alias.name.split(".")[0]
-                        if top not in stdlib and top != "yaml" and top not in allowed_local:
-                            errors.append(f"Disallowed import {top!r} in {_rel(py_file)}:{node.lineno}")
+                        if subdir == framework_dir and top == "modules":
+                            errors.append(f"Forbidden framework/ -> modules/ import {alias.name!r} in {rel}:{node.lineno}")
+                        elif top not in stdlib and top != "yaml" and top not in allowed_local:
+                            errors.append(f"Disallowed import {top!r} in {rel}:{node.lineno}")
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                     top = node.module.split(".")[0]
-                    if top not in stdlib and top != "yaml" and top not in allowed_local:
-                        errors.append(f"Disallowed from-import {top!r} in {_rel(py_file)}:{node.lineno}")
+                    if subdir == framework_dir and top == "modules":
+                        errors.append(f"Forbidden framework/ -> modules/ from-import {node.module!r} in {rel}:{node.lineno}")
+                    elif top not in stdlib and top != "yaml" and top not in allowed_local:
+                        errors.append(f"Disallowed from-import {top!r} in {rel}:{node.lineno}")
+
+    if modules_dir.is_dir():
+        for mod_name, own_stems in sorted(module_stems_by_name.items()):
+            mod_dir = modules_dir / mod_name
+            other_module_names = set(module_stems_by_name.keys()) - {mod_name}
+            other_stems = set().union(*(stems for other, stems in module_stems_by_name.items() if other != mod_name)) - own_stems - framework_stems - stdlib
+            allowed_for_mod = framework_stems | ALLOWED_LOCAL_MODULES | own_stems
+            for py_file in sorted(mod_dir.rglob("*.py")):
+                if "__pycache__" in py_file.parts:
+                    continue
+                rel = _rel(py_file)
+                tree = ast.parse(py_file.read_text(encoding="utf-8"), str(py_file))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        for alias in node.names:
+                            parts = alias.name.split(".")
+                            top = parts[0]
+                            if top == "modules" or top in other_module_names or top in other_stems:
+                                errors.append(f"Forbidden cross-module import {alias.name!r} in {rel}:{node.lineno}")
+                            elif top not in stdlib and top != "yaml" and top not in allowed_for_mod:
+                                errors.append(f"Disallowed import {top!r} in {rel}:{node.lineno}")
+                    elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                        parts = node.module.split(".")
+                        top = parts[0]
+                        if top == "modules" or top in other_module_names or top in other_stems:
+                            errors.append(f"Forbidden cross-module from-import {node.module!r} in {rel}:{node.lineno}")
+                        elif top not in stdlib and top != "yaml" and top not in allowed_for_mod:
+                            errors.append(f"Disallowed from-import {top!r} in {rel}:{node.lineno}")
 
 
 def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> None:
@@ -159,6 +207,14 @@ def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> N
         def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
             if node.module and node.module.split(".")[0] in ("pickle", "marshal"):
                 errors.append(f"Forbidden serialization import {node.module!r} in {rel}:{node.lineno}")
+            if node.module == "importlib.util":
+                for alias in node.names:
+                    if alias.name == "spec_from_file_location" and rel not in ALLOWED_SPEC_FROM_FILE_FILES:
+                        errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
+            elif node.module == "importlib":
+                for alias in node.names:
+                    if alias.name == "import_module" and rel not in ALLOWED_IMPORTLIB_FILES:
+                        errors.append(f"Unallowlisted importlib.import_module() in {rel}:{node.lineno}")
             self.generic_visit(node)
 
         def visit_Call(self, node: ast.Call) -> None:
@@ -167,10 +223,17 @@ def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> N
             if isinstance(func, ast.Name):
                 if func.id in ("eval", "exec", "__import__"):
                     errors.append(f"Forbidden builtin {func.id}() in {rel}:{node.lineno}")
+                elif func.id == "spec_from_file_location" and rel not in ALLOWED_SPEC_FROM_FILE_FILES:
+                    errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
+                elif func.id == "import_module" and rel not in ALLOWED_IMPORTLIB_FILES:
+                    errors.append(f"Unallowlisted importlib.import_module() in {rel}:{node.lineno}")
             elif isinstance(func, ast.Attribute):
                 owner = func.value.id if isinstance(func.value, ast.Name) else ""
                 attr = func.attr
-                if owner == "os" and attr == "system":
+                if attr == "spec_from_file_location":
+                    if rel not in ALLOWED_SPEC_FROM_FILE_FILES:
+                        errors.append(f"Unallowlisted importlib.util.spec_from_file_location() in {rel}:{node.lineno}")
+                elif owner == "os" and attr == "system":
                     errors.append(f"Forbidden os.system() in {rel}:{node.lineno}")
                 elif owner == "os" and attr == "umask":
                     if (rel, cur_fn) not in ALLOWED_UMASK_FUNCS:
@@ -193,11 +256,13 @@ def _check_dangerous_apis_in_file(py_file: pathlib.Path, errors: list[str]) -> N
 
 
 def check_dangerous_apis(errors: list[str]) -> None:
-    for subdir in ("framework", "scripts"):
+    for subdir in ("framework", "scripts", "modules"):
         root = REPO_ROOT / subdir
         if not root.is_dir():
             continue
         for py_file in sorted(root.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
             _check_dangerous_apis_in_file(py_file, errors)
 
 
@@ -299,6 +364,7 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
         REPO_ROOT / "specs",
         REPO_ROOT / "docs",
         REPO_ROOT / "framework",
+        REPO_ROOT / "modules",
         REPO_ROOT / "scripts",
         REPO_ROOT / "README.md",
         REPO_ROOT / "QUICKSTART.md",

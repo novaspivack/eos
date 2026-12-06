@@ -244,7 +244,10 @@ With `--profile cos` (the default least-privilege profile), your Chief of Staff 
 - Card items immediately (`eos_new_card`, `eos_bug`, `eos_comment`), drop Owner Inbox directives (`eos_inbox_add`), post cross-session board updates (`eos_board_post`), run checkpoints (`eos_checkpoint`), and run built-in CoS briefing prompts (`cos_daily_briefing`, `cos_triage_queue`).
 
 > [!NOTE]
-> **MCP schema note:** `eos_new_card` creates `CRM` / `WCH` / `IDE` / `NOT` / `S1`–`S7` cards with `tags`, `related`, `decisions`, `priority`, and `scope`, but does not currently expose dedicated `--contact`, `--org`, `--pipeline-stage`, or `--next-due` JSON parameters. When creating rich CRM records via CoS MCP, include those details in `scope` and `tags`, or run `epic.py new` / update the card front matter directly.
+> **Optional `ops` module (`modules/ops/`):** Enable `modules: [ops]` (`python scripts/install.py --destination /path/to/repo --upgrade --with-module ops`) to add typed `cadence_days: int` and `pii_redacted: bool` schema fields, `epic.py ops due | touch | pii-scan`, Chief of Staff MCP `eos_ops_due`, and a **hard PII-commit guard** in `epic.py validate` that blocks unredacted emails, phones, SSNs, postal addresses, or secret tokens in Git-tracked / non-gitignored `CRM-*` cards.
+
+> [!NOTE]
+> **MCP schema note:** `eos_new_card` creates `CRM` / `WCH` / `IDE` / `NOT` / `S1`–`S7` cards with `tags`, `related`, `decisions`, `priority`, and `scope`, but does not currently expose dedicated `--contact`, `--org`, `--pipeline-stage`, or `--next-due` JSON parameters. When creating rich CRM records via CoS MCP, include those details in `scope` and `tags`, or run `epic.py new` / `epic.py ops touch` / update the card front matter directly.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -272,10 +275,24 @@ python eos/epic.py ledger --epic path/to/EPIC_CRM --related EPIC_012_FED
 python eos/epic.py ledger --epic path/to/EPIC_CRM --stage WCH --include-closed
 ```
 
-### Priority and status tracking rules
+### Priority, cadence, and PII-commit guard (`modules/ops/`)
 
 - **Priority ordering:** Set `--priority <INT>` on `epic.py new` (lower integer = higher priority), `--insert-position top|bottom`, or drag unclaimed `todo` cards in the Dashboard Kanban view.
 - **Pause without deleting:** Set `hold: true` from the Dashboard (or drop an Owner Inbox entry via `epic.py inbox add`) when an outreach track or ops task should wait.
+- **Automated follow-up cadences (`ops touch` & `ops due`):** With `modules: [ops]` enabled, set `cadence_days: <INT>` on `CRM-*` cards and run:
+
+  ```sh
+  # Record a touchpoint today and automatically advance next_due = today + cadence_days
+  python eos/epic.py ops touch CRM-10 --epic internal/founder-private/CRM/EPIC_001_CRM --note "Sent follow-up"
+
+  # Chief of Staff morning radar (overdue + due within 7 days)
+  python eos/epic.py ops due --days 7 --json
+
+  # Hard PII-commit guard across Git-tracked / non-gitignored CRM-* cards
+  python eos/epic.py ops pii-scan --strict
+  ```
+
+  Any Git-tracked or non-gitignored `CRM-*` card containing unredacted emails, phone numbers, SSNs, postal addresses, or secret tokens fails `epic.py validate` unless moved to a `.gitignore`d private stream or scrubbed with `pii_redacted: true`.
 - **Recurring follow-up timers (`_eos/AUTOMATIONS.md`):** If you run a scheduled morning CRM/inbox briefing via an AI agent cron/timer, record the timer name, source session ID, cursor, and exact prompt in `_eos/AUTOMATIONS.md` (template: [`framework/eos_templates/AUTOMATIONS.md`](../../framework/eos_templates/AUTOMATIONS.md)) so handoffs across chats never lose or duplicate scheduled nudges.
 
 [↑ Back to Top](#table-of-contents)

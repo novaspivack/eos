@@ -157,6 +157,18 @@ def install_global_eos(
         if extra_src.is_file():
             _atomic_write_bytes(trusted_dir / extra_name, extra_src.read_bytes(), mode=0o444)
 
+    modules_root = ROOT / "modules"
+    if modules_root.is_dir():
+        for mod_src in sorted(modules_root.rglob("*")):
+            if "__pycache__" in mod_src.parts or mod_src.is_symlink():
+                continue
+            rel = mod_src.relative_to(modules_root)
+            dest = trusted_dir / "modules" / rel
+            if mod_src.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+            elif mod_src.is_file():
+                _atomic_write_bytes(dest, mod_src.read_bytes(), mode=0o444)
+
     manifest = _build_official_manifest(trusted_dir)
     manifest_path = trusted_dir / "OFFICIAL_MANIFEST.json"
     _atomic_write_bytes(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"), mode=0o444)
