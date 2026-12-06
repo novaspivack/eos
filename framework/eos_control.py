@@ -1317,37 +1317,13 @@ def add_card_comment(
     ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
     clean_author = _resolve_local_actor_handle(root, author)
 
-    with em.epic_lock(ep):
-        path = ep.work / f"{clean_cid}.md"
-        if not path.is_file():
-            raise ControlError(f"Card {clean_cid} not found in {ep.name}", status=404, code="card_not_found")
-        card = em.parse_card(path)
-        if card.error:
-            raise ControlError(f"{path.name}: {card.error}", status=400, code="invalid_card")
-
-        stamp = em.now_et()
-        ts_str = stamp.strftime("%Y-%m-%d %H:%M ET")
-        entry_line = f"- {ts_str} (@{clean_author}): {clean_msg}"
-
-        text = path.read_text(encoding="utf-8")
-        _fm, _b, fm_lines = em.split_front_matter(text)
-        lines = text.split("\n")
-        sec_idx = next(
-            (i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+Comments\s*$", lines[i], re.IGNORECASE)),
-            None,
-        )
-        if sec_idx is None:
-            while lines and not lines[-1].strip():
-                lines.pop()
-            lines += ["", "## Comments", "", entry_line, ""]
-        else:
-            end_idx = next((i for i in range(sec_idx + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
-            last = end_idx - 1
-            while last > sec_idx and not lines[last].strip():
-                last -= 1
-            insert_at = last + 1
-            lines[insert_at:insert_at] = [entry_line] if last > sec_idx else ["", entry_line]
-        atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+    try:
+        res = em.add_card_comment_epic(ep, clean_cid, author=clean_author, message=clean_msg)
+    except em.EosError as exc:
+        msg_txt = str(exc)
+        status = 404 if "no card " in msg_txt else 400
+        code = "card_not_found" if status == 404 else "invalid_card"
+        raise ControlError(msg_txt, status=status, code=code) from exc
 
     return {
         "ok": True,
@@ -1355,12 +1331,12 @@ def add_card_comment(
         "epic_id": ep.name,
         "card_id": clean_cid,
         "comment": {
-            "ts": ts_str,
-            "author": clean_author,
-            "text": clean_msg,
+            "ts": res["timestamp"],
+            "author": res["author"],
+            "text": res["message"],
         },
-        "path": str(path),
-        "message": f"Added comment on {ep.name}/{clean_cid} by @{clean_author}.",
+        "path": str(res["path"]),
+        "message": f"Added comment on {ep.name}/{clean_cid} by @{res['author']}.",
     }
 
 

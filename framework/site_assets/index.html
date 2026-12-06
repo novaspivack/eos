@@ -37,7 +37,12 @@
           <button id="cmdPaletteBtn" type="button" class="btn" title="Open Command Palette (⌘K / Ctrl+K)" aria-label="Open Command Palette">
             <span class="cmd-kbd">⌘K</span>
           </button>
+          <div class="export-menu-wrap" id="exportMenuWrap">
+            <button id="exportMenuBtn" type="button" class="btn" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
+            <div id="exportDropdown" class="export-dropdown" role="menu" aria-label="Export current view" hidden></div>
+          </div>
           <button id="quickAddBtn" type="button" class="btn btn-primary" hidden>+ Quick Add</button>
+          <button id="topInboxBtn" type="button" class="btn btn-inbox" title="Jump directly to your Human Attention Inbox on Board &amp; Presence">Inbox <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
           <button id="chatToggleBtn" type="button" class="btn">EOS Chat</button>
           <button id="settingsBtn" type="button" class="btn" hidden>Settings</button>
           <label id="autoRefreshWrap" class="auto-refresh-toggle" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
@@ -72,17 +77,27 @@
         <button class="tab-btn" role="tab" id="tab-audit" aria-selected="false" aria-controls="panel-audit" data-tab="audit">
           Decisions &amp; Audit <span class="tab-count" id="count-audit">0</span>
         </button>
+        <button class="tab-btn" role="tab" id="tab-chronology" aria-selected="false" aria-controls="panel-chronology" data-tab="chronology">
+          Chronology <span class="tab-count" id="count-chronology">0</span>
+        </button>
       </nav>
     </div>
   </header>
 
   <main class="main">
+    <div id="serverRestartBanner" class="server-restart-banner" role="alert" hidden>
+      <div>
+        <strong>Server restarted</strong> — This dashboard tab has a stale CSRF token or boot ID from an earlier server process.
+      </div>
+      <button type="button" id="serverReloadBtn" class="btn btn-primary btn-sm">Reload Dashboard</button>
+    </div>
     <section id="panel-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tab-overview"></section>
     <section id="panel-kanban" class="tab-panel" role="tabpanel" aria-labelledby="tab-kanban"></section>
     <section id="panel-epics" class="tab-panel" role="tabpanel" aria-labelledby="tab-epics"></section>
     <section id="panel-dag" class="tab-panel" role="tabpanel" aria-labelledby="tab-dag"></section>
     <section id="panel-knowledge" class="tab-panel" role="tabpanel" aria-labelledby="tab-knowledge"></section>
     <section id="panel-audit" class="tab-panel" role="tabpanel" aria-labelledby="tab-audit"></section>
+    <section id="panel-chronology" class="tab-panel" role="tabpanel" aria-labelledby="tab-chronology"></section>
   </main>
 
   <dialog id="inspectorDialog" class="inspector-dialog" closedby="any" aria-labelledby="inspectorTitle">

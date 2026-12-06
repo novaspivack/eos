@@ -41,7 +41,7 @@ body:
     attributes:
       label: EOS version
       description: Output of `python framework/epic.py --version` (or commit SHA).
-      placeholder: e.g., 0.6.2
+      placeholder: e.g., 0.7.0
     validations:
       required: true
 

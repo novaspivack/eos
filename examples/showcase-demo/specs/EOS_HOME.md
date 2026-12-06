@@ -1,6 +1,6 @@
-# Meridian — EOS Home
+# Demo Project — EOS Home
 
-> Synthetic EOS Showcase Repository for **Meridian** (Distributed AI Workflow & Agent Orchestration Engine).
+> Synthetic EOS Demo Project repository (sample multi-epic engineering workspace).
 
 ## Active Epics & Streams
 

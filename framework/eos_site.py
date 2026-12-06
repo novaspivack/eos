@@ -265,7 +265,36 @@ def create_live_server(
                 lite=lite,
             )
             raw_bytes = json.dumps(snap, ensure_ascii=False).encode("utf-8")
-            etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+            # Derive ETag from stable semantic hashes (snapshot_hash + board_hash + mode)
+            # so per-second volatile fields (meta.generated_at, presence age_seconds) do not defeat 304.
+            sem_snap_hash = str((snap.get("meta") or {}).get("snapshot_hash") or "")
+            sem_board = snap.get("board") or {}
+            sem_board_hash = str(sem_board.get("board_hash") or "")
+            sem_attn = [
+                (str(a.get("id") or ""), bool(a.get("unread")))
+                for a in (sem_board.get("human_attention_items") or [])
+                if isinstance(a, dict)
+            ]
+            sem_ident = sem_board.get("local_identity") or {}
+            sem_key = json.dumps(
+                {
+                    "mode": mode_key,
+                    "snapshot_hash": sem_snap_hash,
+                    "board_hash": sem_board_hash,
+                    "human_attention_items": sem_attn,
+                    "local_identity": {
+                        "uid": sem_ident.get("uid"),
+                        "handle": sem_ident.get("handle"),
+                        "display_name": sem_ident.get("display_name"),
+                        "role": sem_ident.get("role"),
+                    },
+                    "team_config": sem_board.get("team_config") or {},
+                    "reclaim_config": sem_board.get("reclaim_config") or {},
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode("utf-8")
+            etag = f'"{hashlib.sha256(sem_key).hexdigest()[:16]}"'
             built = {
                 "ts": time.monotonic(),
                 "snapshot": snap,
@@ -631,7 +660,29 @@ def create_live_server(
             if parsed.path == "/api/board":
                 payload = _collect_enriched_board()
                 raw_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+                sem_attn = [
+                    (str(a.get("id") or ""), bool(a.get("unread")))
+                    for a in (payload.get("human_attention_items") or [])
+                    if isinstance(a, dict)
+                ]
+                sem_ident = payload.get("local_identity") or {}
+                sem_board_key = json.dumps(
+                    {
+                        "board_hash": str(payload.get("board_hash") or ""),
+                        "human_attention_items": sem_attn,
+                        "local_identity": {
+                            "uid": sem_ident.get("uid"),
+                            "handle": sem_ident.get("handle"),
+                            "display_name": sem_ident.get("display_name"),
+                            "role": sem_ident.get("role"),
+                        },
+                        "team_config": payload.get("team_config") or {},
+                        "reclaim_config": payload.get("reclaim_config") or {},
+                    },
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                etag = f'"{hashlib.sha256(sem_board_key).hexdigest()[:16]}"'
                 if _etag_matches(self.headers.get("If-None-Match"), etag):
                     self._send_304(etag)
                     return
@@ -1129,7 +1180,11 @@ def create_live_server(
                         for line in signers_path.read_text(encoding="utf-8", errors="replace").splitlines():
                             stripped = line.strip()
                             if stripped and not stripped.startswith("#"):
-                                principals.add(stripped.split(None, 1)[0].strip().lower())
+                                first_col = stripped.split(None, 1)[0]
+                                for principal in first_col.split(","):
+                                    clean_p = principal.strip().lower()
+                                    if clean_p:
+                                        principals.add(clean_p)
                     if valid_new.lower() not in principals:
                         self._send_json(
                             403,
@@ -1145,7 +1200,12 @@ def create_live_server(
 
                 try:
                     if existing_uid:
-                        user_rec = eos_board.rename_user_handle(resolved_root, existing_uid, valid_new)
+                        user_rec = eos_board.rename_user_handle(
+                            resolved_root,
+                            existing_uid,
+                            valid_new,
+                            display_name=display_name or None,
+                        )
                     else:
                         user_rec = eos_board.register_user_handle(
                             resolved_root,

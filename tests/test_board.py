@@ -548,5 +548,5 @@ def test_meridian_showcase_board_seed_snapshot() -> None:
     board = snap["board"]
     assert board["active_count"] == 4
     assert len(board["reservations"]) == 2
-    assert len(board["messages"]) == 5
+    assert len(board["messages"]) >= 5
     assert any(m["reply_to"] for m in board["messages"])

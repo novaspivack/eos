@@ -1,4 +1,4 @@
-repo_id: meridian
+repo_id: demo-project
 approval_authority: Project Owner
 epic_id:
   pattern: ^EPIC_(?P<num>\d+)_(?P<suffix>[A-Z0-9]{3})$
@@ -18,7 +18,7 @@ tool_path: framework/epic.py
 board:
   seed_file: eos/demo_board.json
 site:
-  title: Meridian — Distributed Agent Engine
+  title: Demo Project
   auto_discover: false
 streams:
   - id: epics

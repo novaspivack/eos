@@ -36,7 +36,7 @@ if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
 
-REPO_CONFIG_YAML = """repo_id: meridian
+REPO_CONFIG_YAML = """repo_id: demo-project
 approval_authority: Project Owner
 epic_id:
   pattern: ^EPIC_(?P<num>\\d+)_(?P<suffix>[A-Z0-9]{3})$
@@ -56,7 +56,7 @@ tool_path: framework/epic.py
 board:
   seed_file: eos/demo_board.json
 site:
-  title: Meridian — Distributed Agent Engine
+  title: Demo Project
   auto_discover: false
 streams:
   - id: epics
@@ -90,7 +90,7 @@ streams:
 """
 
 
-DEMO_README = """# Meridian — EOS Showcase Demo
+DEMO_README = """# Demo Project — EOS Showcase Repository
 
 This directory contains a 100% synthetic, large-scale **Epic Operating System (EOS)**
 demonstration for **Meridian**, a fictional open-source distributed AI workflow &
@@ -1836,7 +1836,7 @@ class MeridianSpan:
         specs_root / "EOS_HOME.md",
         f"""# Meridian — EOS Home
 
-> Synthetic EOS Showcase Repository for **Meridian** (Distributed AI Workflow & Agent Orchestration Engine).
+> Synthetic EOS Demo Project repository (sample multi-epic engineering workspace).
 
 ## Active Epics & Streams
 

@@ -1293,7 +1293,13 @@ def register_user_handle(
         return dict(record)
 
 
-def rename_user_handle(repo_root: Path | str, uid: str, new_handle: str) -> dict[str, Any]:
+def rename_user_handle(
+    repo_root: Path | str,
+    uid: str,
+    new_handle: str,
+    *,
+    display_name: str | None = None,
+) -> dict[str, Any]:
     """Rename a user's active handle in ``.eos-board/users.json``, preserving ``previous_handles`` and ``aliases``."""
     clean_uid = str(uid or "").strip()
     if not clean_uid:
@@ -1318,6 +1324,8 @@ def rename_user_handle(repo_root: Path | str, uid: str, new_handle: str) -> dict
             if old_handle not in aliases:
                 aliases.append(old_handle)
         rec["handle"] = valid_new
+        if display_name is not None and str(display_name).strip():
+            rec["display_name"] = str(display_name).strip()
         rec["aliases"] = aliases
         rec["previous_handles"] = prev_handles
         rec["updated_at"] = _utc_iso()

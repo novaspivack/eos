@@ -8,12 +8,7 @@ _None._
 
 ## In progress
 
-- [S1-01](../work/S1-01.md) — Build Board & Presence Right Control Rail: Human Attention Inbox, unread cross-tab badge & Moderation Queue
-- [S1-02](../work/S1-02.md) — Build Identity & Governance modal (unique handle rename, Leader designation, Messaging Policy & Device Profile)
-- [S1-03](../work/S1-03.md) — Add Kanban card edit, 1-click Message @agent / Discuss on Board & persistent card comments
-- [S2-01](../work/S2-01.md) — Add ET->UTC timeline normalization & unified Chronology Activity Timeline tab with JSON/Markdown export
-- [S2-02](../work/S2-02.md) — Build zero-CDN 1-click Screenshot Copy to Clipboard (SVG/PNG) & uniform Export JSON/Markdown menu across all tabs
-- [S3-02](../work/S3-02.md) — Ship GitHub Actions CI, CONTRIBUTING/PR/Issue templates, SECURITY.md, Multi-Agent Credits & v0.7.0 docs/screenshots
+_None._
 
 ## Blocked
 
@@ -25,31 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-3 cards: S1-01 (in_progress) → S1-02 (in_progress) → S3-02 (in_progress)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Build Board & Presence Right Control Rail: Human Attention…"]:::in_progress
-    S1_02["S1-02 · Build Identity & Governance modal (unique handle rename, Le…"]:::in_progress
-    S1_03["S1-03 · Add Kanban card edit, 1-click Message @agent / Discuss on B…"]:::in_progress
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Add ET->UTC timeline normalization & unified Chronology Act…"]:::in_progress
-    S2_02["S2-02 · Build zero-CDN 1-click Screenshot Copy to Clipboard (SVG/PN…"]:::in_progress
-  end
-  subgraph stage_S3 [S3]
-    S3_02["S3-02 · Ship GitHub Actions CI, CONTRIBUTING/PR/Issue templates, SE…"]:::in_progress
-  end
-  S1_01 --> S1_02
-  S1_01 --> S1_03
-  S2_01 --> S2_02
-  S1_02 --> S3_02
-  S2_02 --> S3_02
-```
+_No open cards._

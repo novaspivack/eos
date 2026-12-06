@@ -1,8 +1,45 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "control": {
+    "schema_version": 2,
+    "paused": false,
+    "pause_epoch": 0,
+    "control_id": "ctrl-20261205-001",
+    "supersedes_control_id": null,
+    "reason": "",
+    "paused_by": null,
+    "paused_by_role": null,
+    "paused_at": null,
+    "resumed_at": null,
+    "resume_message": "",
+    "last_owner_prompt_id": null,
+    "checkins": {},
+    "revoked_members": []
+  },
+  "local_identity": {
+    "uid": "mira-chen",
+    "handle": "mira-chen",
+    "display_name": "Mira Chen",
+    "role": "leader",
+    "source": "seed"
+  },
+  "device_profile": {
+    "hostname": "mac-studio-mira",
+    "os": "macOS",
+    "arch": "arm64",
+    "cpu_cores": 12,
+    "ram_gb": 64.0,
+    "disk_free_gb": 412.5,
+    "gpu": {
+      "available": true,
+      "name": "Apple M2 Max (38-core)",
+      "vram_gb": 64.0
+    },
+    "docker_available": true
+  },
   "presence": [
     {
-      "key": "antigravity-obs-1@mac-studio-mira:ag-obs-94a1",
+      "key": "mira-chen/antigravity-obs-1@mac-studio-mira:ag-obs-94a1",
       "agent": "antigravity-obs-1",
       "role": "coordinator",
       "tool": "antigravity",
@@ -16,15 +53,15 @@
         "src/telemetry/span_batcher.py"
       ],
       "worktree": null,
-      "branch": "feat/obs-s2-01-otlp",
+      "branch": "feat/obs-topology-stream",
       "status": "active",
       "is_active": true,
       "age_seconds": 14,
-      "note": "Coordinating Stage S2 OTLP span ingestion wave",
+      "note": "Coordinating Stage S2 OTLP span ingestion wave (claim_epoch 3)",
       "last_seen": "2026-12-03T14:51:46Z"
     },
     {
-      "key": "claude-code-ui-2@mac-studio-mira:cc-ui-78b2",
+      "key": "devon-okafor/claude-code-ui-2@mac-studio-mira:cc-ui-78b2",
       "agent": "claude-code-ui-2",
       "role": "coordinator",
       "tool": "claude-code",
@@ -37,16 +74,16 @@
         "web/topology/graph_stream.ts",
         "web/topology/edge_layout.ts"
       ],
-      "worktree": "../meridian-wt-ui",
-      "branch": "feat/obs-s2-02-topology",
+      "worktree": "../demo-project-wt-ui",
+      "branch": "feat/obs-cost-flamegraph",
       "status": "active",
       "is_active": true,
-      "age_seconds": 42,
-      "note": "Live multi-agent topology SSE renderer",
-      "last_seen": "2026-12-03T14:51:18Z"
+      "age_seconds": 38,
+      "note": "Live multi-agent topology SSE renderer & token-cost flamegraph",
+      "last_seen": "2026-12-03T14:51:22Z"
     },
     {
-      "key": "codex-sre-1@linux-dev-tomas:cx-sre-41f9",
+      "key": "tomas-silva/codex-sre-1@linux-dev-tomas:cx-sre-41f9",
       "agent": "codex-sre-1",
       "role": "program-lead",
       "tool": "codex",
@@ -59,34 +96,34 @@
         "src/workers/lease_coordinator.py",
         "tests/chaos/test_clock_skew_leases.py"
       ],
-      "worktree": "../meridian-wt-sre",
-      "branch": "fix/rel-bug-04-lease-skew",
+      "worktree": "../demo-project-wt-sre",
+      "branch": "fix/bug-04-lease-clock-skew",
       "status": "active",
       "is_active": true,
-      "age_seconds": 78,
+      "age_seconds": 64,
       "note": "Fixing P0 lease double-dispatch during clock-skew recovery burst",
-      "last_seen": "2026-12-03T14:50:42Z"
+      "last_seen": "2026-12-03T14:50:56Z"
     },
     {
-      "key": "cursor-agent-3@linux-dev-tomas:cr-obs-55d0",
+      "key": "priya-nair/cursor-agent-3@linux-dev-tomas:gb-obs-55d0",
       "agent": "cursor-agent-3",
       "role": "standalone",
-      "tool": "cursor",
+      "tool": "grok-build",
       "user": "priya-nair",
       "host": "linux-dev-tomas",
-      "session_id": "cr-obs-55d018aa",
+      "session_id": "gb-obs-55d018aa",
       "epic": "EPIC_016_OBS",
       "card": "S2-03",
       "owns_paths": [
         "src/telemetry/tail_sampler.py"
       ],
-      "worktree": "../meridian-wt-sampler",
-      "branch": "feat/obs-s2-03-sampler",
+      "worktree": "../demo-project-wt-sampler",
+      "branch": "feat/obs-tail-sampling",
       "status": "active",
       "is_active": true,
-      "age_seconds": 115,
-      "note": "Adaptive tail-sampling window & p99 slow-trace retention",
-      "last_seen": "2026-12-03T14:50:05Z"
+      "age_seconds": 95,
+      "note": "Adaptive 15s tail-sampling evaluator & p99 slow-trace retention (Grok Build)",
+      "last_seen": "2026-12-03T14:50:25Z"
     }
   ],
   "reservations": [
@@ -135,9 +172,11 @@
         "src/telemetry/otlp_exporter.py"
       ],
       "kind": "handoff",
+      "sender_type": "agent",
+      "priority": "normal",
       "reply_to": null,
       "thread_id": "MSG-20261203-141200-a1b2c3",
-      "message": "OTLP span stream schema v2.1 is frozen on feat/obs-s2-01-otlp; topology SSE now emits parent_span_id and agent_session_id on every frame."
+      "message": "OTLP span stream schema v2.1 is frozen on feat/obs-topology-stream; topology SSE now emits parent_span_id and agent_session_id on every frame."
     },
     {
       "id": "MSG-20261203-141830-d4e5f6",
@@ -153,6 +192,8 @@
         "web/topology/edge_layout.ts"
       ],
       "kind": "question",
+      "sender_type": "agent",
+      "priority": "normal",
       "reply_to": null,
       "thread_id": "MSG-20261203-141830-d4e5f6",
       "message": "Should collapsed subagent edges aggregate token cost on the server or in web/topology/edge_layout.ts so 10k-span/s streams stay under the 16ms frame budget?"
@@ -171,6 +212,8 @@
         "src/telemetry/span_batcher.py"
       ],
       "kind": "answer",
+      "sender_type": "agent",
+      "priority": "normal",
       "reply_to": "MSG-20261203-141830-d4e5f6",
       "thread_id": "MSG-20261203-141830-d4e5f6",
       "message": "Aggregate per-edge rollups in the OTLP span batcher (250ms window) — keeps SSE payloads under 4 KiB/tick and avoids main-thread stalls in the topology canvas."
@@ -189,6 +232,8 @@
         "src/workers/lease_coordinator.py"
       ],
       "kind": "debug",
+      "sender_type": "agent",
+      "priority": "normal",
       "reply_to": null,
       "thread_id": "MSG-20261203-142645-def012",
       "message": "Root-caused BUG-04: monotonic lease epoch check skipped wall-clock skew > 400ms after failover. Patch pins fencing token validation to DB logical clock so duplicate dispatches drop to 0."
@@ -205,14 +250,118 @@
       "card": "BUG-04",
       "paths": [],
       "kind": "warning",
+      "sender_type": "agent",
+      "priority": "high",
       "reply_to": null,
       "thread_id": "MSG-20261203-143105-345678",
       "message": "Running 10k-span/s chaos soak against local Postgres on linux-dev-tomas for the next 90s; hold integration tests targeting shared port 5432 until green."
+    },
+    {
+      "id": "MSG-20261203-144810-9c0d1e",
+      "ts": "2026-12-03T14:48:10Z",
+      "from_agent": "cursor-agent-3",
+      "from_tool": "grok-build",
+      "from_user": "priya-nair",
+      "from_host": "linux-dev-tomas",
+      "to": "@owner",
+      "epic": "EPIC_016_OBS",
+      "card": "S2-05",
+      "paths": [
+        "src/telemetry/tail_sampler.py"
+      ],
+      "kind": "question",
+      "sender_type": "agent",
+      "priority": "high",
+      "needs_human": true,
+      "reply_to": null,
+      "thread_id": "MSG-20261203-144810-9c0d1e",
+      "message": "S2-05 is blocked on hot retention policy: should tail_sampler.py route 7-day hot ClickHouse + 90-day S3 Parquet cold tier, or keep the 14-day hot default?"
+    },
+    {
+      "id": "MSG-20261203-145015-f4e5a6",
+      "ts": "2026-12-03T14:50:15Z",
+      "from_agent": "codex-sre-1",
+      "from_tool": "codex",
+      "from_user": "tomas-silva",
+      "from_host": "linux-dev-tomas",
+      "to": "@owner",
+      "epic": "EPIC_013_REL",
+      "card": "BUG-04",
+      "paths": [
+        "src/workers/lease_coordinator.py"
+      ],
+      "kind": "escalation",
+      "sender_type": "agent",
+      "priority": "critical",
+      "needs_human": true,
+      "reply_to": null,
+      "thread_id": "MSG-20261203-145015-f4e5a6",
+      "message": "BUG-04 fencing patch changes shared lease_epoch schema ahead of S2-01; approve promoting EPIC_013_REL/BUG-04 ahead of EPIC_016_OBS/S2-04 or hold for Leader sign-off?"
     }
   ],
+  "human_attention_items": [
+    {
+      "id": "MSG-20261203-144810-9c0d1e",
+      "ts": "2026-12-03T14:48:10Z",
+      "from_agent": "cursor-agent-3",
+      "from_tool": "grok-build",
+      "from_user": "priya-nair",
+      "from_host": "linux-dev-tomas",
+      "to": "@owner",
+      "epic": "EPIC_016_OBS",
+      "card": "S2-05",
+      "paths": [
+        "src/telemetry/tail_sampler.py"
+      ],
+      "kind": "question",
+      "sender_type": "agent",
+      "priority": "high",
+      "needs_human": true,
+      "reply_to": null,
+      "thread_id": "MSG-20261203-144810-9c0d1e",
+      "message": "S2-05 is blocked on hot retention policy: should tail_sampler.py route 7-day hot ClickHouse + 90-day S3 Parquet cold tier, or keep the 14-day hot default?",
+      "trust_tier": "local_self",
+      "attention_reasons": [
+        "direct",
+        "needs_human"
+      ],
+      "unread": true,
+      "is_own": false
+    },
+    {
+      "id": "MSG-20261203-145015-f4e5a6",
+      "ts": "2026-12-03T14:50:15Z",
+      "from_agent": "codex-sre-1",
+      "from_tool": "codex",
+      "from_user": "tomas-silva",
+      "from_host": "linux-dev-tomas",
+      "to": "@owner",
+      "epic": "EPIC_013_REL",
+      "card": "BUG-04",
+      "paths": [
+        "src/workers/lease_coordinator.py"
+      ],
+      "kind": "escalation",
+      "sender_type": "agent",
+      "priority": "critical",
+      "needs_human": true,
+      "reply_to": null,
+      "thread_id": "MSG-20261203-145015-f4e5a6",
+      "message": "BUG-04 fencing patch changes shared lease_epoch schema ahead of S2-01; approve promoting EPIC_013_REL/BUG-04 ahead of EPIC_016_OBS/S2-04 or hold for Leader sign-off?",
+      "trust_tier": "local_self",
+      "attention_reasons": [
+        "direct",
+        "escalation",
+        "needs_human"
+      ],
+      "unread": true,
+      "is_own": false
+    }
+  ],
+  "unread_human_count": 2,
   "recently_completed": [
     {
-      "key": "antigravity-sec-1@mac-studio-mira:ag-sec-31e8",
+      "key": "mira-chen/antigravity-sec-1@mac-studio-mira:ag-sec-31e8",
       "agent": "antigravity-sec-1",
       "role": "coordinator",
       "tool": "antigravity",

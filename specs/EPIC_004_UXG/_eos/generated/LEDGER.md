@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S3 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 2 |
-| **Total** | **0** | **6** | **0** | **1** | **0** | **0** | **0** | **7** |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S3 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **7** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 004_000_UXG_MASTER_ORCHESTRATION | 004_000_UXG_MASTER_ORCHESTRATION: 1 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 004_000_UXG_MASTER_ORCHESTRATION | 004_000_UXG_MASTER_ORCHESTRATION: 7 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -25,20 +25,20 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Build Board & Presence Right Control Rail: Human Attention Inbox, unread cross-tab badge & Moderation Queue | in_progress | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Build Identity & Governance modal (unique handle rename, Leader designation, Messaging Policy & Device Profile) | in_progress | — | — | — | — | S1-01 |
-| [S1-03](../work/S1-03.md) | Add Kanban card edit, 1-click Message @agent / Discuss on Board & persistent card comments | in_progress | — | — | — | — | S1-01 |
+| [S1-01](../work/S1-01.md) | Build Board & Presence Right Control Rail: Human Attention Inbox, unread cross-tab badge & Moderation Queue | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Build Identity & Governance modal (unique handle rename, Leader designation, Messaging Policy & Device Profile) | done | — | — | — | — | S1-01 |
+| [S1-03](../work/S1-03.md) | Add Kanban card edit, 1-click Message @agent / Discuss on Board & persistent card comments | done | — | — | — | — | S1-01 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Add ET->UTC timeline normalization & unified Chronology Activity Timeline tab with JSON/Markdown export | in_progress | — | — | — | — | — |
-| [S2-02](../work/S2-02.md) | Build zero-CDN 1-click Screenshot Copy to Clipboard (SVG/PNG) & uniform Export JSON/Markdown menu across all tabs | in_progress | — | — | — | — | S2-01 |
+| [S2-01](../work/S2-01.md) | Add ET->UTC timeline normalization & unified Chronology Activity Timeline tab with JSON/Markdown export | done | — | — | — | — | — |
+| [S2-02](../work/S2-02.md) | Build zero-CDN 1-click Screenshot Copy to Clipboard (SVG/PNG) & uniform Export JSON/Markdown menu across all tabs | done | — | — | — | — | S2-01 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S3-01](../work/S3-01.md) | Add fork-safe EOS_MANIFEST.json upgrade guard & opt-in read-only epic.py upgrade-check | done | — | — | — | — | — |
-| [S3-02](../work/S3-02.md) | Ship GitHub Actions CI, CONTRIBUTING/PR/Issue templates, SECURITY.md, Multi-Agent Credits & v0.7.0 docs/screenshots | in_progress | — | — | — | — | S1-02, S2-02, S3-01 |
+| [S3-02](../work/S3-02.md) | Ship GitHub Actions CI, CONTRIBUTING/PR/Issue templates, SECURITY.md, Multi-Agent Credits & v0.7.0 docs/screenshots | done | — | — | — | — | S1-02, S2-02, S3-01 |

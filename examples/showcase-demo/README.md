@@ -1,8 +1,8 @@
-# Meridian — EOS Showcase Demo
+# Demo Project — EOS Showcase Repository
 
 This directory contains a 100% synthetic, large-scale **Epic Operating System (EOS)**
-demonstration for **Meridian**, a fictional open-source distributed AI workflow &
-agent orchestration engine (`meridian-oss.example`).
+demonstration for a fictional **Demo Project** (`demo-project.example`) showing how EOS
+coordinates multi-epic engineering, bug triage, partner tracking, and deferred ideas.
 
 All organizations, contacts, agent sessions, metrics, and roadmap items are invented.
 Nothing in `examples/` is ever copied into target repositories by `scripts/install.py`.

@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0 — 2026-12-05
+
+Ships **EOS v0.7.0** across three major epics (`EPIC_002_SEC` Metaswarm Security & Multi-User Sovereignty, `EPIC_003_SYN` Live Queue-Sync, Pause Watch & Recovery, and `EPIC_004_UXG` Dashboard UX, Chronology, Scale & Upgrade Safety):
+
+### Added
+- **Prompt-Injection Fencing & Local Execution Sovereignty (`framework/eos_security.py`, `epic.py trust`):**
+  - Strips ANSI/VT100 escapes, C0/C1 controls, Unicode bidi overrides, and invisible Unicode tag characters; locally computes `trust_tier` (`local_self` | `verified_peer` | `unverified_peer`) and wraps peer cards, board messages, comments, and chat history in `<untrusted_peer_content>` / `<untrusted_card_content>` fences with `security.protected_paths` advisory warnings.
+  - Adds canonical SHA-256 card execution consent stored in gitignored `.eos-local/approvals.json` (`0600`) so `multi_user` `claim` refuses unapproved or modified peer cards (`ConsentRequiredError`) until reviewed via `epic.py trust approve <ID> --epic ...` or `--accept-remote-card`, while ignoring Kanban priority/hold/`## History` changes.
+  - Routes local human directives in `multi_user` mode to gitignored `.eos-local/owner_inbox.md` merged cleanly via `load_effective_owner_inbox()`.
+- **Pure-Stdlib Device Capacity Profiler (`framework/eos_device.py`, `epic.py device`):**
+  - Detects CPU cores, RAM, free disk, best-effort GPU, and optional Docker into `~/.eos/device_profile.json` via `epic.py device detect | show`, adds optional card `resources:` constraints, filters `epic.py ready --fit-local`, and enforces capacity on `epic.py claim` (`CapacityExceededError`, overridable via `--override-capacity`).
+- **Multi-User Governance, Sibling Signed Refs & Serverless Invites (`team:`, `epic.py team`):**
+  - Adds optional `team:` governance (`solo` | `multi_user`, `leader`, `messaging_policy: all_authorized|moderated|leader_only`, `require_signed_board`, `allowed_signers_file`, `members`), collision-checked unique handles (`uid`-keyed cursors/approvals), and `.eos-board/moderation.json` (`epic.py board moderation | approve | reject`).
+  - Syncs `multi_user` boards over sibling orphan Git refs (`refs/eos/users/<handle>` + `refs/eos/control`, keeping solo `refs/eos/board` untouched), supports SSH commit signature verification (`verified_refs.json` cache), and resolves control state via a causal lattice where concurrent Pause beats Resume.
+  - Adds serverless 10-minute expiring invites storing only SHA-256 `token_hash` in `refs/eos/control` and Leader kick/revocation (`epic.py team invite | invites | join | accept-join | kick`).
+- **Live Queue-Sync, `QueuePrecedenceError`, `board watch` & `conflict_held` (`EPIC_003_SYN`):**
+  - Adds deterministic `queue_rev` CAS (`expected_queue_rev` returning HTTP `409 queue_rev_conflict`), sparse midpoint priorities (`1000, 2000, 3000...`), unified comparator across `ready`/`claim`/`app.js`, `insert_position: top|bottom` on `new`/`bug`/Quick Add, dual-channel queue alerts, and fail-closed `claim_card()` precedence (`QueuePrecedenceError`, exit code `2`, audited `--ack-precedence`).
+  - Upgrades `.eos-board/control.json` to v2 (`pause_epoch`, `control_id`, `supersedes_control_id`, `checkins`, `last_owner_prompt_id`), surfaces `OWNER PRIORITY DIRECTIVES` even in solo mode, keeps `paused: true` on pause-mode human prompts, and adds `stat()`-gated `epic.py board watch` (exits `0`/`10`/`11`).
+  - Adds `Approval:` and `Scope:` metadata to Owner Inbox entries with `conflict_held` escalation and `epic.py inbox approve | resolve`.
+- **Crash/Zombie Recovery, Policy Auto-Reclaim & `renumber` (`epic.py reclaim | renumber`):**
+  - Adds 4-signal `epic.py reclaim` (`--check-stalls`, `--sweep`, configurable `reclaim:` auto-reclaim policy with automatic top-of-queue priority boost on reclaimed blocking cards, Leader `--force`), monotonic `claim_epoch` fencing (`StaleClaimEpochError`), and `epic.py renumber <OLD> <NEW>`.
+- **Dashboard Human Inbox, Universal Card Actions, Chronology & Zero-CDN Export (`EPIC_004_UXG`):**
+  - Upgrades **Board & Presence** to an asymmetric 2-column workspace with a **Human Attention** rail, cross-tab unread amber dot, **Moderation Queue**, and **Identity & Governance** modal (`@<handle> ★ Leader`).
+  - Adds Universal Card Actions across all views and hover-reveal Kanban cards: **Edit Card** (unclaimed, bi-directional `_eos/work/<ID>.md`), **`💬 Message @<agent>`**, **`💬 Discuss on Board`**, and persistent **`## Comments`** (`epic.py comment`, `POST /api/card/comment`).
+  - Adds **Chronology** tab (`#tab-chronology`, `ET`→`UTC` normalized timeline with filters and JSON/Markdown export), zero-CDN **Copy Screenshot (PNG)** / **Download SVG**, and uniform **`Export ▾`** menu (`Tab JSON`, `Tab Markdown`, `Full Snapshot JSON`) + `⌘K` actions.
+- **Fork-Safe Upgrades & Community PR Infrastructure:**
+  - Adds `eos/EOS_MANIFEST.json` SHA-256 upgrade drift & active-claim guard to `scripts/install.py --upgrade` (`--force` override), strictly opt-in `epic.py upgrade-check` (`updates.check_enabled: false` default), `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `SECURITY.md`, and issue/PR templates.
+
+### Security Hardening & Fixes
+- Allowlists custom `board.transport` and validate/render plugins exclusively via gitignored `.eos-local/policy.json` / `~/.eos/local_policy.json` (`0600`).
+- Enforces `is_relative_to(repo_root)` path containment (`resolve_doc`, `card_worktree_path`, `add_watchlist_row`, `seed_file`), zero-CDN CSP + loopback `Host` validation (DNS-rebinding defense), `safeUrl()` `file:`/`cursor://file` trust-tier gating, and pre-replace `os.chmod` in `framework/_atomic.py`.
+- Eliminates nested `epic_lock` + `board_lock` locking with linearizable rollback, allows `unreserve()` during pause, fails closed on corrupt `control.json`, runs `git fetch`/`push` outside `board_lock` with `2 MiB` blob / `2048 B` msg / `100` active msgs-per-peer / `7200s` TTL / `300s` skew bounds, and makes `release_card()` fail closed when claimed by another agent.
+- Checks cross-epic `owns_paths` on `claim`, unifies `_paths_overlap()` glob/case handling, protects `archive_board()` while paused or unread escalations/moderation exist, and persists `archive_watermark_ts` to prevent archived-message resurrection on sync.
+
+### Performance
+- Switches YAML loading to `CSafeLoader` (`yaml_safe_load()`, ~8.9× faster), adds primary-checkout fast paths avoiding `git rev-parse` subprocesses, and cuts `stale`/`checkpoint` evidence scans by 10–20× with single-pass card loading.
+- Adds Perf-3 server & UI scaling: `(mtime_ns, size, ino)` snapshot caching, HTTP `ETag`/`304 Not Modified`, `gzip` responses, `lite` live snapshot mode (`/api/doc`, `/api/chronology`), decoupled `board_hash` polling, and O(1) frontend `SNAP_IDX` lookups.
+
 ## 0.6.2 — 2026-12-05
 
 Polishes **Metaswarms** live operations and Dashboard usability following live uncoached multi-swarm validation:

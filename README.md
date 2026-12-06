@@ -1,16 +1,19 @@
 # EOS — Epic Operating System
 
+[![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](requirements.txt)
+
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in v0.6 (`v0.6.2`)**
-> - **Cross-Session Presence, Metaswarms & Threaded Board (`epic.py board`):** Coordinate separate chats, IDEs (**Antigravity ↔ Claude Code ↔ Codex ↔ Cursor**), and multi-swarm **Metaswarms** across machines with auto-quiet solo mode, threaded kinds (`question`/`answer`, `handoff`, `debug`, `proposal`, `warning`), **Recently Completed** session tracking, live in-place **Auto-Refresh**, and a dedicated **Board & Presence** Dashboard tab.
-> - **Emergency Pause / Interrupt & Resume (`epic.py board pause` / `resume`):** One-click Dashboard button or CLI command to pause all active swarms with a message, hard-blocking new claims/reservations while active sessions finish their current atomic step and hold until resumed (synced across devices via `refs/eos/board`).
-> - **Non-Destructive Rolling Board Archives & Search (`.eos-board/archive/`):** Overflow past 500 messages—or confirmation-gated **Archive & Clear Board**—rolls into per-epic folders indexed by `.eos-board/archive/index.json`, searchable by humans, local agents (`epic.py board search`), and the board-aware **EOS Chat Assistant** (`eos/EOS_ASSISTANT_KNOWLEDGE.md`).
-> - **Atomic Reservations & Cross-Device Sync (`epic.py board reserve epic|card|path`, `board sync`):** Race-free allocation of next `EPIC_<NNN>` numbers, `<STAGE>-<NN>` card IDs, and not-yet-created file paths (enforced by `epic.py claim`), merged across laptops over an isolated orphan Git ref (`refs/eos/board`) without touching `main`. Try the 30-second stress test in [examples/collision-lab/README.md](examples/collision-lab/README.md), or read [CHANGELOG.md](CHANGELOG.md).
+> **What's New in v0.7 (`v0.7.0`)**
+> - **Multi-User Metaswarm Security, Local Execution Sovereignty & Signed Sibling Refs (`EPIC_002_SEC`):** Strict transport/plugin allowlists (`.eos-local/policy.json`), path containment, zero-CDN CSP & loopback `Host` DNS-rebinding defense, zero-nested-lock & lock-free Git sync, `CSafeLoader` + zero-subprocess `.git` fast path, ANSI/bidi/Unicode-tag prompt-injection fencing (`<untrusted_*>`), canonical SHA-256 card consent gate (`epic.py trust approve`), pure-stdlib Device Capacity Profiler (`epic.py device detect|show`, `ready --fit-local`), and SSH-signed sibling refs (`refs/eos/users/<handle>` + `refs/eos/control`) with a fail-safe causal control lattice where Pause always beats concurrent Resume.
+> - **Live Kanban Queue-Sync, Pause-Mode Check-Ins, Stall Auto-Reclaim & Serverless Invites (`EPIC_003_SYN`):** Single-lock sparse midpoint Kanban reorder with `expected_queue_rev` 409 CAS, deterministic `QueuePrecedenceError` (exit 2) respecting locally-eligible cards, stat-gated `epic.py board watch` (exit `0`/`10`/`11`), multi-user `conflict_held` directive resolution, fail-closed `release`, `claim_epoch` fencing, 4-signal `epic.py reclaim` with configurable stall/long-lock/offline auto-reclaim & automatic top-of-queue priority boost for blocking cards, cross-epic `owns_paths`, `epic.py renumber`, archive watermark, and serverless 10-minute expiring Metaswarm invites & Leader kick (`epic.py team invite|join|kick`).
+> - **Dashboard Human Attention Rail, Universal Card Actions, Chronology Timeline, Scaling & Export (`EPIC_004_UXG`):** Asymmetric 2-column Board workspace with pinned Human Attention Inbox, cross-tab unread badge, Moderation Queue, and Identity & Governance modal; universal **Edit** (unclaimed), **💬 Message @<agent>** / **💬 Discuss on Board**, and persistent **`## Comments`** (`epic.py comment`) across every card view (hover-reveal on Kanban); unified **Chronology** timeline tab (`ET` → `UTC`); Perf-3 per-file `mtime` caches + `ETag`/`304` + `gzip` + `lite` live snapshots; zero-CDN 1-click **Screenshot Copy (PNG)** & uniform **Export JSON/Markdown** menu on every tab; fork-safe `EOS_MANIFEST.json` upgrade guard & opt-in `epic.py upgrade-check`. See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -178,7 +181,7 @@ module overview: [modules/README.md](modules/README.md).
 
 ## Dashboard Tour & Live Interactive Showcase
 
-*All screenshots below are captured directly from the bundled synthetic **Meridian** showcase (`examples/showcase-demo/` — 16 epics, 152 cards, 38 append-only decisions, 4 streams, and 353 Knowledge Graph nodes across 944 edges). Nothing in `examples/` is ever copied into your repository by `scripts/install.py`.*
+*All screenshots below are captured directly from the bundled synthetic **Demo Project** (`examples/showcase-demo/` — 16 epics, 152 cards, 38 append-only decisions, 4 streams, and 353 Knowledge Graph nodes across 944 edges). Nothing in `examples/` is ever copied into your repository by `scripts/install.py`.*
 
 Launch the full interactive showcase locally in one command:
 
@@ -223,7 +226,10 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
-### Cross-Session Presence & Message Board (Multi-IDE Roster, Atomic Reservations, Pause/Resume & Threaded Stream)
+### Chronology Timeline (Unified UTC Event Rail, Filters & One-Click Export)
+![EOS Dashboard Chronology Timeline](docs/images/dashboard-chronology.png)
+
+### Cross-Session Presence & Message Board (Multi-IDE Roster, Human Inbox, Pause/Resume & Threaded Stream)
 ![EOS Dashboard Board and Presence](docs/images/dashboard-board.png)
 
 <details>
@@ -259,7 +265,7 @@ python -m pytest -q
 python3 framework/epic.py ready --epic specs/EPIC_001_EOS
 python3 framework/epic.py stale --strict --repo examples/showcase-demo
 
-# Explore the 16-epic Meridian showcase dashboard locally (loopback 127.0.0.1 only)
+# Explore the 16-epic Demo Project dashboard locally (loopback 127.0.0.1 only)
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 # Or launch the dashboard for this repository itself
@@ -350,8 +356,10 @@ Even if you already have your own engineering workflow, **[`instructions/EPIC_DE
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Cards, decisions, evidence hashes, multi-stream Dashboard, Control Plane, and Rolling Chat
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, data files, and operational boundaries
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — Running the full test suite and strict validation
-- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.6.2`)
-- [examples/showcase-demo/README.md](examples/showcase-demo/README.md) — 16-epic synthetic Meridian showcase demo & deterministic generator
+- [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0` → `v0.7.0`)
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Community PR guide, lightweight CLA / dual-license contribution grant, and commit attribution
+- [SECURITY.md](SECURITY.md) — Security model and vulnerability disclosure policy
+- [examples/showcase-demo/README.md](examples/showcase-demo/README.md) — 16-epic synthetic Demo Project showcase & deterministic generator
 - [examples/collision-lab/README.md](examples/collision-lab/README.md) — Disposable multi-agent coordination & anti-collision stress-test lab
 - [examples/worktrees/README.md](examples/worktrees/README.md) — Optional isolated worktree examples
 
@@ -366,6 +374,21 @@ Have an idea, a feature request, or a question? Post it in [Discussions](https:/
 ## Operational Boundaries
 
 EOS is a local workflow, evidence, and coordination tool — not a distributed job scheduler or hosted multi-tenant service. Individual `epic.py` file writes are crash-atomic (`tempfile` + `fsync` + `os.replace`) with advisory POSIX `flock` locking, while multi-file checkpoints remain coordinated single-writer updates. The local EOS Dashboard (`epic.py site serve`) binds strictly to loopback (`127.0.0.1`) with no user authentication; it is read-only by default, and `--writable` opts into the CSRF-protected (`X-EOS-CSRF` + loopback `Origin`) local Human Control Plane.
+
+---
+
+## Credits & Multi-Agent Provenance
+
+EOS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using EOS itself across multi-agent and cross-IDE workflows.
+
+In addition to human architecture, design, and review by Nova Spivack, EOS has been built collaboratively across multiple AI coding agents and IDEs:
+
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS v0.1 → v0.7.0 (core engine, Dashboard, security hardening, queue-sync, and verification).
+2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
+3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
+4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.
+
+Contributions from the community are warmly welcomed! See [CONTRIBUTING.md](CONTRIBUTING.md) (including our lightweight CLA / dual-license contribution grant and attribution guidelines) and [SECURITY.md](SECURITY.md).
 
 ---
 

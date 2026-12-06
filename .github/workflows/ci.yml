@@ -59,13 +59,8 @@ jobs:
           python framework/epic.py site build --out .eos-site --exclude-private
           test -s .eos-site/index.html
 
-      - name: Run EOS invariant script (if present)
-        run: |
-          if [ -f scripts/check_eos_invariants.py ]; then
-            python scripts/check_eos_invariants.py
-          else
-            echo "scripts/check_eos_invariants.py not yet present; skipping."
-          fi
+      - name: Run EOS AST, security, and hygiene invariant ratchets
+        run: python scripts/check_eos_invariants.py
 
       - name: Verify zero-dep imports, Unicode tag hygiene, and core rule boundaries
         run: |
