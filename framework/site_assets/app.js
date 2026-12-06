@@ -2514,6 +2514,7 @@
       badgesHtml,
       bodyHtml: `
         <div class="meta-grid">
+          <div><div class="meta-label">MESSAGE ID</div><div class="meta-val"><button type="button" class="pill pill-mono msg-id-copy-btn" data-copy-msg-id="${esc(msg.id || "")}" title="Click to copy message ID">${esc(msg.id || "—")} ⧉</button></div></div>
           <div><div class="meta-label">FROM</div><div class="meta-val">${esc(msg.from_agent || "—")}</div></div>
           <div><div class="meta-label">TO</div><div class="meta-val">${esc(msg.to || "@all")}</div></div>
           <div><div class="meta-label">TIMESTAMP</div><div class="meta-val">${esc(msg.ts || "—")}</div></div>
@@ -3405,6 +3406,7 @@
                   ${cardPill}
                 </div>
                 <div class="board-msg-meta">
+                  ${m.id ? `<button type="button" class="pill pill-mono msg-id-copy-btn" data-copy-msg-id="${esc(m.id)}" title="Click to copy message ID ${esc(m.id)}">${esc(m.id)} ⧉</button>` : ""}
                   <span>${esc(m.ts || "")}</span>
                   ${m.from_tool ? `<span class="pill pill-mono">${esc(m.from_tool)}</span>` : ""}
                   ${m.from_host ? `<span>${esc(m.from_host)}</span>` : ""}
@@ -3590,7 +3592,17 @@
                   </select>
                 </label>
                 <label>Reply To (optional)
-                  <input id="boardComposeReplyTo" name="reply_to" type="text" value="${esc(state.boardReplyTo || "")}" placeholder="MSG-… (optional)">
+                  <input id="boardComposeReplyTo" name="reply_to" type="text" list="boardReplyToOptions" value="${esc(state.boardReplyTo || "")}" placeholder="Pick message or click Reply">
+                  <datalist id="boardReplyToOptions">
+                    ${msgs
+                      .filter((m) => m && m.id)
+                      .slice(0, 60)
+                      .map((m) => {
+                        const preview = String(m.message || "").replace(/\s+/g, " ").slice(0, 64);
+                        return `<option value="${esc(m.id)}">${esc(m.from_agent || "agent")} (${esc(m.kind || "note")}): ${esc(preview)}</option>`;
+                      })
+                      .join("")}
+                  </datalist>
                 </label>
               </div>
               <label>Message
@@ -3649,6 +3661,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const controlBarHtml = `<div class="board-control-bar">
       <div class="board-control-group">
         <button type="button" class="identity-pill-btn" id="openGovernanceModalBtn" title="Identity, Team Invites, Messaging &amp; Auto-Reclaim Governance">${esc(identityPillLabel)}</button>
+        <button type="button" class="btn btn-sm btn-action" id="openTeamInvitesBtn" title="Invite collaborators (10-min expiring token), remove members, or edit Messaging &amp; Auto-Reclaim policy">👥 Team &amp; Invites</button>
         ${
           LIVE_API
             ? `<label class="auto-refresh-toggle">
@@ -3798,6 +3811,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const govBtn = el.querySelector("#openGovernanceModalBtn");
     if (govBtn) govBtn.addEventListener("click", () => openGovernanceModal());
+    const teamInvBtn = el.querySelector("#openTeamInvitesBtn");
+    if (teamInvBtn) teamInvBtn.addEventListener("click", () => openGovernanceModal());
 
     const bArChk = el.querySelector("#boardAutoRefreshChk");
     if (bArChk) {
@@ -7478,18 +7493,29 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.chatSettings = await res.json();
     } catch (err) {
-      showToast("Could not load EOS settings.", "error");
+      showToast("Live EOS server is unreachable (did `epic.py site serve` stop or change ports?). Restart it and reload.", "error");
       return;
     }
 
     const s = state.chatSettings;
     const providers = s.providers || [];
     document.getElementById("inspectorBadges").innerHTML = `
-      <span class="pill pill-mono">Dashboard Assistant Settings</span>
+      <span class="pill pill-mono">EOS Settings</span>
       <span class="pill">${esc(s.source === "repo" ? "Per-Repo Override" : s.source === "global" ? "Global Default" : s.source === "env" ? "Env Override" : "Default ($0 Local)")}</span>
     `;
-    document.getElementById("inspectorTitle").textContent = "EOS Chat Model & Context Settings";
+    document.getElementById("inspectorTitle").textContent = "EOS Settings, Team & Chat Model";
     document.getElementById("inspectorBody").innerHTML = `
+      ${
+        hasBoardTab()
+          ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
+              <div>
+                <strong style="font-size:13.5px">👥 Team, Invites &amp; Metaswarm Governance</strong>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Invite collaborators (10-min expiring token), remove/kick members, rename handle, or tune Messaging &amp; Auto-Reclaim policies.</div>
+              </div>
+              <button type="button" id="settingsOpenGovBtn" class="btn btn-primary btn-sm">Open Team &amp; Invites →</button>
+            </div>`
+          : ""
+      }
       <div class="settings-note">
         <strong>Core EOS is 100% model-agnostic and zero-overhead:</strong> your AI IDE or agent
         (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) always uses its own model directly with <code>eos/epic.py</code>.
@@ -7558,6 +7584,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         Raw API keys are never written to disk—EOS reads them at runtime from your shell environment variable.
       </div>
     `;
+
+    const settingsOpenGovBtn = document.getElementById("settingsOpenGovBtn");
+    if (settingsOpenGovBtn) {
+      settingsOpenGovBtn.addEventListener("click", () => openGovernanceModal());
+    }
 
     const provSel = document.getElementById("settingsProviderSelect");
     const hintEl = document.getElementById("settingsProviderHint");
@@ -8169,12 +8200,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       await loadChatState(openPhaseBtn.dataset.openPhase);
       return;
     }
-    const copyBtn = e.target.closest("[data-copy-path], [data-copy-text]");
+    const copyBtn = e.target.closest("[data-copy-path], [data-copy-text], [data-copy-msg-id]");
     if (copyBtn) {
-      const txt = copyBtn.dataset.copyPath || copyBtn.dataset.copyText || "";
+      e.stopPropagation();
+      const msgIdVal = copyBtn.dataset.copyMsgId || "";
+      const txt = copyBtn.dataset.copyPath || copyBtn.dataset.copyText || msgIdVal;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(txt).then(() => {
-          if (copyBtn.classList.contains("path-chip")) {
+          if (msgIdVal) {
+            showToast(`Copied message ID: ${txt}`, "success");
+          } else if (copyBtn.classList.contains("path-chip")) {
             showToast(`Copied: ${txt}`, "success");
           } else {
             const orig = copyBtn.textContent;

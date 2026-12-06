@@ -2153,6 +2153,26 @@ dialog.inspector-dialog::backdrop {
   color: var(--text-secondary);
 }
 
+.msg-id-copy-btn {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  opacity: 0.72;
+  transition: opacity 0.12s ease, border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.board-msg-card:hover .msg-id-copy-btn,
+.msg-id-copy-btn:hover,
+.msg-id-copy-btn:focus-visible {
+  opacity: 1;
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
 .board-msg-body {
   font-size: 13.5px;
   line-height: 1.5;

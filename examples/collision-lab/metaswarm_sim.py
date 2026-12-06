@@ -644,8 +644,8 @@ def run_metaswarm_sim(*, coordinators_n: int = 6, rounds: int = 30, seed: int = 
             if not wm:
                 violations.append("archive_watermark_ts missing after archive_board")
 
-            # Post a fresh post-archive message on clone_b and sync both clones
-            time.sleep(0.02)
+            # Advance past the 1-second ISO-8601 archive_watermark_ts boundary before posting a post-archive message
+            time.sleep(1.1)
             _reset_caches()
             post_arc_msg = eos_board.post_message(
                 clone_b,
