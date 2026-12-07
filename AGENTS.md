@@ -33,9 +33,9 @@ command, Dashboard control, or coordination safeguard is added or changed, updat
 **Release Process Checklist (Every `vX.Y.Z` Release):**
 1. **Sync all repo version surfaces:** `framework/eos_version.py` (`EOS_VERSION`),
    `framework/EOS_ASSISTANT_KNOWLEDGE.md` (`**EOS Version:**` and safeguards range),
-   `CHANGELOG.md` (top version heading), `README.md` (What's New header, changelog
-   range, and Release badge), `QUICKSTART.md` (title version), and `docs/VERIFICATION.md`
-   (recorded test/check results).
+   `CHANGELOG.md` (top version heading — full technical details live here), `README.md`
+   (concise, human-readable What's New callout linking to `CHANGELOG.md` + Release badge),
+   `QUICKSTART.md` (title version), and `docs/VERIFICATION.md` (recorded test/check results).
 2. **Verify locally before pushing:** `python -m pytest -q`,
    `python scripts/check_eos_invariants.py`,
    `python scripts/export_eos_tables_to_lean.py --check`,
