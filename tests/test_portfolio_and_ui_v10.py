@@ -2383,6 +2383,14 @@ const ledgerOnly = pickPresentEpic(
 );
 assert.strictEqual(ledgerOnly.epicId, "EPIC_001_CRM");
 
+// Populated standing ledger + single 0-card non-ledger epic with requireCards: true falls back to populated ledger
+const ledgerPlusUncarded = pickPresentEpic(
+  [{ epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo", updated_at: "2026-12-07 10:00 ET" }],
+  [epics[0], epics[3]],
+  { requireCards: true }
+);
+assert.strictEqual(ledgerPlusUncarded.epicId, "EPIC_001_CRM");
+
 console.log("S101_TZ_AND_PRESENT_OK");
 '''
     out_local = _run_node(tz_script)
@@ -2506,6 +2514,10 @@ console.log("S102_PROGRESS_MAP_OK");
 def test_v108_s201_kanban_recently_added_and_pill_truncation() -> None:
     """S2-01: buildKanbanRecentlyAddedColumn newest-first, disabled virtual drag, pill tooltips & truncation CSS."""
     css_text = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
+    assert "\n.k-card {" in css_text
+    k_card_start = css_text.index("\n.k-card {")
+    k_card_rule = css_text[k_card_start:css_text.index("}", k_card_start) + 1]
+    assert "flex-shrink: 0" in k_card_rule, ".k-card must set flex-shrink: 0 so overflow:hidden never squishes cards vertically"
     assert ".k-card .pill" in css_text
     pill_rule = css_text[css_text.index(".k-card .pill"):css_text.index("}", css_text.index(".k-card .pill")) + 1]
     for prop in ("max-width: 100%", "overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap"):
@@ -2867,7 +2879,9 @@ def test_v108_s301_chat_fab_markup_non_occlusion_css_and_persistence() -> None:
         "padding-bottom: 84px;",
         "scroll-padding-bottom: 96px;",
         "bottom: 80px;",
-        "body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden])",
+        "top: 12px;",
+        ".modules-dropdown:not([hidden])",
+        "body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden]), .modules-dropdown:not([hidden])",
     ):
         assert needle in styles_css, f"Missing S3-01 non-occlusion CSS rule: {needle!r}"
 

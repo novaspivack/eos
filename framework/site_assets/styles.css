@@ -1606,6 +1606,7 @@ button.kpi-card:focus-visible {
   cursor: pointer;
   text-align: left;
   width: 100%;
+  flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
   box-shadow: var(--shadow-sm);
@@ -2130,8 +2131,8 @@ button.kpi-card:focus-visible {
 
 .dag-minimap {
   position: absolute;
+  top: 12px;
   right: 12px;
-  bottom: 12px;
   width: 196px;
   height: 128px;
   border-radius: var(--radius-sm);
@@ -4614,8 +4615,8 @@ dialog.embed-dialog {
   color: var(--text-primary);
 }
 
-body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden]), .chat-history-panel:not([hidden])) .chat-fab-wrap,
-body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden])) .chat-fab {
+body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden]), .modules-dropdown:not([hidden]), .chat-history-panel:not([hidden])) .chat-fab-wrap,
+body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden]), .modules-dropdown:not([hidden])) .chat-fab {
   display: none;
 }
 

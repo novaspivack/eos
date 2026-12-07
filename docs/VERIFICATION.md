@@ -1,5 +1,19 @@
 # Verification
 
+## v1.0.8 verification (Present-First Auto-Follow Focus, Progress Map Ordering & `Jump to Now`, Kanban `Recently Added` & Custom Streams CRUD, Pill Overflow Fix & Zero-Occlusion Floating Chat FAB)
+
+Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Node.js v24.12.0, Headless Chrome Playwright `1440×900 @2x`):
+
+- **Full test suite:** `647 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration).
+  - Adds `8` dedicated backend CRUD & security tests in `tests/test_stream_crud_v108.py` covering CSRF/Host/read-only/multi-user actor gates, path traversal & intra-repo symlink rejection, built-in stream `403 builtin_stream_protected`, `--extra-streams` fail-closed `403 external_stream_protected` prior to any mutation, shared/private custom stream creation + immediate `+ Quick Add`, non-leaking `specs/STREAMS/` & `.eos-local/streams/` isolation, empty custom stream delete (clean vs `files_preserved`), non-empty card reassignment (including ID-collision auto-renumbering, H1/`depends_on` rewrite, History note, and claimed/`in_progress` `409 stream_has_active_cards` guard), and `archive_config_only`.
+  - Adds `5` dedicated Node UI regression tests in `tests/test_portfolio_and_ui_v10.py` covering timezone-safe `parseRecencyEpochMs()` (`Z`, `[+-]HH:MM`, `ET`/`EST`/`EDT`, naive local under both local TZ and `TZ=UTC`), `pickPresentEpic()` (`active` priority, standing-ledger exclusion, `requireCards` `0`-card skip with populated-ledger fallback), `pickHighestNumberEpicId()`, `resetRepoFocusState()`, Present-First Subway Map / Completion Grid / Gantt Timeline ordering + `Jump to Now`, Kanban `virtual:recently_added` column + disabled virtual drag + `.k-card { flex-shrink: 0 }` + `.k-card .pill` truncation + tooltips, Custom Stream Manager UI helpers/modals/Hide-only guard, and `#chatFabBtn` / `.chat-fab` zero-occlusion CSS rules + `eos_chat_fab_hidden` persistence.
+- **Cold cross-model `@verifier` audit (Gemini 4 Neon High):** `PASS` (`0 P0`, `0 P1`, `0 P2` after resolving 1 P1 `--extra-streams` reassign pre-check + 3 P2 symlink/ledger-fallback/minimap-collision findings).
+- **Live Headless Chrome `1440×900 @2x` Visual QA (Light & Dark themes):** `9/9` captures verified with `0` console errors, `0` page errors, `0px` horizontal pill overflow across `857` rendered pills (`3` long Watchlist/CRM pills cleanly truncated with ellipsis), `minCardHeight: 138px` (`0px` vertical clipping after `.k-card { flex-shrink: 0 }`), `405px` clearance between `.dag-minimap` and `#chatFabBtn`, and verified automatic FAB hiding under `#chatDrawer`, `dialog[open]`, and `#kColumnsMenu`. Preserved locally in gitignored `internal/screenshots/EPIC_015_UX2_dashboard_ux2_deck.html`.
+- **Static AST, syntax, Lean export sync & strict CLI checks:** `node --check framework/site_assets/app.js`, `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py doctor --no-global --strict`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, `framework/epic.py validate --strict --epic examples/EPIC_001_DEM`, and `framework/epic.py validate --strict --epic specs/EPIC_015_UX2` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.7 verification (Agent-First 1-Prompt Quick Start, CLI Cheat Sheet & Tool-Agnostic `/swarm` Handling Rule)
 
 Verified 2026-12-07 on macOS (Python 3.12.16, PyYAML, pytest):

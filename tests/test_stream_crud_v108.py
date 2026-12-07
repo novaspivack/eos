@@ -742,3 +742,93 @@ def test_framework_repo_layout_shared_and_private_streams(tmp_path: Path) -> Non
         assert by_id["epics"]["deletable"] is False
     finally:
         srv.server_close()
+
+
+def test_reassign_extra_streams_fails_closed_before_mutation_and_rejects_symlink_config(tmp_path: Path) -> None:
+    """P1/P2 verifier regression: --extra-streams reassign must return 403 with zero disk mutations; intra-repo symlink config rejected."""
+    repo, _cfg = _make_repo(tmp_path)
+    ext_epic_dir = repo / "specs" / "STREAMS" / "ext-custom" / "EPIC_001_EXT"
+    epic.init_epic(ext_epic_dir, "EPIC_001_EXT", "External Custom Stream", light=False)
+    ext_card = ext_epic_dir / "_eos" / "work" / "S1-01.md"
+    ext_card.write_text(
+        "---\n"
+        "id: S1-01\n"
+        "title: \"External stream card\"\n"
+        "stage: S1\n"
+        "lane: null\n"
+        "gate: null\n"
+        "status: todo\n"
+        "owner: null\n"
+        "depends_on: []\n"
+        "decisions: []\n"
+        "spec: []\n"
+        "evidence: []\n"
+        "created: \"2026-12-07\"\n"
+        "created_by: owner\n"
+        "updated: \"2026-12-07\"\n"
+        "---\n\n"
+        "# S1-01 — External stream card\n\n## History\n- 2026-12-07 07:00 ET — created.\n",
+        encoding="utf-8",
+    )
+    extra_streams_yaml = tmp_path / "external_extra_streams.yaml"
+    extra_streams_yaml.write_text(
+        "streams:\n"
+        "  - id: ext-custom\n"
+        "    title: External Custom\n"
+        "    kind: eos_epics\n"
+        "    path: specs/STREAMS/ext-custom\n"
+        "    custom: true\n",
+        encoding="utf-8",
+    )
+
+    srv = eos_site.create_live_server(
+        repo,
+        port=0,
+        writable=True,
+        extra_streams_path=extra_streams_yaml,
+        epic_mod=epic,
+    )
+    try:
+        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        st, res = _dispatch(
+            srv,
+            "POST",
+            "/api/stream/delete",
+            body={
+                "stream_id": "ext-custom",
+                "confirm": True,
+                "card_action": "reassign",
+                "target_stream_id": "epics",
+            },
+            headers=hdrs,
+        )
+        assert st == 403, res
+        assert res.get("error") == "external_stream_protected"
+        # Source card MUST remain intact and NOT moved/renumbered into EPIC_001_ALP
+        assert ext_card.is_file(), "Source card must never be deleted when external stream delete fails closed"
+        assert not (repo / "specs" / "EPIC_001_ALP" / "_eos" / "work" / "S1-02.md").exists()
+
+        # Intra-repo symlink config must be rejected before .resolve()
+        decoy = repo / "decoy.yaml"
+        decoy.write_text("streams: []\n", encoding="utf-8")
+        local_cfg = repo / "eos" / "eos_local_streams.yaml"
+        local_cfg.symlink_to(decoy)
+        try:
+            st_sym, res_sym = _dispatch(
+                srv,
+                "POST",
+                "/api/stream/delete",
+                body={
+                    "stream_id": "ext-custom",
+                    "confirm": True,
+                    "card_action": "archive_config_only",
+                },
+                headers=hdrs,
+            )
+            assert st_sym == 400, res_sym
+            assert "symlink" in str(res_sym.get("message") or res_sym.get("error") or "").lower()
+        finally:
+            if local_cfg.is_symlink():
+                local_cfg.unlink()
+    finally:
+        srv.server_close()

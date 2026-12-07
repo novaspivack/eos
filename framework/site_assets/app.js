@@ -4371,12 +4371,11 @@
       ...st,
       isLedger: isStandingLedgerEpic(st.epic_id, nodesByEpic.get(st.epic_id), epicMeta.get(st.epic_id)),
     }));
-    const nonLedger = entries.filter((c) => !c.isLedger);
-    let pool = nonLedger.length ? nonLedger : entries;
-    if (opts && opts.requireCards === true) {
-      pool = pool.filter((c) => c.total > 0);
-    }
-    return pool;
+    const eligible = opts && opts.requireCards === true
+      ? entries.filter((c) => c.total > 0)
+      : entries;
+    const nonLedger = eligible.filter((c) => !c.isLedger);
+    return nonLedger.length ? nonLedger : eligible;
   }
 
   function pickPresentEpic(nodes, epics, opts) {

@@ -1561,25 +1561,53 @@ def _resolve_stream_epics_for_delete(
     return epics_found, True
 
 
+def _mutable_stream_config_paths(
+    *,
+    ctx: "_RepoContext",
+    repo_root: Path,
+) -> tuple[Path, list[Path]]:
+    shared_cfg_file, local_streams_file = eos_config.resolve_streams_target_files(
+        base_config_path=ctx.config_path,
+        repo_root=repo_root,
+    )
+    shared_resolved = _ensure_contained_path(shared_cfg_file, repo_root, label="stream config")
+    candidates = [shared_cfg_file, local_streams_file, eos_config.local_streams_path(shared_cfg_file)]
+    dedup_candidates: list[Path] = []
+    seen_c: set[Path] = set()
+    for c in candidates:
+        rc = _ensure_contained_path(c, repo_root, label="stream config")
+        if rc not in seen_c:
+            seen_c.add(rc)
+            dedup_candidates.append(rc)
+    return shared_resolved, dedup_candidates
+
+
+def _is_stream_in_mutable_configs(
+    stream_id: str,
+    *,
+    ctx: "_RepoContext",
+    repo_root: Path,
+) -> bool:
+    _shared_resolved, dedup_candidates = _mutable_stream_config_paths(ctx=ctx, repo_root=repo_root)
+    for cfg_path in dedup_candidates:
+        if not cfg_path.is_file():
+            continue
+        data = _load_yaml_mapping_for_write(cfg_path, repo_root, label="stream config")
+        raw_list = data.get("streams")
+        if not isinstance(raw_list, list):
+            continue
+        if any(isinstance(entry, dict) and str(entry.get("id") or "").strip() == stream_id for entry in raw_list):
+            return True
+    return False
+
+
 def _remove_stream_from_configs(
     stream_id: str,
     *,
     ctx: "_RepoContext",
     repo_root: Path,
 ) -> bool:
-    shared_cfg_file, local_streams_file = eos_config.resolve_streams_target_files(
-        base_config_path=ctx.config_path,
-        repo_root=repo_root,
-    )
-    candidates = [shared_cfg_file, local_streams_file, eos_config.local_streams_path(shared_cfg_file)]
-    dedup_candidates: list[Path] = []
-    seen_c: set[Path] = set()
-    for c in candidates:
-        rc = c.resolve()
-        if rc not in seen_c:
-            seen_c.add(rc)
-            dedup_candidates.append(rc)
-
+    shared_resolved, dedup_candidates = _mutable_stream_config_paths(ctx=ctx, repo_root=repo_root)
     removed_any = False
     for cfg_path in dedup_candidates:
         if not cfg_path.is_file():
@@ -1594,7 +1622,7 @@ def _remove_stream_from_configs(
         ]
         if len(filtered) != len(raw_list):
             data["streams"] = filtered
-            is_priv_file = cfg_path != shared_cfg_file.resolve()
+            is_priv_file = cfg_path != shared_resolved
             _write_yaml_mapping_atomic(
                 cfg_path,
                 data,
@@ -1853,6 +1881,14 @@ def _delete_custom_stream(
                     extra={"card_id": card.id, "claimed_by": holder},
                 )
 
+        # Fail closed BEFORE any disk mutation if stream is not owned by mutable repo configs
+        if not _is_stream_in_mutable_configs(stream_id, ctx=ctx, repo_root=repo_root):
+            raise StreamCrudError(
+                f"Stream {stream_id!r} is defined outside mutable repository stream configs and cannot be deleted via API.",
+                status=403,
+                code="external_stream_protected",
+            )
+
         # Phase B: single epic_lock on target_ep (never nested with source locks)
         _ensure_contained_path(target_ep.work, repo_root, label="target epic work dir")
         moved_cards: list[dict[str, Any]] = []
@@ -1941,7 +1977,13 @@ def _delete_custom_stream(
                         resolved_src_card = _ensure_contained_path(src_card_path, repo_root, label=f"source card {old_cid}")
                         resolved_src_card.unlink()
 
-        _remove_stream_from_configs(stream_id, ctx=ctx, repo_root=repo_root)
+        removed_cfg = _remove_stream_from_configs(stream_id, ctx=ctx, repo_root=repo_root)
+        if not removed_cfg:
+            raise StreamCrudError(
+                f"Stream {stream_id!r} is defined outside mutable repository stream configs and cannot be deleted via API.",
+                status=403,
+                code="external_stream_protected",
+            )
         files_preserved, removed_paths = _remove_empty_stream_scaffold(
             src_epics,
             repo_root,

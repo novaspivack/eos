@@ -8,17 +8,17 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| S4 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **7** | **0** | **0** | **0** | **0** | **0** | **0** | **7** |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| S4 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **7** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 015_001_UX2_PRESENT_FOCUS_STREAMS_AND_CHAT_FAB | 015_001_UX2_PRESENT_FOCUS_STREAMS_AND_CHAT_FAB: 0 of 7 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S3-01, S4-01 |
+| 015_001_UX2_PRESENT_FOCUS_STREAMS_AND_CHAT_FAB | 015_001_UX2_PRESENT_FOCUS_STREAMS_AND_CHAT_FAB: 7 of 7 done | — | — | S1-01, S1-02, S2-01, S2-02, S2-03, S3-01, S4-01 |
 
 ## Cards
 
@@ -26,25 +26,25 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Present-First Auto-Follow Focus Engine, ET/UTC Recency Fix & 7-Tab Audit | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Progress Map Present-First Ordering & Jump to Now (Subway, Grid, Gantt) | todo | — | — | — | — | S1-01 |
+| [S1-01](../work/S1-01.md) | Present-First Auto-Follow Focus Engine, ET/UTC Recency Fix & 7-Tab Audit | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Progress Map Present-First Ordering & Jump to Now (Subway, Grid, Gantt) | done | — | — | — | — | S1-01 |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Kanban Recently Added Column & Global Pill/Watchlist Overflow Fix | todo | — | — | — | — | S1-01 |
-| [S2-02](../work/S2-02.md) | Backend Custom Stream Create, Safe Delete & Card Reassignment API | todo | — | — | — | — | — |
-| [S2-03](../work/S2-03.md) | Kanban Custom Stream Manager UI (+ New Stream, Delete/Reassign Modal) | todo | — | — | — | — | S2-02 |
+| [S2-01](../work/S2-01.md) | Kanban Recently Added Column & Global Pill/Watchlist Overflow Fix | done | — | — | — | — | S1-01 |
+| [S2-02](../work/S2-02.md) | Backend Custom Stream Create, Safe Delete & Card Reassignment API | done | — | — | — | — | — |
+| [S2-03](../work/S2-03.md) | Kanban Custom Stream Manager UI (+ New Stream, Delete/Reassign Modal) | done | — | — | — | — | S2-02 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Zero-Occlusion Floating EOS Assistant FAB (Bottom-Right Launcher) | todo | — | — | — | — | — |
+| [S3-01](../work/S3-01.md) | Zero-Occlusion Floating EOS Assistant FAB (Bottom-Right Launcher) | done | — | — | — | — | — |
 
 ### S4
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-01](../work/S4-01.md) | Regression Tests, AST/Security Gate, Chrome 2x Visual QA & v1.0.8 Ship Gate | todo | — | — | — | — | S3-01 |
+| [S4-01](../work/S4-01.md) | Regression Tests, AST/Security Gate, Chrome 2x Visual QA & v1.0.8 Ship Gate | done | — | — | — | — | S3-01 |
