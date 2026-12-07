@@ -51,7 +51,7 @@
           </div>
           <div class="topbar-group topbar-group-utility">
             <button id="alertsToggleBtn" type="button" class="btn btn-quiet" hidden title="Enable or disable browser desktop notifications">🔔 Alerts</button>
-            <button id="chatToggleBtn" type="button" class="btn btn-quiet" title="Open the EOS Assistant chat drawer grounded in live repository state">EOS Chat</button>
+            <button id="chatToggleBtn" type="button" class="btn btn-quiet" aria-controls="chatDrawer" aria-expanded="false" title="Open the EOS Assistant chat drawer grounded in live repository state">EOS Chat</button>
             <button id="settingsBtn" type="button" class="btn btn-quiet" title="Configure EOS Assistant provider/model and local Dashboard preferences" hidden>Settings</button>
             <label id="autoRefreshWrap" class="auto-refresh-toggle" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
               <input id="autoRefreshChk" type="checkbox" checked>
@@ -182,6 +182,16 @@
     </div>
     <div class="inspector-body" id="portfolioDialogBody"></div>
   </dialog>
+
+  <div id="chatFabWrap" class="chat-fab-wrap">
+    <button id="chatFabBtn" type="button" class="chat-fab" aria-label="Open EOS Chat Assistant" title="Open EOS Chat Assistant" aria-controls="chatDrawer" aria-expanded="false">
+      <svg class="chat-fab-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span class="chat-fab-label">EOS Chat</span>
+    </button>
+    <button id="chatFabHideBtn" type="button" class="chat-fab-hide" aria-label="Hide floating EOS Chat button" title="Hide floating EOS Chat button (reopen anytime from topbar EOS Chat or Settings)">×</button>
+  </div>
 
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
