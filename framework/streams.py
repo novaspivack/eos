@@ -90,6 +90,10 @@ SKIP_DIRS = frozenset({
     ".ruff_cache",
     ".lake",
     ".eos-site",
+    ".eos-local",
+    ".eos-board",
+    ".eos-chat",
+    ".private-provenance",
     "_build",
     "build",
     "dist",
@@ -97,6 +101,8 @@ SKIP_DIRS = frozenset({
     "screenshots",
     "logs",
 })
+
+BUILTIN_STREAM_IDS: frozenset[str] = eos_config.BUILTIN_STREAM_IDS
 
 STREAM_PALETTE: dict[str, str] = {
     "epics": "#2563eb",
@@ -638,13 +644,60 @@ def _discover_epic_dirs(
     return sorted(found, key=lambda p: p.as_posix())
 
 
-def _auto_discover_streams(repo_root: Path) -> list[dict[str, Any]]:
+def _is_custom_stream_storage_path(ep_dir: Path, repo_root: Path) -> bool:
+    """Return True when ``ep_dir`` lives under dedicated custom-stream storage (``specs/STREAMS/`` or ``.eos-local/streams/``)."""
+    try:
+        resolved = ep_dir.resolve()
+        root = repo_root.resolve()
+    except OSError:
+        return False
+    for base in (root / "specs" / "STREAMS", root / ".eos-local" / "streams"):
+        try:
+            if resolved.is_relative_to(base.resolve()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _collect_claimed_epic_dirs(configured_streams: list[dict[str, Any]], root: Path) -> set[Path]:
+    """Return resolved epic directories explicitly claimed by single-epic or custom streams."""
+    claimed: set[Path] = set()
+    for s in configured_streams:
+        kind = str(s.get("kind") or "")
+        raw_path = str(s.get("path") or "").strip()
+        if not raw_path:
+            continue
+        if kind in ("epic_stream", "eos_epics") or bool(s.get("custom")):
+            try:
+                target = (root / raw_path).resolve()
+            except OSError:
+                continue
+            if not target.is_relative_to(root):
+                continue
+            if (target / "_eos" / "EPIC.md").is_file():
+                claimed.add(target)
+            elif target.is_dir():
+                for ep_dir in _discover_epic_dirs(target, max_depth=4, prune_nested_projects=False):
+                    claimed.add(ep_dir.resolve())
+    return claimed
+
+
+def _auto_discover_streams(
+    repo_root: Path,
+    *,
+    exclude_dirs: set[Path] | None = None,
+) -> list[dict[str, Any]]:
     """Zero-config stream discovery when ``eos_repo_config.yaml`` defines no streams."""
     streams: list[dict[str, Any]] = []
     epics = _discover_epic_dirs(repo_root, max_depth=5)
+    excluded = {p.resolve() for p in (exclude_dirs or set())}
 
     grouped: dict[str, list[Path]] = collections.defaultdict(list)
     for ep_dir in epics:
+        resolved_ep = ep_dir.resolve()
+        if resolved_ep in excluded or _is_custom_stream_storage_path(resolved_ep, repo_root):
+            continue
         rel = _rel_display(ep_dir, repo_root)
         cat = _infer_epic_category(ep_dir.name, rel)
         grouped[cat].append(ep_dir)
@@ -1153,7 +1206,8 @@ def _resolve_configured_streams(
     auto_discover = cfg.get("auto_discover")
     has_primary = bool(cfg.get("has_primary_streams", bool(configured_streams)))
     if auto_discover is True or (auto_discover is not False and not has_primary):
-        discovered = _auto_discover_streams(root)
+        claimed = _collect_claimed_epic_dirs(configured_streams, root.resolve())
+        discovered = _auto_discover_streams(root, exclude_dirs=claimed)
         existing_paths = {str(s.get("path") or "").strip("/") for s in configured_streams if s.get("path")}
         existing_ids = {str(s.get("id") or "").strip() for s in configured_streams}
         for ds in discovered:
@@ -1209,11 +1263,7 @@ def collect_repo_snapshot(
     parse_errors: list[str] = []
 
     seen_epic_dirs: set[Path] = set()
-    claimed_epic_dirs: set[Path] = {
-        (root / str(s.get("path"))).resolve()
-        for s in configured_streams
-        if s.get("kind") == "epic_stream" and s.get("path")
-    }
+    claimed_epic_dirs: set[Path] = _collect_claimed_epic_dirs(configured_streams, root)
     private_streams_omitted = 0
 
     def _file_iso_date(path_val: Any) -> str:
@@ -2078,28 +2128,42 @@ def collect_repo_snapshot(
         elif kind == "epics_dir":
             base_paths = raw_stream.get("paths") or ([rel_path_str] if rel_path_str else [])
             any_exists = False
+            is_custom_stream = bool(raw_stream.get("custom", False))
             for bp in base_paths:
                 target = (root / str(bp)).resolve()
                 if not target.is_dir():
                     continue
                 any_exists = True
+                target_in_custom_storage = _is_custom_stream_storage_path(target, root)
                 for ep_dir in _discover_epic_dirs(
                     target,
                     max_depth=int(raw_stream.get("max_depth", 4)),
                     prune_nested_projects=False,
                 ):
-                    if ep_dir.resolve() in claimed_epic_dirs:
+                    resolved_ep = ep_dir.resolve()
+                    if resolved_ep in claimed_epic_dirs:
+                        continue
+                    if not is_custom_stream and not target_in_custom_storage and _is_custom_stream_storage_path(resolved_ep, root):
                         continue
                     item_count += _ingest_epic(
                         ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
                     )
             source_missing = not any_exists
-        elif kind == "epic_stream":
+        elif kind in ("epic_stream", "eos_epics"):
             target = (root / rel_path_str).resolve() if rel_path_str else root
             if (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
                     target, stream_id=sid, stream_title=title, category=category, is_private=is_private
                 )
+            elif kind == "eos_epics" and target.is_dir():
+                for ep_dir in _discover_epic_dirs(
+                    target,
+                    max_depth=int(raw_stream.get("max_depth", 4)),
+                    prune_nested_projects=False,
+                ):
+                    item_count += _ingest_epic(
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                    )
             else:
                 source_missing = True
         elif kind == "markdown_table":
@@ -2305,6 +2369,8 @@ def collect_repo_snapshot(
         else:
             parse_errors.append(f"unknown stream kind {kind!r} for stream {sid!r}")
 
+        is_custom = bool(raw_stream.get("custom", False))
+        is_deletable = bool(is_custom and sid not in BUILTIN_STREAM_IDS)
         streams_out.append({
             "id": sid,
             "title": title,
@@ -2312,6 +2378,8 @@ def collect_repo_snapshot(
             "category": category,
             "color": color,
             "private": is_private,
+            "custom": is_custom,
+            "deletable": is_deletable,
             "path": rel_path_str,
             "description": desc,
             "item_count": item_count,
@@ -2906,11 +2974,7 @@ def scan_repo_stale_evidence(
         extra_streams_path=extra_streams_path,
     )
 
-    claimed_epic_dirs: set[Path] = {
-        (root / str(s.get("path"))).resolve()
-        for s in configured_streams
-        if s.get("kind") == "epic_stream" and s.get("path")
-    }
+    claimed_epic_dirs: set[Path] = _collect_claimed_epic_dirs(configured_streams, root)
     seen_epic_dirs: set[Path] = set()
     epic_targets: list[tuple[str, Path]] = []
 
@@ -2921,6 +2985,7 @@ def scan_repo_stale_evidence(
         sid = str(raw_stream.get("id") or _slugify(title))
         kind = str(raw_stream.get("kind") or "epics_dir")
         rel_path_str = str(raw_stream.get("path") or "")
+        is_custom_stream = bool(raw_stream.get("custom", False))
 
         if kind == "epics_list":
             for ep_rel in raw_stream.get("paths") or []:
@@ -2934,6 +2999,7 @@ def scan_repo_stale_evidence(
                 target = (root / str(bp)).resolve()
                 if not target.is_dir():
                     continue
+                target_in_custom_storage = _is_custom_stream_storage_path(target, root)
                 for ep_dir in _discover_epic_dirs(
                     target,
                     max_depth=int(raw_stream.get("max_depth", 4)),
@@ -2942,13 +3008,25 @@ def scan_repo_stale_evidence(
                     resolved = ep_dir.resolve()
                     if resolved in claimed_epic_dirs or resolved in seen_epic_dirs:
                         continue
+                    if not is_custom_stream and not target_in_custom_storage and _is_custom_stream_storage_path(resolved, root):
+                        continue
                     seen_epic_dirs.add(resolved)
                     epic_targets.append((sid, resolved))
-        elif kind == "epic_stream":
+        elif kind in ("epic_stream", "eos_epics"):
             target = (root / rel_path_str).resolve() if rel_path_str else root
             if (target / "_eos" / "EPIC.md").is_file() and target not in seen_epic_dirs:
                 seen_epic_dirs.add(target)
                 epic_targets.append((sid, target))
+            elif kind == "eos_epics" and target.is_dir():
+                for ep_dir in _discover_epic_dirs(
+                    target,
+                    max_depth=int(raw_stream.get("max_depth", 4)),
+                    prune_nested_projects=False,
+                ):
+                    resolved = ep_dir.resolve()
+                    if resolved not in seen_epic_dirs:
+                        seen_epic_dirs.add(resolved)
+                        epic_targets.append((sid, resolved))
 
     # First pass checks card evidence without spawning per-file git subprocesses.
     # If tracked_only=True, batch any missing relative candidates through a single git check-ignore --stdin,

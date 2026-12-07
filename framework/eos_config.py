@@ -241,10 +241,50 @@ def map_legacy_status(raw: str) -> tuple[str, list[str]]:
     return raw.lower() if raw else "todo", tags
 
 
+BUILTIN_STREAM_IDS: frozenset[str] = frozenset({
+    "epics",
+    "ideas",
+    "crm",
+    "watchlist",
+    "notes",
+    "advisory",
+    "marketing",
+    "knowledge",
+})
+
+
 def local_streams_path(base_config_path: Path | None = None) -> Path:
     """Return the optional gitignored local-streams YAML file beside the repo config."""
     cfg = base_config_path or config_path()
     return cfg.parent / "eos_local_streams.yaml"
+
+
+def resolve_streams_target_files(
+    *,
+    base_config_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> tuple[Path, Path]:
+    """Return ``(shared_config_path, local_streams_path)`` for reading/writing stream configs."""
+    resolved_root = repo_root.expanduser().resolve() if repo_root is not None else None
+    if base_config_path is not None:
+        cfg_file = Path(base_config_path).expanduser().resolve()
+    elif resolved_root is not None:
+        cand_eos = resolved_root / "eos" / "eos_repo_config.yaml"
+        cand_fw = resolved_root / "framework" / "eos_repo_config.yaml"
+        if cand_eos.is_file() or (resolved_root / "eos").is_dir():
+            cfg_file = cand_eos
+        elif cand_fw.is_file():
+            cfg_file = cand_fw
+        else:
+            cfg_file = cand_eos
+    else:
+        cfg_file = config_path().resolve()
+
+    if resolved_root is not None and cfg_file.parent == resolved_root / "framework":
+        local_file = resolved_root / ".eos-local" / "eos_local_streams.yaml"
+    else:
+        local_file = local_streams_path(cfg_file)
+    return cfg_file, local_file
 
 
 def load_streams_config(
@@ -262,18 +302,32 @@ def load_streams_config(
     resolved_root = repo_root.expanduser().resolve() if repo_root is not None else None
     if base_config_path is not None:
         cfg_file = base_config_path
+        local_file = (
+            resolved_root / ".eos-local" / "eos_local_streams.yaml"
+            if resolved_root is not None and cfg_file.resolve().parent == resolved_root / "framework"
+            else local_streams_path(cfg_file)
+        )
     elif resolved_root is not None:
-        candidate = resolved_root / "eos" / "eos_repo_config.yaml"
+        cand_eos = resolved_root / "eos" / "eos_repo_config.yaml"
+        cand_fw = resolved_root / "framework" / "eos_repo_config.yaml"
         default_cfg = config_path().resolve()
-        if candidate.is_file():
-            cfg_file = candidate
+        if cand_eos.is_file():
+            cfg_file = cand_eos
+        elif cand_fw.is_file():
+            cfg_file = cand_fw
         elif os.environ.get(CONFIG_ENV_VAR, "").strip() or default_cfg.is_relative_to(resolved_root):
             cfg_file = default_cfg
         else:
             # Target repo has no eos_repo_config.yaml; never borrow a foreign repo's config.
-            cfg_file = candidate
+            cfg_file = cand_eos
+        local_file = (
+            resolved_root / ".eos-local" / "eos_local_streams.yaml"
+            if cfg_file.resolve().parent == resolved_root / "framework"
+            else local_streams_path(cfg_file)
+        )
     else:
         cfg_file = config_path()
+        local_file = local_streams_path(cfg_file)
     if cfg_file.is_file():
         with cfg_file.open(encoding="utf-8") as fh:
             primary = yaml_safe_load(fh) or {}
@@ -308,8 +362,12 @@ def load_streams_config(
     site_cfg = dict(primary.get("site") or {}) if isinstance(primary.get("site"), dict) else {}
     auto_discover = site_cfg.get("auto_discover")
 
-    local_file = local_streams_path(cfg_file)
-    for opt_path, default_priv in ((local_file, True), (extra_config_path, False)):
+    sidecar_local = local_streams_path(cfg_file)
+    opt_sources: list[tuple[Path | None, bool]] = [(sidecar_local, True)]
+    if local_file != sidecar_local:
+        opt_sources.append((local_file, True))
+    opt_sources.append((extra_config_path, False))
+    for opt_path, default_priv in opt_sources:
         if opt_path is None or not opt_path.is_file():
             continue
         with opt_path.open(encoding="utf-8") as fh:
@@ -324,11 +382,17 @@ def load_streams_config(
 
     fallback_repo_id = resolved_root.name if resolved_root is not None else cfg_file.parent.parent.name
     board_cfg = dict(primary.get("board") or {}) if isinstance(primary.get("board"), dict) else {}
+    raw_primary_streams = primary.get("streams")
+    has_primary_non_custom = (
+        any(isinstance(s, dict) and not bool(s.get("custom")) for s in raw_primary_streams)
+        if isinstance(raw_primary_streams, list)
+        else False
+    )
     return {
         "repo_id": str(primary.get("repo_id") or fallback_repo_id),
         "approval_authority": str(primary.get("approval_authority") or "Project Owner"),
         "streams": streams,
-        "has_primary_streams": bool(primary.get("streams")),
+        "has_primary_streams": has_primary_non_custom,
         "site": site_cfg,
         "auto_discover": auto_discover,
         "board": board_cfg,

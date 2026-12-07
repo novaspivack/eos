@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socketserver
 import threading
 import time
@@ -31,6 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+
+import yaml
 
 from _atomic import atomic_write_json, atomic_write_text
 import eos_board
@@ -255,6 +258,8 @@ def render_site_html(
         "card_edit_api": f"{prefix}/card/edit" if is_write else None,
         "card_comment_api": f"{prefix}/card/comment" if is_write else None,
         "card_reclaim_api": f"{prefix}/card/reclaim" if is_write else None,
+        "stream_create_api": f"{prefix}/stream/create" if is_write else None,
+        "stream_delete_api": f"{prefix}/stream/delete" if is_write else None,
         "doc_api": f"{prefix}/doc" if is_live else None,
         "chronology_api": f"{prefix}/chronology" if is_live else None,
         "chat_api": f"{prefix}/chat" if is_live else None,
@@ -1015,6 +1020,951 @@ def _collect_orchestrator_payload(repo_root: Path) -> dict[str, Any]:
     return default_payload
 
 
+_STREAM_SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+_STREAM_ID_SHAPE_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_STREAM_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_RESERVED_LEDGER_EPIC_TAGS = frozenset({"CRM", "IDE", "WCH", "NOT", "MKT", "TIM", "PAP"})
+_EPIC_BACKED_STREAM_KINDS = frozenset({"epic_stream", "epics_dir", "epics_list", "eos_epics"})
+_SCAFFOLD_EOS_FILES = frozenset({"EPIC.md", "DECISIONS.md", "PLAN.md", "STATE.md", "README.md"})
+_SCAFFOLD_GENERATED_FILES = frozenset({"LEDGER.md", "DAG.md", "CHECKLIST.md"})
+_SCAFFOLD_LOG_NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
+
+
+class StreamCrudError(Exception):
+    """Structured error raised by custom stream CRUD operations."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int = 400,
+        code: str = "invalid_request",
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.extra = extra or {}
+
+
+def _ensure_contained_path(path: Path, repo_root: Path, *, label: str = "path") -> Path:
+    root = repo_root.resolve()
+    if ".." in path.parts:
+        raise StreamCrudError(f"{label} escapes repository root", status=400, code="path_escape")
+    if _has_symlink_component(path, stop_at=root):
+        raise StreamCrudError(f"Symlink detected in {label}", status=400, code="path_escape")
+    try:
+        resolved = path.resolve()
+    except OSError as exc:
+        raise StreamCrudError(f"Invalid {label}: {exc}", status=400, code="path_escape") from exc
+    if not resolved.is_relative_to(root) or resolved == root:
+        raise StreamCrudError(f"{label} escapes repository root", status=400, code="path_escape")
+    return resolved
+
+
+def _slugify_stream_id(title: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", str(title or "").lower()).strip("-")
+    if not slug or not slug[0].isalpha():
+        slug = f"s-{slug}" if slug else "stream"
+    slug = slug[:32].rstrip("-_")
+    if len(slug) < 2:
+        slug = (slug + "-stream")[:32]
+    return slug
+
+
+def _default_stream_color(existing_streams: list[dict[str, Any]]) -> str:
+    palette = [v for k, v in streams.STREAM_PALETTE.items() if k != "other" and _STREAM_HEX_COLOR_RE.fullmatch(v)]
+    if not palette:
+        return "#2563eb"
+    return palette[len(existing_streams) % len(palette)]
+
+
+def _derive_unique_stream_epic_id(
+    slug: str,
+    existing_epic_ids: set[str],
+    stream_base: Path,
+) -> str:
+    alnum = re.sub(r"[^A-Z0-9]", "", slug.upper())
+    base_tag = (alnum + "XXX")[:3]
+    alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    candidates: list[str] = [base_tag]
+    for ch in alphabet:
+        candidates.append(base_tag[:2] + ch)
+    for idx in range(64):
+        digest = hashlib.sha256(f"{slug}:{idx}".encode("utf-8")).digest()
+        candidates.append("".join(alphabet[b % len(alphabet)] for b in digest[:3]))
+    for tag in candidates:
+        if tag in _RESERVED_LEDGER_EPIC_TAGS:
+            continue
+        cand_id = f"EPIC_001_{tag}"
+        if cand_id not in existing_epic_ids and not (stream_base / cand_id).exists():
+            return cand_id
+    raise StreamCrudError("Could not allocate unique epic ID for custom stream", status=500, code="epic_id_exhausted")
+
+
+def _load_yaml_mapping_for_write(path: Path, repo_root: Path, *, label: str) -> dict[str, Any]:
+    _ensure_contained_path(path, repo_root, label=label)
+    if not path.is_file():
+        return {}
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise StreamCrudError(f"Failed to read {label}: {exc}", status=500, code="config_read_error") from exc
+    if not raw.strip():
+        return {}
+    try:
+        loaded = eos_config.yaml_safe_load(raw) or {}
+    except Exception as exc:
+        raise StreamCrudError(f"Malformed YAML in {label}: {exc}", status=400, code="invalid_yaml") from exc
+    if not isinstance(loaded, dict):
+        raise StreamCrudError(f"{label} must be a YAML mapping", status=400, code="invalid_yaml")
+    return dict(loaded)
+
+
+def _write_yaml_mapping_atomic(path: Path, data: dict[str, Any], repo_root: Path, *, mode: int | None = None) -> None:
+    resolved = _ensure_contained_path(path, repo_root, label="stream config")
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    rendered = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    atomic_write_text(resolved, rendered, encoding="utf-8", mode=mode)
+
+
+def _is_clean_empty_epic_scaffold(ep_dir: Path, repo_root: Path, *, after_reassign: bool = False) -> bool:
+    try:
+        resolved = _ensure_contained_path(ep_dir, repo_root, label="epic directory")
+    except StreamCrudError:
+        return False
+    if not resolved.is_dir():
+        return False
+    eos_dir = resolved / "_eos"
+    if not eos_dir.is_dir() or eos_dir.is_symlink():
+        return False
+    try:
+        top_names = {p.name for p in resolved.iterdir()}
+    except OSError:
+        return False
+    if top_names != {"_eos"}:
+        return False
+
+    allowed_eos_files = set(_SCAFFOLD_EOS_FILES) | {".eos.lock"}
+    if after_reassign:
+        allowed_eos_files.add("OWNER_INBOX.md")
+
+    try:
+        eos_entries = list(eos_dir.iterdir())
+    except OSError:
+        return False
+    for entry in eos_entries:
+        if entry.is_symlink():
+            return False
+        if entry.is_file():
+            if entry.name not in allowed_eos_files:
+                return False
+            if entry.name == "DECISIONS.md":
+                try:
+                    if re.search(r"^##\s+D-\d{8}-\d+", entry.read_text(encoding="utf-8", errors="replace"), re.M):
+                        return False
+                except OSError:
+                    return False
+        elif entry.is_dir():
+            if entry.name == "work":
+                work_entries = list(entry.iterdir())
+                for we in work_entries:
+                    if we.is_symlink() or not we.is_file() or we.name != ".gitkeep":
+                        return False
+            elif entry.name == "generated":
+                for ge in entry.iterdir():
+                    if ge.is_symlink() or not ge.is_file() or ge.name not in _SCAFFOLD_GENERATED_FILES:
+                        return False
+            elif entry.name == "LOG":
+                log_entries = list(entry.iterdir())
+                if not after_reassign:
+                    if len(log_entries) > 1:
+                        return False
+                    for le in log_entries:
+                        if le.is_symlink() or not le.is_file() or not _SCAFFOLD_LOG_NAME_RE.fullmatch(le.name):
+                            return False
+                        try:
+                            ltxt = le.read_text(encoding="utf-8", errors="replace")
+                            non_empty = [ln for ln in ltxt.splitlines() if ln.strip()]
+                            if "_eos/` created (orchestrator)" not in ltxt or len(non_empty) > 4:
+                                return False
+                        except OSError:
+                            return False
+                else:
+                    for le in log_entries:
+                        if le.is_symlink() or not le.is_file() or not _SCAFFOLD_LOG_NAME_RE.fullmatch(le.name):
+                            return False
+            else:
+                return False
+        else:
+            return False
+    return True
+
+
+def _replace_fm_list_field(
+    fm_block: list[str],
+    key: str,
+    new_vals: list[str],
+    epic_mod: Any,
+) -> list[str]:
+    rendered = f"{key}: {epic_mod.yaml_list(new_vals)}"
+    out: list[str] = []
+    i = 0
+    replaced = False
+    pat = re.compile(rf"^{re.escape(key)}:")
+    while i < len(fm_block):
+        line = fm_block[i]
+        if pat.match(line):
+            out.append(rendered)
+            replaced = True
+            i += 1
+            # Consume YAML block list items if present
+            while i < len(fm_block) and (fm_block[i].startswith("  -") or fm_block[i].startswith("\t-") or fm_block[i].startswith("    ")):
+                i += 1
+            continue
+        out.append(line)
+        i += 1
+    if not replaced:
+        out.append(rendered)
+    return out
+
+
+def _rewrite_reassigned_card_text(
+    raw_text: str,
+    *,
+    old_id: str,
+    new_id: str,
+    src_epic_id: str,
+    target_epic_id: str,
+    src_stream_id: str,
+    id_map_by_epic: dict[tuple[str, str], str],
+    local_id_map: dict[str, str],
+    stamp: datetime,
+    epic_mod: Any,
+) -> str:
+    fm_str, _body_str, fm_line_count = epic_mod.split_front_matter(raw_text)
+    if fm_str is None:
+        raise StreamCrudError(f"Card {old_id} is missing YAML front matter", status=400, code="card_parse_error")
+    lines = raw_text.split("\n")
+    fm_block = list(lines[1 : fm_line_count - 1])
+    body_lines = list(lines[fm_line_count:])
+
+    fm_dict = eos_config.yaml_safe_load(fm_str) or {}
+    if not isinstance(fm_dict, dict):
+        fm_dict = {}
+
+    def _remap_ref(ref: str) -> str:
+        s = str(ref or "").strip()
+        if "/" in s:
+            ep_part, cid_part = s.split("/", 1)
+            if (ep_part, cid_part) in id_map_by_epic:
+                return id_map_by_epic[(ep_part, cid_part)]
+            if ep_part == target_epic_id:
+                return cid_part
+            return s
+        return id_map_by_epic.get((src_epic_id, s)) or local_id_map.get(s) or s
+
+    # Update id and updated front-matter keys
+    id_idx = next((i for i, ln in enumerate(fm_block) if re.match(r"^id:", ln)), None)
+    if id_idx is not None:
+        fm_block[id_idx] = f"id: {new_id}"
+    else:
+        fm_block.insert(0, f"id: {new_id}")
+
+    upd_line = f"updated: {epic_mod.yaml_scalar(stamp.strftime('%Y-%m-%d %H:%M'))}"
+    upd_idx = next((i for i, ln in enumerate(fm_block) if re.match(r"^updated:", ln)), None)
+    if upd_idx is not None:
+        fm_block[upd_idx] = upd_line
+    else:
+        fm_block.append(upd_line)
+
+    for list_key in ("depends_on", "related"):
+        raw_list = fm_dict.get(list_key)
+        if isinstance(raw_list, list) and raw_list:
+            new_list = [_remap_ref(str(x)) for x in raw_list]
+            if new_list != [str(x) for x in raw_list]:
+                fm_block = _replace_fm_list_field(fm_block, list_key, new_list, epic_mod)
+
+    # Update H1 heading if it starts with the old card ID
+    if new_id != old_id:
+        h1_pat = re.compile(rf"^(#\s+){re.escape(old_id)}(?=$|\s|—|-|:)(.*)$")
+        for idx, ln in enumerate(body_lines):
+            m = h1_pat.match(ln)
+            if m:
+                body_lines[idx] = f"{m.group(1)}{new_id}{m.group(2)}"
+                break
+
+    # Append History note
+    hist_entry = (
+        f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — "
+        f"Reassigned from stream {src_stream_id} ({old_id}) (from {src_epic_id})."
+    )
+    hist_idx = next((i for i, ln in enumerate(body_lines) if re.match(r"^##\s+History\s*$", ln, re.IGNORECASE)), None)
+    if hist_idx is None:
+        while body_lines and not body_lines[-1].strip():
+            body_lines.pop()
+        body_lines.extend(["", "## History", "", hist_entry, ""])
+    else:
+        end = next((i for i in range(hist_idx + 1, len(body_lines)) if re.match(r"^#{1,2}\s", body_lines[i])), len(body_lines))
+        last = end - 1
+        while last > hist_idx and not body_lines[last].strip():
+            last -= 1
+        insert_at = last + 1
+        body_lines[insert_at:insert_at] = [hist_entry] if last > hist_idx else ["", hist_entry]
+
+    return "\n".join(["---", *fm_block, "---", *body_lines])
+
+
+def _remove_empty_stream_scaffold(
+    src_epics: list[Any],
+    repo_root: Path,
+    slug: str,
+    *,
+    after_reassign: bool = False,
+) -> tuple[bool, list[str]]:
+    removed_paths: list[str] = []
+    files_preserved = False
+    for ep_obj in src_epics:
+        ep_dir = Path(ep_obj.root).resolve()
+        if not _is_clean_empty_epic_scaffold(ep_dir, repo_root, after_reassign=after_reassign):
+            files_preserved = True
+            continue
+        parent = ep_dir.parent.resolve()
+        streams_shared = (repo_root / "specs" / "STREAMS" / slug).resolve()
+        streams_priv = (repo_root / ".eos-local" / "streams" / slug).resolve()
+        if parent in (streams_shared, streams_priv):
+            siblings = [p for p in parent.iterdir() if p.resolve() != ep_dir]
+            if siblings:
+                files_preserved = True
+                continue
+        _ensure_contained_path(ep_dir, repo_root, label="empty stream directory")
+        shutil.rmtree(ep_dir)
+        removed_paths.append(streams._rel_display(ep_dir, repo_root))
+        if parent in (streams_shared, streams_priv) and parent.is_dir() and not any(parent.iterdir()):
+            _ensure_contained_path(parent, repo_root, label="empty stream slug directory")
+            parent.rmdir()
+    return files_preserved, removed_paths
+
+
+def _create_custom_stream(
+    ctx: "_RepoContext",
+    body: dict[str, Any],
+    *,
+    epic_mod: Any,
+) -> dict[str, Any]:
+    title = " ".join(str(body.get("title") or "").splitlines()).strip()
+    if not title:
+        raise StreamCrudError("Stream title is required.", status=400, code="missing_title")
+    if len(title) > 120:
+        raise StreamCrudError("Stream title must be 120 characters or fewer.", status=400, code="invalid_title")
+
+    raw_id = body.get("id")
+    if raw_id is not None and str(raw_id).strip() != "":
+        slug = str(raw_id).strip()
+        if not _STREAM_SLUG_RE.fullmatch(slug):
+            raise StreamCrudError(
+                f"Invalid stream id {slug!r}: must match {_STREAM_SLUG_RE.pattern}",
+                status=400,
+                code="invalid_stream_id",
+            )
+    else:
+        slug = _slugify_stream_id(title)
+        if not _STREAM_SLUG_RE.fullmatch(slug):
+            raise StreamCrudError(
+                f"Derived stream id {slug!r} is invalid; provide an explicit slug id.",
+                status=400,
+                code="invalid_stream_id",
+            )
+
+    if slug in eos_config.BUILTIN_STREAM_IDS:
+        raise StreamCrudError(
+            f"Stream id {slug!r} is reserved for a built-in stream.",
+            status=409,
+            code="stream_id_conflict",
+        )
+
+    raw_color = str(body.get("color") or "").strip()
+    if raw_color:
+        if not _STREAM_HEX_COLOR_RE.fullmatch(raw_color):
+            raise StreamCrudError(
+                f"Invalid color {raw_color!r}: must be a 6-digit hex color (#RRGGBB).",
+                status=400,
+                code="invalid_color",
+            )
+        color = raw_color.lower()
+    else:
+        color = ""
+
+    description = " ".join(str(body.get("description") or "").splitlines()).strip()
+    raw_priv = body.get("private", False)
+    is_private = raw_priv if isinstance(raw_priv, bool) else str(raw_priv or "").strip().lower() in ("true", "1", "yes")
+    repo_root = ctx.repo_root.resolve()
+
+    with ctx.stream_mutation_lock:
+        streams.clear_caches()
+        ctx.invalidate_cache()
+        snap_before = ctx.get_snapshot(force=True, lite=True)
+        existing_streams = list(snap_before.get("streams") or [])
+        existing_ids = {str(s.get("id") or "").strip() for s in existing_streams if s.get("id")}
+        # Also include configured streams in case exclude_private hid a private stream from snapshot
+        scfg = eos_config.load_streams_config(
+            base_config_path=ctx.config_path,
+            extra_config_path=ctx.extra_streams_path,
+            repo_root=repo_root,
+        )
+        for s in scfg.get("streams") or []:
+            if s.get("id"):
+                existing_ids.add(str(s["id"]).strip())
+
+        if slug in existing_ids:
+            raise StreamCrudError(
+                f"Stream {slug!r} already exists.",
+                status=409,
+                code="stream_id_conflict",
+            )
+
+        if not color:
+            color = _default_stream_color(existing_streams)
+
+        stream_base = (
+            repo_root / ".eos-local" / "streams" / slug
+            if is_private
+            else repo_root / "specs" / "STREAMS" / slug
+        )
+        _ensure_contained_path(stream_base, repo_root, label="stream directory")
+
+        existing_epic_ids: set[str] = {
+            str(e.get("id") or "").strip()
+            for e in (snap_before.get("epics") or [])
+            if e.get("id")
+        }
+        for scan_root in (repo_root / "specs", repo_root / ".eos-local" / "streams"):
+            if scan_root.is_dir():
+                for ep_d in streams._discover_epic_dirs(scan_root, max_depth=5, prune_nested_projects=False):
+                    existing_epic_ids.add(ep_d.name)
+
+        epic_id = _derive_unique_stream_epic_id(slug, existing_epic_ids, stream_base)
+        epic_dir = stream_base / epic_id
+        resolved_epic_dir = _ensure_contained_path(epic_dir, repo_root, label="epic directory")
+
+        shared_cfg_file, local_streams_file = eos_config.resolve_streams_target_files(
+            base_config_path=ctx.config_path,
+            repo_root=repo_root,
+        )
+        target_cfg = local_streams_file if is_private else shared_cfg_file
+        cfg_data = _load_yaml_mapping_for_write(target_cfg, repo_root, label="stream config")
+        if not is_private and not target_cfg.is_file():
+            cfg_data.setdefault("repo_id", repo_root.name)
+
+        try:
+            epic_mod.init_epic(
+                resolved_epic_dir,
+                epic_id,
+                title,
+                light=False,
+                scope=description or title,
+            )
+        except epic_mod.EosError as exc:
+            raise StreamCrudError(f"Failed to scaffold epic for stream {slug!r}: {exc}", status=400, code="epic_init_failed") from exc
+
+        rel_epic_path = resolved_epic_dir.relative_to(repo_root).as_posix()
+        stream_entry: dict[str, Any] = {
+            "id": slug,
+            "title": title,
+            "kind": "epic_stream",
+            "category": slug,
+            "path": rel_epic_path,
+            "color": color,
+            "description": description,
+            "custom": True,
+            "private": is_private,
+        }
+        raw_list = cfg_data.get("streams")
+        streams_list = list(raw_list) if isinstance(raw_list, list) else []
+        streams_list.append(stream_entry)
+        cfg_data["streams"] = streams_list
+        _write_yaml_mapping_atomic(
+            target_cfg,
+            cfg_data,
+            repo_root,
+            mode=0o600 if is_private else None,
+        )
+
+        streams.clear_caches()
+        ctx.invalidate_cache()
+        fresh = ctx.get_snapshot(force=True, lite=True)
+        created_rec = next(
+            (s for s in (fresh.get("streams") or []) if s.get("id") == slug),
+            {**stream_entry, "deletable": True, "item_count": 0, "source_missing": False},
+        )
+        return {
+            "ok": True,
+            "stream": created_rec,
+            "epic_id": epic_id,
+            "snapshot_hash": str((fresh.get("meta") or {}).get("snapshot_hash") or ""),
+            "snapshot": fresh,
+        }
+
+
+def _resolve_stream_epics_for_delete(
+    raw_stream: dict[str, Any],
+    repo_root: Path,
+    epic_mod: Any,
+) -> tuple[list[Any], bool]:
+    """Return ``(epics_list, is_epic_backed)`` for a stream entry."""
+    kind = str(raw_stream.get("kind") or "epics_dir")
+    if kind not in _EPIC_BACKED_STREAM_KINDS:
+        return [], False
+    epics_found: list[Any] = []
+    seen: set[Path] = set()
+    rel_path_str = str(raw_stream.get("path") or "").strip()
+
+    if kind == "epics_list":
+        for ep_rel in raw_stream.get("paths") or []:
+            cand = _ensure_contained_path(repo_root / str(ep_rel), repo_root, label="stream epic path")
+            if (cand / "_eos" / "EPIC.md").is_file() and cand not in seen:
+                seen.add(cand)
+                epics_found.append(epic_mod.load_epic(cand))
+        return epics_found, True
+
+    if kind == "epics_dir":
+        base_paths = raw_stream.get("paths") or ([rel_path_str] if rel_path_str else [])
+        for bp in base_paths:
+            cand = _ensure_contained_path(repo_root / str(bp), repo_root, label="stream path")
+            if cand.is_dir():
+                for ep_dir in streams._discover_epic_dirs(
+                    cand,
+                    max_depth=int(raw_stream.get("max_depth", 4)),
+                    prune_nested_projects=False,
+                ):
+                    r_ep = _ensure_contained_path(ep_dir, repo_root, label="stream epic path")
+                    if r_ep not in seen:
+                        seen.add(r_ep)
+                        epics_found.append(epic_mod.load_epic(r_ep))
+        return epics_found, True
+
+    # epic_stream / eos_epics
+    if rel_path_str:
+        cand = _ensure_contained_path(repo_root / rel_path_str, repo_root, label="stream path")
+        if (cand / "_eos" / "EPIC.md").is_file():
+            epics_found.append(epic_mod.load_epic(cand))
+        elif kind == "eos_epics" and cand.is_dir():
+            for ep_dir in streams._discover_epic_dirs(
+                cand,
+                max_depth=int(raw_stream.get("max_depth", 4)),
+                prune_nested_projects=False,
+            ):
+                r_ep = _ensure_contained_path(ep_dir, repo_root, label="stream epic path")
+                if r_ep not in seen:
+                    seen.add(r_ep)
+                    epics_found.append(epic_mod.load_epic(r_ep))
+    return epics_found, True
+
+
+def _remove_stream_from_configs(
+    stream_id: str,
+    *,
+    ctx: "_RepoContext",
+    repo_root: Path,
+) -> bool:
+    shared_cfg_file, local_streams_file = eos_config.resolve_streams_target_files(
+        base_config_path=ctx.config_path,
+        repo_root=repo_root,
+    )
+    candidates = [shared_cfg_file, local_streams_file, eos_config.local_streams_path(shared_cfg_file)]
+    dedup_candidates: list[Path] = []
+    seen_c: set[Path] = set()
+    for c in candidates:
+        rc = c.resolve()
+        if rc not in seen_c:
+            seen_c.add(rc)
+            dedup_candidates.append(rc)
+
+    removed_any = False
+    for cfg_path in dedup_candidates:
+        if not cfg_path.is_file():
+            continue
+        data = _load_yaml_mapping_for_write(cfg_path, repo_root, label="stream config")
+        raw_list = data.get("streams")
+        if not isinstance(raw_list, list):
+            continue
+        filtered = [
+            entry for entry in raw_list
+            if not (isinstance(entry, dict) and str(entry.get("id") or "").strip() == stream_id)
+        ]
+        if len(filtered) != len(raw_list):
+            data["streams"] = filtered
+            is_priv_file = cfg_path != shared_cfg_file.resolve()
+            _write_yaml_mapping_atomic(
+                cfg_path,
+                data,
+                repo_root,
+                mode=0o600 if is_priv_file else None,
+            )
+            removed_any = True
+    return removed_any
+
+
+def _delete_custom_stream(
+    ctx: "_RepoContext",
+    body: dict[str, Any],
+    *,
+    epic_mod: Any,
+) -> dict[str, Any]:
+    stream_id = str(body.get("stream_id") or "").strip()
+    if not stream_id:
+        raise StreamCrudError("stream_id is required.", status=400, code="missing_stream_id")
+    if not _STREAM_ID_SHAPE_RE.fullmatch(stream_id):
+        raise StreamCrudError(f"Invalid stream_id {stream_id!r}.", status=400, code="invalid_stream_id")
+
+    if stream_id in eos_config.BUILTIN_STREAM_IDS:
+        raise StreamCrudError(
+            f"Built-in stream {stream_id!r} cannot be deleted; hide it in Columns instead.",
+            status=403,
+            code="builtin_stream_protected",
+        )
+
+    repo_root = ctx.repo_root.resolve()
+    with ctx.stream_mutation_lock:
+        streams.clear_caches()
+        ctx.invalidate_cache()
+        snap_before = ctx.get_snapshot(force=True, lite=True)
+        scfg = eos_config.load_streams_config(
+            base_config_path=ctx.config_path,
+            extra_config_path=ctx.extra_streams_path,
+            repo_root=repo_root,
+        )
+        raw_by_id = {
+            str(s.get("id") or "").strip(): s
+            for s in (scfg.get("streams") or [])
+            if isinstance(s, dict) and s.get("id")
+        }
+        snap_by_id = {
+            str(s.get("id") or "").strip(): s
+            for s in (snap_before.get("streams") or [])
+            if isinstance(s, dict) and s.get("id")
+        }
+
+        stream_rec = snap_by_id.get(stream_id)
+        raw_stream = raw_by_id.get(stream_id)
+        if stream_rec is None and raw_stream is None:
+            raise StreamCrudError(f"Unknown stream {stream_id!r}.", status=404, code="stream_not_found")
+
+        is_deletable = (
+            bool(stream_rec.get("deletable"))
+            if stream_rec is not None
+            else (bool((raw_stream or {}).get("custom")) and stream_id not in eos_config.BUILTIN_STREAM_IDS)
+        )
+        if not is_deletable:
+            raise StreamCrudError(
+                f"Stream {stream_id!r} is protected and cannot be deleted; hide it instead.",
+                status=403,
+                code="builtin_stream_protected",
+            )
+
+        if body.get("confirm") is not True:
+            raise StreamCrudError(
+                "Stream deletion requires explicit confirmation (`confirm: true`).",
+                status=400,
+                code="confirmation_required",
+            )
+
+        src_entry = raw_stream or stream_rec or {}
+        src_epics, is_epic_backed = _resolve_stream_epics_for_delete(src_entry, repo_root, epic_mod)
+
+        # Phase A: sequentially inspect source epics (single lock at a time, never nested)
+        source_cards: list[tuple[Any, Any, str, bool]] = []
+        if is_epic_backed:
+            for src_ep in src_epics:
+                with epic_mod.epic_lock(src_ep):
+                    cards, card_errs = epic_mod.load_cards(src_ep)
+                    if card_errs:
+                        raise StreamCrudError(
+                            f"Cannot inspect source epic {src_ep.name}: {'; '.join(card_errs)}",
+                            status=400,
+                            code="card_parse_error",
+                        )
+                    reserved_src = eos_control._reserved_card_ids_unlocked(repo_root, src_ep.name)
+                    for cid, card in cards.items():
+                        if card.error:
+                            raise StreamCrudError(
+                                f"Card {cid} in {src_ep.name} has parse error: {card.error}",
+                                status=400,
+                                code="card_parse_error",
+                            )
+                        _ensure_contained_path(card.path, repo_root, label=f"card {cid}")
+                        raw_text = card.path.read_text(encoding="utf-8")
+                        source_cards.append((src_ep, card, raw_text, cid in reserved_src))
+            card_count = len(source_cards)
+        else:
+            card_count = int((stream_rec or {}).get("item_count") or 0)
+
+        card_action = str(body.get("card_action") or "").strip()
+
+        if card_count == 0:
+            if card_action and card_action not in ("archive_config_only", "reassign"):
+                raise StreamCrudError(
+                    f"Unsupported card_action {card_action!r}.",
+                    status=400,
+                    code="invalid_card_action",
+                )
+            removed_cfg = _remove_stream_from_configs(stream_id, ctx=ctx, repo_root=repo_root)
+            if not removed_cfg:
+                raise StreamCrudError(
+                    f"Stream {stream_id!r} is not defined in mutable repository stream configs.",
+                    status=403,
+                    code="external_stream_protected",
+                )
+            if card_action == "archive_config_only" or not is_epic_backed:
+                files_preserved = True
+                removed_paths: list[str] = []
+            else:
+                files_preserved, removed_paths = _remove_empty_stream_scaffold(src_epics, repo_root, stream_id)
+            streams.clear_caches()
+            ctx.invalidate_cache()
+            fresh = ctx.get_snapshot(force=True, lite=True)
+            return {
+                "ok": True,
+                "deleted_stream_id": stream_id,
+                "card_count": 0,
+                "files_preserved": files_preserved,
+                "removed_paths": removed_paths,
+                "snapshot_hash": str((fresh.get("meta") or {}).get("snapshot_hash") or ""),
+                "snapshot": fresh,
+            }
+
+        # Non-empty stream (card_count > 0)
+        if card_action not in ("reassign", "archive_config_only"):
+            raise StreamCrudError(
+                f"Stream {stream_id!r} contains {card_count} card(s); specify card_action='reassign' or 'archive_config_only'.",
+                status=400,
+                code="card_action_required",
+                extra={"card_count": card_count},
+            )
+
+        if card_action == "archive_config_only":
+            removed_cfg = _remove_stream_from_configs(stream_id, ctx=ctx, repo_root=repo_root)
+            if not removed_cfg:
+                raise StreamCrudError(
+                    f"Stream {stream_id!r} is not defined in mutable repository stream configs.",
+                    status=403,
+                    code="external_stream_protected",
+                )
+            streams.clear_caches()
+            ctx.invalidate_cache()
+            fresh = ctx.get_snapshot(force=True, lite=True)
+            return {
+                "ok": True,
+                "deleted_stream_id": stream_id,
+                "card_count": card_count,
+                "files_preserved": True,
+                "snapshot_hash": str((fresh.get("meta") or {}).get("snapshot_hash") or ""),
+                "snapshot": fresh,
+            }
+
+        # card_action == "reassign"
+        if not is_epic_backed:
+            raise StreamCrudError(
+                f"Stream {stream_id!r} is not an EOS-epic-backed stream and cannot reassign cards.",
+                status=400,
+                code="reassign_unsupported_stream_kind",
+            )
+
+        target_stream_id = str(body.get("target_stream_id") or "").strip()
+        if not target_stream_id:
+            raise StreamCrudError(
+                "target_stream_id is required when card_action='reassign'.",
+                status=400,
+                code="missing_target_stream_id",
+            )
+        if target_stream_id == stream_id:
+            raise StreamCrudError(
+                "target_stream_id must be different from stream_id.",
+                status=400,
+                code="invalid_target_stream_id",
+            )
+        target_stream_rec = snap_by_id.get(target_stream_id)
+        if target_stream_rec is None:
+            raise StreamCrudError(
+                f"Target stream {target_stream_id!r} not found.",
+                status=404,
+                code="target_stream_not_found",
+            )
+        if str(target_stream_rec.get("kind") or "") not in _EPIC_BACKED_STREAM_KINDS:
+            raise StreamCrudError(
+                f"Target stream {target_stream_id!r} is not an EOS-epic-backed stream.",
+                status=400,
+                code="invalid_target_stream",
+            )
+
+        target_epic_id_req = str(body.get("target_epic_id") or "").strip()
+        candidate_epics = [
+            e for e in (snap_before.get("epics") or [])
+            if str(e.get("stream_id") or "") == target_stream_id
+        ]
+        if target_epic_id_req:
+            target_ep_rec = next((e for e in candidate_epics if e.get("id") == target_epic_id_req), None)
+        else:
+            # Prefer active/newest non-complete epic, else newest epic in target stream
+            def _target_sort_key(e: dict[str, Any]) -> tuple[int, int, str]:
+                h = str(e.get("health") or "")
+                active_rank = 1 if h != "complete" else 0
+                return (active_rank, int(e.get("epic_num") or 0), str(e.get("updated_at") or ""))
+
+            candidate_epics.sort(key=_target_sort_key, reverse=True)
+            target_ep_rec = candidate_epics[0] if candidate_epics else None
+
+        if target_ep_rec is None or not target_ep_rec.get("path"):
+            raise StreamCrudError(
+                f"Target stream {target_stream_id!r} has no writable target epic.",
+                status=400,
+                code="target_epic_unavailable",
+            )
+
+        target_ep_path = _ensure_contained_path(Path(str(target_ep_rec["path"])), repo_root, label="target epic")
+        src_epic_roots = {Path(se.root).resolve() for se in src_epics}
+        if target_ep_path in src_epic_roots:
+            raise StreamCrudError(
+                "Target epic cannot belong to the stream being deleted.",
+                status=400,
+                code="invalid_target_stream",
+            )
+        if not (target_ep_path / "_eos" / "work").is_dir():
+            raise StreamCrudError(
+                f"Target epic {target_ep_rec.get('id')} has no writable _eos/work directory.",
+                status=400,
+                code="target_epic_unavailable",
+            )
+        target_ep = epic_mod.load_epic(target_ep_path)
+
+        # Enforce 409 if any source card is actively in_progress or claimed/reserved
+        for src_ep, card, _raw_text, is_reserved in source_cards:
+            if (
+                card.status == "in_progress"
+                or epic_mod.is_card_claimed(card)
+                or bool(card.opt("claimed_by"))
+                or is_reserved
+            ):
+                holder = epic_mod.claimed_by(card) or card.opt("claimed_by") or "active worker"
+                raise StreamCrudError(
+                    f"Cannot reassign cards from stream {stream_id!r}: card {card.id} is actively in_progress or claimed by {holder}.",
+                    status=409,
+                    code="stream_has_active_cards",
+                    extra={"card_id": card.id, "claimed_by": holder},
+                )
+
+        # Phase B: single epic_lock on target_ep (never nested with source locks)
+        _ensure_contained_path(target_ep.work, repo_root, label="target epic work dir")
+        moved_cards: list[dict[str, Any]] = []
+        with epic_mod.epic_lock(target_ep):
+            target_cards, _t_errs = epic_mod.load_cards(target_ep)
+            reserved_target = eos_control._reserved_card_ids_unlocked(repo_root, target_ep.name)
+            used_ids: set[str] = set(target_cards.keys()) | reserved_target
+            eff_stages = (
+                epic_mod._effective_stages(repo_root)
+                if hasattr(epic_mod, "_effective_stages")
+                else epic_mod.STAGES
+            )
+
+            id_map_by_epic: dict[tuple[str, str], str] = {}
+            local_id_map: dict[str, str] = {}
+            ambiguous_short: set[str] = set()
+            planned: list[tuple[Any, Any, str, str]] = []
+
+            for src_ep, card, raw_text, _res in source_cards:
+                if card.id not in used_ids:
+                    new_id = card.id
+                else:
+                    prefix = (card.stage or card.id.split("-", 1)[0] or "S1").strip().upper()
+                    if prefix not in eff_stages:
+                        prefix = "S1"
+                    pat = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
+                    max_num = 0
+                    for uid_cand in used_ids:
+                        m = pat.match(uid_cand)
+                        if m:
+                            max_num = max(max_num, int(m.group(1)))
+                    num = max_num + 1
+                    while f"{prefix}-{num:02d}" in used_ids:
+                        num += 1
+                    new_id = f"{prefix}-{num:02d}"
+                used_ids.add(new_id)
+                id_map_by_epic[(src_ep.name, card.id)] = new_id
+                if card.id in local_id_map:
+                    ambiguous_short.add(card.id)
+                else:
+                    local_id_map[card.id] = new_id
+                planned.append((src_ep, card, raw_text, new_id))
+
+            clean_local_map = {k: v for k, v in local_id_map.items() if k not in ambiguous_short}
+            stamp = epic_mod.now_et()
+            for src_ep, card, raw_text, new_id in planned:
+                rewritten = _rewrite_reassigned_card_text(
+                    raw_text,
+                    old_id=card.id,
+                    new_id=new_id,
+                    src_epic_id=src_ep.name,
+                    target_epic_id=target_ep.name,
+                    src_stream_id=stream_id,
+                    id_map_by_epic=id_map_by_epic,
+                    local_id_map=clean_local_map,
+                    stamp=stamp,
+                    epic_mod=epic_mod,
+                )
+                dst_path = target_ep.work / f"{new_id}.md"
+                resolved_dst = _ensure_contained_path(dst_path, repo_root, label=f"target card {new_id}")
+                atomic_write_text(resolved_dst, rewritten, encoding="utf-8")
+                moved_cards.append({
+                    "old_id": card.id,
+                    "new_id": new_id,
+                    "source_epic_id": src_ep.name,
+                    "target_epic_id": target_ep.name,
+                    "renamed": new_id != card.id,
+                    "path": streams._rel_display(resolved_dst, repo_root),
+                })
+
+            epic_mod.render_epic(target_ep)
+            try:
+                epic_mod.stamp_state_checkpoint(target_ep, stamp)
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Phase C: sequentially remove moved card files from source epic(s) and update config
+        for src_ep in src_epics:
+            moved_ids = sorted(m["old_id"] for m in moved_cards if m["source_epic_id"] == src_ep.name)
+            if not moved_ids:
+                continue
+            with epic_mod.epic_lock(src_ep):
+                for old_cid in moved_ids:
+                    src_card_path = src_ep.work / f"{old_cid}.md"
+                    if src_card_path.is_file():
+                        resolved_src_card = _ensure_contained_path(src_card_path, repo_root, label=f"source card {old_cid}")
+                        resolved_src_card.unlink()
+
+        _remove_stream_from_configs(stream_id, ctx=ctx, repo_root=repo_root)
+        files_preserved, removed_paths = _remove_empty_stream_scaffold(
+            src_epics,
+            repo_root,
+            stream_id,
+            after_reassign=True,
+        )
+
+        streams.clear_caches()
+        ctx.invalidate_cache()
+        fresh = ctx.get_snapshot(force=True, lite=True)
+        return {
+            "ok": True,
+            "deleted_stream_id": stream_id,
+            "target_stream_id": target_stream_id,
+            "target_epic_id": target_ep.name,
+            "moved_cards": moved_cards,
+            "files_preserved": files_preserved,
+            "removed_paths": removed_paths,
+            "snapshot_hash": str((fresh.get("meta") or {}).get("snapshot_hash") or ""),
+            "snapshot": fresh,
+        }
+
+
 class _RepoContext:
     """Isolated per-repository runtime state, cache, CSRF token, and helpers."""
 
@@ -1055,6 +2005,7 @@ class _RepoContext:
         self.is_multi_repo = is_multi_repo
         self.lock = threading.Lock()
         self.build_lock = threading.Lock()
+        self.stream_mutation_lock = threading.Lock()
         self.cache: dict[str, dict[str, Any]] = {
             "lite": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
             "full": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
@@ -3380,6 +4331,42 @@ def create_live_server(
                     "quick_capture_card",
                     payload,
                 )
+                return
+
+            if route_path == "/api/stream/create":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "create custom streams")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, _actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "created_by", "author"))
+                try:
+                    res = _create_custom_stream(ctx, body, epic_mod=epic_mod)
+                except StreamCrudError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                self._send_json(200, res)
+                return
+
+            if route_path == "/api/stream/delete":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "delete custom streams")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, _actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "author"))
+                try:
+                    res = _delete_custom_stream(ctx, body, epic_mod=epic_mod)
+                except StreamCrudError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                self._send_json(200, res)
                 return
 
             if route_path == "/api/action":
