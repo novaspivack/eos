@@ -11,6 +11,7 @@ Get **EOS (Epic Operating System)** running in your Git repository in under two 
 3. [Core Day-1 Workflow](#3-core-day-1-workflow)
 4. [Safe Upgrades & Existing-Repo Onboarding](#4-safe-upgrades--existing-repo-onboarding)
 5. [Quick-Start Runbooks (All 7 Major Workflows)](#5-quick-start-runbooks-all-7-major-workflows)
+6. [CLI Cheat Sheet](#6-cli-cheat-sheet)
 
 ---
 
@@ -67,29 +68,25 @@ Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.
 
 ## 3. Core Day-1 Workflow
 
-Once EOS is installed, agents and humans share one file-backed workflow: start the local Dashboard, claim ready cards with explicit file ownership, coordinate over the board, and validate evidence before finishing. Every command below runs offline against Git-tracked Markdown and YAML.
+You don't need to type low-level `claim`, `comment`, or `release` commands by hand — your coding agents run those automatically once `EOS_AGENT_RULES.md` is wired into your tool. A human's real Day-1 loop is just four steps:
+
+1. **Install EOS & wire your agent rules:** Run the installer in Section 2 above, add the `.gitignore` lines, and point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`.
+2. **Adopt an existing repo — or plan a new project with your agent:**
+   - **Existing repository:** Paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it reads your existing PRDs, roadmap, and codebase and organizes active work into EOS epics cleanly without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+   - **New project:** Describe what you are building and have your coding agent write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist architecture/security review) or EOS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
+3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode across several repos) to review your plan, drag-prioritize the Kanban queue, and approve open decisions:
 
 ```sh
-# 1. Launch the writable local Dashboard & Human Control Plane
-python eos/epic.py site serve --writable --port 8765
+# Single repository Dashboard (loopback 127.0.0.1 only)
+python3 eos/epic.py site serve --writable --port 8765
 
-# 2. Check ready cards, atomically claim work, post comments, and release when done
-python eos/epic.py ready --epic specs/EPIC_000_EOS
-python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_000_EOS --owns-paths src/app.py
-python eos/epic.py comment S1-01 --epic specs/EPIC_000_EOS --by antigravity-1 --message "API contract verified"
-python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_000_EOS
-
-# 3. Coordinate across parallel sessions or trigger an emergency Pause / Resume
-python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
-python eos/epic.py board pause --message "Hold for schema review"
-python eos/epic.py board resume --message "Schema approved"
-
-# 4. Run strict schema validation and cross-epic evidence freshness checks
-python eos/epic.py validate --strict --epic specs/EPIC_000_EOS
-python eos/epic.py stale --strict
+# Or switch across multiple local repositories in one Multi-Repo Portfolio Dashboard
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
 
-See the [User Guide](docs/USER_GUIDE.md) and [EOS Vocabulary](docs/VOCABULARY.md) for the complete day-to-day playbook.
+4. **Start your coding agent or swarm:** Tell your agent (or launch a `/swarm` / multi-IDE Metaswarm) to execute ready work from `specs/EOS_HOME.md`. Your agents automatically claim cards, declare file scopes, post board updates, hash evidence, and run strict validation behind the scenes.
+
+Want to inspect the exact CLI commands your agents run — or invoke power-user controls directly? Jump to **[6. CLI Cheat Sheet](#6-cli-cheat-sheet)** below, or read the [User Guide](docs/USER_GUIDE.md) and [EOS Vocabulary](docs/VOCABULARY.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -257,5 +254,153 @@ python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
 **Next steps:** Browse the [FAQ (32 Q&A)](docs/FAQ.md), explore the [20 Operational Handbooks](docs/handbooks/README.md), or review the [Security Model](SECURITY.md) and [Architecture Guide](docs/ARCHITECTURE.md).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 6. CLI Cheat Sheet
+
+Your coding agents run most of the card lifecycle commands below automatically once wired to `eos/EOS_AGENT_RULES.md`. Keep this section handy whenever you want to launch Dashboards, steer work directly, run health/security checks, coordinate Metaswarms, or script automations.
+
+### Dashboard, Multi-Repo Portfolio & Public Export
+
+```sh
+# Launch read-only or writable local Dashboard (strictly loopback 127.0.0.1)
+python3 eos/epic.py site serve --port 8765
+python3 eos/epic.py site serve --writable --port 8765
+
+# Serve multiple repositories in one Multi-Repo Portfolio switcher
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+
+# Build a static single-file HTML snapshot or allowlist-only Public Progress Portal + embed widgets
+python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py site export-public --out ./public-status --with-embed
+```
+
+### Epic & Card Lifecycle (What Agents Run Automatically)
+
+```sh
+# Bootstrap a new epic or inspect what is ready right now
+python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 eos/epic.py ready --epic specs/EPIC_001_APP
+python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+
+# Create work cards, first-class bugs, or renumber offline duplicate IDs
+python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+
+# Atomically claim with declared file ownership, comment, release, and checkpoint
+python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+### Templates, Blueprints & Owner Inbox
+
+```sh
+# Browse and apply built-in card templates (crucible, formal-verify, cold-eye-align, visual-qa, ...)
+python3 eos/epic.py template list
+python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+
+# Browse and stamp atomic multi-card loop blueprints (hardened-epic, autoresearch, lean-proof-campaign, ...)
+python3 eos/epic.py blueprint list
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+
+# Queue or acknowledge human directives in _eos/OWNER_INBOX.md
+python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
+python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+```
+
+### Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
+
+```sh
+# Check live presence, read/search board threads, and post cross-IDE messages
+python3 eos/epic.py board status
+python3 eos/epic.py board presence
+python3 eos/epic.py board read --limit 20
+python3 eos/epic.py board search "schema"
+python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+
+# Atomically reserve not-yet-created epic numbers, card IDs, or file paths
+python3 eos/epic.py board reserve epic --agent antigravity-coord
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py board reservations
+python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+
+# Emergency Pause / Resume, reactive pause wait, non-destructive board archive & Git sync
+python3 eos/epic.py board pause --message "Hold for schema review"
+python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
+python3 eos/epic.py board resume --message "Schema approved"
+python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
+python3 eos/epic.py board sync
+
+# Recover crashed/stalled agent locks and coordinate overnight chained swarms
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 eos/epic.py sentinel check wave-1
+```
+
+### Health Checks, Validation, Rule Linting & Upgrades
+
+```sh
+# Post-Upgrade Doctor (read-only by default; opt-in --fix-gitignore / --clean-junk / --ack)
+python3 eos/epic.py doctor
+python3 eos/epic.py doctor --fix-gitignore --clean-junk
+python3 eos/epic.py doctor --ack
+
+# Strict epic validation, cross-epic evidence freshness, and 4-layer rule-conflict linter
+python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py stale --strict
+python3 eos/epic.py check-rules --strict
+
+# Install into a repo, upgrade safely, or refresh your global trusted CLI (~/.eos/trusted/)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade
+```
+
+### Zero-Trust Security, Device Budgets, Sandbox & Team Governance
+
+```sh
+# Verify any external repo from your read-only Global Trusted CLI BEFORE opening it in an AI IDE
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# Inspect trust policy, device hardware profile, rolling 24h / per-card budgets, and Docker sandbox
+~/.eos/bin/eos trust status --repo /path/to/external-repo
+~/.eos/bin/eos device detect
+~/.eos/bin/eos usage show --repo /path/to/your-repo
+~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+
+# Multi-user invites, contributor applications, and member management
+python3 eos/epic.py team invite --github bob --handle bob --role member
+python3 eos/epic.py team applications
+python3 eos/epic.py team kick bob --reason "Rotating access"
+```
+
+### Native MCP Server, Master Orchestrator & Optional Modules
+
+```sh
+# Print least-privilege MCP config for Claude, Antigravity, Cursor, OpenClaw, or VS Code, or serve stdio
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
+
+# Master Orchestrator outer loop (status, policy ceiling, watchdog tick, adjudication, Skeptic QA)
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+
+# Optional modules (when enabled via --with-module) & UI highlight decks
+python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 eos/epic.py ops due --days 14
+python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+```
 
 [↑ Back to Top](#table-of-contents)

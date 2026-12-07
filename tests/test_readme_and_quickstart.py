@@ -223,17 +223,20 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     assert "meridian" not in quickstart.lower()
     assert "Demo Project" in quickstart
 
+    assert "## CLI Cheat Sheet" in readme
+    assert "## 6. CLI Cheat Sheet" in quickstart
+
     required_commands = (
         "scripts/install.py --destination /path/to/your-repo --with-starter",
         "epic.py site serve --writable",
-        "epic.py ready --epic specs/EPIC_000_EOS",
+        "epic.py ready --epic specs/EPIC_001_APP",
         "epic.py claim S1-01",
         "epic.py comment S1-01",
         "epic.py release S1-01",
         "epic.py board post",
         "epic.py board pause",
         "epic.py board resume",
-        "epic.py validate --strict --epic specs/EPIC_000_EOS",
+        "epic.py validate --strict --epic specs/EPIC_001_APP",
         "epic.py stale --strict",
         "scripts/install.py --destination /path/to/your-repo --upgrade",
     )

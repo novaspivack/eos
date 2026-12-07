@@ -7,7 +7,7 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**FAQ (32 Q&A)**](docs/FAQ.md) · [**Handbooks (20 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**CLI Cheat Sheet**](#cli-cheat-sheet) · [**FAQ (32 Q&A)**](docs/FAQ.md) · [**Handbooks (20 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
@@ -34,11 +34,12 @@
 7. [Formal Verification & Engineering Guardrails](#formal-verification--engineering-guardrails)
 8. [Agent Instructions, Operating Rules & Dashboard Chat](#agent-instructions-operating-rules--dashboard-chat)
 9. [Composable Optional Modules & Pure-YAML Blueprints](#composable-optional-modules--pure-yaml-blueprints)
-10. [Documentation & Examples](#documentation--examples)
-11. [Operational Boundaries](#operational-boundaries)
-12. [How EOS Was Built](#how-eos-was-built)
-13. [Contributing, Security & Multi-Agent Credits](#contributing-security--multi-agent-credits)
-14. [License](#license)
+10. [CLI Cheat Sheet](#cli-cheat-sheet)
+11. [Documentation & Examples](#documentation--examples)
+12. [Operational Boundaries](#operational-boundaries)
+13. [How EOS Was Built](#how-eos-was-built)
+14. [Contributing, Security & Multi-Agent Credits](#contributing-security--multi-agent-credits)
+15. [License](#license)
 
 ---
 
@@ -103,25 +104,25 @@ eos/eos_local_streams.yaml
 
 ### 3. Core Day-1 Workflow
 
+You don't manage EOS by typing low-level card commands by hand — your coding agents run `claim`, `release`, `comment`, and `validate` automatically once EOS is installed. A human's real Day-1 loop is just four steps:
+
+1. **Install EOS & wire your agent rules:** Run the installer in Step 2 above, add the `.gitignore` entries, and point your coding tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`.
+2. **Adopt an existing repo — or plan a new project with your agent:**
+   - **Existing codebase:** Paste **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into your coding agent so it reads your existing PRDs, roadmap, and code and maps active work into EOS epics without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+   - **New project:** Tell your coding agent what you are building and have it write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist security/architecture/UX review) or EOS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
+3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode across several projects) to inspect the Subway Map, drag-prioritize your Kanban queue, and approve open decisions:
+
 ```sh
-# Launch the writable local Dashboard & Human Control Plane
-python eos/epic.py site serve --writable --port 8765
+# Single repository Dashboard (loopback 127.0.0.1 only)
+python3 eos/epic.py site serve --writable --port 8765
 
-# Atomic claim, comment, and release across concurrent IDEs/agents
-python eos/epic.py ready --epic specs/EPIC_000_EOS
-python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_000_EOS --owns-paths src/app.py
-python eos/epic.py comment S1-01 --epic specs/EPIC_000_EOS --by antigravity-1 --message "API contract verified"
-python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_000_EOS
-
-# Metaswarm board coordination & emergency Pause / Resume
-python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
-python eos/epic.py board pause --message "Hold for schema review"
-python eos/epic.py board resume --message "Schema approved"
-
-# Strict validation & cross-epic evidence freshness check
-python eos/epic.py validate --strict --epic specs/EPIC_000_EOS
-python eos/epic.py stale --strict
+# Or switch across multiple local projects in one Multi-Repo Portfolio Dashboard
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
+
+4. **Start your coding agent or swarm:** Tell your agent (or launch a `/swarm` / multi-IDE Metaswarm) to pick up ready work from `specs/EOS_HOME.md`. EOS handles atomic card locks, declared file scopes, append-only decisions, hash-bound evidence, and strict validation automatically behind the scenes.
+
+> Want to see the exact CLI commands your agents run under the hood — or run power-user checks, pause/resume controls, security scans, and module commands yourself? Jump to the **[CLI Cheat Sheet](#cli-cheat-sheet)**.
 
 ### 4. Adopt an Existing Repo or Safely Upgrade
 
@@ -520,6 +521,154 @@ python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var 
 REL="python eos/modules/theory/relations.py"
 $REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1"
 $REL contested
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## CLI Cheat Sheet
+
+Your coding agents run most of the card lifecycle commands below automatically once wired to `eos/EOS_AGENT_RULES.md`. Use this reference whenever you want to launch Dashboards, inspect or steer work directly, run health/security checks, manage Metaswarms, or script automations.
+
+### Dashboard, Multi-Repo Portfolio & Public Export
+
+```sh
+# Launch read-only or writable local Dashboard (strictly loopback 127.0.0.1)
+python3 eos/epic.py site serve --port 8765
+python3 eos/epic.py site serve --writable --port 8765
+
+# Serve multiple repositories in one Multi-Repo Portfolio switcher
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+
+# Build a static single-file HTML snapshot or allowlist-only Public Progress Portal + embed widgets
+python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py site export-public --out ./public-status --with-embed
+```
+
+### Epic & Card Lifecycle (What Agents Run Automatically)
+
+```sh
+# Bootstrap a new epic or inspect what is ready right now
+python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 eos/epic.py ready --epic specs/EPIC_001_APP
+python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+
+# Create work cards, first-class bugs, or renumber offline duplicate IDs
+python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+
+# Atomically claim with declared file ownership, comment, release, and checkpoint
+python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+### Templates, Blueprints & Owner Inbox
+
+```sh
+# Browse and apply built-in card templates (crucible, formal-verify, cold-eye-align, visual-qa, ...)
+python3 eos/epic.py template list
+python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+
+# Browse and stamp atomic multi-card loop blueprints (hardened-epic, autoresearch, lean-proof-campaign, ...)
+python3 eos/epic.py blueprint list
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+
+# Queue or acknowledge human directives in _eos/OWNER_INBOX.md
+python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
+python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+```
+
+### Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
+
+```sh
+# Check live presence, read/search board threads, and post cross-IDE messages
+python3 eos/epic.py board status
+python3 eos/epic.py board presence
+python3 eos/epic.py board read --limit 20
+python3 eos/epic.py board search "schema"
+python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+
+# Atomically reserve not-yet-created epic numbers, card IDs, or file paths
+python3 eos/epic.py board reserve epic --agent antigravity-coord
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py board reservations
+python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+
+# Emergency Pause / Resume, reactive pause wait, non-destructive board archive & Git sync
+python3 eos/epic.py board pause --message "Hold for schema review"
+python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
+python3 eos/epic.py board resume --message "Schema approved"
+python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
+python3 eos/epic.py board sync
+
+# Recover crashed/stalled agent locks and coordinate overnight chained swarms
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 eos/epic.py sentinel check wave-1
+```
+
+### Health Checks, Validation, Rule Linting & Upgrades
+
+```sh
+# Post-Upgrade Doctor (read-only by default; opt-in --fix-gitignore / --clean-junk / --ack)
+python3 eos/epic.py doctor
+python3 eos/epic.py doctor --fix-gitignore --clean-junk
+python3 eos/epic.py doctor --ack
+
+# Strict epic validation, cross-epic evidence freshness, and 4-layer rule-conflict linter
+python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py stale --strict
+python3 eos/epic.py check-rules --strict
+
+# Install into a repo, upgrade safely, or refresh your global trusted CLI (~/.eos/trusted/)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade
+```
+
+### Zero-Trust Security, Device Budgets, Sandbox & Team Governance
+
+```sh
+# Verify any external repo from your read-only Global Trusted CLI BEFORE opening it in an AI IDE
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# Inspect trust policy, device hardware profile, rolling 24h / per-card budgets, and Docker sandbox
+~/.eos/bin/eos trust status --repo /path/to/external-repo
+~/.eos/bin/eos device detect
+~/.eos/bin/eos usage show --repo /path/to/your-repo
+~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+
+# Multi-user invites, contributor applications, and member management
+python3 eos/epic.py team invite --github bob --handle bob --role member
+python3 eos/epic.py team applications
+python3 eos/epic.py team kick bob --reason "Rotating access"
+```
+
+### Native MCP Server, Master Orchestrator & Optional Modules
+
+```sh
+# Print least-privilege MCP config for Claude, Antigravity, Cursor, OpenClaw, or VS Code, or serve stdio
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
+
+# Master Orchestrator outer loop (status, policy ceiling, watchdog tick, adjudication, Skeptic QA)
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+
+# Optional modules (when enabled via --with-module) & UI highlight decks
+python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 eos/epic.py ops due --days 14
+python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```
 
 [↑ Back to Top](#table-of-contents)
