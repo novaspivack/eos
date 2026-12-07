@@ -3537,32 +3537,86 @@
     return { nodes, edges };
   }
 
-  function pickDefaultProgressMapEpic(nodes, epics) {
-    if (!Array.isArray(nodes) || nodes.length <= 80) return "all";
+  const STANDING_LEDGER_STAGES = new Set(["CRM", "WCH", "IDE", "NOT", "PAP"]);
+  const STANDING_LEDGER_SUFFIX_RE = /_(?:CRM|WCH|IDE|NOT|PAP)$/i;
+  const STANDING_LEDGER_STREAMS = new Set(["crm", "ideas", "watchlist", "notes", "papers"]);
+
+  function isStandingLedgerEpic(epicId, epicNodes, epicMeta) {
+    const id = String(epicId || "");
+    if (STANDING_LEDGER_SUFFIX_RE.test(id)) return true;
+    const streamId = String((epicMeta && epicMeta.stream_id) || "").toLowerCase();
+    if (streamId && STANDING_LEDGER_STREAMS.has(streamId)) return true;
+    if (Array.isArray(epicNodes) && epicNodes.length > 0) {
+      return epicNodes.every((n) => {
+        const st = String(n.stage || "").toUpperCase();
+        const status = String(n.status || "").toLowerCase();
+        return STANDING_LEDGER_STAGES.has(st) || status === "deferred";
+      });
+    }
+    return false;
+  }
+
+  function pickLatestEpicId(nodes, epics) {
+    const epicList = Array.isArray(epics) ? epics : [];
+    const epicMeta = new Map(epicList.map((e) => [e.id, e]));
     const statsByEpic = new Map();
-    nodes.forEach((n) => {
-      const ep = n.epic_id || "EPIC";
+    const nodesByEpic = new Map();
+    (Array.isArray(nodes) ? nodes : []).forEach((n) => {
+      const ep = n.epic_id || "";
+      if (!ep) return;
+      if (!nodesByEpic.has(ep)) nodesByEpic.set(ep, []);
+      nodesByEpic.get(ep).push(n);
       if (!statsByEpic.has(ep)) {
-        statsByEpic.set(ep, { epic_id: ep, epic_num: n.epic_num || 0, active: 0, open: 0, total: 0 });
+        const meta = epicMeta.get(ep);
+        statsByEpic.set(ep, {
+          epic_id: ep,
+          epic_num: epicNumOf(n) || epicNumOf(meta) || 0,
+          active: 0,
+          open: 0,
+          total: 0,
+        });
       }
       const st = statsByEpic.get(ep);
       st.total += 1;
       const eff = n.effective_status || n.status;
       if (eff === "claimed" || n.status === "in_progress" || n.claimed) st.active += 1;
-      if (!["done", "moved", "dropped"].includes(n.status)) st.open += 1;
+      if (!["done", "moved", "dropped", "deferred"].includes(String(n.status || "").toLowerCase())) st.open += 1;
     });
-    const epicMeta = new Map((Array.isArray(epics) ? epics : []).map((e) => [e.id, e]));
-    const candidates = Array.from(statsByEpic.values()).sort((a, b) => {
+    epicList.forEach((e) => {
+      if (!e || !e.id || statsByEpic.has(e.id)) return;
+      const ss = e.status_summary || {};
+      const active = Number(ss.in_progress || 0);
+      const open = Number(ss.todo || 0) + Number(ss.blocked || 0) + active;
+      statsByEpic.set(e.id, {
+        epic_id: e.id,
+        epic_num: epicNumOf(e),
+        active,
+        open,
+        total: Number(ss.total || 0),
+      });
+    });
+    if (!statsByEpic.size) return "all";
+    const entries = Array.from(statsByEpic.values()).map((st) => ({
+      ...st,
+      isLedger: isStandingLedgerEpic(st.epic_id, nodesByEpic.get(st.epic_id), epicMeta.get(st.epic_id)),
+    }));
+    const nonLedger = entries.filter((c) => !c.isLedger);
+    const pool = nonLedger.length ? nonLedger : entries;
+    pool.sort((a, b) => {
       if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
       if (a.active !== b.active) return b.active - a.active;
       if ((a.open > 0) !== (b.open > 0)) return b.open > 0 ? 1 : -1;
+      if (b.epic_num !== a.epic_num) return b.epic_num - a.epic_num;
       const ma = epicMeta.get(a.epic_id);
       const mb = epicMeta.get(b.epic_id);
-      const cmp = compareDates(ma && ma.updated_at, mb && mb.updated_at, "desc", { num: a.epic_num, key: a.epic_id }, { num: b.epic_num, key: b.epic_id });
-      return cmp;
+      return compareDates(ma && ma.updated_at, mb && mb.updated_at, "desc", { num: a.epic_num, key: a.epic_id }, { num: b.epic_num, key: b.epic_id });
     });
-    const firstNonDone = candidates.find((c) => c.open > 0);
-    return (firstNonDone && firstNonDone.epic_id) || (candidates[0] && candidates[0].epic_id) || "all";
+    return (pool[0] && pool[0].epic_id) || "all";
+  }
+
+  function pickDefaultProgressMapEpic(nodes, epics) {
+    if (!Array.isArray(nodes) || nodes.length <= 80) return "all";
+    return pickLatestEpicId(nodes, epics);
   }
 
   function progressMapNodeColor(node, colorMode) {
@@ -4398,7 +4452,14 @@
     host.hidden = false;
 
     const epics = Array.isArray(s.epics) ? s.epics : [];
-    const epicIdsInMap = Array.from(new Set(allNodes.map((n) => n.epic_id))).sort((a, b) => NATURAL_COLLATOR.compare(a, b));
+    const epicMetaById = new Map(epics.map((e) => [e.id, e]));
+    const epicIdsInMap = Array.from(new Set(allNodes.map((n) => n.epic_id))).sort((a, b) => {
+      const na = epicNumOf(epicMetaById.get(a) || { id: a });
+      const nb = epicNumOf(epicMetaById.get(b) || { id: b });
+      if (nb !== na) return nb - na;
+      return NATURAL_COLLATOR.compare(b, a);
+    });
+    const latestEpicId = pickLatestEpicId(allNodes, epics);
     let selectedEpic = state.progressMapEpic;
     let autoScoped = false;
     if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
@@ -4443,6 +4504,7 @@
             </h2>
           </div>
           <div class="pm-controls">
+            ${latestEpicId && latestEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="Jump to latest epic (${esc(latestEpicId)})">Latest Epic</button>` : ""}
             <select id="pmEpicSel" class="pm-epic-select" aria-label="Progress Map epic scope">
               ${epicOptionsHtml}
             </select>
@@ -4477,6 +4539,13 @@
     if (epicSel) {
       epicSel.addEventListener("change", (ev) => {
         state.progressMapEpic = ev.target.value;
+        renderProgressMap(host, s, h);
+      });
+    }
+    const pmLatestBtn = host.querySelector("#pmQuickLatest");
+    if (pmLatestBtn && latestEpicId && latestEpicId !== "all") {
+      pmLatestBtn.addEventListener("click", () => {
+        state.progressMapEpic = latestEpicId;
         renderProgressMap(host, s, h);
       });
     }
@@ -8768,6 +8837,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const streams = SNAP.streams || [];
     const epics = getSortedEpics(SNAP.epics || [], "newest");
     const allItems = SNAP.items || [];
+    const latestKanbanEpicId = pickLatestEpicId(allItems, epics);
     const priorityTieSet = findPriorityTies(allItems);
     const allTags = Array.from(new Set(allItems.flatMap((i) => i.tags || []))).sort();
 
@@ -8866,6 +8936,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <option value="all">All Epics (${epics.length})</option>
             ${epics.map((e) => `<option value="${esc(e.id)}" ${state.kanbanEpic === e.id ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 36))}</option>`).join("")}
           </select>
+          ${latestKanbanEpicId && latestKanbanEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="Filter to latest epic (${esc(latestKanbanEpicId)})">Latest Epic</button>` : ""}
           <select id="kTagSel" aria-label="Filter by tag">
             <option value="all">All Tags</option>
             ${allTags.map((t) => `<option value="${esc(t)}" ${state.kanbanTag === t ? "selected" : ""}>#${esc(t)}</option>`).join("")}
@@ -8991,6 +9062,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       state.kanbanEpic = e.target.value;
       renderKanban();
     });
+    const kLatestBtn = document.getElementById("kQuickLatest");
+    if (kLatestBtn && latestKanbanEpicId && latestKanbanEpicId !== "all") {
+      kLatestBtn.addEventListener("click", () => {
+        state.kanbanEpic = state.kanbanEpic === latestKanbanEpicId ? "all" : latestKanbanEpicId;
+        renderKanban();
+      });
+    }
     document.getElementById("kTagSel").addEventListener("change", (e) => {
       state.kanbanTag = e.target.value;
       renderKanban();
@@ -9044,8 +9122,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const visibleEpics = epics.slice(0, state.epicLimit || 25);
     const remainingEpics = Math.max(0, epics.length - visibleEpics.length);
 
+    const latestSidebarEpicId = pickLatestEpicId(SNAP.items || [], allSortedEpics);
     if (epics.length && (!state.selectedEpicId || !epics.some((e) => e.id === state.selectedEpicId))) {
-      state.selectedEpicId = epics[0].id;
+      state.selectedEpicId = epics.some((e) => e.id === latestSidebarEpicId) ? latestSidebarEpicId : epics[0].id;
       state.selectedSpecKey = "master";
     }
     const active = epics.find((e) => e.id === state.selectedEpicId) || epics[0] || null;
@@ -9132,7 +9211,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <aside class="epic-sidebar" data-collapse-key="epics:sidebar" aria-label="Epics list">
           <div class="epic-sidebar-head">
             <span style="font-size:12.5px;font-weight:700;color:var(--text-primary)">Epics (${epics.length})</span>
-            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);margin-left:auto">
+            ${latestSidebarEpicId && latestSidebarEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId)}" title="Jump to latest epic (${esc(latestSidebarEpicId)})" style="margin-left:auto">Latest</button>` : ""}
+            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)${latestSidebarEpicId && latestSidebarEpicId !== "all" ? "" : ";margin-left:auto"}">
               <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest first (Epic # High → Low)</option>
               <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest first (Epic # Low → High)</option>
               <option value="updated" ${state.epicSort === "updated" ? "selected" : ""}>Recently updated</option>
@@ -9248,6 +9328,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderEpics();
       });
     }
+    const epicLatestBtn = document.getElementById("epicQuickLatest");
+    if (epicLatestBtn && latestSidebarEpicId && latestSidebarEpicId !== "all") {
+      epicLatestBtn.addEventListener("click", () => {
+        state.epicQuery = "";
+        state.epicSort = "newest";
+        state.selectedEpicId = latestSidebarEpicId;
+        state.selectedSpecKey = "master";
+        renderEpics();
+      });
+    }
     const epicSortSel = document.getElementById("epicSortSel");
     if (epicSortSel) {
       epicSortSel.addEventListener("change", (e) => {
@@ -9294,12 +9384,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const allNodes = (SNAP.dag && SNAP.dag.nodes) || [];
     const allEdges = (SNAP.dag && SNAP.dag.edges) || [];
 
-    const edgeEpics = new Set(allEdges.filter((e) => e.rel === "depends_on").map((e) => e.from.split("/")[0]));
-    const latestEpicObj =
-      sortedEpics.find((e) => edgeEpics.has(e.id)) ||
-      sortedEpics[0] ||
-      null;
-    const latestEpicId = latestEpicObj ? latestEpicObj.id : "all";
+    const latestEpicId = pickLatestEpicId(allNodes, sortedEpics);
 
     if (state.dagEpic === null) {
       if (allNodes.length <= 24) {

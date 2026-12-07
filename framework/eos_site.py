@@ -946,7 +946,11 @@ def _evaluate_repo_trust(repo_root: Path, *, is_multi_repo: bool) -> tuple[bool,
             forced_ro = True
         elif has_vendored_eos_code and not bool(report.get("manifest_verified")):
             forced_ro = True
-        elif trusted_runtime and not bool(trust_pol.get("repo_verified_ok")):
+        elif (
+            trusted_runtime
+            and (is_mu or bool(trust_pol.get("joined_multi_user")))
+            and not bool(trust_pol.get("repo_verified_ok"))
+        ):
             forced_ro = True
     return (forced_ro, trust_status, trust_warnings)
 

@@ -1,5 +1,17 @@
 # Verification
 
+## v1.0.5 verification (Multi-Repo Portfolio Trusted-Runtime Fix & Unified `Latest Epic` Navigation)
+
+Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest, Node.js):
+
+- **Full test suite (Python 3.12.16):** `634 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration). Adds two regression tests in `tests/test_portfolio_and_ui_v10.py`:
+  - `test_portfolio_trusted_runtime_allows_clean_solo_repos_and_blocks_unverified_multi_user` verifying that clean solo repos passing live `verify_repo_security()` under `EOS_TRUSTED_RUNTIME=1` (`~/.eos/bin/eos`) stay writable in Multi-Repo Portfolio mode while unverified `multi_user` repos still fail closed to `forced_readonly`.
+  - `test_dashboard_latest_epic_picker_skips_standing_ledgers_and_buttons_present` verifying via Node execution of `framework/site_assets/app.js` that `pickLatestEpicId()` prioritizes active/open/highest-numbered engineering epics over standing `CRM`/`WCH`/`IDE`/`NOT`/`PAP` ledgers (falling back only when ledger-only), and that `#pmQuickLatest`, `#kQuickLatest`, `#epicQuickLatest`, `#dagQuickLatest`, and `.btn[aria-pressed="true"]` styling are wired cleanly (`node --check` syntax verified).
+- **Static AST, hygiene, Doctor, Lean export sync & strict validation:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py doctor --no-global --strict`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.4 verification (29-Doc Readability & CLI Overhaul, Consumer GitHub Actions CI Template & `DOC-06` Forgotten-Card Guard)
 
 Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest):

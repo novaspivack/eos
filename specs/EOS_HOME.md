@@ -4,7 +4,7 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-No open roadmap epics — **EOS `v1.0.4`** is ready (`14/14` roadmap epics, `100%` of tracked cards complete), formally verified (9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets), and verified on `main`.
+No open roadmap epics — **EOS `v1.0.5`** is ready (`14/14` roadmap epics, `100%` of tracked cards complete), formally verified (9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets), and verified on `main`.
 
 **Next authorized action:** Maintainer release follow-ons (cut future patch/minor releases cleanly per the Immutable Releases rule in `AGENTS.md`).
 

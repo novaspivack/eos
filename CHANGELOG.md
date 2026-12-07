@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.5 — 2026-12-06
+
+Ships **EOS v1.0.5** — removes a false-positive `Untrusted · Forced Read-Only` banner in Multi-Repo Portfolio mode under `~/.eos/bin/eos` and adds smart `Latest Epic` selection plus 1-click **`Latest Epic`** jump buttons across all four epic-scoped Dashboard views:
+
+### Fixed & Improved
+- **Multi-Repo Portfolio Mode Under `~/.eos/bin/eos` (`framework/eos_site.py`):**
+  - `_evaluate_repo_trust()` previously forced every repo in `--repos` Portfolio mode into `Untrusted · Forced Read-Only` whenever launched via `~/.eos/bin/eos` (`EOS_TRUSTED_RUNTIME=1`) unless `.eos-local/trust.json` already carried a cached `repo_verified_ok: true` stamp — even after live startup `verify_repo_security()` passed with `0` critical findings.
+  - Scoped the cached `repo_verified_ok` pre-stamp requirement to `multi_user` / joined external repos (`is_mu` or `joined_multi_user`), so clean solo repos work seamlessly in Portfolio mode under `~/.eos/bin/eos` while still failing closed on any security trap, tampered/unverified vendored `EOS_MANIFEST.json`, explicit `untrusted` policy, or unverified multi-user repo.
+  - Added regression test `test_portfolio_trusted_runtime_allows_clean_solo_repos_and_blocks_unverified_multi_user` in `tests/test_portfolio_and_ui_v10.py`.
+- **Unified `Latest Epic` Auto-Selection & 1-Click Jump Buttons Across All Dashboard Views (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Added `isStandingLedgerEpic()` and `pickLatestEpicId()` so standing ledger epics (`CRM`, `WCH`, `IDE`, `NOT`, `PAP` — which keep permanent `todo` items open) no longer hijack auto-scoped defaults ahead of active or highest-numbered engineering epics (falling back to ledger epics only when a repository has exclusively ledger epics).
+  - Sorted the Progress Map epic picker (`#pmEpicSel`) newest-first to match Kanban, Epics & Specs, and Dependency DAG, and added 1-click **`Latest Epic`** / **`Latest`** buttons with Light/Dark active styling (`.btn[aria-pressed="true"]`) across **Overview → Live Progress Map** (`#pmQuickLatest`), **Kanban** (`#kQuickLatest`), **Epics & Specs** (`#epicQuickLatest`), and **Graphs → Dependency DAG** (`#dagQuickLatest`).
+  - Added Node-backed regression test `test_dashboard_latest_epic_picker_skips_standing_ledgers_and_buttons_present` in `tests/test_portfolio_and_ui_v10.py`.
+
 ## 1.0.4 — 2026-12-06
 
 Ships **EOS v1.0.4** — complete readability & navigation overhaul across all 29 EOS docs, a copy-pasteable GitHub Actions CI template for consuming repos, and mechanical detection of forgotten/stale open cards (`DOC-06`):

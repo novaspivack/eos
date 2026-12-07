@@ -407,6 +407,40 @@ def test_verify_repo_security_forces_readonly_on_vscode_and_manifest_traps(tmp_p
         srv.server_close()
 
 
+def test_portfolio_trusted_runtime_allows_clean_solo_repos_and_blocks_unverified_multi_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under EOS_TRUSTED_RUNTIME=1 (~/.eos/bin/eos), clean solo repos passing live verify_repo_security
+    must NOT be forced read-only just because .eos-local/trust.json lacks repo_verified_ok, while
+    unverified multi_user repos still fail closed to forced_readonly."""
+    solo_repo = _init_repo(tmp_path / "solo_clean", repo_id="solo-clean")
+    mu_repo = _init_repo(
+        tmp_path / "mu_unverified",
+        repo_id="mu-unverified",
+        extra_cfg="team:\n  mode: multi_user\n  leader: alice\n",
+    )
+    epic.init_epic(solo_repo / "specs" / "EPIC_001_SOL", "EPIC_001_SOL", "Solo", light=True)
+    epic.init_epic(mu_repo / "specs" / "EPIC_002_MUL", "EPIC_002_MUL", "Multi", light=True)
+
+    monkeypatch.setenv("EOS_TRUSTED_RUNTIME", "1")
+    srv = eos_site.create_live_server(
+        solo_repo,
+        host="127.0.0.1",
+        port=0,
+        repos=[solo_repo, mu_repo],
+        writable_repos=["solo-clean", "mu-unverified"],
+        epic_mod=epic,
+    )
+    try:
+        reg = srv.eos_repo_registry
+        assert reg["solo-clean"].forced_readonly is False
+        assert reg["solo-clean"].writable is True
+        assert reg["mu-unverified"].forced_readonly is True
+        assert reg["mu-unverified"].writable is False
+    finally:
+        srv.server_close()
+
+
 def test_portfolio_endpoint_reports_counts_swarms_bugs_attention_sentinels(tmp_path: Path) -> None:
     repo_a = _init_repo(tmp_path / "repo_a", repo_id="repo-a")
     repo_b = _init_repo(tmp_path / "repo_b", repo_id="repo-b")
@@ -2099,3 +2133,80 @@ vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), ctx)
 '''
     out = _run_node(script)
     assert "P1_03_INSPECTOR_OK" in out
+
+
+def test_dashboard_latest_epic_picker_skips_standing_ledgers_and_buttons_present():
+    """v1.0.5: pickLatestEpicId skips standing CRM/WCH/IDE/NOT/PAP ledgers and all 4 views have Latest buttons."""
+    app_js = (FRAMEWORK / "site_assets" / "app.js").read_text(encoding="utf-8")
+    styles_css = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
+
+    # Verify all 4 epic-scoped views expose a 1-click Latest Epic jump button and active CSS
+    for btn_id in ("pmQuickLatest", "kQuickLatest", "epicQuickLatest", "dagQuickLatest"):
+        assert f'id="{btn_id}"' in app_js, f"Missing Latest Epic button #{btn_id} in app.js"
+    assert '.btn[aria-pressed="true"]' in styles_css
+
+    # Extract and functionally execute the real helpers from app.js in Node
+    script = r'''
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const src = fs.readFileSync("framework/site_assets/app.js", "utf8");
+
+function extractBlock(startMarker, endMarker) {
+  const s = src.indexOf(startMarker);
+  assert(s !== -1, "Missing marker: " + startMarker);
+  const e = src.indexOf(endMarker, s);
+  assert(e !== -1, "Missing end marker: " + endMarker);
+  return src.slice(s, e);
+}
+
+const helpers =
+  extractBlock("function naturalCmp(a, b)", "function formatTimestamp(") + "\n" +
+  extractBlock("const STANDING_LEDGER_STAGES", "function progressMapNodeColor(") + "\n" +
+  "globalThis._out = { isStandingLedgerEpic, pickLatestEpicId, pickDefaultProgressMapEpic };";
+
+const ctx = {};
+ctx.globalThis = ctx;
+vm.runInNewContext(helpers, ctx);
+const { isStandingLedgerEpic, pickLatestEpicId } = ctx._out;
+
+// 1. Standing CRM/WCH ledger with open cards MUST NOT beat completed highest-numbered engineering epic
+const epicsDoneOnly = [
+  { id: "EPIC_001_CRM", epic_num: 1, stream_id: "crm", updated_at: "2026-12-06T12:00:00Z" },
+  { id: "EPIC_010_API", epic_num: 10, stream_id: "specs", updated_at: "2026-12-05T12:00:00Z" },
+  { id: "EPIC_085_AFF", epic_num: 85, stream_id: "specs", updated_at: "2026-12-06T10:00:00Z" },
+];
+const nodesDoneOnly = [
+  { epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo" },
+  { epic_id: "EPIC_001_CRM", stage: "WCH", status: "todo" },
+  { epic_id: "EPIC_010_API", stage: "S1", status: "done" },
+  { epic_id: "EPIC_085_AFF", stage: "S2", status: "done" },
+];
+assert.strictEqual(isStandingLedgerEpic("EPIC_001_CRM", nodesDoneOnly.slice(0, 2), epicsDoneOnly[0]), true);
+assert.strictEqual(isStandingLedgerEpic("EPIC_085_AFF", [nodesDoneOnly[3]], epicsDoneOnly[2]), false);
+assert.strictEqual(pickLatestEpicId(nodesDoneOnly, epicsDoneOnly), "EPIC_085_AFF");
+
+// 2. Open non-ledger epic beats completed higher-numbered non-ledger epic
+const nodesWithOpen = [
+  ...nodesDoneOnly,
+  { epic_id: "EPIC_074_PRO", stage: "S1", status: "todo" },
+];
+assert.strictEqual(pickLatestEpicId(nodesWithOpen, epicsDoneOnly), "EPIC_074_PRO");
+
+// 3. Actively claimed non-ledger epic beats merely open non-ledger epic
+const nodesWithClaimed = [
+  ...nodesWithOpen,
+  { epic_id: "EPIC_012_ACT", stage: "S1", status: "in_progress", claimed: true },
+];
+assert.strictEqual(pickLatestEpicId(nodesWithClaimed, epicsDoneOnly), "EPIC_012_ACT");
+
+// 4. Ledger-only repo falls back gracefully to the ledger epic
+const ledgerOnlyNodes = [
+  { epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo" },
+];
+assert.strictEqual(pickLatestEpicId(ledgerOnlyNodes, [epicsDoneOnly[0]]), "EPIC_001_CRM");
+
+console.log("LATEST_EPIC_PICKER_OK");
+'''
+    out = _run_node(script)
+    assert "LATEST_EPIC_PICKER_OK" in out
