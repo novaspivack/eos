@@ -228,6 +228,9 @@ def test_quickstart_modernized_and_synchronized_with_readme() -> None:
     assert "instructions/GET_STARTED_PROMPT.md" in readme
     assert "instructions/GET_STARTED_PROMPT.md" in quickstart
     assert (ROOT / "instructions" / "GET_STARTED_PROMPT.md").is_file()
+    assert "instructions/DRY_RUN_PROMPT.md" in readme
+    assert "instructions/DRY_RUN_PROMPT.md" in quickstart
+    assert (ROOT / "instructions" / "DRY_RUN_PROMPT.md").is_file()
     adopt_prompt = (ROOT / "instructions" / "ADOPT_EXISTING_REPO_PROMPT.md").read_text(encoding="utf-8")
     assert ".eos-board/" in adopt_prompt and ".eos-local/" in adopt_prompt
     agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")

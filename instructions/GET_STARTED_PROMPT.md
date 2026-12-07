@@ -39,8 +39,9 @@ Present a concise, plain-English setup plan with clear **recommendations** and a
    - **Upgrade** (`install.py --destination . --upgrade`) if `eos/` is already installed
    - Any fitting **optional modules** (`--with-module <name>`), plus whether to install the optional **Global Trusted CLI** (`scripts/install_global.py` → `~/.eos/bin/eos`) for Multi-Repo Portfolio mode and zero-trust verification of external repos
 2. **`.gitignore` Additions:** `.eos-site/`, `.eos-chat/`, `.eos-board/`, `.eos-local/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml`.
-3. **Agent Rules Wiring & Conflict Resolution:**
-   - Show the short EOS pointer you will merge into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/` (never overwriting the user's existing instructions).
+3. **Agent Rules Wiring, Conflict Resolution & Reversibility:**
+   - Show the short EOS pointer you will merge into `AGENTS.md` / `CLAUDE.md` wrapped in explicit `<!-- eos:start --> ... <!-- eos:end -->` markers (or a standalone `.cursor/rules/eos.mdc` file) — never overwriting the user's existing instructions, so removing EOS later is always clean and reversible.
+   - Recommend committing the initial EOS install as its own single clean Git commit (e.g., `chore(eos): install EOS`) so even a full install can be reversed cleanly with a single `git revert`.
    - List **every rule conflict, competing tracker, or doctor finding** discovered in Phase 1 — explain why it matters, recommend the cleanest resolution, and ask for the user's guidance and approval before changing any existing rule.
 4. **Initial Project Structure (Branch Automatically on Repo State):**
    - **If Existing Repo:** Follow `instructions/ADOPT_EXISTING_REPO_PROMPT.md` — propose `eos/eos_repo_config.yaml` (`repo_id`, `approval_authority`, `streams:`) and **1–3 focused epics** covering active/planned work and open bugs only (pointing `spec:` at existing docs in place; never renaming existing docs or retroactively carding shipped history).

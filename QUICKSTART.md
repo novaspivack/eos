@@ -17,15 +17,25 @@ Get **EOS (Epic Operating System)** running in your Git repository in under two 
 
 ## 1. Option A: Automated Setup With Your Coding Agent (Recommended)
 
-The fastest way to set up EOS — whether you are starting a **new project**, adopting an **existing repository**, or **upgrading** an existing install — is to let your coding agent handle the setup for you.
+Choose your comfort level — from a **100% reversible dry run** on an isolated copy of your repo to a full setup in a **new** or **existing** repository. Open **any** AI coding agent (**Antigravity, Claude Code, Codex, Grok Build (formerly Cursor), Windsurf, or Gemini CLI**) inside your Git repository and paste one line:
 
-Open **any** AI coding agent (**Antigravity, Claude Code, Codex, Grok Build (formerly Cursor), Windsurf, or Gemini CLI**) inside your Git repository and paste this one-line prompt:
+### Zero-Risk Dry Run on Your Own Repo *(100% Reversible)*
+
+Clones your repo into an isolated sibling folder (`../<repo>-eos-trial`), wires the full working `eos/` runtime and repo-local agent rules inside that trial copy, launches the live Dashboard on *your* real codebase, and **never modifies your original repo, `main` branch, or global IDE files** (full playbook: **[instructions/DRY_RUN_PROMPT.md](instructions/DRY_RUN_PROMPT.md)**):
+
+```markdown
+Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
+```
+
+When you finish exploring, either promote the trial into your real repo in one step or delete `../<repo>-eos-trial` to leave zero trace.
+
+### Install Into Your Repo *(New Repo, Existing Repo, or Upgrade)*
+
+Reads **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, audits rule conflicts (`check-rules` / `doctor`) before changing a single file, asks for your approval on the tailored setup plan, wraps appended rules inside reversible `<!-- eos:start --> ... <!-- eos:end -->` markers (clean single-commit install), verifies everything, reminds you to start/restart your Dashboard server, and ends with an interactive 5-option next-steps menu:
 
 ```markdown
 Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
 ```
-
-Your agent reads **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, audits rule conflicts (`check-rules` / `doctor`) before changing a single file, asks for your approval on the tailored setup plan, installs and verifies everything cleanly, and ends with an interactive 5-option next-steps menu so you can start working right away.
 
 [↑ Back to Top](#table-of-contents)
 
