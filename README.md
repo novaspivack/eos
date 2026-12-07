@@ -12,7 +12,8 @@
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in `v1.0.8`**
+> **What's New in `v1.0.9`**
+> - **True SHA-256 Card Evidence Hashing, Solo Skeptic QA & External Input Snapshots ([`v1.0.9`](CHANGELOG.md#109--2026-12-07)):** Marking a card `done` now records SHA-256 hashes of every local `evidence:` file or directory so `epic.py stale --strict` catches post-completion edits as well as deletions (with `stale --backfill` for legacy cards), **Skeptic QA** now supports solo on-demand runs (`--solo`), opt-in automatic checks on `done` (`skeptic.auto_on_done: true`), and independent-agent enforcement (`skeptic.require_different_agent: true`), and the new **`epic.py snapshot`** helper pins external API, database, or model outputs into the repo as hash-tracked evidence.
 > - **Present-First Dashboard, Kanban `Recently Added` & Custom Streams, and Floating EOS Chat ([`v1.0.8`](CHANGELOG.md#108--2026-12-07)):** Every Dashboard view now auto-follows your live active or newest epic with accurate timezone recency and a 1-click **Jump to Now** scroll control, **Kanban** adds a newest-first **Recently Added** lane alongside **+ New Stream** / safe **Delete & Reassign** stream management (with built-in streams protected as Hide-only), overflowing card pills truncate cleanly with tooltips, and a floating **EOS Chat** button stays docked without hiding any content or controls.
 > - **Agent-First 1-Prompt Quick Start, Zero-Risk Dry Run, CLI Cheat Sheet & Tool-Agnostic `/swarm` Rule ([`v1.0.7`](CHANGELOG.md#107--2026-12-07)):** Test-drive EOS safely on a disposable copy of your own repo with **[DRY_RUN_PROMPT.md](instructions/DRY_RUN_PROMPT.md)**, set up any new or existing repo in one line with **[GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)** (automatic conflict check, reversible `<!-- eos:start -->` wiring, and an interactive next-steps menu), browse the new 7-category **[CLI Cheat Sheet](#cli-cheat-sheet)**, and paste `/swarm` prompts seamlessly across Antigravity, Claude Code, Codex, and Cursor.
 > - **Clean Multi-Repo Portfolio Mode, `Recent Epic` Navigation, Epics Filters, Custom Kanban Columns & Cleaner Chat UI ([`v1.0.5`](CHANGELOG.md#105--2026-12-06)–[`v1.0.6`](CHANGELOG.md#106--2026-12-06)):** Switching between your own clean projects in Multi-Repo Portfolio mode (`--repos`) works without false read-only alerts under `~/.eos/bin/eos`, every epic-scoped Dashboard view jumps straight to your **most recently worked-on or finished epic** (`Recent Epic`), **Epics & Specs** adds 1-click status filter pills (**All / Open / Attention / Complete / Deferred**), **Kanban** lets you reorder and show/hide columns with saved per-repo preferences, and **EOS Chat** now uses plain-English controls (**History**, **New Chat**, **Model**) with clear tooltips and silent automatic context rollover.
@@ -637,7 +638,7 @@ python3 eos/epic.py board resume --message "Schema approved"
 python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
 python3 eos/epic.py board sync
 
-# Recover crashed/stalled agent locks and coordinate overnight chained swarms
+# Inspect stalled locks (read-only) vs. sweep/reclaim crashed locks (clean -> todo, dirty -> blocked)
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
@@ -652,9 +653,11 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, cross-epic evidence freshness, and 4-layer rule-conflict linter
+# Strict epic validation, SHA-256 evidence freshness, legacy hash backfill, external snapshots & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --backfill
+python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
 # Install into a repo, upgrade safely, or refresh your global trusted CLI (~/.eos/trusted/)
@@ -693,6 +696,7 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 python3 eos/epic.py orchestrator status
 python3 eos/epic.py orchestrator policy
 python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator skeptic --solo --json
 
 # Optional modules (when enabled via --with-module) & UI highlight decks
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN

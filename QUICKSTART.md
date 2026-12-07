@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.0.8`)
+# EOS Quick Start (2 Minutes — `v1.0.9`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 
@@ -372,7 +372,7 @@ python3 eos/epic.py board resume --message "Schema approved"
 python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
 python3 eos/epic.py board sync
 
-# Recover crashed/stalled agent locks and coordinate overnight chained swarms
+# Inspect stalled locks (read-only) vs. sweep/reclaim crashed locks (clean -> todo, dirty -> blocked)
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
@@ -387,9 +387,11 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, cross-epic evidence freshness, and 4-layer rule-conflict linter
+# Strict epic validation, SHA-256 evidence freshness, legacy hash backfill, external snapshots & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --backfill
+python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
 # Install into a repo, upgrade safely, or refresh your global trusted CLI (~/.eos/trusted/)
@@ -428,6 +430,7 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 python3 eos/epic.py orchestrator status
 python3 eos/epic.py orchestrator policy
 python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator skeptic --solo --json
 
 # Optional modules (when enabled via --with-module) & UI highlight decks
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN

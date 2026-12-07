@@ -987,8 +987,42 @@ def _check_card_evidence(
     tracked_only: bool = False,
     repo_root: Path | None = None,
     ignored_paths: set[str] | None = None,
+    require_hashes: bool = False,
+    unhashed_out: list[str] | None = None,
 ) -> tuple[bool, list[str]]:
     reasons: list[str] = []
+    recorded_map = card.meta.get("evidence_hashes") if isinstance(getattr(card, "meta", None), dict) else None
+    recorded_hashes: dict[str, str] = (
+        {str(k): str(v) for k, v in recorded_map.items() if k is not None and v is not None}
+        if isinstance(recorded_map, dict)
+        else {}
+    )
+    is_done_card = getattr(card, "status", "") == "done"
+
+    def _verify_hash(raw_ref: str, cand_token: str, resolved_path: Path) -> None:
+        if not is_done_card:
+            return
+        expected_raw = recorded_hashes.get(cand_token) or recorded_hashes.get(raw_ref)
+        if expected_raw is None:
+            msg = f"unhashed legacy evidence path: {cand_token}"
+            if unhashed_out is not None:
+                unhashed_out.append(cand_token)
+            if require_hashes:
+                reasons.append(msg)
+            return
+        try:
+            actual_raw = epic_mod.hash_evidence_target(resolved_path)
+            norm_expected = epic_mod.normalize_evidence_digest(expected_raw)
+            norm_actual = epic_mod.normalize_evidence_digest(actual_raw)
+        except Exception as exc:  # noqa: BLE001
+            reasons.append(f"unreadable evidence path: {cand_token} ({exc})")
+            return
+        if norm_actual != norm_expected:
+            reasons.append(
+                f"modified evidence file (hash mismatch): {cand_token} "
+                f"(recorded {norm_expected[:12]}, current {norm_actual[:12]})"
+            )
+
     for ref in card.lst("evidence"):
         raw = ref.strip()
         if not raw or raw.startswith(("http://", "https://")):
@@ -1001,7 +1035,7 @@ def _check_card_evidence(
                 continue
             token = rest.strip()
         candidate = token
-        if not candidate or ("/" not in candidate and not candidate.endswith((".md", ".json", ".py", ".txt", ".html", ".csv"))):
+        if not candidate or ("/" not in candidate and not candidate.endswith((".md", ".json", ".py", ".txt", ".html", ".csv", ".yaml", ".yml", ".log"))):
             continue
         # External user-config paths (e.g. ~/.gemini/...) are outside the repo; skip in CI tracked-only mode.
         cand_path = Path(candidate).expanduser()
@@ -1010,6 +1044,8 @@ def _check_card_evidence(
                 continue
             if not cand_path.exists():
                 reasons.append(f"missing evidence path: {candidate}")
+            else:
+                _verify_hash(raw, candidate, cand_path)
             continue
         checks = [
             epic_obj.root / candidate,
@@ -1020,7 +1056,12 @@ def _check_card_evidence(
             checks.append(repo_root / candidate)
         else:
             checks.append(epic_obj.resolve_stored(candidate))
-        if not any(p.exists() for p in checks) and (repo_root is None or not epic_obj.resolve_stored(candidate).exists()):
+        found_path: Path | None = next((p for p in checks if p.exists()), None)
+        if found_path is None and repo_root is not None:
+            fallback_p = epic_obj.resolve_stored(candidate)
+            if fallback_p.exists():
+                found_path = fallback_p
+        if found_path is None:
             if tracked_only and repo_root is not None:
                 if ignored_paths is not None:
                     if candidate in ignored_paths:
@@ -1033,6 +1074,8 @@ def _check_card_evidence(
                 if any((base / pkg_init).exists() for base in (epic_obj.root, epic_obj.resolve_stored("."))):
                     hint = f" (package split? found {pkg_init})"
             reasons.append(f"missing evidence path: {candidate}{hint}")
+        else:
+            _verify_hash(raw, candidate, found_path)
     return bool(reasons), reasons
 
 
@@ -2956,6 +2999,8 @@ def scan_repo_stale_evidence(
     extra_streams_path: Path | None = None,
     exclude_private: bool = False,
     tracked_only: bool = False,
+    require_hashes: bool = False,
+    warnings_out: list[dict[str, Any]] | None = None,
     epic_mod: Any = None,
 ) -> list[dict[str, Any]]:
     """Fast repo-wide cross-epic scan returning all stale evidence & claim entries.
@@ -3074,9 +3119,26 @@ def scan_repo_stale_evidence(
             if not card.lst("evidence"):
                 continue
             if not tracked_only:
+                unhashed_refs: list[str] = []
                 is_stale, stale_reasons = _check_card_evidence(
-                    epic_mod, ep, card, tracked_only=False, repo_root=root
+                    epic_mod,
+                    ep,
+                    card,
+                    tracked_only=False,
+                    repo_root=root,
+                    require_hashes=require_hashes,
+                    unhashed_out=unhashed_refs,
                 )
+                if unhashed_refs and warnings_out is not None:
+                    warnings_out.append({
+                        "uid": f"{ep.name}/{cid}",
+                        "kind": "unhashed_evidence",
+                        "epic_id": ep.name,
+                        "stream_id": stream_id,
+                        "title": card.title,
+                        "paths": unhashed_refs,
+                        "rel_path": _rel_display(card.path, root),
+                    })
                 if is_stale:
                     stale_evidence_out.append({
                         "uid": f"{ep.name}/{cid}",
@@ -3088,10 +3150,18 @@ def scan_repo_stale_evidence(
                         "rel_path": _rel_display(card.path, root),
                     })
             else:
+                unhashed_raw: list[str] = []
                 is_stale_raw, stale_reasons_raw = _check_card_evidence(
-                    epic_mod, ep, card, tracked_only=True, repo_root=root, ignored_paths=set()
+                    epic_mod,
+                    ep,
+                    card,
+                    tracked_only=True,
+                    repo_root=root,
+                    ignored_paths=set(),
+                    require_hashes=require_hashes,
+                    unhashed_out=unhashed_raw,
                 )
-                if is_stale_raw:
+                if is_stale_raw or unhashed_raw:
                     for reason in stale_reasons_raw:
                         if reason.startswith("missing evidence path: "):
                             cand = reason[len("missing evidence path: "):].split(" (package split?", 1)[0]
@@ -3105,9 +3175,27 @@ def scan_repo_stale_evidence(
                 stale_evidence_out.append(payload)
             else:
                 stream_id, ep, card = payload
+                unhashed_refs_t: list[str] = []
                 is_stale, stale_reasons = _check_card_evidence(
-                    epic_mod, ep, card, tracked_only=True, repo_root=root, ignored_paths=ignored
+                    epic_mod,
+                    ep,
+                    card,
+                    tracked_only=True,
+                    repo_root=root,
+                    ignored_paths=ignored,
+                    require_hashes=require_hashes,
+                    unhashed_out=unhashed_refs_t,
                 )
+                if unhashed_refs_t and warnings_out is not None:
+                    warnings_out.append({
+                        "uid": f"{ep.name}/{card.id}",
+                        "kind": "unhashed_evidence",
+                        "epic_id": ep.name,
+                        "stream_id": stream_id,
+                        "title": card.title,
+                        "paths": unhashed_refs_t,
+                        "rel_path": _rel_display(card.path, root),
+                    })
                 if is_stale:
                     stale_evidence_out.append({
                         "uid": f"{ep.name}/{card.id}",

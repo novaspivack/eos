@@ -1571,6 +1571,10 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     except (TypeError, ValueError):
         max_depth = 3
 
+    top_skeptic = dict(cfg.get("skeptic") or {}) if isinstance(cfg, dict) and isinstance(cfg.get("skeptic"), dict) else {}
+    orch_skeptic = dict(raw.get("skeptic") or {}) if isinstance(raw.get("skeptic"), dict) else {}
+    merged_skeptic = {**top_skeptic, **orch_skeptic}
+
     return {
         "enabled": enabled,
         "explicit_enabled": explicit_enabled,
@@ -1586,8 +1590,95 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "default_ceiling": str(raw.get("default_ceiling") or "").strip().lower() or None,
         "authority_matrix": dict(raw.get("authority_matrix") or {}) if isinstance(raw.get("authority_matrix"), dict) else {},
         "circuit_breaker": dict(raw.get("circuit_breaker") or {}) if isinstance(raw.get("circuit_breaker"), dict) else {},
-        "skeptic": dict(raw.get("skeptic") or {}) if isinstance(raw.get("skeptic"), dict) else {},
+        "skeptic": merged_skeptic,
     }
+
+
+def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Parse optional ``skeptic:`` (or ``orchestrator.skeptic:``) settings with safe opt-in defaults.
+
+    Works in both ``solo`` and ``multi_user`` modes:
+    - ``enabled``: explicit solo opt-in to run ``orchestrator skeptic`` without enabling the full orchestrator
+    - ``auto_on_done``: opt-in (default ``False``) to run Skeptic QA automatically when a card transitions to ``done``
+    - ``require_different_agent``: opt-in (default ``False``) to reject/flag self-audit when the skeptic matches the card worker
+    - ``preferred_model``: optional advisory model/provider name for independent skeptic/audit passes
+    """
+    defaults: dict[str, Any] = {
+        "enabled": None,
+        "auto_on_done": False,
+        "require_different_agent": False,
+        "preferred_model": "",
+        "reopen_on_defect": True,
+        "open_bug_on_defect": True,
+        "require_acceptance_section": True,
+        "require_test_run_record": True,
+        "require_fresh_evidence": True,
+    }
+    if not isinstance(cfg, dict):
+        return defaults
+    top = cfg.get("skeptic")
+    orch = cfg.get("orchestrator")
+    orch_sk = orch.get("skeptic") if isinstance(orch, dict) else None
+    merged_raw: dict[str, Any] = {}
+    if isinstance(top, dict):
+        merged_raw.update(top)
+    if isinstance(orch_sk, dict):
+        merged_raw.update(orch_sk)
+    if not merged_raw:
+        return defaults
+
+    out = dict(defaults)
+    for bkey in (
+        "auto_on_done",
+        "require_different_agent",
+        "reopen_on_defect",
+        "open_bug_on_defect",
+        "require_acceptance_section",
+        "require_test_run_record",
+        "require_fresh_evidence",
+    ):
+        if bkey in merged_raw and merged_raw[bkey] is not None:
+            coerced = _coerce_opt_bool(merged_raw[bkey])
+            if coerced is not None:
+                out[bkey] = coerced
+    if "enabled" in merged_raw and merged_raw["enabled"] is not None:
+        out["enabled"] = _coerce_opt_bool(merged_raw["enabled"])
+    if "preferred_model" in merged_raw and merged_raw["preferred_model"] is not None:
+        out["preferred_model"] = str(merged_raw["preferred_model"]).strip()
+    return out
+
+
+def validate_skeptic_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``skeptic:`` and ``orchestrator.skeptic:`` blocks."""
+    if cfg is None or not isinstance(cfg, dict):
+        return []
+    errors: list[str] = []
+    blocks: list[tuple[str, Any]] = []
+    if "skeptic" in cfg and cfg["skeptic"] is not None:
+        blocks.append(("skeptic", cfg["skeptic"]))
+    orch = cfg.get("orchestrator")
+    if isinstance(orch, dict) and "skeptic" in orch and orch["skeptic"] is not None:
+        blocks.append(("orchestrator.skeptic", orch["skeptic"]))
+    bool_keys = (
+        "enabled",
+        "auto_on_done",
+        "require_different_agent",
+        "reopen_on_defect",
+        "open_bug_on_defect",
+        "require_acceptance_section",
+        "require_test_run_record",
+        "require_fresh_evidence",
+    )
+    for label, blk in blocks:
+        if not isinstance(blk, dict):
+            errors.append(f"{label} must be a mapping")
+            continue
+        for bk in bool_keys:
+            if bk in blk and blk[bk] is not None and not isinstance(blk[bk], bool):
+                errors.append(f"{label}.{bk} must be a boolean")
+        if "preferred_model" in blk and blk["preferred_model"] is not None and not isinstance(blk["preferred_model"], str):
+            errors.append(f"{label}.preferred_model must be a string")
+    return errors
 
 
 def validate_orchestrator_config(cfg: dict[str, Any] | None) -> list[str]:

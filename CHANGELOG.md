@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.0.9 — 2026-12-07
+
+Ships **EOS v1.0.9** — closes the card-evidence content-hash gap reported by the community, adds opt-in solo Skeptic QA on `done` with independent-agent enforcement, adds a zero-network external input snapshot helper, and tightens documentation accuracy:
+
+### Fixed
+- **Card Evidence Content-Hash Freshness in `stale --strict` (`framework/epic.py`, `framework/streams.py`):**
+  - Previously, `_check_card_evidence()` only verified that each card `evidence:` path existed on disk — editing a file listed in `evidence:` after marking a card `done` still passed `stale --strict` (content hashing only ran on `_eos/audit/claims.yaml` section bindings).
+  - EOS now computes deterministic SHA-256 content digests (`evidence_hashes:` front-matter mapping) for every local `evidence:` file or directory whenever a card transitions to `done` (`epic.py release`, `epic.py status`, or `epic.py new --status done`), clearing them if the card is reopened (`todo`/`in_progress`).
+  - `epic.py stale --strict` (and the Dashboard Audit view) now recomputes SHA-256 digests and flags **both** missing files and post-completion content edits (`modified evidence file (hash mismatch)`).
+  - **Safe legacy upgrade path:** Pre-`v1.0.9` `done` cards with `evidence:` paths but no `evidence_hashes:` emit a warning during `stale --strict` (rather than abruptly breaking existing CI) with a 1-command backfill helper: `epic.py stale --backfill [--rehash] [--dry-run] [--epic <DIR>]`. Pass `--require-hashes` with `--strict` to fail CI on unhashed legacy cards.
+  - Also fixed `_audit_single_done_card()` in `framework/eos_orchestrator.py` to resolve epic-relative `evidence:` paths via shared `parse_evidence_ref()` / `resolve_evidence_path()`.
+
+### Added
+- **Solo Opt-In Skeptic QA on `done` & Independent-Agent / Cross-Model Enforcement (`framework/eos_config.py`, `framework/eos_orchestrator.py`, `framework/epic.py`, `framework/eos_mcp.py`):**
+  - Added top-level `skeptic:` (and `orchestrator.skeptic:`) configuration via `load_skeptic_config()` / `validate_skeptic_config()`:
+    - `skeptic.enabled: true` — enables `epic.py orchestrator skeptic` in `solo` mode without turning on the full Master Orchestrator.
+    - `skeptic.auto_on_done: true` *(default `false`)* — runs Skeptic QA automatically whenever any card is marked `done` (`epic.py release --status done` or `epic.py status done`) in **both** `solo` and `multi_user` modes, reopening defective cards (`SkepticQaError`, exit `1`) when `reopen_on_defect: true` (override one-off with `--skip-skeptic`).
+    - `skeptic.require_different_agent: true` *(default `false`, monotonically lockable via Master Policy)* — records `completed_by:` on `done` cards and flags `self_audit_not_allowed` whenever the skeptic auditor (`--by` / `--skeptic-by`) matches the worker agent that worked or completed the card.
+    - `skeptic.preferred_model` & optional card front-matter `reviewer_model:` — surfaces the intended second model for independent/cross-model audits in Skeptic QA output and `epic.py brief`.
+  - Added `--solo` flag on `epic.py orchestrator skeptic` and `allow_solo` parameter on MCP `eos_skeptic_audit` for zero-config on-demand solo audits.
+- **External Non-Repo Input Snapshot Helper (`epic.py snapshot`):**
+  - Added `epic.py snapshot <NAME> --epic <DIR> (--from-file <PATH> | --stdin) [--source <URI>] [--format raw|json|text|md] [--card <ID>] [--json]`.
+  - Atomically pins external inputs (API responses, database extracts, model outputs) into `<epic>/evidence/snapshots/` alongside `.snapshot.json` provenance metadata (`sha256`, `previous_sha256`, `changed`, `source`, `captured_at`) with zero network calls inside EOS. Attaching a snapshot to a card's `evidence:` means any later snapshot refresh immediately triggers `stale --strict` on dependent `done` cards.
+
+### Documentation & Tests
+- Updated `docs/FAQ.md` (Q5, Q16, Q22), `docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md`, `docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md`, `docs/handbooks/LOCAL_METASWARM_HANDBOOK.md`, `docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md`, `README.md`, `QUICKSTART.md`, and `framework/EOS_ASSISTANT_KNOWLEDGE.md` to document exact evidence-hashing semantics, clearly distinguish read-only `reclaim --check-stalls` from mutating `reclaim --sweep` / `reclaim <ID>`, and specify exactly when Skeptic QA runs in solo vs. multi-user modes.
+- Added `tests/test_evidence_hashing_and_skeptic_v109.py` covering edited/deleted/unchanged file and directory evidence, legacy card warnings + `--require-hashes` + `--backfill` / `--rehash`, solo Skeptic QA defaults + `--solo` + `auto_on_done` + `require_different_agent` + Master Policy monotonicity, and external `snapshot` invalidation.
+
 ## 1.0.8 — 2026-12-07
 
 Ships **EOS v1.0.8** — upgrades the Dashboard into a **Present-First live control center** with timezone-accurate recency ordering, **Kanban `Recently Added` & Custom Streams CRUD**, clean card-pill truncation, and a **Zero-Occlusion Floating EOS Chat** button:

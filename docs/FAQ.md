@@ -113,13 +113,16 @@ Only the specific card claimed by that agent (and its declared `owns_paths`) sta
 3. **Transcript activity** (freshness of the local IDE/CLI session log, if local).
 4. **OS process liveness (`owner_pid`)** (whether the claiming process is still alive).
 
-In addition, `.eos-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes), and `epic.py release` (plus MCP `eos_release`) fails closed if another agent holds the lock (`CardClaimedError`). Reclaiming returns the card to `todo`, clears stale reservations, bumps the monotonic `claim_epoch` (fencing out any dormant session with `StaleClaimEpochError`), and appends the handoff to `## History`.
+In addition, `.eos-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes), and `epic.py release` (plus MCP `eos_release`) fails closed if another agent holds the lock (`CardClaimedError`). Running `reclaim --check-stalls` **only inspects** liveness without modifying any card; running `reclaim --sweep` (or `reclaim <CARD_ID>`) performs the recovery — returning clean stalls to `todo`, moving dirty working-tree stalls to `blocked` so uncommitted edits are never overwritten, clearing stale reservations, bumping the monotonic `claim_epoch` (fencing out any dormant session with `StaleClaimEpochError`), and appending the handoff to `## History`.
 
 ```sh
-# 1. Inspect stalled claims across all 4 liveness signals
+# 1. Inspect stalled claims across all 4 liveness signals (read-only; modifies nothing)
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 
-# 2. Reclaim an orphaned card manually (or enable reclaim.auto_reclaim_enabled / orchestrator tick --apply)
+# 2. Sweep all confirmed stalls (clean -> todo, dirty -> blocked, bumps claim_epoch)
+python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP --by leader-handle
+
+# 3. Or reclaim one specific orphaned card manually
 python3 eos/epic.py reclaim S1-01 --by leader-handle --reason "Worker laptop offline" --epic specs/EPIC_001_APP
 ```
 
@@ -312,12 +315,14 @@ In `solo` mode, your coding IDE already orchestrates subagents, so `orchestrator
 - **Monotonic policy ceilings (`min_authority`):** Your personal `~/.eos/master_policy.yaml` (override via `EOS_MASTER_POLICY_PATH`) merges with optional Parent Policy and repo `orchestrator:` settings on the lattice `escalate_and_wait < decide_and_notify < auto_decide`. Child configs can *tighten* limits, never widen beyond Master or Parent ceilings, and never unlock Root Human Escapes (`accept-application`, `decline-application`, `team kick`, `team leave`, `trust revoke`, `allow-unsandboxed`, destructive deletes, external spend/deploys).
 - **Recursive swarm trees:** Sub-Metaswarms can configure `leader_type: human | agent` and `escalation_target: human | parent_orchestrator`. Parent agent leaders resolve only items within their monotonic ceiling; everything else bubbles upward, bounded by `max_escalation_depth` (default `3`) and `escalation_chain` cycle detection so every chain terminates at the Root Human Owner Inbox (while Root Human Escapes bypass intermediate agents immediately).
 - **Watchdog, adjudication & Skeptic QA:** Use `epic.py orchestrator` (or MCP `eos_orchestrator_tick`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) for deterministic Watchdog Action Plans, merge-order rebase directives, circuit-breaker auto-pauses, and Skeptic QA audits of `done` cards ([Master Orchestrator Handbook](handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+  - **When Skeptic QA runs:** By default in `solo` mode, `orchestrator.enabled` is `false` so Skeptic QA does not run automatically. Run it on demand in solo mode with `--solo` (`epic.py orchestrator skeptic --solo`), or opt in to automatic checks whenever any card transitions to `done` (`release --status done` / `status done`) by setting `skeptic: { auto_on_done: true }` in `eos/eos_repo_config.yaml` (works in both `solo` and `multi_user` modes).
+  - **Independent agent / cross-model review:** Set `skeptic: { require_different_agent: true, preferred_model: "<model>" }` so Skeptic QA rejects self-audits when the auditor matches the agent that worked or completed the card (and use `reviewer_model:` on dedicated `cold-eye-align` audit cards to route reviews to a second model).
 
 ```sh
-# Run an outer-loop orchestrator tick, worktree adjudication, and Skeptic QA audit
+# Run an outer-loop orchestrator tick, worktree adjudication, and Skeptic QA audit (add --solo in solo mode)
 python3 eos/epic.py orchestrator tick --json
 python3 eos/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
-python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --json
+python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --solo --json
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -408,12 +413,21 @@ See [Chaining Overnight and Sequential Swarms With Sentinels](handbooks/LOCAL_ME
 
 ### 22. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
 
-EOS binds card evidence to **content SHA-256 hashes** of the underlying artifacts and source files and verifies them mechanically. Running strict validation and freshness scans catches dependency cycles, broken references, rewritten `DECISIONS.md` entries (diffed against `git HEAD`), and any file modified after a card was marked `done`.
+When a card transitions to `done` (via `epic.py release`, `epic.py status`, or `epic.py new --status done`), EOS computes a **content SHA-256 digest** for every local file or directory listed in the card's `evidence:` array and writes it into the card's `evidence_hashes:` front-matter map. Running `epic.py stale --strict` recomputes those SHA-256 digests and exits `1` on **either** a missing path **or** a modified file (alongside section-level SHA-256 bindings in `_eos/audit/claims.yaml` when the scientific audit overlay is used).
+
+- **Legacy cards without hashes:** Pre-`v1.0.9` `done` cards with `evidence:` paths but no `evidence_hashes:` emit a warning during `stale --strict` (pass `--require-hashes` to fail CI on unhashed legacy cards). Backfill hashes across your repo in one command with `epic.py stale --backfill`.
+- **External non-repo inputs (API responses, DB extracts, model outputs):** External URLs (`https://...`) and labels (`commit:`, `pr:`, `issue:`) are not fetched automatically. Pin external inputs into `<epic>/evidence/snapshots/` with `epic.py snapshot` so any later snapshot refresh changes the file hash and immediately marks dependent `done` cards stale.
 
 ```sh
-# Verify strict epic integrity and cross-epic evidence hash freshness
+# Verify strict epic integrity and cross-epic evidence SHA-256 freshness
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py stale --strict
+
+# Backfill SHA-256 evidence_hashes on legacy done cards
+python3 eos/epic.py stale --backfill
+
+# Pin an external non-repo input (API, DB, or model output) as a hash-tracked evidence artifact
+python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --source "https://api.example.com/v1/rates" --card S1-01
 ```
 
 [↑ Back to Top](#table-of-contents)

@@ -115,18 +115,19 @@ REQUIRED_KEYS = (
 )
 OPTIONAL_KEYS = (
     "kind", "severity",
-    "stream", "moved_to", "created_by", "agent", "worktree", "branch", "owns_paths", "started",
+    "stream", "moved_to", "created_by", "agent", "completed_by", "reviewer_model", "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claim_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
+    "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
 )
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
     "kind", "severity",
-    "lane", "gate", "owner", "created_by", "stream", "agent", "worktree", "branch",
+    "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model", "worktree", "branch",
     "claimed_at", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
@@ -136,8 +137,8 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
-    "moved_to", "owner", "agent", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
-    "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "tags", "related",
+    "moved_to", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
+    "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
 )
@@ -146,9 +147,12 @@ PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not 
 PLACEHOLDER_ACCEPTANCE = "<What 'done' means for this card, checkably.>"
 PLACEHOLDER_KEY_FACTS = "<Numbers, commits, paths, agent ids this work depends on or produced.>"
 _EXTRA_META_FORBIDDEN_KEYS = frozenset({
-    "id", "created_by", "agent", "claim_epoch", "claimed_at", "owner_pid",
+    "id", "created_by", "agent", "completed_by", "claim_epoch", "claimed_at", "owner_pid",
     "session_tool", "session_id", "chat_title", "worktree", "branch", "started",
 })
+EVIDENCE_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,15}:")
+EVIDENCE_HASH_RE = re.compile(r"^(?:sha256:)?[0-9a-fA-F]{64}$")
+_EVIDENCE_DIR_SKIP_NAMES = frozenset({".git", "__pycache__", ".eos.lock", ".DS_Store"})
 
 REQUIRED_EOS_FILES = ("EPIC.md", "DECISIONS.md", "STATE.md")
 STATE_SOFT_LINE_WARNING_THRESHOLD = 250
@@ -268,6 +272,346 @@ class StaleClaimEpochError(EosError):
             or f"Stale claim_epoch on {card_id}: expected {expected_epoch}, current is {actual_epoch}{holder_txt}. "
             f"Your previous claim was released/reclaimed; inspect and rebase any uncommitted local edits before re-claiming."
         )
+
+
+class SkepticQaError(EosError):
+    """Raised when opt-in ``skeptic.auto_on_done`` rejects a corner-cut or self-audited ``done`` transition."""
+
+    def __init__(self, card_id: str, defects: list[dict[str, Any]], message: str | None = None) -> None:
+        self.card_id = card_id
+        self.defects = list(defects)
+        summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in self.defects)
+        super().__init__(
+            message
+            or f"Skeptic QA rejected marking {card_id} done ({len(self.defects)} defect(s)): {summary}"
+        )
+
+
+def parse_evidence_ref(raw: Any) -> str | None:
+    """Extract a local file/directory path token from a card ``evidence:`` entry, or ``None`` for non-file refs."""
+    txt = str(raw or "").strip()
+    if not txt or txt.startswith(("http://", "https://")):
+        return None
+    # Strip inline annotations like "path/to/file.md (pass)" or "path#anchor"
+    token = txt.split(" ", 1)[0].split("#", 1)[0].strip("`[]()")
+    if EVIDENCE_LABEL_RE.match(token):
+        prefix, rest = token.split(":", 1)
+        if prefix.lower() in ("commit", "pr", "issue", "url"):
+            return None
+        token = rest.strip()
+    if not token or ("/" not in token and not token.endswith((".md", ".json", ".py", ".txt", ".html", ".csv", ".yaml", ".yml", ".log"))):
+        return None
+    return token
+
+
+def resolve_evidence_path(
+    epic_obj: "Epic",
+    candidate: str,
+    *,
+    repo_root: Path | None = None,
+) -> Path | None:
+    """Resolve an ``evidence:`` path token to an existing file or directory, or ``None`` if missing."""
+    cand_path = Path(candidate).expanduser()
+    if cand_path.is_absolute():
+        return cand_path if cand_path.exists() else None
+    checks: list[Path] = [
+        epic_obj.root / candidate,
+        epic_obj.root / "specs" / candidate,
+        epic_obj.root / "evidence" / candidate,
+    ]
+    if repo_root is not None:
+        checks.append(repo_root / candidate)
+    else:
+        checks.append(epic_obj.resolve_stored(candidate))
+    for p in checks:
+        if p.exists():
+            return p
+    if repo_root is not None:
+        fallback = epic_obj.resolve_stored(candidate)
+        if fallback.exists():
+            return fallback
+    return None
+
+
+def normalize_evidence_digest(raw: Any) -> str:
+    """Normalize ``sha256:<hex>`` or bare ``<hex>`` into lowercase 64-char hex."""
+    s = str(raw or "").strip().lower()
+    if s.startswith("sha256:"):
+        s = s[len("sha256:") :]
+    return s
+
+
+def hash_evidence_target(path: Path) -> str:
+    """Compute a deterministic ``sha256:<hex>`` content digest for an evidence file or directory."""
+    target = Path(path)
+    if target.is_file():
+        h = hashlib.sha256()
+        with target.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return f"sha256:{h.hexdigest()}"
+    if target.is_dir():
+        h = hashlib.sha256()
+        entries: list[Path] = []
+        for root_dir, dirnames, filenames in os.walk(target):
+            dirnames[:] = sorted(d for d in dirnames if d not in _EVIDENCE_DIR_SKIP_NAMES)
+            for fn in sorted(filenames):
+                if fn in _EVIDENCE_DIR_SKIP_NAMES:
+                    continue
+                entries.append(Path(root_dir) / fn)
+        entries.sort(key=lambda p: p.relative_to(target).as_posix())
+        for fp in entries:
+            rel = fp.relative_to(target).as_posix()
+            fh_hash = hashlib.sha256()
+            with fp.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    fh_hash.update(chunk)
+            h.update(f"F:{rel}:{fh_hash.hexdigest()}\n".encode("utf-8"))
+        return f"sha256:{h.hexdigest()}"
+    raise EosError(f"Cannot hash non-existent evidence target: {target}")
+
+
+def compute_card_evidence_hashes(
+    epic_obj: "Epic",
+    evidence_refs: list[str],
+    *,
+    repo_root: Path | None = None,
+) -> dict[str, str]:
+    """Compute ``{normalized_ref: 'sha256:<hex>'}`` for every existing local evidence artifact on a card."""
+    eff_root = repo_root or epic_obj.repo_root
+    out: dict[str, str] = {}
+    for raw in evidence_refs:
+        cand = parse_evidence_ref(raw)
+        if not cand or cand in out:
+            continue
+        resolved = resolve_evidence_path(epic_obj, cand, repo_root=eff_root)
+        if resolved is None:
+            continue
+        try:
+            out[cand] = hash_evidence_target(resolved)
+        except OSError:
+            continue
+    return out
+
+
+def backfill_evidence_hashes(
+    repo_root: Path,
+    *,
+    epic_filter: str | Path | None = None,
+    rehash: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Backfill missing ``evidence_hashes`` on existing ``done`` cards (or refresh with ``rehash=True``)."""
+    root = Path(repo_root).expanduser().resolve()
+    epics: list[Epic] = []
+    if epic_filter is not None:
+        raw_ep = str(epic_filter).strip()
+        cand = Path(raw_ep).expanduser()
+        resolved_ep = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
+        if (resolved_ep / "_eos").is_dir() or (resolved_ep.name == "_eos" and resolved_ep.is_dir()):
+            epics = [load_epic(resolved_ep)]
+        else:
+            for ep in _iter_repo_epics_for_board(root):
+                if ep.name == raw_ep or ep.root.name == raw_ep or ep.display(ep.root).rstrip("/") == raw_ep.rstrip("/"):
+                    epics = [ep]
+                    break
+            if not epics:
+                raise EosError(f"Epic {raw_ep!r} not found under {root}")
+    else:
+        seen: set[Path] = set()
+        if (root / "_eos" / "work").is_dir():
+            ep0 = load_epic(root)
+            seen.add(ep0.root.resolve())
+            epics.append(ep0)
+        for ep in _iter_repo_epics_for_board(root):
+            res = ep.root.resolve()
+            if res not in seen:
+                seen.add(res)
+                epics.append(ep)
+
+    updated_cards: list[dict[str, Any]] = []
+    skipped_missing: list[dict[str, Any]] = []
+    scanned_done = 0
+
+    for ep in epics:
+        with epic_lock(ep):
+            cards, _errs = load_cards(ep)
+            for cid, card in sorted(cards.items()):
+                if card.error or card.status != "done":
+                    continue
+                ev_refs = card.lst("evidence")
+                if not ev_refs:
+                    continue
+                scanned_done += 1
+                existing = dict(card.evidence_hashes)
+                computed = compute_card_evidence_hashes(ep, ev_refs, repo_root=root)
+                missing_refs = [
+                    cand for raw in ev_refs
+                    if (cand := parse_evidence_ref(raw)) is not None and cand not in computed
+                ]
+                if missing_refs:
+                    skipped_missing.append({"uid": f"{ep.name}/{cid}", "missing": missing_refs})
+                if not computed:
+                    continue
+                merged = dict(computed) if rehash else {**computed, **existing}
+                if merged == existing:
+                    continue
+                added_keys = sorted(k for k in merged if existing.get(k) != merged.get(k))
+                if not dry_run:
+                    text = card.path.read_text(encoding="utf-8")
+                    lines = text.split("\n")
+                    _fm, _b, fm_lines = split_front_matter(text)
+                    set_front_matter(
+                        lines,
+                        fm_lines,
+                        {"evidence_hashes": merged},
+                        card.path.name,
+                        replace_multiline_keys=frozenset({"evidence_hashes"}),
+                    )
+                    atomic_write_text(card.path, "\n".join(lines), encoding="utf-8")
+                updated_cards.append(
+                    {
+                        "uid": f"{ep.name}/{cid}",
+                        "epic": ep.name,
+                        "card_id": cid,
+                        "path": ep.display(card.path),
+                        "hashed_refs": added_keys,
+                        "total_hashes": len(merged),
+                    }
+                )
+
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "rehash": rehash,
+        "scanned_done_cards": scanned_done,
+        "updated_count": len(updated_cards),
+        "updated": updated_cards,
+        "missing_evidence": skipped_missing,
+    }
+
+
+_SNAPSHOT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+
+
+def pin_external_snapshot(
+    epic_obj: "Epic",
+    name: str,
+    payload_bytes: bytes,
+    *,
+    source: str = "",
+    fmt: str = "raw",
+    card_id: str | None = None,
+) -> dict[str, Any]:
+    """Pin an external (non-repo) input snapshot into ``<epic>/evidence/snapshots/`` as a hash-tracked artifact.
+
+    Because the artifact is stored inside the repo, attaching it to a card's ``evidence:`` list causes
+    ``stale --strict`` to flag dependent ``done`` cards automatically whenever a newer snapshot changes bytes.
+    """
+    clean_name = str(name or "").strip()
+    if not _SNAPSHOT_NAME_RE.fullmatch(clean_name) or ".." in clean_name:
+        raise EosError(
+            f"Invalid snapshot name {name!r}: use 1-96 characters matching [A-Za-z0-9._-] starting with alphanumeric"
+        )
+    eff_fmt = str(fmt or "raw").strip().lower()
+    if eff_fmt not in ("raw", "json", "text", "md"):
+        raise EosError(f"Unsupported snapshot format {fmt!r} (expected raw, json, text, or md)")
+
+    snap_dir = (epic_obj.root / "evidence" / "snapshots").resolve()
+    epic_root_res = epic_obj.root.resolve()
+    if not snap_dir.is_relative_to(epic_root_res):
+        raise PathContainmentError(f"Snapshot directory escapes epic root: {snap_dir}")
+
+    # Determine output extension & content bytes
+    has_ext = "." in clean_name and not clean_name.endswith(".")
+    if eff_fmt == "json":
+        try:
+            parsed = json.loads(payload_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise EosError(f"Snapshot payload is not valid UTF-8 JSON: {exc}") from exc
+        out_bytes = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+        filename = clean_name if has_ext else f"{clean_name}.json"
+    elif eff_fmt == "md":
+        body_txt = payload_bytes.decode("utf-8", errors="replace").rstrip("\n")
+        src_line = f"\n- **Source:** `{source}`" if source.strip() else ""
+        md_text = (
+            f"# External Snapshot: {clean_name}\n"
+            f"{src_line}\n\n"
+            f"## Snapshot\n\n"
+            f"```text\n{body_txt}\n```\n"
+        )
+        out_bytes = md_text.encode("utf-8")
+        filename = clean_name if clean_name.endswith(".md") else f"{clean_name}.md"
+    elif eff_fmt == "text":
+        out_bytes = payload_bytes.decode("utf-8", errors="replace").encode("utf-8")
+        filename = clean_name if has_ext else f"{clean_name}.txt"
+    else:
+        out_bytes = bytes(payload_bytes)
+        filename = clean_name if has_ext else f"{clean_name}.snap"
+
+    artifact_path = (snap_dir / filename).resolve()
+    meta_path = (snap_dir / f"{Path(filename).stem}.snapshot.json").resolve()
+    if not artifact_path.is_relative_to(snap_dir) or not meta_path.is_relative_to(snap_dir):
+        raise PathContainmentError(f"Snapshot path escapes snapshot directory: {artifact_path}")
+
+    prev_sha: str | None = None
+    if artifact_path.is_file():
+        prev_sha = hash_evidence_target(artifact_path)
+
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    # Write atomically via temp file
+    tmp_art = artifact_path.with_name(f".{artifact_path.name}.tmp.{os.getpid()}")
+    tmp_art.write_bytes(out_bytes)
+    os.replace(tmp_art, artifact_path)
+
+    new_sha = hash_evidence_target(artifact_path)
+    changed = prev_sha is None or prev_sha != new_sha
+    rel_artifact = epic_obj.display(artifact_path)
+    meta_payload = {
+        "schema_version": 1,
+        "name": clean_name,
+        "format": eff_fmt,
+        "artifact_path": rel_artifact,
+        "sha256": new_sha,
+        "previous_sha256": prev_sha,
+        "changed": changed,
+        "bytes": len(out_bytes),
+        "source": source.strip(),
+        "captured_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    atomic_write_text(meta_path, json.dumps(meta_payload, indent=2) + "\n", encoding="utf-8")
+
+    attached_to_card: str | None = None
+    if card_id:
+        with epic_lock(epic_obj):
+            cpath = epic_obj.work / f"{card_id}.md"
+            if not cpath.is_file():
+                raise EosError(f"no card {card_id} at {epic_obj.display(cpath)}")
+            card = parse_card(cpath)
+            if card.error:
+                raise EosError(f"{cpath.name}: {card.error}")
+            cur_ev = list(card.lst("evidence"))
+            if rel_artifact not in cur_ev:
+                cur_ev.append(rel_artifact)
+                text = cpath.read_text(encoding="utf-8")
+                lines = text.split("\n")
+                _fm, _b, fm_lines = split_front_matter(text)
+                set_front_matter(
+                    lines,
+                    fm_lines,
+                    {"evidence": cur_ev, "updated": today_et()},
+                    cpath.name,
+                    replace_multiline_keys=frozenset({"evidence"}),
+                )
+                atomic_write_text(cpath, "\n".join(lines), encoding="utf-8")
+            attached_to_card = card_id
+
+    return {
+        "ok": True,
+        **meta_payload,
+        "meta_path": epic_obj.display(meta_path),
+        "attached_to_card": attached_to_card,
+    }
 
 
 _EPIC_LOCK_TLS = threading.local()
@@ -664,6 +1008,13 @@ class Card:
     @property
     def budget(self) -> Any:
         return self.meta.get("budget")
+
+    @property
+    def evidence_hashes(self) -> dict[str, str]:
+        raw = self.meta.get("evidence_hashes")
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): str(v) for k, v in raw.items() if k is not None and v is not None}
 
     @property
     def fields(self) -> dict[str, Any]:
@@ -1397,6 +1748,18 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if "budget" in meta and meta["budget"] is not None:
         for berr in eos_device.validate_card_budget(meta["budget"]):
             errs.append(f"{name}: {berr}")
+    if "evidence_hashes" in meta and meta["evidence_hashes"] is not None:
+        eh = meta["evidence_hashes"]
+        if not isinstance(eh, dict):
+            errs.append(f"{name}: 'evidence_hashes' must be a mapping of evidence path to sha256 digest")
+        else:
+            for ek, ev in eh.items():
+                if not isinstance(ek, str) or not ek.strip():
+                    errs.append(f"{name}: 'evidence_hashes' keys must be non-empty strings")
+                elif not isinstance(ev, str) or not EVIDENCE_HASH_RE.fullmatch(ev.strip()):
+                    errs.append(
+                        f"{name}: 'evidence_hashes[{ek!r}]' must be a valid SHA-256 hex digest (e.g. 'sha256:<64-hex>')"
+                    )
     module_schema = _module_card_schema(repo_root)
     for k, type_spec in module_schema.items():
         if k in meta:
@@ -1661,6 +2024,10 @@ def validate(
             rep.errors.extend(eos_config.validate_team_config(repo_cfg))
         if "orchestrator" in repo_cfg and repo_cfg.get("orchestrator") is not None:
             rep.errors.extend(eos_config.validate_orchestrator_config(repo_cfg))
+        if ("skeptic" in repo_cfg and repo_cfg.get("skeptic") is not None) or (
+            isinstance(repo_cfg.get("orchestrator"), dict) and repo_cfg["orchestrator"].get("skeptic") is not None
+        ):
+            rep.errors.extend(eos_config.validate_skeptic_config(repo_cfg))
 
     try:
         expected = render_all(epic, cards, follow=follow)
@@ -2589,6 +2956,10 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
                     raise EosError(f"extra_meta cannot override protected runtime/provenance key {ek!r}")
                 if ek in allowed_extra and ev is not None:
                     meta[ek] = ev
+        if status == "done" and meta.get("evidence"):
+            ev_hashes = compute_card_evidence_hashes(epic, list(meta["evidence"]), repo_root=repo_root)
+            if ev_hashes:
+                meta["evidence_hashes"] = ev_hashes
         rendered_md = card_text(meta, scope)
         if acceptance and str(acceptance).strip():
             rendered_md = rendered_md.replace(PLACEHOLDER_ACCEPTANCE, str(acceptance).strip(), 1)
@@ -2717,7 +3088,14 @@ def format_ledger_table(cards: list[Card], today: str | None = None) -> str:
     return "\n".join(lines)
 
 
-def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, Any], name: str) -> None:
+def set_front_matter(
+    lines: list[str],
+    fm_lines: int,
+    updates: dict[str, Any],
+    name: str,
+    *,
+    replace_multiline_keys: frozenset[str] = frozenset(),
+) -> None:
     """Set (str or list[str]) or remove (None) single-line front-matter keys in place. `lines` is the file split on newlines and
     `fm_lines` the number of lines the front matter occupies (both fences included). New keys go after the nearest earlier
     key in FRONT_MATTER_ORDER that exists, so cards keep a stable layout."""
@@ -2725,7 +3103,15 @@ def set_front_matter(lines: list[str], fm_lines: int, updates: dict[str, Any], n
         end = fm_lines - 1  # index of the closing fence
         idx = next((i for i in range(1, end) if re.match(rf"^{re.escape(key)}\s*:", lines[i])), None)
         if idx is not None and idx + 1 < end and re.match(r"^(\s+|-\s)", lines[idx + 1]):
-            raise EosError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
+            if key in replace_multiline_keys:
+                ml_end = idx + 1
+                while ml_end < end and re.match(r"^(\s+|-\s)", lines[ml_end]):
+                    ml_end += 1
+                del lines[idx + 1 : ml_end]
+                fm_lines -= ml_end - (idx + 1)
+                end = fm_lines - 1
+            else:
+                raise EosError(f"{name}: front-matter key '{key}' has a multi-line value; edit it by hand")
         formatted = _format_fm_value(val)
         if idx is not None:
             if val is None:
@@ -2833,7 +3219,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          claimed_at: str | None = None,
                          owner_pid: int | None = None,
                          clear_claim_meta: bool = False,
-                         priority: int | None = None) -> Path:
+                         priority: int | None = None,
+                         completed_by: str | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -2948,7 +3335,27 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         updates["awaiting"] = awaiting.strip().lower()
     if question:
         updates["question"] = question.strip()
-    set_front_matter(lines, fm_lines, updates, path.name)
+    if status == "done":
+        ev_hashes = compute_card_evidence_hashes(epic, card.lst("evidence"), repo_root=epic.repo_root)
+        if ev_hashes:
+            updates["evidence_hashes"] = ev_hashes
+        elif card.meta.get("evidence_hashes") is not None:
+            updates["evidence_hashes"] = None
+        eff_completed_by = (completed_by or agent or card.opt("agent") or "").strip() or None
+        if eff_completed_by:
+            updates["completed_by"] = eff_completed_by
+    elif old == "done" and status in ("todo", "in_progress"):
+        if card.meta.get("evidence_hashes") is not None:
+            updates["evidence_hashes"] = None
+        if card.meta.get("completed_by") is not None:
+            updates["completed_by"] = None
+    set_front_matter(
+        lines,
+        fm_lines,
+        updates,
+        path.name,
+        replace_multiline_keys=frozenset({"evidence_hashes"}),
+    )
     _fm, _b, fm_lines = split_front_matter("\n".join(lines))
     change = f"status {old} → {status}" if old != status else f"status unchanged ({status})"
     if reopen:
@@ -2987,21 +3394,64 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     return path
 
 
+def _maybe_run_auto_skeptic_on_done(
+    epic: Epic,
+    card_id: str,
+    *,
+    skeptic_by: str | None = None,
+    skip_skeptic: bool = False,
+) -> dict[str, Any] | None:
+    """Run opt-in Skeptic QA after a card transitions to ``done`` (runs outside ``epic_lock``)."""
+    if skip_skeptic:
+        return None
+    repo_root = epic.repo_root or epic.root
+    try:
+        repo_cfg = _effective_repo_config(repo_root)
+    except Exception:
+        return None
+    sk_cfg = eos_config.load_skeptic_config(repo_cfg)
+    if not sk_cfg.get("auto_on_done", False):
+        return None
+    import eos_orchestrator as _eos_orch
+
+    res = _eos_orch.skeptic_audit_card(
+        repo_root,
+        epic,
+        card_id,
+        by=(skeptic_by or "").strip() or None,
+        apply=True,
+        allow_solo=True,
+    )
+    findings = list(res.get("findings") or [])
+    if not findings:
+        return res
+    defects = list(findings[0].get("defects") or [])
+    if res.get("reopened_cards"):
+        raise SkepticQaError(card_id, defects)
+    summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in defects)
+    print(f"WARN: Skeptic QA flagged {card_id}: {summary}", file=sys.stderr)
+    return res
+
+
 def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
                worktree: str | None = None, branch: str | None = None, awaiting: str | None = None,
                question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
                clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
                accept_worktree: str | None = None, session_tool: str | None = None,
-               session_id: str | None = None, chat_title: str | None = None) -> Path:
+               session_id: str | None = None, chat_title: str | None = None,
+               skeptic_by: str | None = None, skip_skeptic: bool = False) -> Path:
     """Set a card's status under ``epic_lock`` and append a History line."""
     with epic_lock(epic):
-        return _set_status_unlocked(
+        updated_path = _set_status_unlocked(
             epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
             branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
             started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
             reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
             session_id=session_id, chat_title=chat_title,
         )
+    if status == "done":
+        _maybe_run_auto_skeptic_on_done(epic, card_id, skeptic_by=skeptic_by, skip_skeptic=skip_skeptic)
+    return updated_path
 
 
 _GLOB_CHARS = frozenset("*?[")
@@ -4354,6 +4804,8 @@ def release_card(
     accept_worktree: str | None = None,
     force: bool = False,
     expected_claim_epoch: int | None = None,
+    skeptic_by: str | None = None,
+    skip_skeptic: bool = False,
 ) -> Path:
     """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
 
@@ -4425,6 +4877,7 @@ def release_card(
             clear_agent=True,
             clear_worktree=clear_worktree,
             accept_worktree=accept_worktree,
+            completed_by=rel_agent if status == "done" else None,
         )
 
     # Zero-nested-lock invariant: release epic_lock before acquiring board_lock.
@@ -4447,6 +4900,13 @@ def release_card(
             )
         except Exception:  # noqa: BLE001
             pass
+    if status == "done":
+        _maybe_run_auto_skeptic_on_done(
+            target_epic,
+            card_id,
+            skeptic_by=skeptic_by or rel_agent,
+            skip_skeptic=skip_skeptic,
+        )
     return updated_path
 
 
@@ -6430,9 +6890,9 @@ def build_brief(epic: Epic, card_id: str) -> str:
             unresolved.append(f"{ref}: {err}")
     if unresolved:
         raise EosError(f"{card_id} cites specs that do not resolve:\n  " + "\n  ".join(unresolved))
-    for k in ("stage", "stream", "lane", "gate", "owner", "priority", "hold", "hold_reason"):
+    for k in ("stage", "stream", "lane", "gate", "owner", "reviewer_model", "priority", "hold", "hold_reason"):
         val = card.meta.get(k)
-        if k in ("priority", "hold", "hold_reason") and val in (None, False, ""):
+        if k in ("reviewer_model", "priority", "hold", "hold_reason") and val in (None, False, ""):
             continue
         cell_val = eos_security.sanitize_untrusted_text(str(val)) if (card_tier != "local_self" and val not in (None, "")) else val
         out.append(f"| {k} | {md_cell(cell_val if cell_val not in (None, '') else '—')} |")
@@ -7816,12 +8276,27 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sub.add_parser("checkpoint", parents=[common],
                    help="render, validate --strict, stamp STATE.md 'Last checkpoint' (only after both succeed), STATE.md freshness, stale in_progress cards, and cross-epic stale evidence scan (never deletes or applies anything)")
 
-    st_ev = sub.add_parser("stale", help="scan all epics across the repo for missing/moved evidence paths and drifted claim bindings")
+    st_ev = sub.add_parser("stale", help="scan all epics across the repo for missing/modified evidence files and drifted claim bindings (or --backfill legacy SHA-256 hashes)")
     st_ev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to the repo owning eos/epic.py or current directory)")
-    st_ev.add_argument("--strict", action="store_true", help="exit 1 if any stale evidence or claim bindings exist (ideal for CI ratchets)")
+    st_ev.add_argument("--strict", action="store_true", help="exit 1 if any stale evidence (missing or modified SHA-256) or drifted claim bindings exist")
+    st_ev.add_argument("--require-hashes", dest="require_hashes", action="store_true", help="treat legacy done cards lacking recorded evidence_hashes as stale under --strict")
+    st_ev.add_argument("--backfill", action="store_true", help="compute and record missing evidence_hashes SHA-256 digests on existing done cards")
+    st_ev.add_argument("--rehash", action="store_true", help="with --backfill, refresh recorded evidence_hashes even when hashes already exist")
+    st_ev.add_argument("--dry-run", dest="dry_run", action="store_true", help="with --backfill, preview updates without modifying cards")
+    st_ev.add_argument("--epic", dest="stale_epic", default=None, help="optional epic ID or path to scope --backfill")
     st_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     st_ev.add_argument("--exclude-private", action="store_true", help="omit private streams when scanning (e.g. in CI)")
     st_ev.add_argument("--tracked-only", action="store_true", help="skip absolute machine-local paths and gitignored artifacts (for CI runners)")
+
+    snap = sub.add_parser("snapshot", parents=[common], help="pin an external non-repo input (API response, DB extract, model output) into <epic>/evidence/snapshots/ as a hash-tracked evidence artifact")
+    snap.add_argument("name", help="snapshot name (e.g. api-rates, db-metrics, eval-output)")
+    snap_src = snap.add_mutually_exclusive_group(required=True)
+    snap_src.add_argument("--from-file", dest="from_file", type=Path, help="read snapshot bytes from a local file path (outside or inside the repo)")
+    snap_src.add_argument("--stdin", action="store_true", help="read snapshot bytes from standard input (e.g. piped from curl, psql, or a script)")
+    snap.add_argument("--source", default="", help="optional provenance label or URI (e.g. https://api.example.com/v1/rates)")
+    snap.add_argument("--format", dest="snap_format", default="raw", choices=("raw", "json", "text", "md"), help="normalization format (default: raw; json pretty-prints with sorted keys; md wraps in a Markdown section)")
+    snap.add_argument("--card", default=None, help="optional card ID to attach the snapshot path to in evidence:")
+    snap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     st = sub.add_parser("state", parents=[common], help="regenerate the mechanical sections of STATE.md between the eos:auto markers")
     st.add_argument("--print", dest="print_only", action="store_true", help="print the generated section instead of writing STATE.md")
@@ -7897,6 +8372,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
                    help="done/moved only: accept the unfinished worktree the card names (dirty, mid-merge, or HEAD on no origin branch); the reason goes into History")
     s.add_argument("--reopen", action="store_true",
                    help="needed to give a card whose status is moved any other status (it is closed here; the work lives in its moved_to)")
+    s.add_argument("--skeptic-by", dest="skeptic_by", default=None,
+                   help="independent skeptic auditor ID when skeptic.auto_on_done + skeptic.require_different_agent are enabled")
+    s.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true",
+                   help="skip opt-in skeptic.auto_on_done check for this status update")
 
     ag = sub.add_parser("agents", parents=[common], help="list every agent id that worked a card (from its History, append-only, plus the current agent)")
     ag.add_argument("id")
@@ -7938,6 +8417,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rl.add_argument("--accept-worktree", help="reason for accepting an unfinished worktree")
     rl.add_argument("--force", action="store_true", help="override active-holder ownership guard (logged to History)")
     rl.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
+    rl.add_argument("--skeptic-by", dest="skeptic_by", default=None, help="independent skeptic auditor ID when skeptic.auto_on_done + skeptic.require_different_agent are enabled")
+    rl.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true", help="skip opt-in skeptic.auto_on_done check for this release")
 
     ib = sub.add_parser("inbox", help="list, append, approve, resolve, or acknowledge Owner Inbox directives (_eos/OWNER_INBOX.md)")
     ib_sub = ib.add_subparsers(dest="inbox_cmd", required=True)
@@ -8508,6 +8989,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     orch_sk.add_argument("--no-reopen", dest="no_reopen", action="store_true", help="do not reopen flagged done cards when --apply is set")
     orch_sk.add_argument("--no-bugs", dest="no_bugs", action="store_true", help="do not create BUG cards when --apply is set")
     orch_sk.add_argument("--by", default="skeptic-orchestrator", help="skeptic agent identifier")
+    orch_sk.add_argument("--solo", action="store_true", help="run Skeptic QA in solo mode even when orchestrator.enabled is false")
     orch_sk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
@@ -8852,9 +9334,15 @@ def main(argv: list[str] | None = None) -> int:
                     reopen_on_defect=False if args.no_reopen else None,
                     open_bugs=False if args.no_bugs else None,
                     by=args.by,
+                    allow_solo=bool(args.solo),
                 )
                 if args.as_json:
                     print(json.dumps(res, indent=2, default=str))
+                elif not res.get("enabled"):
+                    print(
+                        "skeptic: disabled in solo mode (pass --solo, set skeptic.enabled: true / skeptic.auto_on_done: true, "
+                        "or enable orchestrator.enabled: true in eos/eos_repo_config.yaml)"
+                    )
                 else:
                     print(
                         f"skeptic: audited={res.get('audited_count', 0)} flagged={res.get('flagged_count', 0)} "
@@ -8942,24 +9430,64 @@ def main(argv: list[str] | None = None) -> int:
                 repo_root = script_repo
             else:
                 repo_root = find_repo_root(Path.cwd().resolve()) or script_repo or Path.cwd().resolve()
+            if getattr(args, "backfill", False):
+                bf = backfill_evidence_hashes(
+                    repo_root,
+                    epic_filter=getattr(args, "stale_epic", None),
+                    rehash=bool(getattr(args, "rehash", False)),
+                    dry_run=bool(getattr(args, "dry_run", False)),
+                )
+                if args.as_json:
+                    print(json.dumps(bf, indent=2))
+                else:
+                    mode_tag = " (dry-run)" if bf["dry_run"] else ""
+                    print(
+                        f"BACKFILL{mode_tag}: updated {bf['updated_count']} of {bf['scanned_done_cards']} done card(s) with evidence."
+                    )
+                    for row in bf["updated"]:
+                        print(f"  - {row['uid']}: hashed {len(row['hashed_refs'])} ref(s) ({', '.join(row['hashed_refs'])})")
+                    for miss in bf["missing_evidence"]:
+                        print(f"  WARN: {miss['uid']} has missing evidence path(s) skipped during backfill: {', '.join(miss['missing'])}")
+                return 0
             repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
             resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+            unhashed_warnings: list[dict[str, Any]] = []
             stale_items = _streams_mod.scan_repo_stale_evidence(
                 repo_root,
                 config_path=resolved_cfg,
                 exclude_private=args.exclude_private,
                 tracked_only=args.tracked_only,
+                require_hashes=bool(getattr(args, "require_hashes", False)),
+                warnings_out=unhashed_warnings,
                 epic_mod=sys.modules[__name__],
             )
             if args.as_json:
-                print(json.dumps({"count": len(stale_items), "items": stale_items}, indent=2))
-            elif not stale_items:
-                print("OK: 0 stale evidence paths or claim bindings across all epics.")
+                print(
+                    json.dumps(
+                        {
+                            "count": len(stale_items),
+                            "items": stale_items,
+                            "unhashed_count": len(unhashed_warnings),
+                            "unhashed_warnings": unhashed_warnings,
+                        },
+                        indent=2,
+                    )
+                )
             else:
-                print(f"STALE EVIDENCE: {len(stale_items)} item(s) across repository:")
-                for item in stale_items:
-                    reasons_str = "; ".join(item.get("reasons") or [])
-                    print(f"  - {item.get('uid', '?')} ({item.get('title', '')}): {reasons_str}")
+                if not stale_items:
+                    print("OK: 0 stale evidence paths or claim bindings across all epics.")
+                else:
+                    print(f"STALE EVIDENCE: {len(stale_items)} item(s) across repository:")
+                    for item in stale_items:
+                        reasons_str = "; ".join(item.get("reasons") or [])
+                        print(f"  - {item.get('uid', '?')} ({item.get('title', '')}): {reasons_str}")
+                if unhashed_warnings and not getattr(args, "require_hashes", False):
+                    total_paths = sum(len(w.get("paths") or []) for w in unhashed_warnings)
+                    print(
+                        f"WARN: {len(unhashed_warnings)} legacy done card(s) ({total_paths} evidence path(s)) have no recorded SHA-256 hash. "
+                        f"Run `python3 eos/epic.py stale --backfill` to pin hashes (or pass --require-hashes with --strict to enforce).",
+                        file=sys.stderr,
+                    )
             return 1 if (args.strict and stale_items) else 0
         if args.cmd == "board":
             import eos_board as _eos_board
@@ -10199,6 +10727,31 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:  # noqa: BLE001
                 pass
             return 0
+        if args.cmd == "snapshot":
+            if args.from_file is not None:
+                src_path = args.from_file.expanduser().resolve()
+                if not src_path.is_file():
+                    raise EosError(f"Snapshot input file not found: {src_path}")
+                raw_bytes = src_path.read_bytes()
+                eff_source = args.source or str(args.from_file)
+            else:
+                raw_bytes = sys.stdin.buffer.read()
+                eff_source = args.source
+            snap_res = pin_external_snapshot(
+                epic,
+                args.name,
+                raw_bytes,
+                source=eff_source,
+                fmt=args.snap_format,
+                card_id=args.card,
+            )
+            if args.as_json:
+                print(json.dumps(snap_res, indent=2))
+            else:
+                state_tag = "updated" if snap_res["previous_sha256"] and snap_res["changed"] else ("unchanged" if not snap_res["changed"] else "pinned")
+                att = f" (attached to {snap_res['attached_to_card']})" if snap_res.get("attached_to_card") else ""
+                print(f"snapshot {state_tag}: {snap_res['artifact_path']} [{snap_res['sha256'][:19]}]{att}")
+            return 0
         if args.cmd == "release":
             path = release_card(
                 epic,
@@ -10210,6 +10763,8 @@ def main(argv: list[str] | None = None) -> int:
                 accept_worktree=args.accept_worktree,
                 force=args.force,
                 expected_claim_epoch=args.expected_claim_epoch,
+                skeptic_by=args.skeptic_by,
+                skip_skeptic=bool(args.skip_skeptic),
             )
             print(f"released {args.id} → {args.status} ({epic.display(path)})")
             try:
@@ -10226,7 +10781,8 @@ def main(argv: list[str] | None = None) -> int:
             path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,
                               args.awaiting, args.question, args.clear_awaiting, args.started,
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
-                              session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title)
+                              session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title,
+                              skeptic_by=args.skeptic_by, skip_skeptic=bool(args.skip_skeptic))
             print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
             return 0
         if args.cmd == "comment":

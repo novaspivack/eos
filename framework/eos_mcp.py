@@ -1992,6 +1992,7 @@ def _tool_skeptic_audit(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
         reopen_on_defect=args.get("reopen_on_defect"),
         open_bugs=args.get("open_bugs"),
         by=server.agent,
+        allow_solo=bool(args.get("allow_solo", False)),
     )
     sec_ctx = _security_context(server.repo_root)
     return _fence_orchestrator_result(res, sec_ctx)
@@ -2421,6 +2422,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "apply": {"type": "boolean", "description": "Reopen defective done cards / create BUG cards as permitted by policy (default: false)."},
                     "reopen_on_defect": {"type": "boolean", "description": "Override whether defective done cards are reopened when apply=true."},
                     "open_bugs": {"type": "boolean", "description": "Override whether BUG cards are filed when apply=true."},
+                    "allow_solo": {"type": "boolean", "description": "Run Skeptic QA in solo mode even when orchestrator.enabled is false."},
                 }
             ),
             handler=_tool_skeptic_audit,

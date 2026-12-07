@@ -338,11 +338,16 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 
 ### Recovering Stalled or Duplicate Local Claims
 
-If a chat window crashed or closed mid-card, run `reclaim --check-stalls` to inspect all four liveness signals (claim age, board presence `last_seen`, local transcript mtime, and OS `owner_pid` + dirty tree check) before releasing the lock:
+If a chat window crashed or closed mid-card, run `reclaim --check-stalls` first — it **only inspects** all four liveness signals (claim age, board presence `last_seen`, local transcript mtime, and OS `owner_pid` + dirty tree check) without modifying any card. Then run `reclaim --sweep` (or `reclaim <CARD_ID>`) to perform the recovery (returning clean stalls to `todo`, moving dirty ones to `blocked`, and bumping `claim_epoch`):
 
 ```sh
-# Check 4-signal liveness across active claims and reclaim a crashed session
+# 1. Inspect 4-signal liveness across active claims (read-only; modifies nothing)
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+
+# 2. Sweep all confirmed stalls (clean -> todo, dirty -> blocked, bumps claim_epoch)
+python3 eos/epic.py reclaim --sweep --by owner --epic specs/EPIC_001_APP
+
+# 3. Or reclaim one specific crashed session by card ID
 python3 eos/epic.py reclaim S1-01 --by owner --reason "Chat closed unexpectedly" --epic specs/EPIC_001_APP
 ```
 

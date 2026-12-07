@@ -275,23 +275,42 @@ Via MCP (`cos` and `full` profiles): call `eos_adjudicate_conflict` or fetch the
 
 ### Skeptic QA Audit (`epic.py orchestrator skeptic`)
 
-Long swarm runs can suffer from premature `done` claims when an agent forgets to check off acceptance criteria or leaves stale evidence behind. `orchestrator skeptic` audits every `done` work card across the repo for five quality gates:
+Long swarm runs can suffer from premature `done` claims when an agent forgets to check off acceptance criteria or leaves stale evidence behind. `orchestrator skeptic` audits `done` work cards across the repo for six quality gates:
 
-- **Fresh evidence:** Non-stale `evidence:` artifacts cross-checked with `scan_repo_stale_evidence` and verified present on disk.
+- **Fresh SHA-256 evidence:** Non-stale `evidence:` artifacts cross-checked with `scan_repo_stale_evidence` (verifying both presence on disk and `evidence_hashes:` SHA-256 content digests).
 - **Completed acceptance:** Non-empty `## Acceptance` criteria with zero unchecked `- [ ]` boxes.
 - **Zero open remaining work:** Closed `## Remaining` sections with zero open items or `- [ ]` boxes.
 - **Verification record:** Test or verification run signals in `## History`, `## Key facts`, `## Verification`, or `## Evidence` (or verified fresh `evidence:` files).
 - **Zero unresolved dependencies:** No open `depends_on` blockers.
+- **Independent auditor separation *(opt-in)*:** When `skeptic.require_different_agent: true` is configured, flags `self_audit_not_allowed` whenever the skeptic auditor (`--by` / `--skeptic-by`) matches the worker agent that implemented or completed the card (`completed_by` / `agent` / `## History`). Set `skeptic.preferred_model` (or `reviewer_model:` on audit cards) to guide cross-model dispatch.
 
-```sh
-# Inspect corner-cut done cards without mutating
-python3 eos/epic.py orchestrator skeptic --json
+**When Skeptic QA runs (solo vs. multi-user):**
 
-# Reopen flagged cards to todo, add defect comments, and open linked BUG cards
-python3 eos/epic.py orchestrator skeptic --apply --json
+| Mode / Trigger | Behavior | Configuration / Command |
+| :--- | :--- | :--- |
+| **Default `solo` mode** | Disabled by default (zero overhead); does **not** run automatically on `done` | Pass `--solo` for on-demand audits, or opt in via `skeptic:` config below |
+| **Opt-in automatic on `done` (`solo` or `multi_user`)** | Runs automatically on every `release --status done` / `status done`; reopens defective cards (`SkepticQaError`) when `reopen_on_defect: true` | `skeptic: { auto_on_done: true }` in `eos/eos_repo_config.yaml` (override one-off with `--skip-skeptic`) |
+| **Explicit CLI / Watchdog / MCP** | Runs on demand across one epic or the entire repo | `epic.py orchestrator skeptic [--solo] [--apply]`, `orchestrator tick [--apply]`, or MCP `eos_skeptic_audit` |
+
+```yaml
+# Optional solo or multi-user Skeptic QA configuration in eos/eos_repo_config.yaml
+skeptic:
+  enabled: true
+  auto_on_done: true
+  require_different_agent: true
+  preferred_model: claude-opus
+  reopen_on_defect: true
 ```
 
-Via MCP (`cos` and `full` profiles): call `eos_skeptic_audit`.
+```sh
+# Inspect corner-cut done cards without mutating (add --solo in solo repos without orchestrator.enabled)
+python3 eos/epic.py orchestrator skeptic --solo --json
+
+# Reopen flagged cards to todo, add defect comments, and open linked BUG cards
+python3 eos/epic.py orchestrator skeptic --solo --apply --by independent-verifier --json
+```
+
+Via MCP (`cos` and `full` profiles): call `eos_skeptic_audit` (pass `"allow_solo": true` in solo mode when `orchestrator.enabled` is `false`).
 
 ### Circuit-Breaker Auto-Pause
 

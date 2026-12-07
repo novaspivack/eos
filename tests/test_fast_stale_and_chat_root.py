@@ -210,16 +210,19 @@ def test_fast_scan_repo_stale_evidence_50_epics_no_snapshot(tmp_path, monkeypatc
     uids = {item["uid"]: item for item in fast_tracked}
     assert "EPIC_010_TST/S1-02" in uids
     assert "EPIC_030_TST/claim/CLM-030" in uids
+    assert "EPIC_030_TST/S1-01" in uids  # edited evidence file on done card is now caught via SHA-256 hash mismatch!
+    assert any("hash mismatch" in r for r in uids["EPIC_030_TST/S1-01"]["reasons"])
     assert "EPIC_010_TST/S1-03" not in uids  # gitignored skipped in tracked_only mode
     assert "EPIC_025_TST/claim/CLM-025" not in uids  # clean claim not flagged
     # Clean epics produce zero false positives
-    assert len(uids) == 2
+    assert len(uids) == 3
 
-    # Non-tracked mode DOES report the missing ignored_dir evidence
+    # Non-tracked mode DOES report the missing ignored_dir evidence AND edited done-card evidence
     fast_all = streams.scan_repo_stale_evidence(repo, tracked_only=False, epic_mod=epic)
     assert {item["uid"] for item in fast_all} == {
         "EPIC_010_TST/S1-02",
         "EPIC_010_TST/S1-03",
+        "EPIC_030_TST/S1-01",
         "EPIC_030_TST/claim/CLM-030",
     }
 

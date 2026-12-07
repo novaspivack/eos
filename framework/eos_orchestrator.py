@@ -146,6 +146,10 @@ DEFAULT_CIRCUIT_BREAKER: dict[str, Any] = {
 }
 
 DEFAULT_SKEPTIC_CONFIG: dict[str, Any] = {
+    "enabled": False,
+    "auto_on_done": False,
+    "require_different_agent": False,
+    "preferred_model": "",
     "reopen_on_defect": True,
     "open_bug_on_defect": True,
     "require_acceptance_section": True,
@@ -649,13 +653,16 @@ def _effective_policy_impl(
 
     skeptic = dict(DEFAULT_SKEPTIC_CONFIG)
     _SKEPTIC_KEYS = (
+        "enabled",
+        "auto_on_done",
+        "require_different_agent",
         "reopen_on_defect",
         "open_bug_on_defect",
         "require_acceptance_section",
         "require_test_run_record",
         "require_fresh_evidence",
     )
-    _SKEPTIC_TOGGLE_KEYS = ("reopen_on_defect", "open_bug_on_defect")
+    _SKEPTIC_TOGGLE_KEYS = ("enabled", "auto_on_done", "require_different_agent", "reopen_on_defect", "open_bug_on_defect")
 
     def _merge_skeptic_layer(
         layer_name: str,
@@ -666,6 +673,10 @@ def _effective_policy_impl(
     ) -> None:
         if not isinstance(raw_sk, dict):
             raw_sk = {}
+        if "preferred_model" in raw_sk and raw_sk["preferred_model"] is not None:
+            pm = str(raw_sk["preferred_model"]).strip()
+            if pm:
+                skeptic["preferred_model"] = pm
         for k in _SKEPTIC_KEYS:
             sk_key = f"skeptic.{k}"
             if meta_locked is not None:
@@ -1120,11 +1131,51 @@ def _audit_single_done_card(
     all_cards: dict[str, epic_mod.Card],
     stale_uids: set[str],
     pol: dict[str, Any],
+    *,
+    skeptic_by: str | None = None,
 ) -> list[dict[str, Any]]:
     defects: list[dict[str, Any]] = []
     sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
     repo_root = ep.repo_root or ep.root
     uid = f"{ep.name}/{card.id}"
+
+    # 0. Optional independent-agent / cross-model separation check
+    if sk_cfg.get("require_different_agent", False):
+        worker_agents: list[str] = []
+        for cand_agent in (
+            card.opt("completed_by"),
+            card.opt("agent"),
+            *epic_mod.agent_ids_in_history(card),
+        ):
+            clean_w = str(cand_agent or "").strip()
+            if clean_w and clean_w.lower() not in {w.lower() for w in worker_agents}:
+                worker_agents.append(clean_w)
+        auditor = str(skeptic_by or "").strip()
+        pref_model = str(sk_cfg.get("preferred_model") or card.opt("reviewer_model") or "").strip()
+        model_hint = f" (preferred model: {pref_model})" if pref_model else ""
+        if not auditor:
+            defects.append(
+                {
+                    "code": "self_audit_not_allowed",
+                    "severity": "high",
+                    "message": (
+                        f"Card {card.id} requires an independent skeptic auditor "
+                        f"(skeptic.require_different_agent is true), but no auditor identity was provided{model_hint}."
+                    ),
+                }
+            )
+        elif any(auditor.lower() == w.lower() for w in worker_agents):
+            matched = next(w for w in worker_agents if w.lower() == auditor.lower())
+            defects.append(
+                {
+                    "code": "self_audit_not_allowed",
+                    "severity": "high",
+                    "message": (
+                        f"Skeptic auditor {auditor!r} matches card worker agent {matched!r} "
+                        f"(skeptic.require_different_agent is true); dispatch an independent agent or model{model_hint}."
+                    ),
+                }
+            )
 
     # 1. Open dependency check
     for dep in card.deps:
@@ -1189,13 +1240,11 @@ def _audit_single_done_card(
     ev_list = card.lst("evidence")
     missing_ev: list[str] = []
     for raw_ev in ev_list:
-        clean_ev = str(raw_ev or "").strip()
-        if not clean_ev or "://" in clean_ev:
+        cand = epic_mod.parse_evidence_ref(raw_ev)
+        if not cand:
             continue
-        cand = Path(clean_ev)
-        resolved = cand if cand.is_absolute() else (Path(repo_root) / cand)
-        if not resolved.exists():
-            missing_ev.append(clean_ev)
+        if epic_mod.resolve_evidence_path(ep, cand, repo_root=Path(repo_root)) is None:
+            missing_ev.append(cand)
     if missing_ev:
         defects.append(
             {
@@ -1209,7 +1258,7 @@ def _audit_single_done_card(
             {
                 "code": "stale_evidence",
                 "severity": "high",
-                "message": f"Evidence for {uid} is flagged stale by repository hash/mtime audit.",
+                "message": f"Evidence for {uid} is flagged stale by repository SHA-256 content/path audit.",
             }
         )
 
@@ -1237,11 +1286,20 @@ def skeptic_audit(
     open_bugs: bool | None = None,
     by: str = "skeptic-orchestrator",
     master_policy_path: Path | str | None = None,
+    allow_solo: bool = False,
+    card_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Run Skeptical QA audit over ``done`` cards for fresh evidence, acceptance, and test runs."""
+    """Run Skeptical QA audit over ``done`` cards for fresh evidence, acceptance, test runs, and agent separation."""
     root = Path(repo_root).expanduser().resolve()
     pol = effective_policy(root, master_policy_path=master_policy_path)
-    if not pol["enabled"]:
+    sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
+    skeptic_enabled = bool(
+        pol["enabled"]
+        or allow_solo
+        or sk_cfg.get("enabled", False)
+        or sk_cfg.get("auto_on_done", False)
+    )
+    if not skeptic_enabled:
         return {
             "ok": True,
             "enabled": False,
@@ -1252,6 +1310,8 @@ def skeptic_audit(
             "reopened_cards": [],
             "bug_cards_created": [],
             "escalations": [],
+            "require_different_agent": bool(sk_cfg.get("require_different_agent", False)),
+            "preferred_model": str(sk_cfg.get("preferred_model") or ""),
         }
 
     epics = _resolve_target_epics(root, epic)
@@ -1267,7 +1327,6 @@ def skeptic_audit(
         stale_items = []
     stale_uids = {str(it.get("uid") or "") for it in stale_items if it.get("uid")}
 
-    sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
     do_reopen = sk_cfg.get("reopen_on_defect", True) if reopen_on_defect is None else bool(reopen_on_defect)
     do_bugs = sk_cfg.get("open_bug_on_defect", True) if open_bugs is None else bool(open_bugs)
     skeptic_auth = action_authority(pol, "skeptic_spot_check")
@@ -1283,11 +1342,13 @@ def skeptic_audit(
     for ep in epics:
         cards, _ = epic_mod.load_cards(ep)
         for cid in sorted(cards, key=lambda x: epic_mod.card_sort_key(x)):
+            if card_ids is not None and cid not in card_ids:
+                continue
             card = cards[cid]
             if card.error or card.status != "done" or card.stage in ledger_stages:
                 continue
             audited_count += 1
-            defects = _audit_single_done_card(ep, card, cards, stale_uids, pol)
+            defects = _audit_single_done_card(ep, card, cards, stale_uids, pol, skeptic_by=by)
             if not defects:
                 continue
             defect_summary = "; ".join(d["message"] for d in defects)
@@ -1384,7 +1445,32 @@ def skeptic_audit(
         "reopened_cards": reopened_cards,
         "bug_cards_created": bug_cards_created,
         "escalations": escalations,
+        "require_different_agent": bool(sk_cfg.get("require_different_agent", False)),
+        "preferred_model": str(sk_cfg.get("preferred_model") or ""),
     }
+
+
+def skeptic_audit_card(
+    repo_root: Path | str,
+    epic_obj: epic_mod.Epic,
+    card_id: str,
+    *,
+    by: str | None = None,
+    apply: bool = True,
+    allow_solo: bool = True,
+    open_bugs: bool = False,
+) -> dict[str, Any]:
+    """Run targeted Skeptic QA on a single ``done`` card (used by opt-in ``skeptic.auto_on_done``)."""
+    auditor = (by or "").strip() or "skeptic-auto"
+    return skeptic_audit(
+        repo_root,
+        epic=epic_obj.root,
+        apply=apply,
+        open_bugs=open_bugs,
+        by=auditor,
+        allow_solo=allow_solo,
+        card_ids={card_id},
+    )
 
 
 def _compute_git_blast_radius(repo_root: Path, branch: str | None, worktree: str | None) -> int | None:

@@ -1,5 +1,21 @@
 # Verification
 
+## v1.0.9 verification (Card Evidence SHA-256 Hashing & Legacy Backfill, Solo Opt-In Skeptic QA + Independent-Agent Enforcement & External Input Snapshots)
+
+Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML):
+
+- **Full test suite:** `654 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration).
+  - Adds `7` dedicated regression tests in `tests/test_evidence_hashing_and_skeptic_v109.py` covering:
+    - Post-completion edit, restore, and deletion detection via `evidence_hashes:` SHA-256 digests (`stale --strict`), including directory evidence hashing, direct `new_card(..., status="done")` hashing, and hash clearing on card reopen.
+    - Legacy pre-`v1.0.9` unhashed `done` card warnings (stderr + `--json` `unhashed_warnings`), fail-closed `--require-hashes`, and `epic.py stale --backfill [--dry-run] [--rehash]`.
+    - Solo Skeptic QA default-off behavior, `--solo` on-demand override, opt-in `skeptic.auto_on_done: true` reopening corner-cut cards (`SkepticQaError`), `skeptic.require_different_agent: true` (`self_audit_not_allowed` + `preferred_model` guidance), and Master Policy monotonic clamping.
+    - External non-repo input snapshots (`epic.py snapshot --stdin|--from-file --format json|md|text|raw --card <ID>`) invalidating dependent `done` cards via `stale --strict` whenever a new snapshot changes content bytes.
+  - Updated `tests/test_fast_stale_and_chat_root.py::test_fast_scan_repo_stale_evidence_50_epics_no_snapshot` to assert that mutating `evidence/proof.md` on `EPIC_030_TST/S1-01` now triggers both the audit claim binding AND card SHA-256 hash mismatch.
+- **Static AST, Lean export sync & strict CLI checks:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict` (reporting 0 stale items + legacy unhashed warning), and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`. `framework/epic.py doctor --no-global --strict` verified 0 errors (and 0 warnings once `~/.eos/trusted/` is upgraded via `scripts/install_global.py --upgrade`).
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.8 verification (Present-First Auto-Follow Focus, Progress Map Ordering & `Jump to Now`, Kanban `Recently Added` & Custom Streams CRUD, Pill Overflow Fix & Zero-Occlusion Floating Chat FAB)
 
 Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Node.js v24.12.0, Headless Chrome Playwright `1440×900 @2x`):
