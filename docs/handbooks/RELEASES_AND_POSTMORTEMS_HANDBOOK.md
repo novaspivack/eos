@@ -1,101 +1,123 @@
 # EOS Releases & Incident Postmortems Handbook
 
-**Git-native release engineering (`REL-*`), mandatory pre-release gates, auto-generated changelogs, and blameless incident postmortems (`INC-*`) via `modules/releases/`.**
-
----
+This handbook covers Git-native release engineering (`REL-*`), mandatory pre-release safety gates, automated changelog generation, and blameless incident postmortems (`INC-*`) using the optional `releases` module. It is written for maintainers and release leads who want repeatable release readiness checks directly inside Git.
 
 ## Table of Contents
 
 1. [Overview & Installation](#1-overview--installation)
-2. [Stages & Typed `CARD_SCHEMA`](#2-stages--typed-card_schema)
+2. [Stages & Typed Card Schema](#2-stages--typed-card-schema)
 3. [Pre-Release Gate Enforcement](#3-pre-release-gate-enforcement)
 4. [CLI Workflow (`epic.py rel ...`)](#4-cli-workflow-epicpy-rel-)
 5. [Blameless Postmortems (`INC-*`)](#5-blameless-postmortems-inc-)
 6. [Relationship to Core `epic.py release`](#6-relationship-to-core-epicpy-release)
+7. [Related Documentation](#7-related-documentation)
 
 ---
 
 ## 1. Overview & Installation
 
-Enable `modules/releases/` in repositories that manage versioned releases, release checklists, or production incident tracking:
+Software releases often fail because critical checks — open P0 bugs, active outages, unresolved blockers, or missing rollback steps — live in scattered chat messages instead of the repository itself. The opt-in `releases` module turns release readiness and post-incident learning into strict, versioned EOS cards.
+
+Enable `modules/releases/` only in repositories that cut versioned releases, enforce pre-release checklists, or track production incidents:
 
 ```sh
-python scripts/install.py --destination /path/to/repo --upgrade --with-module releases
+# Install or upgrade an existing EOS repository with the releases module enabled
+python3 scripts/install.py --destination /path/to/repo --upgrade --with-module releases
 ```
 
-This copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/eos_repo_config.yaml`, enables `REL` and `INC` card stages, and registers `epic.py rel ...` plus `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the EOS Dashboard).
+Enabling `releases` copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/eos_repo_config.yaml`, activates the `REL` and `INC` card stages, and registers `epic.py rel ...` alongside `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the EOS Dashboard).
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
-## 2. Stages & Typed `CARD_SCHEMA`
+## 2. Stages & Typed Card Schema
 
-- **`REL-*` cards** track release readiness, target tags, gates, and rollback procedures.
-- **`INC-*` cards** track production or operational incidents, severity (`SEV0`–`SEV3`), root-cause linkage, and preventive action items.
+The `releases` module introduces two dedicated card stages so release trains and incident records validate strictly without cluttering everyday engineering stages (`S1`–`S7`):
+
+- **`REL-*` cards:** Track release readiness, target Git tags, verification gates, and explicit rollback instructions.
+- **`INC-*` cards:** Track production or operational incidents, severity (`SEV0`–`SEV3`), root-cause linkage, and preventive action items.
+
+### Typed Release & Incident Front-Matter Fields
 
 | Field | Type | Used On | Purpose |
 | :--- | :--- | :--- | :--- |
-| `release_tag` | `str` | `REL` | Target Git tag (e.g. `v1.0.0`) |
+| `release_tag` | `str` | `REL` | Target Git tag (e.g., `v1.0.0`) |
 | `previous_tag` | `str` | `REL` | Prior Git tag for changelog diffing |
-| `release_gates` | `list[str]` | `REL` | Required verification gates (`ci_green`, `security_scan`, etc.) |
-| `rollback_plan` | `str` | `REL` | Explicit rollback steps (mandatory before `REL-*` can be `done`) |
-| `incident_severity` | `enum:SEV0,SEV1,SEV2,SEV3` | `INC` | Severity classification (`SEV0`/`SEV1` block releases) |
+| `release_gates` | `list[str]` | `REL` | Required verification gates (e.g., `ci_green`, `security_scan`, `migration_tested`) |
+| `rollback_plan` | `str` | `REL` | Explicit rollback steps (mandatory before `REL-*` can be marked `done`) |
+| `incident_severity` | `enum:SEV0,SEV1,SEV2,SEV3` | `INC` | Severity classification (`SEV0` and `SEV1` block releases) |
 | `root_cause_card` | `str` | `INC` | Linked `BUG-*` or work card ID (`EPIC_ID/CARD_ID` supported) |
 | `action_items` | `list[str]` | `INC` | Concrete preventive follow-on tasks |
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 3. Pre-Release Gate Enforcement
 
-`epic.py validate` (and `epic.py rel gate-check <REL-ID>`) blocks marking a `REL-*` card `done` whenever any of the following blockers exist:
+Instead of relying on memory before tagging a release, EOS enforces mechanical release blockers automatically. Both `epic.py validate` and `epic.py rel gate-check <REL-ID>` block marking a `REL-*` card `done` whenever any of the following blockers exist:
 
-1. **Unresolved `depends_on`:** Any dependency card in `depends_on` is missing or not in `done`/`dropped`.
-2. **Open `P0`/`P1` Bugs:** Any open `BUG-*` card in the epic or repository has `severity: P0` or `P1`.
-3. **Open `SEV0`/`SEV1` Incidents:** Any open `INC-*` card in the epic or repository has `incident_severity: SEV0` or `SEV1`.
-4. **Missing `rollback_plan`:** `rollback_plan` is missing or blank.
+| Release Blocker | Enforcement Rule |
+| :--- | :--- |
+| **Unresolved `depends_on`** | Any dependency card in `depends_on` is missing or not in `done` or `dropped` |
+| **Open `P0`/`P1` Bugs** | Any open `BUG-*` card in the epic or repository has `severity: P0` or `P1` |
+| **Open `SEV0`/`SEV1` Incidents** | Any open `INC-*` card in the epic or repository has `incident_severity: SEV0` or `SEV1` |
+| **Missing `rollback_plan`** | `rollback_plan` is missing or blank on the `REL-*` card |
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 4. CLI Workflow (`epic.py rel ...`)
 
+Use `epic.py rel` commands to verify release gates before tagging, generate structured release notes from completed work, and validate the release epic strictly.
+
 ```sh
-# 1. Run mandatory gate checks on REL-01 (exit 0 when ready, exit 1 when blocked)
-python eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL
+# 1. Run mandatory gate checks on REL-01 (exits 0 when ready, 1 when blocked)
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL
 
 # 2. Generate a structured CHANGELOG.md draft from done cards and decisions since v0.9.0
-python eos/epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md
+python3 eos/epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md
 
-# 3. Validate the epic strictly before cutting the tag
-python eos/epic.py validate --strict --epic specs/EPIC_002_REL
+# 3. Validate the epic strictly before cutting the Git tag
+python3 eos/epic.py validate --strict --epic specs/EPIC_002_REL
 ```
 
-`rel draft --tag <vX.Y.Z> --since <prev_tag>` inspects Git changes since `<prev_tag>` (plus local working-tree updates), groups `done` cards by category (`Features & Engineering`, `Bug Fixes`, `Incidents & Hardening`, `Experiments`, `Release Tracking`), and appends matching `DECISIONS.md` rulings.
+`rel draft --tag <vX.Y.Z> --since <prev_tag>` inspects Git changes since `<prev_tag>` (plus local working-tree updates), groups `done` cards by category (**Features & Engineering**, **Bug Fixes**, **Incidents & Hardening**, **Experiments**, **Release Tracking**), and appends matching `DECISIONS.md` rulings.
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 5. Blameless Postmortems (`INC-*`)
 
-When closing an `INC-*` card as `done`, `epic.py validate` requires either `root_cause_card` or a non-empty `action_items` list. Generate a Markdown postmortem directly from the card's `Scope`, `History`, `Key facts`, `root_cause_card`, and `action_items`:
+Every incident should produce durable institutional memory rather than a forgotten chat thread. When closing an `INC-*` card as `done`, `epic.py validate` requires either a linked `root_cause_card` or a non-empty `action_items` list so preventive work is never dropped.
+
+Generate a clean, blameless Markdown postmortem report directly from the card's `Scope`, `History`, `Key facts`, `root_cause_card`, and `action_items`:
 
 ```sh
-python eos/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL --out docs/postmortems/INC-01.md
+# Render a structured postmortem document from INC-01
+python3 eos/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL --out docs/postmortems/INC-01.md
 ```
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 6. Relationship to Core `epic.py release`
 
-Core EOS already uses `epic.py release <CARD_ID>` to atomically release a claimed agent lock on a work card. To preserve 100% backward compatibility with core `epic.py release`, release-engineering commands live under `epic.py rel` (`draft`, `gate-check`, `postmortem`).
+Core EOS already uses `epic.py release <CARD_ID>` to atomically release a claimed agent lock on a work card. To preserve 100% backward compatibility with core `epic.py release`, all release-engineering commands live under the `epic.py rel` namespace (`draft`, `gate-check`, `postmortem`).
+
+[↑ Back to Top](#table-of-contents)
 
 ---
 
-**Related Documentation:** [Modules README](../../modules/README.md) · [Incident and Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)
+## 7. Related Documentation
+
+- **[Modules Overview](../../modules/README.md)** · **[Releases Module Rules](../../modules/releases/RELEASES_RULES.md)**
+- **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stalled agent locks, collisions, and security gate failures.
+- **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How optional EOS modules integrate with core validation and CLI subcommands.
+- **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)** · **[Security Model](../../SECURITY.md)**
+
+[↑ Back to Top](#table-of-contents)

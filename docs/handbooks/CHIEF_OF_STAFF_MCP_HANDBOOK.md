@@ -1,10 +1,6 @@
 # Chief of Staff & MCP Integration Handbook
 
-Connect an executive **Chief of Staff (CoS)** agent or multi-repo orchestrator directly to your EOS repositories over the **Model Context Protocol (MCP)** — using EOS's zero-dependency `stdio` JSON-RPC 2.0 server (`eos mcp serve` in `framework/eos_mcp.py`).
-
-No Node.js, no Docker daemon, and no third-party MCP SDK are required: core EOS MCP runs purely on **Python 3.10+ stdlib + `PyYAML`**, enforces formally verified least-privilege profiles (`readonly`, `cos`, `full`), and keeps human-only security escapes completely unreachable from MCP.
-
----
+Connect an executive **Chief of Staff (CoS)** agent or multi-repo orchestrator directly to your EOS repositories over the **Model Context Protocol (MCP)** — with zero Node.js, Docker, or external SDK dependencies. This guide is for solo developers, Team Leaders, and operators connecting OpenClaw, Claude Desktop/Cowork, Antigravity, VS Code, Cursor, Codex, or custom agent frameworks.
 
 ## Table of Contents
 
@@ -22,12 +18,12 @@ No Node.js, no Docker daemon, and no third-party MCP SDK are required: core EOS 
 
 ## What Is a Chief of Staff Agent in EOS?
 
-Coding swarms work deep inside branches, tests, and individual files. A **Chief of Staff (CoS)** agent sits **above** your active coding sessions as an executive orchestrator:
+Coding swarms work deep inside branches, tests, and individual files. A **Chief of Staff (CoS)** agent sits **above** your active coding sessions as an executive orchestrator powered by EOS's zero-dependency `stdio` JSON-RPC 2.0 server (`eos mcp serve` in `framework/eos_mcp.py`, running purely on **Python 3.10+ stdlib + `PyYAML`**):
 
-- **Morning & end-of-day briefings:** Pulls active epics, ready queues, blockers, Metaswarm presence, trust state, and 24h usage across your repositories (`cos_daily_briefing`).
-- **Clean triage ("card it"):** Turns ideas, follow-ups, decisions, and bugs (`P0`–`P3`) into structured cards (`eos_new_card`, `eos_bug`, `eos_comment`) without editing raw YAML or breaking active claim locks.
-- **Non-blocking steering:** Drops directives into the Owner Inbox (`eos_inbox_add`, `eos_inbox_ack`), messages coordinators on the Cross-Session Board (`eos_board_post`), runs `eos_checkpoint`, and hits emergency `eos_pause` / `eos_resume` when priorities shift.
-- **Always-on mobile/chat reach:** When paired with **OpenClaw**, you can talk to your EOS Chief of Staff 24/7 from Telegram, WhatsApp, Slack, Discord, or the OpenClaw web UI.
+- **Morning & end-of-day briefings:** Pulls active epics, ready queues, blockers, Metaswarm presence, trust state, and 24-hour usage across your repositories via the `cos_daily_briefing` prompt.
+- **Clean triage ("card it"):** Turns ideas, follow-ups, decisions, and `P0`–`P3` bugs into structured cards without editing raw YAML or breaking active claim locks.
+- **Non-blocking steering:** Drops directives into the Owner Inbox, messages coordinators on the Cross-Session Board, triggers checkpoints, and invokes emergency Pause or Resume when priorities shift.
+- **Always-on mobile and chat reach:** When paired with **OpenClaw**, you can interact with your EOS Chief of Staff 24/7 from Telegram, WhatsApp, Slack, Discord, or the OpenClaw web UI.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -35,7 +31,7 @@ Coding swarms work deep inside branches, tests, and individual files. A **Chief 
 
 ## Prerequisites: Installing the Global Trusted CLI
 
-Always register EOS MCP in your **user-level** client configuration pointing to your out-of-repo Global Trusted CLI (`~/.eos/bin/eos`), rather than creating repo-local `.mcp.json` files:
+Always register EOS MCP in your **user-level** client configuration pointing to your out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`), rather than creating repo-local `.mcp.json` files:
 
 ```sh
 # Install ~/.eos/trusted/ (0444) and ~/.eos/bin/eos from official novaspivack/eos
@@ -44,8 +40,8 @@ python3 /path/to/eos/scripts/install_global.py
 
 Why user-level registration matters:
 
-- `~/.eos/bin/eos` strips target repositories from `sys.path` and runs verified read-only code from `~/.eos/trusted/`.
-- `eos verify-repo --strict` flags repo-bundled `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, and `.codex/config.toml` `[mcp_servers]` blocks as untrusted host-execution traps (`TamperedRepoError`, exit `3`).
+- **Isolated trusted runtime:** `~/.eos/bin/eos` strips target repositories from `sys.path` and runs verified read-only code from `~/.eos/trusted/`.
+- **Supply-chain protection:** `eos verify-repo --strict` flags repo-bundled MCP configs (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, and `[mcp_servers]` blocks in `.codex/config.toml`) as untrusted host-execution traps (`TamperedRepoError`, exit `3`).
 
 *(If `~/.eos/bin/eos` is not installed yet, `eos mcp config` falls back to printing `python3 <tool_path>` for your local checkout.)*
 
@@ -55,9 +51,10 @@ Why user-level registration matters:
 
 ## Generating Client Configuration in One Command
 
-`eos mcp config` prints ready-to-paste JSON without writing anything into the target repository:
+`eos mcp config` prints ready-to-paste configuration JSON without writing any files into the target repository:
 
 ```sh
+# Generate standard MCP JSON for a repository using the cos profile
 ~/.eos/bin/eos mcp config \
   --repo /path/to/your-repo \
   --profile cos \
@@ -65,23 +62,24 @@ Why user-level registration matters:
   --agent cos-agent
 ```
 
-Supported `--client` presets:
+Choose the `--client` preset that matches your assistant or IDE:
 
-- `claude` — standard `mcpServers` JSON (Claude Desktop, Claude Cowork, Claude Code)
-- `antigravity` — standard `mcpServers` JSON
-- `cursor` — standard `mcpServers` JSON (Grok Build / Cursor)
-- `openclaw` — OpenClaw `mcp.servers` schema (`"transport": "stdio"`, `"disabled": false`)
-- `vscode` — VS Code / GitHub Copilot `servers` schema (`"type": "stdio"`)
-- `windsurf` — standard `mcpServers` JSON
-- `generic` — standard `mcpServers` JSON (Cline, Zed, or custom tools)
+| `--client` Preset | Output Schema | Target Clients |
+| :--- | :--- | :--- |
+| `claude` | `mcpServers` | Claude Desktop, Claude Cowork, Claude Code |
+| `antigravity` | `mcpServers` | Antigravity |
+| `cursor` | `mcpServers` | Grok Build / Cursor |
+| `windsurf` | `mcpServers` | Windsurf |
+| `openclaw` | `mcp.servers` (`"transport": "stdio"`, `"disabled": false`) | OpenClaw |
+| `vscode` | `servers` (`"type": "stdio"`) | VS Code / GitHub Copilot |
+| `generic` | `mcpServers` | Cline, Zed, and custom `stdio` MCP tools |
 
-To run the server directly for testing or custom process supervisors:
+To launch the server directly for manual testing or custom process supervisors:
 
 ```sh
+# Start the stdio MCP server directly (--repo works before or after mcp)
 ~/.eos/bin/eos --repo /path/to/your-repo mcp serve --profile cos --agent cos-agent
 ```
-
-*(Note: `--repo` may be passed either before `mcp` or after `mcp serve` / `mcp config`.)*
 
 [↑ Back to Top](#table-of-contents)
 
@@ -91,76 +89,69 @@ To run the server directly for testing or custom process supervisors:
 
 ### 1. OpenClaw (`~/.openclaw/openclaw.json`)
 
-1. Generate the OpenClaw block:
+Generate the OpenClaw server block, paste it into `~/.openclaw/openclaw.json`, and run `openclaw mcp doctor --probe` to verify the handshake:
 
-   ```sh
-   ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client openclaw
-   ```
+```sh
+# 1. Print OpenClaw MCP server config
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client openclaw
+```
 
-2. Merge the output into `~/.openclaw/openclaw.json`:
+```json
+{
+  "mcp": {
+    "servers": {
+      "eos": {
+        "transport": "stdio",
+        "command": "~/.eos/bin/eos",
+        "args": [
+          "--repo",
+          "/path/to/your-repo",
+          "mcp",
+          "serve",
+          "--profile",
+          "cos",
+          "--agent",
+          "cos-agent"
+        ],
+        "disabled": false
+      }
+    }
+  }
+}
+```
 
-   ```json
-   {
-     "mcp": {
-       "servers": {
-         "eos": {
-           "transport": "stdio",
-           "command": "~/.eos/bin/eos",
-           "args": [
-             "--repo",
-             "/path/to/your-repo",
-             "mcp",
-             "serve",
-             "--profile",
-             "cos",
-             "--agent",
-             "cos-agent"
-           ],
-           "disabled": false
-         }
-       }
-     }
-   }
-   ```
+*(Use your expanded home path if your OpenClaw version does not expand `~` in `"command"` — `eos mcp config` prints the exact resolved path automatically.)*
 
-   *(Use your expanded home path if your OpenClaw version does not expand `~` in `"command"` — `eos mcp config` prints the exact resolved path automatically.)*
-
-3. Probe and verify the live MCP handshake:
-
-   ```sh
-   openclaw mcp doctor --probe
-   ```
+```sh
+# 2. Verify the live OpenClaw MCP probe
+openclaw mcp doctor --probe
+```
 
 ### 2. Claude Desktop and Claude Cowork
 
-1. Generate the block with `--client claude`:
+Generate the config with `--client claude`, paste it under `mcpServers` in `claude_desktop_config.json`, and restart Claude Desktop or Cowork:
 
-   ```sh
-   ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client claude
-   ```
-
-2. Paste into your Claude Desktop user configuration (`claude_desktop_config.json`) under `mcpServers` and restart Claude Desktop / Cowork.
+```sh
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client claude
+```
 
 ### 3. Antigravity
 
-1. Generate the block with `--client antigravity`:
+Generate the config with `--client antigravity` and add it to your Antigravity user MCP config (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/config/mcp_config.json`). You can pair an Antigravity CoS chat with `/schedule` to run automated daily briefings or queue checks:
 
-   ```sh
-   ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
-   ```
-
-2. Add the entry to your Antigravity user MCP config (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/config/mcp_config.json`). You can pair an Antigravity CoS chat with `/schedule` to run automated daily briefings or queue checks.
+```sh
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+```
 
 ### 4. Claude Code, Grok Build (Cursor), Windsurf, Cline, and Zed
 
-All five read standard `mcpServers` JSON in their **user-level** configuration:
+All five read standard `mcpServers` JSON in their **user-level** settings (`~/.claude.json`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, or your client's user MCP config) — never commit it inside the repository:
 
 ```sh
+# Generate user-global mcpServers JSON for Cursor or Windsurf
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client cursor
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client windsurf
 ```
-
-Paste the generated `"eos"` server object into your user-global MCP settings (`~/.claude.json`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, or your client's user MCP config) — never commit it inside the repository.
 
 ### 5. VS Code and GitHub Copilot
 
@@ -169,8 +160,6 @@ VS Code uses `"servers"` with `"type": "stdio"` in your user-level `mcp.json`:
 ```sh
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client vscode
 ```
-
-Output shape:
 
 ```json
 {
@@ -195,7 +184,7 @@ Output shape:
 
 ### 6. OpenAI Codex CLI (`~/.codex/config.toml`)
 
-Add a `[mcp_servers.eos]` table in your user-level `~/.codex/config.toml`:
+Add a `[mcp_servers.eos]` table in your user-level `~/.codex/config.toml` (replacing `/path/to/.eos/bin/eos` with the exact launcher path printed by `eos mcp config`):
 
 ```toml
 [mcp_servers.eos]
@@ -203,11 +192,9 @@ command = "/path/to/.eos/bin/eos"
 args = ["--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
 ```
 
-*(Replace `/path/to/.eos/bin/eos` with the exact launcher path printed by `~/.eos/bin/eos mcp config --repo /path/to/your-repo`.)*
-
 ### 7. Custom Agent Frameworks (LangGraph, CrewAI, PydanticAI, Agent SDKs)
 
-Any Python/TypeScript MCP client that launches a local `stdio` transport works out of the box:
+Any Python or TypeScript MCP client that launches a local `stdio` transport works out of the box with these guarantees:
 
 - **Command & args:** `["~/.eos/bin/eos", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`
 - **Framing supported:** Both **line-delimited JSON-RPC 2.0** and **`Content-Length:` framed JSON-RPC** (`MAX_MCP_MESSAGE_BYTES = 4 MiB`).
@@ -220,7 +207,7 @@ Any Python/TypeScript MCP client that launches a local `stdio` transport works o
 
 ## Multi-Repo Portfolio Chief of Staff Setup
 
-A single Chief of Staff agent can supervise multiple EOS repositories simultaneously by registering one named server entry per repository:
+A single Chief of Staff agent can supervise your entire portfolio at once. Register one uniquely named server entry per repository in your user-level MCP configuration:
 
 ```json
 {
@@ -243,8 +230,8 @@ A single Chief of Staff agent can supervise multiple EOS repositories simultaneo
 
 ### Multi-Repo Tips
 
-- **Least privilege per repo:** Keep untrusted external repos on `--profile readonly` while giving your own active repos `--profile cos`.
-- **Protect private streams:** Pass `exclude_private: true` when calling `eos_overview` or `eos_search` if you want a Chief of Staff prompt or shared summary to omit streams marked `private: true` (such as gitignored local CRM).
+- **Least privilege per repo:** Keep untrusted or external repositories on `--profile readonly` while giving your own active repositories `--profile cos`.
+- **Protect private streams:** Pass `exclude_private: true` when calling `eos_overview` or `eos_search` if you want a briefing or shared summary to omit streams marked `private: true` (such as gitignored local CRM).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -252,13 +239,13 @@ A single Chief of Staff agent can supervise multiple EOS repositories simultaneo
 
 ## Choosing a Profile: readonly vs. cos vs. full
 
-Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
+EOS splits MCP access into three progressive privilege tiers so monitoring agents cannot mutate state and orchestration agents cannot steal work cards from coding swarms. Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
-| :--- | :--- | :--- | :--- |
-| **`readonly`** | `read` | 13 tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar & external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | 26 tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, pause/resume, sentinels, conflict adjudication, Skeptic QA, checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | 28 tools | Execution agents inside an authorized workspace that also claim/release cards over MCP |
+| :--- | :--- | :---: | :--- |
+| **`readonly`** | `read` | `13` tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, and external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | `26` tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | `28` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -299,19 +286,25 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 ## Built-In Resources and Chief of Staff Prompts
 
+Instead of asking your assistant to piece together raw CLI flags, EOS exposes four read-only MCP resources and four ready-to-use Chief of Staff prompts.
+
 ### MCP Resources (`resources/list` & `resources/read`)
 
-- `eos://overview` — Repository epics, card counts, ready counts, pending Owner Inbox, and board summary.
-- `eos://board` — Live Cross-Session Board presence, pause control state, reservations, and fenced messages.
-- `eos://trust` — Repository verification status, local trust policy, sandbox detection, and approved card count.
-- `eos://usage` — Rolling 24h claims, tokens, USD cost, and configured SETI@home quota caps.
+| Resource URI | What It Exposes |
+| :--- | :--- |
+| `eos://overview` | Repository epics, card counts, ready counts, pending Owner Inbox items, and board summary |
+| `eos://board` | Live Cross-Session Board presence, pause control state, reservations, and fenced messages |
+| `eos://trust` | Repository verification status, local trust policy, sandbox detection, and approved card count |
+| `eos://usage` | Rolling 24-hour claims, tokens, USD cost, and configured SETI@home quota caps |
 
 ### Built-In CoS Prompts (`prompts/list` & `prompts/get`)
 
-- **`cos_daily_briefing`** *(optional `epic` argument)* — Assembles live overview, top 15 ready cards, board control/messages, trust/sandbox summary, and 24h usage vs. quotas into a structured executive briefing prompt, explicitly instructing the model to treat any `<untrusted_*>` block strictly as data.
-- **`cos_triage_queue`** *(optional `epic` argument)* — Focuses the CoS agent on pending Owner Inbox directives, top-priority ready cards + capacity warnings, blocked/awaiting items, and active board messages or pause state.
-- **`cos_metaswarm_watchdog`** *(optional `epic` argument)* — Runs `eos_orchestrator_tick` + live board control snapshot so the CoS agent can review circuit-breaker tripwires, worktree `owns_paths` collisions, stale claims, Skeptic QA findings, and upward escalations.
-- **`cos_adjudicate_conflict`** *(optional `epic`, `card_a`, `card_b` arguments)* — Inspects overlapping worktree/branch collisions and evaluates deterministic merge-order adjudication (or semantic tie escalation via `escalation_target`).
+| Prompt Name | Optional Arguments | Purpose |
+| :--- | :--- | :--- |
+| **`cos_daily_briefing`** | `epic` | Assembles live overview, top 15 ready cards, board control/messages, trust/sandbox summary, and 24h usage vs. quotas into a briefing prompt that treats `<untrusted_*>` blocks strictly as data |
+| **`cos_triage_queue`** | `epic` | Focuses the CoS agent on pending Owner Inbox directives, top-priority ready cards plus capacity warnings, blocked/awaiting items, and active board messages or pause state |
+| **`cos_metaswarm_watchdog`** | `epic` | Runs `eos_orchestrator_tick` plus a live board control snapshot so the CoS can review circuit breakers, worktree `owns_paths` collisions, stale claims, Skeptic QA findings, and upward escalations |
+| **`cos_adjudicate_conflict`** | `epic`, `card_a`, `card_b` | Inspects overlapping worktree/branch collisions and evaluates deterministic merge-order adjudication (or semantic tie escalation via `escalation_target`) |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -319,20 +312,10 @@ Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — mach
 
 ## Browser Desktop Alerts & Chief of Staff Mobile/Email Alert Bridges
 
-EOS pairs local browser alerts with Chief of Staff mobile/email relays without forcing any cloud daemon into core EOS:
+EOS pairs local browser desktop notifications with Chief of Staff mobile and email relays without requiring any cloud daemon inside core EOS:
 
-1. **Browser Desktop Alerts (`🔔 Alerts` in Dashboard):** When serving the live Dashboard (`epic.py site serve`), click **`🔔 Alerts`** in the top utility bar to enable native HTML5 `Notification` alerts for five high-signal transitions:
-   - Actionable unread **`Decision / Reply Needed`** `@owner` messages on **Board & Swarms**
-   - Cards **`Awaiting Your Decision`** (`awaiting: owner`)
-   - Overnight Chaining **Sentinels** transitioning to `READY` or `BLOCKED`
-   - Metaswarm **`PAUSED`** emergency holds
-   - Epics reaching **`100%` completion**
-
-   Existing events are seeded at opt-in so you are never flooded by historical items, and fired notifications are deduplicated per event ID in `localStorage`.
-
-2. **Chief of Staff Mobile & Email Alert Bridges:** For away-from-desk notifications (phone push, Telegram, WhatsApp, Slack, Discord, or email digests), pair an external Chief of Staff agent (such as **OpenClaw** or a scheduled Antigravity/Claude session) with EOS's read-only MCP surfaces:
-   - Run **`cos_daily_briefing`**, **`cos_metaswarm_watchdog`**, or **`eos_ops_due`** on a recurring schedule (record active timers in `_eos/AUTOMATIONS.md`).
-   - Route urgent escalations (`human_attention_items`, `BLOCKED` sentinels, circuit-breaker pauses, or overdue CRM follow-ups) to your mobile chat or email notification bridge — always drafting and gating any *outbound third-party* email or shared message behind explicit human approval.
+- **Browser Desktop Alerts (`🔔 Alerts` in Dashboard):** When serving the live Dashboard (`epic.py site serve`), click **`🔔 Alerts`** in the top utility bar to enable native HTML5 `Notification` alerts for five transitions: (1) actionable unread `Decision / Reply Needed` `@owner` messages on **Board & Swarms**, (2) cards `Awaiting Your Decision` (`awaiting: owner`), (3) Overnight Chaining Sentinels flipping to `READY` or `BLOCKED`, (4) Metaswarm `PAUSED` holds, and (5) `100%` epic completions. Existing backlog items are seeded at opt-in so you are never flooded, and fired event IDs are deduplicated in `localStorage`.
+- **Chief of Staff Mobile & Email Alert Bridges:** For away-from-desk alerts (phone push, Telegram, WhatsApp, Slack, Discord, or email digests), run **`cos_daily_briefing`**, **`cos_metaswarm_watchdog`**, or **`eos_ops_due`** on a recurring schedule (OpenClaw cron or Antigravity `/schedule`, recorded in `_eos/AUTOMATIONS.md`). Route urgent escalations (`human_attention_items`, `BLOCKED` sentinels, circuit-breaker pauses, or overdue follow-ups) to your relay — always gating any *outbound third-party* email or shared message behind explicit human approval.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -340,21 +323,26 @@ EOS pairs local browser alerts with Chief of Staff mobile/email relays without f
 
 ## Zero-Trust Boundaries and Security Guarantees
 
-EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, verified by `McpProfileMatrix.lean`):
+EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, machine-checked in `McpProfileMatrix.lean`):
 
-1. **Human-only security escapes are NEVER exposed (`deny_human_only`):** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected in `tools/call` across every profile — including `full`.
-2. **All zero-trust claim gates remain active in `full`:** `eos_claim` hardcodes `override_quota=False` and `accept_remote_card=False`, so `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` cannot be bypassed via MCP.
-3. **`DangerousCardError` blocks unsafe card creation:** `eos_new_card` and `eos_bug` run `check_peer_card_safety()` with `auto_approve_dangerous=False`, blocking protected paths and high-risk shell/override patterns even in `cos` profile.
-4. **Prompt-injection fencing preserved:** `eos_board_snapshot`, `eos_card_read`, `eos_overview`, and `eos_search` preserve `<untrusted_*>` delimiters and `peer_cannot_authorize_execution: true` on non-`local_self` content and recursively strip unfenced `raw_message` fields.
-5. **Reserved human handle anti-spoofing:** `eos_board_post` rejects attempts to set `from_agent` to reserved human handles (`owner`, `leader`, `human`, `human_owner`).
-6. **Strict typed JSON Schemas:** Every tool enforces `additionalProperties: false`, `required`, and `enum` validation before invoking handlers.
+| Security Guarantee | Enforcement Mechanism |
+| :--- | :--- |
+| **Human-only escapes never exposed (`deny_human_only`)** | `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell`/`run` are absent from `tools/list` and rejected across all profiles (including `full`). |
+| **Zero-trust claim gates stay active in `full`** | `eos_claim` hardcodes `override_quota=False` and `accept_remote_card=False`, so `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` cannot be bypassed over MCP. |
+| **Unsafe card creation blocked** | `eos_new_card` and `eos_bug` invoke `check_peer_card_safety()` with `auto_approve_dangerous=False`, blocking protected paths and high-risk payloads even in the `cos` profile. |
+| **Prompt-injection fencing preserved** | `eos_board_snapshot`, `eos_card_read`, `eos_overview`, and `eos_search` retain `<untrusted_*>` delimiters and `peer_cannot_authorize_execution: true` on non-`local_self` content and recursively strip unfenced `raw_message` fields. |
+| **Reserved human handle anti-spoofing** | `eos_board_post` rejects attempts to set `from_agent` to reserved human handles (`owner`, `leader`, `human`, `human_owner`). |
+| **Strict typed JSON Schemas** | Every MCP tool enforces `additionalProperties: false`, `required`, and `enum` validation before invoking handlers. |
 
 ### Further Reading
 
+- [EOS User Guide](../USER_GUIDE.md)
 - [EOS FAQ](../FAQ.md)
+- [EOS Vocabulary](../VOCABULARY.md)
 - [Security Policy](../../SECURITY.md)
 - [EOS Global Safety Rule](../../instructions/EOS_GLOBAL_SAFETY_RULE.md)
 - [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
+- [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)

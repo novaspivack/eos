@@ -1,14 +1,6 @@
 # EOS Research and Theory Handbook
 
-**Using EOS and the optional `theory` module for scientific research, mathematics, formal proofs, simulations, and long-horizon theory programmes.**
-
-Research programmes fail in ways that regular software projects do not. A promising hypothesis turns out to rest on an edge case; a counterexample refutes an earlier lemma three weeks later; a simulation script changes silently after a figure was written; or an AI agent confuses *"I finished running the notebook"* (`status: done`) with *"the theorem is true."*
-
-**EOS (Epic Operating System)** solves this with plain Git-versioned Markdown and YAML files — zero external databases, zero SaaS lock-in, and zero required LLM API keys. When you enable the opt-in **`theory` module**, EOS adds structured homes for hypotheses, open questions, notes, derivations, proofs, refutations, and findings, validates five typed reasoning relations across epics, binds proof/derivation sections by SHA-256 hash, and surfaces live review signals in both the CLI and the Dashboard **Reasoning** and **Knowledge Graph** views.
-
-> **New to EOS?** Start with the [Quick Start](../../QUICKSTART.md), [Vocabulary](../VOCABULARY.md), and [User Guide](../USER_GUIDE.md). For general non-code knowledge bases, see the [Knowledge Base and Non-Code Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md).
-
----
+This handbook explains how to use EOS and the optional `theory` module for scientific research, mathematics, formal proofs, simulations, and long-horizon theory programmes. It is written for principal investigators, computational scientists, and multi-agent research teams tracking hypotheses, derivations, refutations, and evidence hashes in Git.
 
 ## Table of Contents
 
@@ -22,19 +14,24 @@ Research programmes fail in ways that regular software projects do not. A promis
 8. [Coordinating Multi-Agent Research Epics Safely](#8-coordinating-multi-agent-research-epics-safely)
 9. [Copy-Paste Templates and Stream Configuration](#9-copy-paste-templates-and-stream-configuration)
 10. [Honest Operational Boundaries](#10-honest-operational-boundaries)
+11. [Related Documentation](#11-related-documentation)
 
 ---
 
 ## 1. Core Principle: Workflow Receipts Are Not Scientific Truth
 
+Research programmes fail in ways that regular software projects do not. A promising hypothesis turns out to rest on an edge case, a counterexample refutes an earlier lemma three weeks later, or an AI agent confuses *"I finished running the notebook"* (`status: done`) with *"the theorem is true."*
+
+With the opt-in **`theory` module**, EOS stores hypotheses, open questions, notes, derivations, proofs, refutations, and findings in plain Git-tracked files — zero databases and zero vendor lock-in. It validates five typed reasoning relations across epics, binds argument sections by SHA-256 hash, and surfaces review signals in both the CLI and Dashboard.
+
+> **New to EOS?** Start with the [Quick Start](../../QUICKSTART.md), [Vocabulary](../VOCABULARY.md), and [User Guide](../USER_GUIDE.md). For general non-code knowledge bases, see the [Knowledge Base and Non-Code Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md).
+
 Before creating a single hypothesis or claim, internalize the non-negotiable boundary enforced across [`modules/theory/THEORY_RULES.md`](../../modules/theory/THEORY_RULES.md) and [`framework/audit_state.py`](../../framework/audit_state.py):
 
-- **A card's `status: done` means the work item finished — not that a conjecture was proved.**
-- **A card's `status: dropped` means the task was abandoned — not that the claim was refuted.**
+- **A card's `status: done` means the work item finished** — not that a conjecture was proved.
+- **A card's `status: dropped` means the task was abandoned** — not that the claim was refuted.
 - **Scientific verdicts (`established`, `conditional`, `open`, `refuted`, `superseded`) live only in `_eos/audit/claims.yaml`**, bound by SHA-256 hash to the exact Markdown section carrying the argument.
-- **Derived relation states (`refuted`, `superseded`, `contested`, `undermined`, `stale_premise`, `live`) are review signals, never automated proofs or refutations.** When an upstream premise changes or falls, EOS flags every downstream item so a human or specialist agent inspects it explicitly.
-
-This separation prevents the most common failure mode in AI-assisted research: an agent marking a task complete, summarizing it optimistically in chat, and letting downstream work build on an unverified or invalidated premise.
+- **Derived relation states (`refuted`, `superseded`, `contested`, `undermined`, `stale_premise`, `live`) are review signals**, never automated proofs or refutations. When an upstream premise changes or falls, EOS flags downstream items for explicit inspection.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -42,38 +39,29 @@ This separation prevents the most common failure mode in AI-assisted research: a
 
 ## 2. Installing and Enabling the Optional Theory Module
 
-The `theory` module is **opt-in and off by default** ([`modules/README.md`](../../modules/README.md)). Do **not** install it in code-only repositories — without `modules: [theory]` in `eos/eos_repo_config.yaml`, core EOS never imports it and behaves identically to a standard engineering install.
-
-### Fresh install with `theory` enabled
+The `theory` module is **opt-in and off by default** ([Optional Modules Overview](../../modules/README.md)). Do **not** install it in code-only repositories — without `modules: [theory]` in `eos/eos_repo_config.yaml`, core EOS never imports it and behaves identically to a standard engineering install.
 
 ```sh
-python scripts/install.py --destination /path/to/research-repo --with-module theory
+# 1. Fresh EOS install with the theory module enabled
+python3 scripts/install.py --destination /path/to/research-repo --with-module theory
+
+# 2. Add theory to an existing EOS repository
+python3 scripts/install.py --destination /path/to/research-repo --upgrade --with-module theory
+
+# 3. Refresh an existing installation later (updates installed modules without adding new ones)
+python3 scripts/install.py --destination /path/to/research-repo --upgrade
 ```
 
-### Add `theory` to an existing EOS repository
+### What `--with-module theory` Installs
 
-```sh
-python scripts/install.py --destination /path/to/research-repo --upgrade --with-module theory
-```
-
-### Refresh an existing installation later
-
-```sh
-python scripts/install.py --destination /path/to/research-repo --upgrade
-```
-
-*(Plain `--upgrade` refreshes every module already installed without adding new ones.)*
-
-### What `--with-module theory` does
-
-1. Copies `modules/theory/` (`THEORY_RULES.md`, `relations.py`, `hooks.py`) into `<repo>/eos/modules/theory/`.
-2. Adds `theory` to the `modules:` list in `<repo>/eos/eos_repo_config.yaml` (`modules: [theory]`) without altering your other settings.
-3. Prints the one-line pointer to add to your repository's agent instructions (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`; on fresh installs it is also appended to `AGENTS.eos.example.md`). The installer never overwrites your `AGENTS.md`:
+1. **Module files:** Copies `modules/theory/` (`THEORY_RULES.md`, `relations.py`, `hooks.py`) into `<repo>/eos/modules/theory/`.
+2. **Config registration:** Adds `theory` to the `modules:` list in `<repo>/eos/eos_repo_config.yaml` without altering your other settings.
+3. **Rule pointer:** Prints the one-line pointer to add to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc` (and appends it to `AGENTS.eos.example.md` on fresh installs without overwriting `AGENTS.md`):
 
 > Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and support/refutation chains) follows `eos/modules/theory/THEORY_RULES.md` (EOS optional module `theory`).
 
 > [!IMPORTANT]
-> **Off means off.** If you remove `theory` from `modules:` in `eos/eos_repo_config.yaml`, core EOS stops importing `modules/theory/hooks.py` immediately and rejects relation keys (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards as unknown front-matter keys. Conversely, listing `theory` in `modules:` without `eos/modules/theory/hooks.py` installed raises an `EosConfigError` naming the `--upgrade --with-module theory` command.
+> **Off means off.** Removing `theory` from `modules:` in `eos/eos_repo_config.yaml` stops importing `modules/theory/hooks.py` immediately and rejects relation keys (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards as unknown front-matter keys. Conversely, listing `theory` without `eos/modules/theory/hooks.py` installed raises an `EosConfigError` prompting you to re-run the installer with `theory` enabled.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -81,38 +69,42 @@ python scripts/install.py --destination /path/to/research-repo --upgrade
 
 ## 3. Where Every Research Item Lives
 
-The `theory` module gives every kind of theoretical artifact exactly one canonical home inside an epic (`EPIC_<EEE>_<XXX>`), as defined in [`modules/theory/THEORY_RULES.md`](../../modules/theory/THEORY_RULES.md):
+Giving every research artifact one canonical home prevents derivations, open questions, and negative results from scattering across notebooks and chat threads. Each artifact maps cleanly to an EOS stage, card, claim, or decision inside an epic (`EPIC_<EEE>_<XXX>`), as defined in [`modules/theory/THEORY_RULES.md`](../../modules/theory/THEORY_RULES.md).
 
-| Research Item | Canonical Home | Stage & Tags | CLI Creation / Update |
+| Research Item | Canonical Home | Stage & Tags | Primary Tooling |
 | :--- | :--- | :--- | :--- |
-| **Round of work** *(experiment, derivation, calculation, search)* | Work card in `EPIC/_eos/work/`; `spec:` points to the round plan or pre-registration | `S1`–`S7`; topic tags | `python eos/epic.py new S3-R1 --epic EPIC --title "..." --stage S3 --spec rounds/r1/PLAN.md --depends-on <IDs> --decisions <D-IDs> --tags <topic>` |
-| **Untested hypothesis or idea** | Standing card with `status: deferred` and concrete revisit trigger under `## Remaining` | `IDE` (or `D`); `hypothesis` or `idea` + topic tags | `python eos/epic.py new IDE-H1 --epic EPIC --title "Hypothesis: ..." --stage IDE --status deferred --tags hypothesis <topic>` |
-| **Open question inside a task** | Numbered `Q1`, `Q2`, ... in the card's `## Open questions` section | — | Edit the card; keep the line and record the answer + source when resolved |
-| **Open question needing a person's ruling** | Same `## Open questions` section + card set to `blocked` (`STATE.md` surfaces it) | — | `python eos/epic.py status <ID> blocked --epic EPIC --awaiting owner --question "..." --note "..."` |
-| **Note** *(literature digest, sketch, reading note)* | Standing card; long prose in a round folder or `knowledge/` file linked by the card | `NOT`; `note` + topic tags | `python eos/epic.py new NOT-lit1 --epic EPIC --title "..." --stage NOT --tags note <topic> --related <IDs>` |
-| **Derivation or proof** | Markdown section in an evidence file (e.g., `evidence/round1.md`), owned by a work card, bound by a claim | `S1`–`S7`; `proof` or `derivation` | Write the section, compute SHA-256, add entry to `_eos/audit/claims.yaml` |
-| **Refutation or counterexample** | Bound section + claim with verdict `established` (or `conditional`) and a `refutes` link to the target | `refutation` | `python eos/modules/theory/relations.py relate <CARD> refutes <TARGET> --epic EPIC --note "..."` |
-| **New version of a result, model, card, or decision** | A **new** item carrying `supersedes` pointing to the old item (never overwrite the old item in place) | — | `python eos/modules/theory/relations.py relate <NEW_CARD> supersedes <OLD_CARD> --epic EPIC --note "..."` |
-| **Decision** *(accepted assumption, ruling, method choice)* | `EPIC/_eos/DECISIONS.md` (`D-YYYYMMDD-NN`, append-only) | — | Append entry to `DECISIONS.md`; cite via `--decisions D-YYYYMMDD-NN` |
-| **Finding** *(result, dead end, lead, prediction, method, datum)* | Claim in `EPIC/_eos/audit/claims.yaml` bound to its exact source section | — | Register in `claims.yaml` and run `audit_state.py validate --epic EPIC` |
-| **Separate major line of research** | New epic linked in `EOS_HOME.md`; cross-linked via `--related EPIC_ID/<card>` | — | `python eos/epic.py init --epic specs/EPIC_00N_XXX --id EPIC_00N_XXX --title "..."` |
+| **Round of work** *(experiment, derivation, calculation, search)* | Work card in `EPIC/_eos/work/`; `spec:` points to round plan or pre-registration | `S1`–`S7`; topic tags | `epic.py new` with `--stage S3 --spec ...` |
+| **Untested hypothesis or idea** | Standing card with `status: deferred` and revisit trigger under `## Remaining` | `IDE` (or `D`); `hypothesis` or `idea` + topic tags | `epic.py new` with `--stage IDE --status deferred` |
+| **Open question inside a task** | Numbered `Q1`, `Q2`, ... in the card's `## Open questions` section | — | Edit card; keep line and record answer + source |
+| **Open question needing a human ruling** | Same `## Open questions` section + card set to `blocked` | — | `epic.py status` (`blocked` awaiting owner) |
+| **Note** *(literature digest, sketch, reading note)* | Standing card; long prose in a round folder or `knowledge/` file linked by card | `NOT`; `note` + topic tags | `epic.py new` with `--stage NOT --tags note` |
+| **Derivation or proof** | Markdown section in an evidence file (e.g., `evidence/round1.md`), bound by a claim | `S1`–`S7`; `proof` or `derivation` | Section SHA-256 + `_eos/audit/claims.yaml` |
+| **Refutation or counterexample** | Bound section + claim with verdict `established` (or `conditional`) + `refutes` link | `refutation` | `relations.py relate <CARD> refutes <TARGET>` |
+| **New version of a result, card, or decision** | A **new** item carrying `supersedes` pointing to the old item (never overwrite in place) | — | `relations.py relate <NEW> supersedes <OLD>` |
+| **Decision** *(accepted assumption, ruling, method choice)* | `EPIC/_eos/DECISIONS.md` (`D-YYYYMMDD-NN`, append-only) | — | Append entry + cite via `--decisions` |
+| **Finding** *(result, dead end, lead, prediction, method, datum)* | Claim in `EPIC/_eos/audit/claims.yaml` bound to exact source section | — | `audit_state.py validate` |
+| **Separate major line of research** | New epic linked in `EOS_HOME.md`; cross-linked via `--related EPIC_ID/<card>` | — | `epic.py init` |
 
-### Lifecycle of a hypothesis
+### Lifecycle of a Hypothesis
 
-1. **Record it:** Create `IDE-H1` with `--stage IDE --status deferred --tags hypothesis <topic>` and write a concrete revisit trigger under `## Remaining`.
-2. **Test it:**
-   - *Within the same epic:* open a work card (`S2-T1`) with `--related IDE-H1` and leave `IDE-H1` open as the proposal record (`moved` is refused inside one epic).
-   - *From a repo-wide ideas backlog epic into an active epic:* create the active test card first, then run `python eos/epic.py status IDE-H1 moved --epic <BACKLOG_EPIC> --moved-to <TARGET_EPIC>/<TARGET_CARD> --note "..."`.
-3. **Settle it:** Add a claim in `_eos/audit/claims.yaml` owned by the test card. If confirmed, set `verdict: established` (or `conditional`). If disproved, record the disproof claim (`verdict: established` or `conditional`) with a `refutes` link to the hypothesis card or hypothesis claim (whose verdict becomes `refuted`).
-4. **Close the card:** Mark `done` once settled (recording the claim ID in `## Remaining` or `## History`). Use `dropped` only if abandoned without a verdict. **Never delete a hypothesis card — refutations are valuable research results.**
+1. **Record it:** Create `IDE-H1` (`stage: IDE`, `status: deferred`, `tags: [hypothesis, ...]`) and write a concrete revisit trigger under `## Remaining`.
+2. **Test it:** Within the same epic, open a work card (`S2-T1`) with `--related IDE-H1` and leave `IDE-H1` open (`moved` is refused inside one epic). When promoting from a repo-wide ideas backlog epic into an active epic, create the active test card first and then move `IDE-H1`:
 
-### Recommended theory card sections
+```sh
+# Promote a hypothesis card from a backlog epic into an active research epic
+python3 eos/epic.py status IDE-H1 moved --epic specs/deferred/EPIC_099_IDE --moved-to EPIC_001_THY/S2-T1 --note "Promoted to active test"
+```
+
+3. **Settle it:** Add a claim in `_eos/audit/claims.yaml` owned by the test card. If confirmed, set `verdict: established` (or `conditional`); if disproved, record the disproof claim (`verdict: established` or `conditional`) with a `refutes` link to the hypothesis card or claim (whose verdict becomes `refuted`).
+4. **Close the card:** Mark `done` once settled (recording the claim ID in `## Remaining` or `## History`). Use `dropped` only if abandoned without a verdict — **never delete a hypothesis card, because refutations are valuable research results.**
+
+### Recommended Theory Card Sections
 
 Alongside standard EOS sections (`## Scope`, `## Acceptance`, `## Key facts`, `## History`, `## Remaining`), theory cards may include:
 
-- `## Hypotheses retained` — explicit assumptions the result relies on so later readers do not reuse it outside those conditions.
-- `## Open questions` — numbered `Q1`, `Q2`, ...; answered questions remain inline with their resolution and source.
-- `## Result` — one concise summary paragraph naming the resulting claim IDs.
+- **`## Hypotheses retained`:** Explicit assumptions the result relies on so later readers do not reuse it outside those conditions.
+- **`## Open questions`:** Numbered `Q1`, `Q2`, ...; answered questions remain inline with their resolution and source.
+- **`## Result`:** One concise summary paragraph naming the resulting claim IDs.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -120,9 +112,9 @@ Alongside standard EOS sections (`## Scope`, `## Acceptance`, `## Key facts`, `#
 
 ## 4. The Five Typed Reasoning Relations and Derived States
 
-The `theory` module defines five validated relations in [`modules/theory/relations.py`](../../modules/theory/relations.py). They are stored as plain YAML lists in card front matter or claim entries in `_eos/audit/claims.yaml` (decisions continue to use their existing `supersedes` field). No external graph database is required — the tools rebuild the reasoning graph from your Git-tracked files on every call.
+The `theory` module defines five validated relations in [`modules/theory/relations.py`](../../modules/theory/relations.py), stored as plain YAML lists in card front matter or claim entries in `_eos/audit/claims.yaml` (decisions continue using `supersedes`). EOS rebuilds the reasoning graph directly from your Git-tracked files on every call with zero external graph database.
 
-### The 5 relations (`A rel B`)
+### The 5 Relations (`A rel B`)
 
 | Relation | Meaning (`A rel B`) | Validation Rules (Hard Errors if Violated) | Effect on Verdicts |
 | :--- | :--- | :--- | :--- |
@@ -132,35 +124,35 @@ The `theory` module defines five validated relations in [`modules/theory/relatio
 | `refutes` | `A` is a counterexample or disproof of `B` | `A` cannot also support `B`. | `A` carries `established` (or `conditional`); `B` gets `verdict: refuted`. **Never mark `A` as `refuted`** (tools ignore refuters whose own verdict is `refuted`). |
 | `contradicts` | `A` and `B` cannot both hold | Symmetric (write once); `A` cannot also support `B`. | Both keep their own verdicts and show `contested` until one is refuted or superseded. |
 
-### Reference syntax
+### Reference Syntax
 
 References use the form `[EPIC_ID/][card:|claim:|decision:]ID`:
 
-- Without a kind prefix, a reference targets the **same kind** as the item holding the field (except `D-YYYYMMDD-NN`, which is always resolved as `decision`).
-- Without an epic prefix, a reference targets an item in the **same epic**.
-- Examples on a card: `supersedes: [S2-V1]`, `derives_from: [claim:LEMMA-2]`, `refutes: [EPIC_002_ALT/claim:H7]`.
-- Examples on a claim: `supersedes: [B-OLD]`, `derives_from: [card:S2-L1]`.
+- **Default kind:** Without a kind prefix, a reference targets the **same kind** as the item holding the field (except `D-YYYYMMDD-NN`, which always resolves as `decision`).
+- **Default epic:** Without an epic prefix, a reference targets an item in the **same epic**.
+- **Card field examples:** `supersedes: [S2-V1]`, `derives_from: [claim:LEMMA-2]`, `refutes: [EPIC_002_ALT/claim:H7]`.
+- **Claim field examples:** `supersedes: [B-OLD]`, `derives_from: [card:S2-L1]`.
 
-### Dead-end and negative-result naming rule
+### Dead-End and Negative-Result Naming Rule
 
-Because CLI lookups and briefs print the claim title beside its verdict, align the claim title with what it asserts:
+Because CLI lookups and briefs print the claim title beside its verdict, align each claim title with what it asserts:
 
-- **If the title states the killed idea** (*"X follows from Y"*): its verdict is **`refuted`**. Point to the disproof using a `refutes` link on the work card (`relations.py relate <card> refutes claim:<ID> --epic EPIC --note "..."`) or on a separate disproof claim.
-- **If the title states the negative result** (*"X does not follow from Y"*): its verdict is **`established`** (or `conditional`), with a `refutes` link pointing to the killed hypothesis item if one exists.
+- **Title states the killed idea** (*"X follows from Y"*): Set verdict to **`refuted`** and point to the disproof with a `refutes` link via `relations.py relate` on the work card or on a separate disproof claim.
+- **Title states the negative result** (*"X does not follow from Y"*): Set verdict to **`established`** (or `conditional`) with a `refutes` link pointing to the killed hypothesis item if one exists.
 
-### Derived review states (computed, never stored)
+### Derived Review States (Computed, Never Stored)
 
-`relations.py` computes a derived state for every node in the graph in strict precedence order:
+`relations.py` computes a derived state for every node in strict precedence order:
 
-1. **`refuted`** — claim verdict is `refuted`, or at least one counted item holds a `refutes` link to it (a refuter whose own verdict is `refuted` is ignored).
-2. **`superseded`** — a newer version points to it via `supersedes`; `latest` resolves the chain head.
-3. **`contested`** — neither refuted nor superseded, and linked via `contradicts` to an item that is also neither refuted nor superseded.
-4. **`undermined`** — an upstream premise (`supports` or `derives_from`) is `refuted`.
-5. **`stale_premise`** — an upstream premise has a newer version (`superseded`).
-6. **`live`** — none of the above apply.
+1. **`refuted`:** Claim verdict is `refuted`, or at least one counted item holds a `refutes` link to it (a refuter whose own verdict is `refuted` is ignored).
+2. **`superseded`:** A newer version points to it via `supersedes`; `latest` resolves the chain head.
+3. **`contested`:** Neither refuted nor superseded, and linked via `contradicts` to an item that is also neither refuted nor superseded.
+4. **`undermined`:** An upstream premise (`supports` or `derives_from`) is `refuted`.
+5. **`stale_premise`:** An upstream premise has a newer version (`superseded`).
+6. **`live`:** None of the above apply.
 
 > [!NOTE]
-> `epic.py validate` and `checkpoint` surface both **hard errors** (dangling/malformed refs, self-links, cross-kind `supersedes`, supersession forks/cycles, circular support/derivation, simultaneous support + refute/contradict) and **coherence warnings** (e.g., an `established` claim deriving from an `open` or `conditional` claim, a superseded card still open, two live items contradicting each other, or mismatched `supersedes`/`superseded_by` on `EPIC.md`).
+> `epic.py validate` and `checkpoint` surface both **hard errors** (dangling/malformed refs, self-links, cross-kind `supersedes`, supersession forks/cycles, circular support/derivation, simultaneous support + refute/contradict) and **coherence warnings** (an `established` claim deriving from an `open` or `conditional` claim, a superseded card still open, two live items contradicting each other, or mismatched `supersedes`/`superseded_by` on `EPIC.md`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -168,48 +160,44 @@ Because CLI lookups and briefs print the claim title beside its verdict, align t
 
 ## 5. SHA-256 Evidence Binding for Proofs, Simulations, and Lean 4 Artifacts
 
-Scientific claims in `EPIC/_eos/audit/claims.yaml` (`schema_version: 1`) bind the exact Markdown section(s) carrying the argument using UTF-8 SHA-256 digests verified by [`framework/audit_state.py`](../../framework/audit_state.py).
+Scientific claims in `EPIC/_eos/audit/claims.yaml` (`schema_version: 1`) bind the exact Markdown section carrying an argument using UTF-8 SHA-256 digests verified by [`framework/audit_state.py`](../../framework/audit_state.py). Whenever a bound section changes, validation immediately flags affected claims for human re-review instead of silently trusting stale proof summaries.
 
-### How SHA-256 section binding works
+### How SHA-256 Section Binding Works
 
 `audit_state.extract_section()` reads the epic-relative Markdown file (`path`), locates the single exact ATX heading (`heading`, without `#` prefixes), and hashes the exact UTF-8 bytes from that heading up to (but excluding) the next heading of equal or higher level (ignoring headings inside fenced code blocks).
 
-Compute a section hash from your repository root:
-
 ```sh
-python -c "import sys; sys.path.insert(0, 'eos'); import audit_state; print(audit_state.section_hash('specs/EPIC_001_THY', {'path': 'evidence/round1.md', 'heading': 'Refutation of H1'}))"
+# Compute the exact UTF-8 SHA-256 digest for a bound argument section (use 'framework' if running inside the EOS repo)
+python3 -c "import sys; sys.path.insert(0, 'eos'); import audit_state; print(audit_state.section_hash('specs/EPIC_001_THY', {'path': 'evidence/round1.md', 'heading': 'Refutation of H1'}))"
 ```
 
-*(Run with your project's Python interpreter; if running directly inside the EOS source repo, insert `'framework'` instead of `'eos'`.)*
+### Binding Computational, Simulation, and Lean 4 Proof Artifacts
 
-### Binding computational, simulation, and Lean 4 proof artifacts
-
-1. **Keep derivations, simulation writeups, and proof interpretations in `evidence/*.md`** (or `rounds/*/`) with unambiguous section headings.
-2. **Declare exact gaps honestly:** Per [`modules/theory/THEORY_RULES.md`](../../modules/theory/THEORY_RULES.md), a theorem in a proof assistant (such as Lean 4), a passing numerical simulation, or a green test suite supports a claim **only for exactly what it formally states**. Record any gap between the formalized/simulated statement and the broader scientific claim in the claim's `remaining` field.
+1. **Keep derivations, simulation writeups, and proof interpretations in `evidence/*.md` (or `rounds/*/`)** with unambiguous, unique section headings.
+2. **Declare exact gaps honestly:** Per [`modules/theory/THEORY_RULES.md`](../../modules/theory/THEORY_RULES.md), a Lean 4 theorem, numerical simulation, or green test suite supports a claim **only for what it formally proves or tests**. Record any gap between the formalized or simulated statement and the broader claim in `remaining`.
 3. **Never refresh a hash blindly:** Whenever a bound section is edited, `audit_state.py validate` flips the claim's `binding_status` to `NEEDS_REVIEW` and clears `current_verdict` to `None`. Re-read the modified argument and re-evaluate the verdict before updating `sha256`.
-4. **Optional lexical source inventory (`framework/knowledge.py`):** For multi-file LaTeX, Python, and Lean 4 repositories, build a sharded SHA-256 file and declaration inventory:
+4. **Build an optional lexical source inventory (`framework/knowledge.py`):** For multi-file LaTeX, Python, and Lean 4 repos, build a sharded SHA-256 file and declaration inventory:
 
 ```sh
-python eos/knowledge.py inventory --root . --out .eos-knowledge --include docs src formal
+# Index .tex, .md, .lean, .py, .bib, and .mdc declarations into .eos-knowledge (lexical-not-kernel-checked)
+python3 eos/knowledge.py inventory --root . --out .eos-knowledge --include docs src formal
 ```
 
-`knowledge.py inventory` hashes `.tex`, `.md`, `.lean`, `.py`, `.bib`, and `.mdc` files, extracts Lean declarations (`theorem`, `lemma`, `def`, `axiom`, `structure`, `class`, `inductive`) and LaTeX `\cite`/`\ref`/`\label` links, and marks declarations explicitly as `lexical-not-kernel-checked` — it complements, rather than replaces, your Lean 4 compiler (`lake build`) and test runner.
+`knowledge.py inventory` extracts Lean declarations (`theorem`, `lemma`, `def`, `axiom`, `structure`, `class`, `inductive`) and LaTeX citations, labels, and cross-references (`\cite`, `\ref`, `\label`). Every entry is explicitly tagged `lexical-not-kernel-checked` so teams treat it as a complement to — never a replacement for — `lake build` or test suites.
 
-### Strict validation across all epics
+### Strict Validation Across All Epics
 
 ```sh
-# Validate claim bindings and render AUDIT_STATE.md + AUDIT_DEPENDENCIES.mmd
-python eos/audit_state.py validate --epic specs/EPIC_001_THY
-python eos/audit_state.py render --epic specs/EPIC_001_THY
+# 1. Validate claim SHA-256 bindings and render AUDIT_STATE.md + AUDIT_DEPENDENCIES.mmd
+python3 eos/audit_state.py validate --epic specs/EPIC_001_THY
+python3 eos/audit_state.py render --epic specs/EPIC_001_THY
 
-# Checkpoint the epic (renders views, runs strict validation + theory relation checks, stamps STATE.md)
-python eos/epic.py checkpoint --epic specs/EPIC_001_THY
+# 2. Checkpoint the epic (renders views, validates schemas & theory relations, stamps STATE.md)
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_THY
 
-# Scan ALL epics for missing/moved evidence files or drifted claim hashes
-python eos/epic.py stale --strict
+# 3. Scan ALL epics for missing evidence files or drifted claim hashes (add --tracked-only --exclude-private in CI)
+python3 eos/epic.py stale --strict
 ```
-
-In CI, add `--tracked-only` (and `--exclude-private` if private streams exist) to `epic.py stale --strict`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -217,58 +205,40 @@ In CI, add `--tracked-only` (and `--exclude-private` if private streams exist) t
 
 ## 6. Querying Supersession Heads, Reasoning Chains, and Contested Premises
 
-Use [`modules/theory/relations.py`](../../modules/theory/relations.py), [`framework/audit_state.py`](../../framework/audit_state.py), and [`framework/epic.py`](../../framework/epic.py) to inspect the live state of any line of inquiry from the terminal (every `relations.py` query accepts `--format json` for agent pipelines):
-
-### Query supersession heads (`latest` and `heads`)
+Use [`modules/theory/relations.py`](../../modules/theory/relations.py), [`framework/audit_state.py`](../../framework/audit_state.py), and [`framework/epic.py`](../../framework/epic.py) to trace derivations, check whether an item has been superseded, or find contested claims from the terminal. Every `relations.py` query accepts `--format json` for automated agent pipelines.
 
 ```sh
-# Follow supersedes forward from any old version to the single live head
-python eos/modules/theory/relations.py latest S2-V1 --epic specs/EPIC_001_THY
+# 1. Follow supersedes forward from any older version to its single live head (flags fork/cycle errors)
+python3 eos/modules/theory/relations.py latest S2-V1 --epic specs/EPIC_001_THY
 
-# List every supersession chain head across the repo (marked LIVE or DEAD)
-python eos/modules/theory/relations.py heads
-python eos/modules/theory/relations.py heads --epic specs/EPIC_001_THY
+# 2. List every supersession chain head across the repository or one epic (badged LIVE or DEAD)
+python3 eos/modules/theory/relations.py heads
+python3 eos/modules/theory/relations.py heads --epic specs/EPIC_001_THY
+
+# 3. Inspect one item's derived state, incoming links, and outgoing links
+python3 eos/modules/theory/relations.py show claim:LEMMA-2 --epic specs/EPIC_001_THY
+
+# 4. Walk upstream premises and downstream conclusions (default --direction both, --depth 64)
+python3 eos/modules/theory/relations.py chain S2-T1 --epic specs/EPIC_001_THY
+python3 eos/modules/theory/relations.py chain claim:THM-1 --epic specs/EPIC_001_THY --direction upstream
+
+# 5. List all refuted, contested, undermined, and stale_premise items
+python3 eos/modules/theory/relations.py contested
+python3 eos/modules/theory/relations.py contested --epic specs/EPIC_001_THY
+
+# 6. Run full cross-epic relation validation (exits 1 on errors)
+python3 eos/modules/theory/relations.py validate
+
+# 7. Search claims by text, verdict, or card ID, and query standing ledger items
+python3 eos/audit_state.py lookup --epic specs/EPIC_001_THY --query "boundary" --format text
+python3 eos/audit_state.py lookup --epic specs/EPIC_001_THY --verdict NEEDS_REVIEW --format text
+python3 eos/audit_state.py lookup --epic specs/EPIC_001_THY --card S2-T1 --format text
+python3 eos/epic.py ledger --epic specs/EPIC_001_THY --tag hypothesis --include-closed
+python3 eos/epic.py ledger --epic specs/EPIC_001_THY --stage NOT
+python3 eos/epic.py ledger --epic specs/EPIC_001_THY --awaiting-only
 ```
 
-If `latest` reports `fork`, `cycle`, or `depth_exceeded`, there is no single live head — resolve the fork (make one version supersede the other, or mark them `contradicts`) rather than guessing.
-
-### Walk derivation and support chains (`chain` and `show`)
-
-```sh
-# Show one item's derived state, incoming links, and outgoing links
-python eos/modules/theory/relations.py show claim:LEMMA-2 --epic specs/EPIC_001_THY
-
-# Walk upstream premises and downstream conclusions (default --direction both, --depth 64)
-python eos/modules/theory/relations.py chain S2-T1 --epic specs/EPIC_001_THY
-python eos/modules/theory/relations.py chain claim:THM-1 --epic specs/EPIC_001_THY --direction upstream
-```
-
-`chain` prints every upstream premise, downstream conclusion, terminal end point, and any `REFUTED`, `CONTESTED`, or `SUPERSEDED` node encountered along the path.
-
-### Find contested, undermined, and stale-premise items (`contested` and `validate`)
-
-```sh
-# List all refuted, contested, undermined, and stale_premise items
-python eos/modules/theory/relations.py contested
-python eos/modules/theory/relations.py contested --epic specs/EPIC_001_THY
-
-# Run full cross-epic relation validation (returns exit 1 on errors)
-python eos/modules/theory/relations.py validate
-```
-
-### Query claims and hypotheses directly
-
-```sh
-# Search claims by text, card ID, paper ID, or verdict
-python eos/audit_state.py lookup --epic specs/EPIC_001_THY --query "boundary" --format text
-python eos/audit_state.py lookup --epic specs/EPIC_001_THY --verdict NEEDS_REVIEW --format text
-python eos/audit_state.py lookup --epic specs/EPIC_001_THY --card S2-T1 --format text
-
-# List hypotheses, reading notes, or rulings waiting on the research lead
-python eos/epic.py ledger --epic specs/EPIC_001_THY --tag hypothesis --include-closed
-python eos/epic.py ledger --epic specs/EPIC_001_THY --stage NOT
-python eos/epic.py ledger --epic specs/EPIC_001_THY --awaiting-only
-```
+If `latest` reports `fork`, `cycle`, or `depth_exceeded`, resolve the ambiguity explicitly (make one version supersede the other, or mark them `contradicts`) rather than guessing which version is authoritative.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -276,24 +246,26 @@ python eos/epic.py ledger --epic specs/EPIC_001_THY --awaiting-only
 
 ## 7. Using the Knowledge Graph and Theory Module View
 
-Build or serve the zero-CDN local Dashboard to explore your research graph visually:
+Build or serve the zero-CDN local Dashboard to inspect your reasoning graph, supersession chains, and review flags visually:
 
 ```sh
-# Static HTML build (written to gitignored .eos-site/)
-python eos/epic.py site build --out .eos-site
+# 1. Build a static offline Dashboard into gitignored .eos-site/
+python3 eos/epic.py site build --out .eos-site
 
-# Live loopback server (127.0.0.1 only; add --writable to enable Quick Add and Inbox controls)
-python eos/epic.py site serve --port 8765
+# 2. Launch the local loopback server (127.0.0.1 only; add --writable for Quick Add and Inbox controls)
+python3 eos/epic.py site serve --port 8765
 ```
 
-When `modules: [theory]` is active in `eos/eos_repo_config.yaml`, `hooks.site_snapshot()` populates `snapshot["modules"]["theory"]` (retaining `snapshot["reasoning"]` for compatibility) and mounts **`Modules ▾ → Theory & Reasoning`** in the Dashboard tab bar (`#reasoning` redirects cleanly; hidden when the module is off):
+When `modules: [theory]` is active in `eos/eos_repo_config.yaml`, `hooks.site_snapshot()` populates `snapshot["modules"]["theory"]` (retaining `snapshot["reasoning"]` for compatibility) and mounts **`Modules ▾ → Theory & Reasoning`** in the Dashboard tab bar (`#reasoning` redirects cleanly; hidden when disabled).
 
-- **KPI Strip:** Live counts for `Links`, `Live heads`, `Dead heads`, `Refuted`, `Contested`, `Undermined`, `Stale premise`, and `Errors`.
-- **Relation Errors & Warnings:** Immediate list of broken references, forks, cycles, or verdict-vs-link mismatches.
-- **Chain Explorer:** Select any card, claim, or decision to inspect its `Latest version` (when superseded), upstream **`Rests on (premises, upstream)`** tree, downstream **`Leads to (conclusions, downstream)`** tree, and other links (`refutes`, `contradicts`, `supersedes`), with one-click jumps to open the card, open the decision, or center it in **Graphs → Knowledge Graph**.
-- **Latest Versions Panel:** Displays every supersession chain oldest → head, badged `LIVE` or `DEAD`.
-- **Needs Review Panel:** Groups `Refuted`, `Contested`, `Undermined`, and `Stale premise` items under the reminder: *"Derived states are review signals, not verdicts."*
-- **Graphs Tab (`Knowledge Graph`):** Combines epics, specs, cards, decisions, claims, notes, watchlists, and optional `knowledge.py` inventories in one searchable neighborhood viewer, coloring reasoning edges (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) alongside `depends_on`, `related`, `cites_decision`, `implements_spec`, and `owned_by`.
+| Dashboard Panel | What It Shows |
+| :--- | :--- |
+| **KPI Strip** | Live counts for `Links`, `Live heads`, `Dead heads`, `Refuted`, `Contested`, `Undermined`, `Stale premise`, and `Errors` |
+| **Relation Errors & Warnings** | Broken references, supersession forks or cycles, and verdict-vs-link mismatches |
+| **Chain Explorer** | Select any card, claim, or decision to inspect its `Latest version`, upstream **`Rests on (premises, upstream)`** tree, downstream **`Leads to (conclusions, downstream)`** tree, and `refutes` / `contradicts` / `supersedes` links with one-click jumps to **Graphs → Knowledge Graph** |
+| **Latest Versions Panel** | Every supersession chain ordered oldest → head, badged `LIVE` or `DEAD` |
+| **Needs Review Panel** | Groups `Refuted`, `Contested`, `Undermined`, and `Stale premise` items under *"Derived states are review signals, not verdicts."* |
+| **Graphs → Knowledge Graph** | Unifies epics, specs, cards, decisions, claims, notes, watchlists, and `knowledge.py` inventories — coloring reasoning edges alongside dependency, spec, decision, and ownership links |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -301,13 +273,22 @@ When `modules: [theory]` is active in `eos/eos_repo_config.yaml`, `hooks.site_sn
 
 ## 8. Coordinating Multi-Agent Research Epics Safely
 
-Whether running multiple subagents in one IDE (`/swarm`) or coordinating across separate AI tools (**Antigravity + Claude Code + Codex + Cursor**), apply EOS's concurrency discipline to keep research records uncorrupted:
+Whether running multiple subagents in one IDE (`/swarm`) or coordinating across separate AI tools (**Antigravity + Claude Code + Codex + Cursor**), apply EOS's concurrency discipline so parallel researchers never corrupt derivations or reuse invalidated claims:
 
-1. **Always check board pause and read the claim before reusing a prior result:** Run `python eos/epic.py board status`, generate `python eos/epic.py brief <ID> --epic <EPIC>`, and inspect `audit_state.py lookup` plus the bound Markdown section. A missing claim means a result's status is **unknown**, not cleared.
-2. **Atomic card claiming and file-scope locks:** Claim work cards with explicit `owns_paths` (`python eos/epic.py claim S2-T1 --agent worker-1 --epic EPIC --owns-paths rounds/r1/ evidence/round1.md`) so two agents do not overwrite the same derivation or simulation script concurrently.
-3. **Single checkpoint coordinator:** Inside a swarm, only `@coordinator` runs `epic.py checkpoint` and updates cross-epic links; worker agents never edit `_eos/**` files outside their declared scope unless explicitly assigned.
-4. **Independent read-only `@verifier`:** Have a read-only verifier (ideally on a separate model) re-run numerical checks or Lean builds (`lake build`), verify `audit_state.py validate --epic EPIC` and `relations.py validate`, and check that `remaining` honestly documents any gap between verified checks and stated claims.
-5. **Cross-epic coordination:** When a programme spans multiple epics (e.g., `EPIC_001_THY` for theory and `EPIC_002_SIM` for numerical verification), link cards with `--related EPIC_002_SIM/S1-01` and run `relations.py validate` across the whole repo.
+1. **Check board pause and read claims before reusing prior results:** Inspect the board, read the card brief, and verify `audit_state.py lookup` plus the bound Markdown section. A missing claim means a result's status is **unknown**, not cleared.
+2. **Claim cards atomically with explicit file scopes:** Declare `owns_paths` before editing derivation or simulation files so two agents cannot overwrite the same file simultaneously.
+3. **Keep a single checkpoint coordinator:** Inside a swarm, only `@coordinator` runs `epic.py checkpoint` and updates cross-epic links; worker agents never edit `_eos/**` files outside their declared scope unless explicitly assigned.
+4. **Use an independent read-only `@verifier`:** Have a read-only verifier (ideally on a separate model) re-run numerical checks or `lake build`, verify `audit_state.py validate` and `relations.py validate`, and check that `remaining` honestly documents any gap between verified checks and stated claims.
+5. **Link cross-epic programmes explicitly:** When a programme spans multiple epics (such as `EPIC_001_THY` for theory and `EPIC_002_SIM` for numerical verification), link cards with `--related EPIC_002_SIM/S1-01` and run `relations.py validate` repo-wide.
+
+```sh
+# 1. Check board pause status and read a card's brief + claim state before reusing a result
+python3 eos/epic.py board status
+python3 eos/epic.py brief S2-T1 --epic specs/EPIC_001_THY
+
+# 2. Atomically claim a research card with exclusive file ownership
+python3 eos/epic.py claim S2-T1 --agent worker-1 --epic specs/EPIC_001_THY --owns-paths rounds/r1/ evidence/round1.md
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -315,7 +296,9 @@ Whether running multiple subagents in one IDE (`/swarm`) or coordinating across 
 
 ## 9. Copy-Paste Templates and Stream Configuration
 
-### Repository stream configuration
+Use these templates as starting points for configuring a theory repository, recording deferred hypotheses, registering bound claims, and running an end-to-end relation workflow.
+
+### Repository Stream Configuration (`eos/eos_repo_config.yaml`)
 
 ```yaml
 repo_id: research-programme
@@ -367,7 +350,7 @@ streams:
     description: SHA-256 indexed .tex, .lean, .py, and .md files (lexical only).
 ```
 
-### Theory hypothesis card template
+### Theory Hypothesis Card Template (`_eos/work/IDE-H1.md`)
 
 ```markdown
 ---
@@ -411,7 +394,7 @@ Proposed after reviewing Lemma 2 (`S1-L2`).
 Revisit trigger: once `S1-L2` stabilizes and benchmark script `rounds/r1/check_c.py` is ready.
 ```
 
-### Claim registry entry template
+### Claim Registry Entry Template (`_eos/audit/claims.yaml`)
 
 ```yaml
 schema_version: 1
@@ -437,38 +420,38 @@ claims:
 
 *(Replace the placeholder 64-hex `sha256` with the output of `audit_state.section_hash(...)` after writing `evidence/round1.md`.)*
 
-### End-to-end CLI workflow
+### End-to-End CLI Workflow
 
 ```sh
 E=specs/epics/EPIC_001_THY
 REL=eos/modules/theory/relations.py
 
-python eos/epic.py new IDE-H1 --epic $E --title "Hypothesis: X follows from Y" \
+# 1. Create hypothesis, note, and active test cards
+python3 eos/epic.py new IDE-H1 --epic "$E" --title "Hypothesis: X follows from Y" \
   --stage IDE --status deferred --tags hypothesis topic-a
-python eos/epic.py new NOT-lit1 --epic $E --title "Reading note on Z" \
+python3 eos/epic.py new NOT-lit1 --epic "$E" --title "Reading note on Z" \
   --stage NOT --tags note topic-a --related IDE-H1
-python eos/epic.py new S2-T1 --epic $E --title "Test H1" --stage S2 \
+python3 eos/epic.py new S2-T1 --epic "$E" --title "Test H1" --stage S2 \
   --tags test topic-a --related IDE-H1
 
-# Ask owner for a ruling if needed
-python eos/epic.py status S2-T1 blocked --epic $E --awaiting owner \
+# 2. Ask owner for a ruling if needed, then resume after appending D-YYYYMMDD-01 to DECISIONS.md
+python3 eos/epic.py status S2-T1 blocked --epic "$E" --awaiting owner \
   --question "Accept assumption A for the test?" --note "needs a ruling"
-# After appending D-YYYYMMDD-01 to DECISIONS.md:
-python eos/epic.py status S2-T1 in_progress --epic $E --clear-awaiting --note "A accepted (D-YYYYMMDD-01)"
+python3 eos/epic.py status S2-T1 in_progress --epic "$E" --clear-awaiting --note "A accepted (D-YYYYMMDD-01)"
 
-# Record reasoning relations
-python $REL relate S2-L2 derives_from S2-L1 --epic $E --note "L2 uses L1 in step 3"
-python $REL relate S2-L2 supports S2-T1 --epic $E --note "T1 follows from L2"
-python $REL relate S2-CX refutes S2-L1 --epic $E --note "n=3 counterexample"
-python $REL relate S2-V2 supersedes S2-V1 --epic $E --note "fixes boundary term"
+# 3. Record reasoning relations
+python3 "$REL" relate S2-L2 derives_from S2-L1 --epic "$E" --note "L2 uses L1 in step 3"
+python3 "$REL" relate S2-L2 supports S2-T1 --epic "$E" --note "T1 follows from L2"
+python3 "$REL" relate S2-CX refutes S2-L1 --epic "$E" --note "n=3 counterexample"
+python3 "$REL" relate S2-V2 supersedes S2-V1 --epic "$E" --note "fixes boundary term"
 
-# Validate and inspect
-python eos/audit_state.py validate --epic $E
-python eos/epic.py checkpoint --epic $E
-python eos/epic.py stale --strict
-python $REL chain S2-T1 --epic $E
-python $REL latest S2-V1 --epic $E
-python $REL contested --epic $E
+# 4. Validate and inspect chains, live heads, and contested premises
+python3 eos/audit_state.py validate --epic "$E"
+python3 eos/epic.py checkpoint --epic "$E"
+python3 eos/epic.py stale --strict
+python3 "$REL" chain S2-T1 --epic "$E"
+python3 "$REL" latest S2-V1 --epic "$E"
+python3 "$REL" contested --epic "$E"
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -477,13 +460,24 @@ python $REL contested --epic $E
 
 ## 10. Honest Operational Boundaries
 
-- **Git is required:** EOS relies on Git history (`git HEAD`) to verify append-only `DECISIONS.md` and track card/claim evolution. Do not run EOS outside a Git repository.
-- **Structural checks, not theorem proving:** `audit_state.py` and `relations.py` verify YAML schema, SHA-256 byte matches, graph acyclicity, and verdict-vs-link consistency. They do **not** run Lean 4 type-checking, check mathematical soundness, or execute Python/Julia/R simulations.
-- **No automatic verdict propagation:** `depends_on` edges on claims and `supports`/`derives_from` edges on cards/claims produce review signals (`undermined`, `stale_premise`, `dependency_warnings`), never automatic verdict flips. Humans and reviewers must inspect affected derivations manually.
-- **Heading uniqueness rule:** `audit_state.section_hash()` requires the bound `heading` to appear **exactly once** in the target Markdown file (outside fenced code blocks). Duplicate headings in the same file fail validation until disambiguated.
+- **Git is required:** EOS relies on Git history (`git HEAD`) to verify append-only `DECISIONS.md` and track card and claim evolution. Do not run EOS outside a Git repository.
+- **Structural checks, not theorem proving:** `audit_state.py` and `relations.py` verify YAML schema, SHA-256 byte matches, graph acyclicity, and verdict-vs-link consistency. They do **not** run Lean 4 type-checking, verify mathematical soundness, or execute Python/Julia/R simulations.
+- **No automatic verdict propagation:** `depends_on` edges on claims and `supports`/`derives_from` edges produce review signals (`undermined`, `stale_premise`, `dependency_warnings`), never automatic verdict flips. Humans and reviewers must inspect affected derivations manually.
+- **Heading uniqueness rule:** `audit_state.section_hash()` requires each bound `heading` to appear **exactly once** in the target Markdown file (outside fenced code blocks). Duplicate headings in the same file fail validation until disambiguated.
 - **POSIX filesystem requirement:** Advisory `flock` and atomic writes assume macOS or Linux on a local POSIX filesystem.
 - **External publication is separate:** Passing `validate`, `checkpoint`, and `stale --strict` never authorizes publishing a preprint, depositing a DOI, or posting external claims.
 
+[↑ Back to Top](#table-of-contents)
+
 ---
 
-**Related Documentation:** [EOS README](../../README.md) · [Optional Modules](../../modules/README.md) · [Theory Rules Reference](../../modules/theory/THEORY_RULES.md) · [User Guide](../USER_GUIDE.md) · [Verification Ledger](../VERIFICATION.md)
+## 11. Related Documentation
+
+- **[Optional Modules Overview](../../modules/README.md)** · **[Theory Rules Reference](../../modules/theory/THEORY_RULES.md)**
+- **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Handing settled hypotheses to mechanical-oracle AutoResearch ratchets.
+- **[Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Coordinating parallel Lean 4 formalization campaigns with axiom and anti-vacuity checks.
+- **[Templates, Blueprints & Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Using the `research-discovery` loop blueprint.
+- **[Knowledge Base & Non-Code Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Running non-code wikis, reading lists, and deferred idea vaults.
+- **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)** · **[Verification Ledger](../VERIFICATION.md)**
+
+[↑ Back to Top](#table-of-contents)

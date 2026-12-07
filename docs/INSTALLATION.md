@@ -1,133 +1,199 @@
-# Installation
+# EOS Installation & Upgrade Guide
+
+This guide covers installing **EOS (Epic Operating System)** into a new or existing Git repository, wiring your AI agent rules, enabling optional domain modules, and performing safe upgrades. It is written for developers and team leads setting up EOS locally on macOS or Linux.
+
+## Table of Contents
+
+1. [Requirements](#requirements)
+2. [Run Directly From the EOS Checkout](#run-directly-from-the-eos-checkout)
+3. [Install EOS Into Your Project](#install-eos-into-your-project)
+4. [Wire Agent Instructions (Required)](#wire-agent-instructions-required)
+5. [Configure Repo Identity & Create Your First Epic](#configure-repo-identity--create-your-first-epic)
+6. [Install the Global Trusted CLI (External Repos & Multi-User Teams)](#install-the-global-trusted-cli-external-repos--multi-user-teams)
+7. [Upgrade Safely & Uninstall Policy](#upgrade-safely--uninstall-policy)
+8. [Optional Modules](#optional-modules)
+9. [Optional Worktree Examples](#optional-worktree-examples)
+
+---
 
 ## Requirements
 
-- **Git (required):** EOS is designed to run inside a Git repository and should **not** be used without Git. Git enforces append-only decision history (`epic.py validate --strict` verifies `_eos/DECISIONS.md` against `HEAD`), provides full rollback/audit history for card and spec changes, powers `.gitignore` isolation for private streams (`.eos-chat/`, `.eos-site/`, `eos_local_streams.yaml`), and enables branch/worktree coordination across concurrent IDEs and developers. Run `git init` before adopting EOS in a brand-new folder.
-- **Python 3.10+ & `PyYAML`:** `PyYAML` (`requirements.txt`) is the only runtime package dependency (`pytest` in `requirements-dev.txt` for tests). Use a virtual environment or named Conda environment. Do not run with Python `-O` (schema checks include assertions).
-- **Local macOS/Linux POSIX filesystem:** Locking and lifecycle storage rely on POSIX `flock`, hard links, and `fsync`; Windows and network filesystems have not been certified.
+Before installing EOS, verify that your workstation meets these three prerequisites:
 
-The verified path is a source checkout, not a published package. No global tool,
-background service, credentials or database is installed.
+- **Git (required):** EOS is built specifically for Git repositories and should **not** be used without Git. Git enforces append-only decision history (`epic.py validate --strict` checks `_eos/DECISIONS.md` against `HEAD`), preserves rollback history, isolates private files via `.gitignore`, and powers cross-device board sync. Run `git init` before adopting EOS in a new folder.
+- **Python 3.10+ and `PyYAML`:** `PyYAML` (`requirements.txt`) is the only runtime dependency (`pytest` in `requirements-dev.txt` is only for running EOS's own test suite). Use a virtual environment or named Conda environment, and never run Python with `-O` (schema checks rely on `assert` statements).
+- **Local macOS or Linux POSIX filesystem:** Locking and lifecycle storage rely on POSIX `flock`, hard links, and `fsync`. Windows and shared network filesystems have not been certified.
 
-## Use in place
+The verified installation path uses a source checkout rather than a published package registry. A plain repository install creates no background daemon, global service, credentials, or external database.
 
-Clone the authorized private repository, then follow README.md. All tools can be
-run directly with Python from the checkout. Keep generated working state in your
-own project or a disposable example, not in the shipped reference example.
+[↑ Back to Top](#table-of-contents)
 
-## Copy into a project
+---
 
-`python scripts/install.py --destination /path/to/project` copies the complete
-framework to `eos/`, installs the repo-independent agent operating rulebook at
-`eos/EOS_AGENT_RULES.md`, and writes a starter `AGENTS.eos.example.md` template.
-Add `--with-starter` on a fresh install to also scaffold a lightweight 4-card
-onboarding epic (`specs/EPIC_000_EOS`: `S1-01` → `S2-02`) and `specs/EOS_HOME.md`
-so your Dashboard, Kanban, and DAG work immediately on Day 1.
-It checks destinations first and refuses if any target exists, including symlinks.
-It never replaces the target project's `AGENTS.md` or existing EOS state, and never
-copies EOS's own top-level `specs/` roadmap. If interrupted, inspect the partial
-installation; do not rerun over it. Preserve existing work and compare files before
-a deliberate repair or upgrade.
+## Run Directly From the EOS Checkout
 
-Add local generated artifacts to your project's `.gitignore`:
+If you want to evaluate EOS before copying it into your own repository, clone the official repository and run tools directly from the checkout. Keep any experimental state in your own repository or a disposable copy rather than mutating the shipped reference example ([examples/EPIC_001_DEM](../examples/EPIC_001_DEM)).
+
+```sh
+# Create an environment and verify tests inside the EOS checkout
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements-dev.txt
+python3 -m pytest -q
+
+# Launch the Demo Project Dashboard locally (loopback 127.0.0.1 only)
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+```
+
+See [README.md](../README.md) and [QUICKSTART.md](../QUICKSTART.md) for the two-minute walkthrough.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Install EOS Into Your Project
+
+The installer copies EOS's lightweight runtime (`eos/`), the agent operating rulebook (`eos/EOS_AGENT_RULES.md`), and a starter rule template (`AGENTS.eos.example.md`) into your target repository. Passing `--with-starter` also scaffolds a 4-card onboarding epic (`specs/EPIC_000_EOS`: `S1-01` through `S2-02`) and `specs/EOS_HOME.md` so your Kanban board and DAG work immediately.
+
+```sh
+# Fresh install with the 4-card starter epic (recommended for new projects)
+python3 /path/to/eos/scripts/install.py --destination /path/to/project --with-starter
+
+# Fresh install without starter epic (recommended when adopting an existing repo)
+python3 /path/to/eos/scripts/install.py --destination /path/to/project
+```
+
+The installer checks destination paths up front and refuses to overwrite any existing file or symlink. It never replaces your project's `AGENTS.md` or existing EOS state, and never copies EOS's own top-level `specs/` or `examples/`. If an install is interrupted mid-way, inspect and clean up the partial state before retrying rather than running over it blindly.
+
+Add EOS's generated and local-only paths to your project's `.gitignore`:
 
 ```gitignore
 .eos-site/
 .eos-chat/
+.eos-board/
+.eos-local/
 **/.eos.lock
 eos/eos_local_streams.yaml
 ```
 
-### Wire the Agent Rules (Required for EOS to Work)
+[↑ Back to Top](#table-of-contents)
 
-EOS only stays accurate when your AI coding agents follow its operating contract.
-After copying into a project:
+---
 
-1. Open `eos/EOS_AGENT_RULES.md` and follow **Section 1 (Localization Checklist)**
-   to set your repo's `<PYTHON_BIN>`, `<EOS_DIR>`, `<SPECS_ROOT>`,
-   `<APPROVAL_AUTHORITY>`, `<PRIVATE_DIR>`, `<PUSH_POLICY>`, and `<SITE_OUT_DIR>`.
-2. Merge the localized summary from `AGENTS.eos.example.md` (and a pointer to
-   `eos/EOS_AGENT_RULES.md`) into your tool's instruction file:
-   - **Antigravity / Codex:** `<project>/AGENTS.md`
-   - **Claude Code:** `<project>/CLAUDE.md`
-   - **Grok Build (formerly Cursor):** `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`)
-3. Keep `eos/EOS_AGENT_RULES.md` in the repo so `--upgrade` keeps the standard
-   rulebook current without overwriting your project's `AGENTS.md`.
-4. *(Optional reference, installed by default)* Both fresh installs and
-   `--upgrade` place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` alongside the
-   rulebook—a recommended spec-first numbering, engineering rigor, resilience,
-   and 3-layer global/sub-rule playbook (passive on disk with 0 always-on
-   context cost; its header explicitly states that your repo's `AGENTS.md`,
-   `docs/000.*`, and global rules always take precedence; pass
-   `--skip-discipline` on `--upgrade` only if you prefer to omit it).
-5. *(Existing repositories)* To onboard an existing codebase with PRDs, RFCs,
-   ADRs, or `ROADMAP.md` cleanly into EOS without renaming existing docs, paste
-   the 3-phase prompt from `instructions/ADOPT_EXISTING_REPO_PROMPT.md` into
-   your AI coding tool.
+## Wire Agent Instructions (Required)
 
-Set `repo_id` and `approval_authority` in `eos/eos_repo_config.yaml` before creating
-real data. These identify the project and expected approval label; they are not
-an authentication system. The `PORTABLE_EOS_CONFIG` environment variable may point
-to another config. Environment prefixes live in `ENV_PREFIX`; give independent
-installations distinct prefixes when needed.
+EOS only stays accurate when your AI coding agents follow its operating contract. After installing into your project, complete these steps:
 
-Create an epic with a matching directory and ID:
+1. **Localize your repo variables:** Open `eos/EOS_AGENT_RULES.md` and complete **Section 1 (Localization Checklist)** with your repository values.
+2. **Merge the starter rule summary:** Add the localized summary from `AGENTS.eos.example.md` (plus a pointer to `eos/EOS_AGENT_RULES.md`) into your coding tool's instruction file.
+3. **Keep the rulebook file intact:** Keep `eos/EOS_AGENT_RULES.md` inside `eos/` so future `--upgrade` runs refresh standard rules without touching your `AGENTS.md`.
+4. **Keep the optional engineering playbook available:** Fresh installs and upgrades also place `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` on disk (a passive spec-first numbering, Crucible, resilience, and rule-layering guide with zero always-on context cost; pass `--skip-discipline` on `--upgrade` only if you wish to omit it). Your repo's `AGENTS.md`, `docs/000.*`, and global rules always take precedence.
+5. **Onboard an existing repo (if applicable):** If your project already has PRDs, RFCs, ADRs, or a `ROADMAP.md`, paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent to adopt EOS without renaming existing docs ([Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
 
-```sh
-python eos/epic.py init --epic specs/EPIC_001_DEM --id EPIC_001_DEM --title "Example project"
-python eos/epic.py new S1-01 --epic specs/EPIC_001_DEM --title "Define acceptance" --stage S1
-```
+### Localization Placeholders (`eos/EOS_AGENT_RULES.md`)
 
-Fill charter, acceptance and handoff prose. Add a short `specs/EOS_HOME.md` linking
-to the active epic, owner, next authorized action, holds and source-owned records.
-Do not copy the reference example's state into a real project's authority.
+| Placeholder | Meaning |
+| :--- | :--- |
+| `<PYTHON_BIN>` | Python interpreter path (e.g., `python3` or your Conda/venv Python). |
+| `<EOS_DIR>` | Relative path to installed EOS runtime (default `eos`). |
+| `<SPECS_ROOT>` | Directory holding epics and specs (default `specs`). |
+| `<APPROVAL_AUTHORITY>` | Label for human approval authority matching `eos_repo_config.yaml`. |
+| `<PRIVATE_DIR>` | Optional gitignored directory for private streams or confidential notes. |
+| `<PUSH_POLICY>` | Repository policy governing whether agents may `git push` automatically. |
+| `<SITE_OUT_DIR>` | Output folder for static Dashboard builds (default `.eos-site`). |
 
-## Upgrade and uninstall
+### Where Each AI Tool Reads Instructions
 
-To upgrade an existing `<project>/eos` installation in a quiet window (when no agents
-are actively mutating `_eos/`), run:
+| AI Tool / IDE | Target Instruction File |
+| :--- | :--- |
+| **Antigravity / OpenAI Codex** | `<project>/AGENTS.md` |
+| **Claude Code** | `<project>/CLAUDE.md` |
+| **Grok Build (formerly Cursor)** | `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`) |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Configure Repo Identity & Create Your First Epic
+
+Before creating real project records, set `repo_id` and `approval_authority` in `eos/eos_repo_config.yaml`. These identify the repository and expected approval label (they are configuration metadata, not an authentication system).
+
+You can override the config location with the `PORTABLE_EOS_CONFIG` environment variable, and you can customize `eos/ENV_PREFIX` if multiple independent EOS installations share one environment.
+
+If you did not use `--with-starter`, initialize your first epic with a matching directory and epic ID, create your first card, and add a short `specs/EOS_HOME.md` linking to the active epic, owner, next authorized action, holds, and source-owned records (never copy the reference example's state into a real project):
 
 ```sh
-python scripts/install.py --destination /path/to/project --upgrade
+# Initialize a new epic and create its first card
+python3 eos/epic.py init --epic specs/EPIC_001_DEM --id EPIC_001_DEM --title "Example project"
+python3 eos/epic.py new S1-01 --epic specs/EPIC_001_DEM --title "Define acceptance" --stage S1
 ```
 
-`--upgrade` atomically updates EOS framework code, templates, `site_assets/`,
-`eos/EOS_AGENT_RULES.md`, and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` (unless
-`--skip-discipline` is passed) while **strictly preserving**
-`eos/eos_repo_config.yaml`, `eos/eos_local_streams.yaml`, `eos/ENV_PREFIX`,
-existing project footers under `eos/footers/`, and `AGENTS.md`.
-Pass `--refresh-guide` only if you also want `AGENTS.eos.example.md` updated. Fresh
-installs without `--upgrade` continue to refuse overwriting any existing path.
+[↑ Back to Top](#table-of-contents)
 
-The installer deliberately offers no uninstall flag. Removing the tool must not remove
-`_eos/` records or evidence. Public licensing and package-registry publication are
-separate decisions.
+---
 
-## Optional modules
+## Install the Global Trusted CLI (External Repos & Multi-User Teams)
 
-Optional modules are off by default and are not copied by a plain install or
-upgrade. Install one only when the repository needs it; see
-[modules/README.md](../modules/README.md).
-
-- **`theory`:** for repositories that do theoretical reasoning, alone or with
-  code. Not for code-only repositories.
+If you plan to inspect third-party repositories or join a multi-user Metaswarm, install EOS's read-only (`0444`) Global Trusted CLI once from the official `novaspivack/eos` checkout. Running `~/.eos/bin/eos` avoids executing untrusted Python inside an unverified checkout ([Security Model](../SECURITY.md)).
 
 ```sh
-python scripts/install.py --destination /path/to/project --with-module theory            # fresh
-python scripts/install.py --destination /path/to/project --upgrade --with-module theory  # existing
+# Install ~/.eos/bin/eos and optional global safety rule
+python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+
+# Verify any external repository before opening it in an AI IDE
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
 ```
 
-`--with-module` copies the module's rules and tools to `eos/modules/<name>/`,
-adds `<name>` to the `modules:` line of `eos/eos_repo_config.yaml` (the only
-config line it touches), and prints the pointer line to add to the repo's agent
-instructions. Later plain `--upgrade` runs refresh installed modules. With no
-`modules:` entry the core never imports a module and validates exactly as before.
+[↑ Back to Top](#table-of-contents)
 
-## Optional worktree examples
+---
 
-The [worktree walkthrough](../examples/worktrees/README.md) is a separate Git 2.36+
-example, not part of the default framework installation. It can run directly from
-the EOS checkout. Keep both worktree configuration flags false: the core's full
-worktree adapter is still unavailable. The helper does not change those settings,
-existing cards, or the source checkout's branch. Follow the preview and exact-base
-confirmation steps before explicitly creating a new linked checkout.
+## Upgrade Safely & Uninstall Policy
+
+Run upgrades during a quiet window when no agents are actively mutating `_eos/`. Passing `--upgrade` checks `eos/EOS_MANIFEST.json` against local edits and active `in_progress` claims before updating files, and automatically runs the read-only **Post-Upgrade Doctor** (`epic.py doctor`) to flag `.gitignore` drift, stale rules, OS junk, or legacy layouts.
+
+```sh
+# Upgrade framework code, templates, assets, and standard rules safely
+python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade
+
+# Optional: also refresh AGENTS.eos.example.md
+python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade --refresh-guide
+```
+
+| Updated by `--upgrade` | Strictly Preserved by `--upgrade` |
+| :--- | :--- |
+| `eos/*.py` core runtime & installed modules | `eos/eos_repo_config.yaml` and `eos/eos_local_streams.yaml` |
+| `eos/templates/` and `eos/site_assets/` | `eos/ENV_PREFIX` and custom files in `eos/footers/` |
+| `eos/EOS_AGENT_RULES.md` and `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` *(unless `--skip-discipline`)* | Existing `AGENTS.md`, `CLAUDE.md`, `AGENTS.eos.example.md` *(unless `--refresh-guide`)*, and all `_eos/` data |
+
+**No automatic uninstall:** The installer deliberately omits an uninstall flag so removing EOS tooling can never accidentally delete `_eos/` records, decisions, or evidence. Public licensing and package-registry distribution remain separate choices.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Optional Modules
+
+Optional domain modules (`theory`, `lean`, `experiments`, `releases`, and `ops`) are **off by default** and never copied during a plain install or upgrade. Enable one only when your repository needs it ([modules/README.md](../modules/README.md)):
+
+```sh
+# Fresh install with an optional module
+python3 scripts/install.py --destination /path/to/project --with-module theory
+
+# Add an optional module to an existing installation
+python3 scripts/install.py --destination /path/to/project --upgrade --with-module lean
+```
+
+Passing `--with-module` copies the module's rules and tools into `eos/modules/<name>/`, appends `<name>` to the `modules:` list in `eos/eos_repo_config.yaml` (leaving every other line untouched), and prints the rule pointer for your agent instructions. Subsequent plain `--upgrade` runs refresh already-installed modules automatically.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Optional Worktree Examples
+
+The [worktree walkthrough](../examples/worktrees/README.md) is a standalone Git 2.36+ helper example rather than part of the default `eos/` installation, and can be run directly from the EOS checkout.
+
+Keep both worktree configuration flags set to `false` in your config: the core's full worktree adapter remains unavailable. The example helper does not alter those settings, modify existing cards, or change the source checkout's branch — follow its preview and exact-base confirmation steps before creating any linked worktree.
+
+[↑ Back to Top](#table-of-contents)

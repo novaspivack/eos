@@ -1,6 +1,6 @@
-# EOS Handbooks & Operational Runbooks (`v1.0.0`)
+# EOS Handbooks & Operational Runbooks
 
-Step-by-step, copy-pasteable operational playbooks for running **EOS (Epic Operating System) `v1.0.0`** across solo workflows, local multi-IDE Metaswarms, distributed community teams, Chief of Staff MCP setups, Lean 4 proof campaigns, AutoResearch ratchets, Master Orchestrators, formal verification, crash recovery, CRM/outreach, and non-code Git-native knowledge bases.
+Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating System)** — covering solo workflows, local multi-IDE Metaswarms, distributed team governance, Chief of Staff MCP setups, cloud worker sandboxes, formal verification, crash recovery, and domain modules. Designed for both **engineers new to multi-agent Git workflows** and **power users** looking for exact CLI commands and reference workflows.
 
 ## Table of Contents
 
@@ -12,61 +12,78 @@ Step-by-step, copy-pasteable operational playbooks for running **EOS (Epic Opera
 
 ## 7 Copy-Ready Quick-Start Runbooks
 
+Each runbook below gives you a minimal end-to-end command sequence for a common EOS workflow. Read the linked handbook underneath each block for architectural background, options tables, and edge cases.
+
 ### 1. Solo Coding (Single Repo, Zero Overhead)
 
+Start here when working alone with one AI coding agent on one repository. EOS initializes a 4-card onboarding epic, enforces atomic card claims and file ownership, and serves a local loopback Dashboard.
+
 ```sh
+# 1. Install EOS into your repository with the starter epic
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --with-starter
+
+# 2. Check ready work and claim a card with declared file ownership
 python3 eos/epic.py ready --epic specs/EPIC_000_EOS
 python3 eos/epic.py claim S1-01 --agent solo-dev --epic specs/EPIC_000_EOS --owns-paths src/app.py
-# ...implement, test, verify...
+
+# 3. Release after tests pass, checkpoint state, and open the local Dashboard
 python3 eos/epic.py release S1-01 --agent solo-dev --status done --note "Tests green" --epic specs/EPIC_000_EOS
 python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
 python3 eos/epic.py site serve --writable --port 8765
 ```
 
-- **Full guide:** [Adopting an Existing Repo](ADOPTING_EXISTING_REPO_HANDBOOK.md) & [EOS Best Practices](EOS_BEST_PRACTICES_HANDBOOK.md).
+- **Full guides:** [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md) · [EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md) · [User Guide](../USER_GUIDE.md)
 
 ### 2. Local Multi-IDE Swarm & Metaswarm (1 Machine, Zero Invites)
 
+Use this workflow when running multiple chats or coding tools (for example, Antigravity `/swarm` plus Claude Code, Codex, or Cursor) concurrently on one machine. Coordinators claim cards on the primary checkout before spawning parallel worktrees, coordinate via the Cross-Session Board, and hand off overnight waves via Sentinels.
+
 ```sh
-# Coordinator claims BEFORE dispatching worker branches/worktrees (live locks + Subway Map trains)
+# 1. Coordinator claims cards BEFORE dispatching worker branches/worktrees
 python3 eos/epic.py claim S1-01 --agent ag-coord --epic specs/EPIC_001_APP --owns-paths src/auth/ --worktree ../wt-s1-01 --branch feat/s1-01
 python3 eos/epic.py claim S1-02 --agent claude-1 --epic specs/EPIC_001_APP --owns-paths src/billing/ --worktree ../wt-s1-02 --branch feat/s1-02
 
-# Cross-session handoff & overnight sentinel chaining
+# 2. Coordinate across sessions, release, checkpoint on main, and signal downstream waves
 python3 eos/epic.py board post --from ag-coord --to @claude-1 --kind note --card S1-01 --message "Auth token schema locked"
 python3 eos/epic.py release S1-01 --agent ag-coord --status done --clear-worktree --epic specs/EPIC_001_APP
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green --broadcast
 ```
 
-- **Dashboard:** Open **Overview** (3-mode Progress Map) + **Board & Swarms**, and click **`🔔 Alerts`** for opt-in browser desktop notifications.
-- **Full guide:** [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md).
+- **Dashboard:** Open **Overview** (for the 3-mode Live Visual Progress Map) and **Board & Swarms**, and enable **`🔔 Alerts`** in the header for desktop notifications.
+- **Full guide:** [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
 
 ### 3. Distributed / Community Team Swarm + Embeddable Portal
 
+Use this workflow when collaborating across multiple machines or onboarding external contributors safely. The Team Leader issues 10-minute expiring invites over hidden Git sibling refs, joiners verify and run inside hardened OCI sandboxes via the out-of-repo Global Trusted CLI, and maintainers publish a zero-PII static portal.
+
 ```sh
-# Leader: issue 10-min invite (or accept SSH PoP application) and push hidden refs
+# Leader: issue a 10-minute invite and push hidden control refs
 python3 eos/epic.py team invite --github bob-dev --role member --handle bob
 python3 eos/epic.py board sync --push-only
 
-# Joiner: verify strictly out-of-repo first, then join & work inside hardened OCI sandbox
+# Joiner: verify strictly out-of-repo first, then join & run inside a hardened OCI sandbox
 ~/.eos/bin/eos verify-repo --strict --repo target-repo
 ~/.eos/bin/eos board sync --pull-only --repo target-repo
 ~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo
 ~/.eos/bin/eos sandbox run --repo target-repo -- python3 -m pytest -q
 
-# Public zero-PII static portal + <eos-progress-map> embed bundle
+# Maintainer: export zero-PII static portal + <eos-progress-map> embed bundle
 python3 eos/epic.py site export-public --out ./public-site --with-embed --json
 ```
 
-- **Full guides:** [Multi-User Metaswarm Admin](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md), [Cloud Workers & Sandbox](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md), and [Community Swarm Portal](COMMUNITY_SWARM_PORTAL_HANDBOOK.md).
+- **Full guides:** [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Community Swarm Portal Handbook](COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
 
 ### 4. Lean 4 Proof Swarm (`--with-module lean`)
 
+Coordinate 5–100+ parallel agents proving Lean 4 theorems against locked definitions and statement files. EOS decomposes subgoals into a disjoint leaf DAG, prunes dead branches, and audits `#print axioms` and anti-vacuity before checkpointing.
+
 ```sh
+# 1. Enable the lean module and verify repository integrity
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module lean
 python3 eos/epic.py verify-repo --strict
+
+# 2. Sync theorem goals, inspect ready leaves, prune dead branches, and run strict Lean audit
 python3 eos/epic.py lean sync --epic specs/EPIC_001_LEN --goals MainTheorem
 python3 eos/epic.py ready --epic specs/EPIC_001_LEN
 python3 eos/epic.py lean prune --epic specs/EPIC_001_LEN --goals MainTheorem
@@ -74,84 +91,95 @@ python3 eos/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --l
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_LEN
 ```
 
-- **Full guide:** [Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md).
+- **Full guide:** [Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)
 
 ### 5. Generalized AutoResearch / Eval Ratchet (`--with-module experiments`)
 
+Run autonomous Karpathy-style optimization loops across ML training, Lean `sorry` burn-down, or symbolic benchmarks. EOS instantiates a multi-card loop blueprint, evaluates waves under a mechanical oracle with `greedy` or `beam` frontiers, restores discarded edits automatically, and logs an append-only leaderboard.
+
 ```sh
+# 1. Enable the experiments module and instantiate the AutoResearch blueprint
 python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
 python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss --var metric_direction=min
+
+# 2. Evaluate a wave with beam width 3 (auto-restoring regressions) and inspect the leaderboard
 python3 eos/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3 --restore-discard
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
 ```
 
-- **Full guide:** [Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md).
+- **Full guide:** [Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)
 
 ### 6. Metaswarm Master Orchestrator / Chief of Staff
 
+Connect an executive assistant (such as OpenClaw, Claude Desktop, Antigravity, Cursor, or VS Code) over EOS's native MCP server, and run the outer-loop Master Orchestrator to supervise multi-worktree teams. Personal safety ceilings always monotonically cap repository configs, and Root Human Escapes stay strictly blocked from agents.
+
 ```sh
-# Install Global Trusted CLI & generate Chief of Staff MCP config (readonly | cos | full)
+# 1. Install the Global Trusted CLI & print Chief of Staff MCP config (readonly | cos | full)
 python3 /path/to/eos/scripts/install_global.py
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client claude
 
-# Inspect monotonic Master -> Parent -> Project policy & run outer-loop watchdog / QA
+# 2. Inspect monotonic Master -> Parent -> Project policy & run outer-loop watchdog / QA
 python3 eos/epic.py orchestrator policy --json
 python3 eos/epic.py orchestrator tick --json
 python3 eos/epic.py orchestrator adjudicate --json
 python3 eos/epic.py orchestrator skeptic --json
 ```
 
-- **Full guides:** [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) and [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
+- **Full guides:** [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
 
 ### 7. Demo + Collision Lab (5-Minute Verification)
 
+Explore EOS visually before adopting it on a live repo, or stress-test parallel coordination mechanics locally. Launch the bundled 16-epic Demo Project Dashboard or spin up a disposable Collision Lab to run real multi-process claim races and the 50-epic scale benchmark.
+
 ```sh
-# Launch 16-epic, 152-card, 4-stream Demo Dashboard (127.0.0.1:8766)
+# Launch the 16-epic, 152-card, 4-stream Demo Dashboard (loopback 127.0.0.1:8766)
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
-# Spin up disposable Collision Lab & run real multi-process claim races + 50-epic scale bench
+# Spin up a disposable Collision Lab & run multi-process claim races + 50-epic scale benchmark
 python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
 python3 /tmp/eos-collision-lab/scripts/stress_race.py
 python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
 python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 ```
 
-- **Full guide:** [Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md).
+- **Full guide:** [Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md)
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## All 20 Handbooks by Domain
 
-**Metaswarms, Multi-User Admin & Chief of Staff**
+### Metaswarms, Multi-User Admin & Chief of Staff
 
-1. [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md) — Running multiple chats and AI coding tools (Antigravity, Claude Code, Codex, Cursor) concurrently on one device with zero invites and zero collisions.
-2. [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) — Syncing your own second device via hidden Git sibling refs, administering teams (`team invite` / `join` / `kick`), moderation, Pause/Resume, and 4-signal `reclaim`.
-3. [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) — Connecting OpenClaw, Claude Desktop/Cowork, Antigravity, VS Code/Copilot, Cursor, Codex, or custom MCP agents to one or many EOS repos (`--profile readonly|cos|full`).
-4. [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) — Running Cursor Cloud, Codex Cloud, GitHub Codespaces, and elastic Docker/GPU worker nodes with hardened OCI sandboxes, CFS throttling, and SETI@home quotas.
-5. [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) — Tool-agnostic outer-loop control plane, monotonic Master->Parent->Project policy ceilings, recursive agent-leader escalation trees terminating at Root Human, deterministic worktree conflict adjudication, and skeptical QA (`epic.py orchestrator`).
-6. [Community Swarm Portal Handbook](COMMUNITY_SWARM_PORTAL_HANDBOOK.md) — Contributor application intake with SSH proof-of-possession, Leader accept/decline & member `team leave`, allowlist-only zero-PII public progress JSON, and zero-CDN embeddable widgets (`eos-widget.js` + `embed.html`).
+1. **[Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)** — Run multiple chats and AI coding tools (Antigravity, Claude Code, Codex, Cursor) concurrently on one device with zero invites, file-scope locks, worktrees, and Sentinel chaining.
+2. **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Sync your own second device via hidden Git sibling refs, administer teams (invites, joins, kicks), moderate peer traffic, enforce Pause/Resume, and recover stalled claims.
+3. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, VS Code/Copilot, Cursor, Codex, or custom MCP agents to one or many EOS repos using least-privilege profiles.
+4. **[Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)** — Run Cursor Cloud, Codex Cloud, GitHub Codespaces, and elastic Docker/GPU worker nodes inside hardened OCI sandboxes with kernel CFS throttling and SETI@home quotas.
+5. **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Configure the tool-agnostic outer-loop control plane, monotonic policy ceilings, recursive escalation trees terminating at the Root Human, worktree conflict adjudication, and Skeptic QA.
+6. **[Community Swarm Portal Handbook](COMMUNITY_SWARM_PORTAL_HANDBOOK.md)** — Accept outside contributors with SSH proof-of-possession, export allowlist-only zero-PII public progress JSON, and embed zero-CDN widgets (`eos-widget.js` and `embed.html`).
 
-**Engineering Discipline, Formal Verification & Operations**
+### Engineering Discipline, Formal Verification & Operations
 
-7. [EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md) — Scoping epics and specs, running Adversarial Crucible rounds (with copy-paste card templates), cross-model audits, human-in-the-loop review gates, and clean phase handoffs.
-8. [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) — Plain-English guide to EOS's 4-layer Verification Pyramid (AST CI ratchets, stateful chaos fuzzing, zero-`sorry` Lean 4 decision matrices, and surgical TLA+ / TLC concurrency models) plus when and how to run a formal verification round in every epic.
-9. [Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md) — Fast symptom-to-fix playbook for sleeping laptops/crashed agents (`reclaim`), `QueuePrecedenceError`, `TamperedRepoError`, `SandboxRequiredError`, `QuotaExceededError`, emergency Pause/Resume, and stale evidence.
-10. [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md) — Onboarding an active codebase with PRDs, RFCs, ADRs, and `ROADMAP.md` into EOS without renaming files, plus public-repo `.gitignore` hygiene and safe `--upgrade` maintenance.
-11. [Rules Deep Dive & Conflict Linter Handbook](RULES_AND_CONFLICT_LINTER_HANDBOOK.md) — The 4-Layer Precedence System, defending multi-user Metaswarms against conflicting personal rules, coexisting with external agentic memory, and running the heuristic linter (`epic.py check-rules`).
-12. [Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md) — Guided 5-minute walkthrough for launching and touring the bundled 16-epic Demo Project (`examples/showcase-demo`), testing read-only MCP safely, and running the 4-process / 6-coordinator Collision Lab and 50-epic scale benchmark (`examples/collision-lab`).
-13. [Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) — Pure-YAML card templates (`epic.py new --template`), 5 atomic nested-loop blueprints (`epic.py blueprint apply`), and optional zero-CDN UI Highlight Decks (`epic.py showcase build`).
-14. [Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) — Authoring, typing (`CARD_SCHEMA`), staging (`EXTRA_STAGES`), projecting (`snapshot["modules"][name]`), and zero-trust SHA-256 packaging of optional EOS modules.
-15. [Releases & Postmortems Handbook](RELEASES_AND_POSTMORTEMS_HANDBOOK.md) — Using `--with-module releases` (`REL-*` & `INC-*` cards, `epic.py rel draft|gate-check|postmortem`, auto-changelogs, P0/P1 & rollback gates).
+7. **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Scope epics and specs cleanly, run Adversarial Crucible rounds, execute cross-model audits and human review gates, and hand off phases cleanly.
+8. **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Understand and apply EOS's 4-layer Verification Pyramid (AST CI ratchets, stateful chaos fuzzing, zero-`sorry` Lean 4 decision matrices, and surgical TLA+ concurrency models).
+9. **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Fast symptom-to-fix playbook for crashed agents or sleeping laptops (`reclaim`), queue precedence, tampered repos, sandbox gates, quota limits, emergency Pause/Resume, and stale evidence.
+10. **[Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md)** — Onboard an active codebase with existing PRDs, RFCs, ADRs, and roadmaps into EOS without renaming files, plus public-repo `.gitignore` hygiene and safe framework upgrades.
+11. **[Rules Deep Dive & Conflict Linter Handbook](RULES_AND_CONFLICT_LINTER_HANDBOOK.md)** — Master the 4-Layer Precedence System, protect multi-user Metaswarms against conflicting personal rules, coexist with external agentic memory, and run the heuristic linter.
+12. **[Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md)** — Tour the bundled 16-epic Demo Project, test read-only MCP safely, and run the 4-process / 6-coordinator Collision Lab and 50-epic scale benchmark.
+13. **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Instantiate pure-YAML card templates, 5 atomic nested-loop blueprints, and optional zero-CDN UI Highlight Decks.
+14. **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — Author, type, stage, project into snapshots, and SHA-256 package your own optional EOS modules.
+15. **[Releases & Postmortems Handbook](RELEASES_AND_POSTMORTEMS_HANDBOOK.md)** — Use `--with-module releases` for release train cards, mandatory pre-release gates, auto-changelogs, and blameless postmortems.
 
-**Research, Lean 4, AutoResearch, CRM & Non-Code Knowledge Management**
+### Research, Lean 4, AutoResearch, CRM & Non-Code Knowledge Management
 
-16. [Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md) — Using the optional `--with-module theory` module (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`), tracking `undermined`/`stale_premise` signals, and binding proofs and simulations to SHA-256 evidence hashes.
-17. [Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) — Using `--with-module experiments` for Karpathy-style mechanical-oracle AutoResearch ratchets (ML, Lean `sorry` burn-down, extremal math, symbolic physics) with `greedy` and top-$k$ `beam` frontiers and append-only `ledger.jsonl`.
-18. [Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md) — Using `--with-module lean` for 5–100+ agent Lean 4 formalization campaigns: frozen `*Defs.lean`/`*Stmt.lean` interfaces, disjoint leaf DAGs, anti-vacuity & `#print axioms` auditing, dead-branch pruning, and Lakefile RCE scanning.
-19. [CRM, Outreach & Ops Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md) — Using custom streams, `"card it"` workflows, `--with-module ops` (`ops due|touch|pii-scan`, MCP `eos_ops_due`, hard PII-commit guard), private gitignored streams (`private: true`), and follow-up queues.
-20. [Knowledge Base & Non-Code Collaboration Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) — Using EOS for repositories with zero code: Deferred Ideas promotion, reading lists, bookmarks, tool watchlists, notes, Knowledge Graph visualization, Rolling Phased Chat, and solo or group knowledge bases over Git.
+16. **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — Use `--with-module theory` to track hypotheses, typed reasoning relations, `undermined` or `stale_premise` review signals, and SHA-256 bound proofs and simulations.
+17. **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Use `--with-module experiments` for Karpathy-style mechanical-oracle AutoResearch ratchets across ML, Lean, math, and physics with `greedy` and top-$k$ `beam` frontiers.
+18. **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Use `--with-module lean` for 5–100+ agent Lean 4 formalization campaigns with frozen interface files, disjoint leaf DAGs, `#print axioms` auditing, dead-branch pruning, and Lakefile RCE scanning.
+19. **[CRM, Outreach & Ops Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Combine custom streams, `"card it"` workflows, `--with-module ops`, gitignored private streams, and hard PII-commit guards for outreach and operations.
+20. **[Knowledge Base & Non-Code Collaboration Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Run EOS on zero-code repositories for Deferred Ideas promotion, reading lists, watchlists, Knowledge Graph exploration, and Rolling Phased Chat.
+
+[↑ Back to Top](#table-of-contents)
 
 ---
 
@@ -161,7 +189,10 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 | :--- | :--- |
 | Run two `/swarm` chats or mix Antigravity + Claude Code on one laptop | [LOCAL_METASWARM_HANDBOOK.md](LOCAL_METASWARM_HANDBOOK.md) |
 | Sync two of your own devices or onboard teammates securely | [MULTI_USER_METASWARM_ADMIN_HANDBOOK.md](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) |
-| Connect an OpenClaw / Claude Desktop / Antigravity Chief of Staff agent | [CHIEF_OF_STAFF_MCP_HANDBOOK.md](CHIEF_OF_STAFF_MCP_HANDBOOK.md) |
+| Connect an OpenClaw, Claude Desktop, or Antigravity Chief of Staff agent | [CHIEF_OF_STAFF_MCP_HANDBOOK.md](CHIEF_OF_STAFF_MCP_HANDBOOK.md) |
+| Run Cloud Agents or elastic Docker/GPU worker nodes | [CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) |
+| Run a Master Orchestrator watchdog, policy engine, or recursive swarm tree | [METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) |
+| Accept community swarm applications or embed a public live progress map | [COMMUNITY_SWARM_PORTAL_HANDBOOK.md](COMMUNITY_SWARM_PORTAL_HANDBOOK.md) |
 | Run Crucibles, human review gates, and end-to-end delivery waves | [EOS_BEST_PRACTICES_HANDBOOK.md](EOS_BEST_PRACTICES_HANDBOOK.md) |
 | Add TLA+, Lean 4, fuzzing, and AST ratchets to your epics | [FORMAL_VERIFICATION_HANDBOOK.md](FORMAL_VERIFICATION_HANDBOOK.md) |
 | Fix a stalled card, collision error, or security verification failure | [INCIDENT_AND_RECOVERY_RUNBOOK.md](INCIDENT_AND_RECOVERY_RUNBOOK.md) |
@@ -170,16 +201,15 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 | Tour the 16-epic Demo Project or stress-test the Collision Lab | [DEMO_AND_COLLISION_LAB_HANDBOOK.md](DEMO_AND_COLLISION_LAB_HANDBOOK.md) |
 | Instantiate card templates, nested-loop blueprints, or UI Highlight Decks | [TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) |
 | Build or package a custom optional EOS module (`modules/<name>/`) | [CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) |
-| Run a Master Orchestrator watchdog, policy engine, or recursive swarm tree | [METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) |
-| Accept community swarm applications or embed a public live progress map | [COMMUNITY_SWARM_PORTAL_HANDBOOK.md](COMMUNITY_SWARM_PORTAL_HANDBOOK.md) |
+| Manage releases, auto-changelogs, pre-release gates, and postmortems | [RELEASES_AND_POSTMORTEMS_HANDBOOK.md](RELEASES_AND_POSTMORTEMS_HANDBOOK.md) |
+| Run a math, physics, or theoretical research programme | [RESEARCH_AND_THEORY_HANDBOOK.md](RESEARCH_AND_THEORY_HANDBOOK.md) |
 | Run Karpathy-style AutoResearch mechanical-oracle optimization swarms | [EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) |
 | Run a 5–100+ agent Lean 4 formalization swarm with soundness auditing | [LEAN_PROOF_SWARMS_HANDBOOK.md](LEAN_PROOF_SWARMS_HANDBOOK.md) |
-| Manage releases, auto-changelogs, pre-release gates, and postmortems | [RELEASES_AND_POSTMORTEMS_HANDBOOK.md](RELEASES_AND_POSTMORTEMS_HANDBOOK.md) |
-| Run Cloud Agents or elastic Docker/GPU worker nodes | [CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) |
-| Run a math, physics, or theoretical research programme | [RESEARCH_AND_THEORY_HANDBOOK.md](RESEARCH_AND_THEORY_HANDBOOK.md) |
 | Track CRM leads, outreach, partnerships, and follow-ups in Git | [CRM_OUTREACH_AND_OPS_HANDBOOK.md](CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
 | Maintain a Git-native knowledge base, notes, or Deferred Ideas library | [KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) |
 
 ---
 
-*See also: [README.md](../../README.md) · [QUICKSTART.md](../../QUICKSTART.md) · [FAQ.md](../FAQ.md) · [VOCABULARY.md](../VOCABULARY.md) · [USER_GUIDE.md](../USER_GUIDE.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) · [SECURITY.md](../../SECURITY.md)*
+*See also: [README](../../README.md) · [Quick Start](../../QUICKSTART.md) · [FAQ](../FAQ.md) · [Vocabulary](../VOCABULARY.md) · [User Guide](../USER_GUIDE.md) · [Architecture](../ARCHITECTURE.md) · [Security Model](../../SECURITY.md) · [Verification](../VERIFICATION.md)*
+
+[↑ Back to Top](#table-of-contents)

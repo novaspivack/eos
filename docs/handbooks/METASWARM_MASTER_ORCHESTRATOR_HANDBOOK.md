@@ -1,8 +1,6 @@
 # Metaswarm Master Orchestrator Handbook: Policy Inheritance, Recursive Swarms & Watchdog Automation
 
-Configure EOS's outer-loop **Metaswarm Master Orchestrator** (`framework/eos_orchestrator.py`) to supervise multi-session, multi-worktree, and multi-user Metaswarms across **Antigravity, Claude Code / Cowork, OpenAI Codex, Grok Build (Cursor), OpenClaw, Windsurf, Cline**, or custom MCP clients — with zero extra dependencies, monotonic safety ceilings, deterministic worktree conflict adjudication, and Skeptical QA.
-
----
+Configure EOS's outer-loop **Metaswarm Master Orchestrator** (`framework/eos_orchestrator.py`) to supervise multi-session, multi-worktree, and multi-user Metaswarms across any coding tool or MCP client — with monotonic safety ceilings, deterministic worktree conflict adjudication, and Skeptic QA. This guide is for coordinators, Team Leaders, and Chief of Staff operators running complex or unattended multi-agent programs.
 
 ## Table of Contents
 
@@ -20,13 +18,15 @@ Configure EOS's outer-loop **Metaswarm Master Orchestrator** (`framework/eos_orc
 
 ## Why an Outer-Loop Master Orchestrator?
 
-In **solo single-session mode**, your local coding IDE or CLI already acts as a parent orchestrator over its own subagents. Once you run **multiple parallel chats, linked `git worktree`s, overnight unattended waves, or a `multi_user` team**, each local session only sees its own context window.
+In **solo single-session mode**, your local coding IDE or CLI already supervises its own subagents. Once you scale to **multiple parallel chats, linked `git worktree` checkouts, overnight unattended waves, or a `multi_user` team**, each individual session sees only its own context window.
 
-EOS's **Master Orchestrator** provides a pure-stdlib outer-loop control plane (`epic.py orchestrator ...` and Chief of Staff MCP tools `eos_orchestrator_tick`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) that:
+EOS's **Master Orchestrator** acts as a pure-stdlib outer-loop control plane — available via `epic.py orchestrator` and Chief of Staff MCP tools (`eos_orchestrator_tick`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) across Antigravity, Claude Code / Cowork, OpenAI Codex, Grok Build (Cursor), OpenClaw, Windsurf, Cline, and custom clients.
 
-- Evaluates live board presence, worktree `owns_paths` collisions, stale claims, unverified `done` cards, Owner Inbox items, and circuit-breaker tripwires.
-- Enforces **strict monotonic policy ceilings** so no repository config can ever widen authority beyond your personal `~/.eos/master_policy.yaml`.
-- Routes escalations through **recursive agent-leader trees** with cycle detection and depth caps that always terminate cleanly at the **Root Human Owner Inbox**.
+What the Master Orchestrator supervises:
+
+- **Outer-loop health & collisions:** Evaluates live board presence, worktree `owns_paths` collisions, stale claims, unverified `done` cards, Owner Inbox items, and circuit-breaker tripwires.
+- **Monotonic personal safety ceilings:** Ensures no repository configuration can ever widen autonomous authority beyond your workstation's `~/.eos/master_policy.yaml`.
+- **Recursive escalation termination:** Routes escalations upward through agent-leader trees with cycle detection and depth limits so every unresolved decision terminates cleanly at the **Root Human Owner Inbox**.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -34,12 +34,14 @@ EOS's **Master Orchestrator** provides a pure-stdlib outer-loop control plane (`
 
 ## Tool-Agnostic Defaults & 1-Switch Kill-Switch
 
+The Master Orchestrator adds zero overhead when you do not need it and activates safely out of the box when teams collaborate across machines:
+
 | Team Mode (`team.mode`) | Default `orchestrator.enabled` | Behavior |
 | :--- | :---: | :--- |
-| **`solo`** *(default)* | **`false`** | **Zero overhead.** `orchestrator status` and `orchestrator tick` return immediately without scanning epics or mutating state. Opt in anytime with 1 line (`orchestrator: {enabled: true}`). |
-| **`multi_user`** | **`true`** | Active automatically with conservative safe defaults (`leader_type: human`, `escalation_target: human`, `max_escalation_depth: 3`, circuit breakers enabled). |
+| **`solo`** *(default)* | **`false`** | **Zero overhead.** `orchestrator status` and `orchestrator tick` return immediately without scanning epics or mutating state. Opt in anytime with `orchestrator: {enabled: true}`. |
+| **`multi_user`** | **`true`** | Active automatically with conservative defaults (`leader_type: human`, `escalation_target: human`, `max_escalation_depth: 3`, circuit breakers enabled). |
 
-To disable the Master Orchestrator immediately in any repository (1-switch kill-switch):
+To disable the Master Orchestrator immediately in any repository (1-switch kill-switch), set `enabled: false` in `eos/eos_repo_config.yaml`:
 
 ```yaml
 # eos/eos_repo_config.yaml
@@ -53,7 +55,7 @@ orchestrator:
 
 ## Monotonic Master + Parent + Project Policy Inheritance
 
-EOS computes effective policy using a **strict monotonic meet (`min_authority`)** across three layers:
+No remote repository should ever be able to grant itself more autonomous power on your workstation than you personally allow. EOS computes effective policy using a **strict monotonic meet (`min_authority`)** across three layers, so child configs can only tighten — never widen — authority:
 
 ```text
 User Master Policy (~/.eos/master_policy.yaml)   [Highest Ceiling]
@@ -70,13 +72,13 @@ Effective Policy (escalate_and_wait < decide_and_notify < auto_decide)
 
 ### Copy-Paste User Master Policy (`~/.eos/master_policy.yaml`)
 
-Create `~/.eos/master_policy.yaml` once on your workstation to cap what *any* repository's orchestrator may do autonomously (override path in tests/CI via `EOS_MASTER_POLICY_PATH`):
+Create `~/.eos/master_policy.yaml` once on your workstation to cap what *any* repository's orchestrator may do autonomously (override the path in tests or CI via `EOS_MASTER_POLICY_PATH`):
 
 ```yaml
 # ~/.eos/master_policy.yaml
 enabled: true
 max_escalation_depth: 3
-root_human_handle: nova
+root_human_handle: alice
 
 authority_matrix:
   priority_tiebreak: auto_decide
@@ -111,6 +113,8 @@ skeptic:
 
 ### Copy-Paste Project Policy (`eos/eos_repo_config.yaml`)
 
+Configure repository-level orchestrator roles and action tiers in `eos/eos_repo_config.yaml`:
+
 ```yaml
 orchestrator:
   enabled: true
@@ -123,9 +127,10 @@ orchestrator:
     worktree_merge_order: auto_decide
 ```
 
-Inspect the resolved monotonic policy and any clamped widening attempts at any time:
+Inspect the resolved monotonic policy — including any project widening attempts clamped down by your Master Policy — at any time:
 
 ```sh
+# Print effective monotonic policy and any clamped overrides
 python3 eos/epic.py orchestrator policy --json
 ```
 
@@ -134,6 +139,8 @@ python3 eos/epic.py orchestrator policy --json
 ---
 
 ## 3-Tier Configurable Authority Matrix
+
+Every orchestrator action falls into one of three ordered authority tiers, letting you choose exactly which routine decisions happen automatically versus which require notification or explicit human approval:
 
 | Tier | Rank | Default Actions | Execution Rule |
 | :--- | :---: | :--- | :--- |
@@ -147,16 +154,16 @@ python3 eos/epic.py orchestrator policy --json
 
 ## Non-Delegable Root Human Escapes
 
-Certain high-stakes security, membership, and destructive actions can **never** be delegated to an agent — even if a Master, Parent, or Project YAML file explicitly sets them to `auto_decide`:
+Certain high-stakes security, membership, and destructive actions can **never** be delegated to an agent — even if a Master, Parent, or Project YAML file explicitly sets them to `auto_decide`.
 
-- `accept-application` / `decline-application`
-- `team kick` / `team leave`
-- `trust revoke` / `trust approve`
-- `allow-unsandboxed` / `--override-quota`
-- `sandbox_shell` / `sandbox_run`
-- `destructive_delete` / `external_spend` / `external_deploy`
+All Root Human Escapes are unconditionally pinned to `escalate_and_wait`, **bypass all intermediate agent sub-leaders** straight to the Root Human Owner Inbox, and remain blocked from MCP in `_HUMAN_ONLY_ESCAPE_NAMES`:
 
-All Root Human Escapes are unconditionally pinned to `escalate_and_wait` and **bypass all intermediate agent sub-leaders** straight to the Root Human Owner Inbox (and remain blocked from MCP in `_HUMAN_ONLY_ESCAPE_NAMES`).
+| Escape Category | Non-Delegable Actions |
+| :--- | :--- |
+| **Community Membership** | `accept-application`, `decline-application`, `team kick`, `team leave` |
+| **Trust & Sandbox Overrides** | `trust revoke`, `trust approve`, `allow-unsandboxed`, `--override-quota` |
+| **Container & Host Shells** | `sandbox_shell`, `sandbox_run` |
+| **Destructive & External Side Effects** | `destructive_delete`, `external_spend`, `external_deploy` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -164,7 +171,7 @@ All Root Human Escapes are unconditionally pinned to `escalate_and_wait` and **b
 
 ## Recursive Hierarchical Tree of Swarms & Metaswarms
 
-Large programs can compose multiple Metaswarms into a hierarchy where sub-swarms are led by either humans (`leader_type: human`) or parent orchestrator agents (`leader_type: agent`):
+Large programs can compose multiple sub-Metaswarms into a hierarchy where sub-swarms are led by either humans (`leader_type: human`) or parent orchestrator agents (`leader_type: agent`). Every upward escalation follows a bounded path with cycle detection so nothing loops infinitely:
 
 ```text
                ┌───────────────────────────┐
@@ -184,7 +191,7 @@ Large programs can compose multiple Metaswarms into a hierarchy where sub-swarms
 └─────────────────────────┘     └─────────────────────────┘
 ```
 
-Example sub-Metaswarm configuration routing upward to a parent orchestrator repo:
+Example sub-Metaswarm configuration routing upward to a parent orchestrator repository:
 
 ```yaml
 orchestrator:
@@ -198,14 +205,16 @@ orchestrator:
   max_escalation_depth: 3
 ```
 
-**Formal verification & termination guarantees (`OrchestratorAuthorityMatrix.lean`, `1,296` gate states, `10` public `decide` theorems, `0 sorry`):**
+### Formal Verification & Termination Guarantees
 
-1. `EnabledFlag = false` yields `disabled` (while human-only escapes remain unconditionally denied).
-2. `IsHumanOnlyEscape = true` is **always** denied (`deny_human_only`) at every depth, policy, and ceiling.
-3. A parent agent may resolve a child escalation **only** if the action is within the parent's own monotonic effective ceiling (`min_authority(master, parent, project)`).
-4. Anything above that ceiling bubbles up to the parent's `escalation_target`.
-5. `escalation_chain` visited IDs catch cycles (`A -> B -> A`) immediately and route to `root_human`.
-6. `max_escalation_depth` (default `3`, monotonically bounded) guarantees every chain terminates cleanly at `root_human` (`DepthExceeded = true` → `escalate_root_human`).
+The escalation and delegation rules in `OrchestratorAuthorityMatrix.lean` are machine-checked across `1,296` gate states with `10` public `decide` theorems (`0 sorry`, `0 axiom`):
+
+1. **Kill-switch respected:** `EnabledFlag = false` yields `disabled` (while human-only escapes remain unconditionally denied).
+2. **Human-only escapes never delegated:** `IsHumanOnlyEscape = true` is **always** denied (`deny_human_only`) at every depth, policy, and ceiling.
+3. **Ceiling-bounded parent resolution:** A parent agent may resolve a child escalation **only** if the action is within the parent's own monotonic effective ceiling (`min_authority(master, parent, project)`).
+4. **Automatic upward bubbling:** Any action above the parent's ceiling bubbles upward to the parent's `escalation_target`.
+5. **Cycle prevention:** `escalation_chain` visited IDs catch cycles (`A -> B -> A`) immediately and route straight to `root_human`.
+6. **Depth termination:** `max_escalation_depth` (default `3`, monotonically bounded) guarantees every chain terminates at `root_human` (`DepthExceeded = true` → `escalate_root_human`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -213,7 +222,7 @@ orchestrator:
 
 ## Watchdog Tick, Cron & MCP Setup
 
-Run a read-only Watchdog Tick locally or via cron / Antigravity `/schedule` / OpenClaw:
+Run a read-only Watchdog Tick locally or wire it into a recurring scheduler (`cron`, Antigravity `/schedule`, or OpenClaw) to monitor parallel worktrees and catch problems early:
 
 ```sh
 # 1. Quick orchestrator health & defaults check
@@ -228,12 +237,10 @@ python3 eos/epic.py orchestrator tick --apply --json
 
 ### Driving Watchdog via Chief of Staff MCP & Dashboard
 
-Under `eos mcp serve`:
-
-- **`eos_orchestrator_tick`** (`read` tier — safe for `readonly`, `cos`, and `full` profiles; always read-only) returns the Watchdog Action Plan JSON with `<untrusted_peer_content>` fencing in `multi_user` mode.
-- **`cos_metaswarm_watchdog`** (MCP prompt) bundles the live Watchdog Action Plan and board control state for an executive CoS check-in.
-
-In the Dashboard, open **Board & Swarms** to inspect the collapsible **Metaswarm Master Orchestrator** card (`GET /api/orchestrator`: effective policy ceiling, circuit-breaker status, recent adjudications/skeptic checks, and pending `escalate_and_wait` items), and turn on **`🔔 Alerts`** in the header for instant desktop notifications on `PAUSED` or `BLOCKED` Sentinel trips. When running 2–3+ Sentinel-chained chats, you can also enable an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`).
+- **MCP Tool (`eos_orchestrator_tick`):** In the `read` tier (safe for `readonly`, `cos`, and `full` profiles; always read-only), returns the Watchdog Action Plan JSON with `<untrusted_peer_content>` fencing in `multi_user` mode.
+- **MCP Prompt (`cos_metaswarm_watchdog`):** Bundles the live Watchdog Action Plan and board control state for an executive Chief of Staff check-in.
+- **Dashboard (`Board & Swarms`):** Inspect the collapsible **Metaswarm Master Orchestrator** card (`GET /api/orchestrator`: effective policy ceiling, circuit-breaker status, recent adjudications/skeptic checks, and pending `escalate_and_wait` items), and turn on **`🔔 Alerts`** in the header for instant desktop notifications on `PAUSED` or `BLOCKED` Sentinel trips.
+- **Executive Chain Watcher:** When chaining 2–3+ Sentinel-linked chats, pair them with an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`). See the [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts--executive-chain-watcher).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -241,7 +248,7 @@ In the Dashboard, open **Board & Swarms** to inspect the collapsible **Metaswarm
 
 ## Deterministic Worktree Conflict Adjudication
 
-When two parallel worktrees or branches hold overlapping `owns_paths`, `adjudicate_conflict` ranks candidates deterministically:
+When two parallel worktrees or branches hold overlapping `owns_paths`, `adjudicate_conflict` ranks candidates deterministically using four ordered tie-breakers so merge order is predictable rather than arbitrary:
 
 1. **Dependency order:** If Card B `depends_on` Card A, Card A lands first.
 2. **Priority / Severity:** Lower priority integer (`0 < 1 < 2`) or higher severity (`P0 < P1 < P2`) lands first.
@@ -258,7 +265,7 @@ python3 eos/epic.py orchestrator adjudicate --json
 python3 eos/epic.py orchestrator adjudicate --apply --json
 ```
 
-Via MCP (`cos` and `full` profiles): call **`eos_adjudicate_conflict`** or fetch the **`cos_adjudicate_conflict`** prompt.
+Via MCP (`cos` and `full` profiles): call `eos_adjudicate_conflict` or fetch the `cos_adjudicate_conflict` prompt.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -268,13 +275,13 @@ Via MCP (`cos` and `full` profiles): call **`eos_adjudicate_conflict`** or fetch
 
 ### Skeptic QA Audit (`epic.py orchestrator skeptic`)
 
-Audits every `done` work card across the repo for:
+Long swarm runs can suffer from premature `done` claims when an agent forgets to check off acceptance criteria or leaves stale evidence behind. `orchestrator skeptic` audits every `done` work card across the repo for five quality gates:
 
-- Fresh non-stale `evidence:` artifacts (cross-checked with `scan_repo_stale_evidence` and on-disk existence).
-- Non-empty `## Acceptance` criteria with zero unchecked `- [ ]` boxes.
-- Closed `## Remaining` sections (zero open work items or `- [ ]` boxes).
-- Recorded test/verification run signals in `## History` / `## Key facts` / `## Verification` / `## Evidence` (or verified fresh `evidence:` files).
-- Zero open `depends_on` blockers.
+- **Fresh evidence:** Non-stale `evidence:` artifacts cross-checked with `scan_repo_stale_evidence` and verified present on disk.
+- **Completed acceptance:** Non-empty `## Acceptance` criteria with zero unchecked `- [ ]` boxes.
+- **Zero open remaining work:** Closed `## Remaining` sections with zero open items or `- [ ]` boxes.
+- **Verification record:** Test or verification run signals in `## History`, `## Key facts`, `## Verification`, or `## Evidence` (or verified fresh `evidence:` files).
+- **Zero unresolved dependencies:** No open `depends_on` blockers.
 
 ```sh
 # Inspect corner-cut done cards without mutating
@@ -284,23 +291,30 @@ python3 eos/epic.py orchestrator skeptic --json
 python3 eos/epic.py orchestrator skeptic --apply --json
 ```
 
-Via MCP (`cos` and `full` profiles): call **`eos_skeptic_audit`**.
+Via MCP (`cos` and `full` profiles): call `eos_skeptic_audit`.
 
 ### Circuit-Breaker Auto-Pause
 
-During `orchestrator tick --apply`, the orchestrator automatically trips `circuit_breaker_pause` (`eos_board.pause_board`) when any threshold fires:
+During `orchestrator tick --apply`, the orchestrator automatically trips `circuit_breaker_pause` (`eos_board.pause_board`) whenever any configured safety threshold fires:
 
-- `consecutive_ci_failures >= max_consecutive_ci_failures` (default `3`)
-- `protected_path_edits` detected when `protected_path_edit_tripwire: true`
-- `tamper_alerts >= max_tamper_alerts` (default `2`)
-- `stall_timeout_minutes` exceeded on a claimed card (default `60m`)
-- `BLOCKED` Swarm Chaining Sentinels present under `.eos-board/sentinels/`
+| Tripwire | Trigger Condition / Default |
+| :--- | :--- |
+| **Consecutive CI Failures** | `consecutive_ci_failures >= max_consecutive_ci_failures` (default `3`) |
+| **Protected-Path Edit** | `protected_path_edits` detected when `protected_path_edit_tripwire: true` |
+| **Tamper Alerts** | `tamper_alerts >= max_tamper_alerts` (default `2`) |
+| **Claim Stall Timeout** | `stall_timeout_minutes` exceeded on a claimed card (default `60m`) |
+| **Blocked Chaining Sentinels** | Any `BLOCKED` Swarm Chaining Sentinel present under `.eos-board/sentinels/` |
 
 ### Further Reading
 
 - [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)
 - [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
+- [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)
+- [Security Model](../../SECURITY.md)
+- [EOS User Guide](../USER_GUIDE.md)
 - [EOS FAQ](../FAQ.md)
+- [EOS Vocabulary](../VOCABULARY.md)
+- [Verification Matrix](../VERIFICATION.md)
 
 [↑ Back to Top](#table-of-contents)

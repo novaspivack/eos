@@ -1,8 +1,6 @@
 # EOS Engineering Best Practices: Epics, Specs, Crucibles & End-to-End Delivery
 
-Running AI coding agents without shared structure leads to familiar failures: chat history compacts and drops requirements, two agents edit the same files, plans duplicate status checkboxes that immediately go stale, and critical bugs get deferred silently in prose.
-
-This handbook distills EOS's battle-tested engineering workflow—grounded in [`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md), [`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md), and [`docs/VOCABULARY.md`](../VOCABULARY.md)—into a repeatable end-to-end delivery playbook from initial scoping to verified milestone close.
+Running AI coding agents without shared structure leads to familiar failures: chat history compacts and drops requirements, two agents edit the same files, plans duplicate status checkboxes that go stale, and bugs get deferred silently in prose. This handbook gives solo engineers, team leads, and swarm coordinators a repeatable end-to-end delivery playbook grounded in [`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md), [`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md), and [Vocabulary](../VOCABULARY.md).
 
 ## Table of Contents
 
@@ -15,18 +13,23 @@ This handbook distills EOS's battle-tested engineering workflow—grounded in [`
 7. [Milestone Gates: Formal Verification, Cold-Eye and Align Audits](#milestone-gates-formal-verification-cold-eye-and-align-audits)
 8. [Zero Dropped Balls Discipline and Turn-End Audits](#zero-dropped-balls-discipline-and-turn-end-audits)
 9. [Clean Phase Handoffs Over Lossy Chat Compaction](#clean-phase-handoffs-over-lossy-chat-compaction)
+10. [Related Handbooks and Core Docs](#related-handbooks-and-core-docs)
 
 ---
 
 ## Core Principle: Execution Truth vs. Design Truth
 
-EOS separates **three different kinds of truth** so neither humans nor agents have to hunt through stale chat logs:
+**What it is:** EOS separates project knowledge into three distinct layers—design specifications, live execution state, and finished user documentation—so neither humans nor agents have to hunt through chat transcripts for what is real.
 
-1. **Design truth (`specs/` or existing PRDs/RFCs/ADRs):** *What* to build—architecture, schemas, APIs, UI flows, edge cases. **Never put live status checkboxes or progress tables inside spec prose.**
-2. **Execution truth (`_eos/work/<ID>.md` + `_eos/DECISIONS.md`):** *Who* owns what right now, what is `todo` / `in_progress` / `blocked` / `done`, what `depends_on` what, append-only rulings (`D-YYYYMMDD-NN`), and hash-bound `evidence:`.
-3. **Adopted documentation (`docs/`):** *Finished, verified truth* for users and engineers—architecture, FAQs, guides, verification records, and master indexes (`docs/000_INDEX.md`).
+**Why it helps:** Keeping live status out of spec prose keeps work cards compact (a few dozen lines instead of 500-line monoliths) and lets a brand-new agent session rehydrate an entire epic in seconds without context rot.
 
-Keeping these separated keeps EOS cards compact (a few dozen lines instead of 500-line monoliths) and ensures agents can rehydrate an entire epic in seconds without context rot.
+| Truth Type | Where It Lives | What Belongs Here | What Never Belongs Here |
+| :--- | :--- | :--- | :--- |
+| **Design truth** | `specs/` (or existing PRDs, RFCs, ADRs) | *What* to build—architecture, schemas, APIs, UI flows, and edge cases | Live status checkboxes, assignee names, or progress tables |
+| **Execution truth** | `_eos/work/<ID>.md` and `_eos/DECISIONS.md` | *Who* owns what now, `todo` / `in_progress` / `blocked` / `done` state, `depends_on` edges, append-only rulings (`D-YYYYMMDD-NN`), and hash-bound `evidence:` | Long architectural prose copied from specs |
+| **Adopted docs** | `docs/` and `docs/000_INDEX.md` | *Finished, verified truth* for users and engineers—architecture, FAQs, guides, and verification records | Unbuilt plans, scratch work notes, or draft experiments |
+
+*(Already have PRDs, RFCs, or a `ROADMAP.md` in an active repo? See the [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md).)*
 
 [↑ Back to Top](#table-of-contents)
 
@@ -34,7 +37,9 @@ Keeping these separated keeps EOS cards compact (a few dozen lines instead of 50
 
 ## Scoping Initial Epics and Master Orchestration Specs
 
-When launching a substantial initiative, organize `docs/` and `specs/` cleanly:
+**What it is:** Every substantial initiative in EOS gets a numbered epic folder under `specs/INCOMPLETE/IN-PROCESS/` containing clean design specs alongside a compact `_eos/` state directory.
+
+**How to use it:** Organize `docs/` and `specs/` using the standard directory layout below, and keep each epic scoped to one cohesive initiative or feature wave.
 
 ```text
 docs/                                          # Adopted, finished documentation ONLY
@@ -67,11 +72,13 @@ specs/                                         # Active, deferred, and completed
 
 ### Naming and Sizing Rules That Scale
 
-- **Epic folders (`EPIC_<EEE>_<XXX>`):** Use a 3-digit sequential epic number (`001`, `002`, ...) plus a unique 3-character uppercase alphanumeric suffix (`CFG`, `SEC`, `MCP`). Note that `epic.py init --id EPIC_001_CFG` enforces the configured `epic_id.pattern` in `eos/eos_repo_config.yaml`.
-- **Master Orchestration (`<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`):** Lives at the epic root. Summarizes the goal, cross-surface integration map (API, UI, CLI/MCP, DB, tests, docs), child spec catalog, and milestone gates.
-- **Child specs (`<EEE>_<NNN>_<XXX>_<ALL_CAPS_NAME>.md`):** Live in `<EPIC_DIR>/specs/`. Encoding both the epic number and 3-char suffix guarantees zero filename collisions across 50+ epics.
-- **Small vs. full epics:** Use `--light` on `epic.py init` for focused small initiatives (`EPIC.md`, `DECISIONS.md`, `STATE.md`, `work/` only); omit `--light` for multi-wave epics needing `PLAN.md`, `LOG/`, and `generated/DAG.md`.
-- **Anti-bloat rule:** Keep each epic focused on one cohesive initiative or phase (and split or archive `done` cards before hitting `500` cards or `400` decisions, where `validate` warns).
+| Artifact or Option | Pattern / Rule | Purpose and Sizing Guidance |
+| :--- | :--- | :--- |
+| **Epic folder** | `EPIC_<EEE>_<XXX>` (e.g., `EPIC_001_CFG`) | Uses a 3-digit sequential number plus a unique 3-character uppercase alphanumeric suffix; enforced via `epic_id.pattern` in `eos/eos_repo_config.yaml`. |
+| **Master Orchestration** | `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` | Lives at the epic root; summarizes the goal, cross-surface integration map (API, UI, CLI/MCP, DB, tests, docs), child spec catalog, and milestone gates. |
+| **Child specs** | `<EEE>_<NNN>_<XXX>_<ALL_CAPS_NAME>.md` | Live in `<EPIC_DIR>/specs/`; encoding both the epic number and 3-character suffix prevents filename collisions across 50+ epics. |
+| **Small vs. full epics** | Pass `--light` to `epic.py init` for small initiatives | `--light` scaffolds only `EPIC.md`, `DECISIONS.md`, `STATE.md`, and `work/`; omit `--light` for multi-wave epics needing `PLAN.md`, `LOG/`, and `generated/DAG.md`. |
+| **Anti-bloat ceiling** | Split or archive `done` cards early | Keep epics below the `validate` warning thresholds of `500` cards or `400` decisions. |
 
 ### Initialization Commands
 
@@ -82,8 +89,7 @@ python3 eos/epic.py init --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG \
   --title "Configuration & Schema Hardening" \
   --scope "Unify config parsing, validation, and Dashboard settings."
 
-# 2. Record initial architectural rulings in _eos/DECISIONS.md (D-YYYYMMDD-NN)
-# 3. Create dependency-wired cards pointing spec: at your specs
+# 2. Create dependency-wired cards pointing spec: at your design specs
 python3 eos/epic.py new S1-01 \
   --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG \
   --title "Implement unified config validator" \
@@ -94,33 +100,39 @@ python3 eos/epic.py new S1-01 \
   --evidence tests/test_config.py
 ```
 
+Record initial architectural rulings in `_eos/DECISIONS.md` using sequential `D-YYYYMMDD-NN` IDs so downstream agents inherit them automatically.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
 
 ## Writing Crisp Owned Paths and Acceptance Criteria
 
-Two fields determine whether parallel agents glide past each other or collide constantly: **`owns_paths:`** and **`## Acceptance`**.
+**What they are:** Two card fields determine whether parallel agents glide past each other or collide constantly: **`owns_paths:`** (which files a card may edit) and **`## Acceptance`** (what "done" must prove).
 
 ### Crisp Owned-Paths Guidelines
 
-- **Be specific, not greedy:** Declare the exact files or narrow subdirectories the card modifies (e.g., `src/billing/ledger.py`, `tests/test_billing_ledger.py`), never broad catch-alls like `.` or `src/` (non-leaders cannot even reserve `.` / `*` / `**` on the board).
-- **Remember how EOS enforces `owns_paths:`:**
-  - On a **shared working tree**, `epic.py claim` hard-refuses (`CardClaimedError`) any overlapping `owns_paths:` across both the current epic and active cross-epic cards, as well as active `.eos-board/` path reservations.
-  - Across **separate `git worktree`s**, overlaps emit a warning by default so parallel work proceeds cleanly at Git merge time—or hard-refuse when `strict_path_locks: true` is set in `eos/eos_repo_config.yaml` (or `--strict-paths` is passed).
-- **Expand dynamically if scope grows:** If an agent discovers an extra file mid-flight, it re-runs `epic.py claim <CARD_ID> --agent <self> --owns-paths <new_file>` *before* editing that file.
+- **Be specific, not greedy:** Declare the exact files or narrow subdirectories the card modifies (for example, `src/billing/ledger.py` and `tests/test_billing_ledger.py`), never broad catch-alls like `.` or `src/` (non-leaders cannot even reserve `.`, `*`, or `**` on the board).
+- **Shared-tree hard refusal:** On a shared working tree, `epic.py claim` hard-refuses (`CardClaimedError`) any overlapping `owns_paths:` across the current epic, active cross-epic cards, and active `.eos-board/` path reservations.
+- **Worktree overlap warnings vs. strict mode:** Across separate `git worktree`s, overlaps emit a warning by default so parallel work merges cleanly via Git—or hard-refuse when `strict_path_locks: true` is set in `eos/eos_repo_config.yaml` (or `--strict-paths` is passed).
+- **Expand dynamically before editing:** If an agent discovers an extra file mid-flight, it must expand its claim atomically *before* touching that file:
+
+```sh
+# Expand an active claim's owns_paths before editing a newly discovered file
+python3 eos/epic.py claim <CARD_ID> --agent <self> --epic <EPIC_DIR> --owns-paths <new_file>
+```
 
 ### Checkable `## Acceptance` Guidelines
 
 Weak acceptance criteria produce weak verification. Replace vague prose with **verifiable commands and observable outcomes**:
 
-| Weak (Avoid) | Crisp & Checkable (Use This) |
+| Weak (Avoid) | Crisp and Checkable (Use This) |
 | :--- | :--- |
 | "Config validation works properly." | "`pytest -q tests/test_config.py` passes (including negative tests for missing keys and invalid types); malformed YAML raises `EosConfigError`." |
 | "Dashboard UI looks good." | "`epic.py site build` renders zero console errors; live `1440x900` screenshot inspected with no clipped controls or horizontal overflow." |
 | "Update docs when done." | "`docs/USER_GUIDE.md` and `README.md` document the new `--strict` flag; `python3 scripts/check_eos_invariants.py` exits `0`." |
 
-Always list the exact test/doc/artifact paths in the card's `evidence:` YAML array so `epic.py stale --strict` tracks their SHA-256 hashes automatically.
+Always list the exact test, doc, or artifact paths in the card's `evidence:` YAML array so `epic.py stale --strict` tracks their SHA-256 hashes automatically.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -128,16 +140,18 @@ Always list the exact test/doc/artifact paths in the card's `evidence:` YAML arr
 
 ## Running Adversarial Crucible Rounds Before Locking Designs
 
-Writing code before stress-testing a major design is the single biggest source of rework. EOS recommends two levels of pre-code scrutiny (see [EPIC_DEVELOPMENT_DISCIPLINE.md](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)):
+**What it is:** A **Crucible** is a structured, read-only adversarial review run *before* writing code so architectural flaws, security gaps, and scale bottlenecks are caught on paper rather than mid-implementation.
+
+**When to run each level** (see [`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)):
 
 1. **Standard Pre-Code Adversarial Spec Review (every non-trivial epic):** Before locking `MASTER_ORCHESTRATION.md` and child specs, run at least one dedicated adversarial pass hunting for missing edge cases, concurrency races, security gaps, simpler designs, and missed cross-surface touchpoints.
 2. **Full Crucible Methodology (major architecture, security, pricing, or governance decisions):** Skip on routine edits; run a structured 2-round multi-lens review:
    - **Round 1 — Parallel Read-Only Specialist Lenses:** Spawn 2–4 independent read-only reviewers grounded in live code and metrics (`path:line` citations):
-     1. **Red-Team Security** *(strictly defensive static analysis, authorization boundaries, untrusted input fencing, DoS/path-traversal checks)*
-     2. **Unit Economics & Scale** *(cost per request/user, latency/lock contention, N+1 queries, memory/payload bounds)*
-     3. **Product, UX & Governance** *(user mental model, failure/recovery UX, progressive disclosure, compliance/safety boundaries)*
-   - **Round 2 — Cross-Examination:** Feed Round-1 findings across all lenses to resolve contradictions (e.g., where a security gate hurts solo UX), kill wishful assumptions, and catch hidden code landmines.
-   - **Consolidate & Card:** Lock the updated Master Orchestration + child specs, append binding rulings to `_eos/DECISIONS.md`, create the dependency-wired EOS cards, and surface only genuine tradeoffs under `## Decisions for you`.
+     1. **Red-Team Security:** Strictly defensive static analysis, authorization boundaries, untrusted input fencing, and DoS/path-traversal checks.
+     2. **Unit Economics & Scale:** Cost per request/user, lock contention, N+1 queries, and memory/payload bounds.
+     3. **Product, UX & Governance:** User mental model, failure/recovery UX, progressive disclosure, and compliance/safety boundaries.
+   - **Round 2 — Cross-Examination:** Feed Round-1 findings across all lenses to resolve contradictions (for example, where a security gate hurts solo UX), kill wishful assumptions, and catch hidden code landmines.
+   - **Consolidate & Card:** Lock the updated Master Orchestration and child specs, append binding rulings to `_eos/DECISIONS.md`, create dependency-wired EOS cards, and surface only genuine tradeoffs under `## Decisions for you`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -145,7 +159,7 @@ Writing code before stress-testing a major design is the single biggest source o
 
 ## Ready-to-Use Crucible Review Card Template
 
-Create a pre-code Crucible card (for example `S1-00`) blocking the implementation wave (`depends_on: [S1-00]` on `S2-*` cards) so no implementation starts until the design survives Round 1 + Round 2:
+**How to use it:** Copy this template into `<EPIC_DIR>/_eos/work/S1-00.md` and wire implementation cards (`S2-*`) with `depends_on: [S1-00]` so no code starts until Round 1 and Round 2 complete.
 
 ```markdown
 ---
@@ -211,7 +225,9 @@ Run a 2-round, read-only Adversarial Crucible before locking `<EEE>_000_<XXX>_MA
 
 ## Structuring Dependency Waves for Parallel Swarms
 
-EOS's `depends_on:` graph automatically drives `epic.py ready` and `_eos/generated/DAG.md`. Organize cards into clean **parallel waves** so multiple agents inside a swarm (or across a multi-IDE Metaswarm) work concurrently with zero collisions:
+**What it is:** Dependency waves group non-overlapping cards into parallel stages driven automatically by each card's `depends_on:` graph (`epic.py ready` and `_eos/generated/DAG.md`).
+
+**Why it helps:** Agents inside a single swarm—or across separate IDEs in a [Local Metaswarm](LOCAL_METASWARM_HANDBOOK.md)—can work concurrently on disjoint paths with zero file clobbering, converging cleanly at integration gates.
 
 ```text
 Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Integration & Gates)
@@ -227,14 +243,25 @@ Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Int
 
 ### Parallel Swarm Execution Rules
 
-1. **Pre-dispatch `epic.py claim` & single `_eos/` checkpoint coordinator:** Coordinators MUST run `eos/epic.py claim <ID>` on the primary checkout **before** dispatching isolated worker branches or linked `git worktree`s (and `release --status done` on merge) so live locks, presence, and Overview Subway Map trains reflect active work in real time. Inside a single `/swarm`, only `@coordinator` edits `_eos/` or runs `eos/epic.py checkpoint` and merges worker branches. Implementation workers stay strictly inside their `OWNS:` / `owns_paths:` files and **must not touch** `_eos/**` or `eos/**`.
-2. **LAN vs. WAN Board Discipline:** Intra-swarm workers use only their native IDE swarm board. Only standalone sessions, swarm coordinators, and an optional `@program-lead` interact with `epic.py board` (presence, `board reserve epic|card|path`, `board post`, `board sync`).
-3. **Check `board status` and `inbox list` at every wave boundary:**
-   - Run `python3 eos/epic.py board status` to verify no active Metaswarm Pause or `conflict_held` alert exists.
-   - Run `python3 eos/epic.py ready --epic <EPIC_DIR>` to see pending `_eos/OWNER_INBOX.md` directives and the unified locally-eligible priority queue.
-   - Acknowledge handled Owner Inbox items (`python3 eos/epic.py inbox ack <ENTRY_ID> --epic <EPIC_DIR>`).
-4. **Use isolated `git worktree`s when files overlap or multiple IDEs run together:** Record `--worktree` and `--branch` on `epic.py claim`. Linked worktrees automatically resolve `_eos/` and `.eos-board/` back to the primary checkout via `git rev-parse --git-common-dir`.
-5. **Cross-model read-only `@verifier`:** Have an independent read-only verifier (ideally a stronger or distinct model from implementation workers) open cited files, re-run exact verification commands, paste raw output tails, and reject unverified claims (escalating to `<APPROVAL_AUTHORITY>` after **max 2 reject rounds**).
+- **Pre-dispatch claim and single `_eos/` coordinator:** Coordinators must run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches or linked `git worktree`s (and release as `done` on merge) so live locks, board presence, and Dashboard Subway Map trains reflect active work in real time. Inside a single swarm, only `@coordinator` edits `_eos/` or runs `checkpoint` and merges worker branches—implementation workers stay strictly inside their `owns_paths:` files and never touch `_eos/**` or `eos/**`.
+- **LAN vs. WAN board discipline:** Intra-swarm workers communicate on their native IDE swarm board only. Standalone sessions, swarm coordinators, and an optional `@program-lead` use `epic.py board` for presence, `epic` / `card` / `path` reservations, threaded posts, and cross-device sync ([Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)).
+- **Isolated `git worktree`s for overlapping files or mixed IDEs:** Pass `--worktree` and `--branch` on `epic.py claim` when parallel branches are needed. Linked worktrees automatically resolve `_eos/` and `.eos-board/` back to the primary checkout via `git rev-parse --git-common-dir`.
+- **Cross-model read-only `@verifier`:** Have an independent read-only verifier (ideally a stronger or distinct model from implementation workers) open cited files, re-run exact verification commands, paste raw output tails, and reject unverified claims—escalating to `<APPROVAL_AUTHORITY>` after a **maximum of 2 reject rounds**.
+
+### Wave-Boundary Pre-Flight Commands
+
+Always inspect board state, pending Owner Inbox directives, and the unified ready queue before launching the next wave:
+
+```sh
+# 1. Confirm no active Metaswarm Pause or conflict_held alert exists
+python3 eos/epic.py board status
+
+# 2. Inspect pending _eos/OWNER_INBOX.md directives and ready cards
+python3 eos/epic.py ready --epic <EPIC_DIR>
+
+# 3. Acknowledge handled Owner Inbox entries before proceeding
+python3 eos/epic.py inbox ack <ENTRY_ID> --epic <EPIC_DIR>
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -242,19 +269,19 @@ Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Int
 
 ## Milestone Gates: Formal Verification, Cold-Eye and Align Audits
 
-Never close a major phase gate (`P1`, `Beta`, `Release`) solely because individual feature cards say `done`. Workflow `done` is distinct from verified quality or release readiness. Before closing any major gate, run four complementary checks:
+**Why this matters:** Workflow `done` on individual feature cards is not proof of release readiness. Never close a major gate (`P1`, `Beta`, `Release`) without running these five complementary checks:
 
-1. **Architectural Hardening & Formal Verification Round (when high-stakes):**
-   - Run the 4-layer Verification Pyramid documented in [FORMAL_VERIFICATION_HANDBOOK.md](FORMAL_VERIFICATION_HANDBOOK.md) (`check_eos_invariants.py`, chaos/property fuzzing, Lean 4 `decide` proofs, and surgical TLA+ `_Fixed` / `_Buggy*` checks).
-2. **Cross-Seam Bug Hunt:**
-   - Systematically audit subsystem seams: new invariants vs. legacy readers, auth/role asymmetry across endpoints, frontend↔backend JSON contracts, cache invalidation, and AI/external boundaries.
-   - When you find one bug, **sweep the entire defect class** across all sibling surfaces and lock a regression test + CI ratchet so it cannot recur.
-3. **Fresh-Context Cold-Eye Audit:**
-   - Launch a read-only reviewer with zero prior chat context to walk the repo strictly as a first-time engineer/user starting from tracked `README.md`, `docs/`, and live UI/CLI (`epic.py site serve`). Catches broken commands, undocumented flags, missing `.gitignore` rules, and UX friction.
-4. **Spec-vs-Code Align Check:**
-   - Compare implemented code, config schemas, migrations, and tests directly against `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, card `## Acceptance` sections, and `_eos/DECISIONS.md` to catch silent drift or unbuilt surfaces.
-5. **Cross-Epic Stale Evidence Scan:**
-   - Run `python3 eos/epic.py stale --strict` (plus `validate --strict` on the owning epic) to ensure zero moved/missing evidence paths and zero rewritten past decisions.
+1. **Architectural Hardening & Formal Verification Round (for high-stakes subsystems):** Run the 4-layer Verification Pyramid in the [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) (`check_eos_invariants.py`, chaos/property fuzzing, Lean 4 `decide` proofs, and surgical TLA+ `_Fixed` / `_Buggy*` checks).
+2. **Cross-Seam Bug Hunt:** Audit subsystem seams—new invariants vs. legacy readers, auth/role asymmetry across endpoints, frontend-to-backend JSON contracts, cache invalidation, and AI/external boundaries. Whenever you find one bug, **sweep the entire defect class** across all sibling surfaces and lock a regression test plus CI ratchet.
+3. **Fresh-Context Cold-Eye Audit:** Launch a read-only reviewer with zero prior chat context to walk the repo strictly as a first-time engineer or user starting from tracked `README.md`, `docs/`, and the live CLI/Dashboard (`epic.py site serve`). This catches broken commands, undocumented flags, missing `.gitignore` entries, and UX friction.
+4. **Spec-vs-Code Align Check:** Compare implemented code, config schemas, migrations, and tests directly against `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, card `## Acceptance` criteria, and `_eos/DECISIONS.md` to catch silent drift or unbuilt surfaces.
+5. **Cross-Epic Stale Evidence Scan:** Confirm zero moved or missing evidence paths and zero rewritten historical decisions before closing the gate (see [Verification Record](../VERIFICATION.md)):
+
+```sh
+# Verify hash-bound evidence across all epics and strict structural integrity on the owning epic
+python3 eos/epic.py stale --strict
+python3 eos/epic.py validate --strict --epic <EPIC_DIR>
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -262,27 +289,34 @@ Never close a major phase gate (`P1`, `Beta`, `Release`) solely because individu
 
 ## Zero Dropped Balls Discipline and Turn-End Audits
 
-Great engineering breaks down at the edges of turns—when a subtle side effect or discovered bug gets mentioned in chat prose and forgotten two sessions later.
+Engineering quality breaks down at the edges of turns—when a subtle side effect, integration ripple, or discovered bug gets mentioned in chat prose and forgotten two sessions later.
 
 ### The 3 Valid Outcomes Rule
 
-Every discovered bug, integration ripple, deferred mock, or implied follow-on task has strictly **three valid outcomes**:
+Every discovered bug, integration ripple, deferred mock, or implied follow-on task has strictly **three valid outcomes** (never leave implied work only in chat prose):
 
-1. **Do it now** (implement and verify immediately).
-2. **Card it durably in EOS** (create an active card via `epic.py new` / `epic.py bug` with `depends_on:` wired, or park a future idea as `status: deferred` in your Ideas Backlog with `tags:` and a concrete revisit trigger).
-3. **Explicitly decline (`status: dropped`)** with a brief rationale agreed with `<APPROVAL_AUTHORITY>` recorded in `History` or `_eos/DECISIONS.md`.
-
-**Never** leave implied follow-on work only in chat prose.
+1. **Do it now:** Implement and verify the fix immediately.
+2. **Card it durably in EOS:** Create an active card (`epic.py new` or `epic.py bug`) with `depends_on:` wired, or park a future idea as `status: deferred` in your Ideas Backlog with `tags:` and a concrete revisit trigger.
+3. **Explicitly decline (`status: dropped`):** Record a brief rationale agreed with `<APPROVAL_AUTHORITY>` in card `## History` or `_eos/DECISIONS.md`.
 
 ### End-of-Turn Checklist
 
-Before finishing any card or substantial turn:
+Before finishing any card or substantial turn, verify every item below:
 
 - [ ] **Touchpoint audit:** Checked APIs, workers, CLI/MCP tools, UI, auth/RBAC, migrations, tests, and living docs (`docs/`, `README.md`) for ripple effects.
-- [ ] **Mock/flag sync:** Every temporary mock or feature flag is visibly marked in UI (if applicable) and tracked in an EOS card.
-- [ ] **Same-turn idea promotion sync:** If a deferred idea was promoted into active work, closed the backlog card via `epic.py status <ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD>` (never deleted!) and updated its catalog row.
-- [ ] **Verification & checkpoint:** Ran targeted tests (`pytest`), `python3 eos/epic.py checkpoint --epic <EPIC_DIR>`, and verified `validate --strict` passed.
-- [ ] **Structured closing sections:** Ended the turn/subagent report with `## Follow-on tasks (explicit + implied)` and consolidated any true owner tradeoffs under a numbered `## Decisions for you` list with recommendations.
+- [ ] **Mock and flag sync:** Every temporary mock or feature flag is visibly marked in UI (if applicable) and tracked in an EOS card.
+- [ ] **Same-turn idea promotion sync:** If a deferred idea was promoted into active work, closed the backlog card as `moved` (never deleted) and updated its catalog row.
+- [ ] **Verification and checkpoint:** Ran targeted `pytest` tests, checkpointed the epic, and confirmed `validate --strict` passed.
+- [ ] **Structured closing sections:** Ended the turn or subagent report with `## Follow-on tasks (explicit + implied)` and consolidated any true owner tradeoffs under a numbered `## Decisions for you` list with recommendations.
+
+```sh
+# Promote a deferred backlog idea cleanly without deleting history
+python3 eos/epic.py status <IDEA_ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD> --epic <BACKLOG_EPIC_DIR> --note "Promoted to active epic"
+
+# Checkpoint and strictly validate after completing work
+python3 eos/epic.py checkpoint --epic <EPIC_DIR>
+python3 eos/epic.py validate --strict --epic <EPIC_DIR>
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -292,26 +326,50 @@ Before finishing any card or substantial turn:
 
 Long chats degrade. Mid-task automatic compaction summarizes away file paths, exact constraints, and subtle negative results—forcing agents to re-read files or repeat mistakes.
 
-**Prefer clean phase handoffs from durable EOS files over long compacted threads:**
+**How to hand off cleanly at major phase boundaries** (Design/Crucible → Implementation → Verification/Release) or whenever a session grows heavy:
 
-1. **At every major phase boundary** (Design/Crucible -> Implementation -> Verification/Release) or when a session grows heavy:
-   - Release or pause cleanly if needed; never leave orphan locks.
-   - Update `<EPIC_DIR>/_eos/STATE.md` (narrative status + next steps) and run:
-     ```sh
-     python3 eos/epic.py checkpoint --epic <EPIC_DIR>
-     ```
-   - Update `<SPECS_ROOT>/EOS_HOME.md` with the current active epic, phase gate, next authorized action, and any active holds.
-   - Record any active conversation-bound timers/crons in `<EPIC_DIR>/_eos/AUTOMATIONS.md` so the next session can cancel old timers and re-register them cleanly.
-2. **In the fresh session, rehydrate in strict order:**
-   - Run `python3 eos/epic.py board status` (confirm no active Pause or `conflict_held`).
-   - Read `<SPECS_ROOT>/EOS_HOME.md`.
-   - Read the owning epic's `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, `_eos/STATE.md`, `_eos/generated/DAG.md`, active `_eos/work/<ID>.md` cards, linked `specs/`, and cited `_eos/DECISIONS.md` entries.
-   - Generate a fresh self-contained brief before executing (`python3 eos/epic.py brief <CARD_ID> --epic <EPIC_DIR>`).
+1. **Flush state to disk:** Release or pause cleanly so no orphan locks remain, update `<EPIC_DIR>/_eos/STATE.md` with narrative status and next steps, update `<SPECS_ROOT>/EOS_HOME.md` with the current active epic, phase gate, next authorized action, and any holds, and record any active conversation-bound timers or crons in `<EPIC_DIR>/_eos/AUTOMATIONS.md` so the next session can cancel old timers and re-register them cleanly.
 
-Because the project's full state lives on disk in Git-versioned Markdown and YAML, a brand-new session picks up at 100% fidelity in seconds.
+```sh
+# Persist narrative + generated DAG/LEDGER state before ending a phase
+python3 eos/epic.py checkpoint --epic <EPIC_DIR>
+```
+
+2. **Rehydrate in strict order inside the fresh session:** Check board status first (confirming no active Pause or `conflict_held`), read `<SPECS_ROOT>/EOS_HOME.md`, read the owning epic's `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, `_eos/STATE.md`, `_eos/generated/DAG.md`, active `_eos/work/<ID>.md` cards, linked `specs/`, and cited `_eos/DECISIONS.md` entries, then generate a fresh self-contained brief before executing:
+
+```sh
+# 1. Confirm no Metaswarm Pause or conflict alert is active
+python3 eos/epic.py board status
+
+# 2. Generate a self-contained brief for the card you are about to execute
+python3 eos/epic.py brief <CARD_ID> --epic <EPIC_DIR>
+```
 
 ### Chaining Sequential Overnight Swarms (2–3+ Fresh Chats)
 
-For small or tightly coupled tasks, keep work in **one chat**. For larger multi-wave roadmaps (`>= 3` epics or distinct foundation → feature → UI/QA → formal verification/release phases), output tool-agnostic **Ready-to-Paste Launch Prompts** (plain English for Claude Code/Cursor/Codex/Windsurf/Cline, or `/swarm` / `/boost` in Antigravity) that structure and chain **2–3 (or more) fresh chats** using EOS's native **Swarm Chaining Sentinels** (`python3 eos/epic.py sentinel set <slug> --status READY --ci-green --hwm ...` and `sentinel check <slug> --require-ci --verify-head`), while always providing an effortless 1-chat override. When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-Only Executive Chain Watcher** (~10-min cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`; skip for single standalone swarms). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels) and [Tool-Agnostic Launch Prompts & Executive Chain Watcher](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts--executive-chain-watcher).
+For small or tightly coupled tasks, keep work in **one chat**. For larger multi-wave roadmaps (`>= 3` epics or distinct foundation → feature → UI/QA → formal verification/release phases), output tool-agnostic **Ready-to-Paste Launch Prompts** (plain English for Claude Code, Cursor, Codex, Windsurf, or Cline, or `/swarm` / `/boost` in Antigravity) that structure and chain **2–3 (or more) fresh chats** using EOS's native **Swarm Chaining Sentinels**, while always offering an effortless 1-chat override.
+
+```sh
+# Upstream chat: seal a green handoff Sentinel after pushing verified commits
+python3 eos/epic.py sentinel set <slug> --status READY --ci-green --hwm <COMMIT_SHA>
+
+# Downstream chat: verify the Sentinel and green CI before starting
+python3 eos/epic.py sentinel check <slug> --require-ci --verify-head
+```
+
+When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-Only Executive Chain Watcher** (~10-minute cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`; skip for single standalone swarms). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels) and [Tool-Agnostic Launch Prompts & Executive Chain Watcher](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts--executive-chain-watcher).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Related Handbooks and Core Docs
+
+- **[EOS User Guide](../USER_GUIDE.md)** — Day-to-day CLI, Dashboard, and card lifecycle walkthrough
+- **[EOS Vocabulary & Prompt Phrasebook](../VOCABULARY.md)** — Canonical definitions and quick natural-language prompts
+- **[Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)** — Coordinating parallel IDEs, worktrees, and overnight Sentinel chains
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Applying the 4-layer Verification Pyramid to critical epics
+- **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stalled locks, queue conflicts, and stale evidence
+- **[Rules & Conflict Linter Handbook](RULES_AND_CONFLICT_LINTER_HANDBOOK.md)** — Managing the 4-layer precedence stack and `check-rules`
 
 [↑ Back to Top](#table-of-contents)

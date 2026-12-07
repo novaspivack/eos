@@ -1,113 +1,99 @@
-# Architecture and operating limits
+# EOS Architecture & Operating Limits
 
-## Record ownership
+This document explains how **EOS (Epic Operating System)** structures ownership across files, enforces concurrency and security boundaries, and isolates optional extensions. It is written for engineers, security reviewers, and contributors evaluating what EOS guarantees — and what it intentionally leaves out of scope.
 
-`epic.py` reads Markdown/YAML work cards, decisions, charter, plan, live handoff and
-history. Derived ledger, dependency diagram and brief are rebuilt from those records.
-The `PAP` stage is a standing artifact ledger, excluded from the execution queue.
-Work status, evidence disposition and publication readiness are separate dimensions.
+## Table of Contents
 
-`audit_state.py` verifies exact Markdown section hashes, rejects duplicate keys and
-ambiguous headings, and exposes stale claims as `NEEDS_REVIEW` without a current
-verdict. A dependency edge records a review prerequisite; it does not prove implication.
+1. [System Overview & Record Ownership](#1-system-overview--record-ownership)
+2. [Atomic Persistence, Concurrency & Filesystem Boundaries](#2-atomic-persistence-concurrency--filesystem-boundaries)
+3. [Dashboard, Multi-Repo Portfolio & Public Export Boundaries](#3-dashboard-multi-repo-portfolio--public-export-boundaries)
+4. [Coordination, MCP, Security & Orchestrator Subsystems](#4-coordination-mcp-security--orchestrator-subsystems)
+5. [Extending EOS (Optional Modules & Legacy Plugins)](#5-extending-eos-optional-modules--legacy-plugins)
 
-`claim_store.py` preserves a frozen legacy registry and writes immutable claim
-versions plus manifests. Exclusive file creation acquires a local writer marker;
-preimage checks guard authority changes. A new authority pointer is atomically
-replaced after durable staging. Recovery removes only a dead owner's unchanged
-marker; a live or reused PID requires review. Rollback checks the authority digest.
-Before/after-switch process termination, overlapping writers, tamper and rollback
-are tested with synthetic local files. These are local POSIX guarantees, not
-multi-host leases or fencing.
+---
 
-`knowledge.py` builds sharded lexical inventories and federates records without a
-database. Context/accepted fingerprints expose drift and receiving review duties.
-Lexical declarations may include text a language parser would reject: inventory is
-not compilation, scientific review or a proof checker. Source configurations are
-trusted local inputs, not an untrusted-server API.
+## 1. System Overview & Record Ownership
 
-`paper_trail.py` is the stronger optional artifact lifecycle. Namespaced identities
-prevent accidental cross-project number reuse. Exact-subject receipts bind technical
-review, manuscript instruction, verification and publication separately. History is
-hash-linked, uses a local `flock`, checks expected revision and refuses record/receiver
-deletion. The committed tip detects missing history and orphan writes. Recovery is
-diagnosis only; it does not silently adopt or discard a crashed revision.
+EOS keeps every piece of project state in plain Git-versioned Markdown and YAML files, separating authoritative human/agent records from mechanically rebuilt views. Each core tool owns a well-defined slice of that state without relying on a database or background daemon.
 
-The compatibility module in `integrations/legacy_lifecycle/` preserves an older
-lifecycle API and its signed-edition display behavior. It is not loaded by default
-and uses a different ledger schema. It does not claim the stronger lifecycle's
-explicit-tip recovery guarantees. Migration requires reviewed field mapping and
-preservation tests; there is no automatic schema conversion.
+| Component | Owned Scope & Responsibilities | Key Architectural Limits |
+| :--- | :--- | :--- |
+| **`epic.py`** | Reads Markdown/YAML work cards, decisions, charter, plan, live handoff, and history; rebuilds derived `LEDGER.md`, `DAG.md`, and context briefs. | `PAP` is a standing artifact ledger excluded from the execution queue; work status, evidence disposition, and publication readiness remain separate dimensions. |
+| **`audit_state.py`** | Verifies exact Markdown section hashes, rejects duplicate keys and ambiguous headings, and marks stale claims `NEEDS_REVIEW` without a current verdict. | A dependency edge records a review prerequisite — it does not prove logical implication. |
+| **`claim_store.py`** | Preserves a frozen legacy registry and writes immutable claim versions plus manifests with exclusive writer markers and preimage authority checks. | Local POSIX guarantees only — not multi-host leases or distributed fencing. |
+| **`knowledge.py`** | Builds sharded lexical inventories and federates records across local repos without a database, exposing drift via context/accepted fingerprints. | Lexical declarations may include text a language parser rejects; inventory is not compilation, scientific review, or proof checking. Source configs are trusted local inputs, not an untrusted-server API. |
+| **`paper_trail.py`** | Optional hardened artifact lifecycle with namespaced IDs and exact-subject receipts binding technical review, manuscript instruction, verification, and publication separately. | Hash-linked history uses local `flock`, checks expected revision, refuses record/receiver deletion, and detects missing history/orphan writes at the committed tip. Recovery is diagnosis-only and never silently adopts or discards a crashed revision. |
+| **`integrations/legacy_lifecycle/`** | Compatibility module preserving an older lifecycle API and signed-edition display behavior. | Not loaded by default; uses a different ledger schema without explicit-tip recovery guarantees. Migration requires reviewed field mapping and preservation tests (no automatic converter). |
 
-## Important boundaries
+### `claim_store.py` Local Recovery Semantics
 
-- Individual `epic.py` Markdown/YAML/HTML writes route through `framework/_atomic.py`
-  (same-directory `mkstemp` + `flush` + `os.fsync` + `os.replace`) so a crash mid-write
-  does not truncate an existing file to zero bytes, guarded by local advisory POSIX
-  `flock` with strict non-nested lock ordering (`epic_lock` and `board_lock` never nest).
-  Multi-file checkpoints remain coordinated single-writer updates, not multi-file ACID
-  transactions; coordinate one writer per epic and keep backups.
-- `epic.py site build` and `epic.py site serve` are read-only by default projections of
-  Git-native EOS files, Markdown tables/notes, and `knowledge.py` inventories. The live
-  server refuses non-loopback bind hosts (`127.0.0.1` / `localhost` / `::1` only),
-  validates `Host`/`Origin`/`Sec-Fetch-Site`, and rejects mutating HTTP verbs (`405`)
-  unless `--writable` (or per-repo `--writable-repos` in multi-repo `--repos` Portfolio
-  mode) is explicitly passed with per-repo HMAC-SHA256 `X-EOS-CSRF` tokens and frozen
-  `MappingProxyType` repo routing. Startup `eos_trust.verify_repo_security()` forces
-  critical-failed or unverified multi-repo targets into `untrusted_forced_readonly`.
-  Always output static builds to a gitignored path (default `.eos-site/`) and use
-  `--exclude-private` (or `site export-public --with-embed` for allowlist-only public
-  bundles) before sharing snapshots externally.
-- Generated files may be rebuilt, but concurrent manual edits to authoritative Markdown
-  still require coordination. No process survival or pod-replacement runtime is
-  implemented here.
-- The two journal protocols rely on a suitable local filesystem and cooperative
-  writers. They have not been validated for shared network volumes, Windows,
-  distributed locks or malicious concurrent modification.
-- Receipts, authors and approvals are local metadata, not cryptographic signatures,
-  identity verification, role-based authorization or permission to act externally.
-- Core worktree integration remains disabled; enabling it without the full adapter
-  is an error. `examples/worktrees/` provides a separate optional preview/create and
-  inspection helper. It does not satisfy the core checkpoint contract, manage EOS
-  cards, authenticate agent ownership or coordinate distributed execution.
-- Some legacy schemas and conventions remain intentionally narrow: stage/ID formats,
-  an America/New_York timestamp convention, and Markdown headings. Owner labels are
-  generalized through configuration; scientific subject matter is not embedded.
-- `eos_orchestrator.py` provides an optional pure-stdlib outer-loop Watchdog,
-  deterministic conflict adjudicator, and Skeptic QA auditor (`orchestrator.enabled`
-  defaults to `false` in `solo` mode and `true` in `multi_user` mode). It enforces
-  monotonic `min_authority` ceilings (`Master -> Parent -> Project`), cycle/depth
-  termination at the Root Human Owner Inbox, unconditional bypass of non-delegable
-  Root Human Escapes, and strict non-nested lock ordering (`board_lock` is never nested
-  with `epic_lock`).
-- `eos_mcp.py` implements a local `stdio` JSON-RPC 2.0 MCP server (`readonly`, `cos`,
-  `full` profiles) using stdlib + PyYAML only; remote HTTP/SSE MCP transports are
-  intentionally absent.
-- `eos_trust.py`, `eos_sandbox.py`, and `eos_community.py` enforce out-of-repo trusted
-  execution (`~/.eos/trusted/`), repository supply-chain & Lakefile trap scanning,
-  asymmetric OCI container sandboxing for non-leader multi-user joiners, rolling 24h
-  usage quotas, and SSH proof-of-possession community applications.
-- `eos_sentinel.py` and `eos_rules_lint.py` store crash-safe Swarm Chaining Sentinels
-  in gitignored `.eos-board/sentinels/` and run read-only 4-layer rule-conflict linting.
+When `claim_store.py` rotates an authority pointer, it stages the update durably before performing an atomic replacement. If a writer crashes mid-operation, recovery removes only a dead owner's unchanged marker (a live or reused PID requires human review), and rollback verifies the authority digest first. Before/after-switch process termination, overlapping writers, tamper, and rollback are tested against synthetic local files.
 
-## Extending EOS
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 2. Atomic Persistence, Concurrency & Filesystem Boundaries
+
+EOS prevents single-file corruption and same-host race conditions through POSIX primitives while staying transparent about what requires multi-writer coordination or external infrastructure.
+
+- **Single-file crash safety & non-nested locks:** Individual `epic.py` Markdown, YAML, and HTML writes route through `framework/_atomic.py` (same-directory `mkstemp` + `flush` + `os.fsync` + `os.replace`) so a mid-write crash cannot truncate an existing file to zero bytes. Concurrency relies on local advisory POSIX `flock` with strict non-nested lock ordering (`epic_lock` and `board_lock` never nest).
+- **Single-writer multi-file checkpoints:** Multi-file `epic.py checkpoint` updates are coordinated single-writer operations rather than multi-file ACID transactions. Coordinate one writer per epic and maintain Git commits or backups.
+- **Cooperative local POSIX filesystems only:** Generated files may be rebuilt, but concurrent manual edits to authoritative Markdown still require coordination. Both journal protocols assume a suitable local POSIX filesystem and cooperative writers — they have **not** been validated for shared network volumes, Windows, distributed locks, or malicious concurrent modification, and no process-survival or pod-replacement runtime is implemented.
+- **Local metadata vs. cryptographic authorization:** Receipts, authors, and local approvals are metadata rather than cryptographic signatures, identity verification, role-based authorization, or permission to act externally (except where multi-user Git SSH board signing is explicitly enabled; see [SECURITY.md](../SECURITY.md)).
+- **Disabled core worktree adapter:** Core worktree integration remains **disabled**; enabling it without the full adapter raises an error. The standalone [worktrees helper](../examples/worktrees/README.md) provides preview, creation, and inspection examples only — it does not satisfy the core checkpoint contract, manage EOS cards, authenticate agent ownership, or coordinate distributed execution.
+- **Narrow legacy conventions:** Certain defaults remain intentionally narrow, including stage/ID formats, an `America/New_York` timestamp convention, and standard Markdown headings. Owner labels are configurable, and scientific subject matter is never hardcoded into the core framework.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Dashboard, Multi-Repo Portfolio & Public Export Boundaries
+
+The EOS Dashboard (`epic.py site`) provides a zero-CDN local visualization and optional control plane with strict network and cross-repo isolation.
+
+- **Loopback-only & read-only by default:** `epic.py site build` and `epic.py site serve` are read-only projections of Git-native EOS files, Markdown tables/notes, and `knowledge.py` inventories. The HTTP server refuses non-loopback bind hosts (accepting only `127.0.0.1`, `localhost`, and `::1`), validates `Host`, `Origin`, and `Sec-Fetch-Site` headers, and returns `405` on mutating HTTP verbs unless `--writable` (or `--writable-repos` in multi-repo `--repos` Portfolio mode) is passed.
+- **Multi-repo Portfolio CSRF & trust isolation:** Multi-repo serving locks the repository registry at boot into an immutable `MappingProxyType`, enforces per-repo HMAC-SHA256 `X-EOS-CSRF` tokens, and runs startup `eos_trust.verify_repo_security()` — automatically downgrading critical-failed or unverified repositories to `untrusted_forced_readonly`.
+- **Safe static & public exports:** Always write static builds to a gitignored path (default `.eos-site/`), pass `--exclude-private` to omit local/private streams before sharing snapshots, or use `epic.py site export-public --with-embed` for allowlist-only zero-PII public status bundles.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Coordination, MCP, Security & Orchestrator Subsystems
+
+EOS layers optional coordination, MCP access, zero-trust verification, and outer-loop orchestration cleanly around its core file engine.
+
+| Subsystem | Module | Key Design & Safety Boundaries |
+| :--- | :--- | :--- |
+| **Master Orchestrator** | `framework/eos_orchestrator.py` | Pure-stdlib outer-loop Watchdog, deterministic conflict adjudicator, and Skeptic QA auditor (`orchestrator.enabled` defaults to `false` in `solo` mode, `true` in `multi_user` mode). Enforces monotonic `min_authority` ceilings (`Master -> Parent -> Project`), cycle/depth termination at the Root Human Owner Inbox, unconditional bypass of non-delegable Root Human Escapes, and strict non-nested locking (`board_lock` never nests with `epic_lock`). |
+| **Local MCP Server** | `framework/eos_mcp.py` | Local `stdio` JSON-RPC 2.0 MCP server exposing `readonly`, `cos`, and `full` least-privilege profiles using stdlib + `PyYAML` only. Remote HTTP/SSE MCP transports are intentionally absent. |
+| **Zero-Trust & Community** | `framework/eos_trust.py`, `eos_sandbox.py`, `eos_community.py` | Enforces out-of-repo trusted execution (`~/.eos/trusted/`), repository supply-chain and Lakefile trap scanning, asymmetric OCI container sandboxing for non-leader multi-user joiners, rolling 24h usage quotas, and SSH proof-of-possession community applications. |
+| **Sentinels & Rule Linter** | `framework/eos_sentinel.py`, `eos_rules_lint.py` | Stores crash-safe Swarm Chaining Sentinels in gitignored `.eos-board/sentinels/` and runs read-only 4-layer rule-conflict linting across repo and global rules. |
+
+See [SECURITY.md](../SECURITY.md) for the complete threat model and [docs/VERIFICATION.md](VERIFICATION.md) for the TLA+, Lean 4, AST ratchet, and 6-process simulator results backing these subsystems.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Extending EOS (Optional Modules & Legacy Plugins)
+
+EOS supports two extension mechanisms: modern composable domain modules (`modules/`) and legacy repository-local audit/lifecycle adapters.
 
 ### Composable Optional Modules (`modules/` & `eos_config.KNOWN_MODULES`)
-Core EOS stays strictly independent of optional domain modules (`check_eos_invariants.py`
-enforces zero `framework/ -> modules/` imports and zero cross-module `modules/A -> modules/B`
-imports). Five official modules ship under `modules/` (`theory`, `lean`, `experiments`,
-`releases`, `ops`), all off by default until installed via `install.py --with-module <name>`.
-Module hooks (`CARD_SCHEMA`, `EXTRA_STAGES`, `validate`, `register_cli`, `card_kg_edges`,
-`site_snapshot`) are cached per `(resolved_module_dir, name)` for multi-repo isolation; under
-`EOS_TRUSTED_RUNTIME=1`, modules load exclusively from `0444` `~/.eos/trusted/modules/` after
-SHA-256 verification. `eos_blueprints.py` and `eos_showcase.py` provide pure-YAML card
-templates, atomic loop blueprints, and optional zero-CDN UI Highlight Decks.
+
+Core EOS stays strictly independent of optional domain modules. Static checks (`scripts/check_eos_invariants.py`) enforce zero `framework/ -> modules/` imports and zero cross-module `modules/A -> modules/B` imports:
+
+- **Dormant by default:** Five official modules ship under `modules/` (`theory`, `lean`, `experiments`, `releases`, `ops`) — all off by default until enabled via `scripts/install.py --with-module <name>` ([modules/README.md](../modules/README.md)).
+- **Isolated hook caching & trusted loading:** Module hooks (`CARD_SCHEMA`, `EXTRA_STAGES`, `validate`, `register_cli`, `card_kg_edges`, `site_snapshot`) are cached by `(resolved_module_dir, name)` for multi-repo isolation. When `EOS_TRUSTED_RUNTIME=1` is set, modules load exclusively from `0444` `~/.eos/trusted/modules/` after SHA-256 verification.
+- **Templates, blueprints & highlight decks:** `framework/eos_blueprints.py` and `framework/eos_showcase.py` provide pure-YAML card templates, atomic multi-card loop blueprints, and optional zero-CDN UI Highlight Decks.
 
 ### Legacy Audit & Lifecycle Plugins
 
-Plugins provide `run`, `generated_files`, and `brief_section` hooks. The default
-optional audit adapter activates only when an `_eos/audit/` directory is installed;
-an incomplete installed registry fails validation. The lifecycle adapter activates
-when its committed tip exists. Inspect plugin code before enabling it: plugins run
-with the user's filesystem permissions. Keep project-specific inventories and
-reconciliation logic in the consuming project, never in the reusable framework.
+Older adapter plugins expose `run`, `generated_files`, and `brief_section` hooks:
+
+- **Explicit activation only:** The default optional audit adapter activates only when an `_eos/audit/` directory is installed (and an incomplete installed registry fails validation); the lifecycle adapter activates only when its committed tip exists.
+- **Inspect before enabling:** Plugins execute with the user's filesystem permissions, so always audit plugin code first. Keep project-specific inventories and reconciliation logic in the consuming project rather than in the reusable framework.
+
+[↑ Back to Top](#table-of-contents)

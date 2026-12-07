@@ -1,8 +1,6 @@
 # Templates, Nested-Loop Blueprints & Optional UI Highlight Decks Handbook
 
-A practical guide to EOS's pure-YAML **Card Templates**, **5 Nested-Loop Blueprints**, and optional zero-CDN **UI Highlight Decks** (`EPIC_008_BPL`).
-
----
+This handbook explains how to scaffold proven single-card checklists, atomic multi-card workflow graphs, and optional zero-CDN visual highlight decks in EOS. It is written for both teams adopting repeatable engineering or research loops and power users authoring custom YAML blueprints.
 
 ## Table of Contents
 
@@ -12,98 +10,102 @@ A practical guide to EOS's pure-YAML **Card Templates**, **5 Nested-Loop Bluepri
 4. [Authoring Repo-Local & Module Templates](#4-authoring-repo-local--module-templates)
 5. [Optional Zero-CDN UI Highlight Decks (`epic.py showcase build`)](#5-optional-zero-cdn-ui-highlight-decks-epicpy-showcase-build)
 6. [Security & Operational Guarantees](#6-security--operational-guarantees)
+7. [Related Documentation](#7-related-documentation)
 
 ---
 
 ## 1. Overview & Design Philosophy
 
-EOS separates **durable execution state** (cards in `_eos/work/`) from **reusable engineering and research methodologies**. Instead of re-prompting agents with multi-paragraph checklists every epic, EOS ships data-only YAML templates and multi-card blueprints that instantiate complete, validated dependency graphs in one atomic command.
+EOS separates **durable execution state** (cards stored in `_eos/work/`) from **reusable engineering and research methodologies**. Instead of re-prompting AI agents with long checklists in every new epic, EOS ships pure-YAML card templates and multi-card loop blueprints that materialize validated dependency graphs in a single atomic command.
 
-- **Pure YAML, zero code:** Templates contain only declarative YAML fields and `{{variable}}` substitutions — never Python code or shell execution hooks.
-- **All-or-nothing atomicity:** `epic.py blueprint apply` checks `required_modules`, `required_vars`, ID collisions, and DAG acyclicity under a single `epic_lock` before writing a single card.
-- **Opt-in UI Highlight Decks:** Pure backend, research, or Lean repositories never see UI deck overhead; UI projects can build self-contained zero-CDN visual evolution decks on demand.
+This separation keeps workflows consistent across solo developers, multi-IDE Metaswarms, and automated CI checks. Pure backend, math, or formal verification repositories get repeatable rigor with zero extra overhead, while UI-facing projects can generate self-contained offline visual evolution decks on demand.
 
-[↑ Back to Table of Contents](#table-of-contents)
+- **Pure YAML, zero code execution:** Templates contain only declarative YAML fields and `{{variable}}` substitutions — never Python code or shell execution hooks.
+- **All-or-nothing atomicity:** Applying a blueprint validates required modules, required variables, card ID collisions, and dependency-graph acyclicity under a single `epic_lock` before writing any file.
+- **Opt-in UI Highlight Decks:** Visual showcase decks are built only when you run `epic.py showcase build`, so non-UI repositories carry zero screenshot or HTML overhead.
+
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 2. Built-In Card Templates (`epic.py new --template`)
 
-List all available card templates (built-in, enabled modules, and repo-local) — or pick them directly inside the Dashboard **`+ Quick Add`** modal (`+ From Template` & **Blueprint Quick-Apply**):
+A **card template** pre-populates a single work card's stage, tags, metadata, scope checklist, and acceptance criteria for a recurring engineering or research practice. Using templates saves prompt tokens and ensures every team member and coding agent follows the same quality bar.
 
-```bash
+You can list templates from the terminal, pass `--template` to `epic.py new`, or select **`+ Quick Add`** → **`+ From Template`** inside the local EOS Dashboard.
+
+```sh
+# 1. List all built-in, enabled-module, and repo-local card templates
 python3 eos/epic.py template list
-```
 
-Create a card from any template with `--var key=value` overrides:
+# 2. Create a Crucible review card with a custom topic variable
+python3 eos/epic.py new S1-01 --epic specs/EPIC_001_APP --template crucible --var topic="Billing API Architecture"
 
-```bash
-python3 eos/epic.py new S1-01 --epic specs/EPIC_001_APP \
-  --template crucible --var topic="Billing API Architecture"
-
-python3 eos/epic.py new S3-01 --epic specs/EPIC_001_APP \
-  --template human-gate --var gate_name="Production Launch"
+# 3. Create an explicit human approval gate card
+python3 eos/epic.py new S3-01 --epic specs/EPIC_001_APP --template human-gate --var gate_name="Production Launch"
 ```
 
 ### All 10 Built-In Card Templates
 
-| Template | Default Stage | Purpose |
-| :--- | :--- | :--- |
-| `crucible` | `S1` | Parallel multi-specialist adversarial design/security/scale review + Round-2 cross-examination |
-| `formal-verify` | `S2` | Surgical TLA+ (`_Buggy`/`_Fixed`), zero-`sorry` Lean 4 decision matrices, fuzzing & AST ratchets |
-| `cold-eye-align` | `S2` | Fresh-context Cold-Eye walkthrough from tracked docs + spec-vs-code Align check |
-| `cross-seam-hunt` | `S2` | Systematic cross-seam integration, auth, cache, and lifecycle bug hunt |
-| `human-gate` | `S3` | Explicit Project Owner approval gate (automatically sets `awaiting: owner` + `question:`) |
-| `visual-qa` | `S2` | Headless Chrome `1440x900 @2x` Light & Dark visual verification with 0 console errors |
-| `ui-showcase-deck` | `S3` | Opt-in UI Highlight Deck capture & build card |
-| `autoresearch-run` | `S2` | Karpathy-style mechanical-oracle AutoResearch candidate run (`_eos/experiments/ledger.jsonl`) |
-| `lean-sorry-fill` | `S2` | Disjoint Lean 4 leaf proof card importing only frozen `*Defs.lean`/`*Stmt.lean` interfaces |
-| `lean-audit` | `S3` | Smart-reviewer Lean 4 soundness, `#print axioms`, anti-vacuity & dead-branch audit |
+| Template | Default Stage | Variables (with Defaults) | Purpose |
+| :--- | :--- | :--- | :--- |
+| `crucible` | `S1` | `topic="Target Architecture"` | Parallel multi-specialist adversarial design, security, and scale review plus Round-2 cross-examination |
+| `formal-verify` | `S2` | `target="Core State Machine"` | Surgical TLA+ (`_Buggy`/`_Fixed`), zero-`sorry` Lean 4 decision matrices, fuzzing, and AST ratchets |
+| `cold-eye-align` | `S2` | `milestone="Milestone Gate"` | Fresh-context Cold-Eye walkthrough from tracked docs plus spec-vs-code Align check |
+| `cross-seam-hunt` | `S2` | `subsystem="Subsystem Boundaries"` | Systematic cross-seam integration, auth, cache, and lifecycle bug hunt |
+| `human-gate` | `S3` | `gate_name="Milestone Gate"` | Explicit Project Owner approval gate (automatically sets `awaiting: owner` and `question:`) |
+| `visual-qa` | `S2` | `surface="Dashboard Views"` | Headless Chrome `1440x900 @2x` Light & Dark visual verification with zero console errors |
+| `ui-showcase-deck` | `S3` | `feature="UI Milestone"` | Opt-in UI Highlight Deck capture and build card |
+| `autoresearch-run` | `EXP` | `wave="1"`, `hypothesis="Candidate Experiment"`, `metric_name="val_loss"`, `metric_direction="min"` | Karpathy-style mechanical-oracle AutoResearch candidate run (`_eos/experiments/ledger.jsonl`) |
+| `lean-sorry-fill` | `S2` | `lemma_name="TargetLemma"`, `lean_file="Proofs/TargetLemma.lean"` | Disjoint Lean 4 leaf proof card importing only frozen `*Defs.lean`/`*Stmt.lean` interfaces |
+| `lean-audit` | `S3` | `target="GoalTheorem"` | Smart-reviewer Lean 4 soundness, `#print axioms`, anti-vacuity, and dead-branch audit |
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 3. Built-In Loop Blueprints (`epic.py blueprint apply`)
 
-Inspect available blueprints and preview cards before writing:
+A **loop blueprint** instantiates an entire multi-stage graph of connected cards in one step, complete with wired `depends_on` edges and stage progression. Blueprints let you spin up proven methodologies — such as a hardened feature delivery loop or a Lean 4 proof campaign — without manually wiring dependencies card by card.
 
-```bash
+Preview any blueprint's cards and dependency topology with `--dry-run` before writing files to disk, or apply them interactively from the Dashboard's **`+ Quick Add`** → **Blueprint Quick-Apply** modal.
+
+```sh
+# 1. List available blueprints and inspect the hardened-epic definition
 python3 eos/epic.py blueprint list
 python3 eos/epic.py blueprint show hardened-epic
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP \
-  --var feature="Checkout Flow" --var has_ui=true --dry-run
-```
 
-Apply atomically (all cards created together under `epic_lock`, or zero files written on error):
+# 2. Preview generated cards and dependency links without writing files
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true --dry-run
 
-```bash
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP \
-  --var feature="Checkout Flow" --var has_ui=true
+# 3. Materialize the full blueprint atomically under epic_lock
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true
 ```
 
 ### All 5 Built-In Loop Blueprints
 
-| Blueprint | Required Modules | Topology |
-| :--- | :--- | :--- |
-| `hardened-epic` | *(none)* | `crucible` -> parallel build wave -> `cross-seam-hunt` + `formal-verify` -> `cold-eye-align` -> optional `ui-showcase-deck` (`has_ui=true`) -> `human-gate` |
-| `nested-program` | *(none)* | Outer Program Loop architecture lock -> Wave 1 inner loop -> Sentinel emission (`--require-ci --verify-head`) -> Wave 2 inner loop -> Outer sign-off gate |
-| `autoresearch` | `experiments` | Baseline & oracle SHA-256 lock -> parallel `autoresearch-run` fan-out -> ratchet eval -> next-wave sentinel |
-| `lean-proof-campaign` | `lean` | Frozen interface lock -> `lean_dag` sync -> parallel `lean-sorry-fill` leaves -> `lean-audit` reviewers -> Assembly + `#print axioms` gate |
-| `research-discovery` | `theory` | Falsifiable hypothesis -> prior art survey -> adversarial critique -> proof/simulation -> `theory` premise/supersession check -> freeze gate |
+| Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
+| :--- | :--- | :--- | :--- |
+| `hardened-epic` | *(none)* | `feature="Core Feature"`, `has_ui="false"` | `crucible` → parallel build wave → `cross-seam-hunt` + `formal-verify` → `cold-eye-align` → optional `ui-showcase-deck` (when `has_ui=true`) → `human-gate` |
+| `nested-program` | *(none)* | `program="Program Roadmap"`, `sentinel_slug="wave-1-complete"` | Outer Program Loop architecture lock → Wave 1 inner loop → Sentinel emission (`--require-ci --verify-head`) → Wave 2 inner loop → Outer sign-off gate |
+| `autoresearch` | `experiments` | `campaign="AutoResearch Campaign"`, `wave="1"`, `metric_name="val_loss"`, `metric_direction="min"` | Baseline & oracle SHA-256 lock → parallel `autoresearch-run` fan-out → ratchet eval → next-wave sentinel |
+| `lean-proof-campaign` | `lean` | `goal_theorem="MainTheorem"`, `namespace="Proofs"` | Frozen interface lock → `lean_dag` sync → parallel `lean-sorry-fill` leaves → `lean-audit` reviewers → Assembly + `#print axioms` gate |
+| `research-discovery` | `theory` | `topic="Research Hypothesis"` | Falsifiable hypothesis → prior art survey → adversarial critique → proof/simulation → `theory` premise/supersession check → freeze gate |
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 4. Authoring Repo-Local & Module Templates
 
-Place custom pure-YAML templates in your repository at:
+You can define project-specific templates and blueprints in plain YAML without modifying core EOS code. Custom templates are automatically discovered by `epic.py template list`, `epic.py blueprint list`, and the Dashboard **`+ Quick Add`** dialog.
 
-- `eos/templates/cards/<slug>.yaml`
-- `eos/templates/blueprints/<slug>.yaml`
+Place repo-local YAML definitions under your repository's `eos/templates/` directory (or inside a custom module's `templates/` folder):
 
-Example repo-local blueprint (`eos/templates/blueprints/api-endpoint.yaml`):
+- **Card templates:** `eos/templates/cards/<slug>.yaml`
+- **Loop blueprints:** `eos/templates/blueprints/<slug>.yaml`
+
+### Example Repo-Local Blueprint (`eos/templates/blueprints/api-endpoint.yaml`)
 
 ```yaml
 name: api-endpoint
@@ -130,41 +132,60 @@ cards:
     depends_on: [impl]
 ```
 
-Conditional cards support `when: "var=value"` or `when: "var!=value"`. If a conditional card is skipped, downstream `depends_on` entries pointing at its key are cleanly omitted.
+### Conditional Cards & Schema Rules
 
-[↑ Back to Table of Contents](#table-of-contents)
+- **Conditional inclusion:** Add `when: "var=value"` or `when: "var!=value"` to any blueprint card entry to include it only for matching variable overrides (for example, `when: "has_ui=true"`).
+- **Automatic dependency pruning:** When a conditional card is skipped, any downstream `depends_on` entries pointing to its `key` are cleanly omitted so the resulting graph stays valid.
+- **Template composition:** Any card inside a blueprint can inherit from a card template via `template: <slug>` and override fields such as `stage`, `title`, or `depends_on`.
+
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 5. Optional Zero-CDN UI Highlight Decks (`epic.py showcase build`)
 
-For UI-facing epics, capture screenshots into `<epic>/screenshots/` (optionally with a `captions.json` mapping filenames to `{caption, card_id}`) and build a single-file offline HTML Highlight Deck:
+For UI-facing epics, EOS can compile verified screenshots into a single-file offline **UI Highlight Deck** that works in any browser with zero internet access. Reviewers and teammates can step through every milestone visually without running a local dev server.
 
-```bash
-# Single-epic UI Highlight Deck
-python3 eos/epic.py showcase build --epic specs/EPIC_001_UI \
-  --out .eos-site/showcase-EPIC_001_UI.html
+Save PNG/WebP/JPEG/GIF screenshots into `<epic>/screenshots/` (and optionally include a `captions.json` mapping filenames to `{caption, card_id}`), then run `epic.py showcase build`:
 
-# Multi-epic chronological visual evolution deck across the entire repository
-python3 eos/epic.py showcase build --history --repo . \
-  --out .eos-site/showcase-history.html
+```sh
+# 1. Build a UI Highlight Deck for a single epic
+python3 eos/epic.py showcase build --epic specs/EPIC_001_UI --out .eos-site/showcase-EPIC_001_UI.html
+
+# 2. Build a chronological visual evolution deck across every UI epic in the repository
+python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-history.html
 ```
 
-Every generated deck includes:
+### Built-In Highlight Deck Capabilities
 
-- Base64-embedded raster images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) with **zero external CDN links** and strict CSP (`default-src 'none'; img-src data:; ...`).
-- Keyboard navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`, `Esc`, `T` for Light/Dark toggle).
-- Click-to-zoom fullscreen lightbox and filmstrip thumbnail navigation.
-- Epic filter bar in `--history` mode and per-slide badges (`epic_id`, `card_id`, Git `commit_sha`, UTC timestamp).
+| Feature | Behavior |
+| :--- | :--- |
+| **Offline Base64 embedding** | Embeds raster images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) as Base64 data URIs with zero external CDN links |
+| **Keyboard navigation** | Supports `ArrowLeft`, `ArrowRight`, `Home`, `End`, `Esc` (close lightbox), and `T` (Light/Dark theme toggle) |
+| **Lightbox & filmstrip** | Click any slide to open a fullscreen zoom lightbox, or jump directly via the bottom filmstrip thumbnails |
+| **History filter & metadata** | `--history` mode adds an epic filter bar and displays per-slide badges (`epic_id`, `card_id`, Git `commit_sha`, UTC timestamp) |
 
-[↑ Back to Table of Contents](#table-of-contents)
+[↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 6. Security & Operational Guarantees
 
-- **Zero code execution in YAML:** Templates load strictly via `eos_config.yaml_safe_load` (`CSafeLoader`/`SafeLoader`) and substitute variables via regex without `eval` or Python format-string attribute traversal.
-- **No symlink escapes:** Both `eos_blueprints.py` and `eos_showcase.py` refuse symlinks and verify containment inside approved roots.
-- **Strict XSS & JSON escaping:** Showcase decks escape HTML entities and serialize JSON with `<`, `>`, `&`, `\u2028`, and `\u2029` escaped so untrusted captions can never break out of `<script>` tags.
+Because templates, blueprints, and screenshot captions can be shared across repositories and contributors, EOS enforces strict parsing, containment, and output-escaping boundaries by default.
 
-[↑ Back to Table of Contents](#table-of-contents)
+- **Zero code execution in YAML:** Templates load strictly via `eos_config.yaml_safe_load` (`CSafeLoader`/`SafeLoader`) and substitute `{{var}}` placeholders via regex without `eval` or Python format-string attribute traversal.
+- **No symlink or path escapes:** Both `eos_blueprints.py` and `eos_showcase.py` refuse symlinks and verify path containment inside approved repository roots.
+- **Strict XSS, CSP & JSON escaping:** Showcase decks enforce a strict Content Security Policy (`default-src 'none'; img-src data:; ...`), escape HTML entities, and serialize embedded JSON with `<`, `>`, `&`, `\u2028`, and `\u2029` escaped so untrusted captions can never break out of `<script>` tags.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 7. Related Documentation
+
+- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — How Crucibles, Cold-Eye/Align checks, and Cross-Seam Bug Hunts work in practice.
+- **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How to bundle custom card templates and blueprints inside an optional EOS module.
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Deep dive on the `formal-verify` template's 4-layer verification pyramid.
+- **[Optional Modules Reference](../../modules/README.md)** · **[Security Model](../../SECURITY.md)** · **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)**
+
+[↑ Back to Top](#table-of-contents)

@@ -1,8 +1,6 @@
 # Community Swarms & Public Portal API Handbook
 
-Publish a safe, zero-PII public progress portal for open-source engineering campaigns and distributed Lean 4 theorem-proving Metaswarms, and onboard external contributors using SSH proof-of-possession — **without ever exposing your local EOS Dashboard to the public internet**.
-
----
+Publish a zero-PII public progress portal for open-source engineering campaigns or distributed Lean 4 theorem-proving Metaswarms, and onboard external contributors using SSH proof-of-possession — without ever exposing your local EOS Dashboard to the public internet. This guide is for community maintainers, open-source Team Leaders, and external contributors.
 
 ## Table of Contents
 
@@ -20,14 +18,14 @@ Publish a safe, zero-PII public progress portal for open-source engineering camp
 
 ## Zero-Server Public Portal Architecture
 
-EOS keeps local team coordination (`eos/epic.py site serve`) strictly bound to loopback (`127.0.0.1`) and never opens an unauthenticated HTTP intake server. For public or community Metaswarms, EOS separates **public telemetry** from **internal operations**:
+EOS keeps local team coordination (`eos/epic.py site serve`) strictly bound to loopback (`127.0.0.1`) and never opens an unauthenticated HTTP intake server. For public or community Metaswarms, EOS cleanly separates **static public telemetry** from **internal team operations**:
 
 | Surface | Audience | Transport | Security Boundary |
 | :--- | :--- | :--- | :--- |
-| **`public-status.json`** | Public web visitors | Static host (GitHub Pages / CDN) | Positive allowlist only + fail-closed secret/PII/path hygiene gate |
-| **`embed.html` + `eos-widget.js`** | Any external website | `<iframe>` or `<eos-progress-map>` | Zero CDN, zero `innerHTML`, Shadow DOM, `https://`-only Apply CTA |
+| **`public-status.json`** | Public web visitors | Static host (GitHub Pages / CDN) | Positive allowlist only plus fail-closed secret, PII, and path hygiene gate |
+| **`embed.html` + `eos-widget.js`** | Any external website | `<iframe>` or `<eos-progress-map>` | Zero CDN, zero `innerHTML`, Shadow DOM isolation, `https://`-only Apply CTA |
 | **Contributor Applications** | Prospective contributors | GitHub Issue/PR body or CLI | Opt-in (`community.applications_enabled: true`), SSH `eos-apply` PoP, `<untrusted_application>` fencing, anti-DoS bounds |
-| **Team Onboarding & Leave** | Leader & accepted members | `eos team accept-application` / `team leave` | SSH-fingerprint-bound 10-min invites, strictly human-only escapes (blocked over MCP) |
+| **Team Onboarding & Leave** | Leader & accepted members | `eos team accept-application` / `team leave` | SSH-fingerprint-bound 10-minute invites, strictly human-only escapes (blocked over MCP) |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -39,18 +37,18 @@ Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion G
 
 Generate `public-status.json` alone or alongside the zero-CDN embeddable widget bundle (`eos-widget.js` and `embed.html`) from the CLI:
 
-```bash
+```sh
 # Export only public-status.json
 python3 eos/epic.py site export-public --out ./public-site
 
 # Export public-status.json + eos-widget.js + embed.html
 python3 eos/epic.py site export-public --out ./public-site --with-embed
 
-# Emit machine-readable summary
+# Emit machine-readable export summary
 python3 eos/epic.py site export-public --out ./public-site --with-embed --json
 ```
 
-All files are written atomically (`public-status.json`, `eos-widget.js`, `embed.html`). If the fail-closed hygiene check detects any email address, API token, private key header, or local home path anywhere in the serialized output, the command aborts **before** writing `public-status.json`.
+All files (`public-status.json`, `eos-widget.js`, `embed.html`) are written atomically. If the fail-closed hygiene check detects any email address, API token, private key header, or local home path anywhere in the serialized output, the command aborts **before** writing `public-status.json`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -58,7 +56,7 @@ All files are written atomically (`public-status.json`, `eos-widget.js`, `embed.
 
 ## Embedding via Iframe
 
-Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static bucket, then embed `embed.html` in a single `<iframe>`:
+Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static bucket, then embed `embed.html` inside a single sandboxed `<iframe>`:
 
 ```html
 <iframe
@@ -88,7 +86,7 @@ Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static 
 
 ## Embedding via Shadow-DOM Web Component
 
-When embedding directly inside a documentation page, Next.js app, or static portal without an `<iframe>`, load `eos-widget.js` and mount `<eos-progress-map>`:
+When embedding directly inside a documentation site, Next.js app, or static portal without an `<iframe>`, load `eos-widget.js` and mount `<eos-progress-map>`:
 
 ```html
 <script src="https://your-org.github.io/your-swarm/eos-widget.js" defer></script>
@@ -107,7 +105,7 @@ When embedding directly inside a documentation page, Next.js app, or static port
 - **Zero external CDNs:** No third-party scripts, fonts, or stylesheets.
 - **Zero `innerHTML`:** All DOM and SVG elements are built strictly with `document.createElement`, `document.createElementNS`, and `textContent`.
 - **Shadow DOM isolation:** Styles are encapsulated inside an open Shadow Root so host page CSS never collides.
-- **Strict `https://`-only CTA:** `apply-url` only renders a link when `new URL(val).protocol === "https:"` with a valid hostname and no embedded credentials.
+- **Strict `https://`-only CTA:** `apply-url` only renders a link when `new URL(val).protocol === "https:"` with a valid hostname and zero embedded credentials.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -115,7 +113,7 @@ When embedding directly inside a documentation page, Next.js app, or static port
 
 ## Public Status JSON Schema and Fail-Closed Privacy Gate
 
-`export_public_progress()` **never** dumps `collect_repo_snapshot()`. Instead, it constructs `public-status.json` strictly through a positive allowlist:
+`export_public_progress()` **never** dumps `collect_repo_snapshot()`. Instead, it builds `public-status.json` strictly through a positive allowlist:
 
 ```json
 {
@@ -124,7 +122,7 @@ When embedding directly inside a documentation page, Next.js app, or static port
   "project": {
     "repo_id": "my-swarm",
     "title": "My Community Swarm",
-    "eos_version": "1.0.0"
+    "eos_version": "1.0.3"
   },
   "velocity": {
     "total_cards": 24,
@@ -162,14 +160,16 @@ When embedding directly inside a documentation page, Next.js app, or static port
 }
 ```
 
-### Excluded Data (Never Exported)
+### Excluded Data & Fail-Closed Hygiene Gate (`PublicExportHygieneError`)
 
-- Streams marked `private: true` or `category: ops` (including `CRM-*` cards)
-- `repo_root`, local file paths, or home directory paths
-- `.eos-board` messages, presence, moderation queue, invites, or applications
-- `owner_inbox`, card `comments`, raw card Markdown, contact emails, or phone numbers
+Before writing `public-status.json`, `check_public_secret_hygiene()` scans both keys and serialized values and raises `PublicExportHygieneError` on any match:
 
-Before writing `public-status.json`, `check_public_secret_hygiene()` scans both keys and serialized values for forbidden private keys, email addresses, API tokens (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `xox*`, JWTs), PEM private keys, and local user paths, raising `PublicExportHygieneError` on any match.
+| Privacy / Hygiene Rule | What Is Excluded or Blocked |
+| :--- | :--- |
+| **Private & CRM/Ops Streams** | Streams marked `private: true` or `category: ops` (including `CRM-*` cards) |
+| **Internal Filesystem & State** | `repo_root`, local file paths, home directory paths, `owner_inbox`, raw card Markdown, and card `comments` |
+| **Board & Governance Logs** | `.eos-board` messages, presence, moderation queue, invites, and contributor applications |
+| **PII & Secrets Scan** | Email addresses, phone numbers, PEM private keys, and API tokens (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `xox*`, JWTs) |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -177,7 +177,7 @@ Before writing `public-status.json`, `check_public_secret_hygiene()` scans both 
 
 ## GitHub Pages Auto-Refresh Workflow
 
-Add `.github/workflows/eos-public-portal.yml` to automatically refresh your GitHub Pages portal whenever `main` advances:
+Add `.github/workflows/eos-public-portal.yml` to refresh your GitHub Pages portal automatically whenever `main` advances or on a recurring cron schedule:
 
 ```yaml
 name: Publish EOS Public Progress Portal
@@ -234,6 +234,8 @@ jobs:
 ---
 
 ## GitHub Issue Application Intake Template
+
+Because public portals never accept unauthenticated HTTP POSTs, prospective contributors apply through a structured GitHub Issue template backed by SSH proof-of-possession.
 
 First opt in inside `eos/eos_repo_config.yaml`:
 
@@ -307,23 +309,27 @@ body:
 
 ## Contributor SSH Proof-of-Possession Onboarding
 
+Requiring an SSH signature over a single-use challenge nonce proves the applicant actually controls the SSH key they submitted and prevents handle spoofing in public GitHub issues.
+
 ### 1. Issue a Single-Use Challenge Nonce
 
-```bash
+```sh
+# Leader generates a single-use challenge nonce (CHG-...) for the applicant
 python3 eos/epic.py team apply --request-challenge --github @carol --json
 ```
 
 ### 2. Applicant Signs the Challenge in Namespace `eos-apply`
 
-```bash
+```sh
+# Applicant signs the challenge string with their SSH private key
 printf '%s' 'eos-apply:my-swarm:carol:<nonce>' | ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n eos-apply > challenge.sig
 ```
 
-### 3. Intake into the Bounded Application Queue
+### 3. Intake Into the Bounded Application Queue
 
-Submit either from a saved GitHub Issue JSON/Markdown export or directly via CLI flags:
+Submit either from an exported GitHub Issue JSON/Markdown file or directly via CLI flags:
 
-```bash
+```sh
 # Option A: Import an exported GitHub Issue JSON or Markdown file
 python3 eos/epic.py team apply --issue-file ./issue-42.json --json
 
@@ -341,9 +347,9 @@ python3 eos/epic.py team apply \
 
 ### Anti-DoS and Untrusted Input Safeguards
 
-- `.eos-board/applications.json` is capped at **`<= 512 KB`**, **`<= 100` pending applications**, and **`<= 2 KB`** per statement of purpose.
-- Duplicate pending applications are rejected by `(normalized_github_handle, ssh_key_fingerprint)`.
-- All applicant fields pass `sanitize_untrusted_text()`, `scan_suspicious_content()`, and `<untrusted_application>` fencing with `peer_cannot_authorize_execution: true`.
+- **Bounded intake queue:** `.eos-board/applications.json` is capped at `<= 512 KB` total, `<= 100` pending applications, and `<= 2 KB` per statement of purpose.
+- **Deduplication:** Duplicate pending applications are rejected by `(normalized_github_handle, ssh_key_fingerprint)`.
+- **Sanitization & fencing:** All applicant fields pass `sanitize_untrusted_text()`, `scan_suspicious_content()`, and `<untrusted_application>` fencing with `peer_cannot_authorize_execution: true`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -353,14 +359,14 @@ python3 eos/epic.py team apply \
 
 ### Review Pending Applications
 
-```bash
-# View fenced applications (or add --json)
+```sh
+# View fenced pending applications (or add --json)
 python3 eos/epic.py team applications --status pending
 ```
 
 ### Accept or Decline (Leader-Only Human Escape)
 
-```bash
+```sh
 # Accept and mint a 10-minute invite bound to the applicant's SSH key fingerprint
 python3 eos/epic.py team accept-application APP-20261206-150000-a1b2c3 --role contributor --by alice
 
@@ -368,18 +374,35 @@ python3 eos/epic.py team accept-application APP-20261206-150000-a1b2c3 --role co
 python3 eos/epic.py team decline-application APP-20261206-150000-a1b2c3 --reason "Cohort full this week" --by alice
 ```
 
-When the accepted contributor redeems the invite (`eos/epic.py team join <invite-uri> --ssh-pub ~/.ssh/id_ed25519.pub`), `eos_board.redeem_invite()` verifies that the presented public key matches the `ssh_key_fingerprint` bound onto the invite — blocking stolen invite tokens even if leaked in a public issue thread.
+When the accepted contributor redeems the invite, `eos_board.redeem_invite()` verifies that the presented public key matches the `ssh_key_fingerprint` bound onto the invite — blocking stolen invite tokens even if leaked in a public issue thread:
+
+```sh
+# Accepted contributor redeems the fingerprint-bound invite with their matching SSH public key
+~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo
+```
 
 ### Voluntary Member Departure (`team leave`)
 
-Any joined member can cleanly leave the team on their own machine:
+Any joined member can leave the team cleanly on their own machine:
 
-```bash
+```sh
+# Voluntarily leave the team and revoke local identity and keys
 python3 eos/epic.py team leave --reason "Rotating off campaign"
 ```
 
-`team leave` strictly verifies the caller's own local identity (refusing to act on another member's handle), releases their active card claims back to `todo`, drops their board path reservations, marks their presence offline, removes their key from `eos/allowed_signers`, and revokes their local `.eos-local/identity.json`.
+`team leave` strictly verifies the caller's own local identity (refusing to act on another member's handle), releases active card claims back to `todo`, drops board path reservations, marks presence offline, removes the member's key from `eos/allowed_signers`, and revokes local `.eos-local/identity.json`.
 
-All three (`accept-application`, `decline-application`, and `team leave`) are strictly human-only escapes (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`EOSCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS `v1.0.0`.
+All three lifecycle escapes (`accept-application`, `decline-application`, and `team leave`) are strictly human-only (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`EOSCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS.
+
+### Further Reading
+
+- [Security Policy](../../SECURITY.md)
+- [EOS User Guide](../USER_GUIDE.md)
+- [EOS FAQ](../FAQ.md)
+- [EOS Vocabulary](../VOCABULARY.md)
+- [Verification Matrix](../VERIFICATION.md)
+- [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
+- [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
+- [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)
