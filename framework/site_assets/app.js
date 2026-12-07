@@ -37,12 +37,14 @@
     kanbanCompact: false,
     kanbanColsMenuOpen: false,
     selectedEpicId: null,
+    epicsAutoFollow: true,
     selectedSpecKey: "master",
     epicSort: "newest", // "newest" | "oldest" | "num_desc" | "num_asc" | "active"
     epicQuery: "",
     epicStatusFilter: "all", // "all" | "open" | "attention" | "complete" | "deferred"
     epicLimit: 25,
     dagEpic: null,
+    dagAutoFollow: true,
     dagLayout: "cluster", // "cluster" | "flat" (for All Epics view)
     dagHighlightCritical: true,
     dagShowRelated: true,
@@ -135,6 +137,7 @@
     progressMapMode: "subway", // "subway" | "grid" | "gantt"
     progressMapColor: "status", // "status" | "actor"
     progressMapEpic: null, // null = auto (>80 cards -> active epic, else "all")
+    progressMapAutoFollow: true,
     moduleTableSorts: {}, // key -> { col, dir: "asc" | "desc" }
     autoRefresh: (() => {
       try {
@@ -485,6 +488,7 @@
           title: `Epic ${e.id} Complete (100%)`,
           body: String(e.title || `${done}/${tot} cards done`).slice(0, 160),
           onClick: () => {
+            state.epicsAutoFollow = false;
             state.selectedEpicId = e.id;
             state.selectedSpecKey = "master";
             setTab("epics", true);
@@ -980,7 +984,10 @@
   }
 
   function naturalCmp(a, b) {
-    return NATURAL_COLLATOR.compare(String(a || ""), String(b || ""));
+    if (typeof NATURAL_COLLATOR !== "undefined") {
+      return NATURAL_COLLATOR.compare(String(a || ""), String(b || ""));
+    }
+    return String(a || "").localeCompare(String(b || ""), undefined, { numeric: true, sensitivity: "base" });
   }
 
   function epicNumOf(obj) {
@@ -991,6 +998,114 @@
     return m ? parseInt(m[1], 10) : 0;
   }
 
+  function _easternOffsetMinutes(year, month, day, hour, minute, second) {
+    try {
+      if (typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
+        const probeUtc = Date.UTC(year, month - 1, day, hour + 5, minute, second);
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        }).formatToParts(new Date(probeUtc));
+        const map = {};
+        for (let i = 0; i < parts.length; i += 1) {
+          map[parts[i].type] = parts[i].value;
+        }
+        const nyH = Number(map.hour === "24" ? 0 : map.hour);
+        const nyAsUtc = Date.UTC(
+          Number(map.year),
+          Number(map.month) - 1,
+          Number(map.day),
+          nyH,
+          Number(map.minute),
+          Number(map.second)
+        );
+        const diffMin = Math.round((nyAsUtc - probeUtc) / 60000);
+        if (diffMin === -300 || diffMin === -240) return diffMin;
+      }
+    } catch (_err) {}
+    if (month > 3 && month < 11) return -240;
+    if (month < 3 || month > 11) return -300;
+    if (month === 3) {
+      const mar1Dow = new Date(Date.UTC(year, 2, 1)).getUTCDay();
+      const secondSun = 1 + ((7 - mar1Dow) % 7) + 7;
+      return day > secondSun || (day === secondSun && hour >= 2) ? -240 : -300;
+    }
+    const nov1Dow = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+    const firstSun = 1 + ((7 - nov1Dow) % 7);
+    return day < firstSun || (day === firstSun && hour < 2) ? -240 : -300;
+  }
+
+  function parseRecencyEpochMs(ts) {
+    if (typeof ts === "number") {
+      return Number.isFinite(ts) && ts > 0 ? ts : 0;
+    }
+    const s = String(ts || "").trim();
+    if (!s) return 0;
+
+    // 1. Explicit ISO timezone (Z or +/-HH:MM or +/-HHMM)
+    const tzMatch = s.match(
+      /^(\d{4}-\d{2}-\d{2})[T\s](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?\s*(Z|[+-]\d{2}:?\d{2})$/i
+    );
+    if (tzMatch) {
+      const hh = tzMatch[2].padStart(2, "0");
+      const ss = tzMatch[4] || "00";
+      const frac = tzMatch[5] ? `.${tzMatch[5].slice(0, 3)}` : "";
+      let tz = tzMatch[6].toUpperCase();
+      if (tz !== "Z" && !tz.includes(":")) {
+        tz = `${tz.slice(0, 3)}:${tz.slice(3)}`;
+      }
+      const parsed = Date.parse(`${tzMatch[1]}T${hh}:${tzMatch[3]}:${ss}${frac}${tz}`);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+
+    // 2. Explicit ET / EST / EDT / UTC / GMT suffix (DST-aware America/New_York for ET)
+    const namedTzMatch = s.match(
+      /^(\d{4}-\d{2}-\d{2})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(ET|EST|EDT|UTC|GMT)$/i
+    );
+    if (namedTzMatch) {
+      const dayParts = namedTzMatch[1].split("-").map(Number);
+      const y = dayParts[0];
+      const mo = dayParts[1];
+      const d = dayParts[2];
+      const hh = Number(namedTzMatch[2]);
+      const mm = Number(namedTzMatch[3]);
+      const ss = Number(namedTzMatch[4] || 0);
+      const tok = namedTzMatch[5].toUpperCase();
+      if (tok === "UTC" || tok === "GMT") {
+        const ms = Date.UTC(y, mo - 1, d, hh, mm, ss);
+        return Number.isFinite(ms) ? ms : 0;
+      }
+      const offsetMin =
+        tok === "EDT" ? -240 : tok === "EST" ? -300 : _easternOffsetMinutes(y, mo, d, hh, mm, ss);
+      const ms = Date.UTC(y, mo - 1, d, hh, mm, ss) - offsetMin * 60000;
+      return Number.isFinite(ms) ? ms : 0;
+    }
+
+    // 3. Naive YYYY-MM-DD HH:MM[:SS] (local timezone, consistent with streams.py local mtime)
+    const localMatch = s.match(
+      /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?$/
+    );
+    if (localMatch) {
+      const y = Number(localMatch[1]);
+      const mo = Number(localMatch[2]);
+      const d = Number(localMatch[3]);
+      const hh = Number(localMatch[4] || 0);
+      const mm = Number(localMatch[5] || 0);
+      const ss = Number(localMatch[6] || 0);
+      const ms = new Date(y, mo - 1, d, hh, mm, ss).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+
+    const fallback = Date.parse(s);
+    return Number.isFinite(fallback) ? fallback : 0;
+  }
+
   function compareDates(daRaw, dbRaw, dir, tieA, tieB) {
     const da = String(daRaw || "").trim();
     const db = String(dbRaw || "").trim();
@@ -999,6 +1114,11 @@
     // Undated entries always sink to the bottom in both newest and oldest views.
     if (hasA !== hasB) return hasA ? -1 : 1;
     if (hasA && hasB && da !== db) {
+      const ma = parseRecencyEpochMs(da);
+      const mb = parseRecencyEpochMs(db);
+      if (ma && mb && ma !== mb) {
+        return dir === "asc" ? ma - mb : mb - ma;
+      }
       return dir === "asc" ? da.localeCompare(db) : db.localeCompare(da);
     }
     const numA = typeof tieA === "object" && tieA !== null ? (tieA.num || 0) : 0;
@@ -2545,8 +2665,18 @@
     return Boolean(RUNTIME.is_multi_repo || (Array.isArray(RUNTIME.portfolio) && RUNTIME.portfolio.length > 1));
   }
 
+  function resetRepoFocusState() {
+    state.progressMapAutoFollow = true;
+    state.dagAutoFollow = true;
+    state.epicsAutoFollow = true;
+    state.progressMapEpic = null;
+    state.dagEpic = null;
+    state.selectedEpicId = null;
+  }
+
   function navigateToRepo(slug) {
     if (!slug || !_HAS_WINDOW) return;
+    resetRepoFocusState();
     const hash = window.location.hash || "";
     window.location.assign(`/?repo=${encodeURIComponent(slug)}${hash}`);
   }
@@ -2807,7 +2937,8 @@
       if (!state.activeModule) rawTab = "overview";
     }
 
-    if (state.tab === "graphs" && rawTab !== "graphs") {
+    const prevTab = state.tab;
+    if (prevTab === "graphs" && rawTab !== "graphs") {
       stopDagRuntime();
     }
     state.tab = rawTab;
@@ -2833,6 +2964,11 @@
       history.replaceState(null, "", targetHash);
     }
     renderActiveTab();
+    if (prevTab !== rawTab && _HAS_WINDOW && typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo(0, 0);
+      } catch (_err) {}
+    }
   }
 
   function saveCollapsedPanes() {
@@ -3585,25 +3721,31 @@
     return nb > na ? nb : na;
   }
 
-  function pickRecentEpicId(nodes, epics) {
+  function _buildEpicStatsEntries(nodes, epics, opts) {
     const epicList = Array.isArray(epics) ? epics : [];
     const epicMeta = new Map(epicList.map((e) => [e.id, e]));
     const statsByEpic = new Map();
     const nodesByEpic = new Map();
+    const maxEpoch = (cur, ts) => {
+      const ms = parseRecencyEpochMs(ts);
+      return ms > cur ? ms : cur;
+    };
     (Array.isArray(nodes) ? nodes : []).forEach((n) => {
-      const ep = n.epic_id || "";
+      const ep = (n && n.epic_id) || "";
       if (!ep) return;
       if (!nodesByEpic.has(ep)) nodesByEpic.set(ep, []);
       nodesByEpic.get(ep).push(n);
       if (!statsByEpic.has(ep)) {
         const meta = epicMeta.get(ep);
+        let initMs = maxEpoch(0, meta && meta.updated_at);
+        initMs = maxEpoch(initMs, meta && meta.last_checkpoint);
         statsByEpic.set(ep, {
           epic_id: ep,
           epic_num: epicNumOf(n) || epicNumOf(meta) || 0,
           active: 0,
           open: 0,
           total: 0,
-          updated_at: _maxRecencyTs(meta && meta.updated_at, meta && meta.last_checkpoint),
+          updatedMs: initMs,
         });
       }
       const st = statsByEpic.get(ep);
@@ -3611,56 +3753,91 @@
       const eff = n.effective_status || n.status;
       if (eff === "claimed" || n.status === "in_progress" || n.claimed) st.active += 1;
       if (!["done", "moved", "dropped", "deferred"].includes(String(n.status || "").toLowerCase())) st.open += 1;
-      st.updated_at = _maxRecencyTs(
-        st.updated_at,
-        _maxRecencyTs(n.completed_at, _maxRecencyTs(n.updated_at, n.claimed_at))
-      );
+      st.updatedMs = maxEpoch(st.updatedMs, n.completed_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.updated_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.declared_updated_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.claimed_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.started_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.created_at);
     });
     epicList.forEach((e) => {
       if (!e || !e.id || statsByEpic.has(e.id)) return;
       const ss = e.status_summary || {};
       const active = Number(ss.in_progress || 0);
       const open = Number(ss.todo || 0) + Number(ss.blocked || 0) + active;
+      const total = Number(ss.total != null ? ss.total : e.cards_count || 0);
+      let ms = maxEpoch(0, e.updated_at);
+      ms = maxEpoch(ms, e.last_checkpoint);
       statsByEpic.set(e.id, {
         epic_id: e.id,
         epic_num: epicNumOf(e),
         active,
         open,
-        total: Number(ss.total || 0),
-        updated_at: _maxRecencyTs(e.updated_at, e.last_checkpoint),
+        total,
+        updatedMs: ms,
       });
     });
-    if (!statsByEpic.size) return "all";
+    if (!statsByEpic.size) return [];
     const entries = Array.from(statsByEpic.values()).map((st) => ({
       ...st,
       isLedger: isStandingLedgerEpic(st.epic_id, nodesByEpic.get(st.epic_id), epicMeta.get(st.epic_id)),
     }));
     const nonLedger = entries.filter((c) => !c.isLedger);
-    const pool = nonLedger.length ? nonLedger : entries;
+    let pool = nonLedger.length ? nonLedger : entries;
+    if (opts && opts.requireCards === true) {
+      pool = pool.filter((c) => c.total > 0);
+    }
+    return pool;
+  }
+
+  function pickPresentEpic(nodes, epics, opts) {
+    const pool = _buildEpicStatsEntries(nodes, epics, opts);
+    if (!pool.length) {
+      return { epicId: "all", mode: "recent", updatedMs: 0 };
+    }
     pool.sort((a, b) => {
       if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
-      const cmpDate = compareDates(
-        a.updated_at,
-        b.updated_at,
-        "desc",
-        { num: a.epic_num, key: a.epic_id },
-        { num: b.epic_num, key: b.epic_id }
-      );
-      if (cmpDate !== 0) return cmpDate;
+      if (a.updatedMs !== b.updatedMs) {
+        if (a.updatedMs === 0 || b.updatedMs === 0) return a.updatedMs > 0 ? -1 : 1;
+        return b.updatedMs - a.updatedMs;
+      }
       if (a.active !== b.active) return b.active - a.active;
       if (b.epic_num !== a.epic_num) return b.epic_num - a.epic_num;
+      return naturalCmp(b.epic_id, a.epic_id);
+    });
+    const top = pool[0];
+    return {
+      epicId: (top && top.epic_id) || "all",
+      mode: top && top.active > 0 ? "active" : "recent",
+      updatedMs: (top && top.updatedMs) || 0,
+    };
+  }
+
+  function pickHighestNumberEpicId(nodes, epics, opts) {
+    const pool = _buildEpicStatsEntries(nodes, epics, opts);
+    if (!pool.length) return "all";
+    pool.sort((a, b) => {
+      if (b.epic_num !== a.epic_num) return b.epic_num - a.epic_num;
+      if (a.updatedMs !== b.updatedMs) {
+        if (a.updatedMs === 0 || b.updatedMs === 0) return a.updatedMs > 0 ? -1 : 1;
+        return b.updatedMs - a.updatedMs;
+      }
       return naturalCmp(b.epic_id, a.epic_id);
     });
     return (pool[0] && pool[0].epic_id) || "all";
   }
 
-  function pickLatestEpicId(nodes, epics) {
-    return pickRecentEpicId(nodes, epics);
+  function pickRecentEpicId(nodes, epics, opts) {
+    return pickPresentEpic(nodes, epics, opts).epicId;
+  }
+
+  function pickLatestEpicId(nodes, epics, opts) {
+    return pickRecentEpicId(nodes, epics, opts);
   }
 
   function pickDefaultProgressMapEpic(nodes, epics) {
     if (!Array.isArray(nodes) || nodes.length <= 80) return "all";
-    return pickRecentEpicId(nodes, epics);
+    return pickPresentEpic(nodes, epics, { requireCards: true }).epicId;
   }
 
   function progressMapNodeColor(node, colorMode) {
@@ -4478,6 +4655,21 @@
     tip.style.top = `${Math.round(top)}px`;
   }
 
+  function formatPresentEpicTooltip(presentInfo, epics) {
+    if (!presentInfo || !presentInfo.epicId || presentInfo.epicId === "all") return "";
+    const meta = (Array.isArray(epics) ? epics : []).find((e) => e && e.id === presentInfo.epicId);
+    const tsRaw = (meta && (meta.updated_at || meta.last_checkpoint)) || "";
+    const tsText = tsRaw
+      ? formatTimestamp(tsRaw) || tsRaw
+      : presentInfo.updatedMs
+      ? new Date(presentInfo.updatedMs).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+      : "";
+    const prefix = presentInfo.mode === "active"
+      ? "Auto-follow actively running epic"
+      : "Auto-follow most recently worked-on or finished epic";
+    return `${prefix}: ${presentInfo.epicId}${tsText ? " (" + tsText + ")" : ""}`;
+  }
+
   function renderProgressMap(host, snap, helpers) {
     if (!host) return false;
     const s = snap || SNAP || {};
@@ -4503,14 +4695,23 @@
       if (nb !== na) return nb - na;
       return NATURAL_COLLATOR.compare(b, a);
     });
-    const latestEpicId = pickLatestEpicId(allNodes, epics);
+    const presentInfo = pickPresentEpic(allNodes, epics, { requireCards: true });
+    const latestEpicId = presentInfo.epicId;
+    const highestEpicId = pickHighestNumberEpicId(allNodes, epics, { requireCards: true });
     let selectedEpic = state.progressMapEpic;
     let autoScoped = false;
-    if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
+    if (state.progressMapAutoFollow) {
+      if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
+        selectedEpic = pickDefaultProgressMapEpic(allNodes, epics);
+        autoScoped = allNodes.length > 80 && selectedEpic !== "all";
+      } else if (selectedEpic !== "all" || allNodes.length > 80) {
+        selectedEpic = latestEpicId;
+        state.progressMapEpic = latestEpicId;
+        autoScoped = allNodes.length > 80 && selectedEpic !== "all";
+      }
+    } else if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
       selectedEpic = pickDefaultProgressMapEpic(allNodes, epics);
       autoScoped = allNodes.length > 80 && selectedEpic !== "all";
-    } else if (allNodes.length > 80 && selectedEpic !== "all" && state.progressMapEpic === null) {
-      autoScoped = true;
     }
 
     const filteredNodes = selectedEpic === "all"
@@ -4537,6 +4738,14 @@
       }),
     ].join("");
 
+    const pmTooltip = formatPresentEpicTooltip(presentInfo, epics);
+    const showPmHighest = Boolean(highestEpicId && highestEpicId !== "all" && highestEpicId !== latestEpicId);
+    const pmQuickBtnHtml = latestEpicId && latestEpicId !== "all"
+      ? (presentInfo.mode === "active"
+          ? `<button type="button" class="btn btn-sm is-active-epic" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active Epic</button>`
+          : `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}">Recent Epic</button>`)
+      : "";
+
     host.innerHTML = `
       <div class="panel pm-hero-panel" data-collapse-key="overview:progress_map">
         <div class="pane-header-bar pm-header-bar">
@@ -4548,7 +4757,8 @@
             </h2>
           </div>
           <div class="pm-controls">
-            ${latestEpicId && latestEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="Jump to most recently worked on or finished epic (${esc(latestEpicId)})">Recent Epic</button>` : ""}
+            ${pmQuickBtnHtml}
+            ${showPmHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="pmQuickHighest" aria-pressed="${selectedEpic === highestEpicId}" title="Jump to highest-numbered epic (${esc(highestEpicId)})">Latest #</button>` : ""}
             <select id="pmEpicSel" class="pm-epic-select" aria-label="Progress Map epic scope">
               ${epicOptionsHtml}
             </select>
@@ -4582,6 +4792,7 @@
     const epicSel = host.querySelector("#pmEpicSel");
     if (epicSel) {
       epicSel.addEventListener("change", (ev) => {
+        state.progressMapAutoFollow = false;
         state.progressMapEpic = ev.target.value;
         renderProgressMap(host, s, h);
       });
@@ -4589,7 +4800,16 @@
     const pmLatestBtn = host.querySelector("#pmQuickLatest");
     if (pmLatestBtn && latestEpicId && latestEpicId !== "all") {
       pmLatestBtn.addEventListener("click", () => {
+        state.progressMapAutoFollow = true;
         state.progressMapEpic = latestEpicId;
+        renderProgressMap(host, s, h);
+      });
+    }
+    const pmHighestBtn = host.querySelector("#pmQuickHighest");
+    if (pmHighestBtn && showPmHighest) {
+      pmHighestBtn.addEventListener("click", () => {
+        state.progressMapAutoFollow = false;
+        state.progressMapEpic = highestEpicId;
         renderProgressMap(host, s, h);
       });
     }
@@ -7057,7 +7277,7 @@
         !q || matchesQuery(`${m.id} ${m.from_agent} ${m.to} ${m.kind || ""} ${m.card || ""} ${m.epic || ""} ${m.message} ${(m.paths || []).join(" ")}`, q)
       )
       .slice()
-      .sort((a, b2) => String(b2.ts || "").localeCompare(String(a.ts || "")));
+      .sort((a, b2) => compareDates(a.ts, b2.ts, "desc", a.id, b2.id));
 
     const kpis = [
       {
@@ -7270,7 +7490,9 @@
         </div>
       </div>`;
     } else {
-      const sortedAtt = humanAttItems.slice().reverse();
+      const sortedAtt = humanAttItems
+        .slice()
+        .sort((a, b2) => compareDates(a.ts, b2.ts, "desc", a.id, b2.id));
       humanAttentionHtml = `<div class="panel board-attention-panel ${unreadHumanCount > 0 ? "has-unread" : ""} ${hasEscalation ? "has-escalation" : ""}" id="boardHumanAttentionPanel">
         <h2 class="section-heading">
           <span>Direct to You (<code>@${esc(ident.handle)}</code>)</span>
@@ -8377,15 +8599,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const activeRadarEpics = getSortedEpics(SNAP.epics || [], "newest")
       .filter((e) => ["attention", "active"].includes(e.health) || (e.status_summary && (e.status_summary.in_progress > 0 || e.status_summary.open_bugs > 0)))
       .sort((a, b) => {
+        const al = isStandingLedgerEpic(a.id, null, a) ? 1 : 0;
+        const bl = isStandingLedgerEpic(b.id, null, b) ? 1 : 0;
+        if (al !== bl) return al - bl;
         const ac = (a.status_summary && a.status_summary.in_progress) || 0;
         const bc = (b.status_summary && b.status_summary.in_progress) || 0;
         if (Boolean(ac) !== Boolean(bc)) return bc ? 1 : -1;
         const ab = (a.status_summary && a.status_summary.open_bugs) || 0;
         const bb = (b.status_summary && b.status_summary.open_bugs) || 0;
+        const aa = a.health === "attention" || ab > 0 ? 0 : 1;
+        const ba = b.health === "attention" || bb > 0 ? 0 : 1;
+        if (aa !== ba) return aa - ba;
         if (Boolean(ab) !== Boolean(bb)) return bb ? 1 : -1;
-        const aa = a.health === "attention" ? 0 : 1;
-        const ba = b.health === "attention" ? 0 : 1;
-        return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }) || (aa - ba);
+        return compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id });
       })
       .slice(0, 6);
 
@@ -9057,7 +9283,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const streams = SNAP.streams || [];
     const epics = getSortedEpics(SNAP.epics || [], "newest");
     const allItems = SNAP.items || [];
-    const latestKanbanEpicId = pickLatestEpicId(allItems, epics);
+    const presentKanban = pickPresentEpic(allItems, epics, { requireCards: true });
+    const latestKanbanEpicId = presentKanban.epicId;
+    const highestKanbanEpicId = pickHighestNumberEpicId(allItems, epics, { requireCards: true });
+    const kTooltip = formatPresentEpicTooltip(presentKanban, epics);
+    const showKanbanHighest = Boolean(highestKanbanEpicId && highestKanbanEpicId !== "all" && highestKanbanEpicId !== latestKanbanEpicId);
+    const kQuickBtnHtml = latestKanbanEpicId && latestKanbanEpicId !== "all"
+      ? (presentKanban.mode === "active"
+          ? `<button type="button" class="btn btn-sm is-active-epic" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="${esc(kTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active Epic</button>`
+          : `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="${esc(kTooltip)}">Recent Epic</button>`)
+      : "";
     const priorityTieSet = findPriorityTies(allItems);
     const allTags = Array.from(new Set(allItems.flatMap((i) => i.tags || []))).sort();
 
@@ -9165,7 +9400,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <option value="all">All Epics (${epics.length})</option>
             ${epics.map((e) => `<option value="${esc(e.id)}" ${state.kanbanEpic === e.id ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 36))}</option>`).join("")}
           </select>
-          ${latestKanbanEpicId && latestKanbanEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="Filter to most recently worked on or finished epic (${esc(latestKanbanEpicId)})">Recent Epic</button>` : ""}
+          ${kQuickBtnHtml}
+          ${showKanbanHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="kQuickHighest" aria-pressed="${state.kanbanEpic === highestKanbanEpicId}" title="Filter to highest-numbered epic (${esc(highestKanbanEpicId)})">Latest #</button>` : ""}
           <select id="kTagSel" aria-label="Filter by tag">
             <option value="all">All Tags</option>
             ${allTags.map((t) => `<option value="${esc(t)}" ${state.kanbanTag === t ? "selected" : ""}>#${esc(t)}</option>`).join("")}
@@ -9350,6 +9586,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderKanban();
       });
     }
+    const kHighestBtn = document.getElementById("kQuickHighest");
+    if (kHighestBtn && showKanbanHighest) {
+      kHighestBtn.addEventListener("click", () => {
+        state.kanbanEpic = state.kanbanEpic === highestKanbanEpicId ? "all" : highestKanbanEpicId;
+        renderKanban();
+      });
+    }
     document.getElementById("kTagSel").addEventListener("change", (e) => {
       state.kanbanTag = e.target.value;
       renderKanban();
@@ -9506,10 +9749,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const visibleEpics = epics.slice(0, state.epicLimit || 25);
     const remainingEpics = Math.max(0, epics.length - visibleEpics.length);
 
-    const latestSidebarEpicId = pickLatestEpicId(SNAP.items || [], allSortedEpics);
-    if (epics.length && (!state.selectedEpicId || !epics.some((e) => e.id === state.selectedEpicId))) {
-      state.selectedEpicId = epics.some((e) => e.id === latestSidebarEpicId) ? latestSidebarEpicId : epics[0].id;
-      state.selectedSpecKey = "master";
+    const presentSidebar = pickPresentEpic(SNAP.items || [], allSortedEpics, { requireCards: false });
+    const latestSidebarEpicId = presentSidebar.epicId;
+    const highestSidebarEpicId = pickHighestNumberEpicId(SNAP.items || [], allSortedEpics, { requireCards: false });
+    const hasLatestInFiltered = Boolean(latestSidebarEpicId && latestSidebarEpicId !== "all" && epics.some((e) => e.id === latestSidebarEpicId));
+    if (epics.length) {
+      if (state.epicsAutoFollow && hasLatestInFiltered) {
+        if (state.selectedEpicId !== latestSidebarEpicId) {
+          state.selectedEpicId = latestSidebarEpicId;
+          state.selectedSpecKey = "master";
+        }
+      } else if (!state.selectedEpicId || !epics.some((e) => e.id === state.selectedEpicId)) {
+        state.selectedEpicId = hasLatestInFiltered ? latestSidebarEpicId : epics[0].id;
+        state.selectedSpecKey = "master";
+      }
     }
     const active = epics.find((e) => e.id === state.selectedEpicId) || epics[0] || null;
     const epicCards = active ? (SNAP.items || []).filter((i) => i.epic_id === active.id) : [];
@@ -9590,12 +9843,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         : '<div class="empty-state">No decisions recorded in this epic.</div>';
     }
 
+    const epicQuickTooltip = formatPresentEpicTooltip(presentSidebar, allSortedEpics);
+    const showEpicHighest = Boolean(highestSidebarEpicId && highestSidebarEpicId !== "all" && highestSidebarEpicId !== latestSidebarEpicId);
+    const epicQuickBtnHtml = latestSidebarEpicId && latestSidebarEpicId !== "all"
+      ? (presentSidebar.mode === "active"
+          ? `<button type="button" class="btn btn-sm is-active-epic" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active</button>`
+          : `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap">Recent</button>`)
+      : "";
+
     el.innerHTML = `
       <div class="split-explorer">
         <aside class="epic-sidebar" data-collapse-key="epics:sidebar" aria-label="Epics list">
           <div class="epic-sidebar-head">
             <span style="font-size:12.5px;font-weight:700;color:var(--text-primary);white-space:nowrap">Epics (${epics.length})</span>
-            ${latestSidebarEpicId && latestSidebarEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="Jump to most recently worked on or finished epic (${esc(latestSidebarEpicId)})" style="margin-left:auto;white-space:nowrap">Recent</button>` : ""}
+            ${epicQuickBtnHtml}
+            ${showEpicHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="epicQuickHighest" aria-pressed="${Boolean(active && active.id === highestSidebarEpicId)}" title="Jump to highest-numbered epic (${esc(highestSidebarEpicId)})" style="white-space:nowrap">Latest #</button>` : ""}
             <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 6px;max-width:142px;min-width:0;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)${latestSidebarEpicId && latestSidebarEpicId !== "all" ? "" : ";margin-left:auto"}">
               <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest (#)</option>
               <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest (#)</option>
@@ -9722,10 +9984,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const epicLatestBtn = document.getElementById("epicQuickLatest");
     if (epicLatestBtn && latestSidebarEpicId && latestSidebarEpicId !== "all") {
       epicLatestBtn.addEventListener("click", () => {
+        state.epicsAutoFollow = true;
         state.epicQuery = "";
         state.epicStatusFilter = "all";
         state.epicSort = "newest";
         state.selectedEpicId = latestSidebarEpicId;
+        state.selectedSpecKey = "master";
+        renderEpics();
+      });
+    }
+    const epicHighestBtn = document.getElementById("epicQuickHighest");
+    if (epicHighestBtn && showEpicHighest) {
+      epicHighestBtn.addEventListener("click", () => {
+        state.epicsAutoFollow = false;
+        state.epicQuery = "";
+        state.epicStatusFilter = "all";
+        state.epicSort = "newest";
+        state.selectedEpicId = highestSidebarEpicId;
         state.selectedSpecKey = "master";
         renderEpics();
       });
@@ -9746,6 +10021,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
     el.querySelectorAll("[data-select-epic]").forEach((b) =>
       b.addEventListener("click", () => {
+        state.epicsAutoFollow = false;
         state.selectedEpicId = b.dataset.selectEpic;
         state.selectedSpecKey = "master";
         renderEpics();
@@ -9783,14 +10059,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const allNodes = (SNAP.dag && SNAP.dag.nodes) || [];
     const allEdges = (SNAP.dag && SNAP.dag.edges) || [];
 
-    const latestEpicId = pickLatestEpicId(allNodes, sortedEpics);
+    const presentDag = pickPresentEpic(allNodes, sortedEpics, { requireCards: true });
+    const latestEpicId = presentDag.epicId;
+    const highestDagEpicId = pickHighestNumberEpicId(allNodes, sortedEpics, { requireCards: true });
 
-    if (state.dagEpic === null) {
-      if (allNodes.length <= 24) {
-        state.dagEpic = "all";
-      } else {
+    if (state.dagAutoFollow) {
+      if (state.dagEpic === null) {
+        state.dagEpic = allNodes.length <= 80 ? "all" : latestEpicId;
+      } else if (state.dagEpic !== "all" || allNodes.length > 80) {
         state.dagEpic = latestEpicId;
       }
+    } else if (state.dagEpic === null || (state.dagEpic !== "all" && !allNodes.some((n) => n.epic_id === state.dagEpic))) {
+      state.dagEpic = allNodes.length <= 80 ? "all" : latestEpicId;
     }
 
     const nodes = allNodes.filter((n) => {
@@ -10012,12 +10292,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               .join(""))
       : "";
 
+    const dagTooltip = formatPresentEpicTooltip(presentDag, sortedEpics);
+    const showDagHighest = Boolean(highestDagEpicId && highestDagEpicId !== "all" && highestDagEpicId !== latestEpicId);
+    const dagQuickBtnHtml = presentDag.mode === "active"
+      ? `<button type="button" class="is-active-epic" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="${esc(dagTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active Epic</button>`
+      : `<button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="${esc(dagTooltip)}">Recent Epic</button>`;
+
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
           <div class="segmented" role="group" aria-label="Quick DAG scope">
             <button type="button" id="dagQuickAll" aria-pressed="${state.dagEpic === "all"}">All Epics</button>
-            <button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="Jump to most recently worked on or finished epic (${esc(latestEpicId)})">Recent Epic</button>
+            ${dagQuickBtnHtml}
+            ${showDagHighest ? `<button type="button" id="dagQuickHighest" aria-pressed="${state.dagEpic === highestDagEpicId}" title="Jump to highest-numbered epic (${esc(highestDagEpicId)})">Latest #</button>` : ""}
           </div>
           <select id="dagEpicSel" aria-label="Select epic for DAG" style="max-width:380px">
             <option value="all" ${state.dagEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>
@@ -10097,6 +10384,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     `;
 
     document.getElementById("dagEpicSel").addEventListener("change", (e) => {
+      state.dagAutoFollow = false;
       state.dagEpic = e.target.value;
       state.dagZoom = null;
       renderDag();
@@ -10104,6 +10392,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const dagQuickAll = document.getElementById("dagQuickAll");
     if (dagQuickAll) {
       dagQuickAll.addEventListener("click", () => {
+        state.dagAutoFollow = false;
         state.dagEpic = "all";
         state.dagZoom = null;
         renderDag();
@@ -10112,7 +10401,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const dagQuickLatest = document.getElementById("dagQuickLatest");
     if (dagQuickLatest) {
       dagQuickLatest.addEventListener("click", () => {
+        state.dagAutoFollow = true;
         state.dagEpic = latestEpicId;
+        state.dagZoom = null;
+        renderDag();
+      });
+    }
+    const dagQuickHighest = document.getElementById("dagQuickHighest");
+    if (dagQuickHighest && showDagHighest) {
+      dagQuickHighest.addEventListener("click", () => {
+        state.dagAutoFollow = false;
+        state.dagEpic = highestDagEpicId;
         state.dagZoom = null;
         renderDag();
       });
@@ -10308,6 +10607,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           return;
         }
         if (downClusterEpic) {
+          state.dagAutoFollow = false;
           state.dagEpic = downClusterEpic;
           state.dagZoom = null;
           renderDag();
@@ -10905,12 +11205,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         return (nb - na) || compareDates(da, db, "desc", a.uid, b.uid);
       });
     const awaiting = ((SNAP.audit && SNAP.audit.awaiting_owner) || [])
-      .filter((a) => !q || matchesQuery(`${a.uid} ${a.id} ${a.title} ${a.epic_id} ${a.question || ""}`, q));
+      .filter((a) => !q || matchesQuery(`${a.uid} ${a.id} ${a.title} ${a.epic_id} ${a.question || ""}`, q))
+      .slice()
+      .sort((a, b) => compareDates(a.updated_at || a.created, b.updated_at || b.created, state.auditSort === "oldest" ? "asc" : "desc", { num: epicNumOf(a), key: a.uid }, { num: epicNumOf(b), key: b.uid }));
     const followupsAll = ((SNAP.audit && SNAP.audit.overdue_ledger) || [])
       .filter((o) => !q || matchesQuery(`${o.uid} ${o.id} ${o.title} ${o.org || ""} ${o.contact || ""} ${o.epic_id || ""}`, q));
     const followupsOverdue = followupsAll.filter((o) => Boolean(o.overdue));
     const followupsUpcoming = followupsAll.filter((o) => !o.overdue);
-    const inbox = SNAP.owner_inbox || [];
+    const inbox = (SNAP.owner_inbox || [])
+      .slice()
+      .sort((a, b) => {
+        const pa = a.status === "pending" ? 0 : 1;
+        const pb = b.status === "pending" ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return compareDates(a.created || a.ts_utc, b.created || b.ts_utc, state.auditSort === "oldest" ? "asc" : "desc", a.id, b.id);
+      });
     const errors = (SNAP.audit && SNAP.audit.parse_errors) || [];
 
     const activeQueueView =
@@ -13172,6 +13481,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const jumpEpic = e.target.closest("[data-jump-epic]");
     if (jumpEpic) {
       if (inspectorDialog.open) inspectorDialog.close();
+      state.epicsAutoFollow = false;
       state.selectedEpicId = jumpEpic.dataset.jumpEpic;
       state.selectedSpecKey = "master";
       setTab("epics");
@@ -13180,6 +13490,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const jumpDag = e.target.closest("[data-jump-dag]");
     if (jumpDag) {
       if (inspectorDialog.open) inspectorDialog.close();
+      state.dagAutoFollow = false;
       state.dagEpic = jumpDag.dataset.jumpDag;
       state.dagPanX = 16;
       state.dagPanY = 16;
@@ -13304,6 +13615,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const nextBoardHash = next.board && next.board.board_hash;
       if (force || prevHash !== nextHash || prevBoardHash !== nextBoardHash) {
         const prevSnapCopy = SNAP;
+        const prevRepoId = SNAP.meta && SNAP.meta.repo_id;
+        const nextRepoId = next.meta && next.meta.repo_id;
+        if (prevRepoId && nextRepoId && prevRepoId !== nextRepoId) {
+          resetRepoFocusState();
+        }
         SNAP = next;
         if (!force) checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
         rebuildSnapIndex(SNAP);
@@ -13331,7 +13647,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const q = (query || "").trim();
       const rows = [];
       const actions = [
-        { badge: "action", title: "Graphs: Dependency DAG — All Epics Bird's-Eye Map", sub: "Zoom-to-fit cluster map across all epics", run: () => { state.dagEpic = "all"; state.dagZoom = null; state.graphsMode = "dag"; setTab("graphs"); } },
+        { badge: "action", title: "Graphs: Dependency DAG — All Epics Bird's-Eye Map", sub: "Zoom-to-fit cluster map across all epics", run: () => { state.dagAutoFollow = false; state.dagEpic = "all"; state.dagZoom = null; state.graphsMode = "dag"; setTab("graphs"); } },
         { badge: "action", title: "Graphs: Knowledge Graph", sub: "Explore cross-repo specs, cards, decisions, and evidence links", run: () => { state.graphsMode = "knowledge"; setTab("graphs"); } },
         { badge: "action", title: "Audit & Rules (Rule Health)", sub: "Inspect Decisions, Owner Inbox, Evidence, and 4-Layer Rule Health", run: () => setTab("audit") },
         { badge: "action", title: "Filter Open Bugs in Kanban", sub: "Show all open bug cards ordered by severity", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "bugs"; state.kanbanHideDone = true; setTab("kanban"); } },
@@ -13394,7 +13710,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             badge: "epic",
             title: `${e.id} — ${e.title}`,
             sub: `${e.stream_title} · ${e.health} · ${(e.status_summary?.done || 0)}/${(e.status_summary?.total || 0)} done`,
-            run: () => { state.selectedEpicId = e.id; state.selectedSpecKey = "master"; setTab("epics"); },
+            run: () => { state.epicsAutoFollow = false; state.selectedEpicId = e.id; state.selectedSpecKey = "master"; setTab("epics"); },
           });
         });
 
@@ -13694,7 +14010,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       getActorColorVar,
       validateEmbedHttpsUrl,
       buildProgressMapData,
+      parseRecencyEpochMs,
+      pickPresentEpic,
+      pickHighestNumberEpicId,
+      pickRecentEpicId,
+      pickLatestEpicId,
       pickDefaultProgressMapEpic,
+      resetRepoFocusState,
       parseRealTimestampMs,
       buildSubwayMapSvgString,
       buildCompletionGridSvgString,

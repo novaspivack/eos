@@ -877,6 +877,42 @@ dialog.cmd-palette::backdrop {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--claimed) 28%, transparent);
 }
 
+@keyframes eosActiveEpicPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--claimed) 36%, transparent);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--claimed) 12%, transparent);
+    transform: scale(1.12);
+  }
+}
+
+.active-epic-dot {
+  vertical-align: middle;
+  margin-right: 5px;
+  animation: eosActiveEpicPulse 1.8s ease-in-out infinite;
+}
+
+.btn.is-active-epic {
+  border-color: color-mix(in srgb, var(--claimed) 55%, var(--border-strong));
+}
+
+.btn.is-active-epic[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--claimed) 14%, var(--bg-surface));
+  border-color: var(--claimed);
+  color: var(--text-primary);
+}
+
+.segmented button.is-active-epic:not([aria-pressed="true"]) {
+  color: var(--text-primary);
+}
+
+.segmented button.is-active-epic[aria-pressed="true"] .active-epic-dot {
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 0.28);
+}
+
 .claimed-banner {
   padding: 12px 14px;
   border-radius: var(--radius-sm);
@@ -1620,9 +1656,10 @@ button.kpi-card:focus-visible {
 
 .epic-sidebar-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   margin-bottom: 8px;
 }
 
@@ -4392,6 +4429,7 @@ dialog.embed-dialog {
   }
   .pulse-dot,
   .pulse-dot::after,
+  .active-epic-dot,
   .team-online-dot.is-online,
   .board-attention-panel.inbox-focus-pulse,
   .pm-live-halo,
