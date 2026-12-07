@@ -4,13 +4,15 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-1. **`specs/EPIC_015_UX2`** (`specs/EPIC_015_UX2/015_000_UX2_MASTER_ORCHESTRATION.md`, `7` sequenced cards, `EOS v1.0.8`) — *Dashboard `v1.0.8` Present-First Auto-Follow Focus & ET/UTC Recency Fix, Progress Map Present-First Ordering & `Jump to Now`, Kanban `Recently Added` Column & Truncated Pills (`WATCHLIST-01`), Custom Kanban Streams Create/Delete/Reassign CRUD, Zero-Occlusion Floating EOS Assistant FAB, and Live Chrome 2x Visual QA*.
+*No active roadmap epics.*
 
-**Next authorized action:** Execute `specs/EPIC_015_UX2` (`S1-01` → `S4-01`) via `/swarm` (or parallel subagents), verify all tests + Chrome 2x visual QA + CI green, and ship `EOS v1.0.8`.
+**Next authorized action:** Ready for next roadmap wave or community-requested enhancement (`EOS v1.0.8` shipped).
 
-**Shipped Baseline:** **EOS `v1.0.7`** (`14/14` prior roadmap epics complete, formally verified with 9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, and AST ratchets).
+**Shipped Baseline:** **EOS `v1.0.8`** (`15/15` roadmap epics complete, formally verified with 9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, and AST ratchets).
 
 ## Completed Roadmap Epics
+
+1. **`specs/EPIC_015_UX2`** (`specs/EPIC_015_UX2/015_000_UX2_MASTER_ORCHESTRATION.md`, 7/7 done) — *Dashboard `v1.0.8` Present-First Auto-Follow Focus & ET/UTC Recency Fix, Progress Map Present-First Ordering & `Jump to Now`, Kanban `Recently Added` Column & Truncated Pills, Custom Kanban Streams Create/Delete/Reassign CRUD, Zero-Occlusion Floating EOS Assistant FAB, and Live Chrome 2x Visual QA*.
 
 1. **`specs/EPIC_013_V10`** (`specs/EPIC_013_V10/013_000_V10_MASTER_ORCHESTRATION.md`, 4/4 done) — *EOS `v1.0.0` Ship Gate: 5 New Zero-`sorry` Lean 4 Matrices (9 total / 74 theorems), 2 New TLA+ Models (4 total / 8 configs), Extended AST Ratchets, Full-Read Docs/Handbooks/Runbooks, Carbon Cross-Model Audit (`PASS`), Retina Screenshot Refresh & Release*.
 2. **`specs/EPIC_012_UIV`** (`specs/EPIC_012_UIV/012_000_UIV_MASTER_ORCHESTRATION.md`, 6/6 done) — *Dashboard IA Overhaul (6 Core Tabs + Dynamic Modules Dropdown), 3-Mode Live Visual Progress Map (`Subway Map` | `Completion Grid` | `Gantt Timeline`) + 1-Click Embed Dialog, Multi-Repo Portfolio, Sentinels/Orchestrator/Rules/Applications/Template Picker, Cost/Time Rollup & `1440x900 @2x` Chrome Visual QA*.

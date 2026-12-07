@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1102,6 +1103,13 @@ function createFakeEnv(initialSnap, initialHash) {
       },
       getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
       appendChild(c) { c.parentNode = this; this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+      remove() {
+        if (this.parentNode) {
+          this.parentNode.children = this.parentNode.children.filter((x) => x !== this);
+          this.parentNode = null;
+        }
+        if (this.id) byId.delete(this.id);
+      },
       insertBefore(c, ref) {
         c.parentNode = this;
         const idx = this.children.indexOf(ref);
@@ -2287,3 +2295,741 @@ console.log("RECENT_EPIC_PICKER_OK");
 '''
     out = _run_node(script)
     assert "RECENT_EPIC_PICKER_OK" in out
+
+
+def _run_node_with_env(script: str, extra_env: dict[str, str] | None = None) -> str:
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
+    proc = subprocess.run(
+        ["node", "-e", script],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, f"Node script failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    return proc.stdout
+
+
+def test_v108_s101_recency_et_utc_and_present_first_focus_engine() -> None:
+    """S1-01: parseRecencyEpochMs (ET/EST/EDT/Z/offset/naive), pickPresentEpic, pickHighestNumberEpicId, resetRepoFocusState."""
+    tz_script = r'''
+const assert = require("assert");
+const app = require("./framework/site_assets/app.js");
+
+const { parseRecencyEpochMs, pickPresentEpic, pickHighestNumberEpicId, pickRecentEpicId } = app;
+
+// 1. Explicit Z, +/-HH:MM, EST, EDT, and ET offsets match exact UTC epoch ms
+const zWinter = Date.parse("2026-12-06T22:05:00Z");
+assert.strictEqual(parseRecencyEpochMs("2026-12-06T22:05:00Z"), zWinter);
+assert.strictEqual(parseRecencyEpochMs("2026-12-06T17:05:00-05:00"), zWinter);
+assert.strictEqual(parseRecencyEpochMs("2026-12-06 17:05 EST"), zWinter);
+assert.strictEqual(parseRecencyEpochMs("2026-12-06 17:05 ET"), zWinter);
+
+const zSummer = Date.parse("2026-07-15T22:00:00Z");
+assert.strictEqual(parseRecencyEpochMs("2026-07-15T22:00:00Z"), zSummer);
+assert.strictEqual(parseRecencyEpochMs("2026-07-15 18:00 EDT"), zSummer);
+assert.strictEqual(parseRecencyEpochMs("2026-07-15 18:00 ET"), zSummer);
+
+// 2. Zero 5-hour ET/UTC inversion under both local TZ and TZ=UTC
+assert(parseRecencyEpochMs("2026-12-06 18:00 ET") > parseRecencyEpochMs("2026-12-06T20:00:00Z"), "18:00 ET (23:00Z) > 20:00Z");
+assert(parseRecencyEpochMs("2026-12-06 14:00 ET") < parseRecencyEpochMs("2026-12-06T20:00:00Z"), "14:00 ET (19:00Z) < 20:00Z");
+
+// 3. Naive YYYY-MM-DD HH:MM parses as local time matching new Date(y, m-1, d, h, min, s)
+const expectedNaive = new Date(2026, 11, 6, 17, 5, 0).getTime();
+assert.strictEqual(parseRecencyEpochMs("2026-12-06 17:05"), expectedNaive);
+
+// 4. pickPresentEpic: active beats idle, standing ledger excluded unless ledger-only, requireCards guard
+const epics = [
+  { id: "EPIC_001_CRM", epic_num: 1, stream_id: "crm", updated_at: "2026-12-07 10:00 ET" },
+  { id: "EPIC_050_OLD", epic_num: 50, stream_id: "epics", updated_at: "2026-12-06T12:00:00Z" },
+  { id: "EPIC_060_REC", epic_num: 60, stream_id: "epics", updated_at: "2026-12-06 18:00 ET" },
+  { id: "EPIC_099_NEW", epic_num: 99, stream_id: "epics", updated_at: "2026-12-07 11:00 ET" },
+];
+const nodes = [
+  { epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo", updated_at: "2026-12-07 10:00 ET" },
+  { epic_id: "EPIC_050_OLD", stage: "S1", status: "done", updated_at: "2026-12-06T12:00:00Z" },
+  { epic_id: "EPIC_060_REC", stage: "S1", status: "done", updated_at: "2026-12-06 18:00 ET" },
+  // EPIC_099_NEW intentionally has 0 cards
+];
+const cardedIdle = pickPresentEpic(nodes, epics, { requireCards: true });
+assert.strictEqual(cardedIdle.epicId, "EPIC_060_REC");
+assert.strictEqual(cardedIdle.mode, "recent");
+assert.strictEqual(pickRecentEpicId(nodes, epics, { requireCards: true }), "EPIC_060_REC");
+
+const uncardedPresent = pickPresentEpic(nodes, epics, { requireCards: false });
+assert.strictEqual(uncardedPresent.epicId, "EPIC_099_NEW");
+assert.strictEqual(uncardedPresent.mode, "recent");
+
+assert.strictEqual(pickHighestNumberEpicId(nodes, epics, { requireCards: true }), "EPIC_060_REC");
+assert.strictEqual(pickHighestNumberEpicId(nodes, epics, { requireCards: false }), "EPIC_099_NEW");
+
+// Active card on lower-numbered epic beats newer idle/done epic
+const nodesActive = [
+  ...nodes,
+  { epic_id: "EPIC_050_OLD", stage: "S2", status: "in_progress", claimed: true, updated_at: "2026-12-06T13:00:00Z" },
+];
+const activePick = pickPresentEpic(nodesActive, epics, { requireCards: true });
+assert.strictEqual(activePick.epicId, "EPIC_050_OLD");
+assert.strictEqual(activePick.mode, "active");
+
+// Ledger-only repo falls back to standing ledger cleanly
+const ledgerOnly = pickPresentEpic(
+  [{ epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo" }],
+  [epics[0]],
+  { requireCards: true }
+);
+assert.strictEqual(ledgerOnly.epicId, "EPIC_001_CRM");
+
+console.log("S101_TZ_AND_PRESENT_OK");
+'''
+    out_local = _run_node(tz_script)
+    assert "S101_TZ_AND_PRESENT_OK" in out_local
+
+    out_utc = _run_node_with_env(tz_script, {"TZ": "UTC"})
+    assert "S101_TZ_AND_PRESENT_OK" in out_utc
+
+    # Verify resetRepoFocusState resets auto-follow & selected epic state on repo switch
+    reset_script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const src = fs.readFileSync("framework/site_assets/app.js", "utf8");
+const stateBlockStart = src.indexOf("const state = {");
+const stateBlockEnd = src.indexOf("  // --- Perf-3 Indexes", stateBlockStart);
+const resetStart = src.indexOf("function resetRepoFocusState()");
+const resetEnd = src.indexOf("function navigateToRepo(", resetStart);
+
+const snippet =
+  src.slice(stateBlockStart, stateBlockEnd) + "\n" +
+  src.slice(resetStart, resetEnd) + "\n" +
+  "globalThis._test = { state, resetRepoFocusState };";
+
+const ctx = { localStorage: { getItem: () => null } };
+ctx.globalThis = ctx;
+vm.runInNewContext(snippet, ctx);
+const { state, resetRepoFocusState } = ctx._test;
+
+assert.strictEqual(state.progressMapAutoFollow, true);
+assert.strictEqual(state.dagAutoFollow, true);
+assert.strictEqual(state.epicsAutoFollow, true);
+
+state.progressMapAutoFollow = false;
+state.dagAutoFollow = false;
+state.epicsAutoFollow = false;
+state.progressMapEpic = "EPIC_001_OLD";
+state.dagEpic = "EPIC_001_OLD";
+state.selectedEpicId = "EPIC_001_OLD";
+
+resetRepoFocusState();
+assert.strictEqual(state.progressMapAutoFollow, true);
+assert.strictEqual(state.dagAutoFollow, true);
+assert.strictEqual(state.epicsAutoFollow, true);
+assert.strictEqual(state.progressMapEpic, null);
+assert.strictEqual(state.dagEpic, null);
+assert.strictEqual(state.selectedEpicId, null);
+
+console.log("S101_RESET_FOCUS_OK");
+'''
+    out_reset = _run_node(reset_script)
+    assert "S101_RESET_FOCUS_OK" in out_reset
+
+
+def test_v108_s102_progress_map_present_first_gantt_now_and_jump_btn() -> None:
+    """S1-02: Subway/Grid Present-First ordering, Gantt active/recent top + unscheduled bottom + Now line, #pmJumpNowBtn."""
+    script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const app = require("./framework/site_assets/app.js");
+
+const epics = [
+  { id: "EPIC_001_CRM", epic_num: 1, title: "CRM Ledger", stream_id: "crm", updated_at: "2026-12-07T12:00:00Z" },
+  { id: "EPIC_010_DONE", epic_num: 10, title: "Older Done", stream_id: "epics", updated_at: "2026-12-05T10:00:00Z" },
+  { id: "EPIC_020_ACT", epic_num: 20, title: "Active Epic", stream_id: "epics", updated_at: "2026-12-07T09:00:00Z" },
+  { id: "EPIC_030_REC", epic_num: 30, title: "Highest Recent", stream_id: "epics", updated_at: "2026-12-07T10:00:00Z" },
+];
+const nodes = [
+  { uid: "EPIC_001_CRM/CRM-01", id: "CRM-01", epic_id: "EPIC_001_CRM", stage: "CRM", title: "Contact", status: "todo", effective_status: "todo", updated_at: "2026-12-07T12:00:00Z", depth: 0 },
+  { uid: "EPIC_010_DONE/S1-01", id: "S1-01", epic_id: "EPIC_010_DONE", stage: "S1", title: "Old Task", status: "done", effective_status: "done", created_at: "2026-12-05T08:00:00Z", updated_at: "2026-12-05T10:00:00Z", completed_at: "2026-12-05T10:00:00Z", depth: 0 },
+  { uid: "EPIC_020_ACT/S1-01", id: "S1-01", epic_id: "EPIC_020_ACT", stage: "S1", title: "Live Task", status: "in_progress", effective_status: "claimed", claimed: true, created_at: "2026-12-07T08:00:00Z", updated_at: "2026-12-07T09:00:00Z", depth: 0 },
+  { uid: "EPIC_030_REC/S1-01", id: "S1-01", epic_id: "EPIC_030_REC", stage: "S1", title: "Recent Done", status: "done", effective_status: "done", created_at: "2026-12-07T07:00:00Z", updated_at: "2026-12-07T10:00:00Z", completed_at: "2026-12-07T10:00:00Z", depth: 0 },
+  { uid: "EPIC_010_DONE/S1-02", id: "S1-02", epic_id: "EPIC_010_DONE", stage: "S1", title: "Undated Task", status: "todo", effective_status: "ready", depth: 1 },
+];
+
+// 1. Subway & Completion Grid: Active first with data-pm-present="true", non-ledger descending, ledger at bottom
+const subwaySvg = app.buildSubwayMapSvgString(nodes, [], { epics });
+assert(subwaySvg.includes('data-pm-present="true"'), "Subway map must mark present lane");
+const swActIdx = subwaySvg.indexOf('data-pm-epic="EPIC_020_ACT"');
+const swRecIdx = subwaySvg.indexOf('data-pm-epic="EPIC_030_REC"');
+const swOldIdx = subwaySvg.indexOf('data-pm-epic="EPIC_010_DONE"');
+const swCrmIdx = subwaySvg.indexOf('data-pm-epic="EPIC_001_CRM"');
+assert(swActIdx !== -1 && swRecIdx !== -1 && swOldIdx !== -1 && swCrmIdx !== -1);
+assert(swActIdx < swRecIdx && swRecIdx < swOldIdx && swOldIdx < swCrmIdx, "Subway order: Active -> Highest Non-Ledger -> Older -> Standing Ledger");
+const presentLaneChunk = subwaySvg.slice(Math.max(0, swActIdx - 80), swActIdx + 80);
+assert(presentLaneChunk.includes('data-pm-present="true"'), "Active lane must carry data-pm-present=true");
+
+const gridSvg = app.buildCompletionGridSvgString(nodes, epics, {});
+const grActIdx = gridSvg.indexOf('data-pm-epic="EPIC_020_ACT"');
+const grRecIdx = gridSvg.indexOf('data-pm-epic="EPIC_030_REC"');
+const grOldIdx = gridSvg.indexOf('data-pm-epic="EPIC_010_DONE"');
+const grCrmIdx = gridSvg.indexOf('data-pm-epic="EPIC_001_CRM"');
+assert(grActIdx < grRecIdx && grRecIdx < grOldIdx && grOldIdx < grCrmIdx, "Completion Grid order: Active -> Highest Non-Ledger -> Older -> Standing Ledger");
+assert(gridSvg.includes('data-pm-present="true"'));
+
+// 2. Gantt Timeline: active/recent top, Unscheduled at bottom, data-gantt-now="true", data-pm-present="true"
+const ganttSvg = app.buildGanttTimelineSvgString(nodes, [], { nowMs: Date.parse("2026-12-07T11:00:00Z") });
+assert(ganttSvg.includes('data-gantt-now="true"'), "Gantt must render Now hairline with data-gantt-now=true");
+assert(ganttSvg.includes('data-pm-present="true"'), "Gantt must mark top present row");
+const gActIdx = ganttSvg.indexOf("Live Task");
+const gRecIdx = ganttSvg.indexOf("Recent Done");
+const gOldIdx = ganttSvg.indexOf("Old Task");
+const gUnsIdx = ganttSvg.indexOf("Unscheduled (no timestamps)");
+assert(gActIdx !== -1 && gRecIdx !== -1 && gOldIdx !== -1 && gUnsIdx !== -1);
+assert(gActIdx < gRecIdx && gRecIdx < gOldIdx && gOldIdx < gUnsIdx, "Gantt order: Active -> Most Recent -> Older -> Unscheduled");
+
+// 3. renderProgressMap toolbar renders #pmJumpNowBtn, #pmQuickLatest (Active Epic), and #pmQuickHighest (Latest #)
+const appSrc = fs.readFileSync("framework/site_assets/app.js", "utf8");
+assert(appSrc.includes('id="pmJumpNowBtn"'), "app.js must define #pmJumpNowBtn");
+assert(appSrc.includes('data-pm-jump-now="true"'), "app.js must tag #pmJumpNowBtn with data-pm-jump-now=true");
+assert(appSrc.includes('id="pmQuickHighest"'), "app.js must define #pmQuickHighest");
+
+console.log("S102_PROGRESS_MAP_OK");
+'''
+    out = _run_node(script)
+    assert "S102_PROGRESS_MAP_OK" in out
+
+
+def test_v108_s201_kanban_recently_added_and_pill_truncation() -> None:
+    """S2-01: buildKanbanRecentlyAddedColumn newest-first, disabled virtual drag, pill tooltips & truncation CSS."""
+    css_text = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
+    assert ".k-card .pill" in css_text
+    pill_rule = css_text[css_text.index(".k-card .pill"):css_text.index("}", css_text.index(".k-card .pill")) + 1]
+    for prop in ("max-width: 100%", "overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap"):
+        assert prop in pill_rule, f"Missing {prop!r} in .k-card .pill rule"
+
+    script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const sandbox = {
+  window: { __EOS_RUNTIME__: { writable: true } },
+  Intl,
+  URLSearchParams,
+  Map,
+  Set,
+  Array,
+  Object,
+  Number,
+  String,
+  Boolean,
+  Math,
+  Date,
+  RegExp,
+  JSON,
+  Error,
+  module: { exports: {} },
+};
+sandbox.globalThis = sandbox;
+vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), sandbox);
+const app = sandbox.module.exports;
+
+const nowMs = Date.parse("2026-12-07T12:00:00Z");
+const items = [
+  { uid: "E1/S1-01", id: "S1-01", epic_id: "E1", epic_num: 1, title: "Older ET", item_kind: "card", status: "todo", effective_status: "ready", created_at: "2026-12-06 10:00 ET" },
+  { uid: "E2/S1-02", id: "S1-02", epic_id: "E2", epic_num: 2, title: "Newest UTC", item_kind: "card", status: "todo", effective_status: "ready", created_at: "2026-12-07T11:30:00Z", tags: ["very-long-tag-name-for-ellipsis"], awaiting: "owner_review", org: "Acme Corp Very Long Org Name" },
+  { uid: "E1/S1-03", id: "S1-03", epic_id: "E1", epic_num: 1, title: "Middle ET", item_kind: "card", status: "done", effective_status: "done", created_at: "2026-12-07 05:00 ET" },
+];
+
+const col = app.buildKanbanRecentlyAddedColumn(items, nowMs);
+assert.strictEqual(col.key, "virtual:recently_added");
+assert.strictEqual(col.title, "Recently Added");
+assert.strictEqual(col.isVirtual, true);
+assert.deepStrictEqual(col.items.map((i) => i.id), ["S1-02", "S1-03", "S1-01"]);
+
+// Normal stream card IS draggable in writable mode
+const normalCardHtml = app.renderKanbanCard(items[1], new Set(), { disablePriorityDrag: false });
+assert(normalCardHtml.includes('draggable="true"'), "Normal stream card must be draggable in writable mode");
+
+// Virtual lane disables priority drag while preserving card metadata & pill title tooltips
+const virtualCardHtml = app.renderKanbanCard(items[1], new Set(), { disablePriorityDrag: true });
+assert(!virtualCardHtml.includes('draggable="true"'), "Virtual Recently Added card must not be draggable");
+assert(virtualCardHtml.includes('data-drag-disabled="1"'));
+assert(virtualCardHtml.includes("Priority drag disabled in virtual Recently Added lane"));
+assert(virtualCardHtml.includes('title="S1-02"'));
+assert(virtualCardHtml.includes('title="E2"'));
+assert(virtualCardHtml.includes('title="Awaiting owner_review"'));
+assert(virtualCardHtml.includes('title="Acme Corp Very Long Org Name"'));
+assert(virtualCardHtml.includes('title="#very-long-tag-name-for-ellipsis"'));
+
+console.log("S201_RECENTLY_ADDED_OK");
+'''
+    out = _run_node(script)
+    assert "S201_RECENTLY_ADDED_OK" in out
+
+
+def test_v108_s203_custom_stream_manager_helpers_guards_and_modals() -> None:
+    """S2-03: stream helpers, + New Stream gating, Hide-only built-in/virtual guard, Delete/Reassign modal."""
+    script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const app = require("./framework/site_assets/app.js");
+
+// 1. Unit assertions on exported helpers
+assert.strictEqual(app.slugifyStreamId("Partner Ops & Research!"), "partner-ops-research");
+assert.strictEqual(app.slugifyStreamId("123 Ops"), "s-123-ops");
+assert(app.slugifyStreamId("a".repeat(60)).length <= 32);
+
+assert.strictEqual(app.isStreamDeletable({ id: "epics", custom: false, deletable: false }), false);
+assert.strictEqual(app.isStreamDeletable({ id: "epics", custom: true, deletable: false }), false);
+assert.strictEqual(app.isStreamDeletable({ id: "partner-ops", custom: true, deletable: true }), true);
+assert.strictEqual(app.isStreamDeletable(null), false);
+
+const streams = [
+  { id: "epics", title: "Build Epics", kind: "epics_dir", color: "#2563eb", custom: false, deletable: false, item_count: 2 },
+  { id: "partner-ops", title: "Partner Ops", kind: "eos_epics", color: "#7c3aed", custom: true, deletable: true, item_count: 2 },
+  { id: "lab-notes", title: "Lab Notes", kind: "markdown_dir", color: "#059669", custom: true, deletable: true, item_count: 1 },
+  { id: "alpha-work", title: "Alpha Work", kind: "epic_stream", color: "#d97706", custom: true, deletable: true, item_count: 0 },
+];
+const epics = [
+  { id: "EPIC_001_APP", title: "App Core", stream_id: "epics", status_summary: { total: 1, done: 0 } },
+  { id: "EPIC_001_PRT", title: "Partner Ops", stream_id: "partner-ops", status_summary: { total: 1, done: 0 } },
+  { id: "EPIC_001_ALP", title: "Alpha Work", stream_id: "alpha-work", status_summary: { total: 0, done: 0 } },
+];
+const targets = app.getEligibleReassignTargetStreams(streams, epics, "partner-ops");
+assert.deepStrictEqual(targets.map((t) => t.id), ["epics", "alpha-work"]);
+
+const delStats = app.countStreamCardsForDelete(streams[1], [
+  { id: "S1-01", stream_id: "partner-ops", item_kind: "card", status: "todo" },
+  { id: "S1-02", stream_id: "partner-ops", item_kind: "card", status: "in_progress", claimed: true, claimed_by: "agent-a" },
+]);
+assert.strictEqual(delStats.cardCount, 2);
+assert.strictEqual(delStats.activeCards.length, 1);
+assert.strictEqual(delStats.activeCards[0].id, "S1-02");
+
+// 2. DOM integration: + New Stream gating, Hide-only guard on built-in/virtual, and modal rendering
+function runDomTest(writable) {
+  const byId = new Map();
+  function makeClassList(el) {
+    const getSet = () => new Set(String(el.className || "").split(/\s+/).filter(Boolean));
+    return {
+      add: (...c) => { const s = getSet(); c.forEach((x) => s.add(x)); el.className = Array.from(s).join(" "); },
+      remove: (...c) => { const s = getSet(); c.forEach((x) => s.delete(x)); el.className = Array.from(s).join(" "); },
+      toggle: (c, force) => {
+        const s = getSet();
+        const on = force !== undefined ? Boolean(force) : !s.has(c);
+        if (on) s.add(c); else s.delete(c);
+        el.className = Array.from(s).join(" ");
+        return on;
+      },
+      contains: (c) => getSet().has(c),
+    };
+  }
+  const makeEl = (tag, attrs = {}) => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: attrs.id || "",
+      className: attrs.className || "",
+      attrs: { ...attrs },
+      dataset: { ...(attrs.dataset || {}) },
+      children: [],
+      parentNode: null,
+      style: {},
+      hidden: Boolean(attrs.hidden),
+      open: false,
+      value: attrs.value || "",
+      checked: Boolean(attrs.checked),
+      _html: "",
+      _text: "",
+      _listeners: new Map(),
+      get innerHTML() { return this._html; },
+      set innerHTML(v) {
+        this._html = String(v || "");
+        this.children = [];
+        const re = /<([a-z0-9]+)([^>]*)>/gi;
+        let m;
+        while ((m = re.exec(this._html)) !== null) {
+          const idM = (m[2] || "").match(/\bid="([^"]+)"/);
+          if (idM) {
+            const child = makeEl(m[1], { id: idM[1] });
+            child.parentNode = this;
+            this.children.push(child);
+            byId.set(idM[1], child);
+          }
+        }
+      },
+      get textContent() { return this._text; },
+      set textContent(v) { this._text = String(v == null ? "" : v); },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "id") { this.id = String(v); byId.set(this.id, this); } },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      appendChild(c) { c.parentNode = this; this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+      remove() {
+        if (this.parentNode) {
+          this.parentNode.children = this.parentNode.children.filter((x) => x !== this);
+          this.parentNode = null;
+        }
+        if (this.id) byId.delete(this.id);
+      },
+      insertBefore(c, ref) {
+        c.parentNode = this;
+        const idx = this.children.indexOf(ref);
+        if (idx >= 0) this.children.splice(idx, 0, c);
+        else this.children.push(c);
+        if (c.id) byId.set(c.id, c);
+        return c;
+      },
+      addEventListener(t, fn) { if (!this._listeners.has(t)) this._listeners.set(t, []); this._listeners.get(t).push(fn); },
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+      focus() {},
+      scrollIntoView() {},
+      closest() { return null; },
+      querySelectorAll() { return []; },
+      querySelector() { return null; },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600 }; },
+    };
+    el.classList = makeClassList(el);
+    if (el.id) byId.set(el.id, el);
+    return el;
+  };
+  const root = makeEl("html");
+  const body = makeEl("body");
+  root.appendChild(body);
+  const metaTheme = makeEl("meta", { name: "color-scheme", content: "system" });
+  const tabsBar = makeEl("div", { className: "tabs-bar" });
+  const navTabs = makeEl("nav", { className: "tabs" });
+  for (const t of ["overview", "kanban", "epics", "graphs", "audit", "chronology"]) {
+    navTabs.appendChild(makeEl("button", { id: `tab-${t}`, className: "tab-btn", dataset: { tab: t } }));
+  }
+  navTabs.appendChild(makeEl("button", { id: "tab-board", className: "tab-btn", dataset: { tab: "board" }, hidden: true }));
+  tabsBar.appendChild(navTabs);
+  tabsBar.appendChild(makeEl("button", { id: "tabCollapseAllBtn" }));
+  body.appendChild(tabsBar);
+
+  const mainEl = makeEl("main", { className: "main" });
+  for (const p of ["overview", "kanban", "epics", "graphs", "audit", "chronology", "board"]) {
+    mainEl.appendChild(makeEl("section", { id: `panel-${p}`, className: "tab-panel" }));
+  }
+  body.appendChild(mainEl);
+  for (const id of [
+    "repoTitle", "repoMeta", "count-kanban", "count-epics", "count-graphs", "count-audit", "count-chronology",
+    "globalSearch", "globalSearchClear", "globalSearchKbd", "refreshBtn", "autoRefreshWrap", "autoRefreshChk",
+    "quickAddBtn", "alertsToggleBtn", "settingsBtn", "chatToggleBtn", "chatCloseBtn", "chatForm", "chatInput",
+    "chatFabWrap", "chatFabBtn", "chatFabHideBtn", "inspectorDialog", "inspectorTitle", "inspectorBadges",
+    "inspectorBody", "cmdPalette", "cmdPaletteInput", "cmdPaletteList", "cmdPaletteBtn", "exportMenuWrap",
+    "exportMenuBtn", "exportDropdown", "toastStack", "topInboxBtn", "topInboxUnreadBadge",
+    "portfolioControlsWrap", "portfolioRepoSelect", "portfolioDrawerBtn", "portfolioCountBadge",
+    "globalTrustAlertBanner", "serverReloadBtn", "serverRestartBanner"
+  ]) {
+    if (!byId.has(id)) body.appendChild(makeEl(id.includes("Dialog") || id === "cmdPalette" ? "dialog" : "div", { id }));
+  }
+
+  const store = new Map();
+  const win = {
+    location: { hash: "#kanban", search: "", pathname: "/" },
+    history: { replaceState() {} },
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    __EOS_SNAPSHOT__: {
+      meta: { repo_id: "r1", repo_name: "Repo 1", counts: {} },
+      streams,
+      epics,
+      items: [
+        { uid: "EPIC_001_PRT/S1-01", id: "S1-01", epic_id: "EPIC_001_PRT", stream_id: "partner-ops", item_kind: "card", title: "Move me", status: "todo", effective_status: "ready" },
+      ],
+      decisions: [],
+      owner_inbox: [],
+      dag: { nodes: [], edges: [] },
+      knowledge: { nodes: [], edges: [] },
+      audit: { stale_evidence: [], awaiting_owner: [], overdue_ledger: [], parse_errors: [] },
+    },
+    __EOS_RUNTIME__: {
+      writable,
+      csrf_token: "tok",
+      stream_create_api: writable ? "/api/stream/create" : null,
+      stream_delete_api: writable ? "/api/stream/delete" : null,
+    },
+    addEventListener() {},
+  };
+  const doc = {
+    body,
+    documentElement: root,
+    hidden: false,
+    activeElement: body,
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => makeEl(tag),
+    querySelector: (sel) => {
+      if (sel === 'meta[name="color-scheme"]') return metaTheme;
+      if (sel === ".tabs-bar") return tabsBar;
+      if (sel === "main.main") return mainEl;
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const sandbox = {
+    window: win,
+    document: doc,
+    localStorage: win.localStorage,
+    history: win.history,
+    HTMLDialogElement: function () {},
+    AbortController,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    URL,
+    Blob,
+    URLSearchParams,
+    Intl,
+    Map,
+    Set,
+    Array,
+    Object,
+    Number,
+    String,
+    Boolean,
+    Math,
+    Date,
+    RegExp,
+    JSON,
+    Promise,
+    Error,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    console,
+    module: { exports: {} },
+  };
+  sandbox.HTMLDialogElement.prototype = { closedBy: "any" };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), sandbox);
+  const mod = sandbox.module.exports;
+  mod.renderKanban();
+  return { html: byId.get("panel-kanban").innerHTML, mod, byId };
+}
+
+const ro = runDomTest(false);
+assert(!ro.html.includes('id="kNewStreamBtn"'), "Read-only Kanban must NOT render + New Stream button");
+assert(!ro.html.includes('data-stream-delete='), "Read-only Kanban must NOT render Delete stream buttons");
+
+const rw = runDomTest(true);
+assert(rw.html.includes('id="kNewStreamBtn"'), "Writable Kanban must render #kNewStreamBtn");
+assert(rw.html.includes('id="kColsNewStreamBtn"'), "Writable Kanban Columns menu must render #kColsNewStreamBtn");
+assert(rw.html.includes('data-stream-delete="partner-ops"'), "Custom deletable stream must expose delete button");
+assert(!rw.html.includes('data-stream-delete="epics"'), "Built-in epics stream must NEVER expose delete button");
+assert(!rw.html.includes('data-stream-delete="virtual:recently_added"'), "Virtual column must NEVER expose delete button");
+assert(rw.html.includes("Default stream — use Hide instead"), "Built-in stream must show Hide-only guard");
+assert(rw.html.includes("Virtual column — use Hide instead"), "Virtual column must show Hide-only guard");
+
+rw.mod.openCreateStreamModal();
+const createBody = rw.byId.get("streamModalBody").innerHTML;
+assert(createBody.includes('id="createStreamForm"'));
+assert(createBody.includes('id="smSlugPreview"'));
+assert(createBody.includes('id="smPrivateChk"'));
+
+rw.mod.openDeleteStreamModal("partner-ops");
+const delNonEmptyBody = rw.byId.get("streamModalBody").innerHTML;
+assert(delNonEmptyBody.includes('id="deleteStreamForm"'));
+assert(delNonEmptyBody.includes('value="reassign"'));
+assert(delNonEmptyBody.includes('id="smTargetStreamSel"'));
+assert(delNonEmptyBody.includes('value="archive_config_only"'));
+
+rw.mod.openDeleteStreamModal("alpha-work");
+const delEmptyBody = rw.byId.get("streamModalBody").innerHTML;
+assert(delEmptyBody.includes("Delete empty custom stream"));
+assert(delEmptyBody.includes('id="smDeleteSubmitBtn"'));
+
+console.log("S203_STREAM_MANAGER_OK");
+'''
+    out = _run_node(script)
+    assert "S203_STREAM_MANAGER_OK" in out
+
+
+def test_v108_s301_chat_fab_markup_non_occlusion_css_and_persistence() -> None:
+    """S3-01: #chatFabBtn markup, zero-occlusion CSS rules, .toast-stack offset, eos_chat_fab_hidden persistence."""
+    index_html = (FRAMEWORK / "site_assets" / "index.html").read_text(encoding="utf-8")
+    styles_css = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
+
+    assert 'id="chatFabWrap"' in index_html
+    assert 'id="chatFabBtn"' in index_html
+    assert 'id="chatFabHideBtn"' in index_html
+    assert 'aria-controls="chatDrawer"' in index_html
+
+    for needle in (
+        ".chat-fab-wrap",
+        ".chat-fab",
+        "padding-bottom: 84px;",
+        "scroll-padding-bottom: 96px;",
+        "bottom: 80px;",
+        "body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .export-dropdown:not([hidden])",
+    ):
+        assert needle in styles_css, f"Missing S3-01 non-occlusion CSS rule: {needle!r}"
+
+    script = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const byId = new Map();
+const makeEl = (tag, attrs = {}) => {
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: attrs.id || "",
+    className: attrs.className || "",
+    hidden: Boolean(attrs.hidden),
+    attrs: { ...attrs },
+    dataset: { ...(attrs.dataset || {}) },
+    children: [],
+    style: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute(k, v) { this.attrs[k] = String(v); if (k === "id") { this.id = String(v); byId.set(this.id, this); } },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    appendChild(c) { c.parentNode = this; this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+    remove() {
+      if (this.parentNode) {
+        this.parentNode.children = this.parentNode.children.filter((x) => x !== this);
+        this.parentNode = null;
+      }
+      if (this.id) byId.delete(this.id);
+    },
+    addEventListener() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  if (el.id) byId.set(el.id, el);
+  return el;
+};
+
+const root = makeEl("html");
+const body = makeEl("body");
+const metaTheme = makeEl("meta", { name: "color-scheme", content: "system" });
+const tabsBar = makeEl("div", { className: "tabs-bar" });
+const navTabs = makeEl("nav", { className: "tabs" });
+for (const t of ["overview", "kanban", "epics", "graphs", "audit", "chronology"]) {
+  navTabs.appendChild(makeEl("button", { id: `tab-${t}`, className: "tab-btn", dataset: { tab: t } }));
+}
+navTabs.appendChild(makeEl("button", { id: "tab-board", className: "tab-btn", dataset: { tab: "board" }, hidden: true }));
+tabsBar.appendChild(navTabs);
+tabsBar.appendChild(makeEl("button", { id: "tabCollapseAllBtn" }));
+body.appendChild(tabsBar);
+const mainEl = makeEl("main", { className: "main" });
+for (const p of ["overview", "kanban", "epics", "graphs", "audit", "chronology", "board"]) {
+  mainEl.appendChild(makeEl("section", { id: `panel-${p}`, className: "tab-panel" }));
+}
+body.appendChild(mainEl);
+for (const id of [
+  "repoTitle", "repoMeta", "count-kanban", "count-epics", "count-graphs", "count-audit", "count-chronology",
+  "globalSearch", "globalSearchClear", "globalSearchKbd", "refreshBtn", "autoRefreshWrap", "autoRefreshChk",
+  "quickAddBtn", "alertsToggleBtn", "settingsBtn", "chatToggleBtn", "chatCloseBtn", "chatForm", "chatInput",
+  "chatFabWrap", "chatFabBtn", "chatFabHideBtn", "inspectorDialog", "inspectorTitle", "inspectorBadges",
+  "inspectorBody", "cmdPalette", "cmdPaletteInput", "cmdPaletteList", "cmdPaletteBtn", "exportMenuWrap",
+  "exportMenuBtn", "exportDropdown", "toastStack", "topInboxBtn", "topInboxUnreadBadge",
+  "portfolioControlsWrap", "portfolioRepoSelect", "portfolioDrawerBtn", "portfolioCountBadge",
+  "globalTrustAlertBanner", "serverReloadBtn", "serverRestartBanner"
+]) {
+  if (!byId.has(id)) body.appendChild(makeEl(id.includes("Dialog") || id === "cmdPalette" ? "dialog" : "div", { id }));
+}
+
+const chatFabWrap = byId.get("chatFabWrap");
+const chatFabBtn = byId.get("chatFabBtn");
+const chatToggleBtn = byId.get("chatToggleBtn");
+
+const store = new Map([["eos_chat_fab_hidden", "1"]]);
+const win = {
+  location: { hash: "#overview", search: "", pathname: "/" },
+  history: { replaceState() {} },
+  localStorage: {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  },
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  __EOS_SNAPSHOT__: {
+    meta: { repo_id: "r1", repo_name: "Repo 1", counts: {} },
+    streams: [],
+    epics: [],
+    items: [],
+    decisions: [],
+    owner_inbox: [],
+    dag: { nodes: [], edges: [] },
+    knowledge: { nodes: [], edges: [] },
+    audit: { stale_evidence: [], awaiting_owner: [], overdue_ledger: [], parse_errors: [] },
+  },
+  __EOS_RUNTIME__: { writable: false },
+  addEventListener() {},
+};
+const sandbox = {
+  window: win,
+  document: {
+    body,
+    documentElement: root,
+    hidden: false,
+    activeElement: body,
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => makeEl(tag),
+    querySelector: (sel) => (sel === 'meta[name="color-scheme"]' ? metaTheme : sel === ".tabs-bar" ? tabsBar : sel === "main.main" ? mainEl : null),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  },
+  localStorage: win.localStorage,
+  history: win.history,
+  HTMLDialogElement: function () {},
+  AbortController,
+  ResizeObserver: class { observe() {} disconnect() {} },
+  URL,
+  Blob,
+  URLSearchParams,
+  Intl,
+  Map,
+  Set,
+  Array,
+  Object,
+  Number,
+  String,
+  Boolean,
+  Math,
+  Date,
+  RegExp,
+  JSON,
+  Error,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 1,
+  clearInterval: () => {},
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame: () => {},
+  console,
+  module: { exports: {} },
+};
+sandbox.HTMLDialogElement.prototype = { closedBy: "any" };
+sandbox.globalThis = sandbox;
+vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), sandbox);
+const mod = sandbox.module.exports;
+
+// Initialized from localStorage("eos_chat_fab_hidden") === "1"
+assert.strictEqual(mod.isChatFabHidden(), true);
+assert.strictEqual(chatFabWrap.hidden, true);
+assert.strictEqual(chatFabBtn.hidden, true);
+
+mod.setChatFabHidden(false);
+assert.strictEqual(mod.isChatFabHidden(), false);
+assert.strictEqual(store.has("eos_chat_fab_hidden"), false);
+assert.strictEqual(chatFabWrap.hidden, false);
+assert.strictEqual(chatFabBtn.hidden, false);
+assert.strictEqual(chatToggleBtn.getAttribute("aria-expanded"), "false");
+
+mod.setChatFabHidden(true);
+assert.strictEqual(store.get("eos_chat_fab_hidden"), "1");
+assert.strictEqual(chatFabWrap.hidden, true);
+assert.strictEqual(chatFabBtn.hidden, true);
+
+console.log("S301_CHAT_FAB_OK");
+'''
+    out = _run_node(script)
+    assert "S301_CHAT_FAB_OK" in out

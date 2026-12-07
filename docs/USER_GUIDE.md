@@ -174,6 +174,17 @@ Claiming a card automatically records `session_tool` and `session_id` from ambie
 | **OpenAI Codex** | `CODEX_SESSION_ID` | `codex resume` copy action |
 | **Grok Build (Cursor)** | `CURSOR_SESSION_ID` | `cursor://file/...` link |
 
+### Present-First Focus, `Jump to Now` & Floating EOS Chat
+
+- **Present-First Auto-Follow:** Overview's **Live Progress Map**, **Epics & Specs**, and **Graphs → Dependency DAG** follow your actively claimed or most recently updated engineering epic by default (`● Active Epic` when agents are working, or `Recent Epic` when idle), while keeping a secondary **`Latest #`** jump button whenever a higher-numbered epic exists. Picking a specific epic manually pauses auto-follow until you click **`● Active Epic`** / **`Recent Epic`** again.
+- **Progress Map ordering & `Jump to Now`:** **Subway Map** and **Completion Grid** list active and newest epics at the top (with standing ledgers at the bottom), **Gantt Timeline** places active and recent bars at the top and unscheduled cards at the bottom, and **`Jump to Now`** smoothly scrolls directly to the `Now` hairline or active lane.
+- **Floating `EOS Chat` button:** A persistent **`EOS Chat`** button sits at the bottom-right corner across every tab for 1-click access to the Assistant drawer and automatically hides whenever a drawer, modal dialog, or toolbar menu is open. Hover its `×` icon (or toggle **Show floating EOS Chat button** in **Settings**) to hide or restore it anytime.
+
+### Kanban `Recently Added` & Custom Streams
+
+- **`Recently Added` column & clean card pills:** In **By Stream** mode (`All Streams`), a virtual **`Recently Added`** column sits at the far left sorted newest-first across all streams (customizable via **`Columns ▾`**; drag-reprioritizing stays disabled inside the virtual lane so you never confuse cross-stream order with an epic queue). Long card pills truncate cleanly with ellipsis and show their full text on hover.
+- **Creating & safely deleting custom streams (`--writable`):** Click **`+ New Stream`** in the Kanban toolbar (or inside **`Columns ▾`**) to scaffold a new shared or private local-only stream ready for **`+ Quick Add`** right away. Built-in default streams and **`Recently Added`** stay **Hide-only** so they cannot be deleted accidentally; custom streams include a **Delete** action that requires explicit confirmation and lets you either **reassign all cards** to another stream or **remove from the Dashboard only** while keeping all Markdown files intact on disk.
+
 ### Configuring Custom Streams
 
 Without a `streams:` block, EOS automatically discovers epics (`_eos/EPIC.md`), ideas, CRM, advisory, marketing, notes, and common watchlists. To pin exact lanes, titles, or custom paths, add `streams:` to `eos/eos_repo_config.yaml` — and place confidential streams in gitignored `eos/eos_local_streams.yaml` (entries there default to `private: true`):

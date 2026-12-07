@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.8 — 2026-12-07
+
+Ships **EOS v1.0.8** — upgrades the Dashboard into a **Present-First live control center** with timezone-accurate recency ordering, **Kanban `Recently Added` & Custom Streams CRUD**, clean card-pill truncation, and a **Zero-Occlusion Floating EOS Chat** button:
+
+### Added & Improved
+- **Present-First Auto-Follow Focus & ET/UTC Recency Fix (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Replaced string timestamp stripping with `parseRecencyEpochMs()` — accurately parsing explicit `Z` / `[+-]HH:MM` offsets, DST-aware `ET` / `EST` / `EDT` (`America/New_York`), and local `YYYY-MM-DD HH:MM[:SS]` timestamps with zero 5-hour ET-vs-UTC inversion on either Eastern Time laptops or UTC CI runners.
+  - Added unified `pickPresentEpic()` (`opts.requireCards`) and `pickHighestNumberEpicId()` so actively claimed (`in_progress`) non-ledger epics always take priority, standing ledgers stay excluded unless ledger-only, Progress Map & DAG skip `0`-card epics mid-init while Epics & Specs shows brand-new `0`-card epics immediately, and switching repositories in Portfolio mode resets auto-follow via `resetRepoFocusState()`.
+  - Enabled auto-follow by default across Overview Progress Map, Dependency DAG, and Epics & Specs (pausing when you pick a specific epic manually and snapping back on **`● Active Epic`** / **`Recent Epic`** click), added a secondary **`Latest #`** jump pill whenever the highest-numbered epic differs from the active/recent epic, and audited all 7 tabs for newest-first defaults with scroll reset on tab change.
+- **Progress Map Present-First Ordering & `Jump to Now` (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Ordered **Subway Map** and **Completion Grid** in `All Epics` mode with active epics first, newest/highest non-ledger epics descending, and standing ledgers grouped at the bottom (tagging the top present lane with `data-pm-present="true"`).
+  - Ordered **Gantt Timeline** with active and most recently updated bars at the top and `Unscheduled (no timestamps)` at the bottom, and added a 1-click **`Jump to Now`** toolbar button (`#pmJumpNowBtn`) that smoothly scrolls to the centered `Now` hairline (`data-gantt-now="true"`) or present lane with an accessible focus flash.
+- **Kanban Virtual `Recently Added` Column & Card Pill Truncation (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Prepended a virtual **`Recently Added`** column (`virtual:recently_added`) in `By Stream` mode sorted strictly newest-first across all streams (supporting `Columns ▾` show/hide/reorder and `Show more`, while safely disabling priority drag inside the virtual lane with a clear tooltip).
+  - Added `max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap` on `.k-card .pill` and `.inspector-dialog .pill` plus full-text `title` tooltips on IDs, epics, awaiting badges, CRM metadata, and tags so long metadata pills never cause horizontal card overflow.
+- **Custom Kanban Streams CRUD, Built-In Hide-Only Guard & Safe Reassign/Delete (`framework/eos_config.py`, `framework/streams.py`, `framework/eos_site.py`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Added `POST /api/stream/create` and `POST /api/stream/delete` (and Multi-Repo Portfolio `/api/repos/<id>/stream/...` routes) protected by `_check_host`, `_check_csrf`, `ctx.writable` (including `forced_readonly`), `_resolve_local_actor` in `multi_user` mode, strict `is_relative_to(repo_root)` / symlink-escape containment, and non-nested single-epic locking.
+  - Creating a custom stream via **`+ New Stream`** scaffolds a valid epic under `specs/STREAMS/<slug>/EPIC_001_<TAG>/_eos/` (or gitignored `.eos-local/streams/<slug>/...` when marked **Private**), isolated from the default `epics` stream, so **`+ Quick Add`** works immediately on the new stream.
+  - Built-in streams (`BUILTIN_STREAM_IDS`, non-`custom` streams) and `virtual:recently_added` stay strictly protected as **Hide-only** (no Delete button in the UI; backend returns `HTTP 403 builtin_stream_protected`).
+  - Deleting a non-empty custom stream requires explicit `confirm: true` and an explicit choice between **Reassign all cards** (moving cards into an eligible epic-backed target stream with automatic ID-collision renumbering, `depends_on` rewrite, History audit bullet, and `HTTP 409` protection if any card is actively claimed/`in_progress`) or **Remove from Dashboard only** (`archive_config_only`, preserving all files on disk). Empty custom streams preserve directories if user-created files exist.
+- **Zero-Occlusion Floating EOS Chat Button (`framework/site_assets/index.html`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Added a bottom-right floating **`EOS Chat`** button (`#chatFabBtn`, collapsing to icon-only on narrow `<720px` viewports) paired with `84px` bottom padding / `96px` scroll-padding on `.main`, `.kanban-col-body`, and `.epic-sidebar`, `bottom: 80px` toast clearance, pure CSS `body:has(...)` auto-hide whenever the chat drawer, any `<dialog>`, `Columns ▾`, or `Export ▾` is open, and persistent hide/show state (`eos_chat_fab_hidden`) via hover `×` or Dashboard **Settings**.
+
+### Tests & Verification
+- Added backend CRUD/security test suite (`tests/test_stream_crud_v108.py`) covering CSRF, Host, read-only, `multi_user` actor, traversal/slug validation, built-in protection (`403`), shared/private creation + `+ Quick Add`, stream isolation, empty-stream delete, non-empty reassign + collision renumbering + `409` active-card guard, and `archive_config_only`.
+- Expanded frontend Node/VM regression tests (`tests/test_portfolio_and_ui_v10.py`) covering ET/UTC `parseRecencyEpochMs` under both local TZ and `TZ=UTC`, `pickPresentEpic`, `pickHighestNumberEpicId`, `resetRepoFocusState`, Subway/Grid/Gantt Present-First ordering & `Jump to Now`, `Recently Added` virtual column & `.k-card .pill` truncation, stream manager helpers/gating/modals, and Floating Chat FAB markup, non-occlusion CSS, & `eos_chat_fab_hidden` persistence.
+
 ## 1.0.7 — 2026-12-07
 
 Ships **EOS v1.0.7** — introduces an **Agent-First 1-Line Quick Start** (`instructions/GET_STARTED_PROMPT.md`), a **100% Reversible Dry Run** playbook (`instructions/DRY_RUN_PROMPT.md`), a dedicated 7-category **CLI Cheat Sheet**, and a **Tool-Agnostic `/swarm` Handling Rule** so prompts work seamlessly across Antigravity, Claude Code, Codex, Cursor, Windsurf, and Gemini CLI:
