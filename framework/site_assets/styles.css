@@ -1325,6 +1325,173 @@ button.kpi-card:focus-visible {
   user-select: none;
 }
 
+.kanban-col.is-col-dragging {
+  opacity: 0.55;
+}
+
+.kanban-col.col-drag-over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.kanban-col-header[draggable="true"] {
+  cursor: grab;
+}
+
+.kanban-col-header[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.k-col-hdr-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.35;
+  transition: opacity 0.14s ease;
+}
+
+.kanban-col-header:hover .k-col-hdr-actions,
+.kanban-col-header:focus-within .k-col-hdr-actions {
+  opacity: 1;
+}
+
+.k-col-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.k-col-icon-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.k-col-icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.k-cols-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.k-cols-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 45;
+  width: 290px;
+  max-width: calc(100vw - 32px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 10px;
+}
+
+.k-cols-menu-head {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.k-cols-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.k-cols-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.k-cols-menu-row:hover {
+  background: var(--bg-subtle);
+}
+
+.k-cols-menu-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.k-cols-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.k-cols-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.k-cols-move-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.k-cols-menu-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.k-hidden-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.k-hidden-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .kanban-col-header {
   padding: 11px 13px;
   border-bottom: 1px solid var(--border);
@@ -1464,6 +1631,17 @@ button.kpi-card:focus-visible {
   flex-direction: column;
   gap: 6px;
   margin-bottom: 10px;
+}
+
+.epic-status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.epic-status-chips .filter-chip {
+  padding: 3px 8px;
+  font-size: 11.5px;
 }
 
 .inline-typeahead {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.6 — 2026-12-06
+
+Ships **EOS v1.0.6** — makes Dashboard auto-scoping and quick-jump buttons track the **most recently worked-on or finished epic** (`Recent Epic`), adds live status filter pills to the **Epics & Specs** sidebar, and adds persistent **Kanban column reordering & show/hide customization**:
+
+### Fixed & Improved
+- **True `Recent Epic` Selection Across All 4 Dashboard Views (`framework/site_assets/app.js`):**
+  - Replaced the `open > 0` bias in `pickRecentEpicId()` (aliased by `pickLatestEpicId()`) with normalized recency ordering: actively claimed (`in_progress`) non-ledger epics first, followed by the most recently worked-on or finished non-ledger epic (`_normRecencyTs()` normalizing `YYYY-MM-DD HH:MM` and ISO `T` timestamps across `updated_at`, `last_checkpoint`, `completed_at`, and `claimed_at`), tie-breaking by `epic_num` descending.
+  - Prevents older untouched backlog epics with leftover `todo` cards (e.g., an unstarted marketing or advisory backlog epic) from hijacking the default view ahead of an epic that was just finished out of numeric sequence, while keeping every epic dropdown sorted highest-epic-number first.
+  - Relabeled the 1-click quick-jump buttons to **`Recent Epic`** (and **`Recent`** in the compact Epics sidebar) across **Overview → Live Progress Map** (`#pmQuickLatest`), **Kanban** (`#kQuickLatest`), **Epics & Specs** (`#epicQuickLatest`), and **Graphs → Dependency DAG** (`#dagQuickLatest`).
+- **Epics & Specs Sidebar Status Filter Pills (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Added live status filter chips (**`All`**, **`Open`** [`active`/`attention`/`todo`], conditional **`Attention`** when blocked/stale epics exist, **`Complete`**, and **`Deferred`**) with dynamic counts inside `.epic-sidebar-controls`, wired into both live sidebar browsing and **Export ▾ → Tab JSON/Markdown**, plus tighter `.epic-sidebar-head` spacing so the `Recent` button and sort selector never crowd on narrow viewports.
+- **Persistent Kanban Column Reordering & Show/Hide (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Added a **`Columns ▾`** popover (`#kColumnsBtn` / `#kColumnsMenu`) in the Kanban toolbar with show/hide checkboxes, `↑`/`↓` reorder buttons, **`Show All`**, and **`Reset Default`**, plus subtle hover-revealed `←`/`→`/`✕` column-header controls, header drag-to-reorder (isolated from card drag-to-prioritize), and a 1-click **Hidden columns** restore strip whenever any column is hidden.
+  - Preferences persist cleanly in `localStorage` scoped per repository and Kanban mode (`By Stream` vs. `By Status`), with newly discovered streams/statuses appended automatically without dropping user customizations.
+  - Expanded Node regression coverage in `tests/test_portfolio_and_ui_v10.py` for `pickRecentEpicId()`, `_normRecencyTs()`, `epicMatchesStatusFilter()`, `applyKanbanColumnPrefs()`, `moveKanbanColumnInOrder()`, and `reorderKanbanColumns()`.
+
 ## 1.0.5 — 2026-12-06
 
 Ships **EOS v1.0.5** — removes a false-positive `Untrusted · Forced Read-Only` banner in Multi-Repo Portfolio mode under `~/.eos/bin/eos` and adds smart `Latest Epic` selection plus 1-click **`Latest Epic`** jump buttons across all four epic-scoped Dashboard views:

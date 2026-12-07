@@ -1,5 +1,15 @@
 # Verification
 
+## v1.0.6 verification (`Recent Epic` Navigation, Epics Status Filter Pills & Persistent Kanban Column Manager)
+
+Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest, Node.js):
+
+- **Full test suite (Python 3.12.16):** `634 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration). Updated `test_dashboard_latest_epic_picker_skips_standing_ledgers_and_buttons_present` in `tests/test_portfolio_and_ui_v10.py` to execute `pickRecentEpicId()`, `_normRecencyTs()`, `epicMatchesStatusFilter()`, `applyKanbanColumnPrefs()`, `moveKanbanColumnInOrder()`, and `reorderKanbanColumns()` in Node against out-of-sequence recently finished epics, older untouched open backlog epics, standing ledgers, Epics & Specs status filter pills, and persistent Kanban column reordering + show/hide controls (`node --check` syntax verified).
+- **Static AST, hygiene, Doctor, Lean export sync & strict validation:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py doctor --no-global --strict`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.5 verification (Multi-Repo Portfolio Trusted-Runtime Fix & Unified `Latest Epic` Navigation)
 
 Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest, Node.js):

@@ -2136,14 +2136,24 @@ vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), ctx)
 
 
 def test_dashboard_latest_epic_picker_skips_standing_ledgers_and_buttons_present():
-    """v1.0.5: pickLatestEpicId skips standing CRM/WCH/IDE/NOT/PAP ledgers and all 4 views have Latest buttons."""
+    """v1.0.6: pickRecentEpicId picks the most recently worked-on or finished non-ledger epic across all 4 views."""
     app_js = (FRAMEWORK / "site_assets" / "app.js").read_text(encoding="utf-8")
     styles_css = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
 
-    # Verify all 4 epic-scoped views expose a 1-click Latest Epic jump button and active CSS
+    # Verify all 4 epic-scoped views expose a 1-click Recent Epic jump button and active CSS
     for btn_id in ("pmQuickLatest", "kQuickLatest", "epicQuickLatest", "dagQuickLatest"):
-        assert f'id="{btn_id}"' in app_js, f"Missing Latest Epic button #{btn_id} in app.js"
+        assert f'id="{btn_id}"' in app_js, f"Missing Recent Epic button #{btn_id} in app.js"
+    assert ">Recent Epic</button>" in app_js
+    assert ">Recent</button>" in app_js
+    assert 'data-epic-status-filter="open"' in app_js
+    assert 'data-epic-status-filter="complete"' in app_js
+    assert 'data-epic-status-filter="deferred"' in app_js
+    assert 'id="kColumnsBtn"' in app_js
+    assert 'id="kColumnsMenu"' in app_js
+    assert 'data-kcol-drag=' in app_js
     assert '.btn[aria-pressed="true"]' in styles_css
+    assert '.epic-status-chips' in styles_css
+    assert '.k-cols-menu' in styles_css
 
     # Extract and functionally execute the real helpers from app.js in Node
     script = r'''
@@ -2163,50 +2173,110 @@ function extractBlock(startMarker, endMarker) {
 const helpers =
   extractBlock("function naturalCmp(a, b)", "function formatTimestamp(") + "\n" +
   extractBlock("const STANDING_LEDGER_STAGES", "function progressMapNodeColor(") + "\n" +
-  "globalThis._out = { isStandingLedgerEpic, pickLatestEpicId, pickDefaultProgressMapEpic };";
+  extractBlock("function applyKanbanColumnPrefs(", "let _kanbanColsMenuListenersBound") + "\n" +
+  "globalThis._out = { isStandingLedgerEpic, pickRecentEpicId, pickLatestEpicId, pickDefaultProgressMapEpic, _normRecencyTs, epicMatchesStatusFilter, applyKanbanColumnPrefs, moveKanbanColumnInOrder, reorderKanbanColumns };";
 
 const ctx = {};
 ctx.globalThis = ctx;
 vm.runInNewContext(helpers, ctx);
-const { isStandingLedgerEpic, pickLatestEpicId } = ctx._out;
+const {
+  isStandingLedgerEpic,
+  pickRecentEpicId,
+  _normRecencyTs,
+  epicMatchesStatusFilter,
+  applyKanbanColumnPrefs,
+  moveKanbanColumnInOrder,
+  reorderKanbanColumns,
+} = ctx._out;
 
-// 1. Standing CRM/WCH ledger with open cards MUST NOT beat completed highest-numbered engineering epic
-const epicsDoneOnly = [
-  { id: "EPIC_001_CRM", epic_num: 1, stream_id: "crm", updated_at: "2026-12-06T12:00:00Z" },
-  { id: "EPIC_010_API", epic_num: 10, stream_id: "specs", updated_at: "2026-12-05T12:00:00Z" },
-  { id: "EPIC_085_AFF", epic_num: 85, stream_id: "specs", updated_at: "2026-12-06T10:00:00Z" },
+// 0. Timestamp normalization prevents 'T' vs ' ' ASCII ordering bugs
+assert.strictEqual(_normRecencyTs("2026-12-06 19:53") > _normRecencyTs("2026-12-06T08:46:00Z"), true);
+
+// 0b. Epics sidebar status filter pills cover All / Open / Attention / Complete / Deferred accurately
+assert.strictEqual(epicMatchesStatusFilter({ health: "active" }, "open"), true);
+assert.strictEqual(epicMatchesStatusFilter({ health: "attention" }, "open"), true);
+assert.strictEqual(epicMatchesStatusFilter({ health: "todo" }, "open"), true);
+assert.strictEqual(epicMatchesStatusFilter({ health: "complete" }, "open"), false);
+assert.strictEqual(epicMatchesStatusFilter({ health: "deferred" }, "open"), false);
+assert.strictEqual(epicMatchesStatusFilter({ health: "attention" }, "attention"), true);
+assert.strictEqual(epicMatchesStatusFilter({ health: "active" }, "attention"), false);
+assert.strictEqual(epicMatchesStatusFilter({ health: "complete" }, "complete"), true);
+assert.strictEqual(epicMatchesStatusFilter({ health: "deferred" }, "deferred"), true);
+assert.strictEqual(epicMatchesStatusFilter({ health: "deferred" }, "all"), true);
+
+// 0c. Kanban column order + hide/show preferences preserve new columns cleanly
+const sampleCols = [
+  { key: "stream:epics", title: "Epics" },
+  { key: "stream:ideas", title: "Ideas" },
+  { key: "stream:marketing", title: "Marketing" },
+  { key: "stream:new_stream", title: "New Stream" },
 ];
-const nodesDoneOnly = [
+const prefOut = applyKanbanColumnPrefs(sampleCols, {
+  order: ["stream:marketing", "stream:epics", "stream:ideas"],
+  hidden: ["stream:ideas"],
+});
+assert.deepStrictEqual(
+  prefOut.orderedCols.map((c) => c.key),
+  ["stream:marketing", "stream:epics", "stream:ideas", "stream:new_stream"]
+);
+assert.deepStrictEqual(
+  prefOut.visibleCols.map((c) => c.key),
+  ["stream:marketing", "stream:epics", "stream:new_stream"]
+);
+assert.deepStrictEqual(prefOut.hiddenCols.map((c) => c.key), ["stream:ideas"]);
+assert.deepStrictEqual(
+  moveKanbanColumnInOrder(["a", "b", "c"], "b", -1),
+  ["b", "a", "c"]
+);
+assert.deepStrictEqual(
+  reorderKanbanColumns(["a", "b", "c", "d"], "d", "b"),
+  ["a", "d", "b", "c"]
+);
+
+// 1. Recently finished out-of-sequence EPIC_074_PRO MUST beat:
+//    - newer standing ledgers (EPIC_049_IDE, EPIC_001_CRM)
+//    - older untouched open backlog epic (EPIC_053_MKT)
+//    - higher-numbered but earlier-finished epic (EPIC_087_SP2)
+const epics = [
+  { id: "EPIC_049_IDE", epic_num: 49, stream_id: "ideas", updated_at: "2026-12-06 20:38" },
+  { id: "EPIC_074_PRO", epic_num: 74, stream_id: "epics", updated_at: "2026-12-06 19:53" },
+  { id: "EPIC_001_CRM", epic_num: 1, stream_id: "crm", updated_at: "2026-12-06 17:01" },
+  { id: "EPIC_087_SP2", epic_num: 87, stream_id: "epics", updated_at: "2026-12-06T08:46:00Z" },
+  { id: "EPIC_053_MKT", epic_num: 53, stream_id: "marketing", updated_at: "2026-12-05 08:27" },
+];
+const nodes = [
+  { epic_id: "EPIC_049_IDE", stage: "IDE", status: "deferred" },
   { epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo" },
-  { epic_id: "EPIC_001_CRM", stage: "WCH", status: "todo" },
+  { epic_id: "EPIC_053_MKT", stage: "S53", status: "todo" },
+  { epic_id: "EPIC_087_SP2", stage: "S1", status: "done" },
+  { epic_id: "EPIC_074_PRO", stage: "S2", status: "done" },
+];
+assert.strictEqual(isStandingLedgerEpic("EPIC_001_CRM", [nodes[1]], epics[2]), true);
+assert.strictEqual(isStandingLedgerEpic("EPIC_049_IDE", [nodes[0]], epics[0]), true);
+assert.strictEqual(isStandingLedgerEpic("EPIC_074_PRO", [nodes[4]], epics[1]), false);
+assert.strictEqual(pickRecentEpicId(nodes, epics), "EPIC_074_PRO");
+
+// 2. Actively claimed non-ledger epic always beats completed epics
+const nodesWithClaimed = [
+  ...nodes,
+  { epic_id: "EPIC_012_ACT", stage: "S1", status: "in_progress", claimed: true },
+];
+assert.strictEqual(pickRecentEpicId(nodesWithClaimed, epics), "EPIC_012_ACT");
+
+// 3. Undated / tied timestamps fall back cleanly to highest epic_num
+const undatedNodes = [
   { epic_id: "EPIC_010_API", stage: "S1", status: "done" },
   { epic_id: "EPIC_085_AFF", stage: "S2", status: "done" },
 ];
-assert.strictEqual(isStandingLedgerEpic("EPIC_001_CRM", nodesDoneOnly.slice(0, 2), epicsDoneOnly[0]), true);
-assert.strictEqual(isStandingLedgerEpic("EPIC_085_AFF", [nodesDoneOnly[3]], epicsDoneOnly[2]), false);
-assert.strictEqual(pickLatestEpicId(nodesDoneOnly, epicsDoneOnly), "EPIC_085_AFF");
-
-// 2. Open non-ledger epic beats completed higher-numbered non-ledger epic
-const nodesWithOpen = [
-  ...nodesDoneOnly,
-  { epic_id: "EPIC_074_PRO", stage: "S1", status: "todo" },
-];
-assert.strictEqual(pickLatestEpicId(nodesWithOpen, epicsDoneOnly), "EPIC_074_PRO");
-
-// 3. Actively claimed non-ledger epic beats merely open non-ledger epic
-const nodesWithClaimed = [
-  ...nodesWithOpen,
-  { epic_id: "EPIC_012_ACT", stage: "S1", status: "in_progress", claimed: true },
-];
-assert.strictEqual(pickLatestEpicId(nodesWithClaimed, epicsDoneOnly), "EPIC_012_ACT");
+assert.strictEqual(pickRecentEpicId(undatedNodes, []), "EPIC_085_AFF");
 
 // 4. Ledger-only repo falls back gracefully to the ledger epic
 const ledgerOnlyNodes = [
   { epic_id: "EPIC_001_CRM", stage: "CRM", status: "todo" },
 ];
-assert.strictEqual(pickLatestEpicId(ledgerOnlyNodes, [epicsDoneOnly[0]]), "EPIC_001_CRM");
+assert.strictEqual(pickRecentEpicId(ledgerOnlyNodes, [epics[2]]), "EPIC_001_CRM");
 
-console.log("LATEST_EPIC_PICKER_OK");
+console.log("RECENT_EPIC_PICKER_OK");
 '''
     out = _run_node(script)
-    assert "LATEST_EPIC_PICKER_OK" in out
+    assert "RECENT_EPIC_PICKER_OK" in out

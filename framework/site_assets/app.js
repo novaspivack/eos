@@ -35,10 +35,12 @@
     kanbanQuickFilter: "all", // "all" | "open" | "claimed" | "ready" | "bugs" | "blocked"
     kanbanHideDone: false,
     kanbanCompact: false,
+    kanbanColsMenuOpen: false,
     selectedEpicId: null,
     selectedSpecKey: "master",
     epicSort: "newest", // "newest" | "oldest" | "num_desc" | "num_asc" | "active"
     epicQuery: "",
+    epicStatusFilter: "all", // "all" | "open" | "attention" | "complete" | "deferred"
     epicLimit: 25,
     dagEpic: null,
     dagLayout: "cluster", // "cluster" | "flat" (for All Epics view)
@@ -1007,6 +1009,17 @@
     const keyA = typeof tieA === "object" && tieA !== null ? (tieA.key || "") : String(tieA || "");
     const keyB = typeof tieB === "object" && tieB !== null ? (tieB.key || "") : String(tieB || "");
     return dir === "asc" ? naturalCmp(keyA, keyB) : naturalCmp(keyB, keyA);
+  }
+
+  function epicMatchesStatusFilter(epic, filterKey) {
+    const f = String(filterKey || "all").toLowerCase();
+    if (!f || f === "all") return true;
+    const h = String((epic && epic.health) || "").toLowerCase();
+    if (f === "open") return h === "active" || h === "attention" || h === "todo";
+    if (f === "attention") return h === "attention";
+    if (f === "complete") return h === "complete";
+    if (f === "deferred") return h === "deferred";
+    return h === f;
   }
 
   function formatTimestamp(ts) {
@@ -3556,7 +3569,23 @@
     return false;
   }
 
-  function pickLatestEpicId(nodes, epics) {
+  function _normRecencyTs(ts) {
+    const s = String(ts || "").trim();
+    if (!s) return "";
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2}))?)?/);
+    if (!m) return "";
+    return `${m[1]} ${m[2] || "00:00"}:${m[3] || "00"}`;
+  }
+
+  function _maxRecencyTs(a, b) {
+    const na = _normRecencyTs(a);
+    const nb = _normRecencyTs(b);
+    if (!na) return nb;
+    if (!nb) return na;
+    return nb > na ? nb : na;
+  }
+
+  function pickRecentEpicId(nodes, epics) {
     const epicList = Array.isArray(epics) ? epics : [];
     const epicMeta = new Map(epicList.map((e) => [e.id, e]));
     const statsByEpic = new Map();
@@ -3574,6 +3603,7 @@
           active: 0,
           open: 0,
           total: 0,
+          updated_at: _maxRecencyTs(meta && meta.updated_at, meta && meta.last_checkpoint),
         });
       }
       const st = statsByEpic.get(ep);
@@ -3581,6 +3611,10 @@
       const eff = n.effective_status || n.status;
       if (eff === "claimed" || n.status === "in_progress" || n.claimed) st.active += 1;
       if (!["done", "moved", "dropped", "deferred"].includes(String(n.status || "").toLowerCase())) st.open += 1;
+      st.updated_at = _maxRecencyTs(
+        st.updated_at,
+        _maxRecencyTs(n.completed_at, _maxRecencyTs(n.updated_at, n.claimed_at))
+      );
     });
     epicList.forEach((e) => {
       if (!e || !e.id || statsByEpic.has(e.id)) return;
@@ -3593,6 +3627,7 @@
         active,
         open,
         total: Number(ss.total || 0),
+        updated_at: _maxRecencyTs(e.updated_at, e.last_checkpoint),
       });
     });
     if (!statsByEpic.size) return "all";
@@ -3604,19 +3639,28 @@
     const pool = nonLedger.length ? nonLedger : entries;
     pool.sort((a, b) => {
       if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
+      const cmpDate = compareDates(
+        a.updated_at,
+        b.updated_at,
+        "desc",
+        { num: a.epic_num, key: a.epic_id },
+        { num: b.epic_num, key: b.epic_id }
+      );
+      if (cmpDate !== 0) return cmpDate;
       if (a.active !== b.active) return b.active - a.active;
-      if ((a.open > 0) !== (b.open > 0)) return b.open > 0 ? 1 : -1;
       if (b.epic_num !== a.epic_num) return b.epic_num - a.epic_num;
-      const ma = epicMeta.get(a.epic_id);
-      const mb = epicMeta.get(b.epic_id);
-      return compareDates(ma && ma.updated_at, mb && mb.updated_at, "desc", { num: a.epic_num, key: a.epic_id }, { num: b.epic_num, key: b.epic_id });
+      return naturalCmp(b.epic_id, a.epic_id);
     });
     return (pool[0] && pool[0].epic_id) || "all";
   }
 
+  function pickLatestEpicId(nodes, epics) {
+    return pickRecentEpicId(nodes, epics);
+  }
+
   function pickDefaultProgressMapEpic(nodes, epics) {
     if (!Array.isArray(nodes) || nodes.length <= 80) return "all";
-    return pickLatestEpicId(nodes, epics);
+    return pickRecentEpicId(nodes, epics);
   }
 
   function progressMapNodeColor(node, colorMode) {
@@ -4504,7 +4548,7 @@
             </h2>
           </div>
           <div class="pm-controls">
-            ${latestEpicId && latestEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="Jump to latest epic (${esc(latestEpicId)})">Latest Epic</button>` : ""}
+            ${latestEpicId && latestEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="Jump to most recently worked on or finished epic (${esc(latestEpicId)})">Recent Epic</button>` : ""}
             <select id="pmEpicSel" class="pm-epic-select" aria-label="Progress Map epic scope">
               ${epicOptionsHtml}
             </select>
@@ -8832,6 +8876,182 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     });
   }
 
+  function _kanbanColPrefsStorageKey(mode) {
+    const repoKey =
+      (typeof RUNTIME === "object" && RUNTIME && RUNTIME.active_repo) ||
+      (typeof SNAP === "object" && SNAP && SNAP.meta && SNAP.meta.repo_id) ||
+      "default";
+    return `eos_kanban_col_prefs:${repoKey}:${mode || "stream"}`;
+  }
+
+  function loadKanbanColumnPrefs(mode) {
+    try {
+      const raw = localStorage.getItem(_kanbanColPrefsStorageKey(mode));
+      if (!raw) return { order: [], hidden: [] };
+      const parsed = JSON.parse(raw);
+      return {
+        order: Array.isArray(parsed && parsed.order) ? parsed.order.map(String) : [],
+        hidden: Array.isArray(parsed && parsed.hidden) ? parsed.hidden.map(String) : [],
+      };
+    } catch (e) {
+      return { order: [], hidden: [] };
+    }
+  }
+
+  function saveKanbanColumnPrefs(mode, prefs) {
+    try {
+      const key = _kanbanColPrefsStorageKey(mode);
+      const order = Array.isArray(prefs && prefs.order) ? prefs.order.map(String) : [];
+      const hidden = Array.isArray(prefs && prefs.hidden) ? prefs.hidden.map(String) : [];
+      if (!order.length && !hidden.length) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, JSON.stringify({ order, hidden }));
+      }
+    } catch (e) {}
+  }
+
+  function applyKanbanColumnPrefs(cols, prefs) {
+    const list = Array.isArray(cols) ? cols.slice() : [];
+    const order = Array.isArray(prefs && prefs.order) ? prefs.order : [];
+    const hiddenSet = new Set(Array.isArray(prefs && prefs.hidden) ? prefs.hidden : []);
+    const pos = new Map();
+    order.forEach((k, idx) => {
+      if (!pos.has(k)) pos.set(k, idx);
+    });
+    const orderedCols = list
+      .map((col, origIdx) => ({ col, origIdx }))
+      .sort((a, b) => {
+        const pa = pos.has(a.col.key) ? pos.get(a.col.key) : Number.MAX_SAFE_INTEGER;
+        const pb = pos.has(b.col.key) ? pos.get(b.col.key) : Number.MAX_SAFE_INTEGER;
+        if (pa !== pb) return pa - pb;
+        return a.origIdx - b.origIdx;
+      })
+      .map((x) => x.col);
+    const visibleCols = orderedCols.filter((c) => !hiddenSet.has(c.key));
+    const hiddenCols = orderedCols.filter((c) => hiddenSet.has(c.key));
+    return { orderedCols, visibleCols, hiddenCols };
+  }
+
+  function moveKanbanColumnInOrder(orderedKeys, key, delta) {
+    const next = Array.isArray(orderedKeys) ? orderedKeys.slice() : [];
+    const idx = next.indexOf(key);
+    if (idx === -1) return next;
+    const target = idx + delta;
+    if (target < 0 || target >= next.length) return next;
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    return next;
+  }
+
+  function reorderKanbanColumns(orderedKeys, fromKey, toKey) {
+    const next = Array.isArray(orderedKeys) ? orderedKeys.slice() : [];
+    const fromIdx = next.indexOf(fromKey);
+    const toIdx = next.indexOf(toKey);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return next;
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    return next;
+  }
+
+  let _kanbanColsMenuListenersBound = false;
+
+  function ensureKanbanColsMenuDismissal() {
+    if (_kanbanColsMenuListenersBound) return;
+    _kanbanColsMenuListenersBound = true;
+    document.addEventListener("click", (ev) => {
+      if (!state.kanbanColsMenuOpen) return;
+      if (ev.target && ev.target.closest && ev.target.closest("#kColumnsWrap")) return;
+      state.kanbanColsMenuOpen = false;
+      const menu = document.getElementById("kColumnsMenu");
+      const btn = document.getElementById("kColumnsBtn");
+      if (menu) menu.hidden = true;
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && state.kanbanColsMenuOpen) {
+        state.kanbanColsMenuOpen = false;
+        const menu = document.getElementById("kColumnsMenu");
+        const btn = document.getElementById("kColumnsBtn");
+        if (menu) menu.hidden = true;
+        if (btn) btn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+
+  function bindKanbanColumnReorder(panelEl, mode, orderedKeys, hiddenSet) {
+    const board = panelEl.querySelector(".kanban-board");
+    if (!board) return;
+    let draggedColKey = null;
+
+    board.addEventListener("dragstart", (ev) => {
+      const hdr = ev.target && ev.target.closest && ev.target.closest(".kanban-col-header[draggable='true']");
+      if (!hdr) return;
+      if (ev.target.closest("button")) {
+        ev.preventDefault();
+        return;
+      }
+      const colKey = hdr.dataset.kcolDrag;
+      if (!colKey) return;
+      draggedColKey = colKey;
+      state.isDragging = true;
+      const colEl = hdr.closest(".kanban-col");
+      if (colEl) colEl.classList.add("is-col-dragging");
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/x-eos-col", colKey);
+      }
+    });
+
+    board.addEventListener("dragend", () => {
+      if (!draggedColKey) return;
+      draggedColKey = null;
+      state.isDragging = false;
+      board.querySelectorAll(".kanban-col.is-col-dragging, .kanban-col.col-drag-over").forEach((c) => {
+        c.classList.remove("is-col-dragging");
+        c.classList.remove("col-drag-over");
+      });
+    });
+
+    board.addEventListener("dragover", (ev) => {
+      if (!draggedColKey) return;
+      const colEl = ev.target && ev.target.closest && ev.target.closest(".kanban-col[data-kcol-key]");
+      if (!colEl || colEl.dataset.kcolKey === draggedColKey) return;
+      ev.preventDefault();
+      board.querySelectorAll(".kanban-col.col-drag-over").forEach((c) => {
+        if (c !== colEl) c.classList.remove("col-drag-over");
+      });
+      colEl.classList.add("col-drag-over");
+    });
+
+    board.addEventListener("dragleave", (ev) => {
+      if (!draggedColKey) return;
+      const colEl = ev.target && ev.target.closest && ev.target.closest(".kanban-col[data-kcol-key]");
+      if (colEl && (!ev.relatedTarget || !colEl.contains(ev.relatedTarget))) {
+        colEl.classList.remove("col-drag-over");
+      }
+    });
+
+    board.addEventListener("drop", (ev) => {
+      if (!draggedColKey) return;
+      const colEl = ev.target && ev.target.closest && ev.target.closest(".kanban-col[data-kcol-key]");
+      const fromKey = draggedColKey;
+      draggedColKey = null;
+      state.isDragging = false;
+      board.querySelectorAll(".kanban-col.is-col-dragging, .kanban-col.col-drag-over").forEach((c) => {
+        c.classList.remove("is-col-dragging");
+        c.classList.remove("col-drag-over");
+      });
+      if (!colEl) return;
+      const toKey = colEl.dataset.kcolKey;
+      if (!toKey || toKey === fromKey) return;
+      ev.preventDefault();
+      const nextOrder = reorderKanbanColumns(orderedKeys, fromKey, toKey);
+      saveKanbanColumnPrefs(mode, { order: nextOrder, hidden: Array.from(hiddenSet) });
+      renderKanban();
+    });
+  }
+
   function renderKanban() {
     const el = document.getElementById("panel-kanban");
     const streams = SNAP.streams || [];
@@ -8917,6 +9137,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         .filter((c) => c.items.length > 0 || ["Claimed (Locked)", "Ready Now", "Blocked", "Done"].includes(c.title));
     }
 
+    const colPrefs = loadKanbanColumnPrefs(state.kanbanMode);
+    const { orderedCols, visibleCols, hiddenCols } = applyKanbanColumnPrefs(cols, colPrefs);
+    const orderedKeys = orderedCols.map((c) => c.key);
+    const hiddenSet = new Set(colPrefs.hidden);
+    const hasCustomCols = colPrefs.order.length > 0 || hiddenCols.length > 0;
+    const colsBtnLabel = hiddenCols.length
+      ? `Columns (${visibleCols.length}/${orderedCols.length})`
+      : "Columns";
+
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
@@ -8936,7 +9165,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <option value="all">All Epics (${epics.length})</option>
             ${epics.map((e) => `<option value="${esc(e.id)}" ${state.kanbanEpic === e.id ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 36))}</option>`).join("")}
           </select>
-          ${latestKanbanEpicId && latestKanbanEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="Filter to latest epic (${esc(latestKanbanEpicId)})">Latest Epic</button>` : ""}
+          ${latestKanbanEpicId && latestKanbanEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="Filter to most recently worked on or finished epic (${esc(latestKanbanEpicId)})">Recent Epic</button>` : ""}
           <select id="kTagSel" aria-label="Filter by tag">
             <option value="all">All Tags</option>
             ${allTags.map((t) => `<option value="${esc(t)}" ${state.kanbanTag === t ? "selected" : ""}>#${esc(t)}</option>`).join("")}
@@ -8950,6 +9179,37 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <label class="checkbox-label">
             <input type="checkbox" id="kCompactChk" ${state.kanbanCompact ? "checked" : ""}> Compact
           </label>
+          <div class="k-cols-wrap" id="kColumnsWrap">
+            <button type="button" class="btn btn-sm" id="kColumnsBtn" aria-expanded="${Boolean(state.kanbanColsMenuOpen)}" aria-pressed="${hasCustomCols}" title="Show, hide, or reorder Kanban columns (saved per repo &amp; mode)">${esc(colsBtnLabel)} ▾</button>
+            <div class="k-cols-menu" id="kColumnsMenu" ${state.kanbanColsMenuOpen ? "" : "hidden"} role="dialog" aria-label="Customize Kanban columns">
+              <div class="k-cols-menu-head">
+                <span>Kanban Columns (${state.kanbanMode === "stream" ? "By Stream" : "By Status"})</span>
+              </div>
+              <div class="k-cols-menu-list">
+                ${orderedCols
+                  .map((col, idx) => {
+                    const isVisible = !hiddenSet.has(col.key);
+                    return `<div class="k-cols-menu-row">
+                      <label class="k-cols-menu-label">
+                        <input type="checkbox" data-kcol-toggle="${esc(col.key)}" ${isVisible ? "checked" : ""}>
+                        <span class="k-cols-swatch" style="background:${esc(col.color)}"></span>
+                        <span class="k-cols-name" title="${esc(col.title)}">${esc(col.title)}</span>
+                        <span class="pill">${col.items.length}</span>
+                      </label>
+                      <span class="k-cols-move-group">
+                        <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${idx === 0 ? "disabled" : ""} title="Move left / up" aria-label="Move ${esc(col.title)} earlier">↑</button>
+                        <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${idx === orderedCols.length - 1 ? "disabled" : ""} title="Move right / down" aria-label="Move ${esc(col.title)} later">↓</button>
+                      </span>
+                    </div>`;
+                  })
+                  .join("")}
+              </div>
+              <div class="k-cols-menu-foot">
+                <button type="button" class="btn btn-sm btn-quiet" id="kColsShowAllBtn" ${hiddenCols.length === 0 ? "disabled" : ""}>Show All</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="kColsResetBtn" ${!hasCustomCols ? "disabled" : ""}>Reset Default</button>
+              </div>
+            </div>
+          </div>
           <span class="pill">${filtered.length} shown</span>
         </div>
       </div>
@@ -8961,11 +9221,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <button type="button" class="filter-chip is-bug-chip" data-kqf="bugs" aria-pressed="${state.kanbanQuickFilter === "bugs"}">Bugs (${qfCounts.bugs})</button>
         <button type="button" class="filter-chip" data-kqf="blocked" aria-pressed="${state.kanbanQuickFilter === "blocked"}">Blocked (${qfCounts.blocked})</button>
       </div>
+      ${
+        hiddenCols.length
+          ? `<div class="k-hidden-bar" role="region" aria-label="Hidden Kanban columns">
+              <span class="k-hidden-label">Hidden columns:</span>
+              ${hiddenCols
+                .map(
+                  (hc) =>
+                    `<button type="button" class="filter-chip" data-kcol-unhide="${esc(hc.key)}" title="Show ${esc(hc.title)} column">+ ${esc(hc.title)} (${hc.items.length})</button>`
+                )
+                .join("")}
+              <button type="button" class="btn btn-sm btn-quiet" id="kHiddenShowAllBtn">Show all</button>
+            </div>`
+          : ""
+      }
       <div class="kanban-board ${state.kanbanCompact ? "is-compact" : ""}">
         ${
-          cols.length
-            ? cols
-                .map((col) => {
+          visibleCols.length
+            ? visibleCols
+                .map((col, vIdx) => {
                   const limit = state.kanbanColLimits[col.key] || 80;
                   const visibleItems = col.items.slice(0, limit);
                   const remaining = Math.max(0, col.items.length - visibleItems.length);
@@ -8977,9 +9251,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   } catch (e) {}
                   const widthAttr = savedWidth ? ` style="width:${Math.round(savedWidth)}px"` : "";
                   return `<div class="kanban-col" data-kcol-key="${esc(col.key)}"${widthAttr}>
-            <div class="kanban-col-header" style="--col-color:${esc(col.color)}">
+            <div class="kanban-col-header" draggable="true" data-kcol-drag="${esc(col.key)}" style="--col-color:${esc(col.color)}" title="Drag header to reorder column">
               <span class="kanban-col-title">${esc(col.title)}</span>
               <span class="pill">${col.items.length}</span>
+              <span class="toolbar-group k-col-hdr-actions">
+                <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="Move column left" aria-label="Move ${esc(col.title)} left">←</button>
+                <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${vIdx === visibleCols.length - 1 ? "disabled" : ""} title="Move column right" aria-label="Move ${esc(col.title)} right">→</button>
+                <button type="button" class="k-col-icon-btn" data-kcol-hide="${esc(col.key)}" title="Hide ${esc(col.title)} column" aria-label="Hide ${esc(col.title)} column">✕</button>
+              </span>
             </div>
             <div class="kanban-col-body">
               ${
@@ -8995,6 +9274,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>`;
                 })
                 .join("")
+            : hiddenCols.length
+            ? '<div class="empty-state">All Kanban columns are hidden. Use the <strong>Columns</strong> menu or <strong>Show all</strong> above to restore them.</div>'
             : '<div class="empty-state">No columns match the current filters.</div>'
         }
       </div>
@@ -9107,6 +9388,100 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderKanban();
       })
     );
+
+    // Kanban column manager (show/hide, arrow reorder, drag-header reorder, persisted per repo + mode)
+    ensureKanbanColsMenuDismissal();
+    const kColsBtn = document.getElementById("kColumnsBtn");
+    const kColsMenu = document.getElementById("kColumnsMenu");
+    if (kColsBtn && kColsMenu) {
+      kColsBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        state.kanbanColsMenuOpen = !state.kanbanColsMenuOpen;
+        kColsMenu.hidden = !state.kanbanColsMenuOpen;
+        kColsBtn.setAttribute("aria-expanded", String(state.kanbanColsMenuOpen));
+      });
+    }
+    el.querySelectorAll("[data-kcol-toggle]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const key = cb.dataset.kcolToggle;
+        const nextHidden = new Set(hiddenSet);
+        if (cb.checked) nextHidden.delete(key);
+        else nextHidden.add(key);
+        saveKanbanColumnPrefs(state.kanbanMode, {
+          order: colPrefs.order.length ? orderedKeys : colPrefs.order,
+          hidden: Array.from(nextHidden),
+        });
+        renderKanban();
+      });
+    });
+    el.querySelectorAll("[data-kcol-hide]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const key = btn.dataset.kcolHide;
+        const nextHidden = new Set(hiddenSet);
+        nextHidden.add(key);
+        saveKanbanColumnPrefs(state.kanbanMode, {
+          order: colPrefs.order.length ? orderedKeys : colPrefs.order,
+          hidden: Array.from(nextHidden),
+        });
+        renderKanban();
+      });
+    });
+    el.querySelectorAll("[data-kcol-unhide]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.kcolUnhide;
+        const nextHidden = new Set(hiddenSet);
+        nextHidden.delete(key);
+        saveKanbanColumnPrefs(state.kanbanMode, {
+          order: colPrefs.order.length ? orderedKeys : colPrefs.order,
+          hidden: Array.from(nextHidden),
+        });
+        renderKanban();
+      });
+    });
+    el.querySelectorAll("[data-kcol-move]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const key = btn.dataset.kcolMove;
+        const dir = Number(btn.dataset.kcolDir || 0);
+        if (!key || !dir) return;
+        const inMenu = Boolean(btn.closest("#kColumnsMenu"));
+        let nextOrder;
+        if (inMenu) {
+          nextOrder = moveKanbanColumnInOrder(orderedKeys, key, dir);
+        } else {
+          // Move relative to visible neighbors so clicking ←/→ always shifts past hidden columns visibly
+          const visKeys = visibleCols.map((c) => c.key);
+          const vIdx = visKeys.indexOf(key);
+          const targetVisKey = visKeys[vIdx + dir];
+          nextOrder = targetVisKey
+            ? reorderKanbanColumns(orderedKeys, key, targetVisKey)
+            : moveKanbanColumnInOrder(orderedKeys, key, dir);
+        }
+        saveKanbanColumnPrefs(state.kanbanMode, { order: nextOrder, hidden: Array.from(hiddenSet) });
+        renderKanban();
+      });
+    });
+    const showAllHandler = () => {
+      saveKanbanColumnPrefs(state.kanbanMode, {
+        order: colPrefs.order.length ? orderedKeys : [],
+        hidden: [],
+      });
+      renderKanban();
+    };
+    const kColsShowAllBtn = document.getElementById("kColsShowAllBtn");
+    if (kColsShowAllBtn) kColsShowAllBtn.addEventListener("click", showAllHandler);
+    const kHiddenShowAllBtn = document.getElementById("kHiddenShowAllBtn");
+    if (kHiddenShowAllBtn) kHiddenShowAllBtn.addEventListener("click", showAllHandler);
+    const kColsResetBtn = document.getElementById("kColsResetBtn");
+    if (kColsResetBtn) {
+      kColsResetBtn.addEventListener("click", () => {
+        saveKanbanColumnPrefs(state.kanbanMode, { order: [], hidden: [] });
+        renderKanban();
+      });
+    }
+
+    bindKanbanColumnReorder(el, state.kanbanMode, orderedKeys, hiddenSet);
     bindKanbanDrag(el);
     applyCollapsiblePanes(el);
   }
@@ -9116,9 +9491,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const el = document.getElementById("panel-epics");
     const allSortedEpics = getSortedEpics(SNAP.epics || [], state.epicSort);
     const combinedEpicQuery = [state.globalQuery, state.epicQuery].filter(Boolean).join(" ").trim();
-    const epics = allSortedEpics.filter((e) =>
+    const queryMatchedEpics = allSortedEpics.filter((e) =>
       matchesQuery(`${e.id} ${e.title} ${e.scope} ${e.stream_title} ${e.health || ""}`, combinedEpicQuery)
     );
+    const statusCounts = {
+      all: queryMatchedEpics.length,
+      open: queryMatchedEpics.filter((e) => epicMatchesStatusFilter(e, "open")).length,
+      attention: queryMatchedEpics.filter((e) => epicMatchesStatusFilter(e, "attention")).length,
+      complete: queryMatchedEpics.filter((e) => epicMatchesStatusFilter(e, "complete")).length,
+      deferred: queryMatchedEpics.filter((e) => epicMatchesStatusFilter(e, "deferred")).length,
+    };
+    const activeStatusFilter = state.epicStatusFilter || "all";
+    const epics = queryMatchedEpics.filter((e) => epicMatchesStatusFilter(e, activeStatusFilter));
     const visibleEpics = epics.slice(0, state.epicLimit || 25);
     const remainingEpics = Math.max(0, epics.length - visibleEpics.length);
 
@@ -9210,13 +9594,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       <div class="split-explorer">
         <aside class="epic-sidebar" data-collapse-key="epics:sidebar" aria-label="Epics list">
           <div class="epic-sidebar-head">
-            <span style="font-size:12.5px;font-weight:700;color:var(--text-primary)">Epics (${epics.length})</span>
-            ${latestSidebarEpicId && latestSidebarEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId)}" title="Jump to latest epic (${esc(latestSidebarEpicId)})" style="margin-left:auto">Latest</button>` : ""}
-            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)${latestSidebarEpicId && latestSidebarEpicId !== "all" ? "" : ";margin-left:auto"}">
-              <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest first (Epic # High → Low)</option>
-              <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest first (Epic # Low → High)</option>
+            <span style="font-size:12.5px;font-weight:700;color:var(--text-primary);white-space:nowrap">Epics (${epics.length})</span>
+            ${latestSidebarEpicId && latestSidebarEpicId !== "all" ? `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="Jump to most recently worked on or finished epic (${esc(latestSidebarEpicId)})" style="margin-left:auto;white-space:nowrap">Recent</button>` : ""}
+            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 6px;max-width:142px;min-width:0;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)${latestSidebarEpicId && latestSidebarEpicId !== "all" ? "" : ";margin-left:auto"}">
+              <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest (#)</option>
+              <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest (#)</option>
               <option value="updated" ${state.epicSort === "updated" ? "selected" : ""}>Recently updated</option>
-              <option value="active" ${state.epicSort === "active" ? "selected" : ""}>Active / Attention first</option>
+              <option value="active" ${state.epicSort === "active" ? "selected" : ""}>Active / Attention</option>
             </select>
           </div>
           <div class="epic-sidebar-controls">
@@ -9224,6 +9608,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <datalist id="epicSearchHints">
               ${allSortedEpics.slice(0, 60).map((e) => `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join("")}
             </datalist>
+            <div class="epic-status-chips" role="group" aria-label="Filter epics by status">
+              <button type="button" class="filter-chip" data-epic-status-filter="all" aria-pressed="${activeStatusFilter === "all"}">All (${statusCounts.all})</button>
+              <button type="button" class="filter-chip" data-epic-status-filter="open" aria-pressed="${activeStatusFilter === "open"}">Open (${statusCounts.open})</button>
+              ${statusCounts.attention > 0 ? `<button type="button" class="filter-chip is-bug-chip" data-epic-status-filter="attention" aria-pressed="${activeStatusFilter === "attention"}">Attention (${statusCounts.attention})</button>` : ""}
+              <button type="button" class="filter-chip" data-epic-status-filter="complete" aria-pressed="${activeStatusFilter === "complete"}">Complete (${statusCounts.complete})</button>
+              <button type="button" class="filter-chip" data-epic-status-filter="deferred" aria-pressed="${activeStatusFilter === "deferred"}">Deferred (${statusCounts.deferred})</button>
+            </div>
           </div>
           ${
             visibleEpics.length
@@ -9332,12 +9723,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (epicLatestBtn && latestSidebarEpicId && latestSidebarEpicId !== "all") {
       epicLatestBtn.addEventListener("click", () => {
         state.epicQuery = "";
+        state.epicStatusFilter = "all";
         state.epicSort = "newest";
         state.selectedEpicId = latestSidebarEpicId;
         state.selectedSpecKey = "master";
         renderEpics();
       });
     }
+    el.querySelectorAll("[data-epic-status-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.epicStatusFilter = btn.dataset.epicStatusFilter || "all";
+        state.epicLimit = 25;
+        renderEpics();
+      });
+    });
     const epicSortSel = document.getElementById("epicSortSel");
     if (epicSortSel) {
       epicSortSel.addEventListener("change", (e) => {
@@ -9618,7 +10017,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <div class="toolbar-group">
           <div class="segmented" role="group" aria-label="Quick DAG scope">
             <button type="button" id="dagQuickAll" aria-pressed="${state.dagEpic === "all"}">All Epics</button>
-            <button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="Jump to most recent epic (${esc(latestEpicId)})">Latest Epic</button>
+            <button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="Jump to most recently worked on or finished epic (${esc(latestEpicId)})">Recent Epic</button>
           </div>
           <select id="dagEpicSel" aria-label="Select epic for DAG" style="max-width:380px">
             <option value="all" ${state.dagEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>
@@ -11336,10 +11735,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       });
       data = { count: items.length, items };
     } else if (tab === "epics") {
-      activeFilters = { ...activeFilters, selectedEpicId: state.selectedEpicId, epicSort: state.epicSort };
-      const selected = (s.epics || []).find((e) => e.id === state.selectedEpicId) || (s.epics || [])[0] || null;
+      activeFilters = {
+        ...activeFilters,
+        selectedEpicId: state.selectedEpicId,
+        epicSort: state.epicSort,
+        epicStatusFilter: state.epicStatusFilter || "all",
+      };
+      const filteredEpics = (s.epics || []).filter((e) => epicMatchesStatusFilter(e, state.epicStatusFilter || "all"));
+      const selected = filteredEpics.find((e) => e.id === state.selectedEpicId) || filteredEpics[0] || null;
       data = {
-        epics: s.epics || [],
+        epics: filteredEpics,
         selected_epic: selected,
         selected_epic_cards: selected ? (s.items || []).filter((i) => i.epic_id === selected.id) : [],
       };
