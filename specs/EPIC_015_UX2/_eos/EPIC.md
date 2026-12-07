@@ -1,7 +1,7 @@
 ---
 id: EPIC_015_UX2
 title: "Dashboard v1.0.8 Present-First Focus, Custom Kanban Streams CRUD, Pill Overflow Fix & Floating Chat FAB"
-status: active
+status: complete
 scope: "Unify Present-First Auto-Follow focus & ET/UTC recency across all 7 Dashboard tabs and 3 Progress Map modes, add Kanban Recently Added column + pill truncation fix, implement safe CSRF-gated Custom Stream Create/Delete/Reassign CRUD, and add a zero-occlusion floating EOS Assistant FAB for EOS v1.0.8."
 supersedes: []
 superseded_by: []

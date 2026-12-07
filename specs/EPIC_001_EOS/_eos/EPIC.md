@@ -1,7 +1,7 @@
 ---
 id: EPIC_001_EOS
 title: "EOS Core Roadmap & Open-Source Release Prep"
-status: active
+status: complete
 scope: "Dogfooded roadmap for EOS framework features (v0.2–v0.4) and public-ready release polish. Never copied by scripts/install.py."
 supersedes: []
 superseded_by: []

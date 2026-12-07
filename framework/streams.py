@@ -979,6 +979,18 @@ def _batch_gitignored(repo_root: Path, rel_paths: list[str]) -> set[str]:
         return set()
 
 
+def _is_epic_closed(epic_obj: Any) -> bool:
+    """Return True when ``EPIC.md`` explicitly marks the epic ``complete`` or ``superseded``."""
+    try:
+        epic_md = epic_obj.eos / "EPIC.md"
+        if not epic_md.is_file():
+            return False
+        head = epic_md.read_text(encoding="utf-8", errors="replace")[:2048]
+        return re.search(r"(?m)^status\s*:\s*['\"]?(complete|superseded)['\"]?\s*$", head) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _check_card_evidence(
     epic_mod: Any,
     epic_obj: Any,
@@ -989,6 +1001,7 @@ def _check_card_evidence(
     ignored_paths: set[str] | None = None,
     require_hashes: bool = False,
     unhashed_out: list[str] | None = None,
+    epic_closed: bool | None = None,
 ) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     recorded_map = card.meta.get("evidence_hashes") if isinstance(getattr(card, "meta", None), dict) else None
@@ -998,9 +1011,20 @@ def _check_card_evidence(
         else {}
     )
     is_done_card = getattr(card, "status", "") == "done"
+    closed_flag = _is_epic_closed(epic_obj) if epic_closed is None else bool(epic_closed)
+    epic_root_resolved = epic_obj.root.resolve()
 
     def _verify_hash(raw_ref: str, cand_token: str, resolved_path: Path) -> None:
         if not is_done_card:
+            return
+        # On explicitly closed/complete epics, epic-local artifacts (evidence/, snapshots/, specs/)
+        # stay hash-locked forever, while shared living repo files outside the epic (e.g. README.md,
+        # CHANGELOG.md, src/) are allowed to evolve in later epics without breaking CI.
+        try:
+            is_epic_local = resolved_path.resolve().is_relative_to(epic_root_resolved)
+        except Exception:  # noqa: BLE001
+            is_epic_local = False
+        if closed_flag and not is_epic_local:
             return
         expected_raw = recorded_hashes.get(cand_token) or recorded_hashes.get(raw_ref)
         if expected_raw is None:

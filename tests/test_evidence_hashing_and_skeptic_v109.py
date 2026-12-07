@@ -217,6 +217,58 @@ def test_legacy_unhashed_done_card_warns_and_backfill_pins_hashes(tmp_path: Path
     assert _run_epic_cli(repo, "stale", "--repo", str(repo), "--strict").returncode == 0
 
 
+def test_doctor_suggests_optional_backfill_without_failing_strict(tmp_path: Path) -> None:
+    import eos_doctor
+
+    repo, ep_dir = _setup_repo(tmp_path)
+    ep = epic.load_epic(ep_dir)
+    ev_file = ep_dir / "evidence" / "legacy_doc.txt"
+    ev_file.parent.mkdir(parents=True, exist_ok=True)
+    ev_file.write_text("legacy\n", encoding="utf-8")
+
+    cpath = _make_clean_card(ep, "S1-01", evidence=["evidence/legacy_doc.txt"], status="todo")
+    cpath.write_text(cpath.read_text(encoding="utf-8").replace("status: todo", "status: done"), encoding="utf-8")
+
+    report = eos_doctor.run_doctor(repo, include_global=False)
+    doc07 = [f for f in report["findings"] if f.get("code") == "DOC-07"]
+    assert len(doc07) == 1
+    assert doc07[0]["severity"] == "info"
+    assert "stale --backfill" in doc07[0]["recommendation"]
+    assert report["counts"]["errors"] == 0
+
+    epic.backfill_evidence_hashes(repo)
+    report_after = eos_doctor.run_doctor(repo, include_global=False)
+    assert not [f for f in report_after["findings"] if f.get("code") == "DOC-07"]
+
+
+def test_closed_epic_keeps_local_evidence_hash_locked_while_allowing_shared_repo_evolution(tmp_path: Path) -> None:
+    repo, ep_dir = _setup_repo(tmp_path)
+    ep = epic.load_epic(ep_dir)
+
+    shared_doc = repo / "README.md"
+    shared_doc.write_text("# v1\n", encoding="utf-8")
+    local_ev = ep_dir / "evidence" / "proof.txt"
+    local_ev.parent.mkdir(parents=True, exist_ok=True)
+    local_ev.write_text("immutable proof\n", encoding="utf-8")
+
+    _make_clean_card(ep, "S1-01", evidence=["README.md", "evidence/proof.txt"], status="done")
+
+    # While epic is active, editing shared README.md DOES fail stale --strict
+    shared_doc.write_text("# v2\n", encoding="utf-8")
+    assert _run_epic_cli(repo, "stale", "--repo", str(repo), "--strict").returncode == 1
+
+    # Once EPIC.md is explicitly closed (status: complete), shared living README.md may evolve cleanly...
+    epic_md = ep.eos / "EPIC.md"
+    epic_md.write_text(epic_md.read_text(encoding="utf-8").replace("status: active", "status: complete"), encoding="utf-8")
+    assert _run_epic_cli(repo, "stale", "--repo", str(repo), "--strict").returncode == 0
+
+    # ...while editing epic-local evidence/proof.txt STILL fails stale --strict!
+    local_ev.write_text("tampered proof\n", encoding="utf-8")
+    res_local = _run_epic_cli(repo, "stale", "--repo", str(repo), "--strict")
+    assert res_local.returncode == 1
+    assert "hash mismatch" in res_local.stdout.decode()
+
+
 # ---------------------------------------------------------------------------
 # 2. Solo Skeptic QA opt-in, auto_on_done, and require_different_agent
 # ---------------------------------------------------------------------------

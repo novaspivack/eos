@@ -1,7 +1,7 @@
 ---
 id: EPIC_005_FVR
 title: "Architectural Hardening, Formal Verification (TLA+ / Lean 4), Chaos Fuzzing & Multi-Swarm Simulation"
-status: active
+status: complete
 scope: "Dogfood formal verification and architectural hardening inside novaspivack/eos without adding any runtime dependencies to installed eos/ copies: TLA+ concurrency proofs (with failing *_Buggy*.cfg), Lean 4 finite-table proofs (0 sorry), property-based chaos fuzzing, multi-swarm concurrency simulation, AST CI ratchets, and optional CI formal job."
 supersedes: []
 superseded_by: []

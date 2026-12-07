@@ -1,7 +1,7 @@
 ---
 id: EPIC_004_UXG
 title: "Dashboard Human Inbox Rail, Chronology Timeline, Screenshot/JSON Export, Governance UI & Open-Source Polish"
-status: active
+status: complete
 scope: "Add dedicated high-priority Human Attention & Moderation Rail on Board & Presence, Identity & Governance modal, unified ET->UTC Chronology timeline tab, zero-CDN 1-click Screenshot Copy & per-tab JSON/Markdown export, safe manifest-checked EOS upgrade-check, and GitHub CI/PR/Credits polish."
 supersedes: []
 superseded_by: []

@@ -1,7 +1,7 @@
 ---
 id: EPIC_003_SYN
 title: "Live Kanban Queue-Sync, Pause-Mode Check-Ins & Multi-User Directive Resolution"
-status: active
+status: complete
 scope: "Make live Dashboard Kanban reordering and top-of-queue card additions mechanically respected by running swarms (atomic reorder, queue_rev, fail-closed claim precedence gate), enable Pause-mode human check-in replies without resuming work (board watch), and resolve multi-user directive conflicts deterministically."
 supersedes: []
 superseded_by: []

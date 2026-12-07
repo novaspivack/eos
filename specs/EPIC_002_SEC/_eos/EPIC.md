@@ -1,7 +1,7 @@
 ---
 id: EPIC_002_SEC
 title: "Metaswarm Security Hardening, Multi-User Trust & Device Capacity Guardrails"
-status: active
+status: complete
 scope: "Close P0 local/PR security gaps (importlib allowlist, path containment, CSP/Host, unreserve/lock-order fixes), add prompt-injection fencing & local SHA-256 card execution consent, add stdlib device capacity profiles, and implement multi-user identity/governance with per-user Git-signed orphan board refs."
 supersedes: []
 superseded_by: []

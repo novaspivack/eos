@@ -756,6 +756,38 @@ def run_doctor(
                 details={"cards": forgotten[:15]},
             )
 
+        # 6. Optional legacy done-card evidence SHA-256 backfill notice (DOC-07, info-only)
+        try:
+            import epic as _em_ev
+            import streams as _st_ev
+
+            _cfg_p = root / "eos" / "eos_repo_config.yaml"
+            _unhashed: list[dict[str, Any]] = []
+            _st_ev.scan_repo_stale_evidence(
+                root,
+                config_path=_cfg_p if _cfg_p.is_file() else None,
+                warnings_out=_unhashed,
+                epic_mod=_em_ev,
+            )
+            if _unhashed:
+                _total_paths = sum(len(w.get("paths") or []) for w in _unhashed)
+                _add(
+                    code="DOC-07",
+                    category="unhashed_legacy_evidence",
+                    severity="info",
+                    path="specs/",
+                    summary=(
+                        f"{len(_unhashed)} legacy done card(s) ({_total_paths} evidence path(s)) have no recorded "
+                        f"SHA-256 evidence_hashes yet (everything still works, and new done cards are hashed automatically)."
+                    ),
+                    recommendation=(
+                        "Optional: run `python3 eos/epic.py stale --backfill` to pin SHA-256 hashes on historical done cards."
+                    ),
+                    details={"cards": [w["uid"] for w in _unhashed[:15]], "total_paths": _total_paths},
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
     actionable_count = len(errors) + len(warnings)
