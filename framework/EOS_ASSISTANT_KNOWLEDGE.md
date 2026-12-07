@@ -1,6 +1,6 @@
 # EOS Assistant Knowledge Base
 
-- **EOS Version:** `1.0.3`
+- **EOS Version:** `1.0.4`
 - **Maintainer Rule:** Whenever any EOS feature, CLI command, Dashboard control, or coordination safeguard is added or changed, update this file and keep `EOS Version` synchronized with `framework/eos_version.py` and `CHANGELOG.md`.
 
 ## What EOS Is
@@ -39,7 +39,7 @@
   - `eos/EOS_MANIFEST.json` — shipped file SHA-256 manifest for fork-safe `--upgrade` drift detection.
 - **Operating rules & knowledge:** `eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `eos/EOS_ASSISTANT_KNOWLEDGE.md` (this file).
 
-## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.0.3`)
+## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.0.4`)
 1. **Atomic Card Claiming, Pre-Dispatch Claiming, Precedence Gate & `claim_epoch` (`epic.py claim` / `release`):**
    - Uses POSIX `flock` + compare-and-swap writes on the primary checkout (`git rev-parse --git-common-dir`) so concurrent IDEs or worktrees cannot double-claim cards.
    - **Pre-Dispatch Claim Rule for Swarm Coordinators:** `/swarm` coordinators (and multi-subagent orchestrators) run `epic.py claim <ID>` on the primary checkout *before* dispatching isolated worker branches/worktrees (and `release --status done` on merge) so live locks, `.eos-board/presence.json`, and Dashboard Subway Map trains reflect active work in real time.

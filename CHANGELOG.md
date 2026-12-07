@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.4 — 2026-12-06
+
+Ships **EOS v1.0.4** — complete readability & navigation overhaul across all 29 EOS docs, a copy-pasteable GitHub Actions CI template for consuming repos, and mechanical detection of forgotten/stale open cards (`DOC-06`):
+
+### Added & Improved
+- **Full Documentation Readability, TOC & CLI Verification Pass (`docs/`, `docs/handbooks/`, `QUICKSTART.md`, `SECURITY.md`, `modules/README.md`):**
+  - Overhauled all 29 EOS reference guides and operational handbooks to follow `docs/DOCS_STYLE_GUIDE.md` — adding clickable Tables of Contents, plain-English progressive disclosure for newcomers alongside complete option/flag reference tables for power users, short scannable paragraphs, and copy-ready fenced code blocks.
+  - Verified `1,091` local links, `548` internal/cross-file anchors, and `452` fenced `epic.py` / `~/.eos/bin/eos` CLI commands against live `argparse` (catching and fixing 9 flag-ordering / stale-count / universality defects across 10 docs).
+- **Consumer GitHub Actions CI Workflow Template (`examples/ci/eos-validate.yml`, `examples/ci/README.md`):**
+  - Added a drop-in GitHub Actions workflow template for consuming repos running `epic.py validate --strict`, `epic.py stale --strict`, and `epic.py check-rules --strict` with full Git history (`fetch-depth: 0`) on pull requests and pushes to `main`.
+- **Forgotten / Stale Open Card Detection (`DOC-06` in `framework/eos_doctor.py` & Close-What-You-Ship Rule):**
+  - `epic.py doctor` now scans all repo epics for earlier-stage `todo` cards left open behind completed later stages and `awaiting:` cards untouched for `>=7` days, surfacing them as `DOC-06` (`forgotten_cards`) with exact card IDs and remediation commands.
+  - Added the **Close What You Ship (Zero Forgotten Gate or Out-of-Band Cards)** rule to `instructions/EOS_AGENT_RULES.md` and wired `epic.py doctor --no-global --strict` into `AGENTS.md`'s Release Process Checklist.
+
 ## 1.0.3 — 2026-12-06
 
 Ships **EOS v1.0.3** — cross-repo `sys.executable` Doctor accuracy on Conda/venv repos and clearer Dashboard supply-chain skew guidance:
