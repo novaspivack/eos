@@ -1,5 +1,20 @@
 # Verification
 
+## v1.0.11 verification (Anti-Fake-`done` Hardening: Anti-Laundering `done -> done`, Master-Locked `--skip-skeptic`, `epic.py verify` Receipts & `skeptic.require_evidence_files`)
+
+Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML):
+
+- **Full test suite:** `665 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration).
+  - Adds `8` dedicated regression tests in `tests/test_v1011_anti_fake_done.py` covering:
+    - Anti-laundering on `done -> done` transitions (`epic.py status <ID> done` preserves existing pinned `evidence_hashes` on both edited and deleted evidence files so `stale --strict` continues to exit `1`), plus explicit `--rehash-evidence` and `stale --backfill --rehash` logging `[EVIDENCE REHASHED: ...]` audibly in `## History`.
+    - `--skip-skeptic` auditing on repo-level opt-in (`[SKEPTIC QA SKIPPED]` in `## Comments` + `stderr` warning) and fail-closed refusal (`skip_skeptic_denied` + immediate reopen to `todo`) whenever `skeptic.auto_on_done: true` is locked by Master or Parent Policy (`upstream_locked_true`).
+    - Real command-receipt runner (`epic.py verify <ID> --epic <DIR> -- <CMD...>`) writing tamper-evident `EOS Verification Receipt` logs (`Git HEAD`, command, UTC timestamps, duration, `Status: PASS|FAIL|TIMEOUT`, real `Exit Code`, bounded `STDOUT`/`STDERR`), attaching to `card.evidence:`, pinning SHA-256 on `done`, failing `stale --strict` on tampering, returning non-zero exit codes on failure, and rejecting non-zero receipts in Skeptic QA (`failed_verification_receipt`).
+    - Monotonic `skeptic.require_evidence_files: true` blocking prose-only summaries (`missing_evidence_files`) and accepting fresh hashed local evidence / `epic.py verify` receipts.
+- **Static AST, Lean export sync & strict CLI checks:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, `framework/epic.py doctor --no-global --strict`, and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree checkpoint adapter `worktree.enabled: false`, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.10 verification (Git Worktree Discipline Rules & `DOC-08` Unmerged-Worktree Doctor Guard)
 
 Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML):

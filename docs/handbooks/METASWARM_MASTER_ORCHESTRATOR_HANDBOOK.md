@@ -282,6 +282,7 @@ Long swarm runs can suffer from premature `done` claims when an agent forgets to
 - **Zero open remaining work:** Closed `## Remaining` sections with zero open items or `- [ ]` boxes.
 - **Verification record:** Test or verification run signals in `## History`, `## Key facts`, `## Verification`, or `## Evidence` (or verified fresh `evidence:` files).
 - **Zero unresolved dependencies:** No open `depends_on` blockers.
+- **Real verification receipts & evidence files *(opt-in)*:** Any attached `EOS Verification Receipt` (written by `epic.py verify <ID> --epic <DIR> -- <CMD...>`) recording a non-zero exit code is flagged (`failed_verification_receipt`). When `skeptic.require_evidence_files: true` is configured (monotonically lockable via Master Policy), prose-only summaries without at least one fresh hashed local `evidence:` artifact are rejected (`missing_evidence_files`).
 - **Independent auditor separation *(opt-in)*:** When `skeptic.require_different_agent: true` is configured, flags `self_audit_not_allowed` whenever the skeptic auditor (`--by` / `--skeptic-by`) matches the worker agent that implemented or completed the card (`completed_by` / `agent` / `## History`). Set `skeptic.preferred_model` (or `reviewer_model:` on audit cards) to guide cross-model dispatch.
 
 **When Skeptic QA runs (solo vs. multi-user):**
@@ -289,14 +290,15 @@ Long swarm runs can suffer from premature `done` claims when an agent forgets to
 | Mode / Trigger | Behavior | Configuration / Command |
 | :--- | :--- | :--- |
 | **Default `solo` mode** | Disabled by default (zero overhead); does **not** run automatically on `done` | Pass `--solo` for on-demand audits, or opt in via `skeptic:` config below |
-| **Opt-in automatic on `done` (`solo` or `multi_user`)** | Runs automatically on every `release --status done` / `status done`; reopens defective cards (`SkepticQaError`) when `reopen_on_defect: true` | `skeptic: { auto_on_done: true }` in `eos/eos_repo_config.yaml` (override one-off with `--skip-skeptic`) |
+| **Opt-in automatic on `done` (`solo` or `multi_user`)** | Runs automatically on every `release --status done` / `status done`; reopens defective cards (`SkepticQaError`) when `reopen_on_defect: true` | `skeptic: { auto_on_done: true }` in `eos/eos_repo_config.yaml` (`--skip-skeptic` logs `[SKEPTIC QA SKIPPED]` on repo opt-in, and is **refused fail-closed** when locked in `~/.eos/master_policy.yaml`) |
 | **Explicit CLI / Watchdog / MCP** | Runs on demand across one epic or the entire repo | `epic.py orchestrator skeptic [--solo] [--apply]`, `orchestrator tick [--apply]`, or MCP `eos_skeptic_audit` |
 
 ```yaml
-# Optional solo or multi-user Skeptic QA configuration in eos/eos_repo_config.yaml
+# Optional solo or multi-user Skeptic QA configuration in eos/eos_repo_config.yaml (or ~/.eos/master_policy.yaml)
 skeptic:
   enabled: true
   auto_on_done: true
+  require_evidence_files: true
   require_different_agent: true
   preferred_model: claude-opus
   reopen_on_defect: true

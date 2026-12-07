@@ -1607,6 +1607,7 @@ def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "enabled": None,
         "auto_on_done": False,
         "require_different_agent": False,
+        "require_evidence_files": False,
         "preferred_model": "",
         "reopen_on_defect": True,
         "open_bug_on_defect": True,
@@ -1631,6 +1632,7 @@ def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     for bkey in (
         "auto_on_done",
         "require_different_agent",
+        "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
         "require_acceptance_section",
@@ -1663,6 +1665,7 @@ def validate_skeptic_config(cfg: dict[str, Any] | None) -> list[str]:
         "enabled",
         "auto_on_done",
         "require_different_agent",
+        "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
         "require_acceptance_section",

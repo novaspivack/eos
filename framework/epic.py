@@ -63,6 +63,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -280,7 +281,10 @@ class SkepticQaError(EosError):
     def __init__(self, card_id: str, defects: list[dict[str, Any]], message: str | None = None) -> None:
         self.card_id = card_id
         self.defects = list(defects)
-        summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in self.defects)
+        summary = "; ".join(
+            (f"[{d['code']}] {d['message']}" if d.get("code") and d.get("message") else str(d.get("message") or d.get("code") or ""))
+            for d in self.defects
+        )
         super().__init__(
             message
             or f"Skeptic QA rejected marking {card_id} done ({len(self.defects)} defect(s)): {summary}"
@@ -457,6 +461,7 @@ def backfill_evidence_hashes(
                 if merged == existing:
                     continue
                 added_keys = sorted(k for k in merged if existing.get(k) != merged.get(k))
+                changed_existing = sorted(k for k in merged if k in existing and existing.get(k) != merged.get(k))
                 if not dry_run:
                     text = card.path.read_text(encoding="utf-8")
                     lines = text.split("\n")
@@ -468,6 +473,31 @@ def backfill_evidence_hashes(
                         card.path.name,
                         replace_multiline_keys=frozenset({"evidence_hashes"}),
                     )
+                    if changed_existing:
+                        _fm2, _b2, fm_lines2 = split_front_matter("\n".join(lines))
+                        stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
+                        rehash_entry = (
+                            f"- {stamp} — [EVIDENCE REHASHED via stale --backfill --rehash: "
+                            f"{', '.join(changed_existing)}]."
+                        )
+                        hist_i = next(
+                            (i for i in range(fm_lines2, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)),
+                            None,
+                        )
+                        if hist_i is None:
+                            while lines and not lines[-1].strip():
+                                lines.pop()
+                            lines += ["", "## History", "", rehash_entry, ""]
+                        else:
+                            end_i = next(
+                                (i for i in range(hist_i + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])),
+                                len(lines),
+                            )
+                            last_i = end_i - 1
+                            while last_i > hist_i and not lines[last_i].strip():
+                                last_i -= 1
+                            ins = [rehash_entry] if last_i > hist_i else ["", rehash_entry]
+                            lines[last_i + 1 : last_i + 1] = ins
                     atomic_write_text(card.path, "\n".join(lines), encoding="utf-8")
                 updated_cards.append(
                     {
@@ -611,6 +641,184 @@ def pin_external_snapshot(
         **meta_payload,
         "meta_path": epic_obj.display(meta_path),
         "attached_to_card": attached_to_card,
+    }
+
+
+_VERIFY_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+_VERIFY_MAX_STREAM_CHARS = 65536
+
+
+def run_card_verification(
+    epic_obj: "Epic",
+    card_id: str,
+    argv: list[str],
+    *,
+    timeout: int = 300,
+    receipt_name: str | None = None,
+    agent: str | None = None,
+) -> dict[str, Any]:
+    """Execute a real local verification command, write a hashable receipt log, and attach it to ``card.evidence:``.
+
+    Never uses ``shell=True``. Fails closed by returning the real command exit code (and recording it in
+    ``<epic>/evidence/verify-<CARD_ID>.log``) so prose-only summaries cannot masquerade as verified runs.
+    """
+    import shlex
+
+    cmd = [str(a) for a in (argv or []) if str(a) != ""]
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        raise EosError("verify requires a command after `--`, e.g. `epic.py verify S1-01 --epic <DIR> -- pytest -q`")
+    cpath = epic_obj.work / f"{card_id}.md"
+    if not cpath.is_file():
+        raise EosError(f"no card {card_id} at {epic_obj.display(cpath)}")
+    pre_card = parse_card(cpath)
+    if pre_card.error:
+        raise EosError(f"{cpath.name}: {pre_card.error}")
+
+    ev_dir = (epic_obj.root / "evidence").resolve()
+    if not ev_dir.is_relative_to(epic_obj.root.resolve()):
+        raise PathContainmentError(f"Evidence directory escapes epic root: {ev_dir}")
+    default_fn = f"verify-{card_id}.log"
+    if receipt_name:
+        clean_rn = str(receipt_name).strip()
+        if not _VERIFY_NAME_RE.fullmatch(clean_rn) or ".." in clean_rn:
+            raise EosError(f"Invalid --out receipt filename {receipt_name!r}")
+        filename = clean_rn if clean_rn.endswith(".log") else f"{clean_rn}.log"
+    else:
+        filename = default_fn
+    receipt_path = (ev_dir / filename).resolve()
+    if not receipt_path.is_relative_to(ev_dir):
+        raise PathContainmentError(f"Verification receipt escapes evidence directory: {receipt_path}")
+
+    repo_root = (epic_obj.repo_root or epic_obj.root).resolve()
+    git_head = "unknown"
+    try:
+        hp = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if hp.returncode == 0 and hp.stdout.strip():
+            git_head = hp.stdout.strip()
+    except OSError:
+        pass
+
+    started_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    t0 = time.monotonic()
+    timed_out = False
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=max(1, int(timeout)),
+            check=False,
+        )
+        exit_code = int(proc.returncode)
+        stdout_txt = proc.stdout or ""
+        stderr_txt = proc.stderr or ""
+    except subprocess.TimeoutExpired as exc:
+        timed_out = True
+        exit_code = 124
+        stdout_txt = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr_txt = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+    except FileNotFoundError as exc:
+        raise EosError(f"Verification command executable not found: {cmd[0]!r} ({exc})") from exc
+
+    duration_s = round(max(0.0, time.monotonic() - t0), 3)
+    finished_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    status_label = "PASS" if exit_code == 0 else ("TIMEOUT" if timed_out else "FAIL")
+    cmd_str = shlex.join(cmd)
+
+    if len(stdout_txt) > _VERIFY_MAX_STREAM_CHARS:
+        stdout_txt = "...[truncated head]...\n" + stdout_txt[-_VERIFY_MAX_STREAM_CHARS:]
+    if len(stderr_txt) > _VERIFY_MAX_STREAM_CHARS:
+        stderr_txt = "...[truncated head]...\n" + stderr_txt[-_VERIFY_MAX_STREAM_CHARS:]
+
+    receipt_body = (
+        f"EOS Verification Receipt (v{EOS_VERSION})\n"
+        f"Card: {card_id}\n"
+        f"Epic: {epic_obj.name}\n"
+        f"Agent: {(agent or pre_card.opt('agent') or 'local').strip()}\n"
+        f"Git HEAD: {git_head}\n"
+        f"Command: {cmd_str}\n"
+        f"Status: {status_label}\n"
+        f"Exit Code: {exit_code}\n"
+        f"Started (UTC): {started_utc}\n"
+        f"Finished (UTC): {finished_utc}\n"
+        f"Duration (s): {duration_s}\n"
+        f"\n--- STDOUT ---\n{stdout_txt.rstrip()}\n"
+        f"\n--- STDERR ---\n{stderr_txt.rstrip()}\n"
+    )
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(receipt_path, receipt_body, encoding="utf-8")
+    receipt_sha = hash_evidence_target(receipt_path)
+    rel_receipt = epic_obj.display(receipt_path)
+
+    with epic_lock(epic_obj):
+        card_now = parse_card(cpath)
+        if card_now.error:
+            raise EosError(f"{cpath.name}: {card_now.error}")
+        cur_ev = list(card_now.lst("evidence"))
+        ev_changed = rel_receipt not in cur_ev
+        if ev_changed:
+            cur_ev.append(rel_receipt)
+        text = cpath.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        _fm, _b, fm_lines = split_front_matter(text)
+        fm_updates: dict[str, Any] = {"updated": today_et()}
+        if ev_changed:
+            fm_updates["evidence"] = cur_ev
+        set_front_matter(
+            lines,
+            fm_lines,
+            fm_updates,
+            cpath.name,
+            replace_multiline_keys=frozenset({"evidence"}),
+        )
+        _fm2, _b2, fm_lines2 = split_front_matter("\n".join(lines))
+        stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
+        hist_line = (
+            f"- {stamp} — verified via `{cmd_str}`: {status_label} (exit {exit_code}, {duration_s}s), "
+            f"receipt {rel_receipt} [{receipt_sha[:19]}]."
+        )
+        hist_i = next(
+            (i for i in range(fm_lines2, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)),
+            None,
+        )
+        if hist_i is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            lines += ["", "## History", "", hist_line, ""]
+        else:
+            end_i = next(
+                (i for i in range(hist_i + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])),
+                len(lines),
+            )
+            last_i = end_i - 1
+            while last_i > hist_i and not lines[last_i].strip():
+                last_i -= 1
+            ins = [hist_line] if last_i > hist_i else ["", hist_line]
+            lines[last_i + 1 : last_i + 1] = ins
+        atomic_write_text(cpath, "\n".join(lines), encoding="utf-8")
+
+    return {
+        "ok": exit_code == 0,
+        "card_id": card_id,
+        "epic": epic_obj.name,
+        "command": cmd,
+        "command_display": cmd_str,
+        "status": status_label,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "duration_s": duration_s,
+        "git_head": git_head,
+        "receipt_path": rel_receipt,
+        "sha256": receipt_sha,
     }
 
 
@@ -3220,7 +3428,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          owner_pid: int | None = None,
                          clear_claim_meta: bool = False,
                          priority: int | None = None,
-                         completed_by: str | None = None) -> Path:
+                         completed_by: str | None = None,
+                         rehash_evidence: bool = False) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -3335,14 +3544,31 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         updates["awaiting"] = awaiting.strip().lower()
     if question:
         updates["question"] = question.strip()
+    rehash_note = ""
     if status == "done":
         ev_hashes = compute_card_evidence_hashes(epic, card.lst("evidence"), repo_root=epic.repo_root)
-        if ev_hashes:
-            updates["evidence_hashes"] = ev_hashes
-        elif card.meta.get("evidence_hashes") is not None:
-            updates["evidence_hashes"] = None
+        existing_hashes = card.evidence_hashes
+        if old == "done" and existing_hashes:
+            if rehash_evidence:
+                changed_refs = sorted(
+                    k for k in existing_hashes if existing_hashes.get(k) != ev_hashes.get(k)
+                )
+                updates["evidence_hashes"] = ev_hashes if ev_hashes else None
+                if changed_refs:
+                    rehash_note = f"; [EVIDENCE REHASHED: {', '.join(changed_refs)}]"
+            else:
+                # Never silently launder existing evidence_hashes on a done -> done update;
+                # preserve all previously pinned digests and only add hashes for newly attached refs.
+                preserved = {**ev_hashes, **existing_hashes}
+                if preserved != existing_hashes:
+                    updates["evidence_hashes"] = preserved
+        else:
+            if ev_hashes:
+                updates["evidence_hashes"] = ev_hashes
+            elif card.meta.get("evidence_hashes") is not None:
+                updates["evidence_hashes"] = None
         eff_completed_by = (completed_by or agent or card.opt("agent") or "").strip() or None
-        if eff_completed_by:
+        if eff_completed_by and (old != "done" or not card.opt("completed_by")):
             updates["completed_by"] = eff_completed_by
     elif old == "done" and status in ("todo", "in_progress"):
         if card.meta.get("evidence_hashes") is not None:
@@ -3375,7 +3601,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         old_wt, old_br = card.opt("worktree"), card.opt("branch")
         detail = " ".join(x for x in (f"worktree {old_wt}" if old_wt else "", f"branch {old_br}" if old_br else "") if x)
         change += f"; cleared {detail}" if detail else "; cleared worktree and branch (none were recorded)"
-    change += guard_note
+    change += guard_note + rehash_note
     entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {change}. {note.strip()}"
     hist = next((i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), None)
     if hist is None:
@@ -3402,17 +3628,56 @@ def _maybe_run_auto_skeptic_on_done(
     skip_skeptic: bool = False,
 ) -> dict[str, Any] | None:
     """Run opt-in Skeptic QA after a card transitions to ``done`` (runs outside ``epic_lock``)."""
-    if skip_skeptic:
-        return None
     repo_root = epic.repo_root or epic.root
     try:
         repo_cfg = _effective_repo_config(repo_root)
     except Exception:
         return None
-    sk_cfg = eos_config.load_skeptic_config(repo_cfg)
+    import eos_orchestrator as _eos_orch
+
+    pol = _eos_orch.effective_policy(repo_root, project_cfg=repo_cfg)
+    sk_cfg = pol.get("skeptic") or eos_config.load_skeptic_config(repo_cfg)
     if not sk_cfg.get("auto_on_done", False):
         return None
-    import eos_orchestrator as _eos_orch
+
+    if skip_skeptic:
+        upstream_locked = set(pol.get("upstream_locked_true") or [])
+        if "skeptic.auto_on_done" in upstream_locked:
+            # Master/Parent Policy locked auto_on_done: refuse silent bypass and reopen fail-closed.
+            with epic_lock(epic):
+                _set_status_unlocked(
+                    epic,
+                    card_id,
+                    "todo",
+                    note="[Skeptic QA refused --skip-skeptic: skeptic.auto_on_done is locked by Master/Parent Policy]",
+                    clear_agent=True,
+                )
+            raise SkepticQaError(
+                card_id,
+                [
+                    {
+                        "code": "skip_skeptic_denied",
+                        "severity": "high",
+                        "message": (
+                            f"Cannot bypass Skeptic QA on {card_id} via --skip-skeptic: "
+                            "skeptic.auto_on_done is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
+                        ),
+                    }
+                ],
+            )
+        # Repo-level opt-in: allow audited escape but NEVER silently — record a visible comment & stderr warning.
+        actor = (skeptic_by or "local-cli").strip() or "local-cli"
+        add_card_comment_epic(
+            epic,
+            card_id,
+            author=actor,
+            message="[SKEPTIC QA SKIPPED] Card marked done with --skip-skeptic while skeptic.auto_on_done is enabled; requires manual/skeptic review.",
+        )
+        print(
+            f"WARN: Skeptic QA bypassed on {card_id} via --skip-skeptic (logged to card Comments for review).",
+            file=sys.stderr,
+        )
+        return None
 
     res = _eos_orch.skeptic_audit_card(
         repo_root,
@@ -3439,7 +3704,8 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                clear_agent: bool = False, clear_worktree: bool = False, reopen: bool = False,
                accept_worktree: str | None = None, session_tool: str | None = None,
                session_id: str | None = None, chat_title: str | None = None,
-               skeptic_by: str | None = None, skip_skeptic: bool = False) -> Path:
+               skeptic_by: str | None = None, skip_skeptic: bool = False,
+               rehash_evidence: bool = False) -> Path:
     """Set a card's status under ``epic_lock`` and append a History line."""
     with epic_lock(epic):
         updated_path = _set_status_unlocked(
@@ -3447,7 +3713,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
             started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
             reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
-            session_id=session_id, chat_title=chat_title,
+            session_id=session_id, chat_title=chat_title, rehash_evidence=rehash_evidence,
         )
     if status == "done":
         _maybe_run_auto_skeptic_on_done(epic, card_id, skeptic_by=skeptic_by, skip_skeptic=skip_skeptic)
@@ -8253,10 +8519,41 @@ def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
     return found
 
 
+class _EosArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser that cleanly splits ``-- <cmd...>`` for ``epic.py verify`` even when flags follow ``id``."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        raw = list(sys.argv[1:] if args is None else args)
+        if "--" in raw:
+            sep = raw.index("--")
+            before = raw[:sep]
+            # Find the subcommand token (skipping top-level --repo <val> or --version)
+            subcmd = None
+            i = 0
+            while i < len(before):
+                tok = before[i]
+                if tok == "--repo":
+                    i += 2
+                    continue
+                if tok.startswith("--repo="):
+                    i += 1
+                    continue
+                if tok.startswith("-"):
+                    i += 1
+                    continue
+                subcmd = tok
+                break
+            if subcmd == "verify":
+                ns, extras = super().parse_known_args(before, namespace)
+                ns.verify_cmd = raw[sep + 1 :]
+                return ns, extras
+        return super().parse_known_args(raw, namespace)
+
+
 def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
-    p = argparse.ArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
+    p = _EosArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
     p.add_argument("--version", action="version", version=f"EOS {EOS_VERSION}")
     p.add_argument("--repo", dest="top_repo", type=Path, default=None, help="optional repository root (usable before subcommand, e.g. `eos --repo <path> <cmd>`)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -8297,6 +8594,14 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     snap.add_argument("--format", dest="snap_format", default="raw", choices=("raw", "json", "text", "md"), help="normalization format (default: raw; json pretty-prints with sorted keys; md wraps in a Markdown section)")
     snap.add_argument("--card", default=None, help="optional card ID to attach the snapshot path to in evidence:")
     snap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ver = sub.add_parser("verify", parents=[common], help="run a local verification command, capture a tamper-evident receipt log in <epic>/evidence/, attach it to evidence:, and exit with the command's exit code")
+    ver.add_argument("id", help="card ID to verify")
+    ver.add_argument("--timeout", type=int, default=300, help="command timeout in seconds (default: 300)")
+    ver.add_argument("--out", dest="receipt_out", default=None, help="optional receipt filename under <epic>/evidence/ (default: verify-<ID>.log)")
+    ver.add_argument("--agent", default=None, help="optional agent identifier recorded in the receipt")
+    ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON receipt summary")
+    ver.add_argument("verify_cmd", nargs="*", help="verification command after `--` (e.g. `-- pytest -q tests/test_auth.py`)")
 
     st = sub.add_parser("state", parents=[common], help="regenerate the mechanical sections of STATE.md between the eos:auto markers")
     st.add_argument("--print", dest="print_only", action="store_true", help="print the generated section instead of writing STATE.md")
@@ -8375,7 +8680,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     s.add_argument("--skeptic-by", dest="skeptic_by", default=None,
                    help="independent skeptic auditor ID when skeptic.auto_on_done + skeptic.require_different_agent are enabled")
     s.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true",
-                   help="skip opt-in skeptic.auto_on_done check for this status update")
+                   help="bypass repo-level skeptic.auto_on_done (logged loudly to card Comments; denied if locked by Master Policy)")
+    s.add_argument("--rehash-evidence", dest="rehash_evidence", action="store_true",
+                   help="done -> done only: explicitly refresh recorded evidence_hashes (logged audibly as [EVIDENCE REHASHED] in History)")
 
     ag = sub.add_parser("agents", parents=[common], help="list every agent id that worked a card (from its History, append-only, plus the current agent)")
     ag.add_argument("id")
@@ -10752,6 +11059,23 @@ def main(argv: list[str] | None = None) -> int:
                 att = f" (attached to {snap_res['attached_to_card']})" if snap_res.get("attached_to_card") else ""
                 print(f"snapshot {state_tag}: {snap_res['artifact_path']} [{snap_res['sha256'][:19]}]{att}")
             return 0
+        if args.cmd == "verify":
+            vres = run_card_verification(
+                epic,
+                args.id,
+                args.verify_cmd,
+                timeout=args.timeout,
+                receipt_name=args.receipt_out,
+                agent=args.agent,
+            )
+            if args.as_json:
+                print(json.dumps(vres, indent=2))
+            else:
+                print(
+                    f"verify {vres['card_id']}: {vres['status']} (exit {vres['exit_code']}, {vres['duration_s']}s) -> "
+                    f"{vres['receipt_path']} [{vres['sha256'][:19]}]"
+                )
+            return 0 if vres["exit_code"] == 0 else int(vres["exit_code"])
         if args.cmd == "release":
             path = release_card(
                 epic,
@@ -10782,7 +11106,8 @@ def main(argv: list[str] | None = None) -> int:
                               args.awaiting, args.question, args.clear_awaiting, args.started,
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
                               session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title,
-                              skeptic_by=args.skeptic_by, skip_skeptic=bool(args.skip_skeptic))
+                              skeptic_by=args.skeptic_by, skip_skeptic=bool(args.skip_skeptic),
+                              rehash_evidence=bool(args.rehash_evidence))
             print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
             return 0
         if args.cmd == "comment":

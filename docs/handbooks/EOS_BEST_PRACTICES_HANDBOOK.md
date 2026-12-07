@@ -132,7 +132,7 @@ Weak acceptance criteria produce weak verification. Replace vague prose with **v
 | "Dashboard UI looks good." | "`epic.py site build` renders zero console errors; live `1440x900` screenshot inspected with no clipped controls or horizontal overflow." |
 | "Update docs when done." | "`docs/USER_GUIDE.md` and `README.md` document the new `--strict` flag; `python3 scripts/check_eos_invariants.py` exits `0`." |
 
-Always list the exact test, doc, or artifact paths in the card's `evidence:` YAML array. When the card transitions to `done`, EOS automatically records each local evidence file or directory's SHA-256 digest in `evidence_hashes:` so `epic.py stale --strict` catches both deletions and later content edits (use `epic.py stale --backfill` for legacy `done` cards, and `epic.py snapshot` to pin external API/DB/model outputs as hash-tracked repo artifacts).
+Always list the exact test, doc, or artifact paths in the card's `evidence:` YAML array — or run `epic.py verify <ID> --epic <DIR> -- <CMD...>` to capture a real command receipt log (`Git HEAD`, real exit code, stdout/stderr) under `<epic>/evidence/` and attach it automatically. When the card transitions to `done`, EOS records each local evidence file or directory's SHA-256 digest in `evidence_hashes:` so `epic.py stale --strict` catches both deletions and later content edits, and re-running `status <ID> done` preserves existing pinned hashes instead of silently renewing them (explicit `--rehash-evidence` or `stale --backfill --rehash` is logged audibly in `## History`; use `epic.py snapshot` to pin external API/DB/model outputs as hash-tracked repo artifacts).
 
 [↑ Back to Top](#table-of-contents)
 

@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.0.10`)
+# EOS Quick Start (2 Minutes — `v1.0.11`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 
@@ -387,8 +387,9 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, SHA-256 evidence freshness, legacy hash backfill, external snapshots & rule linter
+# Strict epic validation, command receipts, SHA-256 evidence freshness, backfill, external snapshots & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py stale --strict
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01

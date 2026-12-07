@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.11 — 2026-12-07
+
+Ships **EOS v1.0.11** — closes three "fake `done`" loopholes so an agent can neither silently re-pin tampered evidence, quietly skip Skeptic QA, nor pass off a prose-only summary as a verified run:
+
+### Security & Verification Hardening
+- **Block Silent `done -> done` Hash Laundering (`framework/epic.py`):**
+  - Re-running `epic.py status <ID> done` on a card that is already `done` now **preserves** all existing pinned `evidence_hashes` (and `completed_by`) instead of silently overwriting them — so editing or deleting an evidence file and re-marking the card `done` still fails `epic.py stale --strict` (exit `1`).
+  - Deliberately refreshing pinned hashes on an already-`done` card now requires explicit `--rehash-evidence` (or `epic.py stale --backfill --rehash`), and both append an audible `[EVIDENCE REHASHED: ...]` entry to `## History`.
+- **Lock `--skip-skeptic` Against Silent Bypass (`framework/epic.py`, `framework/eos_orchestrator.py`):**
+  - When `skeptic.auto_on_done: true` is locked upstream by Master Policy (`~/.eos/master_policy.yaml`) or a Parent Policy (`upstream_locked_true`), passing `--skip-skeptic` is **refused fail-closed**: the card is immediately reopened to `todo` and `SkepticQaError` (`[skip_skeptic_denied]`) is raised.
+  - When `skeptic.auto_on_done: true` is configured only at the repo level, `--skip-skeptic` remains an audited escape hatch — never silent — appending a visible `[SKEPTIC QA SKIPPED]` comment to `## Comments` and printing a `WARN:` notice to `stderr`.
+- **Real Command-Receipt Runner (`epic.py verify`) & `skeptic.require_evidence_files` (`framework/epic.py`, `framework/eos_config.py`, `framework/eos_orchestrator.py`):**
+  - Added `epic.py verify <ID> --epic <DIR> [--timeout <SEC>] [--out <NAME>] [--agent <ID>] [--json] -- <CMD...>` (strict `shell=False` execution, path-contained under `<epic>/evidence/`). Captures `Git HEAD`, exact command, UTC timestamps, duration, `Status: PASS|FAIL|TIMEOUT`, real `Exit Code`, and bounded `STDOUT`/`STDERR` tails into `<epic>/evidence/verify-<ID>.log`, attaches the receipt to `card.evidence:`, logs it in `## History`, and returns the command's real exit code.
+  - Added monotonic `skeptic.require_evidence_files: true` *(default `false`, lockable via Master Policy)* so Skeptic QA rejects prose-only summaries lacking a real fresh hashed local `evidence:` artifact (`[missing_evidence_files]`).
+  - Skeptic QA now also inspects any attached `EOS Verification Receipt` `.log` file and rejects non-zero exit codes (`[failed_verification_receipt]`).
+  - Added `tests/test_v1011_anti_fake_done.py` covering anti-laundering on edited and deleted evidence, auditable `--rehash-evidence` & `stale --backfill --rehash`, Master-locked `--skip-skeptic` refusal vs. audited repo-level skip, `skeptic.require_evidence_files` monotonicity, and passing/failing `epic.py verify` receipts.
+
 ## 1.0.10 — 2026-12-07
 
 Ships **EOS v1.0.10** — adds explicit, model-proof **Git Worktree Discipline** to EOS's shipped agent rules and adds **`DOC-08`** in `epic.py doctor` to catch unmerged or dirty linked worktrees lying around:

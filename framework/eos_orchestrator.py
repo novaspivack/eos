@@ -149,6 +149,7 @@ DEFAULT_SKEPTIC_CONFIG: dict[str, Any] = {
     "enabled": False,
     "auto_on_done": False,
     "require_different_agent": False,
+    "require_evidence_files": False,
     "preferred_model": "",
     "reopen_on_defect": True,
     "open_bug_on_defect": True,
@@ -656,13 +657,21 @@ def _effective_policy_impl(
         "enabled",
         "auto_on_done",
         "require_different_agent",
+        "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
         "require_acceptance_section",
         "require_test_run_record",
         "require_fresh_evidence",
     )
-    _SKEPTIC_TOGGLE_KEYS = ("enabled", "auto_on_done", "require_different_agent", "reopen_on_defect", "open_bug_on_defect")
+    _SKEPTIC_TOGGLE_KEYS = (
+        "enabled",
+        "auto_on_done",
+        "require_different_agent",
+        "require_evidence_files",
+        "reopen_on_defect",
+        "open_bug_on_defect",
+    )
 
     def _merge_skeptic_layer(
         layer_name: str,
@@ -730,6 +739,7 @@ def _effective_policy_impl(
         )
     elif parent_raw:
         _merge_skeptic_layer("parent", parent_raw.get("skeptic"))
+    upstream_locked_true = sorted(locked_true)
     _merge_skeptic_layer("project", proj_orch.get("skeptic"))
 
     master_handle = str(master_raw.get("root_human_handle") or "").strip()
@@ -775,6 +785,8 @@ def _effective_policy_impl(
         "authority_matrix": matrix,
         "circuit_breaker": cb,
         "skeptic": skeptic,
+        "locked_true": sorted(locked_true),
+        "upstream_locked_true": upstream_locked_true,
         "clamped_overrides": clamps,
     }
     meta = {
@@ -1236,15 +1248,38 @@ def _audit_single_done_card(
                     }
                 )
 
-    # 4. Fresh non-stale evidence
+    # 4. Fresh non-stale evidence & verification receipt inspection
     ev_list = card.lst("evidence")
     missing_ev: list[str] = []
+    present_local_ev: list[tuple[str, Path]] = []
     for raw_ev in ev_list:
         cand = epic_mod.parse_evidence_ref(raw_ev)
         if not cand:
             continue
-        if epic_mod.resolve_evidence_path(ep, cand, repo_root=Path(repo_root)) is None:
+        res_p = epic_mod.resolve_evidence_path(ep, cand, repo_root=Path(repo_root))
+        if res_p is None:
             missing_ev.append(cand)
+        else:
+            present_local_ev.append((cand, res_p))
+            # Inspect EOS verification receipt files for non-zero exit codes
+            if res_p.is_file() and res_p.suffix == ".log":
+                try:
+                    head_txt = res_p.read_text(encoding="utf-8", errors="replace")[:1024]
+                    if head_txt.startswith("EOS Verification Receipt"):
+                        m_rc = re.search(r"(?m)^Exit Code:\s*(-?\d+)\s*$", head_txt)
+                        if m_rc and int(m_rc.group(1)) != 0:
+                            defects.append(
+                                {
+                                    "code": "failed_verification_receipt",
+                                    "severity": "high",
+                                    "message": (
+                                        f"Verification receipt {cand} recorded non-zero exit code "
+                                        f"{m_rc.group(1)}; re-run verification until it exits 0."
+                                    ),
+                                }
+                            )
+                except OSError:
+                    pass
     if missing_ev:
         defects.append(
             {
@@ -1261,6 +1296,21 @@ def _audit_single_done_card(
                 "message": f"Evidence for {uid} is flagged stale by repository SHA-256 content/path audit.",
             }
         )
+    if sk_cfg.get("require_evidence_files", False):
+        ev_hashes_map = card.evidence_hashes
+        has_hashed_local = any(cand in ev_hashes_map for cand, _p in present_local_ev)
+        if not present_local_ev or not has_hashed_local or uid in stale_uids:
+            defects.append(
+                {
+                    "code": "missing_evidence_files",
+                    "severity": "high",
+                    "message": (
+                        f"Card {card.id} has no fresh hashed local evidence artifact on disk "
+                        f"(skeptic.require_evidence_files is true); prose summaries alone are insufficient — "
+                        f"attach real evidence or run `epic.py verify {card.id} --epic {ep.display(ep.root)} -- <cmd>`."
+                    ),
+                }
+            )
 
     # 5. Recorded test run / verification signal (or valid non-missing evidence)
     has_fresh_declared_ev = bool(ev_list) and not missing_ev and uid not in stale_uids

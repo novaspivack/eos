@@ -12,7 +12,8 @@
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in `v1.0.10`**
+> **What's New in `v1.0.11`**
+> - **Tamper-Evident "Done" Hardening & Command Verification Receipts ([`v1.0.11`](CHANGELOG.md#1011--2026-12-07)):** Closes three subtle "fake done" loopholes — re-marking an already-`done` card can no longer silently re-pin modified evidence hashes (explicit re-hashing is logged audibly in History), `--skip-skeptic` can no longer silently bypass Skeptic QA (refused fail-closed when Master Policy locks it; loudly audited in card Comments when repo-level), and the new **`epic.py verify`** command runs real test/build commands and pins their exit code and output as hash-tracked receipts (pairable with `skeptic.require_evidence_files: true` to block prose-only summaries).
 > - **Git Worktree Discipline Rules & Unmerged-Worktree Doctor Guard ([`v1.0.10`](CHANGELOG.md#1010--2026-12-07)):** Added an explicit 5-step **Git Worktree Discipline** section to `EOS_AGENT_RULES.md` and `AGENTS.example.md` so any coding model knows exactly when and how to use `git worktree` safely without leaving unmerged checkpoints behind — backed by a new `epic.py doctor` check (`DOC-08`) that automatically flags any linked worktree with unmerged commits or uncommitted changes lying around.
 > - **True SHA-256 Card Evidence Hashing, Solo Skeptic QA & External Input Snapshots ([`v1.0.9`](CHANGELOG.md#109--2026-12-07)):** Marking a card `done` now records SHA-256 hashes of every local `evidence:` file or directory so `epic.py stale --strict` catches post-completion edits as well as deletions (with `stale --backfill` for legacy cards), **Skeptic QA** now supports solo on-demand runs (`--solo`), opt-in automatic checks on `done` (`skeptic.auto_on_done: true`), and independent-agent enforcement (`skeptic.require_different_agent: true`), and the new **`epic.py snapshot`** helper pins external API, database, or model outputs into the repo as hash-tracked evidence.
 > - **Present-First Dashboard, Kanban `Recently Added` & Custom Streams, and Floating EOS Chat ([`v1.0.8`](CHANGELOG.md#108--2026-12-07)):** Every Dashboard view now auto-follows your live active or newest epic with accurate timezone recency and a 1-click **Jump to Now** scroll control, **Kanban** adds a newest-first **Recently Added** lane alongside **+ New Stream** / safe **Delete & Reassign** stream management (with built-in streams protected as Hide-only), overflowing card pills truncate cleanly with tooltips, and a floating **EOS Chat** button stays docked without hiding any content or controls.
@@ -654,8 +655,9 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, SHA-256 evidence freshness, legacy hash backfill, external snapshots & rule linter
+# Strict epic validation, command receipts, SHA-256 evidence freshness, backfill, external snapshots & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py stale --strict
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
