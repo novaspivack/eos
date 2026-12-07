@@ -1,5 +1,15 @@
 # Verification
 
+## v1.0.7 verification (Agent-First 1-Prompt Quick Start, CLI Cheat Sheet & Tool-Agnostic `/swarm` Handling Rule)
+
+Verified 2026-12-07 on macOS (Python 3.12.16, PyYAML, pytest):
+
+- **Full test suite (Python 3.12.16):** `634 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration). Verified `instructions/GET_STARTED_PROMPT.md`, synced `instructions/ADOPT_EXISTING_REPO_PROMPT.md`, tool-agnostic `/swarm` rule in `instructions/EOS_AGENT_RULES.md`, and every fenced `epic.py` / `~/.eos/bin/eos` command, blueprint `--var`, TOC entry, relative link, and `#anchor` across `README.md`, `QUICKSTART.md`, and core docs via `tests/test_readme_and_quickstart.py`.
+- **Static AST, hygiene, Lean export sync & strict validation:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree integration, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.6 verification (`Recent Epic` Navigation, Epics Status Filter Pills, Persistent Kanban Column Manager & Plain-English Chat UX)
 
 Verified 2026-12-06 on macOS (Python 3.12.16, PyYAML, pytest, Node.js):

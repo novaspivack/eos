@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.0.6`)
+# EOS Quick Start (2 Minutes — `v1.0.7`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 
@@ -6,18 +6,107 @@ Get **EOS (Epic Operating System)** running in your Git repository in under two 
 
 ## Table of Contents
 
-1. [Try the Bundled Showcase Locally](#1-try-the-bundled-showcase-locally)
-2. [Install EOS Into Your Own Project](#2-install-eos-into-your-own-project)
+1. [Option A: Automated Setup With Your Coding Agent (Recommended)](#1-option-a-automated-setup-with-your-coding-agent-recommended)
+2. [Option B: Manual Setup & Install Options](#2-option-b-manual-setup--install-options)
 3. [Core Day-1 Workflow](#3-core-day-1-workflow)
-4. [Safe Upgrades & Existing-Repo Onboarding](#4-safe-upgrades--existing-repo-onboarding)
+4. [Try the Bundled Showcase & Safe Upgrades](#4-try-the-bundled-showcase--safe-upgrades)
 5. [Quick-Start Runbooks (All 7 Major Workflows)](#5-quick-start-runbooks-all-7-major-workflows)
 6. [CLI Cheat Sheet](#6-cli-cheat-sheet)
 
 ---
 
-## 1. Try the Bundled Showcase Locally
+## 1. Option A: Automated Setup With Your Coding Agent (Recommended)
 
-Before changing your own repository, you can run EOS's test suite and explore the synthetic 16-epic **Demo Project** directly inside the EOS checkout. The local Dashboard binds strictly to loopback (`127.0.0.1`) and stays read-only by default.
+The fastest way to set up EOS — whether you are starting a **new project**, adopting an **existing repository**, or **upgrading** an existing install — is to let your coding agent handle the setup for you.
+
+Open **any** AI coding agent (**Antigravity, Claude Code, Codex, Grok Build (formerly Cursor), Windsurf, or Gemini CLI**) inside your Git repository and paste the prompt below (full standalone file: **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**):
+
+```markdown
+Set up (or verify/upgrade) EOS (Epic Operating System) in this repository.
+1. Locate my local EOS checkout (or ask me where to clone https://github.com/novaspivack/eos.git first), then read EOS's README.md, QUICKSTART.md, docs/INSTALLATION.md, and instructions/EOS_AGENT_RULES.md (plus instructions/ADOPT_EXISTING_REPO_PROMPT.md if this is an existing repo).
+2. Phase 1 (Read-Only Inspect & Conflict Audit — DO NOT EDIT FILES YET): Check git status, whether eos/ is already installed, whether this is a new or existing repo (scan code, README/ROADMAP/PRDs/RFCs/Issues, and AGENTS.md/CLAUDE.md/.cursor/rules/), whether optional modules (experiments, lean, ops, releases, theory) fit, and run EOS's rule-conflict linter (`check-rules`) and `doctor` (if installed) to catch any rule conflicts, competing trackers, or setup issues.
+3. Phase 2 (Propose Plan & Ask Approval — STOP HERE): Recommend the right install mode (plain install vs. --with-starter vs. --upgrade, any --with-module flags, and optional global ~/.eos/bin/eos), show the .gitignore additions and agent-rule wiring, list every rule conflict or issue found with your recommended fix, and propose either a non-destructive existing-repo adoption map (1–3 focused epics for active/planned work only; never rename existing docs) OR a first epic/spec plan for a new repo (offering a Crucible review for high-stakes designs). Wait for my explicit approval.
+4. Phase 3 (Execute & Verify After Approval): Run install.py, update .gitignore (`doctor --fix-gitignore`), configure eos/eos_repo_config.yaml, wire agent rules and resolve approved conflicts, scaffold approved epics/cards, verify `checkpoint`, `validate --strict`, `stale --strict`, `check-rules --strict`, and `doctor`, and print my exact Dashboard launch command.
+5. Phase 4 (Next-Steps Menu): Finish with a numbered menu offering: (1) How to write an epic/spec and use EOS day-to-day in this repo, (2) Suggest the next epic or spec to work on, (3) Explain how EOS works, or (4) Ask any questions / start building.
+```
+
+Your agent audits rule conflicts and setup issues before changing a single file, asks for your approval, verifies everything cleanly, and ends with an interactive 4-option menu so you can start working right away.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 2. Option B: Manual Setup & Install Options
+
+Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_RULES.md`, `EPIC_DEVELOPMENT_DISCIPLINE.md`), templates, blueprints, and Dashboard assets without ever overwriting your existing `AGENTS.md` or copying EOS's own `specs/` or `examples/`:
+
+| Install Command | What It Installs | Best For |
+| :--- | :--- | :--- |
+| Plain install (`--destination <repo>`) | Full EOS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
+| Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
+| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `lean`, `ops`, `releases`, `theory` | Specialized research, proof, release, or CRM workflows |
+| Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
+
+```sh
+# Plain install — full EOS runtime, no sample epic (recommended for existing repos)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+
+# Starter install — full EOS runtime + 4-card onboarding example epic (specs/EPIC_000_EOS)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# Optional domain modules (repeatable)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+
+# Optional Global Trusted CLI (~/.eos/bin/eos) for Portfolio mode & external repo verification
+python3 /path/to/eos/scripts/install_global.py
+```
+
+Add EOS's local generated directories and lockfiles to your repository's `.gitignore` (or run `python3 eos/epic.py doctor --fix-gitignore`) so ephemeral board state never pollutes commits:
+
+```gitignore
+.eos-site/
+.eos-chat/
+.eos-board/
+.eos-local/
+**/.eos.lock
+eos/eos_local_streams.yaml
+```
+
+Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.md` and merge `AGENTS.eos.example.md` into your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`), then run `python3 eos/epic.py check-rules --strict` to verify zero rule conflicts. See the [Installation Guide](docs/INSTALLATION.md) for full configuration details.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Core Day-1 Workflow
+
+You don't need to type low-level `claim`, `comment`, or `release` commands by hand — your coding agents run those automatically once `EOS_AGENT_RULES.md` is wired into your tool. A human's real Day-1 loop is just four steps:
+
+1. **Install EOS & wire your agent rules:** Use **Option A (1 Prompt)** above, or run the manual installer in Section 2, add the `.gitignore` lines, and point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`.
+2. **Adopt an existing repo — or plan a new project with your agent:**
+   - **Existing repository:** Paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it reads your existing PRDs, roadmap, and codebase and organizes active work into EOS epics cleanly without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+   - **New project:** Describe what you are building and have your coding agent write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist architecture/security review) or EOS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
+3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode via `~/.eos/bin/eos` after running `scripts/install_global.py`) to review your plan, drag-prioritize the Kanban queue, and approve open decisions:
+
+```sh
+# Single repository Dashboard (loopback 127.0.0.1 only)
+python3 eos/epic.py site serve --writable --port 8765
+
+# Multi-Repo Portfolio Dashboard (requires scripts/install_global.py)
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+```
+
+4. **Start your coding agent or parallel agents:** Tell your coding agent — or start a parallel multi-agent task (such as Claude Code / Codex / Cursor subagents, Antigravity `/swarm`, or a multi-IDE Metaswarm) — to execute ready work from `specs/EOS_HOME.md`. Your agents automatically claim cards, declare file scopes, post board updates, hash evidence, and run strict validation behind the scenes.
+
+Want to inspect the exact CLI commands your agents run — or invoke power-user controls directly? Jump to **[6. CLI Cheat Sheet](#6-cli-cheat-sheet)** below, or read the [User Guide](docs/USER_GUIDE.md) and [EOS Vocabulary](docs/VOCABULARY.md).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Try the Bundled Showcase & Safe Upgrades
+
+Before changing your own repository, you can run EOS's test suite and explore the synthetic 16-epic **Demo Project** directly inside your EOS checkout. The local Dashboard binds strictly to loopback (`127.0.0.1`) and stays read-only by default:
 
 ```sh
 # 1. Create a virtual environment and run the offline test suite
@@ -36,71 +125,11 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 Adding `--writable` unlocks drag-to-prioritize Kanban ordering, universal card actions, and claimed-card immutability locks (`HTTP 409`). For a click-by-click tour plus the 30-second multi-IDE Collision Lab, see the [Demo Project & Collision Lab Handbook](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 2. Install EOS Into Your Own Project
-
-The installer copies EOS's zero-dependency runtime (`eos/`) into your repository without ever overwriting your existing `AGENTS.md` or copying EOS's own `specs/` or `examples/`. Passing `--with-starter` scaffolds a 4-card onboarding epic (`specs/EPIC_000_EOS`) and a short front-door index (`specs/EOS_HOME.md`) so your Kanban board and DAG work immediately.
-
-```sh
-# Install EOS runtime + 4-card onboarding starter epic into your repository
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
-```
-
-Add EOS's local generated directories and lockfiles to your repository's `.gitignore` so ephemeral board state never pollutes commits:
-
-```gitignore
-.eos-site/
-.eos-chat/
-.eos-board/
-.eos-local/
-**/.eos.lock
-eos/eos_local_streams.yaml
-```
-
-Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.md` and merge `AGENTS.eos.example.md` into your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`). See the [Installation Guide](docs/INSTALLATION.md) for full details on configuration and rule wiring.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 3. Core Day-1 Workflow
-
-You don't need to type low-level `claim`, `comment`, or `release` commands by hand — your coding agents run those automatically once `EOS_AGENT_RULES.md` is wired into your tool. A human's real Day-1 loop is just four steps:
-
-1. **Install EOS & wire your agent rules:** Run the installer in Section 2 above, add the `.gitignore` lines, and point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`.
-2. **Adopt an existing repo — or plan a new project with your agent:**
-   - **Existing repository:** Paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it reads your existing PRDs, roadmap, and codebase and organizes active work into EOS epics cleanly without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
-   - **New project:** Describe what you are building and have your coding agent write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist architecture/security review) or EOS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
-3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode across several repos) to review your plan, drag-prioritize the Kanban queue, and approve open decisions:
-
-```sh
-# Single repository Dashboard (loopback 127.0.0.1 only)
-python3 eos/epic.py site serve --writable --port 8765
-
-# Or switch across multiple local repositories in one Multi-Repo Portfolio Dashboard
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
-```
-
-4. **Start your coding agent or swarm:** Tell your agent (or launch a `/swarm` / multi-IDE Metaswarm) to execute ready work from `specs/EOS_HOME.md`. Your agents automatically claim cards, declare file scopes, post board updates, hash evidence, and run strict validation behind the scenes.
-
-Want to inspect the exact CLI commands your agents run — or invoke power-user controls directly? Jump to **[6. CLI Cheat Sheet](#6-cli-cheat-sheet)** below, or read the [User Guide](docs/USER_GUIDE.md) and [EOS Vocabulary](docs/VOCABULARY.md).
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 4. Safe Upgrades & Existing-Repo Onboarding
-
-You can adopt EOS in a mature codebase without renaming existing PRDs, RFCs, ADRs, or `ROADMAP.md` files. After running a plain install, paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it maps active work into EOS epics cleanly ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
-
 To upgrade an existing installation during a quiet window (when no agent is actively mutating `_eos/`), run the upgrader:
 
 ```sh
 # Safely upgrade framework code, assets, and rules while preserving repo state
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
 ```
 
 The upgrader verifies `eos/EOS_MANIFEST.json` against local modifications and active `in_progress` claims (blocking unsafe overwrites unless `--force` is passed) and runs the read-only **Post-Upgrade Doctor** automatically.

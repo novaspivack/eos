@@ -2,6 +2,8 @@
 
 Already have a working repository with PRDs, RFCs, ADRs, `ROADMAP.md`, `TODO.md`, GitHub Issues, or scattered design notes — and **no** EOS epics yet?
 
+> **Want your coding agent to handle installing *and* adopting EOS in one shot?** Use the universal prompt in **[instructions/GET_STARTED_PROMPT.md](GET_STARTED_PROMPT.md)** instead. Use this prompt if you have already run `install.py` and want the focused existing-repo adoption flow.
+
 1. First, install EOS into your Git repository:
    ```sh
    python /path/to/eos/scripts/install.py --destination /path/to/your-repo
@@ -50,7 +52,7 @@ Present a concise, actionable onboarding plan covering:
 
 ### Phase 3 — Scaffold, Configure & Verify (ONLY AFTER I APPROVE)
 1. Update `eos/eos_repo_config.yaml` with the approved `repo_id`, `approval_authority`, and `streams:`.
-2. Add `.eos-site/`, `.eos-chat/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml` to `.gitignore`.
+2. Add `.eos-site/`, `.eos-chat/`, `.eos-board/`, `.eos-local/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml` to `.gitignore` (or run `eos/epic.py doctor --fix-gitignore`).
 3. Initialize the approved epics (`eos/epic.py init`), create the approved cards (`eos/epic.py new`) pointing `spec:` at existing docs where applicable, record any major standing architectural decisions in `_eos/DECISIONS.md`, and create a short `specs/EOS_HOME.md`.
 4. Wire the localized EOS rules pointer into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`.
 5. Run `eos/epic.py checkpoint --epic <EPIC_DIR>` on every created epic and confirm `validate --strict: OK` with zero errors.

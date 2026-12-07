@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.7 — 2026-12-07
+
+Ships **EOS v1.0.7** — introduces an **Agent-First 1-Prompt Quick Start** (`instructions/GET_STARTED_PROMPT.md`), a dedicated 7-category **CLI Cheat Sheet**, and a **Tool-Agnostic `/swarm` Handling Rule** so prompts work seamlessly across Antigravity, Claude Code, Codex, Cursor, Windsurf, and Gemini CLI:
+
+### Added & Improved
+- **Agent-First 1-Prompt Onboarding (`instructions/GET_STARTED_PROMPT.md`, `README.md`, `QUICKSTART.md`):**
+  - Added a universal copy-paste smart onboarding prompt featured as **Option A (Recommended)** at the top of `README.md` and `QUICKSTART.md`. Any coding agent reads EOS's docs, inspects the repo, runs `check-rules` / `doctor` to surface rule conflicts and setup issues with recommendations, asks for explicit approval, installs/configures/verifies everything cleanly (branching automatically across new repos, existing repos, and upgrades), prints the Dashboard launch command, and closes with an interactive 4-option next-steps menu.
+  - Clarified manual setup (**Option B**): all installs copy the full EOS runtime (`plain` install for existing repos vs. `--with-starter` 4-card onboarding example vs. repeatable `--with-module <name>` vs. `scripts/install_global.py` for `~/.eos/bin/eos`), and synced the missing `.eos-board/` and `.eos-local/` entries into `instructions/ADOPT_EXISTING_REPO_PROMPT.md`.
+- **Human-First Day-1 Workflow & Extensive CLI Cheat Sheet (`README.md`, `QUICKSTART.md`):**
+  - Rewrote Section 3 ("Core Day-1 Workflow") around what humans actually do (install, adopt/plan with your agent, open the Dashboard, start your agent/subagents) and moved low-level commands into a comprehensive 7-category **CLI Cheat Sheet** validated end-to-end against live `epic.py` `argparse` in `tests/test_readme_and_quickstart.py`.
+- **Tool-Agnostic `/swarm` Handling Rule (`instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `docs/`):**
+  - Added an explicit rule to `instructions/EOS_AGENT_RULES.md` (and `AGENTS.example.md`) instructing non-Antigravity tools without a native `/swarm` slash command (Claude Code, Codex, Grok Build / Cursor, Windsurf, Cline, Gemini CLI) to treat `/swarm` prompts as a plain-English coordinator directive — delegating independent work to subagents if supported or running sequentially if not — without installing a conflicting `/swarm` skill that could shadow Antigravity's built-in command.
+  - Swept unqualified `/swarm` wording across `README.md`, `QUICKSTART.md`, `instructions/AGENTS.example.md`, `docs/handbooks/README.md`, and `docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md`.
+
 ## 1.0.6 — 2026-12-06
 
 Ships **EOS v1.0.6** — makes Dashboard auto-scoping and quick-jump buttons track the **most recently worked-on or finished epic** (`Recent Epic`), adds live status filter pills to the **Epics & Specs** sidebar, and adds persistent **Kanban column reordering & show/hide customization**:

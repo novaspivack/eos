@@ -273,7 +273,7 @@ When `modules: [theory]` is active in `eos/eos_repo_config.yaml`, `hooks.site_sn
 
 ## 8. Coordinating Multi-Agent Research Epics Safely
 
-Whether running multiple subagents in one IDE (`/swarm`) or coordinating across separate AI tools (**Antigravity + Claude Code + Codex + Cursor**), apply EOS's concurrency discipline so parallel researchers never corrupt derivations or reuse invalidated claims:
+Whether running multiple parallel subagents in one tool (such as Antigravity `/swarm`, Claude Code subagents, Codex parallel agents, or Cursor subagents) or coordinating across separate AI tools (**Antigravity + Claude Code + Codex + Cursor**), apply EOS's concurrency discipline so parallel researchers never corrupt derivations or reuse invalidated claims:
 
 1. **Check board pause and read claims before reusing prior results:** Inspect the board, read the card brief, and verify `audit_state.py lookup` plus the bound Markdown section. A missing claim means a result's status is **unknown**, not cleared.
 2. **Claim cards atomically with explicit file scopes:** Declare `owns_paths` before editing derivation or simulation files so two agents cannot overwrite the same file simultaneously.
