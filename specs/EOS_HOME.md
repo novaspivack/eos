@@ -4,9 +4,11 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-No open roadmap epics — **EOS `v1.0.7`** is ready (`14/14` roadmap epics, `100%` of tracked cards complete), formally verified (9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets), and verified on `main`.
+1. **`specs/EPIC_015_UX2`** (`specs/EPIC_015_UX2/015_000_UX2_MASTER_ORCHESTRATION.md`, `7` sequenced cards, `EOS v1.0.8`) — *Dashboard `v1.0.8` Present-First Auto-Follow Focus & ET/UTC Recency Fix, Progress Map Present-First Ordering & `Jump to Now`, Kanban `Recently Added` Column & Truncated Pills (`WATCHLIST-01`), Custom Kanban Streams Create/Delete/Reassign CRUD, Zero-Occlusion Floating EOS Assistant FAB, and Live Chrome 2x Visual QA*.
 
-**Next authorized action:** Maintainer release follow-ons (cut future patch/minor releases cleanly per the Immutable Releases rule in `AGENTS.md`).
+**Next authorized action:** Execute `specs/EPIC_015_UX2` (`S1-01` → `S4-01`) via `/swarm` (or parallel subagents), verify all tests + Chrome 2x visual QA + CI green, and ship `EOS v1.0.8`.
+
+**Shipped Baseline:** **EOS `v1.0.7`** (`14/14` prior roadmap epics complete, formally verified with 9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, and AST ratchets).
 
 ## Completed Roadmap Epics
 
