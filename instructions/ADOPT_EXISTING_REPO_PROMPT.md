@@ -56,5 +56,5 @@ Present a concise, actionable onboarding plan covering:
 3. Initialize the approved epics (`eos/epic.py init`), create the approved cards (`eos/epic.py new`) pointing `spec:` at existing docs where applicable, record any major standing architectural decisions in `_eos/DECISIONS.md`, and create a short `specs/EOS_HOME.md`.
 4. Wire the localized EOS rules pointer into `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`.
 5. Run `eos/epic.py checkpoint --epic <EPIC_DIR>` on every created epic and confirm `validate --strict: OK` with zero errors.
-6. Build a quick verification snapshot (`eos/epic.py site build --out .eos-site`) and give me the exact command to launch the live EOS Dashboard (`eos/epic.py site serve --writable --port 8765`).
+6. Build a quick verification snapshot (`eos/epic.py site build --out .eos-site`), **remind me to start (or restart if already running, then hard-reload the browser tab) the EOS web Dashboard server**, and print the exact launch command (`python3 eos/epic.py site serve --writable --port 8765`) inside its own fenced code block.
 ```
