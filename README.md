@@ -13,7 +13,7 @@
 
 > [!NOTE]
 > **What's New in `v1.0.7`**
-> - **Agent-First 1-Prompt Quick Start, CLI Cheat Sheet & Tool-Agnostic `/swarm` Rule ([`v1.0.7`](CHANGELOG.md#107--2026-12-07)):** Start any new or existing repo in one paste with **[GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)** (automatic repo inspection, rule-conflict check, human-gated setup, and a 4-option next-steps menu), browse the new 7-category **[CLI Cheat Sheet](#cli-cheat-sheet)**, and paste `/swarm` prompts seamlessly across Antigravity, Claude Code, Codex, and Cursor.
+> - **Agent-First 1-Prompt Quick Start, CLI Cheat Sheet & Tool-Agnostic `/swarm` Rule ([`v1.0.7`](CHANGELOG.md#107--2026-12-07)):** Start any new or existing repo in one paste with **[GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)** (automatic repo inspection, rule-conflict check, human-gated setup, and an interactive next-steps menu), browse the new 7-category **[CLI Cheat Sheet](#cli-cheat-sheet)**, and paste `/swarm` prompts seamlessly across Antigravity, Claude Code, Codex, and Cursor.
 > - **Clean Multi-Repo Portfolio Mode, `Recent Epic` Navigation, Epics Filters, Custom Kanban Columns & Cleaner Chat UI ([`v1.0.5`](CHANGELOG.md#105--2026-12-06)–[`v1.0.6`](CHANGELOG.md#106--2026-12-06)):** Switching between your own clean projects in Multi-Repo Portfolio mode (`--repos`) works without false read-only alerts under `~/.eos/bin/eos`, every epic-scoped Dashboard view jumps straight to your **most recently worked-on or finished epic** (`Recent Epic`), **Epics & Specs** adds 1-click status filter pills (**All / Open / Attention / Complete / Deferred**), **Kanban** lets you reorder and show/hide columns with saved per-repo preferences, and **EOS Chat** now uses plain-English controls (**History**, **New Chat**, **Model**) with clear tooltips and silent automatic context rollover.
 > - **Full Docs Readability Overhaul, Consumer CI Template & Forgotten-Card Guard ([`v1.0.4`](CHANGELOG.md#104--2026-12-06)):** Every handbook and reference guide now has a clickable Table of Contents, copy-ready command blocks, and progressive newcomer-to-expert depth — plus a drop-in GitHub Actions CI template (`examples/ci/`) and automatic `epic.py doctor` detection of forgotten or stale open cards.
 > - **Post-Upgrade Doctor & Smooth Upgrades ([`v1.0.2`](CHANGELOG.md#102--2026-12-06)–[`v1.0.3`](CHANGELOG.md#103--2026-12-06)):** Upgrading an existing project now runs an automatic health check that catches `.gitignore` drift, stale rules, OS junk, and legacy epics — plus clearer guidance whenever local manifests get out of sync.
@@ -75,18 +75,13 @@ Anyone building real software or research projects with AI coding agents (**Anti
 The fastest way to start — whether you have a **brand-new project**, an **existing codebase**, or an **existing EOS install to upgrade** — is to let your coding agent handle everything for you.
 
 1. Open **any** coding agent (**Antigravity, Claude Code, Codex, Grok Build (formerly Cursor), Windsurf, or Gemini CLI**) in your Git repository.
-2. Paste this prompt (full reference copy: **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**):
+2. Paste this one-line prompt:
 
 ```markdown
-Set up (or verify/upgrade) EOS (Epic Operating System) in this repository.
-1. Locate my local EOS checkout (or ask me where to clone https://github.com/novaspivack/eos.git first), then read EOS's README.md, QUICKSTART.md, docs/INSTALLATION.md, and instructions/EOS_AGENT_RULES.md (plus instructions/ADOPT_EXISTING_REPO_PROMPT.md if this is an existing repo).
-2. Phase 1 (Read-Only Inspect & Conflict Audit — DO NOT EDIT FILES YET): Check git status, whether eos/ is already installed, whether this is a new or existing repo (scan code, README/ROADMAP/PRDs/RFCs/Issues, and AGENTS.md/CLAUDE.md/.cursor/rules/), whether optional modules (experiments, lean, ops, releases, theory) fit, and run EOS's rule-conflict linter (`check-rules`) and `doctor` (if installed) to catch any rule conflicts, competing trackers, or setup issues.
-3. Phase 2 (Propose Plan & Ask Approval — STOP HERE): Recommend the right install mode (plain install vs. --with-starter vs. --upgrade, any --with-module flags, and optional global ~/.eos/bin/eos), show the .gitignore additions and agent-rule wiring, list every rule conflict or issue found with your recommended fix, and propose either a non-destructive existing-repo adoption map (1–3 focused epics for active/planned work only; never rename existing docs) OR a first epic/spec plan for a new repo (offering a Crucible review for high-stakes designs). Wait for my explicit approval.
-4. Phase 3 (Execute & Verify After Approval): Run install.py, update .gitignore (`doctor --fix-gitignore`), configure eos/eos_repo_config.yaml, wire agent rules and resolve approved conflicts, scaffold approved epics/cards, verify `checkpoint`, `validate --strict`, `stale --strict`, `check-rules --strict`, and `doctor`, and print my exact Dashboard launch command.
-5. Phase 4 (Next-Steps Menu): Finish with a numbered menu offering: (1) How to write an epic/spec and use EOS day-to-day in this repo, (2) Suggest the next epic or spec to work on, (3) Explain how EOS works, or (4) Ask any questions / start building.
+Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
 ```
 
-Your agent never overwrites existing instructions or renames existing docs without asking, resolves rule conflicts with your guidance upfront, and hands you a ready-to-use Dashboard and interactive next-steps menu.
+Your agent reads **[GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, inspects your repo, runs `check-rules` / `doctor` to surface any rule conflicts with clear recommendations, asks for your approval before touching any files, sets up and verifies everything cleanly (never overwriting existing rules or renaming existing docs), prints your Dashboard command, and finishes with an interactive 5-option next-steps menu.
 
 ### Option B: Manual Setup (Step-by-Step CLI)
 

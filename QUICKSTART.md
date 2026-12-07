@@ -19,18 +19,13 @@ Get **EOS (Epic Operating System)** running in your Git repository in under two 
 
 The fastest way to set up EOS — whether you are starting a **new project**, adopting an **existing repository**, or **upgrading** an existing install — is to let your coding agent handle the setup for you.
 
-Open **any** AI coding agent (**Antigravity, Claude Code, Codex, Grok Build (formerly Cursor), Windsurf, or Gemini CLI**) inside your Git repository and paste the prompt below (full standalone file: **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**):
+Open **any** AI coding agent (**Antigravity, Claude Code, Codex, Grok Build (formerly Cursor), Windsurf, or Gemini CLI**) inside your Git repository and paste this one-line prompt:
 
 ```markdown
-Set up (or verify/upgrade) EOS (Epic Operating System) in this repository.
-1. Locate my local EOS checkout (or ask me where to clone https://github.com/novaspivack/eos.git first), then read EOS's README.md, QUICKSTART.md, docs/INSTALLATION.md, and instructions/EOS_AGENT_RULES.md (plus instructions/ADOPT_EXISTING_REPO_PROMPT.md if this is an existing repo).
-2. Phase 1 (Read-Only Inspect & Conflict Audit — DO NOT EDIT FILES YET): Check git status, whether eos/ is already installed, whether this is a new or existing repo (scan code, README/ROADMAP/PRDs/RFCs/Issues, and AGENTS.md/CLAUDE.md/.cursor/rules/), whether optional modules (experiments, lean, ops, releases, theory) fit, and run EOS's rule-conflict linter (`check-rules`) and `doctor` (if installed) to catch any rule conflicts, competing trackers, or setup issues.
-3. Phase 2 (Propose Plan & Ask Approval — STOP HERE): Recommend the right install mode (plain install vs. --with-starter vs. --upgrade, any --with-module flags, and optional global ~/.eos/bin/eos), show the .gitignore additions and agent-rule wiring, list every rule conflict or issue found with your recommended fix, and propose either a non-destructive existing-repo adoption map (1–3 focused epics for active/planned work only; never rename existing docs) OR a first epic/spec plan for a new repo (offering a Crucible review for high-stakes designs). Wait for my explicit approval.
-4. Phase 3 (Execute & Verify After Approval): Run install.py, update .gitignore (`doctor --fix-gitignore`), configure eos/eos_repo_config.yaml, wire agent rules and resolve approved conflicts, scaffold approved epics/cards, verify `checkpoint`, `validate --strict`, `stale --strict`, `check-rules --strict`, and `doctor`, and print my exact Dashboard launch command.
-5. Phase 4 (Next-Steps Menu): Finish with a numbered menu offering: (1) How to write an epic/spec and use EOS day-to-day in this repo, (2) Suggest the next epic or spec to work on, (3) Explain how EOS works, or (4) Ask any questions / start building.
+Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
 ```
 
-Your agent audits rule conflicts and setup issues before changing a single file, asks for your approval, verifies everything cleanly, and ends with an interactive 4-option menu so you can start working right away.
+Your agent reads **[instructions/GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, audits rule conflicts (`check-rules` / `doctor`) before changing a single file, asks for your approval on the tailored setup plan, installs and verifies everything cleanly, and ends with an interactive 5-option next-steps menu so you can start working right away.
 
 [↑ Back to Top](#table-of-contents)
 
