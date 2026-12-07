@@ -1,5 +1,16 @@
 # Verification
 
+## v1.0.10 verification (Git Worktree Discipline Rules & `DOC-08` Unmerged-Worktree Doctor Guard)
+
+Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML):
+
+- **Full test suite:** `657 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration).
+  - Adds `test_doctor_doc08_detects_unmerged_and_dirty_linked_worktrees_and_rules_document_workflow` in `tests/test_doctor_and_upgrade_hygiene.py` verifying zero false positives on clean repos, `DOC-08` warning on linked worktrees with unmerged commits or dirty files, clearing once merged & clean, and presence of the 5-step Git Worktree Discipline in `instructions/EOS_AGENT_RULES.md`.
+- **Static AST, Lean export sync & strict CLI checks:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, `framework/epic.py doctor --no-global --strict`, and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all exited `0`.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree checkpoint adapter `worktree.enabled: false`, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.9 verification (Card Evidence SHA-256 Hashing & Legacy Backfill, Solo Opt-In Skeptic QA + Independent-Agent Enforcement & External Input Snapshots)
 
 Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML):

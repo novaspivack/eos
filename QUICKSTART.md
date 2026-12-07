@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.0.9`)
+# EOS Quick Start (2 Minutes — `v1.0.10`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 

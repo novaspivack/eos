@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.10 — 2026-12-07
+
+Ships **EOS v1.0.10** — adds explicit, model-proof **Git Worktree Discipline** to EOS's shipped agent rules and adds **`DOC-08`** in `epic.py doctor` to catch unmerged or dirty linked worktrees lying around:
+
+### Added & Improved
+- **Explicit 5-Step Git Worktree Discipline & Zero-Unmerged-Checkpoint Rules (`instructions/EOS_AGENT_RULES.md` §8.4, `instructions/AGENTS.example.md`):**
+  - Clarifies **when** to use `git worktree` (concurrent chats, cross-IDE parallel sessions, overlapping file scopes) vs. **when to skip** (serial solo work, or IDE-managed isolated workspaces like Antigravity `/swarm` `workspace: "share"`/`"branch"`, which must never be nested inside another manual worktree).
+  - Documents exact step-by-step commands and prevents the 6 common agent worktree mistakes: always create worktrees in a sibling directory *outside* the repo root on a brand-new unique branch (never inside the repo tree and never checking out `main` twice), run all edits/tests/commits strictly inside the worktree path (`git -C`), expect gitignored `.env`/`.venv`/`node_modules` not to be copied, never edit `_eos/` or run `epic.py checkpoint` inside worker worktrees, verify `git merge-base --is-ancestor <branch> main` before marking cards `done` (`--clear-worktree`), and audit `git worktree list` / `git branch --no-merged main` so zero dangling unmerged checkpoints sit abandoned on disk.
+  - Keeps `worktree.enabled: false` and `validate.worktree_check: false` explicit while documenting standard `git worktree` + `--worktree`/`--branch` card metadata.
+- **Unmerged / Dirty Linked Worktree Detection (`DOC-08` in `framework/eos_doctor.py`):**
+  - `epic.py doctor` (and `scripts/install.py --upgrade`) now inspects `git worktree list --porcelain` and warns via **`DOC-08 (unmerged_worktrees)`** whenever any linked worktree has commits not merged into `HEAD` or uncommitted dirty files — surfacing exact branch name, unmerged commit count, and dirty file count with actionable merge/handoff guidance.
+  - Added regression test `test_doctor_doc08_detects_unmerged_and_dirty_linked_worktrees_and_rules_document_workflow` in `tests/test_doctor_and_upgrade_hygiene.py`.
+
 ## 1.0.9 — 2026-12-07
 
 Ships **EOS v1.0.9** — closes the card-evidence content-hash gap reported by the community, adds opt-in solo Skeptic QA on `done` with independent-agent enforcement, adds a zero-network external input snapshot helper, and tightens documentation accuracy:

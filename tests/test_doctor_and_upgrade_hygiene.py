@@ -471,3 +471,52 @@ def test_doctor_doc06_catches_forgotten_bypassed_and_stale_awaiting_cards(tmp_pa
     doc06 = [f for f in rep["findings"] if f["code"] == "DOC-06"]
     assert len(doc06) == 1
     assert "EPIC_001_BAD/S3-01" in doc06[0]["summary"]
+
+
+def test_doctor_doc08_detects_unmerged_and_dirty_linked_worktrees_and_rules_document_workflow(tmp_path: Path) -> None:
+    """DOC-08 warns on linked git worktrees with unmerged commits or dirty files and clears once merged & clean."""
+    repo = _init_repo(tmp_path)
+    (repo / ".gitignore").write_text("\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "add gitignore"], check=True, capture_output=True)
+
+    # Clean repo with no linked worktrees -> zero DOC-08 findings
+    rep0 = eos_doctor.run_doctor(repo, include_global=False, check_epics=True)
+    assert not any(f["code"] == "DOC-08" for f in rep0["findings"])
+
+    # Create a sibling linked worktree on a new branch with an unmerged commit
+    wt_dir = tmp_path / "repo-wt-s1-01"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "-b", "feat/s1-01", str(wt_dir), "HEAD"],
+        check=True,
+        capture_output=True,
+    )
+    (wt_dir / "feature.py").write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(wt_dir), "add", "feature.py"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(wt_dir), "commit", "-m", "unmerged checkpoint"], check=True, capture_output=True)
+
+    rep1 = eos_doctor.run_doctor(repo, include_global=False, check_epics=True)
+    doc08 = [f for f in rep1["findings"] if f["code"] == "DOC-08"]
+    assert len(doc08) == 1
+    assert doc08[0]["severity"] == "warning"
+    assert "feat/s1-01" in doc08[0]["summary"]
+    assert doc08[0]["details"]["worktrees"][0]["ahead_commits"] == 1
+
+    # Merge the worktree branch into primary HEAD -> DOC-08 clears when worktree is clean and merged!
+    subprocess.run(["git", "-C", str(repo), "merge", "--no-ff", "feat/s1-01", "-m", "merge s1-01"], check=True, capture_output=True)
+    rep2 = eos_doctor.run_doctor(repo, include_global=False, check_epics=True)
+    assert not any(f["code"] == "DOC-08" for f in rep2["findings"])
+
+    # Dirty uncommitted edit inside the linked worktree still triggers DOC-08
+    (wt_dir / "wip.txt").write_text("uncommitted\n", encoding="utf-8")
+    rep3 = eos_doctor.run_doctor(repo, include_global=False, check_epics=True)
+    doc08_dirty = [f for f in rep3["findings"] if f["code"] == "DOC-08"]
+    assert len(doc08_dirty) == 1
+    assert doc08_dirty[0]["details"]["worktrees"][0]["dirty_files"] == 1
+
+    # Verify EOS_AGENT_RULES.md documents the 5-step Git Worktree Discipline & unmerged-checkpoint rules
+    rules_txt = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    assert "Git Worktree Discipline" in rules_txt
+    assert "git worktree add -b" in rules_txt
+    assert "git merge-base --is-ancestor" in rules_txt
+    assert "DOC-08" in rules_txt

@@ -121,20 +121,11 @@ and run preservation, conflict, recovery and compatibility tests.
 
 ## Optional isolated worktrees
 
-If this project adopts EOS's separate worktree example, inspect its documentation
-and preview the exact repository, base commit, branch and destination before creation.
-Use a different branch/path per independent task and preserve uncommitted work in
-the original checkout. Keep one control checkout and writer for authoritative EOS
-cards; isolated code checkouts do not authorize divergent card histories.
+Use the normal primary checkout for serial solo work, and do **not** nest manual `git worktree`s inside already-isolated IDE swarm workspaces (such as Antigravity `/swarm` `workspace: "share"`/`"branch"`). Use a dedicated `git worktree` + unique branch (`git worktree add -b feat/<card-id> ../<repo>-wt-<card-id> main`) whenever concurrent chats, separate IDEs, or overlapping scopes run on the same machine — see `eos/EOS_AGENT_RULES.md` §8.4 for the full 5-step workflow:
 
-Record agent, absolute worktree path, branch and reviewed commit on the owning card.
-Stop the worker before inspecting a handoff. Keep Git ancestry, test evidence,
-acceptance and release authorization separate. An agent label is not authentication.
-Missing upstream configuration does not establish that work is unmerged. Preserve
-ignored/untracked files, failed creations and unresolved Git operations for review;
-never infer permission to delete, reset, merge or push from a successful check.
+- **Place outside the repo on a unique branch:** Always create worktrees in a sibling directory outside the repo root (never inside the repo working tree) and never check out `main` or an already-active branch in two worktrees.
+- **Work strictly inside the worktree path & expect untracked deps:** Run all edits, tests, and commits against the worktree's exact path (`git -C <worktree>`), remembering that `git worktree add` only checks out tracked files (not gitignored `.env`, `.venv`, or `node_modules`).
+- **Keep one control checkout for `_eos/` & zero unmerged checkpoints:** `epic.py claim` / `release` resolve the primary checkout automatically via `git-common-dir`; never edit `_eos/` or run `epic.py checkpoint` inside worker worktrees. Never mark a card `done` while its commits sit unmerged in a worktree branch — merge from the primary checkout, confirm `git merge-base --is-ancestor <branch> main`, verify tests, then release with `--clear-worktree` and checkpoint once on `main`. Audit `git worktree list` and `git branch --no-merged main` (and `epic.py doctor` `DOC-08`) at wave boundaries so no unmerged checkpoints lie around.
+- **Safe handoff & cleanup:** Record agent, absolute worktree path, branch and reviewed commit on the owning card. Stop the worker before inspecting a handoff, verify `git status` is clean and commits are merged before any user-authorized `git worktree remove`, and preserve ignored/untracked files or failed creations for review. Never infer permission to delete, reset, merge or push from a successful check.
 
-The standalone example does not enable the core worktree checkpoint adapter. Keep
-`worktree.enabled` and `validate.worktree_check` false until a complete adapter has
-been implemented and tested. `--clear-agent` retains branch/path metadata;
-`--clear-worktree` is a metadata change after a separately verified disposition.
+The standalone example (`examples/worktrees/README.md`) does not enable the core worktree checkpoint adapter. Keep `worktree.enabled` and `validate.worktree_check` false until a complete adapter has been implemented and tested. `--clear-agent` retains branch/path metadata; `--clear-worktree` is a metadata change after a separately verified disposition.

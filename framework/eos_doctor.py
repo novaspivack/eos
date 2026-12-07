@@ -788,6 +788,103 @@ def run_doctor(
         except Exception:  # noqa: BLE001
             pass
 
+        # 7. Unmerged or dirty linked git worktrees lying around (DOC-08)
+        try:
+            wt_proc = subprocess.run(
+                ["git", "-C", str(root), "worktree", "list", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if wt_proc.returncode == 0 and wt_proc.stdout.strip():
+                entries: list[dict[str, str]] = []
+                cur: dict[str, str] = {}
+                for raw_ln in wt_proc.stdout.splitlines():
+                    ln = raw_ln.strip()
+                    if not ln:
+                        if cur:
+                            entries.append(cur)
+                            cur = {}
+                        continue
+                    if ln.startswith("worktree "):
+                        cur["path"] = ln[len("worktree ") :].strip()
+                    elif ln.startswith("HEAD "):
+                        cur["head"] = ln[len("HEAD ") :].strip()
+                    elif ln.startswith("branch "):
+                        cur["branch"] = ln[len("branch ") :].strip().removeprefix("refs/heads/")
+                if cur:
+                    entries.append(cur)
+
+                unmerged_wts: list[dict[str, Any]] = []
+                for idx, ent in enumerate(entries):
+                    if idx == 0:
+                        continue  # skip primary checkout
+                    wt_path_str = ent.get("path") or ""
+                    if not wt_path_str:
+                        continue
+                    wt_path = Path(wt_path_str)
+                    if not wt_path.exists():
+                        continue
+                    wt_head = ent.get("head") or ""
+                    wt_branch = ent.get("branch") or "(detached)"
+                    ahead = 0
+                    if wt_head:
+                        rev_proc = subprocess.run(
+                            ["git", "-C", str(root), "rev-list", "--count", f"HEAD..{wt_head}"],
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                            check=False,
+                        )
+                        if rev_proc.returncode == 0:
+                            try:
+                                ahead = int(rev_proc.stdout.strip() or "0")
+                            except ValueError:
+                                ahead = 0
+                    dirty_count = 0
+                    st_proc = subprocess.run(
+                        ["git", "-C", str(wt_path), "status", "--porcelain"],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                        check=False,
+                    )
+                    if st_proc.returncode == 0:
+                        dirty_count = len([x for x in st_proc.stdout.splitlines() if x.strip()])
+                    if ahead > 0 or dirty_count > 0:
+                        unmerged_wts.append(
+                            {
+                                "path": wt_path_str,
+                                "branch": wt_branch,
+                                "ahead_commits": ahead,
+                                "dirty_files": dirty_count,
+                            }
+                        )
+                if unmerged_wts:
+                    sample_wt = ", ".join(
+                        f"{w['branch']} ({w['ahead_commits']} unmerged, {w['dirty_files']} dirty)"
+                        for w in unmerged_wts[:5]
+                    )
+                    _add(
+                        code="DOC-08",
+                        category="unmerged_worktrees",
+                        severity="warning",
+                        path=".git/worktrees",
+                        summary=(
+                            f"{len(unmerged_wts)} linked git worktree(s) have unmerged commits or uncommitted changes "
+                            f"lying around ({sample_wt})."
+                        ),
+                        recommendation=(
+                            "Inspect `git worktree list` and `git branch --no-merged main`, merge or hand off verified "
+                            "commits into the primary checkout before marking cards done, and clean up merged worktrees "
+                            "once confirmed safe."
+                        ),
+                        details={"worktrees": unmerged_wts[:10]},
+                    )
+        except Exception:  # noqa: BLE001
+            pass
+
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
     actionable_count = len(errors) + len(warnings)
