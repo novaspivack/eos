@@ -13,13 +13,13 @@
 
 > [!NOTE]
 > **What's New in `v1.0.3`**
-> - **Post-Upgrade Doctor & Hygiene (`v1.0.2`–`v1.0.3`):** Automatic upgrade health checks (`.gitignore`, stale rules, OS junk, legacy epics), cleaner legacy migrations, and clearer Dashboard guidance when local manifests get out of sync.
-> - **Per-Card Budgets (`v1.0.1`):** Optional per-card token, cost, and wall-time limits enforced automatically across CLI, MCP, and the Dashboard Card Inspector.
-> - **Redesigned Dashboard & Live Progress Map (`v1.0.0`):** Streamlined 6-tab UI with an interactive Subway Map, Completion Grid, and Gantt Timeline, multi-repo portfolio switching, and 1-click embeddable widgets.
-> - **Composable Modules & Blueprints (`v1.0.0`):** Opt-in modules for Lean 4 proof swarms, AutoResearch eval ratchets, release gates, and CRM/ops — plus reusable card templates and multi-card loop blueprints.
-> - **Master Orchestrator, Community Portal & Formal Verification (`v1.0.0`):** Tool-agnostic recursive orchestration with monotonic safety ceilings, zero-HTTP contributor applications, and 9 Lean 4 + 4 TLA+ machine-checked safety models.
+> - **Post-Upgrade Doctor & Smooth Upgrades ([`v1.0.2`](CHANGELOG.md#102--2026-12-06)–[`v1.0.3`](CHANGELOG.md#103--2026-12-06)):** Upgrading an existing project now runs an automatic health check that catches `.gitignore` drift, stale rules, OS junk, and legacy epics — plus clearer guidance whenever local manifests get out of sync.
+> - **Per-Card Budgets ([`v1.0.1`](CHANGELOG.md#101--2026-12-06)):** Prevent runaway agent sessions by setting optional token, dollar, or wall-time caps per card, complete with a live progress bar in the Dashboard and automatic escalation when a limit is hit.
+> - **Redesigned Dashboard & Live Progress Map ([`v1.0.0`](CHANGELOG.md#100--2026-12-06)):** Track entire multi-agent runs at a glance in a cleaner 6-tab UI featuring an interactive Subway Map, Completion Grid, Gantt Timeline, multi-repo portfolio switching, and 1-click embeddable widgets.
+> - **Composable Modules & Reusable Blueprints ([`v1.0.0`](CHANGELOG.md#100--2026-12-06)):** Snap in opt-in workflows for Lean 4 proof swarms, AutoResearch experiment ratchets, release gates, and CRM/ops — or spin up proven multi-card workflows in one step with built-in templates and blueprints.
+> - **Master Orchestrator, Community Swarms & Machine-Checked Safety ([`v1.0.0`](CHANGELOG.md#100--2026-12-06)):** Coordinate recursive multi-agent teams with enforceable human safety ceilings, accept outside contributors safely without a backend server, and rely on 9 Lean 4 and 4 TLA+ verified safety models.
 >
-> Full details, CLI flags, and release history: **[CHANGELOG.md](CHANGELOG.md)** · **[Latest Release](https://github.com/novaspivack/eos/releases/latest)**
+> Full technical details, CLI flags, and release history: **[CHANGELOG.md](CHANGELOG.md)** · **[Latest Release](https://github.com/novaspivack/eos/releases/latest)**
 
 ---
 

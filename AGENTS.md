@@ -30,6 +30,14 @@ command, Dashboard control, or coordination safeguard is added or changed, updat
 (`framework/eos_version.py`), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`,
 `README.md`, and `QUICKSTART.md` strictly synchronized (enforced by pytest).
 
+**What's New & Release Notes Writing Rule (`README.md`, GitHub Releases, Discussions):**
+Keep "What's New" summaries short, scannable, and human-friendly — lead with the big idea,
+the practical benefit, and 1–2 cool highlights. Never turn What's New into a wall of CLI
+flags, config keys, internal file/function names, or tiny technical details. Put all
+technical details in `CHANGELOG.md`, link each What's New bullet directly to its matching
+`CHANGELOG.md` section anchor (e.g., `CHANGELOG.md#103--2026-12-06`), and include a link
+to `CHANGELOG.md` as a whole.
+
 **Release Process Checklist (Every `vX.Y.Z` Release):**
 1. **Sync all repo version surfaces:** `framework/eos_version.py` (`EOS_VERSION`),
    `framework/EOS_ASSISTANT_KNOWLEDGE.md` (`**EOS Version:**` and safeguards range),
