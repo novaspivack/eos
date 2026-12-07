@@ -2645,6 +2645,588 @@
     });
   }
 
+  // --- Custom Stream Manager (S2-03: + New Stream & Delete/Reassign Modals) ---
+  const STREAM_SLUG_RE = /^[a-z][a-z0-9_-]{1,31}$/;
+  const STREAM_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+  const EPIC_BACKED_STREAM_KINDS = new Set(["epic_stream", "epics_dir", "epics_list", "eos_epics"]);
+  const CUSTOM_STREAM_PALETTE = [
+    "#2563eb",
+    "#0ea5e9",
+    "#0d9488",
+    "#059669",
+    "#9333ea",
+    "#4f46e5",
+    "#db2777",
+    "#d97706",
+    "#dc2626",
+    "#64748b",
+  ];
+  const STREAM_TRASH_ICON_SVG =
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
+
+  function slugifyStreamId(title) {
+    let slug = String(title || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!slug || !/^[a-z]/.test(slug)) {
+      slug = slug ? `s-${slug}` : "stream";
+    }
+    slug = slug.slice(0, 32).replace(/[-_]+$/g, "");
+    if (slug.length < 2) {
+      slug = `${slug}-stream`.slice(0, 32);
+    }
+    return slug;
+  }
+
+  function isStreamDeletable(stream) {
+    return Boolean(stream && stream.deletable === true);
+  }
+
+  function getDefaultStreamColor(existingStreams) {
+    const idx = Array.isArray(existingStreams) ? existingStreams.length : 0;
+    return CUSTOM_STREAM_PALETTE[idx % CUSTOM_STREAM_PALETTE.length];
+  }
+
+  function getEligibleReassignTargetStreams(streams, epics, sourceStreamId) {
+    const epicList = Array.isArray(epics) ? epics : null;
+    const list = (Array.isArray(streams) ? streams : []).filter((s) => {
+      if (!s || !s.id || s.id === sourceStreamId) return false;
+      if (!EPIC_BACKED_STREAM_KINDS.has(String(s.kind || ""))) return false;
+      if (epicList) {
+        return epicList.some((e) => e && e.stream_id === s.id);
+      }
+      return true;
+    });
+    return list.slice().sort((a, b) => {
+      if (a.id === "epics" && b.id !== "epics") return -1;
+      if (b.id === "epics" && a.id !== "epics") return 1;
+      return 0;
+    });
+  }
+
+  function countStreamCardsForDelete(stream, items) {
+    if (!stream || !stream.id) return { cardCount: 0, activeCards: [] };
+    const streamItems = (Array.isArray(items) ? items : []).filter((it) => it && it.stream_id === stream.id);
+    const cardCount = Math.max(streamItems.length, Number(stream.item_count || 0) || 0);
+    const activeCards = streamItems.filter(
+      (it) => it.item_kind === "card" && (it.status === "in_progress" || Boolean(it.claimed) || Boolean(it.claimed_by))
+    );
+    return { cardCount, activeCards };
+  }
+
+  function formatStreamCreateSuccessToast(streamTitle) {
+    return `Created custom stream ${streamTitle || ""}`.trim();
+  }
+
+  function formatStreamDeleteSuccessToast(streamTitle, data, opts) {
+    const options = opts || {};
+    const action = options.card_action || (data && data.card_action) || "";
+    if (action === "reassign" || (data && data.target_stream_id)) {
+      const movedCount = Array.isArray(data && data.moved_cards)
+        ? data.moved_cards.length
+        : Number(options.cardCount || 0) || 0;
+      const targetName = options.targetStreamTitle || (data && data.target_stream_id) || "target stream";
+      return `Deleted stream ${streamTitle} and reassigned ${movedCount} card${movedCount === 1 ? "" : "s"} to ${targetName}`;
+    }
+    if (action === "archive_config_only" || (data && data.files_preserved && Number(options.cardCount || (data && data.card_count) || 0) > 0)) {
+      return `Removed stream ${streamTitle} from Dashboard (files preserved on disk)`;
+    }
+    return `Deleted empty custom stream ${streamTitle}`;
+  }
+
+  function closeKanbanColsMenu() {
+    state.kanbanColsMenuOpen = false;
+    if (!_HAS_DOCUMENT) return;
+    const menu = document.getElementById("kColumnsMenu");
+    const btn = document.getElementById("kColumnsBtn");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function removeKanbanColumnPrefKey(colKey) {
+    if (!colKey) return;
+    const prefs = loadKanbanColumnPrefs("stream");
+    const nextOrder = prefs.order.filter((k) => k !== colKey);
+    const nextHidden = prefs.hidden.filter((k) => k !== colKey);
+    if (nextOrder.length !== prefs.order.length || nextHidden.length !== prefs.hidden.length) {
+      saveKanbanColumnPrefs("stream", { order: nextOrder, hidden: nextHidden });
+    }
+  }
+
+  function ensureStreamManagerDialog() {
+    if (!_HAS_DOCUMENT) return null;
+    let dlg = document.getElementById("streamManagerDialog");
+    if (dlg) return dlg;
+    dlg = document.createElement("dialog");
+    dlg.id = "streamManagerDialog";
+    dlg.className = "stream-modal-dialog";
+    dlg.setAttribute("closedby", "any");
+    dlg.setAttribute("aria-labelledby", "streamModalTitle");
+    dlg.innerHTML = `
+      <div class="stream-modal-head">
+        <div>
+          <div id="streamModalBadges" class="k-card-meta"></div>
+          <h2 class="stream-modal-title" id="streamModalTitle">Manage Stream</h2>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="btn btn-sm" aria-label="Close stream modal">Close</button>
+        </form>
+      </div>
+      <div class="stream-modal-body" id="streamModalBody"></div>
+    `;
+    document.body.appendChild(dlg);
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dlg.addEventListener("pointerdown", (e) => {
+        pressedOutside = outside(e);
+      });
+      dlg.addEventListener("pointerup", (e) => {
+        if (pressedOutside && outside(e)) dlg.close();
+      });
+    }
+    dlg.addEventListener("close", () => {
+      dlg.returnValue = "";
+    });
+    return dlg;
+  }
+
+  function openStreamManagerModal({ title, badgesHtml, bodyHtml }) {
+    const dlg = ensureStreamManagerDialog();
+    if (!dlg) return null;
+    const titleEl = document.getElementById("streamModalTitle");
+    const badgesEl = document.getElementById("streamModalBadges");
+    const bodyEl = document.getElementById("streamModalBody");
+    if (titleEl) titleEl.textContent = title || "Manage Stream";
+    if (badgesEl) badgesEl.innerHTML = badgesHtml || "";
+    if (bodyEl) {
+      bodyEl.innerHTML = bodyHtml || "";
+      bodyEl.scrollTop = 0;
+    }
+    if (typeof dlg.showModal === "function" && !dlg.open) {
+      dlg.showModal();
+    }
+    return dlg;
+  }
+
+  async function applyStreamMutationSnapshot(data) {
+    if (data && data.snapshot) {
+      SNAP = data.snapshot;
+      rebuildSnapIndex(SNAP);
+      syncQueueRevsFromSnapshot(SNAP);
+      updateHeader();
+      renderActiveTab();
+      return;
+    }
+    await refreshSnapshot(true);
+  }
+
+  function openCreateStreamModal() {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.stream_create_api) {
+      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to create custom streams.", "warn");
+      return;
+    }
+    closeKanbanColsMenu();
+    const defaultColor = getDefaultStreamColor(SNAP.streams || []);
+    const bodyHtml = `
+      <form class="inline-form stream-modal-form" id="createStreamForm" novalidate>
+        <div id="smFormError" class="sm-error-banner" role="alert" hidden></div>
+        <label>
+          <div class="sm-field-head">
+            <span class="meta-cell-label">Stream Name *</span>
+            <span class="sm-slug-preview" id="smSlugPreview">id: stream</span>
+          </div>
+          <input type="text" id="smTitleInput" name="title" required maxlength="120" autofocus placeholder="e.g., Partner Ops, Research Lab">
+        </label>
+        <label>
+          <div class="sm-field-head">
+            <span class="meta-cell-label">Custom Stream ID (optional slug)</span>
+          </div>
+          <input type="text" id="smIdInput" name="id" maxlength="32" placeholder="auto-generated from name (e.g. partner-ops)">
+          <div class="sm-hint">Lowercase letters, numbers, hyphens, or underscores (2–32 chars, starts with a letter).</div>
+        </label>
+        <div>
+          <div class="sm-field-head">
+            <span class="meta-cell-label">Color</span>
+          </div>
+          <div class="sm-color-row">
+            <div class="sm-color-swatches" id="smColorSwatches" role="group" aria-label="Preset stream colors">
+              ${CUSTOM_STREAM_PALETTE.map(
+                (hex) =>
+                  `<button type="button" class="sm-swatch-btn" data-sm-color="${esc(hex)}" aria-pressed="${hex.toLowerCase() === defaultColor.toLowerCase()}" title="${esc(hex)}" aria-label="Select color ${esc(hex)}"><span style="background:${esc(hex)}"></span></button>`
+              ).join("")}
+            </div>
+            <div class="sm-color-custom-wrap">
+              <input type="color" id="smColorPicker" value="${esc(defaultColor)}" aria-label="Pick custom stream color">
+              <input type="text" id="smColorHex" name="color" value="${esc(defaultColor)}" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" aria-label="Hex color code">
+            </div>
+          </div>
+        </div>
+        <label>
+          <div class="sm-field-head">
+            <span class="meta-cell-label">Description (optional)</span>
+          </div>
+          <textarea id="smDescInput" name="description" rows="2" placeholder="Short description of what cards or initiatives belong in this stream…"></textarea>
+        </label>
+        <label class="sm-toggle-card">
+          <input type="checkbox" id="smPrivateChk" name="private">
+          <div>
+            <div class="sm-toggle-title">Private local-only stream</div>
+            <div class="sm-hint">Saved to gitignored local streams config under <code>.eos-local/streams/</code> (never committed or included in public snapshots).</div>
+          </div>
+        </label>
+        <div class="stream-modal-foot">
+          <button type="button" class="btn btn-sm" id="smCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary" id="smSubmitBtn">Create Stream</button>
+        </div>
+      </form>
+    `;
+    const dlg = openStreamManagerModal({
+      title: "Create Custom Kanban Stream",
+      badgesHtml: '<span class="pill pill-writable">EOS Epic-Backed</span><span class="pill">Ready for + Quick Add</span>',
+      bodyHtml,
+    });
+    if (!dlg) return;
+
+    const form = document.getElementById("createStreamForm");
+    const errEl = document.getElementById("smFormError");
+    const titleInput = document.getElementById("smTitleInput");
+    const idInput = document.getElementById("smIdInput");
+    const slugPreview = document.getElementById("smSlugPreview");
+    const colorPicker = document.getElementById("smColorPicker");
+    const colorHex = document.getElementById("smColorHex");
+    const swatchBtns = Array.from(dlg.querySelectorAll("[data-sm-color]"));
+    const submitBtn = document.getElementById("smSubmitBtn");
+    const cancelBtn = document.getElementById("smCancelBtn");
+
+    const showErr = (msg) => {
+      if (!errEl) return;
+      errEl.textContent = msg || "";
+      errEl.hidden = !msg;
+    };
+
+    const syncSlugPreview = () => {
+      const manual = idInput ? idInput.value.trim() : "";
+      const derived = manual || slugifyStreamId(titleInput ? titleInput.value : "");
+      if (slugPreview) slugPreview.textContent = `id: ${derived}`;
+    };
+
+    const applyColor = (hex) => {
+      const norm = String(hex || "").trim().toLowerCase();
+      if (STREAM_HEX_COLOR_RE.test(norm)) {
+        if (colorPicker) colorPicker.value = norm;
+        if (colorHex) colorHex.value = norm;
+      }
+      swatchBtns.forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(String(btn.dataset.smColor || "").toLowerCase() === norm));
+      });
+    };
+
+    if (titleInput) {
+      titleInput.addEventListener("input", () => {
+        showErr("");
+        syncSlugPreview();
+      });
+    }
+    if (idInput) {
+      idInput.addEventListener("input", () => {
+        showErr("");
+        syncSlugPreview();
+      });
+    }
+    swatchBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        showErr("");
+        applyColor(btn.dataset.smColor);
+      });
+    });
+    if (colorPicker) {
+      colorPicker.addEventListener("input", () => {
+        showErr("");
+        applyColor(colorPicker.value);
+      });
+    }
+    if (colorHex) {
+      colorHex.addEventListener("input", () => {
+        showErr("");
+        const v = colorHex.value.trim();
+        if (STREAM_HEX_COLOR_RE.test(v)) {
+          applyColor(v);
+        } else {
+          swatchBtns.forEach((btn) => btn.setAttribute("aria-pressed", "false"));
+        }
+      });
+    }
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", () => dlg.close());
+    }
+    syncSlugPreview();
+
+    if (form) {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        showErr("");
+        const titleVal = (titleInput ? titleInput.value : "").trim();
+        const customIdVal = (idInput ? idInput.value : "").trim();
+        const colorVal = (colorHex ? colorHex.value : defaultColor).trim();
+        const descVal = (document.getElementById("smDescInput") ? document.getElementById("smDescInput").value : "").trim();
+        const isPrivate = Boolean(document.getElementById("smPrivateChk") && document.getElementById("smPrivateChk").checked);
+
+        if (!titleVal) {
+          showErr("Stream Name is required.");
+          if (titleInput) titleInput.focus();
+          return;
+        }
+        if (titleVal.length > 120) {
+          showErr("Stream Name must be 120 characters or fewer.");
+          if (titleInput) titleInput.focus();
+          return;
+        }
+        const effectiveSlug = customIdVal || slugifyStreamId(titleVal);
+        if (!STREAM_SLUG_RE.test(effectiveSlug)) {
+          showErr("Stream ID must be 2–32 chars, start with a lowercase letter, and use only a–z, 0–9, - or _.");
+          if (idInput) idInput.focus();
+          return;
+        }
+        if (colorVal && !STREAM_HEX_COLOR_RE.test(colorVal)) {
+          showErr("Color must be a 6-digit hex code like #2563eb.");
+          if (colorHex) colorHex.focus();
+          return;
+        }
+
+        const payload = {
+          title: titleVal,
+          color: colorVal.toLowerCase(),
+          description: descVal,
+          private: isPrivate,
+        };
+        if (customIdVal) payload.id = customIdVal;
+
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Creating…";
+        }
+        try {
+          const { res, data } = await apiPostJson(RUNTIME.stream_create_api, payload);
+          if (!res.ok) {
+            showErr((data && (data.message || data.error)) || `Failed to create stream (HTTP ${res.status}).`);
+            return;
+          }
+          dlg.close();
+          if (state.kanbanStream !== "all") {
+            state.kanbanStream = "all";
+          }
+          await applyStreamMutationSnapshot(data);
+          const createdTitle = (data && data.stream && data.stream.title) || titleVal;
+          showToast(formatStreamCreateSuccessToast(createdTitle), "ok");
+        } catch (err) {
+          showErr("Could not reach local EOS server to create stream.");
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Create Stream";
+          }
+        }
+      });
+    }
+  }
+
+  function openDeleteStreamModal(streamId) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.stream_delete_api) {
+      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to delete custom streams.", "warn");
+      return;
+    }
+    const stream = (SNAP.streams || []).find((s) => s && s.id === streamId) || null;
+    if (!stream || !isStreamDeletable(stream)) {
+      showToast("Default or virtual streams cannot be deleted — use Hide in Columns instead.", "warn");
+      return;
+    }
+    closeKanbanColsMenu();
+
+    const { cardCount, activeCards } = countStreamCardsForDelete(stream, SNAP.items);
+    const eligibleTargets = getEligibleReassignTargetStreams(SNAP.streams, SNAP.epics, stream.id);
+    const defaultAction = eligibleTargets.length > 0 ? "reassign" : "archive_config_only";
+    const badges = [
+      `<span class="pill">Custom</span>`,
+      stream.private ? `<span class="pill pill-deferred">Private</span>` : "",
+      `<span class="pill">${cardCount} ${cardCount === 1 ? "card" : "cards"}</span>`,
+    ]
+      .filter(Boolean)
+      .join("");
+
+    let formBody = "";
+    if (cardCount === 0) {
+      formBody = `
+        <div class="sm-delete-summary">
+          Delete empty custom stream <strong>${esc(stream.title)}</strong> (<code>${esc(stream.id)}</code>)?
+          <div class="sm-hint" style="margin-top:6px">Removes the stream entry from config and cleans up its empty scaffold directory (any user-created files on disk are preserved).</div>
+        </div>
+        <div class="stream-modal-foot">
+          <button type="button" class="btn btn-sm" id="smCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-danger" id="smDeleteSubmitBtn">Delete Stream</button>
+        </div>
+      `;
+    } else {
+      const activeWarnHtml = activeCards.length
+        ? `<div class="sm-warn-note">Note: ${activeCards.length} card${activeCards.length === 1 ? " is" : "s are"} actively claimed or <code>in_progress</code> (${activeCards
+            .slice(0, 3)
+            .map((c) => `<code>${esc(c.id)}</code>`)
+            .join(", ")}${activeCards.length > 3 ? "…" : ""}). Reassignment will be refused with HTTP 409 until claims are released — or choose <strong>Remove from Dashboard only</strong>.</div>`
+        : "";
+      formBody = `
+        <div class="sm-delete-summary">
+          Stream <strong>${esc(stream.title)}</strong> (<code>${esc(stream.id)}</code>) currently contains <strong>${cardCount}</strong> ${cardCount === 1 ? "card" : "cards"}. Choose how to handle these cards before removing the stream:
+        </div>
+        <div class="sm-radio-stack" role="radiogroup" aria-label="Card handling action">
+          <label class="sm-radio-card ${eligibleTargets.length === 0 ? "is-disabled" : ""}">
+            <input type="radio" name="card_action" value="reassign" ${defaultAction === "reassign" ? "checked" : ""} ${eligibleTargets.length === 0 ? "disabled" : ""}>
+            <div class="sm-radio-body">
+              <div class="sm-toggle-title">Reassign all ${cardCount} card${cardCount === 1 ? "" : "s"} to another stream</div>
+              ${
+                eligibleTargets.length
+                  ? `<select id="smTargetStreamSel" name="target_stream_id" ${defaultAction !== "reassign" ? "disabled" : ""} aria-label="Target stream for card reassignment">
+                      ${eligibleTargets
+                        .map((t) => `<option value="${esc(t.id)}">${esc(t.title)} (${esc(t.id)})</option>`)
+                        .join("")}
+                    </select>`
+                  : `<div class="sm-hint">No other EOS-epic-backed target streams are available for reassignment.</div>`
+              }
+              ${activeWarnHtml}
+            </div>
+          </label>
+          <label class="sm-radio-card">
+            <input type="radio" name="card_action" value="archive_config_only" ${defaultAction === "archive_config_only" ? "checked" : ""}>
+            <div class="sm-radio-body">
+              <div class="sm-toggle-title">Remove from Dashboard only</div>
+              <div class="sm-hint">Keep all files and cards safely on disk (removes only the stream entry from config).</div>
+            </div>
+          </label>
+        </div>
+        <div class="stream-modal-foot">
+          <button type="button" class="btn btn-sm" id="smCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-danger" id="smDeleteSubmitBtn">${defaultAction === "reassign" ? "Reassign &amp; Delete Stream" : "Remove from Dashboard"}</button>
+        </div>
+      `;
+    }
+
+    const dlg = openStreamManagerModal({
+      title: `Delete Custom Stream: ${stream.title}`,
+      badgesHtml: badges,
+      bodyHtml: `<form class="inline-form stream-modal-form" id="deleteStreamForm" novalidate><div id="smFormError" class="sm-error-banner" role="alert" hidden></div>${formBody}</form>`,
+    });
+    if (!dlg) return;
+
+    const form = document.getElementById("deleteStreamForm");
+    const errEl = document.getElementById("smFormError");
+    const cancelBtn = document.getElementById("smCancelBtn");
+    const submitBtn = document.getElementById("smDeleteSubmitBtn");
+    const targetSel = document.getElementById("smTargetStreamSel");
+    const actionRadios = Array.from(dlg.querySelectorAll('input[name="card_action"]'));
+
+    const showErr = (msg) => {
+      if (!errEl) return;
+      errEl.textContent = msg || "";
+      errEl.hidden = !msg;
+    };
+
+    const getSelectedAction = () => {
+      const checked = actionRadios.find((r) => r.checked);
+      return checked ? checked.value : "";
+    };
+
+    const syncActionUi = () => {
+      const act = getSelectedAction();
+      if (targetSel) targetSel.disabled = act !== "reassign";
+      if (submitBtn && cardCount > 0) {
+        submitBtn.textContent = act === "reassign" ? "Reassign & Delete Stream" : "Remove from Dashboard";
+      }
+    };
+
+    actionRadios.forEach((r) => {
+      r.addEventListener("change", () => {
+        showErr("");
+        syncActionUi();
+      });
+    });
+    if (targetSel) {
+      targetSel.addEventListener("change", () => showErr(""));
+    }
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", () => dlg.close());
+    }
+
+    if (form) {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        showErr("");
+        const payload = { stream_id: stream.id, confirm: true };
+        let selectedAction = "";
+        let targetStreamTitle = "";
+
+        if (cardCount > 0) {
+          selectedAction = getSelectedAction();
+          if (!selectedAction) {
+            showErr("Choose whether to reassign cards or remove from Dashboard only.");
+            return;
+          }
+          payload.card_action = selectedAction;
+          if (selectedAction === "reassign") {
+            const targetId = targetSel ? targetSel.value : "";
+            if (!targetId) {
+              showErr("Select an eligible target stream for reassignment.");
+              return;
+            }
+            payload.target_stream_id = targetId;
+            const targetRec = eligibleTargets.find((t) => t.id === targetId);
+            targetStreamTitle = (targetRec && targetRec.title) || targetId;
+          }
+        }
+
+        const prevLabel = submitBtn ? submitBtn.textContent : "";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Deleting…";
+        }
+        try {
+          const { res, data } = await apiPostJson(RUNTIME.stream_delete_api, payload);
+          if (!res.ok) {
+            showErr((data && (data.message || data.error)) || `Failed to delete stream (HTTP ${res.status}).`);
+            return;
+          }
+          dlg.close();
+          if (state.kanbanStream === stream.id) {
+            state.kanbanStream = "all";
+          }
+          removeKanbanColumnPrefKey(`stream:${stream.id}`);
+          await applyStreamMutationSnapshot(data);
+          if (state.kanbanEpic !== "all" && !(SNAP.epics || []).some((e) => e.id === state.kanbanEpic)) {
+            state.kanbanEpic = "all";
+            renderKanban();
+          }
+          showToast(
+            formatStreamDeleteSuccessToast(stream.title, data, {
+              card_action: selectedAction,
+              cardCount,
+              targetStreamTitle,
+            }),
+            "ok"
+          );
+        } catch (err) {
+          showErr("Could not reach local EOS server to delete stream.");
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = prevLabel || "Delete Stream";
+          }
+        }
+      });
+    }
+  }
+
   function openDecisionInspector(uid) {
     const d = decisionByUid(uid);
     if (!d) return;
@@ -9529,12 +10111,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return true;
     });
 
+    const canCreateStream = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.stream_create_api);
+    const canDeleteStream = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.stream_delete_api);
+
     let cols = [];
     if (state.kanbanMode === "stream") {
       const targetStreams =
         state.kanbanStream === "all" ? streams : streams.filter((s) => s.id === state.kanbanStream);
       cols = targetStreams.map((s) => ({
         key: `stream:${s.id}`,
+        streamId: s.id,
+        stream: s,
+        deletable: isStreamDeletable(s),
         title: s.title,
         color: s.color,
         items: sortKanbanItems(filtered.filter((it) => it.stream_id === s.id)),
@@ -9623,6 +10211,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 ${orderedCols
                   .map((col, idx) => {
                     const isVisible = !hiddenSet.has(col.key);
+                    const isDeletableStream =
+                      state.kanbanMode === "stream" &&
+                      canDeleteStream &&
+                      Boolean(col.stream && isStreamDeletable(col.stream));
+                    let streamGuardHtml = "";
+                    if (state.kanbanMode === "stream") {
+                      if (isDeletableStream) {
+                        streamGuardHtml = `<button type="button" class="k-col-icon-btn k-col-delete-btn" data-stream-delete="${esc(col.stream.id)}" title="Delete custom stream" aria-label="Delete custom stream ${esc(col.title)}">${STREAM_TRASH_ICON_SVG}</button>`;
+                      } else if (col.isVirtual) {
+                        streamGuardHtml = `<span class="k-col-guard-hint" title="Virtual column — use Hide instead" aria-label="Virtual column — use Hide instead">🔒</span>`;
+                      } else if (col.stream && !isStreamDeletable(col.stream)) {
+                        streamGuardHtml = `<span class="k-col-guard-hint" title="Default stream — use Hide instead" aria-label="Default stream — use Hide instead">🔒</span>`;
+                      }
+                    }
                     return `<div class="k-cols-menu-row">
                       <label class="k-cols-menu-label">
                         <input type="checkbox" data-kcol-toggle="${esc(col.key)}" ${isVisible ? "checked" : ""}>
@@ -9631,6 +10233,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                         <span class="pill">${col.items.length}</span>
                       </label>
                       <span class="k-cols-move-group">
+                        ${streamGuardHtml}
                         <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${idx === 0 ? "disabled" : ""} title="Move left / up" aria-label="Move ${esc(col.title)} earlier">↑</button>
                         <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${idx === orderedCols.length - 1 ? "disabled" : ""} title="Move right / down" aria-label="Move ${esc(col.title)} later">↓</button>
                       </span>
@@ -9639,11 +10242,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   .join("")}
               </div>
               <div class="k-cols-menu-foot">
-                <button type="button" class="btn btn-sm btn-quiet" id="kColsShowAllBtn" ${hiddenCols.length === 0 ? "disabled" : ""}>Show All</button>
-                <button type="button" class="btn btn-sm btn-quiet" id="kColsResetBtn" ${!hasCustomCols ? "disabled" : ""}>Reset Default</button>
+                <div class="k-cols-menu-foot-actions">
+                  <button type="button" class="btn btn-sm btn-quiet" id="kColsShowAllBtn" ${hiddenCols.length === 0 ? "disabled" : ""}>Show All</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="kColsResetBtn" ${!hasCustomCols ? "disabled" : ""}>Reset Default</button>
+                </div>
+                ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kColsNewStreamBtn" title="Create a new custom Kanban stream">+ New Stream</button>` : ""}
               </div>
             </div>
           </div>
+          ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kNewStreamBtn" title="Create a new custom Kanban stream (backed by an EOS epic)">+ New Stream</button>` : ""}
           <span class="pill">${filtered.length} shown</span>
         </div>
       </div>
@@ -9692,6 +10299,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               <span class="toolbar-group k-col-hdr-actions">
                 <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="Move column left" aria-label="Move ${esc(col.title)} left">←</button>
                 <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${vIdx === visibleCols.length - 1 ? "disabled" : ""} title="Move column right" aria-label="Move ${esc(col.title)} right">→</button>
+                ${
+                  state.kanbanMode === "stream" && canDeleteStream && col.stream && isStreamDeletable(col.stream)
+                    ? `<button type="button" class="k-col-icon-btn k-col-delete-btn" data-stream-delete="${esc(col.stream.id)}" title="Delete custom stream" aria-label="Delete custom stream ${esc(col.title)}">${STREAM_TRASH_ICON_SVG}</button>`
+                    : ""
+                }
                 <button type="button" class="k-col-icon-btn" data-kcol-hide="${esc(col.key)}" title="Hide ${esc(col.title)} column" aria-label="Hide ${esc(col.title)} column">✕</button>
               </span>
             </div>
@@ -9923,6 +10535,24 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderKanban();
       });
     }
+    const kNewStreamBtn = document.getElementById("kNewStreamBtn");
+    if (kNewStreamBtn) {
+      kNewStreamBtn.addEventListener("click", () => openCreateStreamModal());
+    }
+    const kColsNewStreamBtn = document.getElementById("kColsNewStreamBtn");
+    if (kColsNewStreamBtn) {
+      kColsNewStreamBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openCreateStreamModal();
+      });
+    }
+    el.querySelectorAll("[data-stream-delete]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const sid = btn.dataset.streamDelete;
+        if (sid) openDeleteStreamModal(sid);
+      });
+    });
 
     bindKanbanColumnReorder(el, state.kanbanMode, orderedKeys, hiddenSet);
     bindKanbanDrag(el);
@@ -13859,6 +14489,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (!force && state.isDragging) return;
     if (!force && _HAS_DOCUMENT && document.hidden) return;
     if (!force && inspectorDialog && inspectorDialog.open) return;
+    if (!force && _HAS_DOCUMENT) {
+      const smDlg = document.getElementById("streamManagerDialog");
+      if (smDlg && smDlg.open) return;
+    }
     const reqSeq = getFetchSeq();
     try {
       const url = force ? `${LIVE_API}?refresh=1` : LIVE_API;
@@ -14254,6 +14888,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       buildKanbanRecentlyAddedItems,
       buildKanbanRecentlyAddedColumn,
       renderKanbanCard,
+      slugifyStreamId,
+      isStreamDeletable,
+      getDefaultStreamColor,
+      getEligibleReassignTargetStreams,
+      countStreamCardsForDelete,
+      formatStreamCreateSuccessToast,
+      formatStreamDeleteSuccessToast,
+      renderKanban,
+      openCreateStreamModal,
+      openDeleteStreamModal,
       isChatFabHidden,
       setChatFabHidden,
       findPriorityTies,

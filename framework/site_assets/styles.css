@@ -1430,7 +1430,7 @@ button.kpi-card:focus-visible {
   top: calc(100% + 6px);
   right: 0;
   z-index: 45;
-  width: 290px;
+  width: 316px;
   max-width: calc(100vw - 32px);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
@@ -1506,10 +1506,37 @@ button.kpi-card:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
+}
+
+.k-cols-menu-foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.k-col-guard-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0.72;
+  cursor: help;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.k-col-delete-btn:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-elevated));
 }
 
 .k-hidden-bar {
@@ -4618,4 +4645,269 @@ body:has(#chatDrawer:not([hidden]), dialog[open], .k-cols-menu:not([hidden]), .e
   .chat-fab:hover {
     transform: none;
   }
+}
+
+/* Custom Stream Manager Modals (+ New Stream & Delete/Reassign) */
+dialog.stream-modal-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(540px, 94vw);
+  max-width: 94vw;
+  max-height: min(88dvh, 720px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.42);
+  overflow: hidden;
+}
+
+dialog.stream-modal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.stream-modal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.stream-modal-dialog::backdrop {
+  background: rgb(15 23 42 / 0.56);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.stream-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.stream-modal-title {
+  margin: 4px 0 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.stream-modal-body {
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1;
+}
+
+.stream-modal-form {
+  margin-bottom: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 12px;
+}
+
+.stream-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.sm-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.sm-slug-preview {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.sm-hint {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.sm-color-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sm-color-swatches {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sm-swatch-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, border-color 0.12s ease;
+}
+
+.sm-swatch-btn span {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: block;
+  border: 1px solid rgb(15 23 42 / 0.16);
+}
+
+.sm-swatch-btn:hover {
+  transform: scale(1.1);
+}
+
+.sm-swatch-btn[aria-pressed="true"] {
+  border-color: var(--text-primary);
+}
+
+.sm-color-custom-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.sm-color-custom-wrap input[type="color"] {
+  width: 30px;
+  height: 28px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.sm-color-custom-wrap input[type="text"] {
+  width: 86px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
+.sm-toggle-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+
+.sm-toggle-card input[type="checkbox"] {
+  width: auto;
+  margin: 3px 0 0;
+  flex-shrink: 0;
+}
+
+.sm-toggle-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sm-error-banner {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-elevated));
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.sm-error-banner[hidden] {
+  display: none;
+}
+
+.sm-delete-summary {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.sm-radio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sm-radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+
+.sm-radio-card:has(input[type="radio"]:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
+}
+
+.sm-radio-card.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sm-radio-card input[type="radio"] {
+  width: auto;
+  margin: 3px 0 0;
+  flex-shrink: 0;
+}
+
+.sm-radio-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sm-warn-note {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-surface));
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
 }
