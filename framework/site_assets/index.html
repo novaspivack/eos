@@ -30,8 +30,8 @@
         <div class="topbar-controls">
           <div class="topbar-group topbar-group-primary">
             <div id="portfolioControlsWrap" class="portfolio-controls-wrap" hidden>
-              <select id="portfolioRepoSelect" class="portfolio-repo-select" aria-label="Switch active repository"></select>
-              <button id="portfolioDrawerBtn" type="button" class="btn btn-quiet">Portfolio <span class="tab-count" id="portfolioCountBadge">0</span></button>
+              <select id="portfolioRepoSelect" class="portfolio-repo-select" aria-label="Switch active repository" title="Switch between repositories loaded in Multi-Repo Portfolio mode"></select>
+              <button id="portfolioDrawerBtn" type="button" class="btn btn-quiet" title="Open the Multi-Repo Portfolio overview comparing swarms, bugs, inbox alerts, and trust status across repos">Portfolio <span class="tab-count" id="portfolioCountBadge">0</span></button>
             </div>
             <div class="search-box">
               <label for="globalSearch" class="visually-hidden">Search across all EOS streams</label>
@@ -42,22 +42,22 @@
             <button id="cmdPaletteBtn" type="button" class="btn btn-quiet" title="Open Command Palette (⌘K / Ctrl+K)" aria-label="Open Command Palette">
               <span class="cmd-kbd">⌘K</span>
             </button>
-            <button id="quickAddBtn" type="button" class="btn btn-primary" hidden>+ Quick Add</button>
+            <button id="quickAddBtn" type="button" class="btn btn-primary" title="Create a new card, bug, idea, or apply a multi-card Blueprint to this repository" hidden>+ Quick Add</button>
             <button id="topInboxBtn" type="button" class="btn btn-inbox" title="Jump directly to your Human Attention Inbox on Board &amp; Swarms">Inbox <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
             <div class="export-menu-wrap" id="exportMenuWrap">
-              <button id="exportMenuBtn" type="button" class="btn btn-quiet" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
+              <button id="exportMenuBtn" type="button" class="btn btn-quiet" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown" title="Export the active view as PNG screenshot, SVG, Markdown, JSON, or full snapshot">Export ▾</button>
               <div id="exportDropdown" class="export-dropdown" role="menu" aria-label="Export current view" hidden></div>
             </div>
           </div>
           <div class="topbar-group topbar-group-utility">
             <button id="alertsToggleBtn" type="button" class="btn btn-quiet" hidden title="Enable or disable browser desktop notifications">🔔 Alerts</button>
-            <button id="chatToggleBtn" type="button" class="btn btn-quiet">EOS Chat</button>
-            <button id="settingsBtn" type="button" class="btn btn-quiet" hidden>Settings</button>
+            <button id="chatToggleBtn" type="button" class="btn btn-quiet" title="Open the EOS Assistant chat drawer grounded in live repository state">EOS Chat</button>
+            <button id="settingsBtn" type="button" class="btn btn-quiet" title="Configure EOS Assistant provider/model and local Dashboard preferences" hidden>Settings</button>
             <label id="autoRefreshWrap" class="auto-refresh-toggle" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
               <input id="autoRefreshChk" type="checkbox" checked>
               <span>Auto-Refresh</span>
             </label>
-            <button id="refreshBtn" type="button" class="btn btn-quiet" hidden>Refresh</button>
+            <button id="refreshBtn" type="button" class="btn btn-quiet" title="Re-scan repository files and reload live EOS state now" hidden>Refresh</button>
             <div class="segmented" role="group" aria-label="Color theme">
               <button type="button" data-theme="system" aria-pressed="true">System</button>
               <button type="button" data-theme="light" aria-pressed="false">Light</button>
@@ -139,10 +139,10 @@
         <div id="chatSubtitle" style="font-size:11px;color:var(--text-secondary)">Grounded in live EOS state · Claimed cards stay locked</div>
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0">
-        <button type="button" id="chatHistoryBtn" class="btn btn-sm" hidden>Phases</button>
-        <button type="button" id="chatNewPhaseBtn" class="btn btn-sm" hidden>+ Phase</button>
-        <button type="button" id="chatSettingsBtn" class="btn btn-sm" hidden>Model</button>
-        <button type="button" id="chatCloseBtn" class="btn btn-sm" aria-label="Close EOS Assistant">Close</button>
+        <button type="button" id="chatHistoryBtn" class="btn btn-sm" title="Browse and search past archived conversations (auto-saved on rollover or New Chat)" hidden>History</button>
+        <button type="button" id="chatNewPhaseBtn" class="btn btn-sm" title="Archive this conversation and start a fresh chat (context also rolls over automatically when full)" hidden>New Chat</button>
+        <button type="button" id="chatSettingsBtn" class="btn btn-sm" title="Choose the EOS Assistant provider and model ($0 local rules engine or your own OpenAI, Anthropic, or Gemini API key)" hidden>Model</button>
+        <button type="button" id="chatCloseBtn" class="btn btn-sm" title="Close the EOS Assistant chat drawer" aria-label="Close EOS Assistant">Close</button>
       </div>
     </div>
     <div id="chatPhaseBar" class="chat-phase-bar" hidden></div>

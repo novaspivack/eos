@@ -12753,7 +12753,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const q = (state.chatSearchQuery || "").trim();
 
     panel.innerHTML = `
-      <input type="search" id="chatHistorySearch" value="${esc(state.chatSearchQuery)}" placeholder="Search across all archived chat phases…">
+      <input type="search" id="chatHistorySearch" value="${esc(state.chatSearchQuery)}" placeholder="Search past archived chats…">
       ${
         q
           ? `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">Search Results (${hits.length})</div>
@@ -12770,7 +12770,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                      .join("")
                  : '<div style="font-size:11.5px;color:var(--text-muted)">No matching archived messages.</div>'
              }`
-          : `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">Saved Rolling Phases (${phases.length}) · Stored in .eos-chat/</div>
+          : `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">Saved Chat History (${phases.length}) · Auto-archived in .eos-chat/</div>
              ${
                phases
                  .map(
@@ -12804,7 +12804,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const histBtn = document.getElementById("chatHistoryBtn");
     const newPhaseBtn = document.getElementById("chatNewPhaseBtn");
     const setBtn = document.getElementById("chatSettingsBtn");
-    if (histBtn) histBtn.hidden = !liveChat;
+    if (histBtn) {
+      histBtn.hidden = !liveChat;
+      histBtn.setAttribute("aria-pressed", String(Boolean(state.chatHistoryOpen)));
+    }
     if (newPhaseBtn) newPhaseBtn.hidden = !liveChat;
     if (setBtn) setBtn.hidden = !RUNTIME.settings_api;
 
@@ -12819,22 +12822,28 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const phaseBar = document.getElementById("chatPhaseBar");
     if (phaseBar) {
-      if (liveChat && state.chatTokenMeter) {
-        const tm = state.chatTokenMeter;
+      const tm = state.chatTokenMeter;
+      const totalSaved = (state.chatPhases || []).length;
+      const showPhaseBar = Boolean(
+        liveChat &&
+        tm &&
+        (state.chatViewingArchive || totalSaved > 1 || (tm.percent || 0) >= 70)
+      );
+      if (showPhaseBar) {
         const effK = (tm.effective_tokens / 1000).toFixed(1);
         const budK = Math.round(tm.budget_tokens / 1000);
         const warnCls = tm.percent >= 70 ? "is-warn" : "";
         phaseBar.hidden = false;
         phaseBar.innerHTML = `
           <span style="display:inline-flex;align-items:center;gap:6px">
-            <span class="pill pill-mono">${esc(state.chatSelectedPhase)}</span>
+            <span class="pill pill-mono" title="Current saved chat segment">${esc(state.chatSelectedPhase)}</span>
             ${
               state.chatViewingArchive
-                ? `<button type="button" class="btn btn-sm" data-open-phase="${esc(state.chatActivePhase)}">Back to ${esc(state.chatActivePhase)}</button>`
-                : `<span>${(state.chatPhases || []).length} phase(s)</span>`
+                ? `<button type="button" class="btn btn-sm" data-open-phase="${esc(state.chatActivePhase)}" title="Return to your live active chat">Back to current chat</button>`
+                : `<span>${totalSaved} saved chat${totalSaved === 1 ? "" : "s"}</span>`
             }
           </span>
-          <span class="token-meter" title="Auto-rolls into a fresh phase with summary at ${tm.rollover_at_tokens.toLocaleString()} tokens">
+          <span class="token-meter" title="Automatically archives with a summary and rolls into a fresh context window at ${tm.rollover_at_tokens.toLocaleString()} tokens">
             <span>~${effK}k / ${budK}k tok</span>
             <span class="token-bar"><span class="token-bar-fill ${warnCls}" style="width:${tm.percent}%"></span></span>
           </span>

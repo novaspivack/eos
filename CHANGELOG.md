@@ -14,7 +14,9 @@ Ships **EOS v1.0.6** — makes Dashboard auto-scoping and quick-jump buttons tra
 - **Persistent Kanban Column Reordering & Show/Hide (`framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
   - Added a **`Columns ▾`** popover (`#kColumnsBtn` / `#kColumnsMenu`) in the Kanban toolbar with show/hide checkboxes, `↑`/`↓` reorder buttons, **`Show All`**, and **`Reset Default`**, plus subtle hover-revealed `←`/`→`/`✕` column-header controls, header drag-to-reorder (isolated from card drag-to-prioritize), and a 1-click **Hidden columns** restore strip whenever any column is hidden.
   - Preferences persist cleanly in `localStorage` scoped per repository and Kanban mode (`By Stream` vs. `By Status`), with newly discovered streams/statuses appended automatically without dropping user customizations.
-  - Expanded Node regression coverage in `tests/test_portfolio_and_ui_v10.py` for `pickRecentEpicId()`, `_normRecencyTs()`, `epicMatchesStatusFilter()`, `applyKanbanColumnPrefs()`, `moveKanbanColumnInOrder()`, and `reorderKanbanColumns()`.
+- **Plain-English EOS Assistant Header, Quieter Context Bar & Complete Tooltips (`framework/site_assets/index.html`, `framework/site_assets/app.js`):**
+  - Renamed internal storage jargon in the EOS Assistant drawer header (**`Phases` → `History`**, **`+ Phase` → `New Chat`**), added clear plain-English tooltips to **`History`**, **`New Chat`**, **`Model`**, **`Close`**, and sibling topbar controls (`Portfolio`, `+ Quick Add`, `Export`, `EOS Chat`, `Settings`, `Refresh`), and hid the technical phase/token strip until multiple archived chats exist, an archive is open, or context approaches automatic rollover (`>= 70%`).
+  - Expanded Node & HTML regression coverage in `tests/test_portfolio_and_ui_v10.py` for `pickRecentEpicId()`, `_normRecencyTs()`, `epicMatchesStatusFilter()`, `applyKanbanColumnPrefs()`, `moveKanbanColumnInOrder()`, `reorderKanbanColumns()`, and EOS Assistant plain-English labels/tooltips.
 
 ## 1.0.5 — 2026-12-06
 

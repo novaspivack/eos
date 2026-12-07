@@ -2136,9 +2136,16 @@ vm.runInNewContext(fs.readFileSync("framework/site_assets/app.js", "utf8"), ctx)
 
 
 def test_dashboard_latest_epic_picker_skips_standing_ledgers_and_buttons_present():
-    """v1.0.6: pickRecentEpicId picks the most recently worked-on or finished non-ledger epic across all 4 views."""
+    """v1.0.6: pickRecentEpicId, Epics status pills, Kanban column manager, and plain-English Chat tooltips."""
     app_js = (FRAMEWORK / "site_assets" / "app.js").read_text(encoding="utf-8")
     styles_css = (FRAMEWORK / "site_assets" / "styles.css").read_text(encoding="utf-8")
+    index_html = (FRAMEWORK / "site_assets" / "index.html").read_text(encoding="utf-8")
+
+    # Verify plain-English EOS Assistant header buttons + tooltips
+    assert 'id="chatHistoryBtn"' in index_html and ">History</button>" in index_html
+    assert 'id="chatNewPhaseBtn"' in index_html and ">New Chat</button>" in index_html
+    for chat_btn in ("chatHistoryBtn", "chatNewPhaseBtn", "chatSettingsBtn", "chatCloseBtn"):
+        assert re.search(rf'id="{chat_btn}"[^>]*\btitle="[^"]+"', index_html), f"Missing tooltip on #{chat_btn}"
 
     # Verify all 4 epic-scoped views expose a 1-click Recent Epic jump button and active CSS
     for btn_id in ("pmQuickLatest", "kQuickLatest", "epicQuickLatest", "dagQuickLatest"):
