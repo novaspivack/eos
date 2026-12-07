@@ -419,3 +419,55 @@ def test_install_upgrade_and_cross_repo_doctor_use_target_config_and_sys_executa
     app_js = (ROOT / "framework" / "site_assets" / "app.js").read_text(encoding="utf-8")
     assert "renderManifestSkewHintHtml" in app_js
     assert "Common benign cause:" in app_js
+
+
+def test_doctor_doc06_catches_forgotten_bypassed_and_stale_awaiting_cards(tmp_path: Path) -> None:
+    """DOC-06 flags earlier-stage todo cards left behind completed later stages and >=7d stale awaiting cards, without flagging normal sequential work."""
+    repo = _init_repo(tmp_path)
+    (repo / ".gitignore").write_text("\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
+
+    # Epic 1: bypassed S3-01 (todo, awaiting: owner) while S4-01 is already done, plus stale S2-01 awaiting
+    ep_bad = repo / "specs" / "EPIC_001_BAD"
+    (ep_bad / "_eos" / "work").mkdir(parents=True)
+    (ep_bad / "_eos" / "EPIC.md").write_text("---\nid: EPIC_001_BAD\n---\n", encoding="utf-8")
+    (ep_bad / "_eos" / "work" / "S3-01.md").write_text(
+        "---\nid: S3-01\ntitle: Publish repo\nstage: S3\nstatus: todo\nawaiting: owner\nupdated: \"2026-12-06\"\n---\n",
+        encoding="utf-8",
+    )
+    (ep_bad / "_eos" / "work" / "S4-01.md").write_text(
+        "---\nid: S4-01\ntitle: Later stage done\nstage: S4\nstatus: done\nupdated: \"2026-12-06\"\n---\n",
+        encoding="utf-8",
+    )
+    (ep_bad / "_eos" / "work" / "S2-01.md").write_text(
+        "---\nid: S2-01\ntitle: Old awaiting gate\nstage: S2\nstatus: blocked\nawaiting: owner\nupdated: \"2020-01-01\"\n---\n",
+        encoding="utf-8",
+    )
+
+    # Epic 2: healthy sequential epic (S1 done, S2 todo fresh awaiting, S2 deferred) -> MUST NOT trigger DOC-06
+    ep_ok = repo / "specs" / "EPIC_002_OK"
+    (ep_ok / "_eos" / "work").mkdir(parents=True)
+    (ep_ok / "_eos" / "EPIC.md").write_text("---\nid: EPIC_002_OK\n---\n", encoding="utf-8")
+    today_iso = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).date().isoformat()
+    (ep_ok / "_eos" / "work" / "S1-01.md").write_text(
+        f"---\nid: S1-01\ntitle: Stage 1 done\nstage: S1\nstatus: done\nupdated: \"{today_iso}\"\n---\n",
+        encoding="utf-8",
+    )
+    (ep_ok / "_eos" / "work" / "S2-01.md").write_text(
+        f"---\nid: S2-01\ntitle: Fresh Stage 2 todo\nstage: S2\nstatus: todo\nawaiting: owner\nupdated: \"{today_iso}\"\n---\n",
+        encoding="utf-8",
+    )
+    (ep_ok / "_eos" / "work" / "S2-02.md").write_text(
+        "---\nid: S2-02\ntitle: Intentionally deferred\nstage: S2\nstatus: deferred\nupdated: \"2020-01-01\"\n---\n",
+        encoding="utf-8",
+    )
+
+    hits = eos_doctor._scan_forgotten_open_cards(repo)
+    hit_ids = {(h["epic"], h["id"]) for h in hits}
+    assert ("EPIC_001_BAD", "S3-01") in hit_ids
+    assert ("EPIC_001_BAD", "S2-01") in hit_ids
+    assert not any(h["epic"] == "EPIC_002_OK" for h in hits)
+
+    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True)
+    doc06 = [f for f in rep["findings"] if f["code"] == "DOC-06"]
+    assert len(doc06) == 1
+    assert "EPIC_001_BAD/S3-01" in doc06[0]["summary"]

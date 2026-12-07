@@ -4,9 +4,9 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-No open roadmap epics — **EOS `v1.0.0`** (7 epics, 32/32 cards) is complete, formally verified (9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets), Carbon-audited (`PASS`), and CI-verified on `main`.
+No open roadmap epics — **EOS `v1.0.3`** is live (`14/14` roadmap epics, `100%` of tracked cards complete), formally verified (9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets), and CI-verified on `main`.
 
-**Next authorized action:** Maintainer release follow-ons (publish optional `v1.0.0` GitHub tag/Discussions announcement upon approval; refresh companion blog post & screenshots).
+**Next authorized action:** Complete in-flight Helium documentation readability swarm (`docs/DOCS_STYLE_GUIDE.md`) and cut future patch releases cleanly per the Immutable Releases rule in `AGENTS.md`.
 
 ## Completed Roadmap Epics
 
@@ -23,7 +23,7 @@ No open roadmap epics — **EOS `v1.0.0`** (7 epics, 32/32 cards) is complete, f
 11. **`specs/EPIC_003_SYN`** — *Live Kanban Queue-Sync, Pause-Mode Check-Ins, Crash Recovery & Multi-User Directive Resolution* (6/6 done).
 12. **`specs/EPIC_004_UXG`** — *Dashboard Human Inbox Rail, Chronology Timeline, ETag/Cache Scaling, Screenshot/JSON Export, Governance UI & Open-Source Polish* (7/7 done).
 13. **`specs/EPIC_005_FVR`** — *Architectural Hardening, Formal Verification (TLA+ / Lean 4), Chaos Fuzzing, 50-Epic Scale Benchmarks & Final README/QUICKSTART Architecture Pass* (5/5 done).
-14. **`specs/EPIC_001_EOS`** — Core EOS v0.1 → v0.6.2 (12/14 done; 2 optional future docs cards remaining).
+14. **`specs/EPIC_001_EOS`** — Core EOS v0.1 → v0.6.2 + Consumer CI Validation Template (`14/14` done).
 
 ## Local Dashboard & Validation
 

@@ -21,7 +21,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -273,6 +273,134 @@ def _find_stale_eos_version_refs(
             hits.append((lineno, best_raw, excerpt))
             if len(hits) >= 3:
                 break
+    return hits
+
+
+_STAGE_NUM_RE = re.compile(r"^S([1-9][0-9]*)$", re.IGNORECASE)
+_CARD_SKIP_DIRS = frozenset({
+    ".git",
+    "examples",
+    "fixtures",
+    "test_fixtures",
+    ".venv",
+    "venv",
+    "node_modules",
+    ".eos-site",
+    ".eos-board",
+    ".eos-local",
+    ".eos-chat",
+    "__pycache__",
+})
+
+
+def _parse_card_frontmatter_light(path: Path) -> dict[str, str]:
+    """Pure-stdlib front-matter scalar reader for fast DOC-06 orphan-card scanning."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    meta: dict[str, str] = {}
+    for line in lines[1:80]:
+        if line.strip() == "---":
+            break
+        if ":" not in line or line.startswith((" ", "\t", "-")):
+            continue
+        k, v = line.split(":", 1)
+        key = k.strip().lower()
+        if key in ("id", "title", "stage", "status", "awaiting", "updated", "created"):
+            val = v.strip().strip('"').strip("'").strip()
+            meta[key] = val
+    return meta
+
+
+def _parse_card_date(raw: str) -> date | None:
+    s = str(raw or "").strip()
+    if len(s) < 10:
+        return None
+    try:
+        return date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def _scan_forgotten_open_cards(root: Path, *, stale_days: int = 7) -> list[dict[str, Any]]:
+    """Detect forgotten open cards across repo epics (bypassed earlier-stage gates or stale awaiting cards)."""
+    hits: list[dict[str, Any]] = []
+    today = datetime.now(timezone.utc).date()
+
+    # Walk for _eos/EPIC.md while pruning skip dirs and nested .git subprojects
+    epic_dirs: list[Path] = []
+    for cur_raw, dirnames, filenames in os.walk(root):
+        cur = Path(cur_raw)
+        rel_parts = cur.relative_to(root).parts if cur != root else ()
+        if rel_parts and any(p in _CARD_SKIP_DIRS for p in rel_parts):
+            dirnames[:] = []
+            continue
+        if cur != root and (cur / ".git").exists():
+            dirnames[:] = []
+            continue
+        if cur.name == "_eos" and "EPIC.md" in filenames:
+            epic_dirs.append(cur.parent)
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(d for d in dirnames if d not in _CARD_SKIP_DIRS)
+
+    for ep in sorted(epic_dirs):
+        work_dir = ep / "_eos" / "work"
+        if not work_dir.is_dir():
+            continue
+        cards: list[dict[str, Any]] = []
+        max_done_stage = 0
+        for cf in sorted(work_dir.glob("*.md")):
+            if cf.is_symlink():
+                continue
+            m = _parse_card_frontmatter_light(cf)
+            if not m:
+                continue
+            cid = m.get("id") or cf.stem
+            status = (m.get("status") or "").lower()
+            stage = (m.get("stage") or "").upper()
+            st_match = _STAGE_NUM_RE.match(stage)
+            st_num = int(st_match.group(1)) if st_match else None
+            if status == "done" and st_num is not None and st_num > max_done_stage:
+                max_done_stage = st_num
+            cards.append({
+                "epic": ep.name,
+                "epic_rel": ep.relative_to(root).as_posix(),
+                "id": cid,
+                "title": m.get("title") or "",
+                "stage": stage,
+                "stage_num": st_num,
+                "status": status,
+                "awaiting": m.get("awaiting") or "",
+                "updated": m.get("updated") or m.get("created") or "",
+            })
+
+        for c in cards:
+            if c["status"] not in ("todo", "blocked"):
+                continue
+            reasons: list[str] = []
+            if c["status"] == "todo" and c["stage_num"] is not None and max_done_stage > c["stage_num"]:
+                reasons.append(f"stage {c['stage']} still todo while stage S{max_done_stage} is already done")
+            awaiting_val = c["awaiting"].strip().lower()
+            if awaiting_val and awaiting_val not in ("null", "none", "~", "false"):
+                dt = _parse_card_date(c["updated"])
+                if dt is not None:
+                    age = (today - dt).days
+                    if age >= stale_days:
+                        reasons.append(f"awaiting:{c['awaiting']} untouched for {age}d (since {dt.isoformat()})")
+            if reasons:
+                hits.append({
+                    "epic": c["epic"],
+                    "epic_rel": c["epic_rel"],
+                    "id": c["id"],
+                    "title": c["title"],
+                    "status": c["status"],
+                    "reasons": reasons,
+                })
     return hits
 
 
@@ -605,6 +733,27 @@ def run_doctor(
                     "Run `python3 eos/epic.py validate --strict --epic <EPIC_DIR>` to inspect legacy epic errors."
                 ),
                 details={"failing": epic_summary["failing"][:10]},
+            )
+
+        # 5. Forgotten / stale open cards across epics (DOC-06)
+        forgotten = _scan_forgotten_open_cards(root)
+        if forgotten:
+            sample_cards = ", ".join(f"{x['epic']}/{x['id']}" for x in forgotten[:5])
+            _add(
+                code="DOC-06",
+                category="forgotten_cards",
+                severity="warning",
+                path="specs/",
+                summary=(
+                    f"{len(forgotten)} potentially forgotten open card(s) detected across epics "
+                    f"({sample_cards}): earlier-stage cards left `todo` behind completed later stages "
+                    f"or `awaiting:` cards untouched for >=7 days."
+                ),
+                recommendation=(
+                    "Review each card and either close completed work (`epic.py status <ID> done --clear-awaiting --epic <EPIC> && epic.py checkpoint --epic <EPIC>`) "
+                    "or explicitly mark optional work `deferred`/`dropped`."
+                ),
+                details={"cards": forgotten[:15]},
             )
 
     errors = [f for f in findings if f["severity"] == "error"]

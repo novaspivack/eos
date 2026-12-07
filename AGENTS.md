@@ -52,6 +52,7 @@ Follow `docs/DOCS_STYLE_GUIDE.md` across `README.md`, `QUICKSTART.md`, `docs/*.m
 2. **Verify locally before pushing:** `python -m pytest -q`,
    `python scripts/check_eos_invariants.py`,
    `python scripts/export_eos_tables_to_lean.py --check`,
+   `python framework/epic.py doctor --no-global --strict`,
    `python framework/epic.py check-rules --strict`,
    `python framework/epic.py stale --strict`, and
    `python framework/epic.py validate --strict --epic examples/EPIC_001_DEM`.

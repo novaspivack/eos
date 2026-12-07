@@ -124,6 +124,7 @@ At the start of every session, handoff, or context reset:
      - **(3) Explicitly mark it `dropped`** with rationale (agreed with `<APPROVAL_AUTHORITY>`).
    Never silently defer, forget, or leave implied follow-on work only in chat prose.
 3. **Track every mock or feature-flagged deferral:** Build real implementations by default. Whenever a capability must be mocked or gated behind a feature flag, record it in a Mock/Feature-Flag Registry spec & EOS card so it cannot be forgotten later.
+4. **Close What You Ship (Zero Forgotten Gate or Out-of-Band Cards):** Whenever a milestone, release tag, repository visibility flip, or owner-gated action (`awaiting: owner`) is completed — even if executed outside a normal `claim` flow — immediately close its EOS card (`epic.py status <ID> done --clear-awaiting --epic <EPIC>`), record verifiable `evidence:`, and run `epic.py checkpoint --epic <EPIC>` in the **same session**. Never summarize an epic as "completed" in `EOS_HOME.md` without verifying `0` remaining `todo`/`in_progress`/`blocked` cards in `STATE.md`, and run `epic.py doctor` (`DOC-06`) before cutting releases to catch bypassed earlier-stage cards or stale `awaiting:` cards across all epics.
 
 ---
 

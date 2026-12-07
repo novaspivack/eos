@@ -10,15 +10,15 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S3 | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 4 |
+| S3 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S4 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| **Total** | **2** | **0** | **0** | **12** | **0** | **0** | **0** | **14** |
+| **Total** | **0** | **0** | **0** | **14** | **0** | **0** | **0** | **14** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 001_000_EOS_MASTER_ORCHESTRATION | 001_000_EOS_MASTER_ORCHESTRATION: 11 of 13 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 001_000_EOS_MASTER_ORCHESTRATION | 001_000_EOS_MASTER_ORCHESTRATION: 13 of 13 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -42,8 +42,8 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Tag v0.4.0 release and publish repository when owner approves | todo | owner | — | — | — | S2-03 |
-| [S3-02](../work/S3-02.md) | Add optional GitHub Actions CI workflow template for strict EOS validation | todo | — | — | — | — | S2-02 |
+| [S3-01](../work/S3-01.md) | Tag v0.4.0 release and publish repository when owner approves | done | owner | — | — | — | S2-03 |
+| [S3-02](../work/S3-02.md) | Add optional GitHub Actions CI workflow template for strict EOS validation | done | — | — | — | — | S2-02 |
 | [S3-03](../work/S3-03.md) | File-scope overlap guards (owns_paths), primary-checkout git-common-dir claim resolution, and release diff check | done | — | — | — | — | S2-02 |
 | [S3-04](../work/S3-04.md) | Bundle examples/collision-lab and strengthen cross-IDE coordination docs and agent rules | done | — | — | — | — | S3-03 |
 
