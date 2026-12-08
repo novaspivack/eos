@@ -178,10 +178,14 @@ def _probe_card_lifecycle() -> dict[str, Any]:
     set_status_map: dict[tuple[str, str, bool], bool] = {}
 
     old_settings = os.environ.get("EOS_GLOBAL_SETTINGS_PATH")
+    old_global_home = os.environ.get("EOS_GLOBAL_HOME")
+    old_master_policy = os.environ.get("EOS_MASTER_POLICY_PATH")
     try:
         with tempfile.TemporaryDirectory(prefix="eos-lean-export-") as tmp:
             root = Path(tmp)
             os.environ["EOS_GLOBAL_SETTINGS_PATH"] = str(root / "nonexistent-settings.json")
+            os.environ["EOS_GLOBAL_HOME"] = str(root / "isolated-eos-home")
+            os.environ.pop("EOS_MASTER_POLICY_PATH", None)
             ep_dir = root / "_eos"
             (ep_dir / "work").mkdir(parents=True, exist_ok=True)
             (ep_dir / "EPIC.md").write_text(
@@ -233,6 +237,14 @@ def _probe_card_lifecycle() -> dict[str, Any]:
             os.environ.pop("EOS_GLOBAL_SETTINGS_PATH", None)
         else:
             os.environ["EOS_GLOBAL_SETTINGS_PATH"] = old_settings
+        if old_global_home is None:
+            os.environ.pop("EOS_GLOBAL_HOME", None)
+        else:
+            os.environ["EOS_GLOBAL_HOME"] = old_global_home
+        if old_master_policy is None:
+            os.environ.pop("EOS_MASTER_POLICY_PATH", None)
+        else:
+            os.environ["EOS_MASTER_POLICY_PATH"] = old_master_policy
 
     return {
         "statuses": statuses,
