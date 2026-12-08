@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 60b434f4af3269b189dd3b118c14d8248074189c51eea880576b7cc6a36ffa9a -->
+<!-- eos-i18n-source-sha256: fed0a628761fde268f414fb0e0ba74ef53ec187afba2d424939597091ee1809f -->
 
 # EOS — Epic Operating System
 
@@ -176,11 +176,36 @@ EOS preserva la configuración de tu repositorio, los pies de página personaliz
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+```
+
+### Plugins oficiales de IDE frente a instalación por repositorio (cero conflictos)
+
+EOS tiene tres capas independientes y sin solapamientos — de modo que instalar el plugin de IDE y actualizar directamente desde el repositorio **nunca entran en conflicto**:
+
+| Capa | Ubicación | Qué te ofrece | Cómo actualizar |
+| :--- | :--- | :--- | :--- |
+| **1. Entorno de ejecución por repositorio** | `<repo>/eos/` | CLI local del repositorio, reglas (`eos/EOS_AGENT_RULES.md`), plantillas, planos y panel local | `scripts/install.py --destination <repo> --upgrade` |
+| **2. CLI global confiable** | `~/.eos/trusted/` y `~/.eos/bin/eos` | Panel de Portafolio multi-repositorio, verificación zero-trust de repositorios externos y binario del servidor MCP en vivo | `scripts/install_global.py --upgrade` |
+| **3. Plugin oficial de IDE** *(opcional, recomendado)* | `~/.gemini/config/plugins/eos/` (o `~/.claude/`, `~/.cursor/`, `~/.codex/`) | Registra automáticamente el servidor **Chief of Staff MCP** de 27 herramientas de EOS en cada espacio de trabajo, añade la skill bajo demanda **`eos-workflow`** (cero sobrecarga de contexto siempre activo) y añade una regla de referencia de 8 líneas | `scripts/install_plugin.py --target all --upgrade` *(o añade `--upgrade-plugins` a `install_global.py`)* |
+
+- **¿Por qué instalar el plugin si ya instalas EOS por repositorio?** Las instalaciones por repositorio proporcionan a los agentes los archivos `eos/` locales dentro de ese proyecto; el plugin conecta automáticamente `~/.eos/bin/eos mcp serve --profile cos` en **Antigravity, Claude Code, Cursor (Grok Build) o Codex** en *todos* tus repositorios y carga las listas de comprobación detalladas de EOS bajo demanda en lugar de consumir tu presupuesto global de reglas siempre activas.
+- **¿Qué pasa si actualizas la CLI del repositorio o global antes de refrescar el plugin?** No se rompe nada — la configuración MCP del plugin ejecuta `~/.eos/bin/eos` en vivo y su regla de referencia de 8 líneas delega directamente en el archivo `eos/EOS_AGENT_RULES.md` de cada repositorio. Solo la copia opcional de la skill `eos-workflow` puede quedar rezagada, y **`DOC-10`** en `epic.py doctor` (además de `install_global.py --upgrade`) te avisa automáticamente en los cuatro IDEs cuando hay una actualización disponible ([Manual de plugins de IDE y puente con GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+
+```sh
+# 1. Instala la CLI global confiable (~/.eos/bin/eos) una vez
+python3 /path/to/eos/scripts/install_global.py
+
+# 2. Instala el plugin de IDE para tu herramienta (antigravity | claude | cursor | codex)
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+
+# 3. Más adelante, actualiza todos los plugins de IDE ya instalados en un comando (nunca toca IDEs sin usar)
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 ```
 
 ### Elige tu flujo de trabajo (7 guías de inicio rápido)
 
-Los comandos completos listos para copiar y pegar están en **[QUICKSTART.es.md](QUICKSTART.es.md)** y en los **[22 manuales operativos](../../docs/handbooks/README.md)**:
+Los comandos completos listos para copiar y pegar están en **[QUICKSTART.es.md](QUICKSTART.es.md)** y en los **[25 manuales operativos](../../docs/handbooks/README.md)**:
 
 1. **Programación en solitario (Solo Coding):** Ejecuta un agente de programación con especificaciones persistentes, tarjetas atómicas, evidencia vinculada por hash y un panel local en vivo ([Guía de usuario](../../docs/USER_GUIDE.md)).
 2. **Enjambre local multi-IDE:** Ejecuta Antigravity `/swarm`, Claude Code, Codex y Cursor juntos sobre el mismo repositorio sin colisiones de archivos ([Manual de Metaswarm local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
