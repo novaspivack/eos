@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.1.0)
+Card: S1-01
+Epic: EPIC_017_ECO
+Agent: webhooks-worker
+Git HEAD: c370b5f922972c98ee240a9bf328cc925f2150c9
+Command: python -m pytest -q tests/test_webhooks_v120.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T06:10:53Z
+Finished (UTC): 2026-12-08T06:10:55Z
+Duration (s): 1.755
+
+--- STDOUT ---
+..............................................................           [100%]
+62 passed in 1.24s
+
+--- STDERR ---
+

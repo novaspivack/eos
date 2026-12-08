@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **6** | **0** | **0** | **0** | **0** | **0** | **0** | **6** |
+| **Total** | **3** | **0** | **0** | **3** | **0** | **0** | **0** | **6** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC | 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC: 0 of 6 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01 |
+| 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC | 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC: 3 of 6 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01 |
 
 ## Cards
 
@@ -25,9 +25,9 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Universal Outbound Signed Webhooks Engine (framework/eos_webhooks.py) & SSRF/HMAC Tests | todo | — | webhooks | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Official EOS Antigravity Plugin (plugins/antigravity-eos/) & Multi-IDE Installer (scripts/install_plugin.py) | todo | — | ide-plugins | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Inbound GitHub repository_dispatch Intake Action & Optional github_bridge Module | todo | — | github-bridge | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Universal Outbound Signed Webhooks Engine (framework/eos_webhooks.py) & SSRF/HMAC Tests | done | — | webhooks | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Official EOS Antigravity Plugin (plugins/antigravity-eos/) & Multi-IDE Installer (scripts/install_plugin.py) | done | — | ide-plugins | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Inbound GitHub repository_dispatch Intake Action & Optional github_bridge Module | done | — | github-bridge | — | G1 | — |
 
 ### S2
 
