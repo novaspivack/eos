@@ -1,9 +1,12 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 2b5beea0b4aa1522b9564a1e918bc0690c38a452576b559bf082217b08010ff8 -->
+<!-- eos-i18n-source-sha256: 88aeea3b75563aab2de0a9292d10584df4658ab32fe6f4dc7588f3dea58b7970 -->
 
 # EOS クイックスタート（2分で完了 — `v1.3.0`）
 
-🌐 **言語:** [English](../../QUICKSTART.md) · [简体中文](QUICKSTART.zh-CN.md) · **日本語** · [한국어](QUICKSTART.ko.md) · [Español](QUICKSTART.es.md) · [Português](QUICKSTART.pt-BR.md) · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
+> [!TIP]
+> **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
+>
+> *この 8 ページは素早く始めるための多言語フロントドアです — インタラクティブな **EOS ダッシュボード UI** 自体は、**設定 → 言語（Settings → Language）** から **14 言語**（アラビア語・ヘブライ語 RTL を含む）に対応しています。*
 
 > [!NOTE]
 > このドキュメントの正本（Canonical Source）は英語版（[QUICKSTART.md](../../QUICKSTART.md)）です。より自然な日本語表現への改善・修正の Pull Request を歓迎します。

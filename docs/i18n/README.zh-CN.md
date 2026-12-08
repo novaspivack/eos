@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 29467f54aaba4d25cb55d495c7a75ea63c41841d14bbb1ca32b3f9c91e927237 -->
+<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
@@ -11,7 +11,10 @@
 *终结上下文腐化、智能体失忆与多智能体互相覆盖——零数据库、零厂商锁定，并配备真正的机械级护栏。*  
 [快速开始](QUICKSTART.zh-CN.md) · [**CLI 速查表**](#cli-速查表) · [**常见问题（43 问）**](../../docs/FAQ.md) · [**操作手册（26 篇指南）**](../../docs/handbooks/README.md) · [智能体权限](../../docs/AGENT_PERMISSIONS.md) · [词汇表](../../docs/VOCABULARY.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md)
 
-🌐 **语言:** [English](../../README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+> [!TIP]
+> **🌐 入口语言（8 种）：** 🇺🇸 [English](../../README.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](README.ja.md) · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)
+>
+> *这 8 个页面是用于快速上手的多语言入口——交互式 **EOS 仪表盘界面**本身通过**设置 → 语言（Settings → Language）**支持 **14 种语言**（含阿拉伯语与希伯来语 RTL）。*
 
 > [!NOTE]
 > 本文档为简体中文译本，权威原文以英文版（[README.md](../../README.md)）为准；欢迎母语开发者提交 PR 协助改进译文。
@@ -25,6 +28,7 @@
 > - **选择性追踪器与 CRM 工作集桥接（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 将来自 **Jira、Linear、Trello、Notion、Salesforce、HubSpot 与自定义 JSON 追踪器**的已过滤活跃切片同步为精简、带提示词注入围栏的 EOS 卡片，并将紧凑的验证回执导出写回——零数据库镜像、EOS 内部零网络调用、硬性批次上限与默认失效关闭（fail-closed）的 PII 防护（[追踪器与 CRM 桥接手册](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)）。
 > - **对话分叉安全与重试循环卡死检测（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 机械会话围栏可阻止分叉后的 IDE/CLI 对话与父对话当前持有的卡片发生冲突或误释放；同时，有界的本地转录日志检查能够在智能体进程仍存活但陷入失败工具重试循环时及时捕获卡死状态（[本地 Metaswarm 手册](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
 > - **3 个全新 Lean 4 证明模块与永久全语言 UI 棘轮（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 形式化验证扩展至 **14 个 Lean 4 模块（`107` 条零 `sorry` 公开定理）**，并配合覆盖全部 14 种语言及未来任何新增语言区域的动态全语言仪表盘 UI 翻译检查（[形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
+> - **6 大生态应用市场插件与实时指令自动推送（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 开箱即用的 EOS 插件与注册表清单覆盖 **Antigravity**（内置自动 `PreInvocation` 消息板实时指令推送钩子）、**Claude Code**、**Cursor / Grok Build**、**OpenAI Codex / `skills.sh`**、**Nous Research Hermes** 以及 **Official MCP Registry**（[IDE 插件与 GitHub 桥接手册](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 >
 > **近期亮点：**
 > - **8 语言入口文档与多 IDE 插件更新器（[`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)）：** 通过上方切换栏以 **8 种语言**阅读 `README.md` 与 `QUICKSTART.md`（配备自动化 SHA-256 同步检查），并支持跨 Antigravity、Claude Code、Cursor 与 Codex 的多 IDE 插件陈旧检测（`scripts/install_plugin.py --target all --upgrade`）。
@@ -187,7 +191,8 @@ EOS 采用三个彼此独立、互不重叠的层级——因此安装 IDE 插�
 | **2. 全局受信任 CLI** | `~/.eos/trusted/` 与 `~/.eos/bin/eos` | 多仓库组合仪表盘、外部仓库的零信任校验以及实时 MCP 服务器二进制入口 | `scripts/install_global.py --upgrade` |
 | **3. 官方 IDE 插件** *（可选，推荐）* | `~/.gemini/config/plugins/eos/`（或 `~/.claude/`、`~/.cursor/`、`~/.codex/`） | 自动跨每个工作区注册 EOS 的 27 工具**幕僚长 MCP** 服务器，添加按需加载的 **`eos-workflow` 技能**（零常驻上下文膨胀），并添加 8 行精简指引规则 | `scripts/install_plugin.py --target all --upgrade` *（或向 `install_global.py` 追加 `--upgrade-plugins`）* |
 
-- **如果我已经按仓库安装了 EOS，为什么还要安装插件？** 按仓库安装会为智能体提供该项目内的本地 `eos/` 文件；而插件会自动跨*所有*仓库将 `~/.eos/bin/eos mcp serve --profile cos` 接入 **Antigravity、Claude Code、Cursor（Grok Build）或 Codex**，并按需加载深度 EOS 检查清单，避免占用你的常驻全局规则预算。
+- **如果我已经按仓库安装了 EOS，为什么还要安装插件？** 按仓库安装会为智能体提供该项目内的本地 `eos/` 文件；而插件会自动跨*所有*仓库将 `~/.eos/bin/eos mcp serve --profile cos` 接入 **Antigravity、Claude Code、Cursor（Grok Build）、Codex 或 Hermes**，在每轮对话前自动推送未读的 Antigravity 消息板指令，并按需加载深度 EOS 检查清单，避免占用你的常驻全局规则预算。
+- **6 大生态应用市场与注册表支持：** 除本地安装器（`scripts/install_plugin.py`）外，EOS 还提供面向 **Antigravity**、**Claude Code**（`/plugin marketplace add novaspivack/eos`）、**Cursor / Grok Build**（[.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)）、**OpenAI Codex / `skills.sh`**（`npx skills add novaspivack/eos`）、**Nous Research Hermes**（[plugins/hermes-eos/README.md](../../plugins/hermes-eos/README.md)）以及 **Official MCP Registry**（[server.json](../../server.json)）的原生清单。
 - **如果在刷新插件之前先更新了仓库或全局 CLI 会怎样？** 一切正常不会中断——插件的 MCP 配置直接实时运行 `~/.eos/bin/eos`，其 8 行指引规则也会直接委托给每个仓库自身的 `eos/EOS_AGENT_RULES.md`。仅有可选的 `eos-workflow` 技能副本可能会滞后，而 `epic.py doctor` 中的 **`DOC-10`**（以及 `install_global.py --upgrade`）会自动跨全部四个 IDE 提醒你何时可更新（[IDE 插件与 GitHub 桥接手册](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 
 ```sh

@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 29467f54aaba4d25cb55d495c7a75ea63c41841d14bbb1ca32b3f9c91e927237 -->
+<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
 
 # EOS — Epic Operating System
 
@@ -12,7 +12,10 @@
 *コンテキスト劣化、エージェントの記憶喪失、マルチエージェント間の編集衝突を根本から解消 — データベース不要、ベンダーロックインなし、確かな機械的ガードレール付き。*  
 [クイックスタート](QUICKSTART.ja.md) · [**CLI チートシート**](#cli-チートシート) · [**FAQ（43問43答）**](../../docs/FAQ.md) · [**ハンドブック（26ガイド）**](../../docs/handbooks/README.md) · [エージェント権限](../../docs/AGENT_PERMISSIONS.md) · [用語集](../../docs/VOCABULARY.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md)
 
-🌐 **言語:** [English](../../README.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+> [!TIP]
+> **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)
+>
+> *この 8 ページは素早く始めるための多言語フロントドアです — インタラクティブな **EOS ダッシュボード UI** 自体は、**設定 → 言語（Settings → Language）** から **14 言語**（アラビア語・ヘブライ語 RTL を含む）に対応しています。*
 
 > [!NOTE]
 > このドキュメントの正本（Canonical Source）は英語版（[README.md](../../README.md)）です。より自然な日本語表現への改善・修正の Pull Request を歓迎します。
@@ -26,6 +29,7 @@
 > - **選択的トラッカー & CRM ワーキングセットブリッジ（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** **Jira、Linear、Trello、Notion、Salesforce、HubSpot、カスタム JSON トラッカー**からフィルタリングしたアクティブスライスを、プロンプトインジェクションから隔離された軽量な EOS カードへ同期し、コンパクトな検証レシートを返却します — データベースのミラーリングゼロ、EOS 内部のネットワーク呼び出しゼロ、厳格なバッチ上限、フェイルクローズの PII 保護付きです（[トラッカー & CRM ブリッジハンドブック](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)）。
 > - **会話フォーク安全性 & リトライループ停滞検知（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 機械的セッションフェンシングにより、フォークされた IDE / CLI チャットが親チャットのアクティブカードと衝突したり解放したりするのを防ぎます。同時に、有界のローカル・トランスクリプト検査により、プロセスが生存していても失敗するツールリトライループにはまったエージェントを検出します（[ローカル・メタスウォームハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
 > - **3 つの新 Lean 4 証明モジュール & 永続的全言語 UI ラチェット（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 形式的検証は **14 個の Lean 4 モジュール（`107` 個の公開 `sorry` ゼロ定理）** へ拡大し、全 14 言語および将来の任意のロケールを対象とした動的・全言語ダッシュボード UI 翻訳チェックと組み合わされています（[形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
+> - **6 エコシステム対応マーケットプレイスプラグイン & ライブ指示の自動プッシュ（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** **Antigravity**（自動 `PreInvocation` ライブボード指示プッシュフック付き）、**Claude Code**、**Cursor / Grok Build**、**OpenAI Codex / `skills.sh`**、**Nous Research Hermes**、および **Official MCP Registry** 向けにすぐインストールできる EOS プラグインおよびレジストリマニフェストを提供（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 >
 > **最近のハイライト：**
 > - **8 言語フロントドアドキュメント & マルチ IDE プラグインアップデータ（[`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)）：** 上部のスイッチャーから `README.md` と `QUICKSTART.md` を **8 言語**で閲覧可能（自動 SHA-256 同期チェック付き）。Antigravity、Claude Code、Cursor、Codex を横断するマルチ IDE プラグイン陳腐化検出（`scripts/install_plugin.py --target all --upgrade`）も搭載しています。
@@ -188,7 +192,8 @@ EOS は重複しない 3 つの独立したレイヤーで構成されている�
 | **2. グローバルトラスト CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | マルチリポジトリ・ポートフォリオダッシュボード、外部リポジトリのゼロトラスト検証、ライブ MCP サーバーバイナリ | `scripts/install_global.py --upgrade` |
 | **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/eos/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`） | EOS の 27 ツール構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、オンデマンドの **`eos-workflow` スキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
 
-- **すでにリポジトリごとに EOS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `eos/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex** に `~/.eos/bin/eos mcp serve --profile cos` を自動接続し、常時読み込みのグローバルルール予算を消費する代わりに、詳細な EOS チェックリストをオンデマンドで読み込みます。
+- **すでにリポジトリごとに EOS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `eos/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex、または Hermes** に `~/.eos/bin/eos mcp serve --profile cos` を自動接続し、各ターンの前に未読の Antigravity ボード指示を自動プッシュするとともに、常時読み込みのグローバルルール予算を消費する代わりに詳細な EOS チェックリストをオンデマンドで読み込みます。
+- **6 エコシステムのマーケットプレイス & レジストリ対応：** ローカルインストーラー（`scripts/install_plugin.py`）に加え、EOS は **Antigravity**、**Claude Code**（`/plugin marketplace add novaspivack/eos`）、**Cursor / Grok Build**（[.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)）、**OpenAI Codex / `skills.sh`**（`npx skills add novaspivack/eos`）、**Nous Research Hermes**（[plugins/hermes-eos/README.md](../../plugins/hermes-eos/README.md)）、および **Official MCP Registry**（[server.json](../../server.json)）向けのネイティブマニフェストを同梱しています。
 - **プラグインを更新する前にリポジトリ／グローバル CLI をアップデートした場合は？** 何も壊れません — プラグインの MCP 設定は `~/.eos/bin/eos` をライブ実行し、8 行のポインタルールは各リポジトリ自身の `eos/EOS_AGENT_RULES.md` へ直接委譲します。古くなり得るのは任意の `eos-workflow` スキルコピーだけであり、`epic.py doctor` の **`DOC-10`**（および `install_global.py --upgrade`）が 4 つの IDE すべてで更新可能になったことを自動通知します（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 
 ```sh

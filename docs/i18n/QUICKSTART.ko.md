@@ -1,8 +1,11 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 2b5beea0b4aa1522b9564a1e918bc0690c38a452576b559bf082217b08010ff8 -->
+<!-- eos-i18n-source-sha256: 88aeea3b75563aab2de0a9292d10584df4658ab32fe6f4dc7588f3dea58b7970 -->
 # EOS 빠른 시작 (2분 — `v1.3.0`)
 
-🌐 **언어:** [English](../../QUICKSTART.md) · [简体中文](QUICKSTART.zh-CN.md) · [日本語](QUICKSTART.ja.md) · **한국어** · [Español](QUICKSTART.es.md) · [Português](QUICKSTART.pt-BR.md) · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
+> [!TIP]
+> **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
+>
+> *이 8개 페이지는 빠른 시작을 위한 다국어 프론트 도어입니다 — 대화형 **EOS 대시보드 UI** 자체는 **설정 → 언어(Settings → Language)**에서 **14개 언어**(아랍어 및 히브리어 RTL 포함)를 지원합니다.*
 
 > [!NOTE]
 > 이 문서는 영문 [QUICKSTART.md](../../QUICKSTART.md)를 기준으로 번역된 한국어 안내서입니다. 원어민 및 한국어 사용자의 번역 개선 PR을 환영합니다.
