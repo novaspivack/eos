@@ -30,6 +30,17 @@ command, Dashboard control, or coordination safeguard is added or changed, updat
 (`framework/eos_version.py`), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `CHANGELOG.md`,
 `README.md`, and `QUICKSTART.md` strictly synchronized (enforced by pytest).
 
+**Dashboard UI All-Language Localization Rule (Mandatory for All Current & Future Languages):**
+Every new or modified EOS Dashboard UI element — tabs, panels, modals, buttons, badges,
+empty states, Settings controls, and optional module display labels (`KNOWN_MODULES` →
+`modules.<name>`) — MUST use the Dashboard `i18n` catalog (never hardcode user-facing
+English text in `framework/site_assets/app.js` or `index.html`) AND provide native
+translations across **every locale registered in `framework/site_assets/i18n/locales.json`**
+(currently 14 languages, and automatically every additional language added in future
+releases), including RTL layout safety (`ar`, `he`, and any future RTL locale). Enforced
+dynamically for all registered locales by `scripts/check_eos_invariants.py` and
+`tests/test_i18n_v110.py`.
+
 **README, Documentation & Release Notes Writing Rule (`docs/DOCS_STYLE_GUIDE.md`):**
 Follow `docs/DOCS_STYLE_GUIDE.md` across `README.md`, `QUICKSTART.md`, `docs/*.md`,
 `docs/handbooks/*.md`, GitHub Releases, and Discussions:
@@ -54,8 +65,9 @@ Whenever an epic finishes inside the EOS repository itself, complete EVERY item 
 2. **EOS Chat Assistant & Assistant Knowledge Sync:**
    - Update `framework/EOS_ASSISTANT_KNOWLEDGE.md` (file map, safeguards, MCP tool counts, module/handbook/Lean counts).
    - Verify `framework/eos_control.py`'s built-in `$0` local EOS Chat Assistant (`eos version`, `what's new`, and dynamic `EOS_ASSISTANT_KNOWLEDGE.md` retrieval) accurately covers the new capabilities and has regression tests.
-3. **Rules, Doctor & Installer Consistency:**
+3. **Rules, Doctor, UI Localization & Installer Consistency:**
    - Verify `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `instructions/GET_STARTED_PROMPT.md`, and `plugins/antigravity-eos/` reflect any new commands, workflows, or safety boundaries without conflicting with `epic.py check-rules --strict`.
+   - Verify every new/changed Dashboard UI string, Settings control, or `KNOWN_MODULES` module label is localized across **all locales registered in `framework/site_assets/i18n/locales.json`** (zero hardcoded English, 100% key + placeholder parity across all current and future languages).
    - Verify `framework/eos_doctor.py` (`DOC-01`..`DOC-10`) checks any new upgrade, permission, plugin-staleness, or secret-hygiene invariant.
    - Verify `scripts/install.py`, `scripts/install_global.py`, `scripts/install_plugin.py`, and `framework/eos_config.py` (`KNOWN_MODULES`) package all new runtime files, assets, and modules cleanly.
 4. **Cold Independent `@verifier` Audit & Zero Known Bugs:**

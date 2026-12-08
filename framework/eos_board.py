@@ -8475,6 +8475,7 @@ def update_team_governance(
             "blocking_timeout_minutes",
             "max_blocking_claim_minutes",
             "local_stall_minutes",
+            "retry_loop_threshold",
             "local_dirty_action",
             "remote_uncommitted_action",
             "boost_blocking_priority",
@@ -8493,6 +8494,10 @@ def update_team_governance(
             elif k in ("idle_timeout_minutes", "blocking_timeout_minutes", "local_stall_minutes"):
                 if isinstance(v, bool) or not isinstance(v, int) or v < 1:
                     raise ValueError(f"reclaim_policy.{k} must be an integer >= 1")
+                reclaim_section[k] = v
+            elif k == "retry_loop_threshold":
+                if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                    raise ValueError("reclaim_policy.retry_loop_threshold must be an integer >= 0")
                 reclaim_section[k] = v
             elif k == "max_blocking_claim_minutes":
                 if v is None or v == "":
