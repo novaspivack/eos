@@ -313,12 +313,13 @@ python3 eos/epic.py board post --from owner --sender-type human_owner \
   --message "Pick up rate-limit coverage on next startup."
 ```
 
-Follow this delivery contract when coordinating across sessions:
+Follow this **3-step mid-run routing ladder** whenever a human adds an item, approval, or change while swarms are running (always inspect `epic.py board presence` first):
 
-- **Authorized updates:** Post directly via `epic.py board post --to-epic <EPIC_ID>` and report the posted `MSG-...` ID and resolved live recipient(s).
-- **Updates needing human approval:** Ask clearly under `## Decisions for you` and state explicitly that once approved you will post directly to the running swarm's EOS message board with no copy-pasting needed.
-- **When copy-paste prompts still apply:** Only generate copy-paste prompts when launching a **brand-new** session, when `board presence` shows no live session on that epic, or when a hard boundary prevents direct delivery (explaining why).
-- **Coordinator read loop:** Running swarm coordinators check unread board messages (`epic.py board read --for <you> --unread`) between waves alongside automatic `📣 OWNER PRIORITY DIRECTIVES` banners.
+1. **Orchestrator active (`--role program-lead`):** Route the item directly to `@program-lead` via `epic.py board post` (send immediately if already authorized/requested, or state clearly that you will post it directly on approval).
+2. **No Orchestrator running:** Route directly to the right active swarm via `epic.py board post --to-epic <EPIC_ID>` (or `@coordinator`) and report the posted `MSG-...` ID and resolved live recipient(s). If human approval is needed first, state under `## Decisions for you` that once approved you will post directly to the running swarm's EOS message board with no copy-pasting needed.
+3. **Two or more swarms with no Orchestrator yet:** When `>= 2` swarms are active or Sentinel-chained and no `--role program-lead` session is running, also offer the optional Program Orchestrator (stay in this chat vs. open a fresh chat vs. skip).
+
+Reserve copy-paste prompts for launching a **brand-new** session, when `board presence` shows no live session on that epic, or when a hard boundary prevents direct delivery (explicitly explaining why). Running swarm coordinators check unread board messages (`epic.py board read --for <you> --unread`) between waves alongside automatic `📣 OWNER PRIORITY DIRECTIVES` banners.
 
 ### 3. Queue a Follow-On Card (`depends_on`)
 
@@ -360,6 +361,21 @@ Two simple rules eliminate `.git/index` races and merge conflicts across paralle
 # Run checkpoint once on main after merging completed card branches
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
+
+### Handing Off Uncommitted Side-Chat Files & Sweeping Dangling Edits
+
+When a separate side chat finishes files while an execution swarm is actively pushing to `main`, holding off on commits avoids index races — provided the side chat leaves a clean handoff rather than silent dangling files:
+
+- **Uncommitted-Work Handoff (Producer Rule):** Any side chat that holds off on committing or pushing finished files because another swarm is running **must** immediately post a structured handoff on `.eos-board/` (to `@program-lead` if active on `board presence`, else to the active `@coordinator` / `--to-epic <EPIC_ID>`) listing the exact file paths (`--paths ...`), `ready-to-commit` vs `draft` status, and a suggested commit summary so the user can safely close or unpin the side chat.
+
+```sh
+# Post a structured uncommitted-file handoff before closing a side chat
+python3 eos/epic.py board post --from side-chat-docs --to @program-lead --kind handoff \
+  --paths docs/AGENT_PERMISSIONS.md \
+  --message "Status: ready-to-commit | Suggested commit: docs: add agent permissions guide"
+```
+
+- **Dangling-Files Sweep (Consumer Rule — Orchestrator-First, Swarm-Coordinator Fallback):** Once the execution swarm pushes, if a `--role program-lead` Orchestrator is running, it sweeps those handoffs and inspects `git status` — committing explicitly `ready-to-commit` handoffs in a clean separate scoped commit and escalating any unexplained mystery dirty files under `## Decisions for you`. If **no** Orchestrator is running, the finishing Swarm Coordinator runs that same sweep right after pushing its own work (committing explicitly handed-off `ready-to-commit` files in a separate scoped commit, and **never** silently bundling or ignoring unexplained dirty files — always surfacing them under `## Decisions for you`).
 
 ### Recovering Stalled or Duplicate Local Claims
 
@@ -480,12 +496,20 @@ Do **not** suggest an extra watcher automation for a single standalone swarm cha
 
 ### 3. Proactive Multi-Swarm Program Orchestrator (`--role program-lead`)
 
-When two or more concurrent or Sentinel-chained swarms run on the same program, a dedicated **Program Orchestrator** (`--role program-lead`) gives you one calm supervisory point of contact. It watches gates, Sentinels, CI runs, and cross-swarm dependencies — and steers live swarms directly via `--to-epic` — without touching repository files.
+When two or more concurrent or Sentinel-chained swarms run on the same program, an **explicitly optional** **Program Orchestrator** (`--role program-lead`) gives you one calm supervisory point of contact. You can start it upfront or mid-run at any time — it watches gates, Sentinels, CI runs, dangling-file handoffs, and cross-swarm dependencies, and steers live swarms directly via `--to-epic`, without editing repository code while execution swarms hold cards.
 
+- **Explicitly optional (zero overhead for single swarms):** Do **not** offer a Program Orchestrator when running 1 standalone swarm, and always let users skip it on multi-swarm runs if they prefer swarms to coordinate peer-to-peer.
 - **When to offer it:** Whenever an agent creates, launches, or detects **`>= 2` concurrent or Sentinel-chained swarms** on the same program or epic chain, and `.eos-board/presence.json` does **not** already list an active `--role program-lead` session.
-- **Zero overhead for single swarms:** Do **not** offer a Program Orchestrator when running a single standalone swarm.
+- **Orchestrator Announce-on-Join Rule (`--role program-lead`):** Whenever a `--role program-lead` Orchestrator starts (especially mid-run after swarms are already active), on its very first turn it **must** post a high-priority announcement to `@all` announcing (a) that it is now live as Program Orchestrator, (b) which epics or Sentinel chain it oversees, and (c) that active swarms and side chats should route escalations, gate completions, and uncommitted-file handoffs to `@program-lead`. Posting this directive also registers `program-lead` immediately in `.eos-board/presence.json` for automatic discovery by `board presence` and mid-run routing.
 
-When the trigger applies, proactively present these three options under `## Decisions for you`:
+```sh
+# First turn when a Program Orchestrator starts (registers presence + alerts all live swarms)
+python3 eos/epic.py board post --from program-lead --role program-lead --to @all \
+  --priority high --kind directive \
+  --message "Program Orchestrator live overseeing EPIC_001_APP & EPIC_002_API. Route escalations, gate completions, and uncommitted-file handoffs to @program-lead."
+```
+
+When the offer trigger applies, proactively present these three options under `## Decisions for you`:
 
 | Option | Behavior |
 | :--- | :--- |

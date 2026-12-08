@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,7 @@ if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 
 import eos_board  # noqa: E402
+import eos_config  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 
@@ -383,3 +385,238 @@ def test_agent_rules_and_handbook_contain_direct_messaging_and_orchestrator_rule
             heading_slugs.add(cleaned.replace(" ", "-"))
     for anchor in toc_anchors:
         assert anchor in heading_slugs, f"Missing handbook heading for TOC anchor #{anchor}"
+
+
+def test_founder_directives_addendum_and_agent_permissions_doc() -> None:
+    agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    agents_example = (ROOT / "instructions" / "AGENTS.example.md").read_text(encoding="utf-8")
+    handbook = (ROOT / "docs" / "handbooks" / "LOCAL_METASWARM_HANDBOOK.md").read_text(encoding="utf-8")
+
+    # Part A: All 4 founder directives present in EOS_AGENT_RULES.md, AGENTS.example.md, and LOCAL_METASWARM_HANDBOOK.md
+    for doc_name, txt in (
+        ("instructions/EOS_AGENT_RULES.md", agent_rules),
+        ("instructions/AGENTS.example.md", agents_example),
+        ("docs/handbooks/LOCAL_METASWARM_HANDBOOK.md", handbook),
+    ):
+        # 1. Uncommitted-Work Handoff (Producer Rule)
+        assert "Uncommitted-Work Handoff" in txt, doc_name
+        assert "ready-to-commit" in txt, doc_name
+        assert "draft" in txt, doc_name
+        assert "@program-lead" in txt, doc_name
+        assert ".eos-board/" in txt, doc_name
+
+        # 2. Dangling-Files Sweep (Consumer Rule)
+        assert "Dangling-Files Sweep" in txt, doc_name
+        assert "git status" in txt, doc_name
+        assert "## Decisions for you" in txt, doc_name
+
+        # 3. Orchestrator Announce-on-Join Rule (--role program-lead)
+        assert "Announce-on-Join" in txt, doc_name
+        assert "board post --from program-lead --role program-lead --to @all" in txt, doc_name
+        assert "--priority high --kind directive" in txt, doc_name
+        assert ".eos-board/presence.json" in txt, doc_name
+
+        # 4. Explicit Optionality & 3-Step Mid-Run Routing Ladder
+        assert "optional" in txt.lower(), doc_name
+        assert "mid-run routing ladder" in txt.lower(), doc_name
+        assert "board presence" in txt, doc_name
+        assert "--to-epic" in txt, doc_name
+        assert ">= 2" in txt, doc_name
+
+    # Part B: docs/AGENT_PERMISSIONS.md structure, style, universality, tools, and CLI validity
+    perm_path = ROOT / "docs" / "AGENT_PERMISSIONS.md"
+    assert perm_path.is_file()
+    perm = perm_path.read_text(encoding="utf-8")
+
+    # Universal hygiene: no machine-local paths or internal epic IDs
+    assert not re.search(r"(?:/Users/|/home/)", perm)
+    assert "EPIC_016_I18" not in perm
+    assert "IDE-07" not in perm
+
+    # Required tools
+    for tool_name in ("Antigravity", "Claude Code", "Codex CLI", "Cursor / Grok Build", "Windsurf"):
+        assert tool_name in perm, f"Missing tool guide: {tool_name}"
+
+    # Required Allow / Deny / Security items
+    for needle in (
+        "## Table of Contents",
+        "## Battle-Tested Defensive Allow & Defensive Deny Starter Pack",
+        "python eos/epic.py",
+        "python3 eos/epic.py",
+        "~/.eos/bin/eos",
+        "<env>/bin/python eos/epic.py",
+        "eos/epic.py board",
+        "eos/epic.py status",
+        "eos/epic.py claim",
+        "eos/epic.py release",
+        "git status",
+        "git diff",
+        "git log",
+        "git show",
+        "git branch",
+        "git ls-files",
+        "git rev-parse",
+        "git fetch",
+        "git pull",
+        "git add",
+        "git commit",
+        "git tag",
+        "git push",
+        "pytest",
+        "ruff",
+        "mypy",
+        "npm",
+        "npx",
+        "lake",
+        "rm -r",
+        "rm -rf",
+        "curl | sh",
+        "wget | sh",
+        "git reset --hard",
+        "git clean",
+        "git checkout --",
+        "git restore",
+        "git rebase",
+        "git branch -D",
+        "git filter-repo",
+        "git push --force",
+        "git push -f",
+        "git push --force-with-lease",
+        "git push --delete",
+        "git push origin --delete",
+        "git push origin --force",
+        "git push origin -f",
+        "git push --mirror",
+        "trust allow-unsandboxed",
+        "--opt-out-sandbox",
+        "--ack-host-risk",
+        "--override-quota",
+        "--allow-protected-paths",
+        "--allow-high-risk",
+        "--allow-unverified-repo",
+        "team kick",
+        "--skip-skeptic",
+        "python3 - <<'PY'",
+    ):
+        assert needle in perm, f"AGENT_PERMISSIONS.md missing {needle!r}"
+
+    # Validate .claude/settings.json fenced JSON block
+    json_blocks = re.findall(r"```json\s*\n(.*?)\n```", perm, re.DOTALL)
+    assert len(json_blocks) == 1
+    claude_cfg = json.loads(json_blocks[0])
+    assert "permissions" in claude_cfg
+    assert "allow" in claude_cfg["permissions"]
+    assert "deny" in claude_cfg["permissions"]
+
+    # Validate TOC anchors, section Back to Top links, relative links, and fenced EOS CLI commands
+    from test_readme_and_quickstart import _extract_headings, _extract_markdown_links
+
+    headings = _extract_headings(perm)
+    slug_set = {slug for _, _, slug, _ in headings}
+    for _label, target in _extract_markdown_links(perm):
+        if target.startswith(("http://", "https://", "mailto:")):
+            continue
+        if target.startswith("#"):
+            assert target[1:] in slug_set, f"Broken AGENT_PERMISSIONS.md anchor {target}"
+        else:
+            rel_part = target.split("#", 1)[0]
+            assert (perm_path.parent / rel_part).resolve().exists(), f"Missing link target: {target}"
+
+    h2_headings = [(title, slug, idx) for lvl, title, slug, idx in headings if lvl == 2]
+    toc_idx = next(idx for _t, slug, idx in h2_headings if slug == "table-of-contents")
+    major_sections = [(title, slug, idx) for title, slug, idx in h2_headings if idx > toc_idx]
+    lines = perm.splitlines()
+    for pos, (title, _slug, start_idx) in enumerate(major_sections):
+        end_idx = major_sections[pos + 1][2] if pos + 1 < len(major_sections) else len(lines)
+        body_lines = [ln for ln in lines[start_idx:end_idx] if ln.strip() != "---"]
+        last_non_empty = next((ln.strip() for ln in reversed(body_lines) if ln.strip()), "")
+        assert last_non_empty == "[↑ Back to Top](#table-of-contents)", title
+
+    parser = epic_mod.build_parser()
+    in_fence = False
+    for lineno, raw_line in enumerate(lines, 1):
+        stripped = raw_line.strip()
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            continue
+        m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", stripped)
+        if m:
+            parser.parse_args(shlex.split(m.group(1)))
+
+
+def test_claim_with_multiline_owns_paths_inserts_claim_epoch_after_list(tmp_path: Path) -> None:
+    repo, epic_dir = _setup_repo(tmp_path, "multiline_owns")
+    rc_new = epic_mod.main(
+        [
+            "new",
+            "S1-01",
+            "--epic",
+            str(epic_dir),
+            "--title",
+            "Multiline owns_paths card",
+            "--stage",
+            "S1",
+        ]
+    )
+    assert rc_new == 0
+
+    card_path = epic_dir / "_eos" / "work" / "S1-01.md"
+    raw = card_path.read_text(encoding="utf-8")
+    # Replace inline owns_paths (if any) or insert multiline owns_paths before updated:/created:
+    # and replace placeholders so strict validation also passes.
+    raw = raw.replace("<What this chunk of work is. Cite the spec section; do not restate the design.>", "Verify multiline YAML owns_paths.")
+    raw = raw.replace("<What 'done' means for this card, checkably.>", "claim_epoch is inserted after the multiline list.")
+    raw = raw.replace("<Numbers, commits, paths, agent ids this work depends on or produced.>", "none")
+    fm_lines = raw.splitlines()
+    end_idx = fm_lines.index("---", 1)
+    # Remove any inline owns_paths, started, claimed_at, claim_epoch lines to exercise fresh insertion after multiline owns_paths
+    filtered = [
+        ln
+        for ln in fm_lines[:end_idx]
+        if not re.match(r"^(?:owns_paths|started|claimed_at|claim_epoch)\s*:", ln)
+    ]
+    insert_at = next(
+        (i + 1 for i, ln in enumerate(filtered) if ln.startswith("priority:")),
+        len(filtered),
+    )
+    filtered[insert_at:insert_at] = [
+        "owns_paths:",
+        "  - src/alpha.py",
+        "  - src/beta.py",
+    ]
+    updated_raw = "\n".join(filtered + fm_lines[end_idx:]) + "\n"
+    card_path.write_text(updated_raw, encoding="utf-8")
+
+    rc_claim = epic_mod.main(
+        [
+            "claim",
+            "S1-01",
+            "--agent",
+            "worker-yaml",
+            "--epic",
+            str(epic_dir),
+        ]
+    )
+    assert rc_claim == 0
+
+    after_text = card_path.read_text(encoding="utf-8")
+    after_lines = after_text.splitlines()
+    owns_idx = after_lines.index("owns_paths:")
+    assert after_lines[owns_idx + 1] == "  - src/alpha.py"
+    assert after_lines[owns_idx + 2] == "  - src/beta.py"
+    epoch_idx = next(i for i, ln in enumerate(after_lines) if ln.startswith("claim_epoch:"))
+    assert epoch_idx > owns_idx + 2
+    assert after_lines[epoch_idx] == "claim_epoch: 1"
+
+    # Confirm valid YAML front matter & strict validation pass
+    fm_end = after_lines.index("---", 1)
+    parsed_fm = eos_config.yaml_safe_load("\n".join(after_lines[1:fm_end]))
+    assert parsed_fm["owns_paths"] == ["src/alpha.py", "src/beta.py"]
+    assert parsed_fm["claim_epoch"] == 1
+    assert parsed_fm["agent"] == "worker-yaml"
+    assert parsed_fm["status"] == "in_progress"
+
+    assert epic_mod.main(["checkpoint", "--epic", str(epic_dir)]) == 0
+    assert epic_mod.main(["validate", "--strict", "--epic", str(epic_dir)]) == 0
