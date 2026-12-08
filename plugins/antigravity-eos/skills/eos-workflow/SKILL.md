@@ -39,6 +39,11 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
   python3 eos/epic.py release <CARD_ID> --agent <agent-id> --status done --note "Verified" --epic <EPIC_DIR>
   python3 eos/epic.py checkpoint --epic <EPIC_DIR>
   ```
+- **Conversation Forking Discipline (`Antigravity v2.39.0` / CLI `/fork` — *"Fork in Current Folder"* & *"Fork in New Git Worktree"*):**
+  1. Immediately check `epic.py board presence`, `git status`, and `git worktree list` before editing code or `_eos/`.
+  2. Never assume inherited ownership of parent-claimed cards; never `release` or edit a card owned by the parent conversation (`ForkedSessionError`, exit `2`, fences colliding `session_id`s unless `epic.py reclaim` recovers a dead session).
+  3. Always adopt a fresh `--agent` handle (e.g., `<tool>-fork-<short>`) and never launch a duplicate `/swarm` on an epic with an active coordinator in `.eos-board/presence.json`.
+  4. When using *"Fork in New Git Worktree"*, follow §8.4 Git Worktree Discipline (`--worktree`/`--branch`, `_eos/` checkpoints on primary checkout, merge & verify ancestry before `done`, and `DOC-08`).
 
 ## 3. Direct-to-Live-Swarm Messaging (Cross-Session Board)
 

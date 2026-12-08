@@ -632,6 +632,27 @@ def _current_user(repo_root: Path) -> str:
     return _current_user_cached(str(repo_root.resolve()))
 
 
+_SESSION_ENV_KEYS = (
+    "EOS_SESSION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CLAUDE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "CURSOR_SESSION_ID",
+    "CURSOR_TRACE_ID",
+)
+
+
+def _detect_env_session_id() -> str:
+    """Resolve conversation/session ID from ambient EOS or IDE environment variables."""
+    for env_key in _SESSION_ENV_KEYS:
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    return ""
+
+
 def _current_host() -> str:
     try:
         return socket.gethostname().split(".", 1)[0] or "localhost"
@@ -1767,15 +1788,23 @@ def _upsert_presence_unlocked(
     key = _session_key(clean_agent, eff_host, eff_sid, user_handle=eff_user)
     now_str = _utc_iso()
     sessions = _load_presence_unlocked(bdir)
-    # If the same user/agent@host previously recorded without a session_id or user prefix, update cleanly
+    # If the same user/agent@host previously recorded without a session_id or user prefix, update cleanly.
+    # Never collapse two distinct non-empty session_ids (e.g., forked conversations sharing an agent handle).
     existing = sessions.get(key)
+    if existing is not None and eff_sid:
+        ex_sid = str(existing.get("session_id") or "").strip()
+        if ex_sid and ex_sid != eff_sid:
+            key = f"{key}-{hashlib.sha256(eff_sid.encode('utf-8')).hexdigest()[:6]}"
+            existing = sessions.get(key)
     if existing is None:
         for k, rec in list(sessions.items()):
             rec_user = str(rec.get("user") or "").strip()
+            rec_sid = str(rec.get("session_id") or "").strip()
             if (
                 rec.get("agent") == clean_agent
                 and rec.get("host") == eff_host
                 and (not eff_user or rec_user in (eff_user, ""))
+                and (not eff_sid or not rec_sid or rec_sid == eff_sid)
             ):
                 existing = rec
                 if k != key:
@@ -1854,7 +1883,10 @@ def record_presence(
     norm_role = _normalize_role(role)
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
-    eff_sid = (session_id or "").strip() or None
+    if session_id is None:
+        eff_sid = _detect_env_session_id() or None
+    else:
+        eff_sid = str(session_id).strip() or None
     check_pause = bool(verify_claim or verify_not_paused)
     check_paths = bool((verify_claim or verify_path_reservations) and not allow_overlap)
 
@@ -4315,11 +4347,11 @@ def active_peer_summary(
         else:
             unread = list(priority_directives)
 
-    distinct_agents = {str(r.get("agent") or r.get("key")) for r in active}
+    distinct_sessions = {str(r.get("key") or r.get("agent")) for r in active}
     should_surface = (
         bool(control.get("paused"))
         or bool(priority_directives)
-        or (len(distinct_agents) >= 2)
+        or (len(distinct_sessions) >= 2)
         or (bool(clean_for) and (bool(peers) or bool(unread)))
     )
     return {
@@ -4436,7 +4468,9 @@ def format_peer_banner(
             rtxt = f"[{role}] " if role and role != "standalone" else ""
             st = str(r.get("status") or "active").strip().lower()
             st_txt = " [paused]" if st == "paused" else ""
-            who = f"{rtxt}{r.get('agent')} ({r.get('tool') or 'cli'} · {r.get('user')}@{r.get('host')}){st_txt}"
+            sid = str(r.get("session_id") or "").strip()
+            sid_txt = f" · sid:{sid[:12]}" if sid else ""
+            who = f"{rtxt}{r.get('agent')} ({r.get('tool') or 'cli'} · {r.get('user')}@{r.get('host')}{sid_txt}){st_txt}"
             where = f"on {r.get('card')}" if r.get("card") else "idle"
             paths = r.get("owns_paths") or []
             ptxt = f" [{', '.join(paths[:3])}]" if paths else ""

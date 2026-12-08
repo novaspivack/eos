@@ -118,7 +118,7 @@ REQUIRED_KEYS = (
 OPTIONAL_KEYS = (
     "kind", "severity",
     "stream", "moved_to", "created_by", "agent", "completed_by", "reviewer_model", "worktree", "branch", "owns_paths", "started",
-    "claimed_at", "claim_epoch", "owner_pid",
+    "claimed_at", "claimed_session_id", "claim_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
@@ -130,7 +130,7 @@ LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags"
 NULLABLE_STR_KEYS = (
     "kind", "severity",
     "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model", "worktree", "branch",
-    "claimed_at", "session_tool", "session_id", "chat_title",
+    "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
 )
@@ -139,7 +139,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
-    "moved_to", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "chat_title", "worktree", "branch", "owns_paths",
+    "moved_to", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
@@ -149,7 +149,7 @@ PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not 
 PLACEHOLDER_ACCEPTANCE = "<What 'done' means for this card, checkably.>"
 PLACEHOLDER_KEY_FACTS = "<Numbers, commits, paths, agent ids this work depends on or produced.>"
 _EXTRA_META_FORBIDDEN_KEYS = frozenset({
-    "id", "created_by", "agent", "completed_by", "claim_epoch", "claimed_at", "owner_pid",
+    "id", "created_by", "agent", "completed_by", "claim_epoch", "claimed_at", "claimed_session_id", "owner_pid",
     "session_tool", "session_id", "chat_title", "worktree", "branch", "started",
 })
 EVIDENCE_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,15}:")
@@ -274,6 +274,55 @@ class StaleClaimEpochError(EosError):
             or f"Stale claim_epoch on {card_id}: expected {expected_epoch}, current is {actual_epoch}{holder_txt}. "
             f"Your previous claim was released/reclaimed; inspect and rebase any uncommitted local edits before re-claiming."
         )
+
+
+class ForkedSessionError(EosError):
+    """Raised when a forked conversation/session collides with an active claim's session_id (CLI exit code 2)."""
+
+    def __init__(
+        self,
+        card_id: str,
+        agent: str,
+        *,
+        claimed_session_id: str = "",
+        caller_session_id: str = "",
+        message: str | None = None,
+    ) -> None:
+        self.card_id = card_id
+        self.agent = agent
+        self.claimed_session_id = claimed_session_id
+        self.caller_session_id = caller_session_id
+        csid = claimed_session_id[:12] if claimed_session_id else "unknown"
+        nsid = caller_session_id[:12] if caller_session_id else "unknown"
+        super().__init__(
+            message
+            or f"Forked session collision on {card_id}: claimed by agent {agent!r} under session_id {csid!r}, "
+            f"not current session {nsid!r}. Inspect `epic.py board presence` and adopt a fresh `--agent` handle "
+            f"(e.g. `<tool>-fork-<short>`) for new work, or run `epic.py reclaim {card_id}` only if the parent session is genuinely dead."
+        )
+
+
+def evaluate_forked_session_gate(
+    card_has_agent: bool,
+    agent_matches: bool,
+    card_has_session: bool,
+    caller_has_session: bool,
+    session_matches: bool,
+    explicit_reclaim: bool,
+) -> str:
+    """Pure formalizable decision gate preventing forked conversations from colliding on parent claims."""
+    if card_has_agent and not agent_matches:
+        return "deny_other_agent"
+    if (
+        card_has_agent
+        and agent_matches
+        and card_has_session
+        and caller_has_session
+        and not session_matches
+        and not explicit_reclaim
+    ):
+        return "deny_forked_session_collision"
+    return "allow"
 
 
 class SkepticQaError(EosError):
@@ -3414,9 +3463,24 @@ def detect_agent_session() -> tuple[str | None, str | None]:
     )
     if cursor_id:
         return "cursor", cursor_id
+    eos_id = os.environ.get("EOS_SESSION_ID", "").strip()
     if os.environ.get("TERM_PROGRAM", "").strip().lower() == "cursor":
-        return "cursor", None
+        return "cursor", eos_id or None
+    if eos_id:
+        return None, eos_id
     return None, None
+
+
+def _detect_session_context(explicit_session_id: str | None = None) -> str:
+    """Resolve normalized caller session ID from explicit override, EOS_SESSION_ID, or IDE env vars."""
+    explicit = str(explicit_session_id or "").strip()
+    if explicit:
+        return explicit
+    eos_sid = os.environ.get("EOS_SESSION_ID", "").strip()
+    if eos_sid:
+        return eos_sid
+    _tool, auto_sid = detect_agent_session()
+    return str(auto_sid or "").strip()
 
 
 def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
@@ -3430,6 +3494,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          claimed_at: str | None = None,
                          owner_pid: int | None = None,
                          clear_claim_meta: bool = False,
+                         clear_claimed_session: bool = False,
                          priority: int | None = None,
                          completed_by: str | None = None,
                          rehash_evidence: bool = False) -> Path:
@@ -3508,13 +3573,16 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     if owns_paths:
         updates["owns_paths"] = owns_paths
     if (agent or status == "in_progress") and not clear_agent:
-        auto_tool, auto_sid = detect_agent_session()
+        auto_tool, _auto_sid = detect_agent_session()
         eff_tool = (session_tool or "").strip() or auto_tool
-        eff_sid = (session_id or "").strip() or auto_sid
+        eff_sid = _detect_session_context(session_id)
         if eff_tool:
             updates["session_tool"] = eff_tool
         if eff_sid:
             updates["session_id"] = eff_sid
+            updates["claimed_session_id"] = eff_sid
+        elif clear_claimed_session:
+            updates["claimed_session_id"] = None
         if chat_title and chat_title.strip():
             updates["chat_title"] = chat_title.strip()
     if started and not DATE_RE.match(started):
@@ -3525,7 +3593,10 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         updates["agent"] = None
         updates["started"] = None
         updates["claimed_at"] = None
+        updates["claimed_session_id"] = None
         updates["owner_pid"] = None
+        if session_id is not None and str(session_id).strip():
+            updates["session_id"] = str(session_id).strip()
     if clear_claim_meta:
         updates["claimed_at"] = None
         updates["owner_pid"] = None
@@ -4328,6 +4399,7 @@ def claim_card(
     owner_pid: int | None = None,
     lane: str | None = None,
     stream: str | None = None,
+    explicit_reclaim: bool = False,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
@@ -4406,6 +4478,7 @@ def claim_card(
             raise eos_trust.SandboxRequiredError(board_root, handle=eff_actor)
 
     was_already_claimed = False
+    caller_sid = _detect_session_context(session_id)
     effective_owns: list[str] = []
     effective_wt: str | None = None
     card_branch: str | None = None
@@ -4479,11 +4552,29 @@ def claim_card(
                 raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
             if is_card_claimed(card):
                 holder = claimed_by(card) or "another agent"
-                if holder != clean_agent:
+                card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
+                if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
+                    card_sid = ""
+                gate_verdict = evaluate_forked_session_gate(
+                    card_has_agent=True,
+                    agent_matches=(holder == clean_agent),
+                    card_has_session=bool(card_sid),
+                    caller_has_session=bool(caller_sid),
+                    session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
+                    explicit_reclaim=bool(explicit_reclaim),
+                )
+                if gate_verdict == "deny_other_agent":
                     raise CardClaimedError(
                         card_id,
                         holder,
                         f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
+                    )
+                if gate_verdict == "deny_forked_session_collision":
+                    raise ForkedSessionError(
+                        card_id,
+                        holder,
+                        claimed_session_id=card_sid,
+                        caller_session_id=caller_sid,
                     )
                 was_already_claimed = True
                 verify_pause_in_board = False
@@ -4947,12 +5038,13 @@ def claim_card(
                     worktree=worktree,
                     branch=branch,
                     session_tool=session_tool,
-                    session_id=session_id,
+                    session_id=caller_sid or None,
                     chat_title=chat_title,
                     owns_paths=effective_owns if owns_paths else None,
                     claim_epoch=next_epoch,
                     claimed_at=claimed_iso,
                     owner_pid=eff_pid,
+                    clear_claimed_session=(not was_already_claimed and not caller_sid),
                 )
                 break
         if need_git_authors:
@@ -4984,7 +5076,8 @@ def claim_card(
     # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
     verify_reservations = bool(effective_owns and not allow_overlap and (same_primary or enforce_across_worktrees))
     try:
-        auto_tool, auto_sid = detect_agent_session()
+        auto_tool, _auto_sid = detect_agent_session()
+        eff_presence_sid = caller_sid or None
         board_cfg = (
             dict(repo_cfg["board"])
             if isinstance(repo_cfg.get("board"), dict)
@@ -4997,7 +5090,7 @@ def claim_card(
                 agent=clean_agent,
                 status="active",
                 tool=(session_tool or "").strip() or auto_tool,
-                session_id=(session_id or "").strip() or auto_sid,
+                session_id=eff_presence_sid,
                 epic=target_epic.name,
                 card=card_id,
                 owns_paths=effective_owns,
@@ -5025,7 +5118,7 @@ def claim_card(
                         agent=clean_agent,
                         status="active",
                         tool=(session_tool or "").strip() or auto_tool,
-                        session_id=(session_id or "").strip() or auto_sid,
+                        session_id=eff_presence_sid,
                         epic=target_epic.name,
                         card=card_id,
                         owns_paths=effective_owns,
@@ -5103,19 +5196,24 @@ def release_card(
     expected_claim_epoch: int | None = None,
     skeptic_by: str | None = None,
     skip_skeptic: bool = False,
+    session_id: str | None = None,
 ) -> Path:
     """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
 
     Automatically resolves linked ``git worktree`` invocations onto the primary checkout's shared
     ``_eos/``. Fails closed with ``CardClaimedError`` whenever a card has a holder recorded and
     ``agent`` does not match (including when ``agent`` is omitted), unless ``force=True``.
+    Fails closed with ``ForkedSessionError`` (CLI exit code 2) when ``session_id`` collides with
+    the active claim's ``claimed_session_id``/``session_id`` unless ``force=True``.
     Raises ``StaleClaimEpochError`` when ``expected_claim_epoch`` does not match ``claim_epoch``.
     """
     if status not in ("todo", "done", "blocked", "deferred"):
         raise EosError(f"release status must be one of todo, done, blocked, deferred (got {status!r})")
     clean_agent = str(agent or "").strip() or None
+    caller_sid = _detect_session_context(session_id)
     target_epic = resolve_shared_epic_for_claim(epic)
     rel_agent: str | None = None
+    card_sid = ""
     eff_note = note
     with epic_lock(target_epic):
         path = target_epic.work / f"{card_id}.md"
@@ -5133,7 +5231,18 @@ def release_card(
                 actual_epoch=cur_epoch,
                 holder=holder,
             )
-        if holder and clean_agent != holder:
+        card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
+        if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
+            card_sid = ""
+        gate_verdict = evaluate_forked_session_gate(
+            card_has_agent=bool(holder),
+            agent_matches=(bool(holder) and clean_agent == holder),
+            card_has_session=bool(card_sid),
+            caller_has_session=bool(caller_sid),
+            session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
+            explicit_reclaim=bool(force),
+        )
+        if gate_verdict == "deny_other_agent":
             if not force:
                 who_msg = f", not {clean_agent}" if clean_agent else " (pass --agent <holder> or --force)"
                 raise CardClaimedError(
@@ -5142,6 +5251,15 @@ def release_card(
                     f"Card {card_id} is claimed by {holder}{who_msg}; refusing to release another agent's card.",
                 )
             eff_note = f"{eff_note.strip()} [forced release of {holder} by {clean_agent or 'owner'}]"
+        elif gate_verdict == "deny_forked_session_collision":
+            raise ForkedSessionError(
+                card_id,
+                holder or clean_agent or "",
+                claimed_session_id=card_sid,
+                caller_session_id=caller_sid,
+            )
+        elif force and holder and clean_agent == holder and card_sid and caller_sid and card_sid != caller_sid:
+            eff_note = f"{eff_note.strip()} [forced release of session {card_sid[:12]} by {caller_sid[:12]}]"
         # Non-blocking release-time scope check: warn if modified files touch another active card's owns_paths
         check_dir = _resolve_working_tree(card.opt("worktree"), target_epic.repo_root)
         modified = _git_modified_files(check_dir)
@@ -5189,6 +5307,7 @@ def release_card(
                 board_root,
                 agent=rel_agent,
                 status="released",
+                session_id=caller_sid or card_sid or None,
                 epic=target_epic.name,
                 card=card_id,
                 owns_paths=[],
@@ -5523,6 +5642,7 @@ def reclaim_card(
     boost_priority: bool | None = None,
     repo_root: Path | None = None,
     now: datetime | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Reclaim a stalled, offline, or blocking-locked claimed card cleanly and bump ``claim_epoch``.
 
@@ -5574,6 +5694,8 @@ def reclaim_card(
         pres_map = {}
 
     holder: str | None = None
+    card_sid = ""
+    caller_sid = _detect_session_context(session_id)
     previous_status = ""
     dest_status = "todo"
     new_epoch = 0
@@ -5592,6 +5714,17 @@ def reclaim_card(
             raise EosError(f"Card {card_id} is not claimed (status={card.status})")
 
         holder = claimed_by(card)
+        card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
+        if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
+            card_sid = ""
+        _reclaim_verdict = evaluate_forked_session_gate(
+            card_has_agent=bool(holder),
+            agent_matches=(bool(holder) and actor == holder),
+            card_has_session=bool(card_sid),
+            caller_has_session=bool(caller_sid),
+            session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
+            explicit_reclaim=True,
+        )
         previous_status = card.status
         liveness = assess_card_liveness(
             target_epic,
@@ -5632,6 +5765,7 @@ def reclaim_card(
             dest_status,
             hist_note,
             clear_agent=True,
+            session_id=caller_sid or None,
             claim_epoch=new_epoch,
             priority=boosted_prio,
         )
@@ -5649,6 +5783,7 @@ def reclaim_card(
                 board_root,
                 agent=holder,
                 status="released",
+                session_id=card_sid or None,
                 epic=target_epic.name,
                 card=card_id,
                 owns_paths=[],
@@ -8785,6 +8920,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rl.add_argument("--accept-worktree", help="reason for accepting an unfinished worktree")
     rl.add_argument("--force", action="store_true", help="override active-holder ownership guard (logged to History)")
     rl.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
+    rl.add_argument("--session-id", help="override auto-detected conversation/session ID")
     rl.add_argument("--skeptic-by", dest="skeptic_by", default=None, help="independent skeptic auditor ID when skeptic.auto_on_done + skeptic.require_different_agent are enabled")
     rl.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true", help="skip opt-in skeptic.auto_on_done check for this release")
 
@@ -8829,6 +8965,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_hb.add_argument("--card", help="optional active card ID")
     bd_hb.add_argument("--owns-paths", nargs="*", default=[], help="optional active path scopes")
     bd_hb.add_argument("--note", default="", help="optional short status note")
+    bd_hb.add_argument("--session-id", help="override auto-detected conversation/session ID")
     bd_hb.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_post = bd_sub.add_parser("post", help="post a cross-session coordination message to another IDE/session, live epic swarm, or @all")
     bd_post.add_argument("--from", dest="from_agent", required=True, help="sender agent/coordinator identifier")
@@ -9104,6 +9241,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rec.add_argument("--boost-priority", dest="boost_priority", action="store_true", default=None, help="boost reclaimed blocking/todo card to top of queue")
     rec.add_argument("--check-stalls", dest="check_stalls", action="store_true", help="inspect 4-signal liveness of claimed cards without modifying them")
     rec.add_argument("--sweep", action="store_true", help="auto-reclaim all stalled/long-locked cards in this epic")
+    rec.add_argument("--session-id", help="override auto-detected conversation/session ID")
     rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     ren = sub.add_parser("renumber", parents=[common], help="rename a card ID and update depends_on, related, and OWNER_INBOX references")
@@ -10033,19 +10171,22 @@ def main(argv: list[str] | None = None) -> int:
                         for r in rows:
                             st = "active" if r.get("is_active") else str(r.get("status") or "inactive")
                             role = r.get("role") or "standalone"
+                            sid = str(r.get("session_id") or "").strip()
+                            sid_tag = f" [sid:{sid[:12]}]" if sid else ""
                             where = f"on {r.get('card')}" if r.get("card") else "idle"
                             paths = f" [{', '.join(r.get('owns_paths') or [])}]" if r.get("owns_paths") else ""
-                            print(f"{r.get('agent')}\t[{st}/{role}]\t{r.get('tool') or 'cli'}\t{r.get('user')}@{r.get('host')}\t{where}{paths}")
+                            print(f"{r.get('agent')}\t[{st}/{role}]{sid_tag}\t{r.get('tool') or 'cli'}\t{r.get('user')}@{r.get('host')}\t{where}{paths}")
                     return 0
                 if args.board_cmd == "heartbeat":
-                    auto_tool, auto_sid = detect_agent_session()
+                    auto_tool, _auto_sid = detect_agent_session()
+                    eff_sid = _detect_session_context(getattr(args, "session_id", None)) or None
                     rec = _eos_board.record_presence(
                         b_repo,
                         agent=args.agent,
                         status=args.status,
                         role=args.role,
                         tool=auto_tool,
-                        session_id=auto_sid,
+                        session_id=eff_sid,
                         epic=args.epic,
                         card=args.card,
                         owns_paths=args.owns_paths or None,
@@ -10060,7 +10201,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args.board_cmd == "post":
                     if args.to is not None and args.to_epic is not None:
                         raise ValueError("Cannot specify both --to and --to-epic; use --to-epic to route automatically or --to with --epic.")
-                    auto_tool, auto_sid = detect_agent_session()
+                    auto_tool, _auto_sid = detect_agent_session()
+                    eff_sid = _detect_session_context(None) or None
                     entry = _eos_board.post_message(
                         b_repo,
                         from_agent=args.from_agent,
@@ -10074,7 +10216,7 @@ def main(argv: list[str] | None = None) -> int:
                         thread_id=args.thread_id,
                         role=args.role,
                         tool=auto_tool,
-                        session_id=auto_sid,
+                        session_id=eff_sid,
                         epic=args.epic,
                         card=args.card,
                         paths=args.paths,
@@ -11364,6 +11506,7 @@ def main(argv: list[str] | None = None) -> int:
                 expected_claim_epoch=args.expected_claim_epoch,
                 skeptic_by=args.skeptic_by,
                 skip_skeptic=bool(args.skip_skeptic),
+                session_id=args.session_id,
             )
             print(f"released {args.id} → {args.status} ({epic.display(path)})")
             try:
@@ -11611,6 +11754,7 @@ def main(argv: list[str] | None = None) -> int:
                 force=args.force,
                 to_status=args.to_status,
                 boost_priority=args.boost_priority,
+                session_id=args.session_id,
             )
             if args.as_json:
                 print(json.dumps(res, indent=2))
@@ -11665,7 +11809,7 @@ def main(argv: list[str] | None = None) -> int:
             for w in reason_diversity_warnings(read_reasons(epic.migration / "FACT_EXPLAINED.csv"), "migration/FACT_EXPLAINED.csv"):
                 print(f"WARN: {w}")
             return 1 if n_missing else 0
-    except QueuePrecedenceError as exc:
+    except (QueuePrecedenceError, ForkedSessionError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     except (
