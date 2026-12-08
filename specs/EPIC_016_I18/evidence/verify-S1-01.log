@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.0.11)
+Card: S1-01
+Epic: EPIC_016_I18
+Agent: w-s1-rules
+Git HEAD: a6d65dbdf4001b53a3a9867b1c124db5c7ed6b12
+Command: /opt/anaconda3/bin/python -m pytest -q tests/test_direct_swarm_messaging_v110.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T02:47:56Z
+Finished (UTC): 2026-12-08T02:47:59Z
+Duration (s): 3.471
+
+--- STDOUT ---
+.......                                                                  [100%]
+7 passed in 3.16s
+
+--- STDERR ---
+

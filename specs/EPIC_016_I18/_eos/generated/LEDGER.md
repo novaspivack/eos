@@ -8,17 +8,17 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S4 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **7** | **0** | **0** | **0** | **0** | **0** | **0** | **7** |
+| **Total** | **4** | **1** | **0** | **2** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING | 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING: 0 of 7 done | — | — | S1-01, S1-02, S2-01, S3-01, S3-02, S3-03, S4-01 |
+| 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING | 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING: 2 of 7 done | — | — | S1-01, S1-02, S2-01, S3-01, S3-02, S3-03, S4-01 |
 
 ## Cards
 
@@ -26,14 +26,14 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Direct-to-Live-Swarm Messaging Rule, board post --to-epic & Proactive Multi-Swarm Orchestrator Offer | todo | — | rules-cli | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Core Dashboard i18n Engine, /api/i18n + Static Bundle, Settings Language Switcher & RTL CSS | todo | — | frontend-core | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Direct-to-Live-Swarm Messaging Rule, board post --to-epic & Proactive Multi-Swarm Orchestrator Offer | done | — | rules-cli | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Core Dashboard i18n Engine, /api/i18n + Static Bundle, Settings Language Switcher & RTL CSS | done | — | frontend-core | — | G1 | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Full Dashboard app.js & eos-widget.js String Extraction, Live Language Switcher & Frozen en.json | todo | — | frontend-ui | — | G2 | S1-02 |
+| [S2-01](../work/S2-01.md) | Full Dashboard app.js & eos-widget.js String Extraction, Live Language Switcher & Frozen en.json | in_progress | — | frontend-ui | — | G2 | S1-02 |
 
 ### S3
 

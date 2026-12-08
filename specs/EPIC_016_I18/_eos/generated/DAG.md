@@ -4,21 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane frontend-core
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Core Dashboard i18n Engine, /api/i18n + Static Bundle, Settings Language Switcher & RTL CSS · gate G1
-
-### Lane rules-cli
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Direct-to-Live-Swarm Messaging Rule, board post --to-epic & Proactive Multi-Swarm Orchestrator Offer · gate G1
+_None._
 
 ## In progress
 
-_None._
+- [S2-01](../work/S2-01.md) — Full Dashboard app.js & eos-widget.js String Extraction, Live Language Switcher & Frozen en.json · gate G2
 
 ## Blocked
 
@@ -28,31 +18,29 @@ _None._
 
 ### G1
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 2 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 1.
+Open cards on this gate: 1 of 1; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-02 (todo) → S2-01 (todo)
+Longest open chain (1 cards): S2-01 (in_progress)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 2.
+Open cards on this gate: 3 of 3; open cards upstream of them: 1.
 
-Longest open chain (3 cards): S1-02 (todo) → S2-01 (todo) → S3-01 (todo)
+Longest open chain (2 cards): S2-01 (in_progress) → S3-01 (todo)
 
 ### G4
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 6.
+Open cards on this gate: 1 of 1; open cards upstream of them: 4.
 
-Longest open chain (4 cards): S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S4-01 (todo)
+Longest open chain (3 cards): S2-01 (in_progress) → S3-01 (todo) → S4-01 (todo)
 
 ### Longest open chain overall
 
-4 cards: S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S4-01 (todo)
+3 cards: S2-01 (in_progress) → S3-01 (todo) → S4-01 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -62,12 +50,8 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Direct-to-Live-Swarm Messaging Rule, board post --to-epic &…"]:::todo
-    S1_02["S1-02 · Core Dashboard i18n Engine, /api/i18n + Static Bundle, Sett…"]:::todo
-  end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Full Dashboard app.js & eos-widget.js String Extraction, Li…"]:::todo
+    S2_01["S2-01 · Full Dashboard app.js & eos-widget.js String Extraction, Li…"]:::in_progress
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Native-Quality Translations for European Locales (es, fr, d…"]:::todo
@@ -77,11 +61,9 @@ graph TD
   subgraph stage_S4 [S4]
     S4_01["S4-01 · Automated i18n Parity/Security Tests, Live Chrome LTR+RTL V…"]:::todo
   end
-  S1_02 --> S2_01
   S2_01 --> S3_01
   S2_01 --> S3_02
   S2_01 --> S3_03
-  S1_01 --> S4_01
   S3_01 --> S4_01
   S3_02 --> S4_01
   S3_03 --> S4_01

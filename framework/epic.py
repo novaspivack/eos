@@ -3336,6 +3336,8 @@ def set_front_matter(
                 j = next((i for i in range(1, end) if re.match(rf"^{re.escape(prev)}\s*:", lines[i])), None)
                 if j is not None:
                     at = j + 1
+                    while at < end and re.match(r"^(\s+|-\s)", lines[at]):
+                        at += 1
                     break
         lines.insert(at, f"{key}: {formatted}")
         fm_lines += 1
