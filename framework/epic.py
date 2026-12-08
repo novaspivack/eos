@@ -82,6 +82,7 @@ import yaml
 from _atomic import atomic_write_text
 import eos_config
 import eos_device
+import eos_privacy
 import eos_sandbox
 import eos_security
 import eos_trust
@@ -106,6 +107,7 @@ STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "BUG"
 LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
 CARD_KINDS = ("task", "bug", "chore", "spike")
 SEVERITIES = ("P0", "P1", "P2", "P3")
+VALID_VISIBILITIES = eos_privacy.VALID_VISIBILITIES
 
 CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|BUG|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
@@ -116,7 +118,7 @@ REQUIRED_KEYS = (
     "depends_on", "decisions", "spec", "evidence", "created", "updated",
 )
 OPTIONAL_KEYS = (
-    "kind", "severity",
+    "kind", "severity", "visibility",
     "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model", "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
@@ -129,7 +131,7 @@ OPTIONAL_KEYS = (
 KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
-    "kind", "severity",
+    "kind", "severity", "visibility",
     "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model", "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
@@ -139,7 +141,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # agent / worktree / branch / started: who is working the card now (shown by `state`).
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
-    "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
+    "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
@@ -2017,6 +2019,9 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if "severity" in meta and meta["severity"] is not None:
         if not isinstance(meta["severity"], str) or meta["severity"].strip().upper() not in SEVERITIES:
             errs.append(f"{name}: 'severity' {meta['severity']!r} must be one of {', '.join(SEVERITIES)} or null")
+    if "visibility" in meta and meta["visibility"] is not None:
+        if not isinstance(meta["visibility"], str) or meta["visibility"].strip().lower() not in VALID_VISIBILITIES:
+            errs.append(f"{name}: 'visibility' {meta['visibility']!r} must be one of {', '.join(VALID_VISIBILITIES)} or null")
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
     if "resources" in meta and meta["resources"] is not None:
@@ -3128,9 +3133,23 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              acceptance: str | None = None,
              key_facts: str | None = None,
              extra_meta: dict[str, Any] | None = None,
+             visibility: str | None = None,
              _locked: bool = False,
              auto_approve_dangerous: bool = True) -> Path:
-    repo_root = epic.repo_root or epic.root
+    def _resolve_card_repo_root(ep_obj: Epic) -> Path:
+        if ep_obj.repo_root is not None:
+            return ep_obj.repo_root
+        for parent in (ep_obj.root, *ep_obj.root.parents):
+            if (
+                (parent / "eos" / "eos_repo_config.yaml").is_file()
+                or (parent / "framework" / "eos_repo_config.yaml").is_file()
+                or (parent / "eos_repo_config.yaml").is_file()
+                or (parent / ".eos-local").is_dir()
+            ):
+                return parent
+        return ep_obj.root
+
+    repo_root = _resolve_card_repo_root(epic)
     eff_cfg = _effective_repo_config(repo_root)
     if created_by is not None and str(created_by).strip():
         resolved_created_by = str(created_by).strip()
@@ -3182,6 +3201,33 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
     for dk, dv in (("last_touch", last_touch), ("next_due", next_due)):
         if dv is not None and not DATE_RE.match(dv):
             raise EosError(f"--{dk.replace('_', '-')} must be 'YYYY-MM-DD' (optionally ' HH:MM')")
+    raw_vis = visibility if visibility is not None else (extra_meta.get("visibility") if isinstance(extra_meta, dict) else None)
+    norm_vis: str | None = None
+    if raw_vis is not None and str(raw_vis).strip():
+        norm_vis = str(raw_vis).strip().lower()
+        if norm_vis not in VALID_VISIBILITIES:
+            raise EosError(f"--visibility {raw_vis!r} must be one of {', '.join(VALID_VISIBILITIES)}")
+
+    merged_tags = list(dict.fromkeys(t.strip() for t in (tags or []) if t and t.strip()))
+    if norm_kind == "bug" and not any(t.lower() == "bug" for t in merged_tags):
+        merged_tags.insert(0, "bug")
+
+    privacy_res = eos_privacy.enforce_card_write_privacy(
+        repo_root,
+        epic_root=epic.root,
+        card_id=card_id,
+        visibility=norm_vis,
+        stream_id=stream,
+        tags=merged_tags,
+    )
+    if privacy_res.get("decision") == "redirect_to_private_stream" and privacy_res.get("target_epic_dir"):
+        target_dir = Path(privacy_res["target_epic_dir"]).resolve()
+        if target_dir != epic.root.resolve():
+            epic = load_epic(target_dir)
+            if not stream and privacy_res.get("redirected_stream_id"):
+                stream = str(privacy_res["redirected_stream_id"])
+            _locked = False
+
     path = epic.work / f"{card_id}.md"
     if path.exists():
         raise EosError(f"card {card_id} already exists: {epic.display(path)}")
@@ -3217,9 +3263,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             meta["severity"] = norm_sev
         if stream:
             meta["stream"] = stream
-        merged_tags = list(dict.fromkeys(t.strip() for t in (tags or []) if t and t.strip()))
-        if norm_kind == "bug" and not any(t.lower() == "bug" for t in merged_tags):
-            merged_tags.insert(0, "bug")
+        if norm_vis:
+            meta["visibility"] = norm_vis
         if merged_tags:
             meta["tags"] = merged_tags
         norm_owns = _normalize_owned_paths(owns_paths)
@@ -9476,6 +9521,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     n.add_argument("--kind", choices=CARD_KINDS, help="optional card kind: task, bug, chore, or spike")
     n.add_argument("--severity", choices=SEVERITIES, help="optional severity for bugs/urgent work: P0..P3")
     n.add_argument("--stream")
+    n.add_argument("--visibility", choices=VALID_VISIBILITIES, default=None, help="optional card visibility: public, tracked, or private")
     n.add_argument("--lane")
     n.add_argument("--gate")
     n.add_argument("--owner")
@@ -10074,6 +10120,32 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     doc.add_argument("--strict", action="store_true", help="exit 1 on warnings as well as errors")
     doc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    cpriv = sub.add_parser(
+        "check-privacy",
+        help="verify private streams and private-policy cards are gitignored and never staged or tracked in Git",
+    )
+    cpriv.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    cpriv.add_argument("--strict", action="store_true", help="treat warnings (e.g. non-git verification limits) as errors")
+    cpriv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv = sub.add_parser(
+        "privacy",
+        help="install non-destructive privacy git hooks or safely move a card into a verified gitignored private stream",
+    )
+    priv_sub = priv.add_subparsers(dest="privacy_cmd", required=True)
+    priv_hook = priv_sub.add_parser("install-hook", help="install or idempotently update EOS privacy pre-commit/pre-push git hooks")
+    priv_hook.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    priv_hook.add_argument("--pre-commit", dest="pre_commit", action="store_true", help="install/update .git/hooks/pre-commit")
+    priv_hook.add_argument("--pre-push", dest="pre_push", action="store_true", help="install/update .git/hooks/pre-push")
+    priv_hook.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv_mv = priv_sub.add_parser("move", help="physically move a card into a verified gitignored private: true stream")
+    priv_mv.add_argument("card", help="card path (relative or absolute) or card ID (e.g. S1-05 or EPIC_001_PUB/S1-05)")
+    priv_mv.add_argument("--to-stream", dest="to_stream", required=True, help="destination private: true stream ID")
+    priv_mv.add_argument("--epic", dest="epic", default=None, help="optional epic ID or path when passing a bare card ID")
+    priv_mv.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    priv_mv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     sn = sub.add_parser(
         "sentinel",
         help="manage gitignored Swarm Chaining Sentinels (.eos-board/sentinels/<slug>.json) for sequential overnight/multi-chat handoffs",
@@ -10579,6 +10651,92 @@ def main(argv: list[str] | None = None) -> int:
             if args.strict:
                 return 0 if report["clean"] else 1
             return 0 if report["ok"] else 1
+        if args.cmd == "check-privacy":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            report = eos_privacy.check_privacy(repo_root, strict=bool(args.strict))
+            if args.as_json:
+                print(json.dumps(report, indent=2))
+            else:
+                print(eos_privacy.format_privacy_report(report))
+            return 0 if report["ok"] else 1
+        if args.cmd == "privacy":
+            if args.privacy_cmd == "install-hook":
+                repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                if not args.pre_commit and not args.pre_push:
+                    want_pc, want_pp = True, True
+                else:
+                    want_pc, want_pp = bool(args.pre_commit), bool(args.pre_push)
+                res = eos_privacy.install_privacy_hooks(repo_root, pre_commit=want_pc, pre_push=want_pp)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    for item in res["installed"]:
+                        print(f"{item['action']} {item['hook']} hook at {item['path']}")
+                return 0
+            if args.privacy_cmd == "move":
+                if getattr(args, "repo", None) is not None:
+                    repo_root = _resolve_cli_repo_root(args.repo)
+                elif getattr(args, "epic", None):
+                    ep_cand = Path(args.epic).expanduser().resolve()
+                    repo_root = find_repo_root(ep_cand) or _resolve_cli_repo_root(None)
+                else:
+                    repo_root = _resolve_cli_repo_root(None)
+
+                raw_card = str(args.card or "").strip()
+                cand_path = Path(raw_card).expanduser()
+                resolved_card: Path | None = None
+                if cand_path.is_file():
+                    resolved_card = cand_path.resolve()
+                elif (repo_root / raw_card).is_file():
+                    resolved_card = (repo_root / raw_card).resolve()
+                else:
+                    target_ep_arg = getattr(args, "epic", None)
+                    target_cid = raw_card
+                    if "/" in raw_card:
+                        ep_pfx, tail_cid = raw_card.split("/", 1)
+                        target_ep_arg = target_ep_arg or ep_pfx
+                        target_cid = tail_cid
+                    matches: list[Path] = []
+                    if target_ep_arg:
+                        ep_obj = load_epic(
+                            Path(target_ep_arg).expanduser()
+                            if (Path(target_ep_arg).expanduser() / "_eos").is_dir()
+                            else next(
+                                (
+                                    e.root
+                                    for e in _iter_repo_epics_for_board(repo_root)
+                                    if e.name == target_ep_arg or e.root.name == target_ep_arg
+                                ),
+                                repo_root / target_ep_arg,
+                            )
+                        )
+                        cand = ep_obj.work / f"{target_cid}.md"
+                        if cand.is_file():
+                            matches.append(cand)
+                    else:
+                        for ep_obj in _iter_repo_epics_for_board(repo_root):
+                            cand = ep_obj.work / f"{target_cid}.md"
+                            if cand.is_file():
+                                matches.append(cand)
+                    if len(matches) == 1:
+                        resolved_card = matches[0]
+                    elif len(matches) > 1:
+                        raise EosError(
+                            f"Multiple cards match {raw_card!r}; pass --epic or full card path"
+                        )
+                    else:
+                        raise EosError(f"Card {raw_card!r} not found under {repo_root}")
+
+                res = eos_privacy.move_card_to_private_stream(
+                    repo_root,
+                    card_path=resolved_card,
+                    target_stream_id=args.to_stream,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"moved {res['old_path']} -> {res['new_path']} (stream={res['stream_id']}, gitignored=True)")
+                return 0
         if args.cmd == "orchestrator":
             import eos_orchestrator as _eos_orch
 
@@ -12150,6 +12308,7 @@ def main(argv: list[str] | None = None) -> int:
                 acceptance=tpl_data.get("acceptance") if tpl_data else None,
                 key_facts=tpl_data.get("key_facts") if tpl_data else None,
                 extra_meta=tpl_data.get("extra_meta") if tpl_data else None,
+                visibility=getattr(args, "visibility", None),
                 auto_approve_dangerous=(tpl_data.get("source") == "builtin") if tpl_data else True,
             )
             print(f"created {epic.display(path)}; run render when done editing")
@@ -12658,6 +12817,7 @@ def main(argv: list[str] | None = None) -> int:
         eos_trust.DangerousCardError,
         eos_trust.SandboxRequiredError,
         eos_trust.TamperedRepoError,
+        eos_privacy.PrivacyPolicyError,
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

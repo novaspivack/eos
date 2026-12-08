@@ -67,6 +67,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_orchestrator
 
 try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
+
+try:
     import eos_webhooks
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_webhooks
@@ -382,6 +387,11 @@ def _remediation_hint(exc: BaseException) -> str | None:
         return "Handle pending Owner Inbox directives or higher-priority ready cards first, or pass `ack_precedence` with a rationale."
     if isinstance(exc, eos_board.BoardPolicyError):
         return "Operation denied by multi-user team governance policy."
+    if isinstance(exc, eos_privacy.PrivacyPolicyError):
+        return (
+            "Create the card in a verified gitignored `private: true` stream (e.g. under `.eos-local/streams/`), "
+            "or run `eos privacy move <CARD> --to-stream <PRIVATE_STREAM>`."
+        )
     return None
 
 
@@ -1422,6 +1432,7 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
         related=args.get("related"),
         priority=args.get("priority"),
         insert_position=args.get("insert_position"),
+        visibility=args.get("visibility"),
         auto_approve_dangerous=False,
     )
     return {
@@ -2370,6 +2381,11 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "kind": {"type": "string", "enum": list(epic_mod.CARD_KINDS), "description": "Card kind."},
                     "severity": {"type": "string", "enum": list(epic_mod.SEVERITIES), "description": "Severity (P0..P3)."},
                     "stream": {"type": "string"},
+                    "visibility": {
+                        "type": "string",
+                        "enum": list(epic_mod.VALID_VISIBILITIES),
+                        "description": "Optional card visibility ('public', 'tracked', or 'private').",
+                    },
                     "lane": {"type": "string"},
                     "gate": {"type": "string"},
                     "owner": {"type": "string"},
@@ -2823,6 +2839,10 @@ class EosMcpServer:
             hint = _remediation_hint(exc)
             if hint:
                 extra["remediation"] = hint
+            if isinstance(exc, eos_privacy.PrivacyPolicyError):
+                extra["decision"] = exc.decision
+                if exc.details:
+                    extra["details"] = exc.details
             return self._error_tool_result(type(exc).__name__, str(exc), extra=extra)
 
         return {

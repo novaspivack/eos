@@ -1,0 +1,1556 @@
+"""Strictly private local-only stream & card leak-prevention guardrails for EOS.
+
+Pure Python 3.9+ stdlib + PyYAML + sibling EOS modules (zero network imports,
+zero ``shell=True``, zero nested ``epic_lock``/``board_lock``).
+
+Provides:
+  - Declarative privacy policy loading (shared ``eos_repo_config.yaml`` merged
+    with gitignored ``.eos-local/privacy_policy.yaml``).
+  - Pure formalizable finite gate ``evaluate_card_privacy_gate()`` (exported to
+    Lean 4 in ``EOSFormal/CardPrivacyGateMatrix.lean``).
+  - Card privacy policy matching (``visibility: private``,
+    ``force_private_categories``, ``force_private_streams``, ``force_private_tags``).
+  - Read-only Git tracking, staging, and ``.gitignore`` enforcement
+    (``check_privacy``).
+  - Optional non-destructive Git ``pre-commit`` / ``pre-push`` hook installer
+    (``install_privacy_hooks``).
+  - Safe physical Move-to-Private helper (``move_card_to_private_stream`` &
+    ``list_private_streams``).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import inspect
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+try:
+    from _atomic import atomic_write_text
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_text
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+
+VALID_VISIBILITIES: tuple[str, ...] = ("public", "tracked", "private")
+
+PRIVACY_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_tracked",
+    "allow_private_gitignored",
+    "redirect_to_private_stream",
+    "block_private_in_tracked_path",
+    "block_private_not_gitignored",
+    "block_private_staged_or_tracked",
+)
+
+DEFAULT_PRIVATE_STORAGE_ROOT = ".eos-local/private"
+PRIVACY_HOOK_START = "# >>> eos-privacy-hook >>>"
+PRIVACY_HOOK_END = "# <<< eos-privacy-hook <<<"
+
+_SCAN_SKIP_DIRS = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".lake",
+    ".eos-site",
+    ".eos-board",
+    ".eos-chat",
+    ".private-provenance",
+    "examples",
+    "fixtures",
+    "test_fixtures",
+    "backups",
+})
+
+_PRIVATE_META_FILES = (
+    ".eos-local/eos_local_streams.yaml",
+    ".eos-local/privacy_policy.yaml",
+    "eos/eos_local_streams.yaml",
+)
+
+
+class PrivacyPolicyError(RuntimeError):
+    """Raised when a privacy policy guardrail blocks a write, stage, or move operation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        decision: str = "block_private_in_tracked_path",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.decision = decision
+        self.details: dict[str, Any] = dict(details or {})
+
+
+def evaluate_card_privacy_gate(
+    matches_private_policy: bool,
+    target_is_private_stream: bool,
+    target_is_gitignored: bool,
+    is_staged_or_tracked: bool,
+    auto_redirect_enabled: bool,
+) -> str:
+    """Pure finite decision gate for card and stream privacy enforcement.
+
+    Deterministic 32-state truth table (5 boolean inputs -> 6 exact decision codes):
+      - Any staged or Git-tracked target that matches private policy or resides in a
+        private stream fails closed with ``"block_private_staged_or_tracked"``.
+      - Any private-policy card targeting a non-private (tracked) stream either
+        redirects (``"redirect_to_private_stream"`` when ``auto_redirect_enabled``)
+        or blocks (``"block_private_in_tracked_path"``).
+      - Any target in a private stream requires ``target_is_gitignored=True``
+        (``"allow_private_gitignored"`` vs ``"block_private_not_gitignored"``).
+      - Non-private cards in non-private streams return ``"allow_tracked"``.
+    """
+    if is_staged_or_tracked and (matches_private_policy or target_is_private_stream):
+        return "block_private_staged_or_tracked"
+    if matches_private_policy:
+        if target_is_private_stream:
+            return "allow_private_gitignored" if target_is_gitignored else "block_private_not_gitignored"
+        return "redirect_to_private_stream" if auto_redirect_enabled else "block_private_in_tracked_path"
+    if target_is_private_stream:
+        return "allow_private_gitignored" if target_is_gitignored else "block_private_not_gitignored"
+    return "allow_tracked"
+
+
+def _coerce_bool(val: Any, *, field_name: str) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+    raise PrivacyPolicyError(
+        f"Invalid boolean value for {field_name}: {val!r}",
+        decision="block_private_in_tracked_path",
+        details={"field": field_name, "value": val},
+    )
+
+
+def _coerce_str_list(val: Any, *, field_name: str, lower: bool = True) -> list[str]:
+    if val is None:
+        return []
+    if not isinstance(val, (list, tuple)):
+        raise PrivacyPolicyError(
+            f"Privacy policy field {field_name!r} must be a list of strings, got {type(val).__name__}",
+            decision="block_private_in_tracked_path",
+            details={"field": field_name},
+        )
+    out: list[str] = []
+    seen: set[str] = set()
+    for idx, item in enumerate(val):
+        if not isinstance(item, str):
+            raise PrivacyPolicyError(
+                f"Privacy policy field {field_name}[{idx}] must be a string, got {type(item).__name__}",
+                decision="block_private_in_tracked_path",
+                details={"field": field_name, "index": idx},
+            )
+        clean = item.strip()
+        if not clean:
+            continue
+        norm = clean.lower() if lower else clean
+        key = norm.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(norm)
+    return out
+
+
+def _normalize_repo_rel_dir(raw: Any, *, field_name: str) -> str:
+    s = str(raw or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    s = s.strip("/")
+    if not s:
+        return DEFAULT_PRIVATE_STORAGE_ROOT
+    parts = Path(s).parts
+    if "\x00" in s or s.startswith("/") or s.startswith("~") or ".." in parts:
+        raise PrivacyPolicyError(
+            f"Privacy policy {field_name!r} path {raw!r} must be a safe repo-relative path",
+            decision="block_private_in_tracked_path",
+            details={"field": field_name, "value": raw},
+        )
+    return s
+
+
+def _load_yaml_mapping(path: Path, *, label: str) -> dict[str, Any]:
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise PrivacyPolicyError(
+            f"Failed to read {label} at {path}: {exc}",
+            decision="block_private_in_tracked_path",
+            details={"path": str(path)},
+        ) from exc
+    if not raw_text.strip():
+        return {}
+    try:
+        loaded = eos_config.yaml_safe_load(raw_text)
+    except yaml.YAMLError as exc:
+        raise PrivacyPolicyError(
+            f"Invalid YAML in {label} ({path}): {exc}",
+            decision="block_private_in_tracked_path",
+            details={"path": str(path)},
+        ) from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise PrivacyPolicyError(
+            f"{label} ({path}) must be a YAML mapping, got {type(loaded).__name__}",
+            decision="block_private_in_tracked_path",
+            details={"path": str(path)},
+        )
+    return dict(loaded)
+
+
+def _find_shared_repo_config_path(root: Path) -> Path | None:
+    for cand in (
+        root / "eos" / "eos_repo_config.yaml",
+        root / "framework" / "eos_repo_config.yaml",
+        root / "eos_repo_config.yaml",
+    ):
+        if cand.is_file() and not cand.is_symlink():
+            return cand
+    return None
+
+
+def load_privacy_policy(repo_root: Path | str) -> dict[str, Any]:
+    """Load merged privacy policy from repo config and ``.eos-local/privacy_policy.yaml``."""
+    root = Path(repo_root).expanduser().resolve()
+    shared_path = _find_shared_repo_config_path(root)
+    shared_doc = _load_yaml_mapping(shared_path, label="eos_repo_config.yaml") if shared_path else {}
+    shared_raw = shared_doc.get("privacy")
+    if shared_raw is None:
+        shared_priv: dict[str, Any] = {}
+    elif isinstance(shared_raw, dict):
+        shared_priv = dict(shared_raw)
+    else:
+        raise PrivacyPolicyError(
+            f"privacy: section in {shared_path} must be a YAML mapping",
+            decision="block_private_in_tracked_path",
+            details={"path": str(shared_path)},
+        )
+
+    local_path = root / ".eos-local" / "privacy_policy.yaml"
+    local_doc = _load_yaml_mapping(local_path, label=".eos-local/privacy_policy.yaml")
+    local_nested = local_doc.get("privacy")
+    if local_nested is not None and not isinstance(local_nested, dict):
+        raise PrivacyPolicyError(
+            f"privacy: section in {local_path} must be a YAML mapping",
+            decision="block_private_in_tracked_path",
+            details={"path": str(local_path)},
+        )
+    local_priv: dict[str, Any] = {}
+    if isinstance(local_nested, dict) and len(local_doc) == 1:
+        local_priv = dict(local_nested)
+    else:
+        local_priv = dict(local_doc)
+        if isinstance(local_nested, dict):
+            for k, v in local_nested.items():
+                local_priv.setdefault(k, v)
+
+    categories: list[str] = []
+    streams_pats: list[str] = []
+    tags: list[str] = []
+
+    def _extend_unique(target: list[str], additions: list[str]) -> None:
+        seen = {x.lower() for x in target}
+        for item in additions:
+            if item.lower() not in seen:
+                seen.add(item.lower())
+                target.append(item)
+
+    for layer in (shared_priv, local_priv):
+        _extend_unique(
+            categories,
+            _coerce_str_list(layer.get("force_private_categories"), field_name="force_private_categories", lower=True),
+        )
+        _extend_unique(
+            streams_pats,
+            _coerce_str_list(layer.get("force_private_streams"), field_name="force_private_streams", lower=False),
+        )
+        _extend_unique(
+            tags,
+            _coerce_str_list(layer.get("force_private_tags"), field_name="force_private_tags", lower=True),
+        )
+
+    storage_root = DEFAULT_PRIVATE_STORAGE_ROOT
+    if "private_storage_root" in shared_priv and shared_priv["private_storage_root"] is not None:
+        storage_root = _normalize_repo_rel_dir(shared_priv["private_storage_root"], field_name="private_storage_root")
+    if "private_storage_root" in local_priv and local_priv["private_storage_root"] is not None:
+        storage_root = _normalize_repo_rel_dir(local_priv["private_storage_root"], field_name="private_storage_root")
+
+    auto_redirect = False
+    if "auto_redirect_enabled" in shared_priv and shared_priv["auto_redirect_enabled"] is not None:
+        auto_redirect = _coerce_bool(shared_priv["auto_redirect_enabled"], field_name="auto_redirect_enabled")
+    if "auto_redirect_enabled" in local_priv and local_priv["auto_redirect_enabled"] is not None:
+        auto_redirect = _coerce_bool(local_priv["auto_redirect_enabled"], field_name="auto_redirect_enabled")
+
+    return {
+        "force_private_categories": categories,
+        "force_private_streams": streams_pats,
+        "force_private_tags": tags,
+        "private_storage_root": storage_root,
+        "auto_redirect_enabled": auto_redirect,
+    }
+
+
+def _rel_posix(path: Path, root: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _infer_epic_category(epic_id: str, rel_path: str) -> str:
+    upper_id = epic_id.upper()
+    upper_path = rel_path.upper()
+    if "_CRM" in upper_id or "/CRM/" in upper_path:
+        return "crm"
+    if "_IDE" in upper_id:
+        return "ideas"
+    if "_WCH" in upper_id:
+        return "watchlist"
+    if "_NOT" in upper_id:
+        return "notes"
+    if "_MKT" in upper_id:
+        return "marketing"
+    if "_TIM" in upper_id or "ADVISORY" in upper_path:
+        return "advisory"
+    return "epics"
+
+
+def _load_all_configured_streams(root: Path) -> list[dict[str, Any]]:
+    """Load streams from repo config, ``eos/eos_local_streams.yaml``, and ``.eos-local/eos_local_streams.yaml``."""
+    streams_by_id: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    def _merge(raw_list: Any, *, default_private: bool, source: str) -> None:
+        if not isinstance(raw_list, list):
+            return
+        for entry in raw_list:
+            if not isinstance(entry, dict):
+                continue
+            item = dict(entry)
+            if "private" not in item and default_private:
+                item["private"] = True
+            item["_source"] = source
+            sid = str(item.get("id") or "").strip()
+            if sid and sid in seen_ids:
+                streams_by_id[:] = [s for s in streams_by_id if str(s.get("id") or "").strip() != sid]
+            if sid:
+                seen_ids.add(sid)
+            streams_by_id.append(item)
+
+    shared_cfg = _find_shared_repo_config_path(root)
+    if shared_cfg is not None:
+        doc = _load_yaml_mapping(shared_cfg, label=shared_cfg.name)
+        _merge(doc.get("streams"), default_private=False, source=str(shared_cfg))
+
+    for local_rel in ("eos/eos_local_streams.yaml", ".eos-local/eos_local_streams.yaml"):
+        local_p = root / local_rel
+        if local_p.is_file() and not local_p.is_symlink():
+            doc = _load_yaml_mapping(local_p, label=local_rel)
+            _merge(doc.get("streams"), default_private=True, source=str(local_p))
+
+    return streams_by_id
+
+
+def _stream_paths(raw_stream: dict[str, Any], root: Path) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    raw_candidates: list[str] = []
+    if raw_stream.get("path"):
+        raw_candidates.append(str(raw_stream["path"]))
+    if isinstance(raw_stream.get("paths"), (list, tuple)):
+        for p in raw_stream["paths"]:
+            if p:
+                raw_candidates.append(str(p))
+    for cand in raw_candidates:
+        s = cand.strip().replace("\\", "/")
+        if not s or "\x00" in s:
+            continue
+        p = (root / s).resolve()
+        if not p.is_relative_to(root.resolve()):
+            continue
+        rel = _rel_posix(p, root)
+        if rel not in seen:
+            seen.add(rel)
+            out.append(rel)
+    return out
+
+
+def _is_under_private_storage(path: Path, root: Path, policy: dict[str, Any]) -> bool:
+    try:
+        res = path.resolve()
+        r_root = root.resolve()
+    except OSError:
+        return False
+    bases = [
+        r_root / ".eos-local" / "streams",
+        r_root / str(policy.get("private_storage_root") or DEFAULT_PRIVATE_STORAGE_ROOT),
+        r_root / "internal" / "founder-private",
+    ]
+    for base in bases:
+        try:
+            if res.is_relative_to(base.resolve()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _resolve_stream_for_epic(
+    epic_dir: Path,
+    root: Path,
+    configured_streams: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    resolved_ep = epic_dir.resolve()
+    resolved_root = root.resolve()
+    for s in configured_streams:
+        for rel_p in _stream_paths(s, resolved_root):
+            target = (resolved_root / rel_p).resolve()
+            if resolved_ep == target or resolved_ep.is_relative_to(target):
+                return s
+    return None
+
+
+def _run_git(root: Path, args: list[str], *, input_bytes: bytes | None = None, timeout: int = 10) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        input=input_bytes,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _is_git_repo(root: Path) -> bool:
+    try:
+        proc = _run_git(root, ["rev-parse", "--is-inside-work-tree"], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0 and proc.stdout.decode("utf-8", errors="replace").strip() == "true"
+
+
+def _git_tracked_and_staged_files(root: Path) -> tuple[bool, set[str], set[str]]:
+    if not _is_git_repo(root):
+        return False, set(), set()
+    tracked: set[str] = set()
+    staged: set[str] = set()
+
+    ls_proc = _run_git(root, ["-c", "core.quotepath=false", "ls-files", "-z"])
+    if ls_proc.returncode == 0:
+        for raw in ls_proc.stdout.split(b"\x00"):
+            if raw:
+                tracked.add(raw.decode("utf-8", errors="replace").replace("\\", "/"))
+
+    diff_proc = _run_git(
+        root,
+        ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "--relative", "-z", "--diff-filter=ACMRT"],
+    )
+    if diff_proc.returncode == 0:
+        for raw in diff_proc.stdout.split(b"\x00"):
+            if raw:
+                staged.add(raw.decode("utf-8", errors="replace").replace("\\", "/"))
+
+    return True, tracked, staged
+
+
+def _git_check_ignored(root: Path, rel_paths: list[str]) -> set[str]:
+    clean_paths = [p for p in rel_paths if p and p != "."]
+    if not clean_paths:
+        return set()
+    payload = ("\x00".join(clean_paths) + "\x00").encode("utf-8")
+    try:
+        proc = _run_git(root, ["-c", "core.quotepath=false", "check-ignore", "-z", "--stdin"], input_bytes=payload)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if proc.returncode not in (0, 1):
+        return set()
+    ignored: set[str] = set()
+    for raw in proc.stdout.split(b"\x00"):
+        if raw:
+            ignored.add(raw.decode("utf-8", errors="replace").replace("\\", "/"))
+    return ignored
+
+
+def _path_has_tracked_or_staged_files(rel_path: str, tracked_or_staged: set[str]) -> list[str]:
+    norm = rel_path.strip("/")
+    if not norm or norm == ".":
+        return sorted(tracked_or_staged)
+    prefix = norm + "/"
+    return sorted(f for f in tracked_or_staged if f == norm or f.startswith(prefix))
+
+
+def _explain_private_policy_match(
+    *,
+    visibility: str | None = None,
+    stream_id: str | None = None,
+    stream_category: str | None = None,
+    tags: list[str] | tuple[str, ...] | None = None,
+    card_meta: dict[str, Any] | None = None,
+    policy: dict[str, Any] | None = None,
+    repo_root: Path | str | None = None,
+) -> list[str]:
+    eff_policy = policy
+    if eff_policy is None:
+        if repo_root is not None:
+            eff_policy = load_privacy_policy(repo_root)
+        else:
+            eff_policy = {
+                "force_private_categories": [],
+                "force_private_streams": [],
+                "force_private_tags": [],
+                "private_storage_root": DEFAULT_PRIVATE_STORAGE_ROOT,
+                "auto_redirect_enabled": False,
+            }
+
+    meta = card_meta or {}
+    eff_vis = visibility if visibility is not None else meta.get("visibility")
+    eff_stream = stream_id if stream_id is not None else meta.get("stream")
+    eff_tags = tags if tags is not None else (meta.get("tags") or [])
+
+    eff_cat = stream_category
+    if not eff_cat and eff_stream and repo_root is not None:
+        root = Path(repo_root).expanduser().resolve()
+        for s in _load_all_configured_streams(root):
+            if str(s.get("id") or "").strip().lower() == str(eff_stream).strip().lower():
+                eff_cat = str(s.get("category") or "").strip()
+                break
+
+    reasons: list[str] = []
+    vis_low = str(eff_vis or "").strip().lower()
+    if vis_low == "private":
+        reasons.append("visibility is 'private'")
+
+    stream_clean = str(eff_stream or "").strip()
+    if stream_clean:
+        for pat in eff_policy.get("force_private_streams") or []:
+            if fnmatch.fnmatchcase(stream_clean.lower(), str(pat).lower()):
+                reasons.append(f"stream {stream_clean!r} matches force_private_streams pattern {pat!r}")
+                break
+
+    cat_clean = str(eff_cat or "").strip().lower()
+    if cat_clean:
+        for pat in eff_policy.get("force_private_categories") or []:
+            if fnmatch.fnmatchcase(cat_clean, str(pat).lower()):
+                reasons.append(f"stream category {cat_clean!r} matches force_private_categories {pat!r}")
+                break
+
+    force_tags = [str(t).strip().lower() for t in (eff_policy.get("force_private_tags") or []) if str(t).strip()]
+    if isinstance(eff_tags, (list, tuple)):
+        for raw_tag in eff_tags:
+            t_low = str(raw_tag or "").strip().lower()
+            if not t_low:
+                continue
+            for pat in force_tags:
+                if fnmatch.fnmatchcase(t_low, pat):
+                    reasons.append(f"tag {t_low!r} matches force_private_tags {pat!r}")
+                    break
+
+    return reasons
+
+
+def card_matches_private_policy(
+    *,
+    visibility: str | None = None,
+    stream_id: str | None = None,
+    stream_category: str | None = None,
+    tags: list[str] | tuple[str, ...] | None = None,
+    card_meta: dict[str, Any] | None = None,
+    policy: dict[str, Any] | None = None,
+    repo_root: Path | str | None = None,
+) -> bool:
+    """Return True when card metadata or target stream matches any private policy rule."""
+    return bool(
+        _explain_private_policy_match(
+            visibility=visibility,
+            stream_id=stream_id,
+            stream_category=stream_category,
+            tags=tags,
+            card_meta=card_meta,
+            policy=policy,
+            repo_root=repo_root,
+        )
+    )
+
+
+def _discover_epic_dirs_for_privacy(root: Path, configured_streams: list[dict[str, Any]], policy: dict[str, Any]) -> list[Path]:
+    """Find all epic directories across tracked trees, configured streams, and private storage."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def _walk_root(base: Path, *, allow_eos_local: bool = False) -> None:
+        if not base.is_dir():
+            return
+        for dirpath, dirnames, _filenames in os.walk(base, followlinks=False):
+            cur = Path(dirpath)
+            if cur != root and (cur / ".git").exists():
+                dirnames[:] = []
+                continue
+            if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+                res = cur.resolve()
+                if res not in seen:
+                    seen.add(res)
+                    found.append(res)
+                dirnames[:] = [d for d in sorted(dirnames) if d not in _SCAN_SKIP_DIRS and d != "_eos"]
+                continue
+            kept: list[str] = []
+            for d in sorted(dirnames):
+                if d in _SCAN_SKIP_DIRS:
+                    continue
+                if d == ".eos-local" and not allow_eos_local:
+                    continue
+                child = cur / d
+                if child.is_symlink():
+                    continue
+                kept.append(d)
+            dirnames[:] = kept
+
+    _walk_root(root, allow_eos_local=False)
+    for rel_extra in (".eos-local/streams", str(policy.get("private_storage_root") or DEFAULT_PRIVATE_STORAGE_ROOT)):
+        _walk_root((root / rel_extra).resolve(), allow_eos_local=True)
+    for s in configured_streams:
+        for rel_p in _stream_paths(s, root):
+            cand = (root / rel_p).resolve()
+            if (cand / "_eos" / "EPIC.md").is_file() and (cand / "_eos" / "work").is_dir():
+                if cand not in seen:
+                    seen.add(cand)
+                    found.append(cand)
+            elif cand.is_dir():
+                _walk_root(cand, allow_eos_local=True)
+    return sorted(found, key=lambda p: p.as_posix())
+
+
+def _resolve_stream_epic_dir(raw_stream: dict[str, Any], root: Path) -> Path | None:
+    kind = str(raw_stream.get("kind") or "epics_dir")
+    for rel_p in _stream_paths(raw_stream, root):
+        cand = (root / rel_p).resolve()
+        if (cand / "_eos" / "EPIC.md").is_file():
+            return cand
+        if kind in ("eos_epics", "epics_dir") and cand.is_dir():
+            for child in sorted(cand.rglob("EPIC.md")):
+                if child.parent.name == "_eos" and (child.parent.parent / "_eos" / "work").is_dir():
+                    return child.parent.parent.resolve()
+    return None
+
+
+def list_private_streams(repo_root: Path | str) -> list[dict[str, Any]]:
+    """Return all configured ``private: true`` streams with Git/gitignore safety verification."""
+    root = Path(repo_root).expanduser().resolve()
+    streams = _load_all_configured_streams(root)
+    is_git, tracked, staged = _git_tracked_and_staged_files(root)
+    combined_git = tracked | staged
+
+    priv_entries = [s for s in streams if bool(s.get("private", False))]
+    all_paths: list[str] = []
+    for s in priv_entries:
+        all_paths.extend(_stream_paths(s, root))
+        ep_dir = _resolve_stream_epic_dir(s, root)
+        if ep_dir is not None:
+            all_paths.append(_rel_posix(ep_dir, root))
+            all_paths.append(_rel_posix(ep_dir / "_eos" / "work" / ".privacy_probe.md", root))
+
+    ignored_set = _git_check_ignored(root, all_paths) if is_git else set()
+
+    result: list[dict[str, Any]] = []
+    for s in priv_entries:
+        sid = str(s.get("id") or "").strip()
+        kind = str(s.get("kind") or "epics_dir")
+        category = str(s.get("category") or sid or "other")
+        paths = _stream_paths(s, root)
+        ep_dir = _resolve_stream_epic_dir(s, root)
+        ep_rel = _rel_posix(ep_dir, root) if ep_dir is not None else None
+
+        tracked_hits: list[str] = []
+        for rp in paths:
+            tracked_hits.extend(_path_has_tracked_or_staged_files(rp, combined_git))
+        if ep_rel:
+            tracked_hits.extend(_path_has_tracked_or_staged_files(ep_rel, combined_git))
+        tracked_hits = sorted(set(tracked_hits))
+
+        if is_git and paths:
+            all_paths_ignored = all(rp in ignored_set for rp in paths)
+            if ep_rel is not None:
+                probe_rel = _rel_posix(ep_dir / "_eos" / "work" / ".privacy_probe.md", root)
+                verified_ignored = all_paths_ignored and (ep_rel in ignored_set) and (probe_rel in ignored_set)
+            else:
+                verified_ignored = all_paths_ignored
+        else:
+            verified_ignored = False
+
+        result.append({
+            "id": sid,
+            "title": str(s.get("title") or sid),
+            "kind": kind,
+            "category": category,
+            "path": paths[0] if paths else "",
+            "paths": paths,
+            "private": True,
+            "epic_dir": ep_rel,
+            "is_git_repo": is_git,
+            "verified_gitignored": verified_ignored,
+            "is_staged_or_tracked": bool(tracked_hits),
+            "tracked_or_staged_paths": tracked_hits[:20],
+            "safe_destination": bool(verified_ignored and not tracked_hits and ep_dir is not None),
+        })
+    return result
+
+
+def _split_card_front_matter(path: Path) -> tuple[dict[str, Any], str]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}, ""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            raw_fm = "\n".join(lines[1:idx])
+            body = "\n".join(lines[idx + 1 :])
+            try:
+                parsed = eos_config.yaml_safe_load(raw_fm) or {}
+                if isinstance(parsed, dict):
+                    return {str(k): v for k, v in parsed.items()}, body
+            except yaml.YAMLError:
+                return {}, body
+            return {}, body
+    return {}, text
+
+
+def enforce_card_write_privacy(
+    repo_root: Path | str,
+    *,
+    epic_root: Path | str,
+    card_id: str,
+    visibility: str | None = None,
+    stream_id: str | None = None,
+    tags: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Enforce ``evaluate_card_privacy_gate()`` before writing a card to disk.
+
+    Returns a dict with ``decision`` (and ``target_epic_dir`` when redirected).
+    Raises ``PrivacyPolicyError`` when the gate blocks the write.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    ep_dir = Path(epic_root).expanduser().resolve()
+    policy = load_privacy_policy(root)
+    configured_streams = _load_all_configured_streams(root)
+
+    owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
+    owning_sid = str((owning_stream or {}).get("id") or "").strip() or None
+    owning_cat = str((owning_stream or {}).get("category") or "").strip() or _infer_epic_category(
+        ep_dir.name, _rel_posix(ep_dir, root)
+    )
+    target_is_private_stream = bool((owning_stream or {}).get("private", False)) or _is_under_private_storage(
+        ep_dir, root, policy
+    )
+
+    reasons: list[str] = []
+    reasons.extend(
+        _explain_private_policy_match(
+            visibility=visibility,
+            stream_id=owning_sid,
+            stream_category=owning_cat,
+            tags=tags,
+            policy=policy,
+            repo_root=root,
+        )
+    )
+    if stream_id and stream_id != owning_sid:
+        arg_stream_obj = next(
+            (s for s in configured_streams if str(s.get("id") or "").strip().lower() == stream_id.strip().lower()),
+            None,
+        )
+        arg_cat = str((arg_stream_obj or {}).get("category") or "").strip() or None
+        for r in _explain_private_policy_match(
+            visibility=visibility,
+            stream_id=stream_id,
+            stream_category=arg_cat,
+            tags=tags,
+            policy=policy,
+            repo_root=root,
+        ):
+            if r not in reasons:
+                reasons.append(r)
+
+    matches_policy = bool(reasons)
+    auto_redirect = bool(policy.get("auto_redirect_enabled", False))
+
+    if not matches_policy and not target_is_private_stream:
+        decision = evaluate_card_privacy_gate(False, False, False, False, auto_redirect)
+        return {"decision": decision, "target_epic_dir": ep_dir, "reasons": []}
+
+    card_path = ep_dir / "_eos" / "work" / f"{card_id}.md"
+    rel_card = _rel_posix(card_path, root)
+    rel_ep = _rel_posix(ep_dir, root)
+
+    is_git, tracked, staged = _git_tracked_and_staged_files(root)
+    combined_git = tracked | staged
+    is_staged_or_tracked = (
+        rel_card in combined_git or bool(_path_has_tracked_or_staged_files(rel_card, combined_git))
+    )
+    if is_git:
+        ignored = _git_check_ignored(root, [rel_card, rel_ep])
+        target_is_gitignored = rel_card in ignored or (target_is_private_stream and rel_ep in ignored)
+    else:
+        target_is_gitignored = False
+
+    decision = evaluate_card_privacy_gate(
+        matches_policy,
+        target_is_private_stream,
+        target_is_gitignored,
+        is_staged_or_tracked,
+        auto_redirect,
+    )
+
+    why = "; ".join(reasons) if reasons else f"target epic {rel_ep!r} is inside a private stream"
+    if decision in ("allow_tracked", "allow_private_gitignored"):
+        return {
+            "decision": decision,
+            "target_epic_dir": ep_dir,
+            "reasons": reasons,
+        }
+
+    if decision == "redirect_to_private_stream":
+        priv_streams = list_private_streams(root)
+        preferred = next(
+            (
+                ps
+                for ps in priv_streams
+                if ps["safe_destination"]
+                and (
+                    (stream_id and ps["id"].lower() == stream_id.strip().lower())
+                    or (owning_cat and ps["category"].lower() == owning_cat.lower())
+                )
+            ),
+            None,
+        )
+        chosen = preferred or next((ps for ps in priv_streams if ps["safe_destination"]), None)
+        if chosen is not None and chosen.get("epic_dir"):
+            dest_ep = (root / str(chosen["epic_dir"])).resolve()
+            return {
+                "decision": decision,
+                "target_epic_dir": dest_ep,
+                "redirected_stream_id": chosen["id"],
+                "reasons": reasons,
+            }
+        raise PrivacyPolicyError(
+            f"Privacy guardrail blocked card {card_id!r} in tracked path {rel_card!r} ({why}): "
+            f"auto_redirect_enabled is true, but no verified gitignored private stream exists yet. "
+            f"Create a gitignored private stream under {policy['private_storage_root']!r} or .eos-local/streams/.",
+            decision="block_private_in_tracked_path",
+            details={"card_id": card_id, "path": rel_card, "reasons": reasons, "gate_decision": decision},
+        )
+
+    if decision == "block_private_staged_or_tracked":
+        raise PrivacyPolicyError(
+            f"Privacy guardrail blocked card {card_id!r} ({why}): target path {rel_card!r} is staged or tracked in Git. "
+            f"Run `git rm --cached {rel_card}` and move it into a gitignored private stream.",
+            decision=decision,
+            details={"card_id": card_id, "path": rel_card, "reasons": reasons},
+        )
+
+    if decision == "block_private_not_gitignored":
+        raise PrivacyPolicyError(
+            f"Privacy guardrail blocked card {card_id!r} in private stream path {rel_ep!r}: "
+            f"path {rel_card!r} is NOT covered by .gitignore (verified via git check-ignore). "
+            f"Add `{rel_ep}/` to `.gitignore` or move the stream under `.eos-local/streams/`.",
+            decision=decision,
+            details={"card_id": card_id, "path": rel_card, "epic_path": rel_ep, "reasons": reasons},
+        )
+
+    raise PrivacyPolicyError(
+        f"Privacy guardrail blocked private card {card_id!r} in tracked path {rel_card!r} ({why}). "
+        f"Create it inside a verified gitignored `private: true` stream (e.g. under `.eos-local/streams/`) "
+        f"or move an existing card with `eos privacy move`.",
+        decision=decision,
+        details={"card_id": card_id, "path": rel_card, "epic_path": rel_ep, "reasons": reasons},
+    )
+
+
+def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]:
+    """Audit all private streams and private-policy cards against ``.gitignore`` and Git index/HEAD."""
+    root = Path(repo_root).expanduser().resolve()
+    findings: list[dict[str, Any]] = []
+
+    def _add_finding(
+        *,
+        code: str,
+        severity: str,
+        path: str,
+        reason: str,
+        remediation: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        item: dict[str, Any] = {
+            "code": code,
+            "severity": severity,
+            "path": path,
+            "reason": reason,
+            "remediation": remediation,
+        }
+        if details:
+            item["details"] = details
+        findings.append(item)
+
+    try:
+        policy = load_privacy_policy(root)
+    except PrivacyPolicyError as exc:
+        _add_finding(
+            code="PRIV-00",
+            severity="error",
+            path=str(exc.details.get("path") or ".eos-local/privacy_policy.yaml"),
+            reason=str(exc),
+            remediation="Fix the malformed privacy policy configuration.",
+            details={"decision": exc.decision},
+        )
+        return {
+            "ok": False,
+            "strict": bool(strict),
+            "repo_root": str(root),
+            "is_git_repo": _is_git_repo(root),
+            "policy": {},
+            "private_streams_checked": 0,
+            "cards_checked": 0,
+            "private_cards_checked": 0,
+            "findings": findings,
+            "counts": {"errors": 1, "warnings": 0, "total": 1},
+        }
+
+    configured_streams = _load_all_configured_streams(root)
+    private_streams = [s for s in configured_streams if bool(s.get("private", False))]
+    epic_dirs = _discover_epic_dirs_for_privacy(root, configured_streams, policy)
+
+    is_git, tracked_files, staged_files = _git_tracked_and_staged_files(root)
+    combined_git = tracked_files | staged_files
+
+    ignore_candidates: list[str] = []
+    for s in private_streams:
+        ignore_candidates.extend(_stream_paths(s, root))
+        for rp in _stream_paths(s, root):
+            ignore_candidates.append(f"{rp.rstrip('/')}/.privacy_probe.md")
+
+    card_records: list[dict[str, Any]] = []
+    for ep_dir in epic_dirs:
+        work_dir = ep_dir / "_eos" / "work"
+        if not work_dir.is_dir():
+            continue
+        owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
+        owning_sid = str((owning_stream or {}).get("id") or "").strip() or None
+        owning_cat = str((owning_stream or {}).get("category") or "").strip() or _infer_epic_category(
+            ep_dir.name, _rel_posix(ep_dir, root)
+        )
+        ep_is_private_stream = bool((owning_stream or {}).get("private", False)) or _is_under_private_storage(
+            ep_dir, root, policy
+        )
+        for cf in sorted(work_dir.glob("*.md")):
+            if cf.is_symlink():
+                continue
+            meta, _body = _split_card_front_matter(cf)
+            card_stream = str(meta.get("stream") or "").strip() or None
+            card_stream_cat = owning_cat
+            if card_stream and card_stream != owning_sid:
+                matched_s = next(
+                    (s for s in configured_streams if str(s.get("id") or "").strip().lower() == card_stream.lower()),
+                    None,
+                )
+                if matched_s is not None and matched_s.get("category"):
+                    card_stream_cat = str(matched_s["category"]).strip()
+            reasons = _explain_private_policy_match(
+                visibility=meta.get("visibility"),
+                stream_id=card_stream or owning_sid,
+                stream_category=card_stream_cat,
+                tags=meta.get("tags") if isinstance(meta.get("tags"), list) else [],
+                card_meta=meta,
+                policy=policy,
+                repo_root=root,
+            )
+            if card_stream and owning_sid and card_stream != owning_sid:
+                extra_reasons = _explain_private_policy_match(
+                    visibility=meta.get("visibility"),
+                    stream_id=owning_sid,
+                    stream_category=owning_cat,
+                    tags=meta.get("tags") if isinstance(meta.get("tags"), list) else [],
+                    card_meta=meta,
+                    policy=policy,
+                    repo_root=root,
+                )
+                for r in extra_reasons:
+                    if r not in reasons:
+                        reasons.append(r)
+
+            rel_card = _rel_posix(cf, root)
+            matches_policy = bool(reasons)
+            if matches_policy or ep_is_private_stream:
+                ignore_candidates.append(rel_card)
+            card_records.append({
+                "path": cf,
+                "rel_path": rel_card,
+                "epic_rel": _rel_posix(ep_dir, root),
+                "in_private_stream": ep_is_private_stream,
+                "matches_policy": matches_policy,
+                "reasons": reasons,
+                "card_id": str(meta.get("id") or cf.stem),
+            })
+
+    for meta_rel in _PRIVATE_META_FILES:
+        if (root / meta_rel).exists():
+            ignore_candidates.append(meta_rel)
+
+    ignored_set = _git_check_ignored(root, sorted(set(ignore_candidates))) if is_git else set()
+
+    # 1. Check private-only config/metadata files themselves (never staged or tracked)
+    for meta_rel in _PRIVATE_META_FILES:
+        if meta_rel in staged_files:
+            _add_finding(
+                code="PRIV-03",
+                severity="error",
+                path=meta_rel,
+                reason=f"Private EOS config {meta_rel!r} is staged for commit in Git.",
+                remediation=f"Unstage immediately with `git reset HEAD -- {meta_rel}` and ensure it is in `.gitignore`.",
+            )
+        elif meta_rel in tracked_files:
+            _add_finding(
+                code="PRIV-04",
+                severity="error",
+                path=meta_rel,
+                reason=f"Private EOS config {meta_rel!r} is tracked in Git (`git ls-files`).",
+                remediation=f"Untrack with `git rm --cached {meta_rel}` and ensure it is in `.gitignore`.",
+            )
+
+    # 2. Check every private: true stream
+    for s in private_streams:
+        sid = str(s.get("id") or "<unnamed>")
+        for rp in _stream_paths(s, root):
+            staged_hits = _path_has_tracked_or_staged_files(rp, staged_files)
+            tracked_hits = _path_has_tracked_or_staged_files(rp, tracked_files - staged_files)
+            if staged_hits:
+                _add_finding(
+                    code="PRIV-03",
+                    severity="error",
+                    path=rp,
+                    reason=(
+                        f"Private stream {sid!r} has {len(staged_hits)} staged file(s) in Git index: "
+                        f"{', '.join(staged_hits[:5])}"
+                    ),
+                    remediation=f"Unstage immediately (`git reset HEAD -- {rp}`) and verify `.gitignore` covers `{rp}/`.",
+                    details={"stream_id": sid, "staged_files": staged_hits[:20]},
+                )
+            if tracked_hits:
+                _add_finding(
+                    code="PRIV-04",
+                    severity="error",
+                    path=rp,
+                    reason=(
+                        f"Private stream {sid!r} has {len(tracked_hits)} Git-tracked file(s): "
+                        f"{', '.join(tracked_hits[:5])}"
+                    ),
+                    remediation=f"Untrack (`git rm -r --cached {rp}`) and add `{rp}/` to `.gitignore`.",
+                    details={"stream_id": sid, "tracked_files": tracked_hits[:20]},
+                )
+            if is_git:
+                probe_rel = f"{rp.rstrip('/')}/.privacy_probe.md"
+                if rp not in ignored_set and probe_rel not in ignored_set:
+                    _add_finding(
+                        code="PRIV-01",
+                        severity="error",
+                        path=rp,
+                        reason=f"Private stream {sid!r} path {rp!r} is NOT ignored by Git (`git check-ignore`).",
+                        remediation=f"Add `{rp}/` to `.gitignore` or relocate the stream under `.eos-local/streams/`.",
+                        details={"stream_id": sid},
+                    )
+            else:
+                _add_finding(
+                    code="PRIV-01",
+                    severity="error" if strict else "warning",
+                    path=rp,
+                    reason=(
+                        f"Private stream {sid!r} path {rp!r} cannot be verified by `git check-ignore` "
+                        f"(not a Git repository)."
+                    ),
+                    remediation="Initialize Git and ensure `.gitignore` ignores this private stream path.",
+                    details={"stream_id": sid, "non_git": True},
+                )
+
+    # 3. Check every private-policy or private-stream card via evaluate_card_privacy_gate()
+    private_cards_checked = 0
+    for rec in card_records:
+        if not rec["matches_policy"] and not rec["in_private_stream"]:
+            continue
+        private_cards_checked += 1
+        rel_card = rec["rel_path"]
+        is_staged = rel_card in staged_files
+        is_tracked = rel_card in tracked_files
+        is_ignored = rel_card in ignored_set if is_git else False
+        decision = evaluate_card_privacy_gate(
+            rec["matches_policy"],
+            rec["in_private_stream"],
+            is_ignored,
+            is_staged or is_tracked,
+            bool(policy.get("auto_redirect_enabled", False)),
+        )
+        if decision in ("allow_tracked", "allow_private_gitignored"):
+            continue
+
+        why = "; ".join(rec["reasons"]) if rec["reasons"] else "lives in a private: true stream"
+        if decision == "block_private_staged_or_tracked":
+            kind_lbl = "staged for commit" if is_staged else "tracked in Git (`git ls-files`)"
+            _add_finding(
+                code="PRIV-03" if is_staged else "PRIV-04",
+                severity="error",
+                path=rel_card,
+                reason=f"Private card {rec['card_id']} ({why}) is {kind_lbl}.",
+                remediation=(
+                    f"Untrack/unstage (`git rm --cached {rel_card}`) and move it into a gitignored private stream "
+                    f"with `epic.py privacy move {rel_card} --to-stream <PRIVATE_STREAM>`."
+                ),
+                details={"gate_decision": decision, "card_id": rec["card_id"]},
+            )
+        elif decision == "block_private_not_gitignored":
+            _add_finding(
+                code="PRIV-01",
+                severity="error" if (is_git or strict) else "warning",
+                path=rel_card,
+                reason=(
+                    f"Private card {rec['card_id']} in private stream ({rec['epic_rel']}) is NOT gitignored."
+                    if is_git
+                    else f"Private card {rec['card_id']} cannot be verified by `git check-ignore` (not a Git repository)."
+                ),
+                remediation=f"Add `{rec['epic_rel']}/` to `.gitignore` or relocate under `.eos-local/streams/`.",
+                details={"gate_decision": decision, "card_id": rec["card_id"]},
+            )
+        else:
+            _add_finding(
+                code="PRIV-02",
+                severity="error",
+                path=rel_card,
+                reason=f"Private card {rec['card_id']} ({why}) resides in tracked directory {rec['epic_rel']!r}.",
+                remediation=(
+                    f"Move physically to a verified gitignored private stream: "
+                    f"`epic.py privacy move {rel_card} --to-stream <PRIVATE_STREAM>`."
+                ),
+                details={"gate_decision": decision, "card_id": rec["card_id"]},
+            )
+
+    err_count = sum(1 for f in findings if f["severity"] == "error")
+    warn_count = sum(1 for f in findings if f["severity"] == "warning")
+    ok = (err_count == 0) and (not strict or warn_count == 0)
+
+    return {
+        "ok": ok,
+        "strict": bool(strict),
+        "repo_root": str(root),
+        "is_git_repo": is_git,
+        "policy": policy,
+        "private_streams_checked": len(private_streams),
+        "cards_checked": len(card_records),
+        "private_cards_checked": private_cards_checked,
+        "findings": findings,
+        "counts": {
+            "errors": err_count,
+            "warnings": warn_count,
+            "total": len(findings),
+        },
+    }
+
+
+def format_privacy_report(report: dict[str, Any]) -> str:
+    """Render a human-readable summary of ``check_privacy()`` results."""
+    c = report.get("counts") or {}
+    lines = [
+        f"EOS Privacy Check ({'PASS' if report.get('ok') else 'FAIL'}) — {report.get('repo_root')}",
+        (
+            f"Checked {report.get('private_streams_checked', 0)} private stream(s), "
+            f"{report.get('private_cards_checked', 0)}/{report.get('cards_checked', 0)} private card(s) — "
+            f"{c.get('errors', 0)} error(s), {c.get('warnings', 0)} warning(s)"
+        ),
+    ]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("OK: no unignored, staged, or tracked private streams or cards detected.")
+    else:
+        lines.append("")
+        for f in findings:
+            lines.append(f"  [{str(f.get('severity', 'error')).upper()}] {f.get('code')} {f.get('path')}")
+            lines.append(f"    Issue: {f.get('reason')}")
+            lines.append(f"    Fix:   {f.get('remediation')}")
+    return "\n".join(lines)
+
+
+def _resolve_git_hooks_dir(root: Path) -> Path:
+    if not _is_git_repo(root):
+        raise PrivacyPolicyError(
+            f"Cannot install git hooks: {root} is not a Git repository",
+            decision="block_private_not_gitignored",
+            details={"repo_root": str(root)},
+        )
+    proc = _run_git(root, ["rev-parse", "--git-path", "hooks"], timeout=5)
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise PrivacyPolicyError(
+            f"Failed to resolve Git hooks directory in {root}",
+            decision="block_private_not_gitignored",
+            details={"repo_root": str(root)},
+        )
+    raw = proc.stdout.decode("utf-8", errors="replace").strip()
+    p = Path(raw)
+    return p.resolve() if p.is_absolute() else (root / p).resolve()
+
+
+def _build_hook_block(root: Path) -> str:
+    if (root / "eos" / "epic.py").is_file():
+        local_epic = (root / "eos" / "epic.py").resolve()
+    elif (root / "framework" / "epic.py").is_file():
+        local_epic = (root / "framework" / "epic.py").resolve()
+    else:
+        local_epic = (Path(__file__).resolve().parent / "epic.py").resolve()
+    py_exe = Path(sys.executable).resolve() if sys.executable else Path("/usr/bin/python3")
+    q_py = shlex.quote(str(py_exe))
+    q_epic = shlex.quote(str(local_epic))
+    lines = [
+        PRIVACY_HOOK_START,
+        '_eos_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
+        '_eos_py=""',
+        'if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then',
+        '  _eos_py="$(command -v python3)"',
+        f"elif [ -x {q_py} ]; then",
+        f"  _eos_py={q_py}",
+        "elif command -v python3 >/dev/null 2>&1; then",
+        '  _eos_py="$(command -v python3)"',
+        "fi",
+        'if [ -f "$_eos_repo_root/eos/epic.py" ] && [ -n "$_eos_py" ]; then',
+        '  "$_eos_py" "$_eos_repo_root/eos/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        'elif [ -f "$_eos_repo_root/framework/epic.py" ] && [ -n "$_eos_py" ]; then',
+        '  "$_eos_py" "$_eos_repo_root/framework/epic.py" check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        "elif command -v eos >/dev/null 2>&1; then",
+        '  eos --repo "$_eos_repo_root" check-privacy --strict || exit 1',
+        f"elif [ -f {q_epic} ] && [ -n \"$_eos_py\" ]; then",
+        f'  "$_eos_py" {q_epic} check-privacy --repo "$_eos_repo_root" --strict || exit 1',
+        "else",
+        '  echo "ERROR: EOS privacy hook could not locate epic.py or eos CLI (failing closed)" >&2',
+        "  exit 1",
+        "fi",
+        PRIVACY_HOOK_END,
+    ]
+    return "\n".join(lines)
+
+
+def _upsert_hook_file(hook_path: Path, block: str) -> str:
+    if hook_path.exists():
+        if hook_path.is_symlink():
+            raise PrivacyPolicyError(
+                f"Refusing to modify symlinked git hook {hook_path}",
+                decision="block_private_in_tracked_path",
+                details={"hook_path": str(hook_path)},
+            )
+        existing = hook_path.read_text(encoding="utf-8", errors="replace")
+        has_start = PRIVACY_HOOK_START in existing
+        has_end = PRIVACY_HOOK_END in existing
+        if has_start != has_end:
+            raise PrivacyPolicyError(
+                f"Malformed existing eos-privacy-hook markers in {hook_path}",
+                decision="block_private_in_tracked_path",
+                details={"hook_path": str(hook_path)},
+            )
+        if has_start and has_end:
+            start_idx = existing.index(PRIVACY_HOOK_START)
+            end_idx = existing.index(PRIVACY_HOOK_END) + len(PRIVACY_HOOK_END)
+            if end_idx < start_idx:
+                raise PrivacyPolicyError(
+                    f"Reversed eos-privacy-hook markers in {hook_path}",
+                    decision="block_private_in_tracked_path",
+                    details={"hook_path": str(hook_path)},
+                )
+            updated = existing[:start_idx] + block + existing[end_idx:]
+            if not updated.endswith("\n"):
+                updated += "\n"
+            action = "unchanged" if updated == existing else "updated"
+        else:
+            body = existing
+            if not body.lstrip().startswith("#!"):
+                body = "#!/bin/sh\n" + body
+            if body and not body.endswith("\n"):
+                body += "\n"
+            if body and not body.endswith("\n\n"):
+                body += "\n"
+            updated = body + block + "\n"
+            action = "appended"
+    else:
+        hook_path.parent.mkdir(parents=True, exist_ok=True)
+        updated = "#!/bin/sh\n\n" + block + "\n"
+        action = "created"
+
+    if action != "unchanged":
+        kwargs: dict[str, Any] = {}
+        if "mode" in inspect.signature(atomic_write_text).parameters:
+            kwargs["mode"] = 0o755
+        atomic_write_text(hook_path, updated, **kwargs)
+    try:
+        os.chmod(hook_path, 0o755)
+    except OSError:
+        pass
+    return action
+
+
+def install_privacy_hooks(
+    repo_root: Path | str,
+    *,
+    pre_commit: bool = True,
+    pre_push: bool = True,
+) -> dict[str, Any]:
+    """Install or idempotently update delimited EOS privacy blocks in Git hooks."""
+    root = Path(repo_root).expanduser().resolve()
+    hooks_dir = _resolve_git_hooks_dir(root)
+    targets: list[str] = []
+    if pre_commit:
+        targets.append("pre-commit")
+    if pre_push:
+        targets.append("pre-push")
+    if not targets:
+        raise ValueError("At least one of pre_commit or pre_push must be True")
+
+    block = _build_hook_block(root)
+    installed: list[dict[str, str]] = []
+    for hook_name in targets:
+        hook_path = hooks_dir / hook_name
+        action = _upsert_hook_file(hook_path, block)
+        installed.append({"hook": hook_name, "path": str(hook_path), "action": action})
+
+    return {
+        "ok": True,
+        "repo_root": str(root),
+        "hooks_dir": str(hooks_dir),
+        "installed": installed,
+    }
+
+
+def _rewrite_card_visibility_and_stream(raw_text: str, *, stream_id: str) -> str:
+    """Update or insert ``visibility: private`` and ``stream: <stream_id>`` while preserving body."""
+    lines = raw_text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        raise PrivacyPolicyError(
+            "Card is missing YAML front matter ('---'); cannot safely rewrite visibility",
+            decision="block_private_in_tracked_path",
+        )
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end_idx is None:
+        raise PrivacyPolicyError(
+            "Card front matter is unterminated ('---'); cannot safely rewrite visibility",
+            decision="block_private_in_tracked_path",
+        )
+
+    fm_lines = list(lines[1:end_idx])
+
+    def _upsert_fm(key: str, formatted_value: str) -> None:
+        pat = re.compile(rf"^{re.escape(key)}\s*:")
+        idx = next((i for i, ln in enumerate(fm_lines) if pat.match(ln)), None)
+        rendered = f"{key}: {formatted_value}"
+        if idx is not None:
+            fm_lines[idx] = rendered
+        else:
+            ins = next((i for i, ln in enumerate(fm_lines) if ln.startswith("updated:")), len(fm_lines))
+            fm_lines.insert(ins, rendered)
+
+    _upsert_fm("visibility", "private")
+    _upsert_fm("stream", json.dumps(stream_id) if re.search(r"[:#\s]", stream_id) else stream_id)
+    return "\n".join(["---", *fm_lines, "---", *lines[end_idx + 1 :]])
+
+
+def move_card_to_private_stream(
+    repo_root: Path | str,
+    *,
+    card_path: Path | str,
+    target_stream_id: str,
+) -> dict[str, Any]:
+    """Physically move a card into a verified gitignored ``private: true`` stream.
+
+    Refuses:
+      - In-place ``visibility: private`` flag flips inside tracked or same directories.
+      - Non-private or unknown destination streams.
+      - Destination streams not ignored by ``git check-ignore`` or staged/tracked in Git.
+      - Overwriting an existing file at the destination path.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    raw_cp = Path(card_path).expanduser()
+    src_path = raw_cp.resolve() if raw_cp.is_absolute() else (root / raw_cp).resolve()
+
+    if not src_path.is_relative_to(root):
+        raise PrivacyPolicyError(
+            f"Card path {card_path!r} resolves outside repository root {root}",
+            decision="block_private_in_tracked_path",
+            details={"card_path": str(card_path)},
+        )
+    if not src_path.is_file() or src_path.is_symlink() or src_path.suffix != ".md":
+        raise PrivacyPolicyError(
+            f"Card path {card_path!r} is not a regular Markdown card file",
+            decision="block_private_in_tracked_path",
+            details={"card_path": str(card_path)},
+        )
+
+    clean_sid = str(target_stream_id or "").strip()
+    if not clean_sid:
+        raise PrivacyPolicyError(
+            "target_stream_id must be a non-empty private stream ID",
+            decision="block_private_in_tracked_path",
+        )
+
+    all_streams = _load_all_configured_streams(root)
+    target_raw = next(
+        (s for s in all_streams if str(s.get("id") or "").strip().lower() == clean_sid.lower()),
+        None,
+    )
+    if target_raw is None:
+        raise PrivacyPolicyError(
+            f"Destination stream {clean_sid!r} was not found in repository or local streams config.",
+            decision="block_private_in_tracked_path",
+            details={"target_stream_id": clean_sid},
+        )
+    if not bool(target_raw.get("private", False)):
+        raise PrivacyPolicyError(
+            f"Refusing move into non-private stream {clean_sid!r}: destination stream must have `private: true` "
+            f"(in-place visibility flips inside tracked directories are forbidden).",
+            decision="block_private_in_tracked_path",
+            details={"target_stream_id": clean_sid},
+        )
+
+    priv_streams = list_private_streams(root)
+    dest_info = next((ps for ps in priv_streams if ps["id"].lower() == clean_sid.lower()), None)
+    if dest_info is None:
+        raise PrivacyPolicyError(
+            f"Destination private stream {clean_sid!r} could not be resolved.",
+            decision="block_private_in_tracked_path",
+            details={"target_stream_id": clean_sid},
+        )
+
+    if not dest_info["is_git_repo"] or not dest_info["verified_gitignored"]:
+        raise PrivacyPolicyError(
+            f"Refusing move into private stream {clean_sid!r} ({dest_info.get('path')!r}): "
+            f"destination stream is not verified gitignored by `git check-ignore`.",
+            decision="block_private_not_gitignored",
+            details={"target_stream_id": clean_sid, "stream_path": dest_info.get("path")},
+        )
+    if dest_info["is_staged_or_tracked"]:
+        raise PrivacyPolicyError(
+            f"Refusing move into private stream {clean_sid!r}: destination path has staged or tracked Git files "
+            f"({', '.join(dest_info['tracked_or_staged_paths'][:5])}).",
+            decision="block_private_staged_or_tracked",
+            details={"target_stream_id": clean_sid, "tracked": dest_info["tracked_or_staged_paths"]},
+        )
+
+    epic_rel = dest_info.get("epic_dir")
+    if not epic_rel:
+        raise PrivacyPolicyError(
+            f"Destination private stream {clean_sid!r} does not have an epic directory (`_eos/EPIC.md`) to hold cards.",
+            decision="block_private_in_tracked_path",
+            details={"target_stream_id": clean_sid},
+        )
+
+    dest_work_dir = (root / str(epic_rel) / "_eos" / "work").resolve()
+    if not dest_work_dir.is_relative_to(root):
+        raise PrivacyPolicyError(
+            f"Destination directory escapes repository root",
+            decision="block_private_in_tracked_path",
+        )
+    if src_path.parent.resolve() == dest_work_dir:
+        raise PrivacyPolicyError(
+            f"Refusing in-place visibility flip: card {src_path.name!r} is already inside {dest_work_dir}",
+            decision="block_private_in_tracked_path",
+            details={"card_path": _rel_posix(src_path, root), "target_stream_id": clean_sid},
+        )
+
+    dest_path = (dest_work_dir / src_path.name).resolve()
+    if dest_path.exists():
+        raise PrivacyPolicyError(
+            f"Destination card already exists at {_rel_posix(dest_path, root)!r}; refusing to overwrite.",
+            decision="block_private_in_tracked_path",
+            details={"dest_path": _rel_posix(dest_path, root)},
+        )
+
+    rel_dest = _rel_posix(dest_path, root)
+    _is_git, tracked, staged = _git_tracked_and_staged_files(root)
+    if rel_dest in (tracked | staged):
+        raise PrivacyPolicyError(
+            f"Destination card path {rel_dest!r} is staged or tracked in Git; refusing move.",
+            decision="block_private_staged_or_tracked",
+            details={"dest_path": rel_dest},
+        )
+    if rel_dest not in _git_check_ignored(root, [rel_dest]):
+        raise PrivacyPolicyError(
+            f"Destination card path {rel_dest!r} is not gitignored by `git check-ignore`.",
+            decision="block_private_not_gitignored",
+            details={"dest_path": rel_dest},
+        )
+
+    raw_text = src_path.read_text(encoding="utf-8")
+    updated_text = _rewrite_card_visibility_and_stream(raw_text, stream_id=dest_info["id"])
+    dest_work_dir.mkdir(parents=True, exist_ok=True)
+    kwargs: dict[str, Any] = {}
+    if "mode" in inspect.signature(atomic_write_text).parameters:
+        kwargs["mode"] = 0o600
+    atomic_write_text(dest_path, updated_text, **kwargs)
+    try:
+        os.chmod(dest_path, 0o600)
+    except OSError:
+        pass
+    try:
+        src_path.unlink()
+    except OSError:
+        try:
+            dest_path.unlink()
+        except OSError:
+            pass
+        raise
+
+    meta, _body = _split_card_front_matter(dest_path)
+    return {
+        "ok": True,
+        "old_path": _rel_posix(src_path, root),
+        "new_path": rel_dest,
+        "stream_id": dest_info["id"],
+        "card_id": str(meta.get("id") or dest_path.stem),
+        "verified_gitignored": True,
+    }
+
+
+__all__ = [
+    "DEFAULT_PRIVATE_STORAGE_ROOT",
+    "PRIVACY_GATE_DECISIONS",
+    "PRIVACY_HOOK_END",
+    "PRIVACY_HOOK_START",
+    "PrivacyPolicyError",
+    "VALID_VISIBILITIES",
+    "card_matches_private_policy",
+    "check_privacy",
+    "enforce_card_write_privacy",
+    "evaluate_card_privacy_gate",
+    "format_privacy_report",
+    "install_privacy_hooks",
+    "list_private_streams",
+    "load_privacy_policy",
+    "move_card_to_private_stream",
+]

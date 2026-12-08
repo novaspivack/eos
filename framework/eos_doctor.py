@@ -1070,7 +1070,41 @@ def run_doctor(
                 details={"expected_version": EOS_VERSION, "stale_plugins": stale_plugins},
             )
 
-    # 10. Cross-epic backlog & promotion reconciliation (DOC-12)
+    # 10. Local-only private stream & card leak-prevention check (DOC-11)
+    try:
+        try:
+            import eos_privacy as _eos_privacy
+        except ImportError:  # pragma: no cover - package-relative fallback
+            from . import eos_privacy as _eos_privacy
+        priv_report = _eos_privacy.check_privacy(root, strict=True)
+        for pf in priv_report.get("findings") or []:
+            _add(
+                code="DOC-11",
+                category="privacy_leak",
+                severity=str(pf.get("severity") or "error"),
+                path=str(pf.get("path") or str(root)),
+                summary=str(pf.get("reason") or "Privacy guardrail violation detected."),
+                recommendation=str(
+                    pf.get("remediation")
+                    or "Run `python3 eos/epic.py check-privacy --strict` and untrack/gitignore or move private files."
+                ),
+                details={
+                    k: v
+                    for k, v in pf.items()
+                    if k not in ("severity", "path", "reason", "remediation")
+                },
+            )
+    except Exception as exc:  # noqa: BLE001
+        _add(
+            code="DOC-11",
+            category="privacy_leak",
+            severity="error",
+            path=str(root),
+            summary=f"Privacy guardrail check failed closed: {exc}",
+            recommendation="Inspect `eos/eos_repo_config.yaml` and `.eos-local/privacy_policy.yaml` and run `python3 eos/epic.py check-privacy --strict`.",
+        )
+
+    # 11. Cross-epic backlog & promotion reconciliation (DOC-12)
     if check_epics:
         try:
             try:
@@ -1088,8 +1122,15 @@ def run_doctor(
                     recommendation=str(bf.get("recommendation") or ""),
                     details=bf.get("details") if isinstance(bf.get("details"), dict) else None,
                 )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _add(
+                code="DOC-12",
+                category="backlog_reconciliation",
+                severity="error",
+                path="specs/",
+                summary=f"Cross-epic backlog reconciliation check failed closed: {exc}",
+                recommendation="Run `python3 eos/epic.py stale --strict --check-backlog` to inspect backlog link integrity.",
+            )
 
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
