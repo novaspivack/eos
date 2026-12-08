@@ -20,3 +20,16 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+## D-20261208-01 — Keep EOS_VERSION at 1.3.1 (Not v1.4.0) and Hold Push/Release for Potential Bundled Release
+
+- **date/time (ET):** 2026-12-08 17:55
+- **by:** Project Owner
+- **decision:** Execute `EPIC_020_GRD` engineering, Dashboard UI (14-language i18n + RTL), 3 new zero-`sorry` Lean 4 proof modules (`17` total), AST ratchets, seeded chaos fuzzing, packaging, handbooks, rules, Assistant Knowledge, canonical + 7-language `docs/i18n/` sync, cold cross-model `@verifier` audit (`0 P0`, `0 P1`, `0 P2`), and full local verification suite completely on local `main`, **without** bumping `EOS_VERSION` to `1.4.0` (keep `EOS_VERSION = "1.3.1"` across version files and record `EPIC_020_GRD` entries under `## Unreleased` in `CHANGELOG.md`), and **do not push, tag, or publish** external releases (GitHub Release, PyPI, Official MCP Registry, Discussion `#5`) until Project Owner decides the target release version / bundling plan.
+- **verbatim:** `(no this should not be v1.4.0 actually)` and `do not push this yet - this might get bundled into a larger release`
+- **rationale:** `EPIC_020_GRD` may be bundled with additional upcoming work into a larger release rather than shipping standalone as `v1.4.0`; holding the version bump and git push preserves immutable `v1.3.1` manifest integrity and avoids premature release tags.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Swarm launch prompt (2026-12-08 17:53 ET).

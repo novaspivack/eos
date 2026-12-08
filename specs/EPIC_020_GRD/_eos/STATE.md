@@ -14,6 +14,8 @@ Last checkpoint: **2026-12-08 17:07 ET** (`_eos/` created). `epic.py checkpoint`
 
 <!-- A freeze, an approved architecture, or a spending line Project Owner ruled. A lane or a delegated ruling that contradicts one needs Project Owner's explicit yes. List each as `- **D-YYYYMMDD-NN**: what it freezes or approves.` Write "none yet" when there are none. `epic.py validate` warns when a decision marked `standing: true` is missing here. -->
 
+- **D-20261208-01**: Keep `EOS_VERSION = "1.3.1"` (do NOT bump to `1.4.0`; record `EPIC_020_GRD` changes under `## Unreleased` in `CHANGELOG.md`) and hold `git push`, tagging, and external publishing until Project Owner decides the final release version / bundling plan.
+
 ## Rulings made under delegation, for your review
 
 <!-- Orchestrator rulings made while a broad delegation is active that change an architecture, a design Project Owner approved, or spend above a stated line. Project Owner reviews this list. Write "none" when there are none. `epic.py checkpoint` is the cadence that keeps this file current. -->
