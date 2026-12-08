@@ -1,7 +1,7 @@
 # 025_001_ECO — 4-Lens Crucible & Technical Specification: Universal Coding-Agent Ecosystem Expansion Pack
 
 > **Origin:** Designed from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-19.md` (`status: deferred`; remains deferred until Project Owner promotes it via `epic.py promote` per `framework/eos_backlog.py`).
-> **Baseline:** Grounded against `novaspivack/eos` `main` at `84acbe2` (`EOS_VERSION = "1.3.1"` in `framework/eos_version.py:3`, plus `EPIC_020_GRD` Waves 1–2 privacy, dirty-diff, backlog-reconciliation, and Cognition Devin code).
+> **Baseline:** Grounded against `novaspivack/eos` `main` (`EPIC_020_GRD` `v1.3.2` privacy, dirty-diff, backlog-reconciliation, and Cognition Devin code).
 
 ---
 

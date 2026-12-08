@@ -1,8 +1,8 @@
 # 024_001_WKT — 4-Lens Crucible & Technical Specification: First-Class Native Git Worktree Engine, IDE Worktree Interop & `eos rewind` Negative-Memory Time-Travel
 
 > **Origin:** Designed from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-18.md` (`status: deferred`; remains deferred until Project Owner promotes it via `epic.py promote` per `framework/eos_backlog.py:814-896`).
-> **Baseline:** Grounded against `novaspivack/eos` `main` at `84acbe2` (`EOS_VERSION = "1.3.1"` in `framework/eos_version.py:3`, plus `EPIC_020_GRD` privacy/dirty-diff/backlog modules and sibling `EPIC_021_PRF`..`EPIC_023_TOP` orchestration specs).
-> **Release-Track Note:** Per Project Owner directive, `EPIC_020_GRD` ships separately on its own release track (`v1.3.1` / patch track); `EPIC_024_WKT` targets a **future post-`EPIC_020_GRD` release** (version number TBD, never bundled into `EPIC_020_GRD`).
+> **Baseline:** Grounded against `novaspivack/eos` `main` (`EPIC_020_GRD` `v1.3.2` privacy/dirty-diff/backlog modules and sibling `EPIC_021_PRF`..`EPIC_023_TOP` orchestration specs).
+> **Release-Track Note:** Per Project Owner directive, `EPIC_020_GRD` ships separately as patch release **`v1.3.2`**; `EPIC_024_WKT` targets a **future post-`EPIC_020_GRD` release** (version number TBD, never bundled into `EPIC_020_GRD`).
 
 ---
 
@@ -262,7 +262,7 @@ Linked Worktrees (Discovered via `git worktree list --porcelain`, validated via 
 ## Pillar 4 — How We'd Release It
 
 ### Distribution & Upgrade Path
-- **Release Track:** Per Project Owner ruling, `EPIC_020_GRD` ships separately (`v1.3.1` / patch track). `EPIC_024_WKT` ships in a **future post-`EPIC_020_GRD` release** (version number TBD — candidate options below).
+- **Release Track:** Per Project Owner ruling, `EPIC_020_GRD` ships separately as patch release **`v1.3.2`**. `EPIC_024_WKT` ships in a **future post-`EPIC_020_GRD` release** (version number TBD — candidate options below).
 - **Packaging:** Distributed via PyPI (`epic-operating-system`), `scripts/install.py --upgrade` (`EOS_MANIFEST.json` automatically installing `framework/eos_worktree.py` and `framework/eos_rewind.py`), `scripts/install_global.py --upgrade`, and `eos doctor` (`DOC-08` migration guide).
 - **Safe Migration from `worktree.enabled: false`:**
   - `eos_config.worktree_enabled()` defaults safely when `worktree_common` is retired: repositories with `worktree.enabled: false` retain opt-out behavior without breaking; `eos doctor` (`DOC-08`) detects legacy `worktree.enabled: false` configs and prints the 1-line opt-in snippet (`worktree: { enabled: true }`) alongside any unmerged/orphaned worktrees found.

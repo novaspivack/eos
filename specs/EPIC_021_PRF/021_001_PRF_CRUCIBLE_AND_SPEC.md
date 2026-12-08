@@ -1,7 +1,7 @@
 # 021_001_PRF — 4-Lens Crucible & Technical Specification: EOS Proof Packets & 1-Line `Verified by EOS` GitHub PR Check
 
 > **Origin:** Designed from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-15.md` (`status: deferred`; remains deferred until Project Owner promotes it per `framework/eos_backlog.py:148-185`).
-> **Baseline:** Grounded against `novaspivack/eos` `main` at `d796d76` (`EOS_VERSION = "1.3.1"` in `framework/eos_version.py:3`, plus `EPIC_020_GRD` Waves 1–2 privacy, dirty-diff, backlog-reconciliation, and Cognition Devin code).
+> **Baseline:** Grounded against `novaspivack/eos` `main` (`EPIC_020_GRD` `v1.3.2` privacy, dirty-diff, backlog-reconciliation, and Cognition Devin code).
 
 ---
 
@@ -249,7 +249,7 @@ For every linked card `c`:
 
 ### Release Track & Bundling Options (Post-`EPIC_020_GRD`)
 
-> **Release Alignment:** Per Project Owner update (`2026-12-08 18:25 ET`), `EPIC_020_GRD` ships separately on its own release (`v1.3.1`). `EPIC_021_PRF` targets a **future release AFTER `EPIC_020_GRD`** (target version TBD — never bundled into `EPIC_020_GRD`).
+> **Release Alignment:** Per Project Owner update (`2026-12-08`), `EPIC_020_GRD` ships separately as patch release **`v1.3.2`**. `EPIC_021_PRF` targets a **future release AFTER `EPIC_020_GRD`** (target version TBD — never bundled into `EPIC_020_GRD`).
 
 1. **Option 1 — `v1.4.0` Proof + Onboarding Viral Duo (`EPIC_021_PRF` + `EPIC_022_ONB`):** Bundle PR Proof Packets with `eos init` / `eos replay` for a cohesive "10-Second Onboarding -> 1-Line PR Trust Gate" release.
 2. **Option 2 — `v1.4.0` Standalone Flagship (`EPIC_021_PRF` first):** Fastest time-to-market (`M` effort) to ship `Verified by EOS` PR Checks and start accruing organic PR badges across OSS repos immediately.

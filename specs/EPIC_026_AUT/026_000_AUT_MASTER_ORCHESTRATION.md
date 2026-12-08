@@ -2,7 +2,7 @@
 
 > **Live State:** Live card status, active claims, and dependency DAG live exclusively in `_eos/STATE.md`, `_eos/work/<ID>.md`, and `_eos/generated/DAG.md` (never duplicate checkboxes or live status here).
 > **Backlog Provenance:** Designed from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-20.md`. Note that `IDE-20` intentionally remains `status: deferred` in `specs/DEFERRED/EPIC_002_IDE/` until Project Owner runs `epic.py promote` (`framework/eos_backlog.py:148-185`), so cards in `EPIC_026_AUT` intentionally omit `promoted_from:` frontmatter.
-> **Release-Track Note:** Sibling `EPIC_020_GRD` ships separately (`v1.3.1`/`v1.3.2`). `EPIC_026_AUT` (alongside `EPIC_021_PRF`–`EPIC_025_ECO`) targets a **future release AFTER `EPIC_020_GRD`** (version TBD, **NOT** bundled into `EPIC_020_GRD`).
+> **Release-Track Note:** Sibling `EPIC_020_GRD` ships separately (`v1.3.2`). `EPIC_026_AUT` (alongside `EPIC_021_PRF`–`EPIC_025_ECO`) targets a **future release AFTER `EPIC_020_GRD`** (version TBD, **NOT** bundled into `EPIC_020_GRD`).
 
 ---
 
@@ -42,7 +42,7 @@ Turn EOS into a **zero-SaaS-tax, mechanically self-verifying multi-model softwar
 
 | Neighbor Epic | Interface Contract with `EPIC_026_AUT` |
 | :--- | :--- |
-| **`EPIC_020_GRD`** (`v1.3.1`/`v1.3.2`, separate prior release) | Honors `eos_privacy` (`visibility: private` exclusion from external cloud runners), `eos_diff` redacted diffs in Negative Memory/auditor briefs, and `eos_trust` human-only consent gates (never auto-approving `DangerousCardError`). |
+| **`EPIC_020_GRD`** (`v1.3.2`, separate prior release) | Honors `eos_privacy` (`visibility: private` exclusion from external cloud runners), `eos_diff` redacted diffs in Negative Memory/auditor briefs, and `eos_trust` human-only consent gates (never auto-approving `DangerousCardError`). |
 | **`EPIC_021_PRF`** (`IDE-15`, Proof Packets) | Part A populates `writer_model_family`, `auditor_model_family`, and `cross_model_attestation` consumed by `framework/eos_proof.py::evaluate_pr_proof_gate()`; Part B outputs Proof Packets for human merge rather than auto-pushing. |
 | **`EPIC_022_ONB`** (`IDE-16`, `eos init` & `eos replay`) | `eos replay` visualizes cross-model handoffs (`Writer [claude] -> Auditor [gemini] -> PASS`) and rewind attempts from card history & receipts. |
 | **`EPIC_023_TOP`** (`IDE-17`, `eos top` & FinOps) | `modules/autopilot/` writes runner/model/wall-time/rework events to `.eos-local/usage_ledger.json` for empirical Cost-per-Verified-Card ranking; `eos top` renders live autopilot PIDs and trips `5s` process-group termination via `board pause`. |

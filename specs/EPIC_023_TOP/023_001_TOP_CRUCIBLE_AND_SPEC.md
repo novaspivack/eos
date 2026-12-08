@@ -217,7 +217,7 @@ We evaluated `IDE-17` through four independent adversarial lenses and resolved e
 
 ### 4.1 Release Track & Bundling Options (Post-`EPIC_020_GRD`)
 Per Project Owner direction (`board #4`):
-- **`EPIC_020_GRD` ships separately on its own release (as `v1.3.1`).**
+- **`EPIC_020_GRD` ships separately as patch release `v1.3.2`.**
 - **`EPIC_021_PRF` through `EPIC_026_AUT` (including `EPIC_023_TOP`) target a future release AFTER `EPIC_020_GRD`** — target version and bundling are **TBD** pending Project Owner decision, NEVER bundled into `EPIC_020_GRD`.
 - **Candidate release-bundling options for `EPIC_023_TOP`:**
   1. **Option A — Bundled "Developer Virality & Autonomy" Milestone (`v1.4.0` or `v1.5.0`):** Bundle `EPIC_023_TOP` (`eos top` + FinOps) with `EPIC_021_PRF` (Proof Packets) and `EPIC_022_ONB` (`eos init` + `eos replay`) into one flagship release — maximizing launch narrative ("10s Onboarding -> Live `eos top` Control Room -> `Verified by EOS` PR Proof Packet").

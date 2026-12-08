@@ -1,8 +1,8 @@
 # 026_001_AUT — 4-Lens Crucible & Technical Specification: Opt-In `EOS Autopilot` (`eos dispatch`) & Mechanical Cross-Model Adversarial Verification (`Writer != Auditor`)
 
 > **Origin:** Designed from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-20.md` (`status: deferred`; remains `status: deferred` until Project Owner runs `epic.py promote` per `framework/eos_backlog.py:148-185`).
-> **Baseline:** Grounded against `novaspivack/eos` at commit `84acbe2` (`EOS_VERSION = "1.3.1"` in `framework/eos_version.py:3`, plus `EPIC_020_GRD` privacy/dirty-diff/backlog-reconciliation/Devin code and `EPIC_021_PRF`–`EPIC_023_TOP` specs).
-> **Release-Track Note:** Sibling `EPIC_020_GRD` ships separately on its own release track (`v1.3.1`/`v1.3.2`). `EPIC_026_AUT` (alongside `EPIC_021_PRF`–`EPIC_025_ECO`) targets a **future release AFTER `EPIC_020_GRD`** (version TBD, **NOT** bundled into `EPIC_020_GRD`).
+> **Baseline:** Grounded against `novaspivack/eos` `main` (`EPIC_020_GRD` `v1.3.2` privacy/dirty-diff/backlog-reconciliation/Devin code and `EPIC_021_PRF`–`EPIC_023_TOP` specs).
+> **Release-Track Note:** Sibling `EPIC_020_GRD` ships separately on its own release track (`v1.3.2`). `EPIC_026_AUT` (alongside `EPIC_021_PRF`–`EPIC_025_ECO`) targets a **future release AFTER `EPIC_020_GRD`** (version TBD, **NOT** bundled into `EPIC_020_GRD`).
 
 ---
 
@@ -251,7 +251,7 @@ And `_Buggy.cfg` (`AllowBuggyRace = TRUE`, skipping `claimEpoch` or `board_pause
 
 | Neighbor Epic | Seam Direction | Exact Interface Contract |
 | :--- | :--- | :--- |
-| **`EPIC_020_GRD`** (`v1.3.1`/`v1.3.2`, separate prior release) | Consumes | Enforces `eos_privacy` (`visibility: private` cards never sent to external cloud runners without opt-in), `eos_diff` secret-redacted diffs in Negative Memory/auditor prompts, and `eos_trust` human-only consent gates (never auto-approving `DangerousCardError`). |
+| **`EPIC_020_GRD`** (`v1.3.2`, separate prior release) | Consumes | Enforces `eos_privacy` (`visibility: private` cards never sent to external cloud runners without opt-in), `eos_diff` secret-redacted diffs in Negative Memory/auditor prompts, and `eos_trust` human-only consent gates (never auto-approving `DangerousCardError`). |
 | **`EPIC_021_PRF`** (`IDE-15`, Proof Packets) | Produces for | Part A populates `writer_model_family`, `auditor_model_family`, and `cross_model_attestation` consumed by `framework/eos_proof.py::evaluate_pr_proof_gate()`; Part B emits ready-to-merge PR Proof Packets instead of auto-pushing. |
 | **`EPIC_022_ONB`** (`IDE-16`, `eos init` & `eos replay`) | Produces for | `eos replay` renders cross-model verification handoffs (`Writer [claude] -> Auditor [gemini] -> PASS`) and rewind loops from card `## History` and receipts. |
 | **`EPIC_023_TOP`** (`IDE-17`, `eos top` & FinOps) | Bidirectional | `modules/autopilot/` writes `runner`, `model`, `model_family`, `wall_seconds`, and `rework` events to `.eos-local/usage_ledger.json` so `eos usage leaderboard` ranks cost-per-verified-card across models; `eos top` shows live autopilot child PIDs and honors `p` (`board pause`) kill signals within `5s`. |
@@ -263,7 +263,7 @@ And `_Buggy.cfg` (`AllowBuggyRace = TRUE`, skipping `claimEpoch` or `board_pause
 ## Pillar 4 — How We'd Release It & Undecided Open-Core Boundary
 
 1. **Release Sequencing (Post-`EPIC_020_GRD`):**
-   - `EPIC_020_GRD` ships independently (`v1.3.1`/`v1.3.2`). `EPIC_026_AUT` is **never** bundled into `EPIC_020_GRD`.
+   - `EPIC_020_GRD` ships independently (`v1.3.2`). `EPIC_026_AUT` is **never** bundled into `EPIC_020_GRD`.
    - **Recommended Two-Stage Rollout:**
      - **Stage A (Immediate post-`EPIC_020_GRD`, alongside `EPIC_021_PRF`):** Ship **Part A (`S1-01` + `CrossModelAuditGateMatrix.lean`)** early. Zero worktree dependency, minimal LOC, unlocks mechanical `Writer != Auditor` inside `epic.py` and `Verified by EOS` PR Proof Packets immediately.
      - **Stage B (Right after `EPIC_024_WKT` lands):** Ship **Part B (`modules/autopilot/` + `EOSAutopilotDispatch.tla` + Dashboard Panel)** via PyPI `epic-operating-system` + `scripts/install.py --with-module autopilot` + `eos doctor`.

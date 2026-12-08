@@ -137,7 +137,7 @@ Every existing subsystem below was inspected directly in the repository:
 
 ### 3.4 Lens 4 — Go-To-Market & Distribution
 
-- **Release Track Alignment (Post-`EPIC_020_GRD`):** `EPIC_020_GRD` ships independently as `v1.3.1`. `EPIC_022_ONB` ships in a subsequent release (`v1.4.0` or `v1.5.0`, exact bundling TBD by Project Owner).
+- **Release Track Alignment (Post-`EPIC_020_GRD`):** `EPIC_020_GRD` ships independently as `v1.3.2`. `EPIC_022_ONB` ships in a subsequent release (`v1.4.0` or `v1.5.0`, exact bundling TBD by Project Owner).
 - **Primary Viral Loop:** Maximize broad developer adoption first (PyPI `uvx`, GitHub README, Show HN, X, Reddit). Secondary integration with Cognition Devin and cloud agents via shared replay & onboarding recipes.
 
 ### 3.5 Resolved Cross-Lens Tensions
@@ -159,7 +159,7 @@ Every existing subsystem below was inspected directly in the repository:
    - **Homebrew / pipx friendliness:** Pure-stdlib + PyYAML wheel builds cleanly for `pipx`, `uv tool install`, and future Homebrew formula wrapping `pip` virtualenv.
 
 2. **Release-Bundling Options (Post-`EPIC_020_GRD`):**
-   - Remember `EPIC_020_GRD` ships separately (`v1.3.1`). `EPIC_022_ONB` targets a subsequent release (`v1.4.0` / `v1.5.0` / phased waves):
+   - Remember `EPIC_020_GRD` ships separately (`v1.3.2`). `EPIC_022_ONB` targets a subsequent release (`v1.4.0` / `v1.5.0` / phased waves):
      - **Option A — Viral Pair (`v1.4.0` = `EPIC_022_ONB` + `EPIC_021_PRF`):** Pairs 10-second `uvx` onboarding + shareable `eos replay` movies with `Verified by EOS` GitHub PR Proof Packets. Strongest narrative for Show HN / GitHub adoption ("try in 10s, prove in every PR").
      - **Option B — Full Platform Wave (`v1.4.0`/`v1.5.0` = `EPIC_021_PRF` + `EPIC_022_ONB` + `EPIC_023_TOP` + `EPIC_024_WKT`):** Combines onboarding, replays, proof packets, `eos top` FinOps, and native worktrees into one landmark release. Higher coordination surface, longer time-to-ship.
      - **Option C — Phased Releases (`v1.4.0` `EPIC_022_ONB` standalone -> `v1.4.1`/`v1.5.0` `EPIC_021_PRF` + `EPIC_023_TOP`):** Fastest time to ship the `uvx` onboarding hook, then layers PR Proof Packets and FinOps on top.

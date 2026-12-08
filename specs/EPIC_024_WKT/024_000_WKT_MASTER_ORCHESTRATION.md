@@ -2,7 +2,7 @@
 
 > **Live State:** Live card status, active claims, and dependency DAG live exclusively in `_eos/STATE.md`, `_eos/work/<ID>.md`, and `_eos/generated/DAG.md` (never duplicate live checkboxes here).
 > **Origin & Backlog Note:** Designed from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-18.md`. Per schema invariants (`framework/eos_backlog.py:886-890`), `IDE-18` remains `status: deferred` in `specs/DEFERRED/EPIC_002_IDE/` until the Project Owner runs `epic.py promote`, so `EPIC_024_WKT` cards intentionally omit `promoted_from:` frontmatter.
-> **Release-Track Note:** `EPIC_020_GRD` ships separately on its own release track (`v1.3.1` / patch track). `EPIC_024_WKT` targets a **future post-`EPIC_020_GRD` release** (version number TBD, never bundled into `EPIC_020_GRD`).
+> **Release-Track Note:** `EPIC_020_GRD` ships separately as patch release **`v1.3.2`**. `EPIC_024_WKT` targets a **future post-`EPIC_020_GRD` release** (version number TBD, never bundled into `EPIC_020_GRD`).
 
 ## Goal
 

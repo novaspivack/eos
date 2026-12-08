@@ -22,7 +22,7 @@ none
 
 ## Orchestrator notes
 
-Bootstrapped `EPIC_022_ONB` (`022_000_ONB_MASTER_ORCHESTRATION.md` + `022_001_ONB_CRUCIBLE_AND_SPEC.md` + `_eos/` scaffold) from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-16.md` (`IDE-16` intentionally remains `status: deferred` until Project Owner promotes it). Targets a future release after `EPIC_020_GRD` (`v1.3.1`).
+Bootstrapped `EPIC_022_ONB` (`022_000_ONB_MASTER_ORCHESTRATION.md` + `022_001_ONB_CRUCIBLE_AND_SPEC.md` + `_eos/` scaffold) from `specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-16.md` (`IDE-16` intentionally remains `status: deferred` until Project Owner promotes it). Targets a future release after `EPIC_020_GRD` (`v1.3.2`).
 
 ## Running agents
 
