@@ -1,0 +1,13 @@
+# Ready-to-PR Nous Research Hermes Agent Catalog Entry for EOS
+# Replace commit below with the tagged v1.3.0 40-character Git SHA before submitting a PR.
+name: eos
+tier: community
+category: automation
+version: "1.3.0"
+description: "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
+author: Nova Spivack
+license: AGPL-3.0
+homepage: https://github.com/novaspivack/eos
+repo: https://github.com/novaspivack/eos
+subdir: plugins/hermes-eos
+commit: "<PINNED_40_CHAR_V1_3_0_SHA>"  # Replace with exact tagged v1.3.0 40-char commit SHA

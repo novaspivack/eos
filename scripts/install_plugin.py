@@ -161,6 +161,7 @@ def _plan_target_files(
                 not src.is_file()
                 or src.is_symlink()
                 or "__pycache__" in src.parts
+                or src.suffix == ".pyc"
                 or src.name in _SKIP_FILENAMES
                 or src.name.startswith("._")
             ):
@@ -217,6 +218,21 @@ def _plan_target_files(
         return install_dir, planned, next_steps
 
     raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
+
+
+def _target_file_mode(target: str, bundle_dir: Path, install_dir: Path, dest: Path) -> int:
+    """Return POSIX file mode for installed plugin artifacts, preserving +x on hook scripts."""
+    if target == "antigravity":
+        try:
+            rel = dest.relative_to(install_dir)
+            src = bundle_dir / rel
+            if (rel.parts and rel.parts[0] == "hooks" and dest.suffix in (".py", ".sh")) or (
+                src.is_file() and bool(src.stat().st_mode & stat.S_IXUSR)
+            ):
+                return 0o755
+        except (OSError, ValueError):
+            pass
+    return 0o644
 
 
 def install_plugin(
@@ -308,7 +324,7 @@ def install_plugin(
         }
 
     for dest, data in planned:
-        _atomic_write_bytes(dest, data, mode=0o644)
+        _atomic_write_bytes(dest, data, mode=_target_file_mode(target, src_bundle, install_dir, dest))
 
     status = "upgraded" if (upgrade and existing_files) else "installed"
     return {

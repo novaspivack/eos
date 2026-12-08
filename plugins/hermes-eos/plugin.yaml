@@ -1,0 +1,27 @@
+name: eos
+version: "1.3.0"
+description: "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
+author: Nova Spivack
+license: AGPL-3.0
+homepage: https://github.com/novaspivack/eos
+repository: https://github.com/novaspivack/eos
+entrypoint: __init__.py
+mcp_servers:
+  eos:
+    transport: stdio
+    command: ~/.eos/bin/eos
+    args:
+      - mcp
+      - serve
+      - --profile
+      - cos
+profiles:
+  readonly:
+    tools: 14
+    description: "Read-only portfolio, epic, board, and doctor inspection."
+  cos:
+    tools: 27
+    description: "Chief of Staff triage, carding, board steering, and verification."
+  full:
+    tools: 29
+    description: "Full local operator surface; human-only security escapes excluded."

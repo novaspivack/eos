@@ -1,0 +1,36 @@
+{
+  "name": "eos-marketplace",
+  "owner": {
+    "name": "Nova Spivack",
+    "url": "https://github.com/novaspivack"
+  },
+  "metadata": {
+    "description": "Official EOS (Epic Operating System) marketplace for Claude Code.",
+    "version": "1.3.0"
+  },
+  "plugins": [
+    {
+      "name": "eos",
+      "source": "./",
+      "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents.",
+      "version": "1.3.0",
+      "author": {
+        "name": "Nova Spivack",
+        "url": "https://github.com/novaspivack"
+      },
+      "homepage": "https://github.com/novaspivack/eos",
+      "repository": "https://github.com/novaspivack/eos",
+      "license": "AGPL-3.0",
+      "category": "productivity",
+      "keywords": [
+        "eos",
+        "epic-operating-system",
+        "metaswarm",
+        "mcp",
+        "orchestration",
+        "verification",
+        "multi-agent"
+      ]
+    }
+  ]
+}

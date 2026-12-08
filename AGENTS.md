@@ -100,5 +100,7 @@ Whenever an epic finishes inside the EOS repository itself, complete EVERY item 
    - **Never move or re-tag an already-published `vX.Y.Z` tag after `framework/` changes** — because `~/.eos/trusted/OFFICIAL_MANIFEST.json` verifies exact per-version SHA-256 digests, any post-release fix must always bump the patch version (`vX.Y.(Z+1)`).
    - Update GitHub Discussions `#5` (`Announcements`, including the **Sync Your Fork & Upgrade** block and marking superseded pre-release threads), update any shipped feature request in the community tracker, refresh the maintainer workstation (`python scripts/install_global.py --upgrade`, `python scripts/install_plugin.py --target antigravity --upgrade` if installed, and `python framework/epic.py doctor --strict`), and remind the user to restart the EOS Dashboard server.
 
+**EOS Swarm & Chat Title Convention (EOS Repo Only):** When starting or drafting a `/swarm` prompt for the EOS repository itself, place `EOS - <Epic/Topic>` immediately after `/swarm` on line 1 (`/swarm` must remain the very first token) and immediately call `swarm(action:"title", title:"EOS - <Epic/Topic>")` so EOS chats stay prefixed with `EOS - ` in multi-repo IDE sidebars.
+
 The user controls repository visibility, publication, licensing and external actions.
 Never overwrite existing consuming-project instructions or state during installation.

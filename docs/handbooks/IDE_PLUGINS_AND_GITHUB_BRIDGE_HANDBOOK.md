@@ -7,11 +7,12 @@ Install official **EOS (Epic Operating System)** plugin and skill bundles across
 1. [Official EOS IDE Bundles & Installer Overview](#1-official-eos-ide-bundles--installer-overview)
 2. [Prerequisites: Installing the Global Trusted CLI](#2-prerequisites-installing-the-global-trusted-cli)
 3. [Installing per IDE With the Plugin Installer](#3-installing-per-ide-with-the-plugin-installer)
-4. [Enabling the Optional GitHub Bridge Module](#4-enabling-the-optional-github-bridge-module)
-5. [CLI Reference: `epic.py gh` Subcommands](#5-cli-reference-epicpy-gh-subcommands)
-6. [Two-Way GitHub Actions Workflow (`eos-github-bridge.yml`)](#6-two-way-github-actions-workflow-eos-github-bridgeyml)
-7. [Security, Concurrency & Idempotency Guarantees](#7-security-concurrency--idempotency-guarantees)
-8. [Related Documentation](#8-related-documentation)
+4. [6-Ecosystem Marketplace Bundles & Automatic Live Directive Hook](#4-6-ecosystem-marketplace-bundles--automatic-live-directive-hook)
+5. [Enabling the Optional GitHub Bridge Module](#5-enabling-the-optional-github-bridge-module)
+6. [CLI Reference: `epic.py gh` Subcommands](#6-cli-reference-epicpy-gh-subcommands)
+7. [Two-Way GitHub Actions Workflow (`eos-github-bridge.yml`)](#7-two-way-github-actions-workflow-eos-github-bridgeyml)
+8. [Security, Concurrency & Idempotency Guarantees](#8-security-concurrency--idempotency-guarantees)
+9. [Related Documentation](#9-related-documentation)
 
 ---
 
@@ -21,7 +22,7 @@ Configuring MCP servers, workflow skills, and always-on rules manually across mu
 
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
-| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md`, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
+| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/eos_board_poll.py`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md`, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
 | **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md` |
 | **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules |
 | **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
@@ -138,7 +139,47 @@ Running `--target all` without `--upgrade` fails closed with exit code `2` so fr
 
 ---
 
-## 4. Enabling the Optional GitHub Bridge Module
+## 4. 6-Ecosystem Marketplace Bundles & Automatic Live Directive Hook
+
+In addition to the local `install_plugin.py` installer, EOS ships ready-to-install marketplace manifests across **six agent ecosystems**, all backed by the same out-of-repo Global Trusted CLI (`~/.eos/bin/eos mcp serve --profile cos`):
+
+| Ecosystem | Manifest / Package Files | Install / Discovery Surface |
+| :--- | :--- | :--- |
+| **Antigravity Marketplace** | [plugins/antigravity-eos/plugin.json](../../plugins/antigravity-eos/plugin.json), [hooks.json](../../plugins/antigravity-eos/hooks.json), [hooks/eos_board_poll.py](../../plugins/antigravity-eos/hooks/eos_board_poll.py) | Local installer (`--target antigravity`) or Antigravity plugin marketplace (`$schema` + structured `author` + `PreInvocation` hook) |
+| **Nous Research Hermes Agent** | [plugins/hermes-eos/plugin.yaml](../../plugins/hermes-eos/plugin.yaml), [__init__.py](../../plugins/hermes-eos/__init__.py), [hermes-plugin-catalog-eos.yaml](../../examples/integrations/hermes-plugin-catalog-eos.yaml) | Hermes community plugin catalog (`tier: community`, `category: automation`, pure-stdlib wrapper) |
+| **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
+| **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
+| **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
+| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 14 tools / `cos` 27 tools / `full` 29 tools) |
+
+```sh
+# Claude Code marketplace registration (inside Claude Code)
+/plugin marketplace add novaspivack/eos
+
+# OpenAI Codex / skills.sh workflow skill install
+npx skills add novaspivack/eos
+```
+
+### Automatic `PreInvocation` Live Directive Push (Antigravity)
+
+When running multi-agent or cross-session Metaswarms, a coordinator can receive a high-priority owner or peer directive on `.eos-board/messages.jsonl` mid-session. The Antigravity plugin ships an automatic `PreInvocation` hook (`plugins/antigravity-eos/hooks.json` -> `hooks/eos_board_poll.py`) that runs on every turn:
+
+- **Zero-overhead & fail-open:** Pure Python 3 stdlib only (no PyYAML, no network, no subprocesses, `<15ms`). Non-EOS workspaces or errors immediately return `{}` with exit code `0`.
+- **Worktree-aware:** Resolves `.eos-board/messages.jsonl` directly or through `.git` (`gitdir:` -> `commondir`) so linked `git worktree` sessions see the primary checkout's board automatically.
+- **Per-conversation deduplication:** Reads `.eos-board/cursors.json` for `coordinator` and tracks seen message IDs in `$PLUGIN_DATA` (bounded to the last 200 IDs per `conversationId`) so the same directive is never injected twice in one chat.
+- **Actionable injection:** Surfaces unread `directive` or `high`/`critical` messages addressed to `coordinator`, `@all`, or active epics (`epic:...` / `EPIC_...`) via `injectSteps[].systemMessage`, with exact reply and `--up-to` acknowledgment commands:
+
+```sh
+# Reply to an injected directive and advance the coordinator cursor safely without swallowing newer messages
+python3 eos/epic.py board post --from coordinator --kind answer --reply-to <MSG-ID> --message "<response>"
+python3 eos/epic.py board ack --agent coordinator --up-to <MSG-ID>
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Enabling the Optional GitHub Bridge Module
 
 Like all optional EOS domain modules, `github_bridge` is **off by default** so repositories that do not sync with GitHub Issues keep zero extra commands or validation rules. Enable it with `--with-module github_bridge`:
 
@@ -158,7 +199,7 @@ All `github_bridge` CLI commands are **100% offline-deterministic** (pure Python
 
 ---
 
-## 5. CLI Reference: `epic.py gh` Subcommands
+## 6. CLI Reference: `epic.py gh` Subcommands
 
 ### 1. `epic.py gh import-issue` — Map a GitHub Issue Into an EOS Card
 
@@ -207,7 +248,7 @@ python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.js
 
 ---
 
-## 6. Two-Way GitHub Actions Workflow (`eos-github-bridge.yml`)
+## 7. Two-Way GitHub Actions Workflow (`eos-github-bridge.yml`)
 
 Wire `epic.py gh` directly into GitHub Actions using the shipped copy-ready template [examples/ci/eos-github-bridge.yml](../../examples/ci/eos-github-bridge.yml):
 
@@ -232,7 +273,7 @@ git push origin main
 
 ---
 
-## 7. Security, Concurrency & Idempotency Guarantees
+## 8. Security, Concurrency & Idempotency Guarantees
 
 - **Strict job-scoped permissions:** `eos-github-bridge.yml` sets top-level `permissions: {}`. `issue-bridge` receives only `contents: write` and `issues: read`, while `pr-summary` receives only `contents: read` and `pull-requests: write` (never `contents: write` on pull requests).
 - **Serialized concurrency (`cancel-in-progress: false`):** `issue-bridge` serializes per branch so simultaneous issue labels never collide on next card IDs or `git push`, and `pr-summary` serializes per PR number so concurrent pushes cleanly upsert one comment.
@@ -243,7 +284,7 @@ git push origin main
 
 ---
 
-## 8. Related Documentation
+## 9. Related Documentation
 
 - **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete 29-tool MCP matrix, profiles (`readonly`/`cos`/`full`), and CoS prompts.

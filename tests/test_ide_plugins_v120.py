@@ -44,9 +44,10 @@ def test_plugin_manifest_and_mcp_config_are_valid():
     assert mcp_path.is_file()
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["$schema"] == "https://antigravity.google/schemas/v1/plugin.json"
     assert manifest["name"] == "eos"
     assert manifest["version"] == EOS_VERSION
-    assert manifest["author"] == "Nova Spivack"
+    assert manifest["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
     assert manifest["license"] == "AGPL-3.0"
     assert manifest["repository"] == "https://github.com/novaspivack/eos"
     assert isinstance(manifest["description"], str) and len(manifest["description"].strip()) >= 20
@@ -138,7 +139,20 @@ def test_plugin_rules_pass_check_rules_strict():
 
 
 def test_zero_machine_local_paths_in_bundle_and_installer():
-    files_to_scan = [INSTALLER_SCRIPT, *(p for p in sorted(BUNDLE_DIR.rglob("*")) if p.is_file())]
+    extra_marketplace_files = [
+        ROOT / "AGENTS.md",
+        ROOT / "server.json",
+        ROOT / ".claude-plugin" / "marketplace.json",
+        ROOT / ".claude-plugin" / "plugin.json",
+        ROOT / ".cursor-plugin" / "plugin.json",
+        ROOT / "examples" / "integrations" / "hermes-plugin-catalog-eos.yaml",
+        *(p for p in sorted((ROOT / "plugins" / "hermes-eos").rglob("*")) if p.is_file()),
+    ]
+    files_to_scan = [
+        INSTALLER_SCRIPT,
+        *(p for p in sorted(BUNDLE_DIR.rglob("*")) if p.is_file() and "__pycache__" not in p.parts),
+        *extra_marketplace_files,
+    ]
     for path in files_to_scan:
         content = path.read_text(encoding="utf-8")
         m = _LOCAL_PATH_RE.search(content)
@@ -152,6 +166,8 @@ def test_zero_machine_local_paths_in_bundle_and_installer():
             "antigravity",
             [
                 "plugins/eos/plugin.json",
+                "plugins/eos/hooks.json",
+                "plugins/eos/hooks/eos_board_poll.py",
                 "plugins/eos/mcp_config.json",
                 "plugins/eos/assets/logo.svg",
                 "plugins/eos/rules/AGENTS.md",
@@ -238,6 +254,10 @@ def test_install_plugin_lifecycle_all_targets(
 
     for rel in expected_rel_files:
         assert (prefix / rel).is_file(), f"Missing expected installed artifact {rel} for target {target}"
+
+    if target == "antigravity":
+        hook_mode = (prefix / "plugins" / "eos" / "hooks" / "eos_board_poll.py").stat().st_mode
+        assert hook_mode & 0o111, "Installed eos_board_poll.py must preserve executable permissions"
 
     if target == "cursor":
         mdc_text = (prefix / "rules" / "eos.mdc").read_text(encoding="utf-8")
@@ -452,3 +472,292 @@ def test_detect_installed_plugins_rejects_symlinks_and_survives_non_utf8(tmp_pat
     assert targets["antigravity"]["version"] is None
     assert targets["antigravity"]["legacy_unstamped"] is True
     assert "cursor" not in targets
+
+
+def test_marketplace_manifests_across_ecosystems():
+    # 1. Antigravity hooks.json + pure-stdlib executable hook script
+    hooks_path = BUNDLE_DIR / "hooks.json"
+    hook_script = BUNDLE_DIR / "hooks" / "eos_board_poll.py"
+    assert hooks_path.is_file()
+    assert hook_script.is_file()
+    assert hook_script.stat().st_mode & 0o111, "eos_board_poll.py must be executable (0o755)"
+
+    hooks_cfg = json.loads(hooks_path.read_text(encoding="utf-8"))
+    pre_inv = hooks_cfg["eos-live-board-directives"]["PreInvocation"]
+    assert isinstance(pre_inv, list) and len(pre_inv) == 1
+    assert pre_inv[0] == {
+        "type": "command",
+        "command": "python3 ./hooks/eos_board_poll.py",
+        "timeout": 3,
+    }
+
+    import ast
+
+    hook_tree = ast.parse(hook_script.read_text(encoding="utf-8"), filename=str(hook_script))
+    imported_modules: set[str] = set()
+    for node in ast.walk(hook_tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported_modules.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_modules.add(node.module.split(".")[0])
+    banned = {"yaml", "urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp", "subprocess"}
+    assert not (imported_modules & banned), f"eos_board_poll.py must be pure stdlib without net/yaml/subprocess: {imported_modules & banned}"
+
+    # 2. Nous Research Hermes Agent plugin + catalog entry
+    hermes_dir = ROOT / "plugins" / "hermes-eos"
+    hermes_yaml = yaml.safe_load((hermes_dir / "plugin.yaml").read_text(encoding="utf-8"))
+    assert hermes_yaml["name"] == "eos"
+    assert hermes_yaml["version"] == EOS_VERSION
+    assert hermes_yaml["author"] == "Nova Spivack"
+    assert hermes_yaml["license"] == "AGPL-3.0"
+    assert hermes_yaml["entrypoint"] == "__init__.py"
+    assert hermes_yaml["mcp_servers"]["eos"]["command"] == "~/.eos/bin/eos"
+    assert hermes_yaml["mcp_servers"]["eos"]["args"] == ["mcp", "serve", "--profile", "cos"]
+    assert (hermes_dir / "README.md").is_file()
+
+    import importlib.util
+
+    h_spec = importlib.util.spec_from_file_location("hermes_eos", hermes_dir / "__init__.py")
+    assert h_spec and h_spec.loader
+    h_mod = importlib.util.module_from_spec(h_spec)
+    h_spec.loader.exec_module(h_mod)
+    assert h_mod.get_mcp_server_config("cos") == {
+        "name": "eos",
+        "transport": "stdio",
+        "command": "~/.eos/bin/eos",
+        "args": ["mcp", "serve", "--profile", "cos"],
+        "profile": "cos",
+    }
+    assert h_mod.get_mcp_server_config("readonly", repo=".")["args"] == [
+        "mcp",
+        "serve",
+        "--profile",
+        "readonly",
+        "--repo",
+        ".",
+    ]
+    with pytest.raises(ValueError):
+        h_mod.get_mcp_server_config("invalid-profile")
+    ctx: dict = {}
+    reg = h_mod.register(ctx, profile="full")
+    assert reg["version"] == EOS_VERSION
+    assert ctx["mcp_servers"]["eos"]["profile"] == "full"
+
+    catalog_yaml = yaml.safe_load(
+        (ROOT / "examples" / "integrations" / "hermes-plugin-catalog-eos.yaml").read_text(encoding="utf-8")
+    )
+    assert catalog_yaml["name"] == "eos"
+    assert catalog_yaml["tier"] == "community"
+    assert catalog_yaml["category"] == "automation"
+    assert catalog_yaml["repo"] == "https://github.com/novaspivack/eos"
+    assert catalog_yaml["subdir"] == "plugins/hermes-eos"
+    assert catalog_yaml["version"] == EOS_VERSION
+
+    # 3. Claude Code Plugin Marketplace (.claude-plugin/)
+    cl_market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    cl_plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert cl_market["name"] == "eos-marketplace"
+    assert cl_market["plugins"][0]["name"] == "eos"
+    assert cl_market["plugins"][0]["version"] == EOS_VERSION
+    assert cl_market["plugins"][0]["source"] == "./"
+    assert cl_plugin["name"] == "eos"
+    assert cl_plugin["version"] == EOS_VERSION
+    assert cl_plugin["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
+    assert cl_plugin["license"] == "AGPL-3.0"
+    assert cl_plugin["skills"] == ["./.agents/skills/eos-workflow"]
+    assert cl_plugin["mcpServers"]["eos"] == {
+        "command": "~/.eos/bin/eos",
+        "args": ["mcp", "serve", "--profile", "cos"],
+    }
+
+    # 4. Cursor / Grok Build Marketplace (.cursor-plugin/plugin.json)
+    cur_plugin = json.loads((ROOT / ".cursor-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert cur_plugin["name"] == "eos"
+    assert cur_plugin["version"] == EOS_VERSION
+    assert cur_plugin["displayName"]
+    assert cur_plugin["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
+    assert cur_plugin["license"] == "AGPL-3.0"
+    assert (ROOT / cur_plugin["logo"]).is_file()
+    assert cur_plugin["skills"] == ["./.agents/skills/eos-workflow"]
+    assert cur_plugin["mcpServers"]["eos"] == {
+        "command": "~/.eos/bin/eos",
+        "args": ["mcp", "serve", "--profile", "cos"],
+    }
+
+    # 5. Official MCP Registry (server.json)
+    srv = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    assert srv["$schema"] == "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
+    assert srv["name"] == "io.github.novaspivack/eos"
+    assert srv["version"] == EOS_VERSION
+    assert srv["repository"]["url"] == "https://github.com/novaspivack/eos"
+    pkg = srv["packages"][0]
+    assert pkg["identifier"] == "~/.eos/bin/eos"
+    assert pkg["transport"]["type"] == "stdio"
+    assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 14
+    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 27
+    assert pkg["metadata"]["profiles"]["full"]["tools"] == 29
+
+
+def _run_hook_poll(stdin_payload: str, *, plugin_data: Path, use_python3: bool = False) -> subprocess.CompletedProcess[str]:
+    import os
+
+    hook_script = BUNDLE_DIR / "hooks" / "eos_board_poll.py"
+    env = dict(os.environ)
+    env["PLUGIN_DATA"] = str(plugin_data)
+    exe = "python3" if use_python3 else sys.executable
+    return subprocess.run(
+        [exe, str(hook_script)],
+        input=stdin_payload,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def test_antigravity_preinvocation_hook_live_directives_and_dedup(tmp_path: Path):
+    plugin_data = tmp_path / "plugin_data"
+
+    # 1. Malformed or empty stdin -> fail-open {} with exit 0
+    for bad_in in ("", "not-json{", "[]"):
+        bad = _run_hook_poll(bad_in, plugin_data=plugin_data, use_python3=True)
+        assert bad.returncode == 0
+        assert json.loads(bad.stdout) == {}
+
+    # 2. Non-EOS workspace -> {} with exit 0
+    plain_ws = tmp_path / "plain_repo"
+    plain_ws.mkdir()
+    non_eos = _run_hook_poll(
+        json.dumps({"conversationId": "conv-1", "cwd": str(plain_ws), "workspacePaths": [str(plain_ws)]}),
+        plugin_data=plugin_data,
+        use_python3=True,
+    )
+    assert non_eos.returncode == 0
+    assert json.loads(non_eos.stdout) == {}
+
+    # 3. EOS workspace with messages: peer-only note, own coordinator directive, and target directives
+    eos_repo = tmp_path / "eos_repo"
+    bdir = eos_repo / ".eos-board"
+    bdir.mkdir(parents=True)
+    msgs = [
+        {
+            "id": "MSG-20261208-100000-aaa111",
+            "ts": "2026-12-08T10:00:00Z",
+            "from_agent": "owner",
+            "to": "@worker-2",
+            "kind": "directive",
+            "priority": "high",
+            "message": "Not for coordinator",
+        },
+        {
+            "id": "MSG-20261208-100001-bbb222",
+            "ts": "2026-12-08T10:00:01Z",
+            "from_agent": "coordinator",
+            "to": "@all",
+            "kind": "directive",
+            "priority": "critical",
+            "message": "Self message ignored",
+        },
+        {
+            "id": "MSG-20261208-100002-ccc333",
+            "ts": "2026-12-08T10:00:02Z",
+            "from_agent": "owner",
+            "to": "epic:EPIC_001_TST",
+            "epic": "EPIC_001_TST",
+            "kind": "directive",
+            "priority": "high",
+            "message": "Prioritize security gate fix",
+        },
+        {
+            "id": "MSG-20261208-100003-ddd444",
+            "ts": "2026-12-08T10:00:03Z",
+            "from_agent": "program-lead",
+            "to": "@coordinator",
+            "kind": "note",
+            "priority": "critical",
+            "message": "Hold release tag until tests pass",
+        },
+    ]
+    (bdir / "messages.jsonl").write_text("".join(json.dumps(m) + "\n" for m in msgs), encoding="utf-8")
+
+    # First call for conv-A injects both matching unread directives
+    payload_a = json.dumps({"conversationId": "conv-A", "cwd": str(eos_repo), "workspacePaths": [str(eos_repo)]})
+    res1 = _run_hook_poll(payload_a, plugin_data=plugin_data, use_python3=True)
+    assert res1.returncode == 0
+    out1 = json.loads(res1.stdout)
+    sys_msg = out1["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert "[EOS LIVE BOARD DIRECTIVE — automatic plugin hook]" in sys_msg
+    assert "MSG-20261208-100002-ccc333" in sys_msg
+    assert "MSG-20261208-100003-ddd444" in sys_msg
+    assert "MSG-20261208-100000-aaa111" not in sys_msg
+    assert "MSG-20261208-100001-bbb222" not in sys_msg
+    assert "board post --from coordinator --kind answer --reply-to MSG-20261208-100003-ddd444" in sys_msg
+    assert "board ack --agent coordinator --up-to MSG-20261208-100003-ddd444" in sys_msg
+
+    # Second call for conv-A is deduped -> {}
+    res2 = _run_hook_poll(payload_a, plugin_data=plugin_data, use_python3=True)
+    assert res2.returncode == 0
+    assert json.loads(res2.stdout) == {}
+
+    # Different conversation conv-B still receives unread directives
+    payload_b = json.dumps({"conversationId": "conv-B", "cwd": str(eos_repo), "workspacePaths": [str(eos_repo)]})
+    res_b = _run_hook_poll(payload_b, plugin_data=plugin_data)
+    assert res_b.returncode == 0
+    assert "injectSteps" in json.loads(res_b.stdout)
+
+    # 4. Worktree .git file resolution (gitdir -> commondir) works without subprocesses
+    wt_dir = tmp_path / "eos_worktree"
+    wt_gitdir = eos_repo / ".git" / "worktrees" / "wt1"
+    wt_gitdir.mkdir(parents=True)
+    (wt_gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    wt_dir.mkdir()
+    (wt_dir / ".git").write_text(f"gitdir: {wt_gitdir}\n", encoding="utf-8")
+
+    payload_wt = json.dumps({"conversationId": "conv-wt", "cwd": str(wt_dir), "workspacePaths": [str(wt_dir)]})
+    res_wt = _run_hook_poll(payload_wt, plugin_data=plugin_data, use_python3=True)
+    assert res_wt.returncode == 0
+    out_wt = json.loads(res_wt.stdout)
+    assert "MSG-20261208-100003-ddd444" in out_wt["injectSteps"][0]["systemMessage"]["systemMessage"]
+
+    # 5. Acked directive via cursors.json -> {} even for a fresh conversation
+    (bdir / "cursors.json").write_text(
+        json.dumps(
+            {
+                "coordinator": {
+                    "last_read_id": "MSG-20261208-100003-ddd444",
+                    "last_read_ts": "2026-12-08T10:00:03Z",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    payload_c = json.dumps({"conversationId": "conv-C", "cwd": str(eos_repo), "workspacePaths": [str(eos_repo)]})
+    res_c = _run_hook_poll(payload_c, plugin_data=plugin_data, use_python3=True)
+    assert res_c.returncode == 0
+    assert json.loads(res_c.stdout) == {}
+
+    # 6. Bounded seen list (last 200 IDs) when >200 directives are processed
+    many_msgs = [
+        {
+            "id": f"MSG-20261208-120000-{i:04d}",
+            "ts": f"2026-12-08T12:00:{i % 60:02d}Z",
+            "from_agent": "owner",
+            "to": "@coordinator",
+            "kind": "directive",
+            "priority": "high",
+            "message": f"Directive {i}",
+        }
+        for i in range(215)
+    ]
+    (bdir / "cursors.json").unlink()
+    (bdir / "messages.jsonl").write_text("".join(json.dumps(m) + "\n" for m in many_msgs), encoding="utf-8")
+    res_many = _run_hook_poll(
+        json.dumps({"conversationId": "conv-many", "cwd": str(eos_repo)}),
+        plugin_data=plugin_data,
+        use_python3=True,
+    )
+    assert res_many.returncode == 0
+    seen_saved = json.loads((plugin_data / "seen_conv-many.json").read_text(encoding="utf-8"))
+    assert len(seen_saved) == 200
+    assert seen_saved[-1] == "MSG-20261208-120000-0214"

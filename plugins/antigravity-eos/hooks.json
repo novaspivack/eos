@@ -1,0 +1,11 @@
+{
+  "eos-live-board-directives": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/eos_board_poll.py",
+        "timeout": 3
+      }
+    ]
+  }
+}
