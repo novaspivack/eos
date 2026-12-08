@@ -1,0 +1,460 @@
+<!-- eos-i18n-source: QUICKSTART.md -->
+<!-- eos-i18n-source-sha256: 8aa5f4613c70018b58023cef40fc2ba171003a3043798533074ad98e847e557d -->
+# EOS 快速开始（2 分钟上手 — `v1.2.1`）
+
+🌐 **语言:** [English](../../QUICKSTART.md) · **简体中文** · [日本語](QUICKSTART.ja.md) · [한국어](QUICKSTART.ko.md) · [Español](QUICKSTART.es.md) · [Português](QUICKSTART.pt-BR.md) · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
+
+> [!NOTE]
+> 本文档为简体中文译本，权威原文以英文版（[QUICKSTART.md](../../QUICKSTART.md)）为准；欢迎母语开发者提交 PR 协助改进译文。
+
+在不到两分钟内，在你的 Git 仓库中运行 **EOS（Epic Operating System）**——零数据库、零 API 密钥、支持崩溃安全的多智能体协同。本指南同时适用于想先体验内置演示项目的首次评估者，以及准备启用 EOS 七大工作流之一的工程师。
+
+> **前置条件：** 你的项目必须是一个运行在 macOS 或 Linux 上、配备 **Python 3.10+** 与 `PyYAML` 的 **Git 仓库**（`git init`）。
+
+## 目录
+
+1. [方案 A：使用你的编程智能体自动配置（推荐）](#1-方案-a使用你的编程智能体自动配置推荐)
+2. [方案 B：手动安装与配置选项](#2-方案-b手动安装与配置选项)
+3. [第 1 天核心工作流](#3-第-1-天核心工作流)
+4. [试用内置演示项目与安全升级](#4-试用内置演示项目与安全升级)
+5. [快速上手指南（全部 7 大核心工作流）](#5-快速上手指南全部-7-大核心工作流)
+6. [CLI 速查表](#6-cli-速查表)
+
+---
+
+## 1. 方案 A：使用你的编程智能体自动配置（推荐）
+
+按你的需求选择合适的方式——从在独立仓库副本上进行 **100% 可逆的试运行（Dry Run）**，到在**新仓库**或**现有仓库**中完成完整安装。在你的 Git 仓库中打开**任意** AI 编程智能体（**Antigravity、Claude Code、Codex、Grok Build（原 Cursor）、Windsurf 或 Gemini CLI**），粘贴下面任意一行提示词即可：
+
+### 在你自己的仓库上进行零风险试运行 *(100% 可逆)*
+
+将你的仓库克隆到独立的同级目录（`../<repo>-eos-trial`），在该试运行副本中接入完整的 `eos/` 运行时与仓库本地智能体规则，并在*你的*真实代码库上启动实时仪表盘——**绝不会修改你的原始仓库、`main` 分支或全局 IDE 配置**（完整操作手册：**[instructions/DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**）：
+
+```markdown
+Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
+```
+
+体验结束后，你可以一步将试运行环境升级写入真实仓库，也可以直接删除 `../<repo>-eos-trial` 不留任何痕迹。
+
+### 安装到你的仓库中 *(新仓库、现有仓库或升级)*
+
+读取 **[instructions/GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)**，在修改任何文件之前先审计规则冲突（`check-rules` / `doctor`），就定制化配置方案征求你的批准，使用可逆的 `<!-- eos:start --> ... <!-- eos:end -->` 标记包裹追加的规则（实现干净的单次提交安装），验证全部状态，提醒你启动或重启仪表盘服务器，并最终呈现一个包含 5 个选项的交互式下一步菜单：
+
+```markdown
+Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
+```
+
+[↑ 返回顶部](#目录)
+
+---
+
+## 2. 方案 B：手动安装与配置选项
+
+每次安装都会复制**完整的 EOS 运行时**（`eos/`）、智能体规则（`EOS_AGENT_RULES.md`、`EPIC_DEVELOPMENT_DISCIPLINE.md`）、模板、蓝图以及仪表盘静态资源，绝不会覆盖你现有的 `AGENTS.md`，也不会复制 EOS 自身的 `specs/` 或 `examples/`：
+
+| 安装命令 | 安装内容 | 适用场景 |
+| :--- | :--- | :--- |
+| 标准安装（`--destination <repo>`） | 完整 EOS 运行时、规则、模板、蓝图与仪表盘（不含示例卡片） | 已有仓库或准备搭建真实 Epic 的团队 |
+| 入门安装（`--with-starter`） | 完整 EOS 运行时 + 包含 4 张卡片的新手示例 Epic（`specs/EPIC_000_EOS`）与起始 `specs/EOS_HOME.md` | 首次探索或全新的沙盒仓库 |
+| 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory` | 科研实验、GitHub Issues/PR 同步、形式化证明、发布或 CRM 工作流 |
+| 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.eos/trusted/` + `~/.eos/bin/eos` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
+| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`）、按需加载 EOS 工作流技能与精简指引规则 |
+
+```sh
+# 标准安装 —— 完整 EOS 运行时，不含示例 Epic（推荐用于现有仓库）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+
+# 入门安装 —— 完整 EOS 运行时 + 4 张卡片的新手示例 Epic（specs/EPIC_000_EOS）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# 可选领域模块（可重复传入多个）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+
+# 可选的全局受信任 CLI（~/.eos/bin/eos），用于多仓库组合模式与外部仓库校验
+python3 /path/to/eos/scripts/install_global.py
+```
+
+将 EOS 本地生成的目录和锁文件添加到你仓库的 `.gitignore` 中（或运行 `python3 eos/epic.py doctor --fix-gitignore`），以免临时消息板状态污染提交记录：
+
+```gitignore
+.eos-site/
+.eos-chat/
+.eos-board/
+.eos-local/
+**/.eos.lock
+eos/eos_local_streams.yaml
+```
+
+接下来，按照 `eos/EOS_AGENT_RULES.md` 中的 **第 1 节（本地化检查清单）** 将 `AGENTS.eos.example.md` 合并到你所用工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/eos.mdc`）中，然后运行 `python3 eos/epic.py check-rules --strict` 验证无任何规则冲突。可通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置顺畅的终端允许/拒绝预设（以及可选的本地 Grok Bot 访问），完整配置说明请参阅[安装指南](../../docs/INSTALLATION.md)。
+
+[↑ 返回顶部](#目录)
+
+---
+
+## 3. 第 1 天核心工作流
+
+一旦将 `EOS_AGENT_RULES.md` 接入你的工具，你无需手动输入底层的 `claim`、`comment` 或 `release` 命令——你的编程智能体会自动执行它们。人类开发者在第 1 天的实际循环只需四步：
+
+1. **安装 EOS 并接入智能体规则：** 使用上方的**方案 A（1 条提示词）**，或运行第 2 节中的手动安装程序、添加 `.gitignore` 规则行、将你工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/eos.mdc`）指向 `eos/EOS_AGENT_RULES.md`，并按需通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置终端白名单。
+2. **接入现有仓库——或与智能体一起规划新项目：**
+   - **现有仓库：** 将 [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) 粘贴给你的编程智能体，使其读取现有的 PRD、路线图和代码库，在不重命名现有文档的前提下将当前活跃工作整理进 EOS Epic（[接入现有仓库手册](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
+   - **新项目：** 描述你要构建的内容，让编程智能体撰写首个 Epic、规范文档（Spec）和工作卡片——在设计涉及高风险或关键架构时，调用 **Crucible**（并行专家架构/安全评审）或 EOS 内置的 `hardened-epic` 蓝图（[最佳实践与 Crucibles 手册](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)）。
+3. **打开实时仪表盘：** 启动本地可写仪表盘（或在运行 `scripts/install_global.py` 后通过 `~/.eos/bin/eos` 启动多仓库组合模式），审阅规划、拖拽调整看板队列优先级、在**设置**中切换 **14 种语言（含阿拉伯语与希伯来语完整 RTL 支持）**、使用 **`↗ Pop Out`** 将任意标签页弹出到多显示器独立窗口，并审批待定决策：
+
+```sh
+# 单仓库仪表盘（仅监听本地回环地址 127.0.0.1）
+python3 eos/epic.py site serve --writable --port 8765
+
+# 多仓库组合仪表盘（需先运行 scripts/install_global.py）
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+```
+
+4. **启动编程智能体或并行多智能体：** 指示你的编程智能体——或启动并行多智能体任务（例如 Claude Code / Codex / Cursor 子智能体、Antigravity `/swarm` 或跨 IDE Metaswarm）——从 `specs/EOS_HOME.md` 中领取就绪任务。你的智能体会在后台自动认领卡片、声明文件作用域、发布消息板动态、为证据生成哈希并执行严格校验。
+
+想查看智能体在底层执行的确切 CLI 命令，或直接调用高阶控制功能？请跳转到下方的 **[6. CLI 速查表](#6-cli-速查表)**，或阅读[用户指南](../../docs/USER_GUIDE.md)与 [EOS 词汇表](../../docs/VOCABULARY.md)。
+
+[↑ 返回顶部](#目录)
+
+---
+
+## 4. 试用内置演示项目与安全升级
+
+在修改你自己的仓库之前，你可以直接在 EOS 检出目录中运行测试套件，并探索包含 16 个 Epic 的合成**演示项目（Demo Project）**。本地仪表盘严格绑定于回环地址（`127.0.0.1`），且默认保持只读状态：
+
+```sh
+# 1. 创建虚拟环境并运行离线测试套件
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+
+# 2. 验证演示项目（Demo Project）证据新鲜度并启动只读仪表盘
+python3 framework/epic.py stale --strict --repo examples/showcase-demo
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+
+# 可选：启用可写的人类控制面（Human Control Plane）启动
+python3 framework/epic.py site serve --writable --repo examples/showcase-demo --port 8766
+```
+
+添加 `--writable` 参数可解锁看板拖拽排序、通用卡片操作以及已认领卡片不可变锁（`HTTP 409`）。如需逐步界面导览及 30 秒多 IDE 碰撞实验室教程，请参阅[演示项目与碰撞实验室手册](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)。
+
+在静默窗口期（即没有任何智能体正在修改 `_eos/` 时）升级现有安装，请运行升级程序：
+
+```sh
+# 在保留仓库状态的同时安全升级框架代码、静态资源与规则
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+```
+
+升级程序会比对 `eos/EOS_MANIFEST.json` 与本地修改及活跃的 `in_progress` 认领状态（除非显式传入 `--force`，否则会阻止不安全的覆盖），并自动运行只读的**升级后体检（Post-Upgrade Doctor）**。
+
+| `--upgrade` 会更新的内容 | `--upgrade` 严格保留的内容 |
+| :--- | :--- |
+| 框架运行时（`eos/*.py`）与模板 | `eos/eos_repo_config.yaml` 与 `eos/eos_local_streams.yaml` |
+| 仪表盘静态资源（`eos/site_assets/`） | `eos/ENV_PREFIX` 与自定义 `eos/footers/` |
+| `eos/EOS_AGENT_RULES.md` 与 `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` | 现有的 `AGENTS.md`、`CLAUDE.md` 以及全部 `_eos/` 卡片和决策 |
+
+[↑ 返回顶部](#目录)
+
+---
+
+## 5. 快速上手指南（全部 7 大核心工作流）
+
+选择最契合你当前工作方式的复制即用指南。每种工作流均基于 Git 版本控制的 Markdown 与 YAML 离线运行，仅依赖 Python 3.10+ 标准库和 `PyYAML`。
+
+### 指南 1 — 单人编程（1 个仓库，零仪式感）
+
+单人模式零安全繁文缛节、零邀请流程、零容器开销，同时依然强制执行 POSIX `flock` 文件锁、仅追加决策日志以及绑定哈希的证据新鲜度校验。
+
+```sh
+# 1. 一次性安装 EOS 与入门示例 Epic
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# 2. 启动本地可写仪表盘（仅限回环地址 127.0.0.1）
+python3 eos/epic.py site serve --writable --port 8765
+
+# 3. 选取下一张就绪卡片、认领、完成后释放、创建检查点并校验新鲜度
+python3 eos/epic.py ready --epic specs/EPIC_000_EOS
+python3 eos/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_EOS
+python3 eos/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_EOS
+python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
+python3 eos/epic.py stale --strict
+```
+
+### 指南 2 — 本地多 IDE 集群 / Metaswarm（同一台机器，无需邀请）
+
+在同一台机器上针对同一仓库同时运行 Antigravity `/swarm`、Claude Code、Codex 与 Grok Build（Cursor），无需邀请流程。协调者在派发隔离的 Worker 分支或工作树（worktree）*之前*，先在主检出目录运行 `epic.py claim`，以便实时锁与仪表盘地铁图（Subway Map）同步更新；可选的交互式项目协调器（`--role program-lead`）还能按 Epic 直接引导运行中的集群，并支持零 Token 消耗的响应式唤醒（[本地 Metaswarm 手册](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [项目协调器手册](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)）。
+
+```sh
+# 1. 原子化预留尚未创建的路径，并在派发 Worker 前认领卡片
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
+python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
+
+# 2. 跨 IDE/会话协同、直接向运行中的 Epic 发送指令、响应式监听或设置哨兵信号
+python3 eos/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 eos/epic.py check-rules --strict
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+```
+
+### 指南 3 — 分布式 / 社区团队集群 + 可嵌入进度门户
+
+单人仓库与团队负责人（`team.leader`）保持零阻力体验。当加入外部 `multi_user` Metaswarm 或接纳外部社区贡献者时，EOS 会通过仓库外的只读 CLI（`~/.eos/bin/eos`）校验仓库完整性、强制容器沙盒隔离、限制每日花费上限，并导出仅包含白名单数据的公开状态微件（[安全模型](../../SECURITY.md) · [社区集群门户手册](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)）。
+
+```sh
+# 1. 从官方 novaspivack/eos 安装一次全局受信任 CLI（~/.eos/bin/eos）
+python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+
+# 2. 在任何 AI IDE 中打开外部检出目录之前，先严格校验该仓库
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# 3. 通过负责人邀请加入（自动启用 require_sandbox: true 与保守配额）并在沙盒中工作
+~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
+~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+~/.eos/bin/eos usage show --repo /path/to/external-repo
+
+# 4. 社区贡献者申请（可选开启）以及仅限白名单、零 PII 的嵌入门户导出
+python3 eos/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
+python3 eos/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
+python3 eos/epic.py team applications --status pending
+python3 eos/epic.py site export-public --out .eos-public --with-embed
+```
+
+原生的**云端智能体（Cloud Agents）**（Grok Build / Cursor Cloud、OpenAI Codex Cloud、GitHub Codespaces）以及**弹性云端 Docker / GPU Metaswarm Worker 节点**会通过 root 所有的容器标记自动识别（[云端 Worker 与沙盒手册](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [沙盒示例](../../examples/zero-trust-sandbox/README.md)）。
+
+### 指南 4 — Lean 4 证明集群（`--with-module lean`）
+
+在 Lean 4 形式化证明战役中协调 5–100+ 智能体，配合冻结的 `*Defs.lean` 与 `*Stmt.lean` 接口、两阶段证明/审计卡片以及自动化的 `#print axioms` 健全性检查（[Lean 4 证明集群手册](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [模块总览](../../modules/README.md)）。
+
+```sh
+# 安装可选的 lean 模块，套用战役蓝图并同步证明卡片
+python3 /path/to/eos/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
+python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
+python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
+python3 eos/epic.py lean status --epic specs/EPIC_001_PRV
+python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
+```
+
+### 指南 5 — 通用 AutoResearch / 评测棘轮（`--with-module experiments`）
+
+运行 Karpathy 风格的机械预言机优化循环（`greedy` 贪心或 top-$k$ `beam` 束搜索），配合 SHA-256 锁定的评测脚本、非破坏性的丢弃回滚，以及保存在 `_eos/experiments/ledger.jsonl` 中的仅追加排行榜（[实验与 AutoResearch 手册](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
+
+```sh
+# 安装可选的 experiments 模块，应用 autoresearch 蓝图并运行评测波次
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
+python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
+python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
+```
+
+### 指南 6 — Metaswarm 主协调器 / 幕僚长（Chief of Staff）与告警桥接
+
+通过本地 `stdio` JSON-RPC 2.0 连接 **OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**Codex**、**Grok Build（Cursor）**、**VS Code / GitHub Copilot**、**Windsurf**、**Cline / Zed** 或自定义 MCP 智能体（**LangGraph**、**CrewAI**、**PydanticAI**）。在组合模式下监控多个仓库，并通过单调策略上限与实时告警引导集群运行（[幕僚长 MCP 手册](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [主协调器手册](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)）。
+
+```sh
+# 1. 生成用户级 MCP 配置（切勿将 .mcp.json 提交到仓库本地）
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+
+# 2. 外环主协调器（看门狗轮询、工作树冲突裁决、怀疑者 QA）
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
+python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --json
+
+# 3. 多仓库组合仪表盘 + 可选的浏览器桌面通知（🔔 告警）
+python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
+```
+
+| MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
+| :--- | :--- | :--- |
+| **`readonly`** | `13` 个工具 | 状态查看、就绪队列、卡片读取、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询，以及已脱敏 PII 的 `eos_ops_due`。 |
+| **`cos`** *(默认)* | `26` 个工具 | 在只读基础上增加卡片/缺陷/评论、负责人收件箱指令、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `28` 个工具 | 增加 `eos_claim` 与 `eos_release`；任何配置文件中均绝不通过 MCP 暴露仅限人类的安全逃生通道。 |
+
+- **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `eos_ops_due` 配合使用。
+
+### 指南 7 — 演示项目 + 30 秒碰撞实验室与形式化验证
+
+探索包含 16 个 Epic 的**演示项目（Demo Project）**，查看内置卡片模板与循环蓝图，在 30 秒**碰撞实验室（Collision Lab）**中压测跨 IDE 协同，或在本地运行 EOS 的静态 AST 与形式化验证检查（[验证报告](../../docs/VERIFICATION.md) · [形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
+
+```sh
+# 1. 游览包含 16 个 Epic 的演示项目（Demo Project），并查看 10 个卡片模板 / 5 个循环蓝图
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+python3 framework/epic.py template list
+python3 framework/epic.py blueprint list
+
+# 2. 启动一次性多 IDE 碰撞实验室（Collision Lab）与 6 进程操作系统级 Metaswarm 模拟器
+python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+
+# 3. 在 EOS 仓库中运行耗时 <1s 的静态 AST 棘轮与 Lean/TLA+ 形式化同步检查
+python3 scripts/check_eos_invariants.py
+python3 scripts/export_eos_tables_to_lean.py --check
+```
+
+**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [22 本操作手册](../../docs/handbooks/README.md)（包括[自主 Bot 舰队与公司运营手册](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
+
+[↑ 返回顶部](#目录)
+
+---
+
+## 6. CLI 速查表
+
+一旦将 `eos/EOS_AGENT_RULES.md` 接入编程智能体，下面的大部分卡片生命周期命令都会由智能体自动执行。当你需要亲自启动仪表盘、直接引导工作、运行健康与安全检查、协调 Metaswarm 或编写自动化脚本时，可随时查阅本节。
+
+### 仪表盘、多仓库组合与公开导出
+
+```sh
+# 启动只读或可写本地仪表盘（严格监听回环地址 127.0.0.1）
+python3 eos/epic.py site serve --port 8765
+python3 eos/epic.py site serve --writable --port 8765
+
+# 在同一个多仓库组合切换器中同时服务多个仓库
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+
+# 构建单文件静态 HTML 快照，或仅限白名单的公开进度门户 + 嵌入微件
+python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py site export-public --out ./public-status --with-embed
+```
+
+### Epic 与卡片生命周期（智能体自动执行）
+
+```sh
+# 初始化新 Epic 或查看当前已就绪的任务
+python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 eos/epic.py ready --epic specs/EPIC_001_APP
+python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+
+# 创建工作卡片、一等公民缺陷单，或离线重编重复 ID
+python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+
+# 声明文件所有权并原子化认领、评论、释放及创建检查点
+python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+### 模板、蓝图与负责人收件箱
+
+```sh
+# 浏览并应用内置卡片模板（crucible、formal-verify、cold-eye-align、visual-qa 等）
+python3 eos/epic.py template list
+python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+
+# 浏览并套用原子化多卡片循环蓝图（hardened-epic、autoresearch、lean-proof-campaign 等）
+python3 eos/epic.py blueprint list
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+
+# 在 _eos/OWNER_INBOX.md 中排队或确认人类指令
+python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
+python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+```
+
+### Metaswarm 消息板、资源预留、暂停 / 恢复与崩溃恢复
+
+```sh
+# 查看在线成员状态、读取/搜索消息板主题，以及发送跨 IDE 或直达 Epic 的消息
+python3 eos/epic.py board status
+python3 eos/epic.py board presence
+python3 eos/epic.py board read --limit 20
+python3 eos/epic.py board search "schema"
+python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+
+# 原子化预留尚未创建的 Epic 编号、卡片 ID 或文件路径
+python3 eos/epic.py board reserve epic --agent antigravity-coord
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py board reservations
+python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+
+# 紧急暂停 / 恢复、响应式暂停等待、非破坏性消息板归档与 Git 同步
+python3 eos/epic.py board pause --message "Hold for schema review"
+python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
+python3 eos/epic.py board resume --message "Schema approved"
+python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
+python3 eos/epic.py board sync
+
+# 检查卡死锁（只读）或清扫/回收崩溃的锁（干净目录 -> todo，脏工作区 -> blocked）
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 eos/epic.py sentinel check wave-1
+```
+
+### 健康检查、验证、规则静态检查与升级
+
+```sh
+# 升级后体检（默认只读；可选 --fix-gitignore / --clean-junk / --ack）
+python3 eos/epic.py doctor
+python3 eos/epic.py doctor --fix-gitignore --clean-junk
+python3 eos/epic.py doctor --ack
+
+# 严格 Epic 校验、命令回执、SHA-256 证据新鲜度、回填、外部快照与规则检查器
+python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --backfill
+python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 eos/epic.py check-rules --strict
+
+# 安装到仓库、安全升级或更新你的全局受信任 CLI（~/.eos/trusted/）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade
+```
+
+### 零信任安全、设备预算、沙盒与团队治理
+
+```sh
+# 在使用 AI IDE 打开外部仓库之前，先通过只读的全局受信任 CLI 校验仓库
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# 查看信任策略、设备硬件配置、滚动 24 小时 / 单卡预算与 Docker 沙盒状态
+~/.eos/bin/eos trust status --repo /path/to/external-repo
+~/.eos/bin/eos device detect
+~/.eos/bin/eos usage show --repo /path/to/your-repo
+~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+
+# 多用户邀请、贡献者申请审核与成员管理
+python3 eos/epic.py team invite --github bob --handle bob --role member
+python3 eos/epic.py team applications
+python3 eos/epic.py team kick bob --reason "Rotating access"
+```
+
+### 原生 MCP 服务器、主协调器与可选模块
+
+```sh
+# 为 Claude、Antigravity、Cursor、OpenClaw 或 VS Code 打印最小权限 MCP 配置，或启动 stdio 服务
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
+
+# 主协调器外环（状态、策略上限、看门狗轮询、怀疑者 QA）
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator skeptic --solo --json
+
+# 可选模块（通过 --with-module 启用）、签名 Webhook、IDE 插件与 UI 亮点展示板
+python3 eos/epic.py notify status
+python3 eos/epic.py notify test --dry-run
+python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
+python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 eos/epic.py ops due --days 14
+python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+```
+
+[↑ 返回顶部](#目录)
