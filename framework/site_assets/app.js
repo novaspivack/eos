@@ -4553,6 +4553,8 @@
     experiments: "modules.experiments",
     releases: "modules.releases",
     ops: "modules.ops",
+    github_bridge: "modules.github_bridge",
+    trackers: "modules.trackers",
   };
 
   function formatModuleLabel(modName) {
