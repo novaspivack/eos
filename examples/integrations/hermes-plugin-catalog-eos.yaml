@@ -1,13 +1,21 @@
 # Ready-to-PR Nous Research Hermes Agent Catalog Entry for EOS
-# Replace commit below with the tagged v1.3.0 40-character Git SHA before submitting a PR.
+# Replace sha below with the exact 40-character Git commit SHA before submitting a PR.
 name: eos
+title: EOS (Epic Operating System)
+repo: https://github.com/novaspivack/eos
+sha: "<PINNED_40_CHAR_V1_3_1_SHA>"
+subdir: plugins/agent-plugin
+version: "1.3.1"
+description: "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools (readonly 14, cos 27, full 29), and verified work cards for AI coding agents. Portable Agent Plugins v1 package (plugin.json + mcp.json + skills/), configuration only. Disclosure: runs the user's locally installed `eos` CLI (`eos mcp serve --profile cos`) over stdio against local Git repositories; zero network calls, zero telemetry, zero credential harvesting; requires prior one-time local installation of EOS (`pip install epic-operating-system` or `scripts/install_global.py` with `~/.eos/bin` on `PATH`)."
+maintainer: Nova Spivack
 tier: community
 category: automation
-version: "1.3.0"
-description: "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
-author: Nova Spivack
-license: AGPL-3.0
-homepage: https://github.com/novaspivack/eos
-repo: https://github.com/novaspivack/eos
-subdir: plugins/hermes-eos
-commit: "<PINNED_40_CHAR_V1_3_0_SHA>"  # Replace with exact tagged v1.3.0 40-char commit SHA
+docs_url: https://github.com/novaspivack/eos/tree/main/plugins/agent-plugin
+requires_hermes: ">=0.21.6"
+readme: true
+platforms: []
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []

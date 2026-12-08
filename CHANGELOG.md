@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.1 — 2026-12-08
+
+Ships **EOS v1.3.1** — **Official PyPI Package (`epic-operating-system`) & Multi-Marketplace Compliance Polish** (preparing live submissions across **PyPI**, the **Official MCP Registry**, **Google Antigravity Marketplace**, **Nous Research Hermes Agent Catalog**, **Cursor Marketplace**, **Claude Official Directory**, and **Codex / `skills.sh`**):
+
+### Added
+- **Official PyPI Distribution (`pyproject.toml`, `eos_pkg/`, `.github/workflows/publish-pypi.yml`):**
+  - Added PEP 621 / Hatchling packaging for **`epic-operating-system`** (`PyYAML>=6.0`, Python `>=3.10`) exposing console scripts `eos` (`eos_pkg:main`) and `eos-mcp` (`eos_pkg:main_mcp`, defaulting to `mcp serve --profile cos`).
+  - Added pure-stdlib zero-trust launcher `eos_pkg/__init__.py` that strips untrusted `cwd` and `--repo` paths from `sys.path` before running the packaged `_framework/epic.py`, preserving the same import-isolation boundary as `scripts/install_global.py`.
+  - Added `.github/workflows/publish-pypi.yml` (pinned action SHAs) building sdist + wheel, running `twine check`, smoke-testing `eos --version` and a live `eos-mcp --profile readonly` JSON-RPC `initialize` handshake inside an isolated venv outside the repo, and publishing via PyPI OIDC Trusted Publishing (`pypa/gh-action-pypi-publish`).
+- **Configuration-Only Portable Agent Plugins v1.0.0 Bundle (`plugins/agent-plugin/`):**
+  - Added `plugins/agent-plugin/plugin.json` (`https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`), `mcp.json` (`https://agent-plugins.org/schemas/1.0.0/mcp.schema.json` using bare `"command": "eos"` per Hermes Agent's strict validator), `skills/eos-workflow/SKILL.md`, and `README.md` with explicit Rule 13 security/privacy disclosures.
+- **Antigravity Marketplace Documentation (`plugins/antigravity-eos/README.md`):**
+  - Added required `README.md` inside the Antigravity plugin bundle documenting prerequisites (`install_global.py` or `pip install epic-operating-system`), MCP profiles, bundled skill/rule/`PreInvocation` hook, and zero-telemetry local execution.
+
+### Changed
+- **Official MCP Registry Alignment (`server.json`, `README.md`):**
+  - Updated `server.json` (`io.github.novaspivack/eos`) from `"registryType": "local"` to `"registryType": "pypi"` (`"identifier": "epic-operating-system"`, `"runtimeHint": "uvx"`) and added the invisible `<!-- mcp-name: io.github.novaspivack/eos -->` verification marker to `README.md` so `registry.modelcontextprotocol.io` (`mcp-publisher`) verifies package ownership cleanly.
+- **Strict Marketplace Schema Compliance (`plugins/antigravity-eos/plugin.json`, `examples/integrations/hermes-plugin-catalog-eos.yaml`, `plugins/hermes-eos/plugin.yaml`, `.claude-plugin/`, `.cursor-plugin/`):**
+  - Trimmed non-schema top-level fields from `plugins/antigravity-eos/plugin.json` so `agy plugin validate --strict` reports zero warnings while Antigravity auto-discovers `mcp_config.json`, `hooks.json`, `skills/`, and `rules/`.
+  - Updated `examples/integrations/hermes-plugin-catalog-eos.yaml` to the exact live `NousResearch/hermes-agent/plugin-catalog/` schema (`sha`, `title`, `maintainer`, `docs_url`, `requires_hermes`, `readme`, `platforms`, `capabilities`, `subdir: plugins/agent-plugin`) and added `requires_hermes: ">=0.21.6"` to `plugins/hermes-eos/plugin.yaml`.
+  - Synced `EOS_VERSION` (`1.3.1`), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `framework/eos_control.py`, `.claude-plugin/`, `.cursor-plugin/`, `README.md`, `QUICKSTART.md`, and all 14 `docs/i18n/` front-door translations.
+
 ## 1.3.0 — 2026-12-08
 
 Ships **EOS v1.3.0** — **Selective Tracker & CRM Working-Set Bridge**, **Conversation Forking Safety**, **Transcript Retry-Loop Stall Detection**, **Permanent Dynamic All-Language Dashboard UI Localization Ratchets**, and **3 New Zero-`sorry` Lean 4 Proof Modules** (bringing EOS to **14 Lean 4 modules / 107 public machine-checked `decide` theorems**, **7 official optional modules**, and **26 operational handbooks**):

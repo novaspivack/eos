@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 
 # EOS — Epic Operating System
 
@@ -25,7 +25,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **`v1.3.0` の新機能**
+> **`v1.3.1` の新機能**
+> - **公式 PyPI パッケージとマルチマーケットプレイス対応（[`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)）：** `pip install epic-operating-system` でスタンドアロンの `eos` / `eos-mcp` CLI をどこでも導入可能に。**公式 MCP レジストリ**（`registryType: "pypi"`）、**Portable Agent Plugins v1.0.0**（**Nous Research Hermes Agent** 向け `plugins/agent-plugin/`）、厳格な **Antigravity Marketplace** バンドル準拠を整備しました（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 > - **選択的トラッカー & CRM ワーキングセットブリッジ（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** **Jira、Linear、Trello、Notion、Salesforce、HubSpot、カスタム JSON トラッカー**からフィルタリングしたアクティブスライスを、プロンプトインジェクションから隔離された軽量な EOS カードへ同期し、コンパクトな検証レシートを返却します — データベースのミラーリングゼロ、EOS 内部のネットワーク呼び出しゼロ、厳格なバッチ上限、フェイルクローズの PII 保護付きです（[トラッカー & CRM ブリッジハンドブック](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)）。
 > - **会話フォーク安全性 & リトライループ停滞検知（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 機械的セッションフェンシングにより、フォークされた IDE / CLI チャットが親チャットのアクティブカードと衝突したり解放したりするのを防ぎます。同時に、有界のローカル・トランスクリプト検査により、プロセスが生存していても失敗するツールリトライループにはまったエージェントを検出します（[ローカル・メタスウォームハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
 > - **3 つの新 Lean 4 証明モジュール & 永続的全言語 UI ラチェット（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 形式的検証は **14 個の Lean 4 モジュール（`107` 個の公開 `sorry` ゼロ定理）** へ拡大し、全 14 言語および将来の任意のロケールを対象とした動的・全言語ダッシュボード UI 翻訳チェックと組み合わされています（[形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。

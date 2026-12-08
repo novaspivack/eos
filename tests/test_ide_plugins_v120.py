@@ -40,25 +40,42 @@ def _run_installer(args: list[str], *, use_python3: bool = False) -> subprocess.
 def test_plugin_manifest_and_mcp_config_are_valid():
     manifest_path = BUNDLE_DIR / "plugin.json"
     mcp_path = BUNDLE_DIR / "mcp_config.json"
+    readme_path = BUNDLE_DIR / "README.md"
     assert manifest_path.is_file()
     assert mcp_path.is_file()
+    assert readme_path.is_file()
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    allowed_antigravity_keys = {
+        "$schema",
+        "name",
+        "displayName",
+        "version",
+        "description",
+        "author",
+        "homepage",
+        "repository",
+        "logo",
+        "suggestedPrompts",
+        "disabled",
+    }
+    assert set(manifest).issubset(allowed_antigravity_keys), (
+        f"Unexpected non-schema top-level keys in plugins/antigravity-eos/plugin.json: "
+        f"{sorted(set(manifest) - allowed_antigravity_keys)}"
+    )
     assert manifest["$schema"] == "https://antigravity.google/schemas/v1/plugin.json"
     assert manifest["name"] == "eos"
+    assert manifest["displayName"] == "EOS (Epic Operating System)"
     assert manifest["version"] == EOS_VERSION
     assert manifest["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
-    assert manifest["license"] == "AGPL-3.0"
+    assert manifest["homepage"] == "https://github.com/novaspivack/eos"
     assert manifest["repository"] == "https://github.com/novaspivack/eos"
     assert isinstance(manifest["description"], str) and len(manifest["description"].strip()) >= 20
+    assert isinstance(manifest["suggestedPrompts"], list) and len(manifest["suggestedPrompts"]) == 3
 
     assert manifest["logo"] == "assets/logo.svg"
     assert (BUNDLE_DIR / manifest["logo"]).is_file()
-    assert manifest["mcp_config"] == "mcp_config.json"
-    assert (BUNDLE_DIR / manifest["mcp_config"]).is_file()
-    assert manifest["skills"] == ["skills/eos-workflow"]
     assert (BUNDLE_DIR / "skills" / "eos-workflow" / "SKILL.md").is_file()
-    assert manifest["rules"] == ["rules/AGENTS.md"]
     assert (BUNDLE_DIR / "rules" / "AGENTS.md").is_file()
 
     mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
@@ -141,11 +158,22 @@ def test_plugin_rules_pass_check_rules_strict():
 def test_zero_machine_local_paths_in_bundle_and_installer():
     extra_marketplace_files = [
         ROOT / "AGENTS.md",
+        ROOT / "pyproject.toml",
         ROOT / "server.json",
         ROOT / ".claude-plugin" / "marketplace.json",
         ROOT / ".claude-plugin" / "plugin.json",
         ROOT / ".cursor-plugin" / "plugin.json",
         ROOT / "examples" / "integrations" / "hermes-plugin-catalog-eos.yaml",
+        *(
+            p
+            for p in sorted((ROOT / "eos_pkg").rglob("*"))
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+        ),
+        *(
+            p
+            for p in sorted((ROOT / "plugins" / "agent-plugin").rglob("*"))
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+        ),
         *(
             p
             for p in sorted((ROOT / "plugins" / "hermes-eos").rglob("*"))
@@ -173,6 +201,7 @@ def test_zero_machine_local_paths_in_bundle_and_installer():
         (
             "antigravity",
             [
+                "plugins/eos/README.md",
                 "plugins/eos/plugin.json",
                 "plugins/eos/hooks.json",
                 "plugins/eos/hooks/eos_board_poll.py",
@@ -512,11 +541,39 @@ def test_marketplace_manifests_across_ecosystems():
     banned = {"yaml", "urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp", "subprocess"}
     assert not (imported_modules & banned), f"eos_board_poll.py must be pure stdlib without net/yaml/subprocess: {imported_modules & banned}"
 
-    # 2. Nous Research Hermes Agent plugin + catalog entry
+    # 2. Portable Agent Plugins v1.0.0 bundle (plugins/agent-plugin/) + Hermes catalog entry
+    ap_dir = ROOT / "plugins" / "agent-plugin"
+    ap_plugin = json.loads((ap_dir / "plugin.json").read_text(encoding="utf-8"))
+    assert ap_plugin["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+    assert ap_plugin["name"] == "eos"
+    assert ap_plugin["version"] == EOS_VERSION
+    assert ap_plugin["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
+    assert ap_plugin["license"] == "AGPL-3.0"
+    assert set(ap_plugin).issubset(
+        {"$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"}
+    )
+
+    ap_mcp = json.loads((ap_dir / "mcp.json").read_text(encoding="utf-8"))
+    assert set(ap_mcp) == {"$schema", "mcpServers"}
+    assert ap_mcp["$schema"] == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+    ap_eos_srv = ap_mcp["mcpServers"]["eos"]
+    assert set(ap_eos_srv).issubset({"type", "command", "args", "env", "cwd"})
+    assert ap_eos_srv["type"] == "stdio"
+    assert ap_eos_srv["command"] == "eos"
+    assert "/" not in ap_eos_srv["command"] and "\\" not in ap_eos_srv["command"]
+    assert ap_eos_srv["args"] == ["mcp", "serve", "--profile", "cos"]
+    assert (ap_dir / "README.md").is_file()
+    ap_skill = (ap_dir / "skills" / "eos-workflow" / "SKILL.md").read_text(encoding="utf-8")
+    assert ap_skill.startswith("---\nname: eos-workflow\n")
+    # Zero Python runtime files in configuration-only Agent Plugins v1 bundle
+    assert not list(ap_dir.rglob("*.py"))
+
+    # Legacy Hermes Python wrapper stays synced & backward-compatible
     hermes_dir = ROOT / "plugins" / "hermes-eos"
     hermes_yaml = yaml.safe_load((hermes_dir / "plugin.yaml").read_text(encoding="utf-8"))
     assert hermes_yaml["name"] == "eos"
     assert hermes_yaml["version"] == EOS_VERSION
+    assert hermes_yaml["requires_hermes"] == ">=0.21.6"
     assert hermes_yaml["author"] == "Nova Spivack"
     assert hermes_yaml["license"] == "AGPL-3.0"
     assert hermes_yaml["entrypoint"] == "__init__.py"
@@ -556,11 +613,16 @@ def test_marketplace_manifests_across_ecosystems():
         (ROOT / "examples" / "integrations" / "hermes-plugin-catalog-eos.yaml").read_text(encoding="utf-8")
     )
     assert catalog_yaml["name"] == "eos"
+    assert catalog_yaml["title"] == "EOS (Epic Operating System)"
+    assert catalog_yaml["maintainer"] == "Nova Spivack"
     assert catalog_yaml["tier"] == "community"
     assert catalog_yaml["category"] == "automation"
     assert catalog_yaml["repo"] == "https://github.com/novaspivack/eos"
-    assert catalog_yaml["subdir"] == "plugins/hermes-eos"
+    assert catalog_yaml["subdir"] == "plugins/agent-plugin"
     assert catalog_yaml["version"] == EOS_VERSION
+    assert catalog_yaml["requires_hermes"] == ">=0.21.6"
+    assert "sha" in catalog_yaml
+    assert "capabilities" in catalog_yaml
 
     # 3. Claude Code Plugin Marketplace (.claude-plugin/)
     cl_market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
@@ -593,18 +655,67 @@ def test_marketplace_manifests_across_ecosystems():
         "args": ["mcp", "serve", "--profile", "cos"],
     }
 
-    # 5. Official MCP Registry (server.json)
+    # 5. Official MCP Registry (server.json) + PyPI packaging sync
     srv = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
     assert srv["$schema"] == "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
     assert srv["name"] == "io.github.novaspivack/eos"
     assert srv["version"] == EOS_VERSION
     assert srv["repository"]["url"] == "https://github.com/novaspivack/eos"
     pkg = srv["packages"][0]
-    assert pkg["identifier"] == "~/.eos/bin/eos"
+    assert pkg["registryType"] == "pypi"
+    assert pkg["identifier"] == "epic-operating-system"
+    assert pkg["version"] == EOS_VERSION
+    assert pkg["runtimeHint"] == "uvx"
     assert pkg["transport"]["type"] == "stdio"
     assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 14
     assert pkg["metadata"]["profiles"]["cos"]["tools"] == 27
     assert pkg["metadata"]["profiles"]["full"]["tools"] == 29
+
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "<!-- mcp-name: io.github.novaspivack/eos -->" in readme_text
+
+    pyproject_text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'name = "epic-operating-system"' in pyproject_text
+    assert f'version = "{EOS_VERSION}"' in pyproject_text
+    assert 'eos = "eos_pkg:main"' in pyproject_text
+    assert 'eos-mcp = "eos_pkg:main_mcp"' in pyproject_text
+
+
+def test_pypi_eos_pkg_zero_trust_isolation_and_cli(tmp_path: Path):
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import eos_pkg
+
+    assert eos_pkg.__version__ == EOS_VERSION
+    fw = eos_pkg.resolve_framework_dir()
+    assert (fw / "epic.py").is_file()
+
+    untrusted_repo = tmp_path / "untrusted_repo"
+    untrusted_repo.mkdir()
+    untrusted_eos = untrusted_repo / "eos"
+    untrusted_eos.mkdir()
+    cleaned = eos_pkg._prepare_isolated_sys_path(
+        fw,
+        ["--repo", str(untrusted_repo), "status"],
+        current_sys_path=["", ".", str(tmp_path), str(untrusted_repo), str(untrusted_eos), "/usr/lib/python"],
+        cwd=str(tmp_path),
+    )
+    assert cleaned[0] == str(fw.resolve())
+    assert "" not in cleaned and "." not in cleaned
+    assert str(tmp_path) not in cleaned
+    assert str(untrusted_repo) not in cleaned
+    assert str(untrusted_eos) not in cleaned
+    assert "/usr/lib/python" in cleaned
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "eos_pkg", "--version"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert EOS_VERSION in proc.stdout
 
 
 def _run_hook_poll(stdin_payload: str, *, plugin_data: Path, use_python3: bool = False) -> subprocess.CompletedProcess[str]:

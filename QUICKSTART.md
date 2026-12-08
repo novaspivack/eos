@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.3.0`)
+# EOS Quick Start (2 Minutes — `v1.3.1`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -56,6 +56,7 @@ Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_
 | Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
 | Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM working sets, proof, release, or ops workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
+| PyPI CLI Package (`pip install epic-operating-system`) | Standalone `eos` and `eos-mcp` commands on `PATH` with zero-trust import isolation | Instant CLI, MCP server (`uvx` / `eos-mcp`), and Hermes / MCP Registry clients |
 | IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`), on-demand EOS workflow skill & lean pointer rule |
 
 ```sh

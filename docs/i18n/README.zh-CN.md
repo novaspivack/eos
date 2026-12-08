@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
@@ -24,7 +24,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **`v1.3.0` 新增功能**
+> **`v1.3.1` 新增功能**
+> - **官方 PyPI 安装包与多应用市场合规就绪（[`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)）：** 通过 `pip install epic-operating-system` 随时随地安装独立的 `eos` 与 `eos-mcp` CLI，同步支持 **Official MCP Registry**（`registryType: "pypi"`）、**Portable Agent Plugins v1.0.0**（面向 **Nous Research Hermes Agent** 的 `plugins/agent-plugin/`）以及严格的 **Antigravity Marketplace** 插件规范（[IDE 插件与 GitHub 桥接手册](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 > - **选择性追踪器与 CRM 工作集桥接（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 将来自 **Jira、Linear、Trello、Notion、Salesforce、HubSpot 与自定义 JSON 追踪器**的已过滤活跃切片同步为精简、带提示词注入围栏的 EOS 卡片，并将紧凑的验证回执导出写回——零数据库镜像、EOS 内部零网络调用、硬性批次上限与默认失效关闭（fail-closed）的 PII 防护（[追踪器与 CRM 桥接手册](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)）。
 > - **对话分叉安全与重试循环卡死检测（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 机械会话围栏可阻止分叉后的 IDE/CLI 对话与父对话当前持有的卡片发生冲突或误释放；同时，有界的本地转录日志检查能够在智能体进程仍存活但陷入失败工具重试循环时及时捕获卡死状态（[本地 Metaswarm 手册](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
 > - **3 个全新 Lean 4 证明模块与永久全语言 UI 棘轮（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 形式化验证扩展至 **14 个 Lean 4 模块（`107` 条零 `sorry` 公开定理）**，并配合覆盖全部 14 种语言及未来任何新增语言区域的动态全语言仪表盘 UI 翻译检查（[形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。

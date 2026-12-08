@@ -1,0 +1,95 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: Build & Smoke-Test Wheel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install build and check tools
+        run: python -m pip install --upgrade pip build twine
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Validate distribution metadata
+        run: twine check dist/*
+
+      - name: Smoke-test installed wheel outside repository
+        run: |
+          python -m venv /tmp/eos-wheel-smoke
+          /tmp/eos-wheel-smoke/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/eos-wheel-smoke/bin/eos --version
+          /tmp/eos-wheel-smoke/bin/eos --help >/dev/null
+          /tmp/eos-wheel-smoke/bin/python - <<'PY'
+          import json, subprocess
+          req = json.dumps({
+              "jsonrpc": "2.0",
+              "id": 1,
+              "method": "initialize",
+              "params": {
+                  "protocolVersion": "2024-11-05",
+                  "capabilities": {},
+                  "clientInfo": {"name": "ci-smoke", "version": "1.0"},
+              },
+          }) + "\n"
+          proc = subprocess.run(
+              ["/tmp/eos-wheel-smoke/bin/eos-mcp", "--profile", "readonly"],
+              input=req,
+              text=True,
+              capture_output=True,
+              timeout=15,
+              check=False,
+          )
+          assert proc.returncode == 0, proc.stderr
+          lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+          assert lines, f"Expected JSON-RPC initialize reply, got empty stdout (stderr={proc.stderr!r})"
+          resp = json.loads(lines[0])
+          assert resp.get("id") == 1 and "result" in resp, resp
+          print("OK: installed eos-mcp stdio initialize succeeded:", resp["result"].get("serverInfo"))
+          PY
+
+      - name: Upload built distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eos-python-package-dists
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI (OIDC Trusted Publishing)
+    needs: [build-and-smoke]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/epic-operating-system
+    permissions:
+      id-token: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: eos-python-package-dists
+          path: dist/
+
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

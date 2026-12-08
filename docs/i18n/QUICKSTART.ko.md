@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 88aeea3b75563aab2de0a9292d10584df4658ab32fe6f4dc7588f3dea58b7970 -->
-# EOS 빠른 시작 (2분 — `v1.3.0`)
+<!-- eos-i18n-source-sha256: f1a4f05dac36a234f159911a222d5c916376b4aac5b6c78d151bc095e9bc3ad1 -->
+# EOS 빠른 시작 (2분 — `v1.3.1`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)

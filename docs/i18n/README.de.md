@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 
 # EOS — Epic Operating System
 
@@ -25,7 +25,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **Neu in `v1.3.0`**
+> **Neu in `v1.3.1`**
+> - **Offizielles PyPI-Paket & Multi-Marketplace-Bereitschaft ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)):** Installiere die eigenständigen CLIs `eos` und `eos-mcp` überall mit `pip install epic-operating-system`, dazu geprüfte Manifeste für die **Offizielle MCP Registry** (`registryType: "pypi"`), **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` für **Nous Research Hermes Agent**) und strikte **Antigravity Marketplace**-Konformität ([Handbuch für IDE-Plugins & GitHub-Bridge](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 > - **Selektive Tracker- & CRM-Working-Set-Bridge ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Synchronisiere gefilterte aktive Ausschnitte aus **Jira, Linear, Trello, Notion, Salesforce, HubSpot und benutzerdefinierten JSON-Trackern** in schlanke, gegen Prompt-Injection abgeschottete EOS-Karten und schreibe kompakte Verifikationsquittungen zurück — ohne Datenbank-Spiegelung, ohne Netzwerkaufrufe innerhalb von EOS, mit harten Batch-Obergrenzen und Fail-Closed-PII-Schutz ([Tracker- & CRM-Bridge-Handbuch](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **Conversation-Forking-Sicherheit & Retry-Loop-Stall-Erkennung ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Mechanisches Session-Fencing verhindert, dass geforkte IDE-/CLI-Chats mit der aktiven Karte eines Eltern-Chats kollidieren oder sie freigeben, während eine begrenzte lokale Transkriptprüfung Agenten erkennt, die in fehlgeschlagenen Tool-Retry-Schleifen festhängen, selbst wenn ihr Prozess noch läuft ([Handbuch für lokale Metaswarms](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **3 neue Lean-4-Beweismodule & permanenter All-Language-UI-Ratchet ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Die formale Verifikation wächst auf **14 Lean-4-Module (`107` öffentliche `decide`-Theoreme ohne `sorry`)**, kombiniert mit dynamischen Dashboard-UI-Übersetzungsprüfungen über alle 14 Sprachen sowie künftige Locales hinweg ([Handbuch für formale Verifikation](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).

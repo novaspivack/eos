@@ -2321,6 +2321,7 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
+                "- **PyPI Package & Marketplace Compliance (`v1.3.1`, `epic-operating-system`):** Official PyPI distribution (`pip install epic-operating-system` providing `eos` and `eos-mcp` with zero-trust import isolation), Official MCP Registry `server.json` (`registryType: \"pypi\"`, `io.github.novaspivack/eos`), configuration-only Portable Agent Plugins v1.0.0 bundle (`plugins/agent-plugin/` for Nous Research Hermes Agent), and strict Antigravity Marketplace bundle (`plugins/antigravity-eos/README.md` + schema-clean `plugin.json`).\n"
                 "- **Selective Tracker & CRM Bridge (`v1.3.0`, `modules/trackers/`):** 7th official zero-dependency, zero-network optional module (`--with-module trackers`, `epic.py sync plan|import|export-status`) for **Jira (incl. ADF), Linear, Trello, Notion, Salesforce/HubSpot CRM, and Generic JSON** with hard `--limit 25`/`100` caps, `<= 4 KB` thin-card projection, `<untrusted_external>` fencing, idempotent `external_refs` dedup, fail-closed PII blocking (`--allow-pii-private` for private gitignored streams), and SHA-256 verification receipt export.\n"
                 "- **Conversation Forking Safety & Retry-Loop Stall Detection (`v1.3.0`):** Mechanical `session_id` fencing (`ForkedSessionError`, exit code `2`) across `claim`/`release`/`reclaim` and `.eos-board/presence.json` (`sid:` tags) for `Antigravity v2.39.0` `/fork` & CLI `/fork`, plus bounded 64 KB local JSONL tail inspection (`reclaim.retry_loop_threshold`, default `5`) catching thrashing tool/command retry loops even while `pid_alive` is true.\n"
                 "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json` + native `modules.github_bridge` & `modules.trackers` labels), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **26 operational handbooks**.\n"
@@ -2340,6 +2341,7 @@ def _local_grounded_chat(
         "sandbox", "module", "program-lead", "handbook",
         "tracker", "jira", "linear", "trello", "notion", "salesforce", "hubspot", "crm",
         "sync", "fork", "forkedsession", "session_id", "retry", "retry_loop", "stall", "pii",
+        "pypi", "pip", "hermes", "marketplace", "agent-plugin",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()

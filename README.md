@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.novaspivack/eos -->
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
@@ -19,7 +20,8 @@
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in `v1.3.0`**
+> **What's New in `v1.3.1`**
+> - **Official PyPI Package & Multi-Marketplace Readiness ([`v1.3.1`](CHANGELOG.md#131--2026-12-08)):** Install the standalone `eos` and `eos-mcp` CLIs anywhere with `pip install epic-operating-system`, plus verified **Official MCP Registry** (`registryType: "pypi"`), **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` for **Nous Research Hermes Agent**), and strict **Antigravity Marketplace** bundle compliance ([IDE Plugins & GitHub Bridge Handbook](docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 > - **Selective Tracker & CRM Working-Set Bridge ([`v1.3.0`](CHANGELOG.md#130--2026-12-08)):** Sync filtered active slices from **Jira, Linear, Trello, Notion, Salesforce, HubSpot, and custom JSON trackers** into thin, prompt-injection-fenced EOS cards and push compact verification receipts back out — with zero database mirroring, zero network calls inside EOS, hard batch caps, and fail-closed PII protection ([Tracker & CRM Bridge Handbook](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **Conversation Forking Safety & Retry-Loop Stall Detection ([`v1.3.0`](CHANGELOG.md#130--2026-12-08)):** Mechanical session fencing stops forked IDE/CLI chats from colliding with or releasing a parent chat's active card, while bounded local transcript inspection catches agents stuck in failing tool retry loops even when their process is still alive ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **3 New Lean 4 Proof Modules & Permanent All-Language UI Ratchet ([`v1.3.0`](CHANGELOG.md#130--2026-12-08)):** Formal verification expands to **14 Lean 4 modules (`107` public zero-`sorry` theorems)**, paired with dynamic all-language Dashboard UI translation checks across all 14 languages and any future locales ([Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
@@ -101,9 +103,14 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 ### Option B: Manual Setup (Step-by-Step CLI)
 
-#### 1. Install EOS Into Your Project
+#### 1. Install EOS Into Your Project (or Globally via PyPI)
 
-Every install copies the **full EOS runtime** (`eos/`, agent rules, card templates, blueprints, and the local Dashboard) without overwriting your `AGENTS.md` or copying EOS's own examples or roadmap:
+Install the standalone `eos` and `eos-mcp` CLI globally from PyPI (`pip install epic-operating-system`), or copy the full self-contained EOS runtime into a specific Git repository without ever overwriting your `AGENTS.md` or copying EOS's own examples or roadmap:
+
+```sh
+# Standalone CLI & MCP server from PyPI (installs `eos` and `eos-mcp` on PATH)
+pip install epic-operating-system
+```
 
 ```sh
 # Plain install — full EOS runtime, no sample cards (recommended for existing repos)

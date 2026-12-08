@@ -1,0 +1,84 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "epic-operating-system"
+version = "1.3.1"
+description = "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
+readme = "README.md"
+license = { text = "AGPL-3.0-only" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Nova Spivack" },
+]
+keywords = [
+    "eos",
+    "epic-operating-system",
+    "mcp",
+    "ai-agents",
+    "multi-agent",
+    "orchestration",
+    "verification",
+    "metaswarm",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Software Development :: Version Control :: Git",
+]
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/novaspivack/eos"
+Repository = "https://github.com/novaspivack/eos"
+Documentation = "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md"
+Changelog = "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md"
+Issues = "https://github.com/novaspivack/eos/issues"
+
+[project.scripts]
+eos = "eos_pkg:main"
+eos-mcp = "eos_pkg:main_mcp"
+
+[tool.hatch.build.targets.wheel]
+packages = ["eos_pkg"]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+    "**/*.pyo",
+    "**/.DS_Store",
+]
+
+[tool.hatch.build.targets.wheel.force-include]
+"framework" = "eos_pkg/_framework"
+"modules" = "eos_pkg/_modules"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/eos_pkg",
+    "/framework",
+    "/modules",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/requirements.txt",
+]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+    "**/*.pyo",
+    "**/.DS_Store",
+]

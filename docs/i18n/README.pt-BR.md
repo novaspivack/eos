@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 
 # EOS — Epic Operating System
 
@@ -25,7 +25,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **Novidades na `v1.3.0`**
+> **Novidades na `v1.3.1`**
+> - **Pacote oficial no PyPI e conformidade multimercado ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)):** Instale as CLIs independentes `eos` e `eos-mcp` em qualquer ambiente com `pip install epic-operating-system`, além de compatibilidade verificada com o **Registro Oficial de MCP** (`registryType: "pypi"`), **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` para **Nous Research Hermes Agent**) e conformidade estrita com o **Antigravity Marketplace** ([Manual de Plugins de IDE e Ponte GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 > - **Ponte Seletiva de Conjuntos de Trabalho para Trackers e CRM ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Sincronize fatias ativas filtradas do **Jira, Linear, Trello, Notion, Salesforce, HubSpot e trackers JSON personalizados** em cartões enxutos do EOS isolados contra injeção de prompt e envie recibos compactos de verificação de volta — sem espelhamento de banco de dados, sem chamadas de rede dentro do EOS, com limites rígidos de lote e proteção de PII fail-closed ([Manual de Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **Segurança contra Bifurcação de Conversa e Detecção de Travamento em Loops de Retentativa ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** O cercamento mecânico de sessão impede que chats bifurcados de IDE/CLI colidam com o cartão ativo do chat pai ou o liberem, enquanto a inspeção limitada de transcrições locais captura agentes presos em loops de falha na retentativa de ferramentas mesmo quando o processo ainda está vivo ([Manual de Metaswarm Local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **3 novos módulos de prova em Lean 4 e catraca permanente de UI em todos os idiomas ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** A verificação formal expande para **14 módulos Lean 4 (`107` teoremas públicos sem `sorry`)**, combinada com verificações dinâmicas de tradução da UI do Painel em todos os 14 idiomas e em quaisquer idiomas futuros ([Manual de Verificação Formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).

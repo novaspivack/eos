@@ -3,7 +3,7 @@
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
   "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools (readonly: 14 tools, cos: 27 tools, full: 29 tools), and verified work cards for AI coding agents.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {
     "url": "https://github.com/novaspivack/eos",
@@ -11,13 +11,13 @@
   },
   "packages": [
     {
-      "registryType": "local",
-      "identifier": "~/.eos/bin/eos",
-      "version": "1.3.0",
+      "registryType": "pypi",
+      "identifier": "epic-operating-system",
+      "version": "1.3.1",
+      "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
       },
-      "runtimeHint": "python3",
       "packageArguments": [
         {
           "type": "positional",
@@ -40,7 +40,7 @@
         }
       ],
       "metadata": {
-        "command": "~/.eos/bin/eos",
+        "command": "eos",
         "args": [
           "mcp",
           "serve",

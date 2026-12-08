@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 
 # EOS — Epic Operating System
 
@@ -25,7 +25,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **Novedades en `v1.3.0`**
+> **Novedades en `v1.3.1`**
+> - **Paquete oficial en PyPI y compatibilidad multimercado ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)):** Instala los CLI independientes `eos` y `eos-mcp` en cualquier lugar con `pip install epic-operating-system`, junto con compatibilidad verificada para el **Registro Oficial de MCP** (`registryType: "pypi"`), **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` para **Nous Research Hermes Agent**) y cumplimiento estricto de **Antigravity Marketplace** ([Manual de plugins de IDE y puente con GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 > - **Puente selectivo de conjuntos de trabajo para trackers y CRM ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Sincroniza porciones activas filtradas desde **Jira, Linear, Trello, Notion, Salesforce, HubSpot y trackers JSON personalizados** hacia tarjetas ligeras de EOS cercadas contra inyección de prompts y exporta recibos compactos de verificación — sin replicación de bases de datos, sin llamadas de red dentro de EOS, con topes estrictos por lote y protección de PII fail-closed ([Manual de puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **Seguridad ante bifurcación de conversaciones y detección de bucles de reintento ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** El cercado mecánico de sesiones impide que chats bifurcados de IDE/CLI colisionen con la tarjeta activa del chat padre o la liberen, mientras la inspección acotada de transcripciones locales detecta agentes atrapados en bucles fallidos de reintento de herramientas aunque su proceso siga vivo ([Manual de Metaswarm local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **3 nuevos módulos de prueba en Lean 4 y trinquete permanente de interfaz multilingüe ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** La verificación formal se amplía a **14 módulos Lean 4 (`107` teoremas públicos sin `sorry`)**, acompañada de comprobaciones dinámicas de traducción de la interfaz del panel en los 14 idiomas actuales y cualquier idioma futuro ([Manual de verificación formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).

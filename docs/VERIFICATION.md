@@ -1,5 +1,17 @@
 # Verification
 
+## v1.3.1 verification (Official PyPI Package `epic-operating-system`, OIDC Trusted Publishing Workflow, Portable Agent Plugins v1.0.0 `plugins/agent-plugin/`, Strict Antigravity Marketplace Bundle & Official MCP Registry PyPI `server.json`)
+
+Verified 2026-12-08 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Lean 4 export check):
+
+- **Full test suite:** `847 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration; `+1` new test vs `v1.3.0`):
+  - `tests/test_ide_plugins_v120.py`: Verifies `pyproject.toml` (`epic-operating-system` `1.3.1`, `eos` / `eos-mcp` scripts), `eos_pkg` zero-trust `sys.path` isolation (stripping `""`, `"."`, `cwd`, `--repo`, and `<repo>/eos`) and `python -m eos_pkg --version`, strict Antigravity Marketplace bundle (`plugins/antigravity-eos/README.md` + official-schema-only `plugin.json`), configuration-only Portable Agent Plugins v1.0.0 bundle (`plugins/agent-plugin/` with `https://agent-plugins.org/schemas/1.0.0/{plugin,mcp}.schema.json`, bare `"command": "eos"`, valid `skills/eos-workflow/SKILL.md`, Rule 13 `README.md`, and zero `.py` files), live-schema `examples/integrations/hermes-plugin-catalog-eos.yaml` (`sha`, `title`, `maintainer`, `requires_hermes`, `capabilities`, `subdir: plugins/agent-plugin`), `server.json` (`registryType: "pypi"`, `identifier: "epic-operating-system"`, `runtimeHint: "uvx"`), and `<!-- mcp-name: io.github.novaspivack/eos -->` in `README.md`.
+  - `tests/test_eos_assistant.py` & `tests/test_readme_and_quickstart.py`: Verifies `EOS_VERSION == "1.3.1"`, `EOS_ASSISTANT_KNOWLEDGE.md` parity, local `$0` EOS Chat Assistant `v1.3.1` responses, and all 8 front-door languages (`README.md`, `QUICKSTART.md`, and all 14 `docs/i18n/` files with exact canonical SHA-256 sync).
+- **Static AST, All-Language UI & Front-Door i18n Ratchets, Lean Export & Strict CLI Gates:** `scripts/check_eos_invariants.py` (OK), `scripts/export_eos_tables_to_lean.py --check` (OK; 14 Lean 4 modules / 107 public `decide` theorems), `epic.py check-rules --strict` (`0/0/0`), `epic.py stale --strict` (`0 stale`), `epic.py validate --strict --epic examples/EPIC_001_DEM` (OK).
+- **Untested limits:** Same platform boundaries as `v1.3.0`; actual wheel build (`python -m build`), `twine check`, isolated wheel install smoke test (`eos --version` + `eos-mcp --profile readonly` JSON-RPC `initialize`), and OIDC PyPI publish run in `.github/workflows/publish-pypi.yml` on GitHub Actions upon publishing the `v1.3.1` GitHub Release.
+
+---
+
 ## v1.3.0 verification (Selective Tracker & CRM Working-Set Bridge `modules/trackers/`, Conversation Forking Safety `ForkedSessionError`, Transcript Retry-Loop Stall Detection `reclaim.retry_loop_threshold`, 6-Ecosystem Marketplace Plugin Wrappers + Antigravity `PreInvocation` Auto-Directive Push Hook, Dynamic All-Language UI i18n Ratchet & 3 New Lean 4 Proof Modules)
 
 Verified 2026-12-08 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Lean 4 `lake build`, TLA+ TLC):

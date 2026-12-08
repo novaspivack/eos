@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
@@ -24,7 +24,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **`v1.3.0` 주요 새 기능**
+> **`v1.3.1` 주요 새 기능**
+> - **공식 PyPI 패키지 및 멀티 마켓플레이스 대응 ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)):** `pip install epic-operating-system`으로 어디서나 독립형 `eos` 및 `eos-mcp` CLI를 설치할 수 있으며, **Official MCP Registry**(`registryType: "pypi"`), **Portable Agent Plugins v1.0.0**(**Nous Research Hermes Agent**용 `plugins/agent-plugin/`), 엄격한 **Antigravity Marketplace** 번들 규격을 충족합니다([IDE 플러그인 및 GitHub 브리지 핸드북](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 > - **선택적 트래커 및 CRM 작업 세트 브리지 ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** **Jira, Linear, Trello, Notion, Salesforce, HubSpot 및 커스텀 JSON 트래커**에서 필터링한 활성 슬라이스를 프롬프트 인젝션으로부터 격리된 경량 EOS 카드로 동기화하고 간결한 검증 영수증을 다시 내보냅니다 — 데이터베이스 미러링 없음, EOS 내부 네트워크 호출 없음, 엄격한 일괄 상한 및 실패 시 차단(fail-closed) PII 보호 포함([트래커 및 CRM 브리지 핸드북](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **대화 분기 안전성 및 재시도 루프 정체 감지 ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** 기계적 세션 펜싱이 분기된(forked) IDE/CLI 채팅이 부모 채팅의 활성 카드와 충돌하거나 이를 해제하는 것을 방지하며, 범위가 제한된 로컬 트랜스크립트 검사가 프로세스가 살아 있더라도 실패하는 도구 재시도 루프에 갇힌 에이전트를 포착합니다([로컬 메타스웜 핸드북](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **신규 Lean 4 증명 모듈 3종 및 영구 전 언어 UI 래칫 ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** 정형 검증이 **14개 Lean 4 모듈(`107`개 공개 `sorry` 없는 정리)**로 확장되었으며, 기존 14개 언어와 향후 모든 로케일 전반에 걸친 동적 전 언어 대시보드 UI 번역 검사가 함께 적용됩니다([정형 검증 핸드북](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).

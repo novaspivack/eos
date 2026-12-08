@@ -1,6 +1,6 @@
 # EOS Assistant Knowledge Base
 
-- **EOS Version:** `1.3.0`
+- **EOS Version:** `1.3.1`
 - **Maintainer Rule:** Whenever any EOS feature, CLI command, Dashboard control, or coordination safeguard is added or changed, update this file and keep `EOS Version` synchronized with `framework/eos_version.py` and `CHANGELOG.md`.
 
 ## What EOS Is
@@ -30,7 +30,7 @@
   - `.eos-local/last_seen_eos_version.json` (`0600`) — per-machine EOS version watermark driving the universal `⬆️ EOS POST-UPGRADE CHECK` banner (`epic.py doctor [--fix-gitignore] [--clean-junk] [--ack]`).
   - `.eos-local/webhooks.yaml` (or `~/.eos/webhooks.yaml`, mode `0600`) & `.eos-local/webhook_log.jsonl` (`0600`) — strictly local-only (never Git-tracked) outbound webhook configuration and redacted delivery log (`epic.py notify status | test | send`).
   - `~/.eos/trusted/`, `~/.eos/trusted/modules/`, & `~/.eos/bin/eos` — out-of-repo Global Trusted CLI (`scripts/install_global.py`), `OFFICIAL_MANIFEST.json` (`0444`), and non-overridable global agent rule (`eos-global-safety.md`).
-  - `plugins/antigravity-eos/` & `scripts/install_plugin.py` — official Antigravity plugin bundle (`~/.gemini/config/plugins/eos/`) and non-clobbering multi-IDE installer for Antigravity, Claude Code, Cursor, and Codex (`--target all --upgrade` refreshes installed IDEs; `DOC-10` in `epic.py doctor` and `scripts/install_global.py --upgrade --upgrade-plugins` keep all 4 IDEs in sync).
+  - `plugins/antigravity-eos/`, `plugins/agent-plugin/`, & `scripts/install_plugin.py` — official Antigravity plugin bundle (`~/.gemini/config/plugins/eos/`), configuration-only Portable Agent Plugins v1.0.0 bundle (`plugins/agent-plugin/` for Nous Research Hermes Agent & cross-harness clients), PyPI distribution (`pip install epic-operating-system` → `eos` / `eos-mcp`), Official MCP Registry (`server.json`, `io.github.novaspivack/eos`), and non-clobbering multi-IDE installer for Antigravity, Claude Code, Cursor, and Codex (`--target all --upgrade` refreshes installed IDEs; `DOC-10` in `epic.py doctor` and `scripts/install_global.py --upgrade --upgrade-plugins` keep all 4 IDEs in sync).
   - `~/.eos/master_policy.yaml` — optional Master Orchestrator policy ceiling (`EOS_MASTER_POLICY_PATH` override).
 - **Archived Board History (non-destructive rolling archive — nothing is silently dropped):**
   - `.eos-board/archive/index.json` — top-level manifest of every archived board chunk (`id`, `epic`, `file`, `created_at`, `archived_by`, `reason`, `count`, `first_ts`, `last_ts`, `agents`, `preview`) plus `archive_watermark_ts`.

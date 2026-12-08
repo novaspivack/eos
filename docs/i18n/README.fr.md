@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
+<!-- eos-i18n-source-sha256: 9686a3c58b73992141bdae100566222117ec168597c8e67a55cbc89e28fab5eb -->
 
 # EOS — Epic Operating System
 
@@ -25,7 +25,8 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **Nouveautés dans `v1.3.0`**
+> **Nouveautés dans `v1.3.1`**
+> - **Paquet officiel PyPI et conformité multi-marketplaces ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)) :** Installez les CLI autonomes `eos` et `eos-mcp` partout via `pip install epic-operating-system`, avec prise en charge vérifiée du **Registre Officiel MCP** (`registryType: "pypi"`), du format **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` pour **Nous Research Hermes Agent**) et conformité stricte pour **Antigravity Marketplace** ([Manuel plugins IDE et passerelle GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 > - **Passerelle sélective de lots actifs pour trackers et CRM ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)) :** Synchronisez des tranches actives filtrées depuis **Jira, Linear, Trello, Notion, Salesforce, HubSpot et des trackers JSON personnalisés** vers des cartes EOS légères et cloisonnées contre l'injection de prompt, puis renvoyez des reçus de vérification compacts — zéro réplication de base de données, zéro appel réseau dans EOS, plafonds de lot stricts et protection PII fail-closed ([Manuel passerelle trackers et CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **Sécurité du forking de conversation et détection de blocage en boucle de réessai ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)) :** Le cloisonnement mécanique des sessions empêche les chats IDE/CLI forkés d'entrer en collision avec la carte active du chat parent ou de la libérer, tandis qu'une inspection bornée des transcriptions locales repère les agents coincés dans des boucles d'échec de réessai d'outils même lorsque leur processus reste en vie ([Manuel Metaswarm local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **3 nouveaux modules de preuve Lean 4 et cliquet permanent d'UI multilingue ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)) :** La vérification formelle s'étend à **14 modules Lean 4 (`107` théorèmes publics sans `sorry`)**, couplés à des contrôles dynamiques de traduction de l'interface du tableau de bord sur l'ensemble des 14 langues et toute locale future ([Manuel de vérification formelle](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
