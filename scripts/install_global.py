@@ -20,13 +20,18 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 _FRAMEWORK_DIR = str(ROOT / "framework")
 if _FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, _FRAMEWORK_DIR)
+_SCRIPTS_DIR = str(ROOT / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 
 from eos_version import EOS_VERSION  # noqa: E402
+import install_plugin  # noqa: E402
 
 OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
 OFFICIAL_SOURCE_URL = "https://github.com/novaspivack/eos"
@@ -120,6 +125,13 @@ def _launcher_script(python_exe: str, trusted_dir: Path) -> str:
     )
 
 
+def _resolve_global_prefix(prefix: Path | str | None = None) -> Path:
+    if prefix is not None:
+        return Path(prefix).expanduser().resolve()
+    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    return Path(env_home).expanduser().resolve() if env_home else (Path.home() / ".eos").resolve()
+
+
 def install_global_eos(
     prefix: Path | str | None = None,
     *,
@@ -129,11 +141,7 @@ def install_global_eos(
     force: bool = False,
 ) -> dict[str, Path]:
     """Install read-only official EOS runtime to ``<prefix>/trusted`` and launcher to ``<prefix>/bin/eos``."""
-    if prefix is None:
-        env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
-        base = Path(env_home).expanduser().resolve() if env_home else (Path.home() / ".eos").resolve()
-    else:
-        base = Path(prefix).expanduser().resolve()
+    base = _resolve_global_prefix(prefix)
     trusted_dir = base / "trusted"
     bin_dir = base / "bin"
     trusted_dir.mkdir(parents=True, exist_ok=True)
@@ -197,10 +205,16 @@ def install_global_eos(
 
 
 def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | None = None) -> dict[str, Any]:
-    """Read-only hygiene scan after global install/upgrade: detect stale global IDE rules or Antigravity plugin."""
+    """Read-only hygiene scan after global install/upgrade: detect stale global IDE rules or IDE plugins."""
     stale_rules: list[dict[str, Any]] = []
+    stale_plugins: list[dict[str, Any]] = []
     plugin_upgrade_hint: str | None = None
-    eff_home = (home_dir or Path.home()).expanduser().resolve()
+    raw_home = home_dir if home_dir is not None else Path.home()
+    eff_home = Path(raw_home).expanduser()
+    try:
+        eff_home = eff_home.resolve()
+    except OSError:
+        pass
     try:
         import eos_doctor
         import eos_rules_lint
@@ -217,21 +231,42 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
     except Exception:  # noqa: BLE001
         pass
 
-    plugin_manifest = eff_home / ".gemini" / "config" / "plugins" / "eos" / "plugin.json"
-    if plugin_manifest.is_file():
-        try:
-            pdata = json.loads(plugin_manifest.read_text(encoding="utf-8"))
-            pver = str(pdata.get("version") or "").strip()
-            if pver and pver != current_version:
-                plugin_upgrade_hint = (
-                    f"Antigravity EOS plugin at {plugin_manifest.parent} is on v{pver} "
-                    f"(expected v{current_version}); run: python3 scripts/install_plugin.py --target antigravity --upgrade"
-                )
-        except (OSError, ValueError):
-            pass
+    for p in install_plugin.detect_installed_plugins(home_dir=eff_home):
+        pver = p.get("version")
+        if pver != current_version:
+            stale_plugins.append(
+                {
+                    "target": p["target"],
+                    "install_dir": p["install_dir"],
+                    "manifest_path": p["manifest_path"],
+                    "installed_version": pver,
+                    "expected_version": current_version,
+                    "legacy_unstamped": bool(p.get("legacy_unstamped")),
+                }
+            )
+
+    if len(stale_plugins) == 1:
+        sp = stale_plugins[0]
+        ver_label = f"on v{sp['installed_version']}" if sp["installed_version"] else "un-stamped (legacy)"
+        target_label = "Antigravity" if sp["target"] == "antigravity" else sp["target"].capitalize()
+        plugin_upgrade_hint = (
+            f"{target_label} EOS plugin at {sp['install_dir']} is {ver_label} "
+            f"(expected v{current_version}); run: python3 scripts/install_plugin.py --target {sp['target']} --upgrade "
+            "(or --target all --upgrade)"
+        )
+    elif len(stale_plugins) > 1:
+        summary = ", ".join(
+            f"{sp['target']} ({'v' + sp['installed_version'] if sp['installed_version'] else 'un-stamped'})"
+            for sp in stale_plugins
+        )
+        plugin_upgrade_hint = (
+            f"{len(stale_plugins)} EOS IDE plugins differ from v{current_version} ({summary}); "
+            "run: python3 scripts/install_plugin.py --target all --upgrade"
+        )
 
     return {
         "stale_global_rules": stale_rules,
+        "stale_plugins": stale_plugins,
         "plugin_upgrade_hint": plugin_upgrade_hint,
     }
 
@@ -247,33 +282,72 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--upgrade", action="store_true", help="update an existing eos-global-safety.md rule file")
     ap.add_argument("--force", action="store_true", help="overwrite an existing eos-global-safety.md rule file")
+    ap.add_argument(
+        "--upgrade-plugins",
+        action="store_true",
+        help="after installing/upgrading ~/.eos/trusted, also upgrade every already-installed IDE plugin",
+    )
+    ap.add_argument("--dry-run", action="store_true", help="preview planned plugin upgrades without modifying disk")
+    ap.add_argument(
+        "--home-dir",
+        type=Path,
+        default=None,
+        help="optional user home override when auditing or upgrading IDE plugins (default: ~)",
+    )
     ap.add_argument("--no-global-audit", action="store_true", help="skip read-only stale global IDE rule / plugin check")
     ap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     args = ap.parse_args(argv)
-    res = install_global_eos(
-        args.prefix,
-        install_global_rule_to=args.install_rule_dir,
-        upgrade=args.upgrade,
-        force=args.force,
-    )
+    if args.dry_run:
+        eff_prefix = _resolve_global_prefix(args.prefix)
+        res: dict[str, Any] = {
+            "prefix": eff_prefix,
+            "trusted_dir": eff_prefix / "trusted",
+            "manifest_path": eff_prefix / "trusted" / "OFFICIAL_MANIFEST.json",
+            "launcher_path": eff_prefix / "bin" / "eos",
+            "dry_run": True,
+        }
+    else:
+        res = install_global_eos(
+            args.prefix,
+            install_global_rule_to=args.install_rule_dir,
+            upgrade=args.upgrade,
+            force=args.force,
+        )
+    upgraded_plugins: dict[str, Any] | None = None
+    if args.upgrade_plugins:
+        upgraded_plugins = install_plugin.upgrade_installed_plugins(
+            home_dir=args.home_dir,
+            dry_run=args.dry_run,
+            eos_home=res["prefix"],
+        )
     audit = (
-        {"stale_global_rules": [], "plugin_upgrade_hint": None}
+        {"stale_global_rules": [], "stale_plugins": [], "plugin_upgrade_hint": None}
         if args.no_global_audit
-        else _audit_global_rules_and_plugins(EOS_VERSION)
+        else _audit_global_rules_and_plugins(EOS_VERSION, home_dir=args.home_dir)
     )
     if args.as_json:
-        payload: dict[str, Any] = {k: str(v) for k, v in res.items()}
+        payload: dict[str, Any] = {k: (str(v) if isinstance(v, Path) else v) for k, v in res.items()}
         payload["stale_global_rules"] = audit["stale_global_rules"]
+        payload["stale_plugins"] = audit["stale_plugins"]
         if audit["plugin_upgrade_hint"]:
             payload["plugin_upgrade_hint"] = audit["plugin_upgrade_hint"]
+        if upgraded_plugins is not None:
+            payload["upgraded_plugins"] = upgraded_plugins
         print(json.dumps(payload, indent=2))
     else:
-        print(f"Installed official EOS v{EOS_VERSION} trusted runtime:")
+        if args.dry_run:
+            print(f"Dry run: official EOS v{EOS_VERSION} trusted runtime target:")
+        else:
+            print(f"Installed official EOS v{EOS_VERSION} trusted runtime:")
         print(f"  Launcher:          {res['launcher_path']}")
         print(f"  Trusted runtime:   {res['trusted_dir']} (read-only 0444)")
         print(f"  Official manifest: {res['manifest_path']}")
         if "global_rule_path" in res:
             print(f"  Global agent rule: {res['global_rule_path']}")
+        if upgraded_plugins is not None:
+            print(f"\nIDE plugins: {upgraded_plugins['message']}")
+            for item in upgraded_plugins["results"]:
+                print(f"  - {item['target']}: {item['status']} ({item['install_dir']})")
         if audit["stale_global_rules"]:
             print("\n⚠️  Stale EOS version references detected in global IDE rules:")
             for hit in audit["stale_global_rules"]:

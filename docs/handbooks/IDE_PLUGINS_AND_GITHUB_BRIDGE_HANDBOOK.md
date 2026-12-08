@@ -22,11 +22,23 @@ Configuring MCP servers, workflow skills, and always-on rules manually across mu
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
 | **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md`, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
-| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-claude.snippet.md` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md` |
-| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md` | `~/.cursor/mcp.json`, existing `.mdc` rules |
-| **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
+| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md` |
+| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules |
+| **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
 
 The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill so everyday non-EOS chats stay fast.
+
+### Three-Layer Zero-Conflict Architecture
+
+EOS separates project state, trusted execution, and IDE registration into three distinct layers so installing an IDE plugin and upgrading repositories directly never collide:
+
+| Layer | Location | Purpose | Upgrade Command |
+| :--- | :--- | :--- | :--- |
+| **1. Per-Repo Runtime** | `<repo>/eos/` | Repo-local CLI, `eos/EOS_AGENT_RULES.md`, templates, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
+| **2. Global Trusted CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | Read-only (`0444`) official runtime, Portfolio Dashboard, and live MCP server | `scripts/install_global.py --upgrade` |
+| **3. IDE Plugin Wrapper** | `~/.gemini/config/plugins/eos/` or `~/.claude/`, `~/.cursor/`, `~/.codex/` | Registers `~/.eos/bin/eos mcp serve --profile cos`, on-demand `eos-workflow` skill, and pointer rule | `scripts/install_plugin.py --target all --upgrade` |
+
+Because the plugin's MCP config launches `~/.eos/bin/eos` live and its pointer rule defers to each repository's own `eos/EOS_AGENT_RULES.md`, updating the repo or Global Trusted CLI before refreshing IDE plugins never breaks active work. Only the optional `eos-workflow` skill copy can drift behind — which **`DOC-10`** catches automatically.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -40,7 +52,10 @@ The bundled `mcp_config.json` launches `~/.eos/bin/eos mcp serve --profile cos`.
 # 1. Install or upgrade ~/.eos/bin/eos and ~/.eos/trusted/ from your official EOS checkout
 python3 /path/to/eos/scripts/install_global.py
 
-# 2. Confirm the Global Trusted CLI is active
+# 2. Or upgrade both the Global Trusted CLI and all already-installed IDE plugins together
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 3. Confirm the Global Trusted CLI is active
 ~/.eos/bin/eos --version
 ```
 
@@ -88,13 +103,33 @@ Because `install_plugin.py` never edits your existing global config files automa
 - **Grok Build / Cursor:** Merge `eos-mcp.snippet.json` into `~/.cursor/mcp.json` under `mcpServers`; `rules/eos.mdc` and `skills/eos-workflow/SKILL.md` are active immediately.
 - **OpenAI Codex:** Append `eos-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`, and optionally merge `eos-agents.snippet.md` into `~/.codex/AGENTS.md`.
 
+### Upgrading Installed IDE Plugins & Staleness Detection (`DOC-10`)
+
+Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, and Codex). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all four default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current EOS version.
+
+Refresh every already-installed IDE plugin in a single command without ever creating directories for IDEs you do not use:
+
+```sh
+# 1. Preview which installed IDE plugins would be upgraded (never touches unused IDEs)
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade --dry-run
+
+# 2. Upgrade every already-installed IDE plugin in place
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
+
+# 3. Or upgrade the Global Trusted CLI and all installed IDE plugins together
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+```
+
+Running `--target all` without `--upgrade` fails closed with exit code `2` so fresh installs always remain explicit per IDE.
+
 ### Installer CLI Options
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
-| `--target` | *(required)* | Target client: `antigravity`, `claude`, `cursor`, or `codex`. |
-| `--prefix <DIR>` | Client user dir | Override target root directory instead of `~/.gemini/config`, `~/.claude`, `~/.cursor`, or `~/.codex`. |
+| `--target` | *(required)* | Target client: `antigravity`, `claude`, `cursor`, `codex`, or `all` *(requires `--upgrade`)*. |
+| `--prefix <DIR>` | Client user dir | Override target root directory instead of `~/.gemini/config`, `~/.claude`, `~/.cursor`, or `~/.codex` *(cannot be combined with `--target all`)*. |
 | `--eos-home <DIR>` | `~/.eos` | Override Global Trusted EOS home directory when checking for `bin/eos`. |
+| `--home-dir <DIR>` | `~` | Override user home directory when scanning installed plugins with `--target all`. |
 | `--dry-run` | `false` | Preview every planned file write without modifying disk. |
 | `--upgrade` | `false` | Replace existing EOS-managed plugin or snippet files cleanly. |
 | `--json` | `false` | Emit machine-readable JSON status, planned file list, and `next_steps`. |

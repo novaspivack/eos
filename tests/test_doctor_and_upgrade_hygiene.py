@@ -520,3 +520,134 @@ def test_doctor_doc08_detects_unmerged_and_dirty_linked_worktrees_and_rules_docu
     assert "git worktree add -b" in rules_txt
     assert "git merge-base --is-ancestor" in rules_txt
     assert "DOC-08" in rules_txt
+
+
+def test_doctor_doc10_multi_ide_plugin_staleness_and_install_global_upgrade_plugins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DOC-10 catches stale and un-stamped IDE plugins across all 4 IDEs and clears after 1-command upgrade."""
+    import install_global as install_global_mod  # noqa: E402
+    import install_plugin as install_plugin_mod  # noqa: E402
+
+    repo = _init_repo(tmp_path)
+    (repo / ".gitignore").write_text("\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text(f"# Agent Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{EOS_VERSION}).\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore", "AGENTS.md")
+    _git(repo, "commit", "-m", "clean repo baseline")
+
+    fake_home = tmp_path / "ide_home"
+    fake_home.mkdir()
+
+    # 1. Empty home -> zero DOC-10 findings
+    rep_empty = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    assert not any(f["code"] == "DOC-10" for f in rep_empty["findings"])
+
+    # 2. Seed stale Cursor (v1.2.0) and un-stamped legacy Claude install
+    cur_dir = fake_home / ".cursor"
+    cur_dir.mkdir()
+    (cur_dir / ".eos-plugin.json").write_text(
+        '{"name": "eos", "target": "cursor", "version": "1.2.0"}\n',
+        encoding="utf-8",
+    )
+    cl_dir = fake_home / ".claude"
+    (cl_dir / "skills" / "eos-workflow").mkdir(parents=True)
+    (cl_dir / "eos-mcp.snippet.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    (cl_dir / "skills" / "eos-workflow" / "SKILL.md").write_text("# legacy\n", encoding="utf-8")
+    (cl_dir / "CLAUDE.md").write_text("# User Claude File\n", encoding="utf-8")
+
+    # Doctor DOC-10 flags both stale cursor and un-stamped claude
+    rep_stale = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    doc10 = [f for f in rep_stale["findings"] if f["code"] == "DOC-10"]
+    assert len(doc10) == 1
+    assert doc10[0]["severity"] == "warning"
+    assert doc10[0]["category"] == "stale_ide_plugin"
+    assert "claude" in doc10[0]["summary"] and "cursor" in doc10[0]["summary"]
+    assert EOS_VERSION in doc10[0]["summary"]
+    assert "install_plugin.py --target all --upgrade" in doc10[0]["recommendation"]
+    assert "install_global.py --upgrade --upgrade-plugins" in doc10[0]["recommendation"]
+
+    # install_global._audit_global_rules_and_plugins checks all 4 IDEs
+    audit = install_global_mod._audit_global_rules_and_plugins(EOS_VERSION, home_dir=fake_home)
+    assert len(audit["stale_plugins"]) == 2
+    assert {p["target"] for p in audit["stale_plugins"]} == {"claude", "cursor"}
+    assert audit["plugin_upgrade_hint"] is not None
+    assert "--target all --upgrade" in audit["plugin_upgrade_hint"]
+
+    # 3. Sandbox PermissionError during DOC-10 never crashes run_doctor
+    orig_is_file = Path.is_file
+
+    def _mock_perm_err(self: Path) -> bool:
+        if ".codex" in self.parts:
+            raise PermissionError("sandbox denied ~/.codex")
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _mock_perm_err)
+    rep_perm = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    assert rep_perm["ok"] is True
+    assert any(".codex" in s for s in rep_perm["skipped_global_paths"])
+    monkeypatch.undo()
+
+    # 4. Dry-run `install_global.py --upgrade --upgrade-plugins --dry-run --json` does not write files
+    eos_prefix = tmp_path / "global_eos"
+    dry_proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "install_global.py"),
+            "--prefix",
+            str(eos_prefix),
+            "--home-dir",
+            str(fake_home),
+            "--upgrade",
+            "--upgrade-plugins",
+            "--dry-run",
+            "--json",
+        ],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dry_proc.returncode == 0, dry_proc.stdout + dry_proc.stderr
+    dry_json = json.loads(dry_proc.stdout)
+    assert dry_json["upgraded_plugins"]["status"] == "dry_run"
+    assert dry_json["upgraded_plugins"]["targets"] == ["claude", "cursor"]
+    assert not (eos_prefix / "trusted").exists()
+    assert not (cl_dir / ".eos-plugin.json").exists()
+
+    # 5. Live `install_global.py --upgrade --upgrade-plugins --json` updates ~/.eos AND installed plugins only
+    up_proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "install_global.py"),
+            "--prefix",
+            str(eos_prefix),
+            "--home-dir",
+            str(fake_home),
+            "--upgrade",
+            "--upgrade-plugins",
+            "--json",
+        ],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert up_proc.returncode == 0, up_proc.stdout + up_proc.stderr
+    up_json = json.loads(up_proc.stdout)
+    assert up_json["upgraded_plugins"]["status"] == "upgraded"
+    assert up_json["upgraded_plugins"]["targets"] == ["claude", "cursor"]
+    assert up_json["stale_plugins"] == []
+    assert "plugin_upgrade_hint" not in up_json
+    assert (eos_prefix / "bin" / "eos").is_file()
+    assert (cl_dir / "CLAUDE.md").read_text(encoding="utf-8") == "# User Claude File\n"
+    assert not (fake_home / ".gemini").exists()
+    assert not (fake_home / ".codex").exists()
+
+    # 6. After upgrade, DOC-10 emits zero findings!
+    rep_clean = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    assert not any(f["code"] == "DOC-10" for f in rep_clean["findings"])
+    # Also verify fresh antigravity install matching EOS_VERSION emits zero DOC-10 findings
+    install_plugin_mod.install_plugin("antigravity", prefix=fake_home / ".gemini" / "config", eos_home=eos_prefix)
+    rep_clean_ag = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    assert not any(f["code"] == "DOC-10" for f in rep_clean_ag["findings"])

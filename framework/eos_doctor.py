@@ -404,6 +404,104 @@ def _scan_forgotten_open_cards(root: Path, *, stale_days: int = 7) -> list[dict[
     return hits
 
 
+def _scan_installed_ide_plugins(
+    home_dir: Path | None = None,
+    *,
+    skipped: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Read-only, PermissionError-safe inspection of all 4 default IDE plugin directories."""
+    raw_home = home_dir if home_dir is not None else Path.home()
+    eff_home = Path(raw_home).expanduser()
+    try:
+        eff_home = eff_home.resolve()
+    except OSError:
+        pass
+
+    def _safe_file(p: Path) -> bool:
+        try:
+            return p.is_file() and not p.is_symlink()
+        except OSError as exc:
+            if skipped is not None:
+                skipped.append(f"{p} ({type(exc).__name__})")
+            return False
+
+    def _read_stamp_version(p: Path) -> tuple[bool, str | None]:
+        try:
+            if not p.is_file() or p.is_symlink():
+                return False, None
+            raw = p.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            if skipped is not None:
+                skipped.append(f"{p} ({type(exc).__name__})")
+            return False, None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return True, None
+        if isinstance(data, dict):
+            ver = str(data.get("version") or "").strip()
+            return True, ver or None
+        return True, None
+
+    installed: list[dict[str, Any]] = []
+
+    ag_dir = eff_home / ".gemini" / "config" / "plugins" / "eos"
+    ag_manifest = ag_dir / "plugin.json"
+    has_ag_manifest, ag_ver = _read_stamp_version(ag_manifest)
+    if has_ag_manifest:
+        installed.append(
+            {
+                "target": "antigravity",
+                "path": str(ag_manifest),
+                "install_dir": str(ag_dir),
+                "version": ag_ver,
+                "legacy_unstamped": ag_ver is None,
+            }
+        )
+    elif _safe_file(ag_dir / "mcp_config.json") and _safe_file(ag_dir / "skills" / "eos-workflow" / "SKILL.md"):
+        installed.append(
+            {
+                "target": "antigravity",
+                "path": str(ag_dir),
+                "install_dir": str(ag_dir),
+                "version": None,
+                "legacy_unstamped": True,
+            }
+        )
+
+    for target, rel_dir in (("claude", ".claude"), ("cursor", ".cursor"), ("codex", ".codex")):
+        prefix = eff_home / rel_dir
+        stamp = prefix / ".eos-plugin.json"
+        has_stamp, ver = _read_stamp_version(stamp)
+        if has_stamp:
+            installed.append(
+                {
+                    "target": target,
+                    "path": str(stamp),
+                    "install_dir": str(prefix),
+                    "version": ver,
+                    "legacy_unstamped": ver is None,
+                }
+            )
+            continue
+        has_skill = _safe_file(prefix / "skills" / "eos-workflow" / "SKILL.md")
+        has_mcp = _safe_file(prefix / "eos-mcp.snippet.json") or (
+            target == "codex" and _safe_file(prefix / "eos-mcp.snippet.toml")
+        )
+        if has_skill and has_mcp:
+            installed.append(
+                {
+                    "target": target,
+                    "path": str(prefix),
+                    "install_dir": str(prefix),
+                    "version": None,
+                    "legacy_unstamped": True,
+                }
+            )
+
+    return installed
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -413,6 +511,7 @@ def run_doctor(
     clean_junk: bool = False,
     from_version: str | None = None,
     global_home: Path | None = None,
+    home_dir: Path | None = None,
     trusted_manifest_path: Path | None = None,
     epic_mod: Any | None = None,
 ) -> dict[str, Any]:
@@ -468,10 +567,11 @@ def run_doctor(
         )
 
     # 2. Repo & global rule files (DOC-02 & DOC-03)
+    eff_global_home = home_dir if home_dir is not None else global_home
     lint_report = eos_rules_lint.lint_repo_rules(
         root,
         include_global=include_global,
-        global_home=global_home,
+        global_home=eff_global_home,
     )
     for f in lint_report.get("findings") or []:
         sev = str(f.get("severity") or "info")
@@ -508,7 +608,7 @@ def run_doctor(
     # Check accessible global IDE rule files for stale EOS version strings (never crashes on PermissionError)
     skipped_global: list[str] = list(lint_report.get("skipped_global_paths") or [])
     if include_global:
-        global_files = eos_rules_lint._discover_global_rule_files(global_home)
+        global_files = eos_rules_lint._discover_global_rule_files(eff_global_home)
         for gf in global_files:
             # Only inspect global rule files that mention EOS
             try:
@@ -935,6 +1035,35 @@ def run_doctor(
         except Exception:  # noqa: BLE001
             pass
 
+    # 9. Multi-IDE EOS plugin staleness check (DOC-10)
+    if include_global:
+        installed_plugins = _scan_installed_ide_plugins(eff_global_home, skipped=skipped_global)
+        stale_plugins = [p for p in installed_plugins if p.get("version") != EOS_VERSION]
+        if stale_plugins:
+            desc_parts: list[str] = []
+            for p in stale_plugins:
+                pver = p.get("version")
+                if pver:
+                    desc_parts.append(f"{p['target']} (installed v{pver}, expected v{EOS_VERSION})")
+                else:
+                    desc_parts.append(f"{p['target']} (un-stamped legacy, expected v{EOS_VERSION})")
+            _add(
+                code="DOC-10",
+                category="stale_ide_plugin",
+                severity="warning",
+                path=", ".join(p["path"] for p in stale_plugins),
+                summary=(
+                    f"{len(stale_plugins)} installed EOS IDE plugin(s) differ from EOS v{EOS_VERSION} "
+                    f"or lack a version stamp: {', '.join(desc_parts)}."
+                ),
+                recommendation=(
+                    "Run `python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade` "
+                    "(or `python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins`) "
+                    "to refresh all installed IDE plugins."
+                ),
+                details={"expected_version": EOS_VERSION, "stale_plugins": stale_plugins},
+            )
+
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
     actionable_count = len(errors) + len(warnings)
@@ -968,6 +1097,7 @@ def check_post_upgrade_notice(
     *,
     auto_ack_if_clean: bool = True,
     global_home: Path | None = None,
+    home_dir: Path | None = None,
     trusted_manifest_path: Path | None = None,
 ) -> dict[str, Any] | None:
     """Return a concise post-upgrade notice dict if EOS upgraded on this machine and hygiene drift exists.
@@ -989,6 +1119,7 @@ def check_post_upgrade_notice(
         include_global=True,
         check_epics=False,
         global_home=global_home,
+        home_dir=home_dir,
         trusted_manifest_path=trusted_manifest_path,
     )
     actionable = int(report["counts"]["actionable"])
