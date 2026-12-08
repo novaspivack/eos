@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: f1a4f05dac36a234f159911a222d5c916376b4aac5b6c78d151bc095e9bc3ad1 -->
-# EOS 快速开始（2 分钟上手 — `v1.3.1`）
+<!-- eos-i18n-source-sha256: 78162091a7ae82092d812bd5477aeb917733890ff7ac640f4f8aad6e9966582c -->
+# EOS 快速开始（2 分钟上手 — `v1.3.2`）
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -61,6 +61,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | 入门安装（`--with-starter`） | 完整 EOS 运行时 + 包含 4 张卡片的新手示例 Epic（`specs/EPIC_000_EOS`）与起始 `specs/EOS_HOME.md` | 首次探索或全新的沙盒仓库 |
 | 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM 工作集、形式化证明、发布或运维工作流 |
 | 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.eos/trusted/` + `~/.eos/bin/eos` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
+| PyPI CLI 安装包（`pip install epic-operating-system`） | PATH 上的独立 `eos` 与 `eos-mcp` 命令，配备零信任导入隔离 | 即用型 CLI、MCP 服务器（`uvx` / `eos-mcp`）以及 Hermes / MCP Registry 客户端 |
 | IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`）、按需加载 EOS 工作流技能与精简指引规则 |
 
 ```sh
@@ -259,6 +260,7 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 ```sh
 # 1. 生成用户级 MCP 配置（切勿将 .mcp.json 提交到仓库本地）
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 
@@ -275,9 +277,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `14` 个工具 | 状态查看、就绪队列、卡片读取、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态，以及已脱敏 PII 的 `eos_ops_due`。 |
-| **`cos`** *(默认)* | `27` 个工具 | 在只读基础上增加卡片/缺陷/评论、负责人收件箱指令、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
-| **`full`** | `29` 个工具 | 增加 `eos_claim` 与 `eos_release`；任何配置文件中均绝不通过 MCP 暴露仅限人类的安全逃生通道。 |
+| **`readonly`** | `15` 个工具 | 状态查看、就绪队列、卡片读取、脏工作树 Diff（`eos_get_card_dirty_diff`）、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态，以及已脱敏 PII 的 `eos_ops_due`。 |
+| **`cos`** *(默认)* | `29` 个工具 | 在只读基础上增加卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `31` 个工具 | 增加 `eos_claim` 与 `eos_release`；任何配置文件中均绝不通过 MCP 暴露仅限人类的安全逃生通道。 |
 
 - **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `eos_ops_due` 配合使用。
 
@@ -338,10 +340,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# 声明文件所有权并原子化认领、评论、释放及创建检查点
+# 声明文件所有权并原子化认领、评论、释放、晋升积压项及创建检查点
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
@@ -387,8 +390,9 @@ python3 eos/epic.py board resume --message "Schema approved"
 python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
 python3 eos/epic.py board sync
 
-# 检查卡死锁（只读）或清扫/回收崩溃的锁（干净目录 -> todo，脏工作区 -> blocked）
+# 检查卡死锁（只读）、查看有界脏工作树 Diff，或清扫/回收崩溃的锁
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
 python3 eos/epic.py sentinel check wave-1
@@ -402,11 +406,13 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# 严格 Epic 校验、命令回执、SHA-256 证据新鲜度、回填、外部快照与规则检查器
+# 严格 Epic 校验、回执、证据新鲜度、积压项对账、隐私检查与规则检查器
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
-python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
+python3 eos/epic.py check-privacy --strict
+python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
@@ -438,8 +444,9 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### 原生 MCP 服务器、主协调器与可选模块
 
 ```sh
-# 为 Claude、Antigravity、Cursor、OpenClaw 或 VS Code 打印最小权限 MCP 配置，或启动 stdio 服务
+# 为 Claude、Antigravity、Cursor、Devin、OpenClaw 或 VS Code 打印最小权限 MCP 配置，或启动 stdio 服务
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # 主协调器外环（状态、策略上限、看门狗轮询、怀疑者 QA）

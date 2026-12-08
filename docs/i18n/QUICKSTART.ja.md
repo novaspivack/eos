@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: f1a4f05dac36a234f159911a222d5c916376b4aac5b6c78d151bc095e9bc3ad1 -->
+<!-- eos-i18n-source-sha256: 78162091a7ae82092d812bd5477aeb917733890ff7ac640f4f8aad6e9966582c -->
 
-# EOS クイックスタート（2分で完了 — `v1.3.1`）
+# EOS クイックスタート（2分で完了 — `v1.3.2`）
 
 > [!TIP]
 > **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -62,6 +62,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | スターターインストール（`--with-starter`） | 完全な EOS ランタイム + 4 枚のサンプル導入エピック（`specs/EPIC_000_EOS`）およびスターター `specs/EOS_HOME.md` | 初回の探索や新規のサンドボックスリポジトリ |
 | ドメインモジュール（`--with-module <name>`） | 複数指定可能なオプトインモジュール：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 研究、GitHub Issues/PR 同期、Jira/Linear/Trello/Notion/CRM ワーキングセット、証明、リリース、運用などの特化ワークフロー |
 | グローバルトラスト CLI（`scripts/install_global.py`） | 読み取り専用 `~/.eos/trusted/` + `~/.eos/bin/eos` ランチャー | マルチリポジトリ・ポートフォリオモードおよび外部リポジトリのゼロトラスト検証 |
+| PyPI CLI パッケージ（`pip install epic-operating-system`） | ゼロトラスト・インポート分離を備えた `PATH` 上のスタンドアロン `eos` および `eos-mcp` コマンド | 即座に使える CLI、MCP サーバー（`uvx` / `eos-mcp`）、Hermes / MCP レジストリクライアント |
 | IDE プラグインバンドル（`scripts/install_plugin.py`） | Antigravity プラグイン（`~/.gemini/config/plugins/eos/`）または Claude/Cursor/Codex スニペット（`--target all --upgrade` で導入済み IDE を一括更新） | 1 コマンド MCP（`cos`）、オンデマンド EOS ワークフロースキル＆軽量ポインタルール |
 
 ```sh
@@ -260,6 +261,7 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 ```sh
 # 1. ユーザーレベルの MCP 設定を生成（リポジトリローカルの .mcp.json は絶対にコミットしないこと）
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 
@@ -276,9 +278,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP プロファイル | ツール数 | 機能と安全境界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `14` ツール | ステータス、着手可能キュー、カード読み取り、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`。 |
-| **`cos`** *（デフォルト）* | `27` ツール | カード／バグ／コメント追加、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
-| **`full`** | `29` ツール | `eos_claim` と `eos_release` を追加。人間専用の安全回避操作はいかなるプロファイルでも MCP 上に一切出現しません。 |
+| **`readonly`** | `15` ツール | ステータス、着手可能キュー、カード読み取り、ダーティ worktree 差分（`eos_get_card_dirty_diff`）、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`。 |
+| **`cos`** *（デフォルト）* | `29` ツール | カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
+| **`full`** | `31` ツール | `eos_claim` と `eos_release` を追加。人間専用の安全回避操作はいかなるプロファイルでも MCP 上に一切出現しません。 |
 
 - **リアルタイムアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** をクリックすると、新規判断依頼、センチネル、一時停止、100% エピック完了時にブラウザデスクトップ通知を受け取れます。OpenClaw のチャットリレー（Telegram、WhatsApp、Slack、Discord）や定期メールダイジェストと `cos_daily_briefing`・`eos_ops_due` を組み合わせることもできます。
 
@@ -339,10 +341,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# ファイル所有権宣言付きのアトミッククレーム、コメント、リリース、チェックポイント
+# ファイル所有権宣言付きのアトミッククレーム、コメント、リリース、バックログ昇格、チェックポイント
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
@@ -388,8 +391,9 @@ python3 eos/epic.py board resume --message "Schema approved"
 python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
 python3 eos/epic.py board sync
 
-# 停滞ロック検査（読み取り専用）とクラッシュロックの一掃／回収（clean -> todo, dirty -> blocked）
+# 停滞ロック検査（読み取り専用）、有界ダーティ worktree 差分の確認、またはクラッシュロックの一掃／回収
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
 python3 eos/epic.py sentinel check wave-1
@@ -403,11 +407,13 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# 厳格エピック検証、コマンドレシート、SHA-256 証跡鮮度、バックフィル、外部スナップショット & ルールリンター
+# 厳格エピック検証、レシート、証跡鮮度、バックログ整合性、プライバシーチェック & ルールリンター
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
-python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
+python3 eos/epic.py check-privacy --strict
+python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
@@ -439,8 +445,9 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### ネイティブ MCP サーバー・マスターオーケストレーター・オプションモジュール
 
 ```sh
-# Claude、Antigravity、Cursor、OpenClaw、VS Code 向け最小権限 MCP 設定出力または stdio 起動
+# Claude、Antigravity、Cursor、Devin、OpenClaw、VS Code 向け最小権限 MCP 設定出力または stdio 起動
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # マスターオーケストレーターのアウターループ（ステータス、ポリシー上限、監視ティック、裁定、スケプティック QA）
