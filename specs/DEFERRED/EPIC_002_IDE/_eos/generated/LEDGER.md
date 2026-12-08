@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 7 | 0 | 7 | 14 |
-| **Total** | **0** | **0** | **0** | **0** | **7** | **0** | **7** | **14** |
+| IDE | 0 | 0 | 0 | 0 | 4 | 0 | 10 | 14 |
+| **Total** | **0** | **0** | **0** | **0** | **4** | **0** | **10** | **14** |
 
 ## Spec coverage
 
@@ -32,6 +32,6 @@ _No card cites a spec yet._
 | [IDE-09](../work/IDE-09.md) | Multi-Language Front-Door Docs (README + QUICKSTART in Top Global Developer Languages with SHA-256 Sync Guard) | moved | coordinator | — | — | — | — |
 | [IDE-10](../work/IDE-10.md) | Selective Working-Set Tracker & CRM Bridge (Jira, Linear, Trello, Notion, Salesforce, Generic JSON) with Hard Caps & PII Guard | moved | — | — | — | — | — |
 | [IDE-11](../work/IDE-11.md) | Conversation Forking Safety (Antigravity v2.39.0 /fork): session_id Fencing on Claim/Release & Forked-Worktree Rules | moved | — | — | — | — | — |
-| [IDE-12](../work/IDE-12.md) | Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (Privacy Policy Rules, Pre-Commit/Pre-Push Leak Gate & Dashboard Move-to-Private) | deferred | — | — | — | — | — |
-| [IDE-13](../work/IDE-13.md) | Reclaimed Card Dirty Worktree Diff Viewer (Live Bounded Secret-Redacted Diff Panel in Dashboard, CLI & MCP) | deferred | — | — | — | — | — |
-| [IDE-14](../work/IDE-14.md) | First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --client devin MCP Preset, Playbook/Hooks Recipe, Bidirectional Dispatch & Cross-Agent Zero-Collision Demo) | deferred | — | — | — | — | — |
+| [IDE-12](../work/IDE-12.md) | Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (Privacy Policy Rules, Pre-Commit/Pre-Push Leak Gate & Dashboard Move-to-Private) | moved | — | — | — | — | — |
+| [IDE-13](../work/IDE-13.md) | Reclaimed Card Dirty Worktree Diff Viewer (Live Bounded Secret-Redacted Diff Panel in Dashboard, CLI & MCP) | moved | — | — | — | — | — |
+| [IDE-14](../work/IDE-14.md) | First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --client devin MCP Preset, Playbook/Hooks Recipe, Bidirectional Dispatch & Cross-Agent Zero-Collision Demo) | moved | — | — | — | — | — |

@@ -4,7 +4,8 @@ title: "Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (Pr
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_020_GRD/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -54,6 +55,7 @@ Prevent agents and humans from ever accidentally staging, committing, or pushing
 ## History
 
 - 2026-12-08 13:34 ET — created (deferred) per owner request during EOS `v1.3.1` marketplace rollout.
+- 2026-12-08 17:09 ET — status deferred → moved. Promoted into EPIC_020_GRD/S1-01 (EOS v1.4.0)
 
 ## Remaining
 

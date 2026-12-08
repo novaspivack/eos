@@ -4,7 +4,8 @@ title: "Reclaimed Card Dirty Worktree Diff Viewer (Live Bounded Secret-Redacted 
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_020_GRD/S1-02"
 owner: null
 depends_on: []
 decisions: []
@@ -61,6 +62,7 @@ Close the reviewer triage loop when a stalled or dead worker's card is reclaimed
 ## History
 
 - 2026-12-08 17:01 ET — created (deferred, tagged `next-release`) following community feedback on dirty-reclaim triage UX.
+- 2026-12-08 17:10 ET — status deferred → moved. Promoted into EPIC_020_GRD/S1-02 (EOS v1.4.0)
 
 ## Remaining
 

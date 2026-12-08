@@ -4,7 +4,8 @@ title: "First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --cli
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_020_GRD/S1-03"
 owner: null
 depends_on: []
 decisions: []
@@ -55,6 +56,7 @@ Ship turnkey, zero-collision **EOS + Cognition Devin** integration across **Devi
 ## History
 
 - 2026-12-08 17:03 ET — created (deferred, tagged `next-release`) consolidating first-class Devin sandbox detection, `--client devin` MCP preset, Playbook/Hooks/dispatch recipe, and cross-agent zero-collision demo.
+- 2026-12-08 17:10 ET — status deferred → moved. Promoted into EPIC_020_GRD/S1-03 (EOS v1.4.0)
 
 ## Remaining
 

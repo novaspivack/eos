@@ -4,9 +4,9 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-- _None — all 19 roadmap epics (`EPIC_001_EOS`..`EPIC_019_TRK`) are complete and shipped (**EOS `v1.3.1`**)._
+1. **`specs/EPIC_020_GRD`** ([020_000_GRD_MASTER_ORCHESTRATION.md](EPIC_020_GRD/020_000_GRD_MASTER_ORCHESTRATION.md), 0/7 done) — *EOS `v1.4.0`: Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (`S1-01` / `IDE-12`), Reclaimed Card Dirty Worktree Diff Viewer across Dashboard/CLI/MCP (`S1-02` / `IDE-13`), First-Class Cognition Devin Integration (`S1-03` / `IDE-14`), Dashboard UI + 14-language i18n (`S2-01`), 2 new zero-`sorry` Lean 4 proof modules + AST ratchets + chaos fuzzing (`S2-02`), and canonical + 8-language `v1.4.0` release (`S3-01`..`S3-02`)*.
 
-**Next authorized action:** Await next feature wave or deferred-ideas promotion (`specs/DEFERRED/EPIC_002_IDE/`).
+**Next authorized action:** Execute `EPIC_020_GRD` Wave 1 (`S1-01`, `S1-02`, `S1-03` — 3 parallel workers) when ready.
 
 **Shipped Baseline:** **EOS `v1.3.1`** (`19/19` roadmap epics complete, **Official PyPI Package `epic-operating-system` (`eos` / `eos-mcp`) + Official MCP Registry PyPI `server.json` + Portable Agent Plugins v1.0.0 `plugins/agent-plugin/` + strict Antigravity Marketplace bundle**, **Selective Tracker & CRM Working-Set Bridge** `modules/trackers/` for Jira/Linear/Trello/Notion/Salesforce/Generic JSON, **Conversation Forking Safety** `ForkedSessionError`, **Transcript Retry-Loop Stall Detection** `reclaim.retry_loop_threshold`, **6-Ecosystem Marketplace Plugin Wrappers + Antigravity `PreInvocation` Automatic Live Directive Push Hook + race-free `board ack --up-to`**, **8-language flag-switcher front-door docs** `README.md` + `QUICKSTART.md` under `docs/i18n/` + **14-language Dashboard UI** with permanent dynamic all-language CI ratchet, **14 Lean 4 modules / 107 public `decide` theorems**, **4 TLA+ models / 8 Fixed+Buggy configs**, `7` official optional modules, **26 handbooks**, `43` FAQs, and `CLA.md` dual-licensing).
 
