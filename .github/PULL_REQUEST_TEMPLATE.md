@@ -11,7 +11,7 @@
 
 ## Contributor License Agreement (CLA) / Dual-License Grant
 
-- [ ] **Contribution Grant:** I confirm that this contribution is my original work (or I have rights to submit it) and that by submitting this pull request I grant copyright and patent rights under **both** `AGPL-3.0` and commercial dual-licensing terms to Nova Spivack as described in [`CONTRIBUTING.md`](https://github.com/novaspivack/eos/blob/main/CONTRIBUTING.md).
+- [ ] **CLA Agreement (Required):** I have read and agree to the **[EOS Contributor License Agreement (`CLA.md`)](https://github.com/novaspivack/eos/blob/main/CLA.md)** (and [`CONTRIBUTING.md`](https://github.com/novaspivack/eos/blob/main/CONTRIBUTING.md)). I confirm this contribution is my original work (or I have authority to submit it) and grant perpetual, worldwide, irrevocable, royalty-free copyright and patent rights under **both** `AGPL-3.0` and commercial dual-licensing terms to Nova Spivack while retaining copyright to my contribution.
 
 ## Verification Checklist
 

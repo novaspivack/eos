@@ -144,8 +144,11 @@ python3 eos/epic.py new S1-01 --epic specs/EPIC_001_DEM --title "Define acceptan
 If you plan to inspect third-party repositories or join a multi-user Metaswarm, install EOS's read-only (`0444`) Global Trusted CLI once from the official `novaspivack/eos` checkout. Running `~/.eos/bin/eos` avoids executing untrusted Python inside an unverified checkout ([Security Model](../SECURITY.md)).
 
 ```sh
-# Install ~/.eos/bin/eos and optional global safety rule
+# Install ~/.eos/bin/eos and optional global safety rule (also audits stale global IDE rules/plugins on --upgrade)
 python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+
+# Optional: install the official EOS Antigravity plugin or Claude/Cursor/Codex snippets
+python3 scripts/install_plugin.py --target antigravity
 
 # Verify any external repository before opening it in an AI IDE
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
@@ -181,7 +184,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade
 
 ## Optional Modules
 
-Optional domain modules (`theory`, `lean`, `experiments`, `releases`, and `ops`) are **off by default** and never copied during a plain install or upgrade. Enable one only when your repository needs it ([modules/README.md](../modules/README.md)):
+Optional domain modules (`theory`, `lean`, `experiments`, `releases`, `ops`, and `github_bridge`) are **off by default** and never copied during a plain install or upgrade. Enable one only when your repository needs it ([modules/README.md](../modules/README.md)):
 
 ```sh
 # Fresh install with an optional module
@@ -204,6 +207,10 @@ Copy EOS's drop-in validation workflow into your repository so pull requests and
 ```sh
 mkdir -p .github/workflows
 cp /path/to/eos/examples/ci/eos-validate.yml .github/workflows/eos-validate.yml
+
+# Optional: zero-port inbound repository_dispatch webhook intake & GitHub Issues/PR bridge
+cp /path/to/eos/examples/ci/eos-intake.yml .github/workflows/eos-intake.yml
+cp /path/to/eos/examples/ci/eos-github-bridge.yml .github/workflows/eos-github-bridge.yml
 ```
 
 > [!TIP]

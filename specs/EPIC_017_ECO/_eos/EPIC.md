@@ -1,13 +1,13 @@
 ---
 id: EPIC_017_ECO
 title: "EOS v1.2.0 — Universal Ecosystem Bridges (Webhooks/Zapier/IFTTT, IDE Plugins, GitHub Bridge, Mobile Relay, Linear/Jira & OpenResearch)"
-status: active
+status: complete
 scope: "Ship EOS v1.2.0 with zero-dependency Universal Signed Webhooks & GitHub repository_dispatch Intake (Zapier/IFTTT/n8n/Make/Slack/Discord), Official Antigravity & Multi-IDE Plugin bundle, GitHub Issues/PR Two-Way Bridge module, Mobile Approval Relay, Linear/Jira recipes, and OpenResearch (orx) interoperability."
 supersedes: []
 superseded_by: []
 corrects: []
-tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+tracked_by: []
+open_items: []
 created: "2026-12-08"
 ---
 

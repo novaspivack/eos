@@ -360,10 +360,60 @@ def load_webhooks_config(
     }
 
 
-def _classify_disallowed_ip(
+VALID_WEBHOOK_SCHEMES: tuple[str, ...] = ("https", "http", "file", "ftp", "other")
+VALID_WEBHOOK_IP_CLASSES: tuple[str, ...] = (
+    "global_public",
+    "loopback",
+    "private_rfc1918",
+    "link_local_metadata",
+    "multicast",
+    "reserved",
+    "unspecified",
+)
+VALID_WEBHOOK_URL_DECISIONS: tuple[str, ...] = (
+    "allow",
+    "deny_scheme",
+    "deny_credentials",
+    "deny_private_ip",
+)
+
+_IP_CLASS_REASONS: dict[str, str] = {
+    "unspecified": "unspecified address",
+    "loopback": "loopback address",
+    "link_local_metadata": "link-local / metadata address",
+    "private_rfc1918": "private network address",
+    "multicast": "multicast address",
+    "reserved": "reserved address",
+}
+
+
+def evaluate_webhook_url_policy(
+    scheme: str,
+    has_credentials: bool,
+    ip_class: str,
+    allow_private: bool,
+) -> str:
+    """Finite, formally verified webhook SSRF URL decision matrix.
+
+    Auto-exported into ``formal/lean/EOSFormal/WebhookSsrfMatrix.lean`` (140 states).
+    """
+    if scheme not in VALID_WEBHOOK_SCHEMES:
+        raise ValueError(f"Unknown webhook scheme class: {scheme!r}")
+    if ip_class not in VALID_WEBHOOK_IP_CLASSES:
+        raise ValueError(f"Unknown webhook ip_class: {ip_class!r}")
+    if scheme != "https":
+        return "deny_scheme"
+    if has_credentials:
+        return "deny_credentials"
+    if ip_class != "global_public" and not allow_private:
+        return "deny_private_ip"
+    return "allow"
+
+
+def _classify_ip_class(
     ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
-) -> str | None:
-    """Return a human-readable block reason if ``ip_obj`` is non-public/unsafe, else ``None``."""
+) -> str:
+    """Classify ``ip_obj`` (and any embedded IPv4-mapped/6to4/Teredo address) into ``VALID_WEBHOOK_IP_CLASSES``."""
     candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip_obj]
     if isinstance(ip_obj, ipaddress.IPv6Address):
         if ip_obj.ipv4_mapped is not None:
@@ -375,20 +425,30 @@ def _classify_disallowed_ip(
 
     for candidate in candidates:
         if candidate.is_unspecified:
-            return "unspecified address"
+            return "unspecified"
         if candidate.is_loopback:
-            return "loopback address"
+            return "loopback"
         if candidate.is_link_local:
-            return "link-local / metadata address"
+            return "link_local_metadata"
         if candidate.is_private:
-            return "private network address"
+            return "private_rfc1918"
         if candidate.is_multicast:
-            return "multicast address"
+            return "multicast"
         if candidate.is_reserved:
-            return "reserved address"
+            return "reserved"
         if not candidate.is_global:
-            return "non-global address"
-    return None
+            return "reserved"
+    return "global_public"
+
+
+def _classify_disallowed_ip(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> str | None:
+    """Return a human-readable block reason if ``ip_obj`` is non-public/unsafe, else ``None``."""
+    ip_cls = _classify_ip_class(ip_obj)
+    if ip_cls == "global_public":
+        return None
+    return _IP_CLASS_REASONS.get(ip_cls, "non-global address")
 
 
 def _parse_ip_with_optional_scope(raw_host: str) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, str] | None:
@@ -429,10 +489,12 @@ def validate_webhook_url(
 
     parsed = urllib.parse.urlsplit(cleaned)
     scheme = parsed.scheme.lower()
-    if scheme != "https":
+    scheme_cls = scheme if scheme in VALID_WEBHOOK_SCHEMES else "other"
+    has_creds = parsed.username is not None or parsed.password is not None
+    pre_decision = evaluate_webhook_url_policy(scheme_cls, has_creds, "global_public", allow_private)
+    if pre_decision == "deny_scheme":
         raise WebhookSSRFError(f"Webhook URL must use https:// scheme (got {scheme or 'none'}://)")
-
-    if parsed.username is not None or parsed.password is not None:
+    if pre_decision == "deny_credentials":
         raise WebhookValidationError("Webhook URL must not embed username/password credentials")
 
     try:
@@ -451,12 +513,13 @@ def validate_webhook_url(
         ip_obj, scope = parsed_literal
         if scope and not allow_private:
             raise WebhookSSRFError(f"Blocked scoped IPv6 webhook host: {redact_webhook_url(cleaned)}")
-        if not allow_private:
-            reason = _classify_disallowed_ip(ip_obj)
-            if reason is not None:
-                raise WebhookSSRFError(
-                    f"Blocked {reason} in webhook URL ({redact_webhook_url(cleaned)})"
-                )
+        ip_cls = _classify_ip_class(ip_obj)
+        decision = evaluate_webhook_url_policy(scheme_cls, has_creds, ip_cls, allow_private)
+        if decision == "deny_private_ip":
+            reason = _IP_CLASS_REASONS.get(ip_cls, "non-global address")
+            raise WebhookSSRFError(
+                f"Blocked {reason} in webhook URL ({redact_webhook_url(cleaned)})"
+            )
         return cleaned
 
     if not allow_private:
@@ -491,8 +554,10 @@ def validate_webhook_url(
             ip_obj, scope = parsed_resolved
             if scope:
                 raise WebhookSSRFError(f"Blocked scoped IPv6 resolution for webhook host {hostname!r}")
-            reason = _classify_disallowed_ip(ip_obj)
-            if reason is not None:
+            ip_cls = _classify_ip_class(ip_obj)
+            decision = evaluate_webhook_url_policy(scheme_cls, has_creds, ip_cls, allow_private)
+            if decision == "deny_private_ip":
+                reason = _IP_CLASS_REASONS.get(ip_cls, "non-global address")
                 raise WebhookSSRFError(
                     f"Blocked DNS resolution to {reason} for webhook host {hostname!r}"
                 )

@@ -254,6 +254,6 @@ Optional modules keep strict isolation from core EOS (`modules/README.md`, verif
 
 When running hierarchical swarms or sub-Metaswarms, the Master Orchestrator enforces monotonic `Master (~/.eos/master_policy.yaml) -> Parent -> Project` policy inheritance (`escalate_and_wait < decide_and_notify < auto_decide`), verified in `OrchestratorAuthorityMatrix.lean`. Bounded escalation depth and cycle detection guarantee every escalation chain terminates at the Root Human Owner Inbox, while `_HUMAN_ONLY_ESCAPE_NAMES` are unconditionally bypassed and denied at every depth ([Master Orchestrator Handbook](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
-**Related Reading:** See [Architecture & Operating Limits](docs/ARCHITECTURE.md) for concurrency boundaries and [Verification Report](docs/VERIFICATION.md) for all 9 Lean 4 modules (`74` `decide` theorems) and 4 TLA+ models (`8` configs).
+**Related Reading:** See [Architecture & Operating Limits](docs/ARCHITECTURE.md) for concurrency boundaries and [Verification Report](docs/VERIFICATION.md) for all 11 Lean 4 modules (`86` `decide` theorems) and 4 TLA+ models (`8` configs).
 
 [↑ Back to Top](#table-of-contents)

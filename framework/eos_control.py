@@ -2315,20 +2315,30 @@ def _local_grounded_chat(
             }
 
     # --- 8. Grounded Q&A ---
-    if any(k in low for k in ("eos version", "what version", "version of eos")):
+    if any(k in low for k in ("eos version", "what version", "version of eos", "what's new", "whats new")):
         return {
             "provider": "local",
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
-                "Key capabilities in this version: atomic card locking & `owns_paths` guards, **Metaswarms** Cross-Session Presence & Message Board, "
-                "atomic TTL-backed `epic`/`card`/`path` reservations, cross-device `refs/eos/board` sync, Emergency **Pause / Resume**, "
-                "non-destructive rolling board archives (`.eos-board/archive/index.json`), and live Auto-Refresh."
+                "Key capabilities in this version:\n"
+                "- **Core & Metaswarms:** Atomic card locking (`claim`/`release`), `owns_paths` guards, Cross-Session Presence & Message Board (`board post --to-epic`, zero-token `board watch --wake-on-message`), TTL reservations, Emergency Pause/Resume, and rolling board archives.\n"
+                "- **Dashboard & Localization:** 14-language UI with full RTL (`ar`/`he`), Multi-Monitor Pop-Out & Dock-Back Tabs (`BroadcastChannel` sync), Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, and Custom Kanban Streams.\n"
+                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-09`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, and **11 Lean 4 modules (86 zero-`sorry` theorems) + 4 TLA+ models**.\n"
+                "- **Universal Ecosystem Bridges (`v1.2.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify` for Zapier/IFTTT/n8n/Make/Slack/Discord/PagerDuty), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py`), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `14`/`27`/`29` tools across `readonly`/`cos`/`full`)."
             ),
             "proposals": [],
             "writable": writable,
         }
 
-    if any(k in low for k in ("metaswarm", "file lock", "owns_paths", "reservation", "board archive", "how does eos", "where are the archives", "where is the board")):
+    _knowledge_topics = (
+        "metaswarm", "file lock", "owns_paths", "reservation", "board archive", "how does eos",
+        "where are the archives", "where is the board", "webhook", "zapier", "ifttt", "n8n",
+        "slack", "discord", "notify", "plugin", "antigravity", "github bridge", "openresearch",
+        "mcp", "chief of staff", "orchestrator", "skeptic", "verify", "snapshot", "doctor",
+        "language", "rtl", "i18n", "pop out", "pop-out", "formal", "lean", "tla", "budget",
+        "sandbox", "module", "program-lead", "handbook",
+    )
+    if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()
         if any(k in low for k in ("archive", "below the fold", "history", "where")):
             arcs = board.get("archives") or []
@@ -2345,6 +2355,7 @@ def _local_grounded_chat(
                     "- Active messages: `.eos-board/messages.jsonl` (up to 500 live)\n"
                     "- Active reservations: `.eos-board/reservations.json`\n"
                     "- Emergency pause state: `.eos-board/control.json`\n"
+                    "- Local webhooks & log (gitignored `0600`): `.eos-local/webhooks.yaml`, `.eos-local/webhook_log.jsonl`\n"
                     "- **Top-level archive index:** `.eos-board/archive/index.json` → per-epic folders `.eos-board/archive/<epic>/board-NNN.jsonl`\n\n"
                     f"**Archived Chunks ({len(arcs)} · {board.get('archived_messages_count', 0)} total archived msgs):**\n{arc_summary}\n\n"
                     "Agents & humans can inspect archives via `epic.py board archives`, `epic.py board read --archive board-001`, or `epic.py board search \"<query>\"`."
@@ -2352,12 +2363,28 @@ def _local_grounded_chat(
                 "proposals": [],
                 "writable": writable,
             }
-        # Answer conceptual feature questions directly from EOS_ASSISTANT_KNOWLEDGE.md
+        # Answer conceptual feature questions dynamically from EOS_ASSISTANT_KNOWLEDGE.md
         if knowledge:
-            excerpt_lines = [ln for ln in knowledge.splitlines() if ln.strip().startswith(("1.", "2.", "3.", "4.", "5.", "6.", "7.", "- **EOS Version"))][:8]
+            query_terms = [w for w in re.findall(r"[a-z0-9_-]{3,}", low) if w not in {"how", "does", "eos", "the", "and", "for", "with", "what", "about", "can", "use"}]
+            klines = knowledge.splitlines()
+            matched_lines: list[str] = []
+            for idx_ln, ln in enumerate(klines):
+                s = ln.strip()
+                if not s:
+                    continue
+                if query_terms and any(term in s.lower() for term in query_terms):
+                    if s.startswith(("-", "*", "#")) or re.match(r"^\d+\.\s", s):
+                        matched_lines.append(ln)
+                        if len(matched_lines) >= 8:
+                            break
+            if not matched_lines:
+                matched_lines = [
+                    ln for ln in klines
+                    if ln.strip().startswith("- **EOS Version") or re.match(r"^\d+\.\s+\*\*", ln.strip())
+                ][:12]
             return {
                 "provider": "local",
-                "reply": f"**EOS v{EOS_VERSION} Coordination & Metaswarms Guide** (from `EOS_ASSISTANT_KNOWLEDGE.md`):\n\n" + "\n".join(excerpt_lines),
+                "reply": f"**EOS v{EOS_VERSION} Assistant Knowledge** (from `EOS_ASSISTANT_KNOWLEDGE.md`):\n\n" + "\n".join(matched_lines),
                 "proposals": [],
                 "writable": writable,
             }

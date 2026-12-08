@@ -8,12 +8,12 @@ Thank you for contributing to **EOS**! Whether you are fixing a bug, hardening M
 
 EOS is open source under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** (`Copyright (c) 2026 Nova Spivack`), with **commercial dual-licensing rights** retained by Nova Spivack (see [PROVENANCE.md](PROVENANCE.md) and [README.md](README.md#license)).
 
-To keep both AGPL-3.0 open-source freedoms and commercial dual-licensing viable for the project without heavyweight paperwork, EOS uses a lightweight **Contribution Grant** confirmed directly on every pull request:
+To keep both AGPL-3.0 open-source freedoms and commercial dual-licensing viable for the project without heavyweight paperwork, all external contributions are governed by the plain-English **[Contributor License Agreement (`CLA.md`)](CLA.md)**:
 
-- By submitting a pull request to `novaspivack/eos` and checking the CLA / Contribution Grant box in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), you certify that:
-  1. Your contribution is your original work (or you have the necessary rights to submit it).
-  2. You grant Nova Spivack and recipients of EOS a perpetual, worldwide, non-exclusive, royalty-free copyright and patent license to use, modify, distribute, and relicense your contribution under **both** `AGPL-3.0` and commercial dual-licensing terms.
-- You retain copyright ownership of your own contributions.
+- By submitting a pull request to `novaspivack/eos` and checking the CLA / Contribution Grant box in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), you confirm that you have read and agree to **[CLA.md](CLA.md)**:
+  1. Your contribution is your original work (or you have the necessary individual or corporate authority to submit it).
+  2. You grant Nova Spivack and recipients of EOS a perpetual, worldwide, non-exclusive, royalty-free, irrevocable copyright and patent license to use, modify, distribute, and relicense your contribution under **both** `AGPL-3.0` and commercial/proprietary license terms.
+- You retain full copyright ownership of your own contributions.
 
 ---
 

@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **3** | **0** | **0** | **3** | **0** | **0** | **0** | **6** |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **6** | **0** | **0** | **0** | **6** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC | 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC: 3 of 6 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01 |
+| 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC | 017_001_ECO_ECOSYSTEM_BRIDGES_SPEC: 6 of 6 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01 |
 
 ## Cards
 
@@ -33,11 +33,11 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Wire epic.py notify CLI, Event Hooks, MCP eos_notify_status & github_bridge Module Registration | todo | — | core-wiring | — | G2 | S1-01, S1-03 |
-| [S2-02](../work/S2-02.md) | Ecosystem Integration Handbooks & Recipes (Zapier/IFTTT/n8n, Mobile Relay, Linear/Jira, IDE Plugins, GitHub Bridge & OpenResearch) | todo | — | docs-integrations | — | G2 | S1-01, S1-02, S1-03 |
+| [S2-01](../work/S2-01.md) | Wire epic.py notify CLI, Event Hooks, MCP eos_notify_status & github_bridge Module Registration | done | — | core-wiring | — | G2 | S1-01, S1-03 |
+| [S2-02](../work/S2-02.md) | Ecosystem Integration Handbooks & Recipes (Zapier/IFTTT/n8n, Mobile Relay, Linear/Jira, IDE Plugins, GitHub Bridge & OpenResearch) | done | — | docs-integrations | — | G2 | S1-01, S1-02, S1-03 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Full Docs/README Sync (25 Handbooks), Cold Verifier Audit & EOS v1.2.0 Release | todo | — | qa-release | — | G3 | S1-02, S2-01, S2-02 |
+| [S3-01](../work/S3-01.md) | Full Docs/README Sync (25 Handbooks), Cold Verifier Audit & EOS v1.2.0 Release | done | — | qa-release | — | G3 | S1-02, S2-01, S2-02 |

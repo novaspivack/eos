@@ -28,7 +28,7 @@ Follow this exact 4-phase process and **STOP after Phase 2** to get the user's e
 3. Determine whether this is a **new repository** or an **existing repository** by scanning:
    - Existing code, `README.md`, `ROADMAP.md`, `TODO.md`, PRDs, RFCs, ADRs, design docs, and open GitHub Issues (if available)
    - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.gemini/`, `.github/copilot-instructions.md`) and any external memory or task-tracker rules
-4. Check whether any optional zero-dependency EOS domain modules fit the user's repo (`experiments`, `lean`, `ops`, `releases`, `theory`).
+4. Check whether any optional zero-dependency EOS domain modules fit the user's repo (`experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`).
 5. **Check for Rule Conflicts & Setup Issues:** Run EOS's read-only rule-conflict linter (`check-rules --repo .` via the EOS checkout, or `eos/epic.py check-rules` + `eos/epic.py doctor` if EOS is already installed) and semantically compare any existing agent instructions against `EOS_AGENT_RULES.md` to catch contradictions, competing live status trackers, duplicate spec names, or `.gitignore` gaps.
 
 ### Phase 2 — Present Tailored Setup Plan & Ask the User's Approval (STOP HERE)
@@ -37,7 +37,7 @@ Present a concise, plain-English setup plan with clear **recommendations** and a
    - **Plain install** (`install.py --destination .`) — full EOS runtime without sample cards (best for existing repos or when scaffolding real epics right away)
    - **Starter install** (`install.py --destination . --with-starter`) — adds a 4-card onboarding example epic (`specs/EPIC_000_EOS`) + starter `specs/EOS_HOME.md`
    - **Upgrade** (`install.py --destination . --upgrade`) if `eos/` is already installed
-   - Any fitting **optional modules** (`--with-module <name>`), plus whether to install the optional **Global Trusted CLI** (`scripts/install_global.py` → `~/.eos/bin/eos`) for Multi-Repo Portfolio mode and zero-trust verification of external repos
+   - Any fitting **optional modules** (`--with-module <name>`), whether to install the optional **Global Trusted CLI** (`scripts/install_global.py` → `~/.eos/bin/eos`) and **IDE Plugin Bundle** (`scripts/install_plugin.py --target antigravity|claude|cursor|codex`), and whether the user wants to **opt in to read-only upgrade checks** (`updates.check_enabled: true` in `eos/eos_repo_config.yaml` — zero telemetry, strictly off by default unless the user says yes, enabling `eos/epic.py upgrade-check` to notify them when a newer EOS release ships).
 2. **`.gitignore` Additions:** `.eos-site/`, `.eos-chat/`, `.eos-board/`, `.eos-local/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml`.
 3. **Agent Rules Wiring, Conflict Resolution & Reversibility:**
    - Show the short EOS pointer you will merge into `AGENTS.md` / `CLAUDE.md` wrapped in explicit `<!-- eos:start --> ... <!-- eos:end -->` markers (or a standalone `.cursor/rules/eos.mdc` file) — never overwriting the user's existing instructions, so removing EOS later is always clean and reversible.

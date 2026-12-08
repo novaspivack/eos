@@ -23,8 +23,9 @@ A plain EOS install or upgrade never copies optional modules, and default agent 
 | **`releases`** | Your repo cuts versioned releases, enforces pre-release gates, generates changelogs, or tracks incidents and postmortems. | Early prototypes without versioned releases or incident records | [RELEASES_RULES.md](releases/RELEASES_RULES.md) · [Handbook](../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) |
 | **`lean`** | Your repo runs a 5–100+ agent Lean 4 formalization or proof swarm. | Code-only repositories without Lean 4 theorems | [LEAN_RULES.md](lean/LEAN_RULES.md) · [Handbook](../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) |
 | **`ops`** | Your repo runs founder/team CRM, outreach cadences, Chief of Staff overdue radar, or strict PII-commit guards. | Repositories with no outreach or CRM workflows | [OPS_RULES.md](ops/OPS_RULES.md) · [Handbook](../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
+| **`github_bridge`** | Your repo syncs labeled GitHub Issues into EOS cards and posts PR verification receipt summaries. | Repositories not using GitHub Issues or PR summaries | [GITHUB_BRIDGE_RULES.md](github_bridge/GITHUB_BRIDGE_RULES.md) · [Handbook](../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 
-All five official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`, and `ops`) ship in `modules/` and stay dormant until enabled with `--with-module`.
+All six official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`, `ops`, and `github_bridge`) ship in `modules/` and stay dormant until enabled with `--with-module`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -93,6 +94,18 @@ python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
 # List overdue outreach items and scan CRM cards for unredacted PII
 python3 eos/epic.py ops due
 python3 eos/epic.py ops pii-scan --strict
+```
+
+### `github_bridge` — GitHub Issues & PR Two-Way Bridge
+
+- **Offline-deterministic CLI (`epic.py gh`):** Registers `epic.py gh import-issue`, `epic.py gh format-pr-comment`, and `epic.py gh sync-plan` operating strictly on local/stdin JSON payloads (zero network module imports in core).
+- **Idempotency & prompt-injection fencing:** Deduplicates imported GitHub Issues by canonical `html_url` in `external_refs`, marks cards `created_by: external-github-issue` (never auto-approved in `multi_user` mode), and fences untrusted issue text inside `<untrusted_external>`.
+- **GitHub Actions pairing:** Pairs with [examples/ci/eos-github-bridge.yml](../examples/ci/eos-github-bridge.yml) for least-privilege, branch-serialized issue imports and idempotent PR verification comments (`<!-- eos-pr-summary -->`).
+
+```sh
+# Import a GitHub Issue JSON payload idempotently and format a PR verification comment
+python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --from-file issue.json --dry-run
+python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01,S1-02
 ```
 
 [↑ Back to Top](#table-of-contents)

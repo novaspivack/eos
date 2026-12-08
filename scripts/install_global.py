@@ -196,6 +196,46 @@ def install_global_eos(
     return out
 
 
+def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | None = None) -> dict[str, Any]:
+    """Read-only hygiene scan after global install/upgrade: detect stale global IDE rules or Antigravity plugin."""
+    stale_rules: list[dict[str, Any]] = []
+    plugin_upgrade_hint: str | None = None
+    eff_home = (home_dir or Path.home()).expanduser().resolve()
+    try:
+        import eos_doctor
+        import eos_rules_lint
+
+        for gf in eos_rules_lint._discover_global_rule_files(eff_home):
+            try:
+                gtext = gf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if "eos" not in gtext.lower():
+                continue
+            for lineno, stale_v, _excerpt in eos_doctor._find_stale_eos_version_refs(gf, current_version):
+                stale_rules.append({"path": str(gf), "line": lineno, "stale_version": stale_v})
+    except Exception:  # noqa: BLE001
+        pass
+
+    plugin_manifest = eff_home / ".gemini" / "config" / "plugins" / "eos" / "plugin.json"
+    if plugin_manifest.is_file():
+        try:
+            pdata = json.loads(plugin_manifest.read_text(encoding="utf-8"))
+            pver = str(pdata.get("version") or "").strip()
+            if pver and pver != current_version:
+                plugin_upgrade_hint = (
+                    f"Antigravity EOS plugin at {plugin_manifest.parent} is on v{pver} "
+                    f"(expected v{current_version}); run: python3 scripts/install_plugin.py --target antigravity --upgrade"
+                )
+        except (OSError, ValueError):
+            pass
+
+    return {
+        "stale_global_rules": stale_rules,
+        "plugin_upgrade_hint": plugin_upgrade_hint,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--prefix", type=Path, default=None, help="target global EOS prefix (default: ~/.eos)")
@@ -207,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--upgrade", action="store_true", help="update an existing eos-global-safety.md rule file")
     ap.add_argument("--force", action="store_true", help="overwrite an existing eos-global-safety.md rule file")
+    ap.add_argument("--no-global-audit", action="store_true", help="skip read-only stale global IDE rule / plugin check")
     ap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     args = ap.parse_args(argv)
     res = install_global_eos(
@@ -215,8 +256,17 @@ def main(argv: list[str] | None = None) -> int:
         upgrade=args.upgrade,
         force=args.force,
     )
+    audit = (
+        {"stale_global_rules": [], "plugin_upgrade_hint": None}
+        if args.no_global_audit
+        else _audit_global_rules_and_plugins(EOS_VERSION)
+    )
     if args.as_json:
-        print(json.dumps({k: str(v) for k, v in res.items()}, indent=2))
+        payload: dict[str, Any] = {k: str(v) for k, v in res.items()}
+        payload["stale_global_rules"] = audit["stale_global_rules"]
+        if audit["plugin_upgrade_hint"]:
+            payload["plugin_upgrade_hint"] = audit["plugin_upgrade_hint"]
+        print(json.dumps(payload, indent=2))
     else:
         print(f"Installed official EOS v{EOS_VERSION} trusted runtime:")
         print(f"  Launcher:          {res['launcher_path']}")
@@ -224,6 +274,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Official manifest: {res['manifest_path']}")
         if "global_rule_path" in res:
             print(f"  Global agent rule: {res['global_rule_path']}")
+        if audit["stale_global_rules"]:
+            print("\n⚠️  Stale EOS version references detected in global IDE rules:")
+            for hit in audit["stale_global_rules"]:
+                print(
+                    f"  - {hit['path']}:{hit['line']} references older EOS v{hit['stale_version']} "
+                    f"(consider removing hardcoded upper version numbers so global rules stay version-agnostic)"
+                )
+        if audit["plugin_upgrade_hint"]:
+            print(f"\n⚠️  {audit['plugin_upgrade_hint']}")
         print(f'\nAdd `{res["launcher_path"].parent}` to your PATH, then verify external repos safely with:')
         print("  eos verify-repo --strict --repo /path/to/repo")
     return 0

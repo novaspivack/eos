@@ -192,7 +192,9 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "PortfolioHttpGateMatrix.lean",
         "LeanProofAuditMatrix.lean",
         "OrchestratorAuthorityMatrix.lean",
-        "74 public machine-checked `decide` theorems",
+        "WebhookSsrfMatrix.lean",
+        "SkepticDoneGateMatrix.lean",
+        "86 public machine-checked `decide` theorems",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
@@ -337,17 +339,17 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     import eos_config
     import eos_mcp
 
-    # Build full parser with all 5 optional modules enabled so lean/exp/rel/ops subcommands parse too
+    # Build full parser with all 6 optional modules enabled so lean/exp/rel/ops/gh subcommands parse too
     mod_repo = tmp_path / "doc_cli_repo"
     (mod_repo / "eos" / "modules").mkdir(parents=True)
-    for mod in ("theory", "lean", "experiments", "releases", "ops"):
+    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge"):
         shutil.copytree(
             ROOT / "modules" / mod,
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
-        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops]\n",
+        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge]\n",
         encoding="utf-8",
     )
     eos_config.clear_module_hook_cache()
@@ -395,7 +397,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # README readonly MCP profile table must enumerate every read-tier tool (13 total, including eos_ops_due)
+    # README readonly MCP profile table must enumerate every read-tier tool (14 total, including eos_ops_due & eos_notify_status)
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     readonly_row = next(
         (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
@@ -403,6 +405,6 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "README.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 13
+    assert len(read_tools) == 14
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"

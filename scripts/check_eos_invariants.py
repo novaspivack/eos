@@ -914,6 +914,10 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
         REPO_ROOT / "scripts",
         REPO_ROOT / "README.md",
         REPO_ROOT / "QUICKSTART.md",
+        REPO_ROOT / "AGENTS.md",
+        REPO_ROOT / "CLA.md",
+        REPO_ROOT / "CONTRIBUTING.md",
+        REPO_ROOT / "SECURITY.md",
     ]
     skip_exts = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".svg"}
     files: list[pathlib.Path] = []
@@ -969,6 +973,77 @@ def check_formal_sync(errors: list[str]) -> None:
             errors.append(f"Lean table export drift check failed: {(res.stderr or res.stdout).strip()}")
 
 
+def check_v120_bridge_invariants(
+    errors: list[str],
+    *,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """AST & security ratchets for v1.2.0 ecosystem bridges (webhooks SSRF opener & offline github_bridge)."""
+    def _call_name(fn: ast.AST) -> str:
+        parts: list[str] = []
+        cur: ast.AST | None = fn
+        while isinstance(cur, ast.Attribute):
+            parts.append(cur.attr)
+            cur = cur.value
+        if isinstance(cur, ast.Name):
+            parts.append(cur.id)
+        return ".".join(reversed(parts))
+
+    # 1. framework/eos_webhooks.py must NEVER call bare urllib.request.urlopen() directly
+    wh_path = REPO_ROOT / "framework" / "eos_webhooks.py"
+    if wh_path.is_file():
+        tree = _parsed_ast(wh_path, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                dotted = _call_name(node.func)
+                if dotted in ("urllib.request.urlopen", "urlopen"):
+                    errors.append(
+                        f"SSRF ratchet violation: {_rel(wh_path)}:{node.lineno} calls bare "
+                        f"{dotted}() instead of _build_ssrf_safe_opener().open()"
+                    )
+
+    # 2. modules/github_bridge/*.py must stay 100% offline-deterministic (zero network module imports; urllib.parse is string-only)
+    gh_dir = REPO_ROOT / "modules" / "github_bridge"
+    banned_net_roots = frozenset({"http", "socket", "ssl", "requests", "httpx", "aiohttp"})
+    banned_net_full = frozenset({"urllib", "urllib.request", "urllib.error"})
+    if gh_dir.is_dir():
+        for py_file in sorted(gh_dir.rglob("*.py")):
+            tree = _parsed_ast(py_file, ast_cache)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        root_mod = alias.name.split(".", 1)[0]
+                        if root_mod in banned_net_roots or alias.name in banned_net_full:
+                            errors.append(
+                                f"Offline ratchet violation: {_rel(py_file)}:{node.lineno} imports "
+                                f"network module {alias.name!r} inside modules/github_bridge/"
+                            )
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    root_mod = node.module.split(".", 1)[0]
+                    if root_mod in banned_net_roots or node.module in banned_net_full:
+                        errors.append(
+                            f"Offline ratchet violation: {_rel(py_file)}:{node.lineno} imports "
+                            f"network module {node.module!r} inside modules/github_bridge/"
+                        )
+
+    # 3. Never allow any Git-tracked webhooks.yaml (must live strictly in gitignored .eos-local/ or ~/.eos/)
+    ls_proc = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "ls-files"],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    if ls_proc.returncode == 0:
+        for rel_tracked in ls_proc.stdout.splitlines():
+            p_tracked = pathlib.PurePosixPath(rel_tracked.strip())
+            if p_tracked.name == "webhooks.yaml":
+                errors.append(
+                    f"Secret-hygiene ratchet violation: Git-tracked webhook config {rel_tracked!r} "
+                    f"(webhook URLs/secrets must live only in gitignored .eos-local/webhooks.yaml or ~/.eos/webhooks.yaml)"
+                )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -981,6 +1056,7 @@ def main() -> int:
     check_unicode_tags(errors)
     check_core_instruction_isolation(errors)
     check_public_secret_hygiene(errors)
+    check_v120_bridge_invariants(errors, ast_cache=ast_cache)
     check_formal_sync(errors)
     if errors:
         print("EOS invariant check FAILED:", file=sys.stderr)

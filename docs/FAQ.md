@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 36 most common questions about **EOS (Epic Operating System)** — covering collisions, crash recovery, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 40 most common questions about **EOS (Epic Operating System)** — covering collisions, crash recovery, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -47,6 +47,11 @@ Practical, code-grounded answers to the 36 most common questions about **EOS (Ep
   34. [Can I pop out Dashboard tabs onto a second monitor and keep everything synced live?](#34-can-i-pop-out-dashboard-tabs-onto-a-second-monitor-and-keep-everything-synced-live)
   35. [How do `board post --to-epic`, `board watch --wake-on-message`, and `--role program-lead` coordinate live swarms without burning tokens?](#35-how-do-board-post---to-epic-board-watch---wake-on-message-and---role-program-lead-coordinate-live-swarms-without-burning-tokens)
   36. [How do I eliminate terminal permission-prompt fatigue — and how do I connect Grok Bot to my live EOS board?](#36-how-do-i-eliminate-terminal-permission-prompt-fatigue--and-how-do-i-connect-grok-bot-to-my-live-eos-board)
+- **[Ecosystem Bridges, Webhooks, IDE Plugins & OpenResearch](#ecosystem-bridges-webhooks-ide-plugins--openresearch)**
+  37. [Can I connect EOS to Zapier, IFTTT, n8n, Make, Slack, Discord, Linear, Jira, or approve escalations from my phone?](#37-can-i-connect-eos-to-zapier-ifttt-n8n-make-slack-discord-linear-jira-or-approve-escalations-from-my-phone)
+  38. [Is there an official EOS plugin for Antigravity, Claude Code, Cursor, or Codex?](#38-is-there-an-official-eos-plugin-for-antigravity-claude-code-cursor-or-codex)
+  39. [How does two-way GitHub Issues & PR verification receipt sync work?](#39-how-does-two-way-github-issues--pr-verification-receipt-sync-work)
+  40. [How does EOS pair with `alphaXiv/OpenResearch` (`orx`) and scientific research swarms?](#40-how-does-eos-pair-with-alphaxivopenresearch-orx-and-scientific-research-swarms)
 
 ---
 
@@ -235,7 +240,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (74 public zero-sorry, zero-axiom theorems across 9 modules)
+# 3. Lean 4 formal proof sync & build (86 public zero-sorry, zero-axiom theorems across 11 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -634,4 +639,65 @@ Both setups are documented step by step in [Agent Terminal Permissions & Command
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 22 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Ecosystem Bridges, Webhooks, IDE Plugins & OpenResearch
+
+### 37. Can I connect EOS to Zapier, IFTTT, n8n, Make, Slack, Discord, Linear, Jira, or approve escalations from my phone?
+
+**Yes — with zero open laptop ports and zero extra Python dependencies.**
+
+- **Outbound Signed Webhooks (`epic.py notify`):** Put your webhook URLs in strictly gitignored `.eos-local/webhooks.yaml` (mode `0600`) or `~/.eos/webhooks.yaml`. EOS formats payloads natively for `generic`, `zapier`, `ifttt`, `slack`, and `discord`, signs every request with `X-EOS-Signature-256` HMAC-SHA256 when `secret_env` is configured, and enforces a Lean 4–verified SSRF policy (`https://`-only, zero embedded credentials, private/loopback/metadata IPs blocked by default). When no `webhooks.yaml` exists, EOS makes zero network calls.
+- **Inbound Zero-Port Intake (`examples/ci/eos-intake.yml`):** Any automation tool (Zapier, IFTTT, n8n, Make, Stripe, Sentry, Linear, Jira) can trigger GitHub `repository_dispatch` (`event_type: eos-intake`) to create fenced `todo` cards (`<untrusted_external_intake>`, `created_by: external-webhook`), append Owner Inbox notes, or pin `epic.py snapshot` artifacts without ever exposing your laptop to the internet.
+- **Two-Way Mobile Approval Relay:** Pair signed outbound webhooks (`needs_human_decision`, `budget_exceeded`, `paused`) with an OpenClaw Telegram/Slack/WhatsApp relay connected to `~/.eos/bin/eos mcp serve --profile cos` to approve escalations or pause/resume swarms from your phone while keeping Master Policy ceilings intact ([Webhooks & Automation Bridges Handbook](handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)).
+
+```sh
+# Inspect local webhook targets (URLs redacted, zero network calls) and test dry-run
+python3 eos/epic.py notify status
+python3 eos/epic.py notify test --dry-run
+```
+
+---
+
+### 38. Is there an official EOS plugin for Antigravity, Claude Code, Cursor, or Codex?
+
+**Yes — EOS ships an official Antigravity plugin bundle (`plugins/antigravity-eos/`) plus a pure-stdlib multi-IDE installer (`scripts/install_plugin.py`).**
+
+It installs `~/.eos/bin/eos mcp serve --profile cos`, an on-demand `eos-workflow` skill (zero always-on context bloat), and a lean `check-rules --strict`-clean pointer rule without ever clobbering existing IDE settings ([IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)):
+
+```sh
+# Preview or install for Antigravity, Claude Code, Cursor, or Codex
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+```
+
+---
+
+### 39. How does two-way GitHub Issues & PR verification receipt sync work?
+
+Enable the optional zero-dependency `github_bridge` module and copy `examples/ci/eos-github-bridge.yml` into `.github/workflows/`:
+
+- **GitHub Issues → EOS Cards (`epic.py gh import-issue`):** Deterministically converts labeled GitHub Issue JSON into fenced EOS cards (`external_refs`, `<untrusted_external>`) with idempotent deduplication by issue URL so re-labeling updates instead of duplicating.
+- **EOS Receipts → PR Comments (`epic.py gh format-pr-comment`):** Renders an idempotent PR status table (`<!-- eos-pr-summary -->`) citing card statuses, SHA-256 `evidence_hashes`, and attached `epic.py verify` PASS/FAIL exit-code receipts.
+- **Read-Only Sync Plan (`epic.py gh sync-plan`):** Compares GitHub Issues against epic cards (`to_create`, `already_linked`, `closed_in_eos_open_in_gh`, `closed_in_gh_open_in_eos`) without mutating files.
+
+```sh
+# Enable github_bridge on an existing repo
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module github_bridge
+```
+
+See the [IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md).
+
+---
+
+### 40. How does EOS pair with `alphaXiv/OpenResearch` (`orx`) and scientific research swarms?
+
+EOS and `alphaXiv/OpenResearch` (`orx`) sit at clean, complementary layers with zero overlap:
+
+- **`orx` owns** literature search (alphaXiv/bioRxiv/PubMed), local SQL experiment trees, GPU job dispatch (Slurm/K8s/Modal/Ray/HF Jobs), and per-run worktree swarms.
+- **EOS owns** the surrounding Git repository's append-only scientific/architectural rulings (`DECISIONS.md`), SHA-256 evidence & paper-claim freshness (`epic.py snapshot` + `stale --strict`), optional `experiments` / `lean` / `theory` modules, and multi-researcher Metaswarm governance.
+- Register `~/.eos/bin/eos mcp serve --profile cos` alongside `orx` and pin winning `orx` run outputs (`artifacts/*.json`, metrics, plots) via `epic.py snapshot` so any newer experiment run automatically flags dependent paper claims stale ([OpenResearch & Scientific Swarms Handbook](handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 25 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

@@ -3640,34 +3640,42 @@ def _maybe_run_auto_skeptic_on_done(
 
     pol = _eos_orch.effective_policy(repo_root, project_cfg=repo_cfg)
     sk_cfg = pol.get("skeptic") or eos_config.load_skeptic_config(repo_cfg)
-    if not sk_cfg.get("auto_on_done", False):
+    auto_on_done = bool(sk_cfg.get("auto_on_done", False))
+    upstream_locked_set = set(pol.get("upstream_locked_true") or [])
+    upstream_locked = "skeptic.auto_on_done" in upstream_locked_set
+    reopen_cfg = bool(sk_cfg.get("reopen_on_defect", True))
+
+    pre_gate = _eos_orch.evaluate_skeptic_done_gate(
+        auto_on_done, upstream_locked, bool(skip_skeptic), False, reopen_cfg
+    )
+    if pre_gate == "bypass_disabled":
         return None
 
-    if skip_skeptic:
-        upstream_locked = set(pol.get("upstream_locked_true") or [])
-        if "skeptic.auto_on_done" in upstream_locked:
-            # Master/Parent Policy locked auto_on_done: refuse silent bypass and reopen fail-closed.
-            with epic_lock(epic):
-                _set_status_unlocked(
-                    epic,
-                    card_id,
-                    "todo",
-                    note="[Skeptic QA refused --skip-skeptic: skeptic.auto_on_done is locked by Master/Parent Policy]",
-                    clear_agent=True,
-                )
-            raise SkepticQaError(
+    if pre_gate == "deny_skip_locked_reopen":
+        # Master/Parent Policy locked auto_on_done: refuse silent bypass and reopen fail-closed.
+        with epic_lock(epic):
+            _set_status_unlocked(
+                epic,
                 card_id,
-                [
-                    {
-                        "code": "skip_skeptic_denied",
-                        "severity": "high",
-                        "message": (
-                            f"Cannot bypass Skeptic QA on {card_id} via --skip-skeptic: "
-                            "skeptic.auto_on_done is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
-                        ),
-                    }
-                ],
+                "todo",
+                note="[Skeptic QA refused --skip-skeptic: skeptic.auto_on_done is locked by Master/Parent Policy]",
+                clear_agent=True,
             )
+        raise SkepticQaError(
+            card_id,
+            [
+                {
+                    "code": "skip_skeptic_denied",
+                    "severity": "high",
+                    "message": (
+                        f"Cannot bypass Skeptic QA on {card_id} via --skip-skeptic: "
+                        "skeptic.auto_on_done is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
+                    ),
+                }
+            ],
+        )
+
+    if pre_gate == "allow_audited_skip":
         # Repo-level opt-in: allow audited escape but NEVER silently — record a visible comment & stderr warning.
         actor = (skeptic_by or "local-cli").strip() or "local-cli"
         add_card_comment_epic(
@@ -3691,10 +3699,14 @@ def _maybe_run_auto_skeptic_on_done(
         allow_solo=True,
     )
     findings = list(res.get("findings") or [])
-    if not findings:
+    has_defects = bool(findings)
+    post_gate = _eos_orch.evaluate_skeptic_done_gate(
+        auto_on_done, upstream_locked, False, has_defects, bool(res.get("reopened_cards"))
+    )
+    if post_gate == "pass_clean":
         return res
     defects = list(findings[0].get("defects") or [])
-    if res.get("reopened_cards"):
+    if post_gate == "reopen_on_defect":
         raise SkepticQaError(card_id, defects)
     summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in defects)
     print(f"WARN: Skeptic QA flagged {card_id}: {summary}", file=sys.stderr)

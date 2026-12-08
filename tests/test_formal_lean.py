@@ -31,6 +31,7 @@ import eos_mcp  # noqa: E402
 import eos_orchestrator  # noqa: E402
 import eos_site  # noqa: E402
 import eos_trust  # noqa: E402
+import eos_webhooks  # noqa: E402
 import epic  # noqa: E402
 import export_eos_tables_to_lean as exporter  # noqa: E402
 import lean_audit  # noqa: E402
@@ -60,6 +61,8 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "PortfolioHttpGateMatrix",
         "LeanProofAuditMatrix",
         "OrchestratorAuthorityMatrix",
+        "WebhookSsrfMatrix",
+        "SkepticDoneGateMatrix",
     )
     matrix_paths = [LEAN_DIR / "EOSFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -649,3 +652,88 @@ def test_orchestrator_authority_matrix_theorems_and_live_python_parity() -> None
         eos_orchestrator.evaluate_orchestrator_authority_gate(
             "auto_decide", "auto_decide", "auto_decide", "auto_decide", False, "bot", False, True
         )
+
+
+def test_webhook_ssrf_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "WebhookSsrfMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "non_https_scheme_always_denied",
+        "embedded_credentials_always_denied",
+        "non_public_ip_denied_by_default",
+        "allow_implies_https_no_creds_and_safe_ip",
+        "https_public_no_creds_always_allowed",
+        "link_local_metadata_never_allowed_by_default",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*WebhookScheme\.(\w+),\s*(true|false),\s*IpClass\.(\w+),\s*(true|false)\s*=>\s*WebhookUrlDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(eos_webhooks.VALID_WEBHOOK_SCHEMES)
+        * 2
+        * len(eos_webhooks.VALID_WEBHOOK_IP_CLASSES)
+        * 2
+    )
+    assert len(arms) == expected_count == 140
+
+    parsed = {
+        (s, c == "true", ip, ap == "true"): dec
+        for s, c, ip, ap, dec in arms
+    }
+    for s in eos_webhooks.VALID_WEBHOOK_SCHEMES:
+        for c in (False, True):
+            for ip in eos_webhooks.VALID_WEBHOOK_IP_CLASSES:
+                for ap in (False, True):
+                    expected = eos_webhooks.evaluate_webhook_url_policy(s, c, ip, ap)
+                    assert parsed[(s, c, ip, ap)] == expected
+                    if s != "https":
+                        assert expected == "deny_scheme"
+                    elif c:
+                        assert expected == "deny_credentials"
+                    elif ip != "global_public" and not ap:
+                        assert expected == "deny_private_ip"
+                    else:
+                        assert expected == "allow"
+
+    with pytest.raises(ValueError, match="scheme"):
+        eos_webhooks.evaluate_webhook_url_policy("gopher", False, "global_public", False)
+    with pytest.raises(ValueError, match="ip_class"):
+        eos_webhooks.evaluate_webhook_url_policy("https", False, "bogus_ip", False)
+
+
+def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
+    txt = (LEAN_DIR / "EOSFormal" / "SkepticDoneGateMatrix.lean").read_text(encoding="utf-8")
+
+    required_theorems = (
+        "disabled_bypasses",
+        "upstream_locked_blocks_skip",
+        "repo_optin_skip_always_audited",
+        "defects_with_reopen_always_reopen",
+        "defects_never_pass_clean",
+        "pass_clean_iff_enabled_unskipped_defect_free",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*SkepticDoneDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == 32
+    parsed = {
+        (a == "true", ul == "true", sk == "true", hd == "true", ro == "true"): dec
+        for a, ul, sk, hd, ro, dec in arms
+    }
+    for a in (False, True):
+        for ul in (False, True):
+            for sk in (False, True):
+                for hd in (False, True):
+                    for ro in (False, True):
+                        expected = eos_orchestrator.evaluate_skeptic_done_gate(a, ul, sk, hd, ro)
+                        assert parsed[(a, ul, sk, hd, ro)] == expected

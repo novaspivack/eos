@@ -348,6 +348,36 @@ def evaluate_orchestrator_authority_gate(
     return "escalate_parent" if leader_type == "agent" else "escalate_root_human"
 
 
+VALID_SKEPTIC_DONE_DECISIONS: tuple[str, ...] = (
+    "bypass_disabled",
+    "allow_audited_skip",
+    "deny_skip_locked_reopen",
+    "pass_clean",
+    "warn_only",
+    "reopen_on_defect",
+)
+
+
+def evaluate_skeptic_done_gate(
+    auto_on_done: bool,
+    upstream_locked: bool,
+    skip_requested: bool,
+    has_defects: bool,
+    reopen_on_defect: bool,
+) -> str:
+    """Finite, formally verified Skeptic QA / anti-fake-done decision matrix.
+
+    Auto-exported into ``formal/lean/EOSFormal/SkepticDoneGateMatrix.lean`` (32 states).
+    """
+    if not auto_on_done:
+        return "bypass_disabled"
+    if skip_requested:
+        return "deny_skip_locked_reopen" if upstream_locked else "allow_audited_skip"
+    if not has_defects:
+        return "pass_clean"
+    return "reopen_on_defect" if reopen_on_defect else "warn_only"
+
+
 def _pos_int(raw: Any, default: int) -> int:
     if raw is None or isinstance(raw, bool):
         return default

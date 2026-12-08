@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.1.0)
+Card: S2-01
+Epic: EPIC_017_ECO
+Agent: wiring-worker
+Git HEAD: 32b2bd751ad2b5f848ca7a6a5c1c11b72fa97d68
+Command: python -m pytest -q tests/test_notify_cli_and_hooks_v120.py tests/test_security_seams.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T06:39:39Z
+Finished (UTC): 2026-12-08T06:39:43Z
+Duration (s): 4.149
+
+--- STDOUT ---
+................                                                         [100%]
+16 passed in 3.85s
+
+--- STDERR ---
+

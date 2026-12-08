@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.1.0`)
+# EOS Quick Start (2 Minutes — `v1.2.0`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 
@@ -49,8 +49,9 @@ Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_
 | :--- | :--- | :--- |
 | Plain install (`--destination <repo>`) | Full EOS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
 | Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
-| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `lean`, `ops`, `releases`, `theory` | Specialized research, proof, release, or CRM workflows |
+| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory` | Specialized research, GitHub Issues/PR sync, proof, release, or CRM workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
+| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex snippets | 1-command MCP (`cos`), on-demand EOS workflow skill & lean pointer rule |
 
 ```sh
 # Plain install — full EOS runtime, no sample epic (recommended for existing repos)
@@ -437,7 +438,11 @@ python3 eos/epic.py orchestrator policy
 python3 eos/epic.py orchestrator tick --json
 python3 eos/epic.py orchestrator skeptic --solo --json
 
-# Optional modules (when enabled via --with-module) & UI highlight decks
+# Optional modules (when enabled via --with-module), signed webhooks, IDE plugins & UI highlight decks
+python3 eos/epic.py notify status
+python3 eos/epic.py notify test --dry-run
+python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
 python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL

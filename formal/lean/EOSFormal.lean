@@ -7,3 +7,5 @@ import EOSFormal.PublicExportFilterMatrix
 import EOSFormal.PortfolioHttpGateMatrix
 import EOSFormal.LeanProofAuditMatrix
 import EOSFormal.OrchestratorAuthorityMatrix
+import EOSFormal.WebhookSsrfMatrix
+import EOSFormal.SkepticDoneGateMatrix

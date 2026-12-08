@@ -70,6 +70,7 @@ EOS layers optional coordination, MCP access, zero-trust verification, and outer
 | **Local MCP Server** | `framework/eos_mcp.py` | Local `stdio` JSON-RPC 2.0 MCP server exposing `readonly`, `cos`, and `full` least-privilege profiles using stdlib + `PyYAML` only. Remote HTTP/SSE MCP transports are intentionally absent. |
 | **Zero-Trust & Community** | `framework/eos_trust.py`, `eos_sandbox.py`, `eos_community.py` | Enforces out-of-repo trusted execution (`~/.eos/trusted/`), repository supply-chain and Lakefile trap scanning, asymmetric OCI container sandboxing for non-leader multi-user joiners, rolling 24h usage quotas, and SSH proof-of-possession community applications. |
 | **Sentinels & Rule Linter** | `framework/eos_sentinel.py`, `eos_rules_lint.py` | Stores crash-safe Swarm Chaining Sentinels in gitignored `.eos-board/sentinels/` and runs read-only 4-layer rule-conflict linting across repo and global rules. |
+| **Signed Outbound Webhooks** | `framework/eos_webhooks.py` | Local-only (`.eos-local/webhooks.yaml` or `~/.eos/webhooks.yaml`, `0600`) stdlib HTTPS webhook engine with Lean 4–verified SSRF URL policy (`WebhookSsrfMatrix.lean`), HMAC-SHA256 signing (`X-EOS-Signature-256`), URL redaction, and zero outbound network calls when unconfigured. |
 
 See [SECURITY.md](../SECURITY.md) for the complete threat model and [docs/VERIFICATION.md](VERIFICATION.md) for the TLA+, Lean 4, AST ratchet, and 6-process simulator results backing these subsystems.
 
@@ -85,7 +86,7 @@ EOS supports two extension mechanisms: modern composable domain modules (`module
 
 Core EOS stays strictly independent of optional domain modules. Static checks (`scripts/check_eos_invariants.py`) enforce zero `framework/ -> modules/` imports and zero cross-module `modules/A -> modules/B` imports:
 
-- **Dormant by default:** Five official modules ship under `modules/` (`theory`, `lean`, `experiments`, `releases`, `ops`) — all off by default until enabled via `scripts/install.py --with-module <name>` ([modules/README.md](../modules/README.md)).
+- **Dormant by default:** Six official modules ship under `modules/` (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`) — all off by default until enabled via `scripts/install.py --with-module <name>` ([modules/README.md](../modules/README.md)).
 - **Isolated hook caching & trusted loading:** Module hooks (`CARD_SCHEMA`, `EXTRA_STAGES`, `validate`, `register_cli`, `card_kg_edges`, `site_snapshot`) are cached by `(resolved_module_dir, name)` for multi-repo isolation. When `EOS_TRUSTED_RUNTIME=1` is set, modules load exclusively from `0444` `~/.eos/trusted/modules/` after SHA-256 verification.
 - **Templates, blueprints & highlight decks:** `framework/eos_blueprints.py` and `framework/eos_showcase.py` provide pure-YAML card templates, atomic multi-card loop blueprints, and optional zero-CDN UI Highlight Decks.
 

@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.2.0 — 2026-12-08
+
+Ships **EOS v1.2.0** — **Universal Ecosystem Bridges**, connecting EOS cleanly to Zapier, IFTTT, n8n, Make, Slack, Discord, Telegram/WhatsApp mobile approval relays, Antigravity/Claude Code/Cursor/Codex IDE bundles, GitHub Issues & PRs, Linear/Jira, and OpenResearch (`orx`) scientific swarms while preserving 100% zero-dependency purity (`Python 3.10+` stdlib + `PyYAML`), offline-first operation, and zero-trust security — plus **2 new zero-`sorry` Lean 4 formal proof modules** (bringing EOS to **11 Lean 4 modules / 86 public `decide` theorems**):
+
+### Added
+- **Universal Signed Outbound Webhooks Engine (`framework/eos_webhooks.py`, `framework/epic.py`, `framework/eos_orchestrator.py`, `framework/eos_mcp.py`):**
+  - Pure stdlib + `PyYAML` outbound webhook engine reading strictly local-only gitignored `.eos-local/webhooks.yaml` (or fallback `~/.eos/webhooks.yaml`, mode `0600`; refuses tracked/symlinked config files and performs **zero outbound network calls** when unconfigured).
+  - Enforces load-bearing `evaluate_webhook_url_policy()` (`https://`-only, zero embedded credentials, literal + DNS IP blocking covering loopback, RFC1918 private, link-local / cloud metadata `169.254/16` & `fe80::/10`, multicast, unspecified, reserved, IPv4-mapped IPv6 `::ffff:127.0.0.1`, 6to4, Teredo, non-canonical IPv4, and `_SSRFGuardedRedirectHandler` unless `allow_private: true`).
+  - Supports HMAC-SHA256 signing (`X-EOS-Signature-256: sha256=<hex>` from `secret_env`), URL path/query token redaction (`redact_webhook_url`), 5 payload formats (`generic`, `zapier`, `ifttt`, `slack`, `discord`), 10 event types (`needs_human_decision`, `budget_exceeded`, `circuit_breaker_tripped`, `paused`, `resumed`, `card_done`, `gate_closed`, `sentinel_ready`, `stale_evidence_detected`, `custom`), bounded timeouts, fail-safe error isolation, and `0600` redacted `.eos-local/webhook_log.jsonl`.
+  - Added CLI commands `epic.py notify status [--repo] [--json]`, `epic.py notify test [--repo] [--target] [--dry-run] [--json]`, and `epic.py notify send --event <EVENT> [--epic] [--card] [--message] [--target] [--dry-run] [--json]`.
+  - Wired non-blocking, fail-safe lifecycle hooks outside all lock contexts on `board pause`, `board resume`, `inbox add`, `sentinel set --status READY`, `CardBudgetExceededError`, and `orchestrator_tick(..., apply=True)` escalations / circuit-breaker trips.
+  - Added read-tier MCP tool `eos_notify_status` (`readonly` 13 -> `14`, `cos` 26 -> `27`, `full` 28 -> `29` tools; zero network calls, zero secret leakage).
+- **Official EOS Antigravity Plugin & Multi-IDE Installer (`plugins/antigravity-eos/`, `scripts/install_plugin.py`):**
+  - Added self-contained official Antigravity plugin bundle (`plugin.json` v1.2.0, inline standalone SVG `assets/logo.svg`, stdio `cos` `mcp_config.json` via `~/.eos/bin/eos`, on-demand `skills/eos-workflow/SKILL.md`, and ultra-lean `check-rules --strict`-clean `rules/AGENTS.md`).
+  - Added pure-stdlib multi-IDE installer `scripts/install_plugin.py --target antigravity|claude|cursor|codex [--prefix] [--dry-run] [--upgrade] [--json]` with non-clobbering install/upgrade semantics and `~/.eos/bin/eos` presence hints.
+- **Inbound GitHub `repository_dispatch` Intake & Optional `github_bridge` Module (`examples/ci/eos-intake.yml`, `examples/ci/eos-github-bridge.yml`, `modules/github_bridge/`, `framework/eos_config.py`, `scripts/install.py`):**
+  - Added zero-open-port `examples/ci/eos-intake.yml` (`repository_dispatch: [eos-intake]`, serialized `concurrency: cancel-in-progress: false`, least-privilege `permissions: { contents: write }`, safe `env:` JSON passing, `<untrusted_external_intake>` prompt-injection fencing with EOS reserved heading neutralization, `mode: card | inbox | snapshot`, `created_by: external-webhook` never auto-approved in `multi_user` mode).
+  - Added 6th official optional zero-dependency module `modules/github_bridge/` (`--with-module github_bridge`, registered in `KNOWN_MODULES` and packaged in `~/.eos/trusted/modules/`), providing 100% offline-deterministic `epic.py gh import-issue` (idempotent dedup by issue URL + `<untrusted_external>` fencing), `epic.py gh format-pr-comment` (status, SHA-256 `evidence_hashes`, and `epic.py verify` receipts with `<!-- eos-pr-summary -->`), `epic.py gh sync-plan` (4-bucket read-only diff), `validate`, and `site_snapshot`.
+  - Added copy-pasteable `examples/ci/eos-github-bridge.yml` with job-scoped concurrency (branch-serialized `issue-bridge`, per-PR `pr-summary`), job-scoped least-privilege permissions (`pr-summary` has `contents: read` + `pull-requests: write`), and `github-actions[bot]` comment ownership filtering.
+- **Formal Verification Expansion, AST Ratchets & Doctor `DOC-09` (`formal/lean/`, `scripts/export_eos_tables_to_lean.py`, `scripts/check_eos_invariants.py`, `framework/eos_doctor.py`, `scripts/install_global.py`):**
+  - Added **2 new auto-exported Lean 4 formal proof modules** (`0 sorry`, `0 axiom`, `lake build` 26 jobs), raising EOS to **11 Lean 4 modules / 86 public machine-checked `decide` theorems**:
+    - `formal/lean/EOSFormal/WebhookSsrfMatrix.lean` (`140` states, `6` `decide` theorems over live `eos_webhooks.evaluate_webhook_url_policy`).
+    - `formal/lean/EOSFormal/SkepticDoneGateMatrix.lean` (`32` states, `6` `decide` theorems over live `eos_orchestrator.evaluate_skeptic_done_gate`, formally proving `--skip-skeptic` Master-Policy locking and defect reopen invariants).
+  - Added 3 new AST & secret-hygiene CI ratchets in `scripts/check_eos_invariants.py` (banning bare `urllib.request.urlopen()` in `eos_webhooks.py`, banning network module imports inside `modules/github_bridge/`, and banning any Git-tracked `webhooks.yaml`).
+  - Added `DOC-09` in `framework/eos_doctor.py` flagging any Git-tracked `webhooks.yaml` (`error`) or loose `.eos-local/webhooks.yaml` permissions (`> 0600`, `warning`).
+  - Added automatic read-only global IDE rule & Antigravity plugin version audit to `scripts/install_global.py` so stale global rule pins and outdated plugin copies are flagged automatically on every `--upgrade`.
+- **Dual-Licensing & Contributor License Agreement (`CLA.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `README.md`):**
+  - Preserved `LICENSE` as verbatim GNU AGPL-3.0 and added plain-English Individual & Corporate `CLA.md` with prominent links in `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md` required CLA checkbox, and `README.md#license`.
+
+### Changed
+- **Portfolio & Snapshot Placeholder Repo Labeling (`framework/eos_site.py`, `framework/streams.py`):** When a repository's `eos_repo_config.yaml` still uses a generic template placeholder `repo_id` (`example-project`, `your-repo`, `my-repo`), Multi-Repo Portfolio mode and Dashboard snapshots automatically display the checkout directory name (e.g., `eos` instead of `example-project`).
+- **Onboarding Upgrade-Check Opt-In & Release Stewardship (`instructions/GET_STARTED_PROMPT.md`, `AGENTS.md`):** `GET_STARTED_PROMPT.md` now offers opting into zero-telemetry read-only `updates.check_enabled: true` (still strictly off by default), `AGENTS.md` codifies EOS's own Lean/TLA+/AST formal verification maintenance rule and standard `Sync Your Fork & Upgrade` release block, and `README.md` adds a `Watch -> Custom -> Releases` + Atom feed callout.
+
+### Documentation
+- **3 New Ecosystem Integration Handbooks (`22 -> 25` handbooks) & Copy-Ready Recipes (`examples/integrations/`):**
+  - `docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md` — Zapier, IFTTT, n8n, Make, Slack, Discord, PagerDuty, Two-Way Mobile Approval Relay (Telegram/Slack/WhatsApp via OpenClaw + MCP + Webhooks), and Linear/Jira bidirectional recipes.
+  - `docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md` — Official Antigravity plugin + Claude Code / Cursor / Codex bundles (`scripts/install_plugin.py`) and GitHub Issues <-> EOS Cards & PR Verification Receipts (`--with-module github_bridge`).
+  - `docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md` — Complementary layer boundary with `alphaXiv/OpenResearch` (`orx`), MCP bridge, `epic.py snapshot` pinning for automated stale-claim detection, and `modules/experiments` + `modules/lean` + `modules/theory` scientific swarms.
+  - Added copy-ready recipes under `examples/integrations/` (`webhooks.example.yaml`, `n8n-eos-linear-sync.json`, `mobile-approval-relay.md`).
+- **Cross-Doc Synchronization:** Updated `README.md`, `QUICKSTART.md`, `docs/handbooks/README.md` (25 handbooks), `docs/FAQ.md` (40 Q&A), `docs/INSTALLATION.md`, `modules/README.md` (6 modules), `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `docs/VERIFICATION.md`.
+
+### Verification
+- Verified `tests/test_webhooks_v120.py`, `tests/test_ide_plugins_v120.py`, `tests/test_github_bridge_and_intake_v120.py`, `tests/test_notify_cli_and_hooks_v120.py`, `tests/test_v120_formal_and_fuzz.py` (`1,670+` chaos-fuzzed adversarial trials + `DOC-09` + global audit + portfolio UX), `tests/test_formal_lean.py` (`11` modules / `86` theorems, `lake build` 26 jobs, `0 sorry`), `scripts/run_tlc.py` (4 TLA+ models / 8 Fixed+Buggy configs PASS), `scripts/check_eos_invariants.py`, `tests/test_readme_and_quickstart.py`, and full `pytest -q`.
+
 ## 1.1.0 — 2026-12-07
 
 Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **14 languages (with full RTL support)**, adds **Multi-Monitor Pop-Out & Dock-Back Tabs** with live cross-window sync, introduces **Direct-to-Live-Swarm Messaging**, **Zero-Token Reactive Wakeup**, and the optional **Interactive Program Orchestrator**, and publishes the **Agent Terminal Permissions & Grok Bot Guide** plus the **Autonomous Bot Fleet & Company Ops Handbook**:
