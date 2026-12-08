@@ -12,3 +12,6 @@ import EOSFormal.SkepticDoneGateMatrix
 import EOSFormal.TrackerImportGateMatrix
 import EOSFormal.ForkedSessionGateMatrix
 import EOSFormal.RetryLoopStallGateMatrix
+import EOSFormal.CardPrivacyGateMatrix
+import EOSFormal.DirtyDiffGateMatrix
+import EOSFormal.BacklogPromotionGateMatrix

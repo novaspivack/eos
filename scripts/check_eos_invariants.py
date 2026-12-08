@@ -1317,6 +1317,246 @@ def check_dashboard_i18n_parity(
                     )
 
 
+_V140_OFFLINE_MODULES: tuple[str, ...] = (
+    "framework/eos_privacy.py",
+    "framework/eos_diff.py",
+    "framework/eos_backlog.py",
+)
+_V140_BANNED_NET_ROOTS: frozenset[str] = frozenset({
+    "urllib",
+    "http",
+    "socket",
+    "ssl",
+    "ftplib",
+    "smtplib",
+    "xmlrpc",
+    "requests",
+    "httpx",
+    "aiohttp",
+})
+_V140_DIFF_HELPER_CALLS: frozenset[str] = frozenset({
+    "collect_card_dirty_diff",
+    "load_reclaim_diff_snapshot",
+    "save_reclaim_diff_snapshot",
+    "format_dirty_diff_text",
+})
+_V140_DEVIN_FORBIDDEN_MARKERS: tuple[str, ...] = (
+    "devin-cloud",
+    "DEVIN_SESSION_ID",
+    "DEVIN_WORKSPACE",
+    "DEVIN_ENV",
+    "COGNITION_DEVIN",
+    "CODESPACES",
+    "CURSOR_AGENT",
+    "GROK_BUILD",
+    "CODEX_SANDBOX",
+    "OPENAI_CODEX",
+    "RAILWAY_ENVIRONMENT",
+    "KUBERNETES_SERVICE_HOST",
+    "REMOTE_CONTAINERS",
+)
+
+
+def _ast_call_target_name(fn: ast.AST) -> str:
+    if isinstance(fn, ast.Name):
+        return fn.id
+    if isinstance(fn, ast.Attribute):
+        return fn.attr
+    return ""
+
+
+def check_v140_zero_network_modules(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce zero network imports in eos_privacy.py, eos_diff.py, and eos_backlog.py."""
+    for rel in _V140_OFFLINE_MODULES:
+        py_file = repo_root / rel
+        if not py_file.is_file():
+            continue
+        tree = _parsed_ast(py_file, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root_mod = alias.name.split(".", 1)[0]
+                    if root_mod in _V140_BANNED_NET_ROOTS:
+                        errors.append(
+                            f"Offline ratchet violation: {rel}:{node.lineno} imports network module {alias.name!r}"
+                        )
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                root_mod = node.module.split(".", 1)[0]
+                if root_mod in _V140_BANNED_NET_ROOTS:
+                    errors.append(
+                        f"Offline ratchet violation: {rel}:{node.lineno} imports network module {node.module!r}"
+                    )
+
+
+def check_v140_diff_leakage_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce that reclaim_card() and static/public exporters never serialize raw diff hunks."""
+    # 1. framework/epic.py::reclaim_card must never embed diff_text/diff_lines or write card files directly.
+    epic_path = repo_root / "framework" / "epic.py"
+    if epic_path.is_file():
+        epic_tree = _parsed_ast(epic_path, ast_cache)
+        for node in epic_tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "reclaim_card":
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        if sub.value in ("diff_text", "diff_lines"):
+                            errors.append(
+                                f"Diff leakage ratchet violation: framework/epic.py:{sub.lineno} "
+                                f"references {sub.value!r} inside reclaim_card()"
+                            )
+                    elif isinstance(sub, ast.Call):
+                        cname = _ast_call_target_name(sub.func)
+                        if cname in ("atomic_write_text", "write_text"):
+                            errors.append(
+                                f"Diff leakage ratchet violation: framework/epic.py:{sub.lineno} "
+                                f"calls {cname}() directly inside reclaim_card()"
+                            )
+                        if cname in ("_set_status_unlocked", "atomic_write_text", "write_text", "post_message"):
+                            for arg_node in [*sub.args, *(kw.value for kw in sub.keywords)]:
+                                for n in ast.walk(arg_node):
+                                    if isinstance(n, ast.Name) and "diff_payload" in n.id:
+                                        errors.append(
+                                            f"Diff leakage ratchet violation: framework/epic.py:{sub.lineno} "
+                                            f"passes {n.id} into {cname}() inside reclaim_card()"
+                                        )
+
+    # 2. framework/eos_community.py must never import eos_diff or touch dirty_diff / diff_text / diff_lines.
+    comm_path = repo_root / "framework" / "eos_community.py"
+    if comm_path.is_file():
+        comm_tree = _parsed_ast(comm_path, ast_cache)
+        for sub in ast.walk(comm_tree):
+            if isinstance(sub, ast.Import):
+                for alias in sub.names:
+                    if alias.name == "eos_diff" or alias.name.endswith(".eos_diff"):
+                        errors.append(
+                            f"Diff leakage ratchet violation: framework/eos_community.py:{sub.lineno} imports {alias.name!r}"
+                        )
+            elif isinstance(sub, ast.ImportFrom) and sub.module and (
+                sub.module == "eos_diff" or sub.module.endswith(".eos_diff")
+            ):
+                errors.append(
+                    f"Diff leakage ratchet violation: framework/eos_community.py:{sub.lineno} imports {sub.module!r}"
+                )
+            elif isinstance(sub, ast.Call):
+                cname = _ast_call_target_name(sub.func)
+                if cname in _V140_DIFF_HELPER_CALLS:
+                    errors.append(
+                        f"Diff leakage ratchet violation: framework/eos_community.py:{sub.lineno} calls {cname}()"
+                    )
+            elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                if sub.value in ("dirty_diff", "diff_text", "diff_lines"):
+                    errors.append(
+                        f"Diff leakage ratchet violation: framework/eos_community.py:{sub.lineno} "
+                        f"embeds {sub.value!r}"
+                    )
+
+    # 3. framework/eos_site.py static build/export/render functions (excluding live HTTP server handlers)
+    #    must never invoke collect_card_dirty_diff or embed dirty_diff / diff_text / diff_lines payloads.
+    site_path = repo_root / "framework" / "eos_site.py"
+    if site_path.is_file():
+        site_tree = _parsed_ast(site_path, ast_cache)
+        for fn in site_tree.body:
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            is_static_export_fn = (
+                fn.name in ("render_site_html", "build_site", "export_public_progress")
+                or fn.name.startswith(("build_", "export_", "render_site"))
+                or "_public_" in fn.name
+            )
+            if not is_static_export_fn:
+                continue
+            for sub in ast.walk(fn):
+                if isinstance(sub, ast.Import):
+                    for alias in sub.names:
+                        if alias.name == "eos_diff" or alias.name.endswith(".eos_diff"):
+                            errors.append(
+                                f"Diff leakage ratchet violation: framework/eos_site.py:{sub.lineno} "
+                                f"imports {alias.name!r} inside static export function {fn.name}()"
+                            )
+                elif isinstance(sub, ast.ImportFrom) and sub.module and (
+                    sub.module == "eos_diff" or sub.module.endswith(".eos_diff")
+                ):
+                    errors.append(
+                        f"Diff leakage ratchet violation: framework/eos_site.py:{sub.lineno} "
+                        f"imports {sub.module!r} inside static export function {fn.name}()"
+                    )
+                elif isinstance(sub, ast.Call):
+                    cname = _ast_call_target_name(sub.func)
+                    if cname in _V140_DIFF_HELPER_CALLS:
+                        errors.append(
+                            f"Diff leakage ratchet violation: framework/eos_site.py:{sub.lineno} "
+                            f"calls {cname}() inside static export function {fn.name}()"
+                        )
+                elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                    if sub.value in ("dirty_diff", "diff_text", "diff_lines"):
+                        errors.append(
+                            f"Diff leakage ratchet violation: framework/eos_site.py:{sub.lineno} "
+                            f"embeds {sub.value!r} inside static export function {fn.name}()"
+                        )
+
+
+def check_v140_devin_anti_spoof_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce that Devin/cloud env hints never appear inside eos_trust.detect_sandbox_environment()."""
+    trust_path = repo_root / "framework" / "eos_trust.py"
+    if not trust_path.is_file():
+        return
+    raw_text = trust_path.read_text(encoding="utf-8")
+    tree = _parsed_ast(trust_path, ast_cache)
+    detect_fn: ast.FunctionDef | None = None
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "detect_sandbox_environment":
+            detect_fn = node
+            break
+    if detect_fn is None:
+        errors.append("Sandbox anti-spoofing ratchet violation: missing detect_sandbox_environment() in framework/eos_trust.py")
+        return
+
+    lines = raw_text.splitlines()
+    start = max(0, detect_fn.lineno - 1)
+    end = detect_fn.end_lineno or len(lines)
+    fn_src = "\n".join(lines[start:end])
+
+    for marker in _V140_DEVIN_FORBIDDEN_MARKERS:
+        if marker == "devin-cloud":
+            if marker in fn_src.lower():
+                errors.append(
+                    f"Sandbox anti-spoofing ratchet violation: {marker!r} found inside "
+                    f"framework/eos_trust.py::detect_sandbox_environment()"
+                )
+        elif marker in fn_src:
+            errors.append(
+                f"Sandbox anti-spoofing ratchet violation: {marker!r} found inside "
+                f"framework/eos_trust.py::detect_sandbox_environment()"
+            )
+
+    for sub in ast.walk(detect_fn):
+        if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name):
+            if sub.value.id == "os" and sub.attr in ("environ", "getenv"):
+                errors.append(
+                    f"Sandbox anti-spoofing ratchet violation: framework/eos_trust.py:{sub.lineno} "
+                    f"reads os.{sub.attr} inside detect_sandbox_environment()"
+                )
+        elif isinstance(sub, ast.Name) and sub.id in ("environ", "getenv"):
+            errors.append(
+                f"Sandbox anti-spoofing ratchet violation: framework/eos_trust.py:{sub.lineno} "
+                f"references {sub.id!r} inside detect_sandbox_environment()"
+            )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -1331,6 +1571,9 @@ def main() -> int:
     check_public_secret_hygiene(errors)
     check_v120_bridge_invariants(errors, ast_cache=ast_cache)
     check_v130_trackers_invariants(errors, ast_cache=ast_cache)
+    check_v140_zero_network_modules(errors, ast_cache=ast_cache)
+    check_v140_diff_leakage_ratchets(errors, ast_cache=ast_cache)
+    check_v140_devin_anti_spoof_ratchet(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
