@@ -3583,6 +3583,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["claimed_session_id"] = eff_sid
         elif clear_claimed_session:
             updates["claimed_session_id"] = None
+            updates["session_id"] = None
         if chat_title and chat_title.strip():
             updates["chat_title"] = chat_title.strip()
     if started and not DATE_RE.match(started):

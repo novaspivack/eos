@@ -329,11 +329,24 @@ def fence_external_item(
     max_chars: int = MAX_THIN_CARD_CHARS,
 ) -> str:
     """Render sanitized external item inside ``<untrusted_external>`` strictly ``<= max_chars``."""
-    safe_provider = _escape_xml_attr(sanitize_external_text(provider).strip().lower() or "generic")
-    safe_id = " ".join(sanitize_external_text(external_id).splitlines()).strip() or "unknown"
-    safe_title = " ".join(sanitize_external_text(title).splitlines()).strip()
-    safe_status = " ".join(sanitize_external_text(external_status).splitlines()).strip() or "open"
-    safe_url = _normalize_url(external_url) or sanitize_external_text(external_url).strip()
+    safe_provider = _escape_xml_attr(sanitize_external_text(provider).strip().lower() or "generic")[:64]
+    safe_id = _truncate_clean(
+        " ".join(sanitize_external_text(external_id).splitlines()).strip() or "unknown",
+        256,
+        suffix="...",
+    )
+    safe_title = _truncate_clean(
+        " ".join(sanitize_external_text(title).splitlines()).strip(),
+        512,
+        suffix="...",
+    )
+    safe_status = _truncate_clean(
+        " ".join(sanitize_external_text(external_status).splitlines()).strip() or "open",
+        64,
+        suffix="...",
+    )
+    raw_url = _normalize_url(external_url) or sanitize_external_text(external_url).strip()
+    safe_url = _truncate_clean(raw_url, 1024, suffix="...")
     safe_desc = _neutralize_eos_headings(sanitize_external_text(description)).strip()
 
     intro = (
@@ -350,6 +363,16 @@ def fence_external_item(
     ]
     header = intro + open_tag + "\n".join(meta_lines)
     close_tag = "\n</untrusted_external>"
+
+    # Ensure prefix (intro + open_tag) + close_tag itself never exceeds max_chars.
+    if len(intro + open_tag) + len(close_tag) > max_chars:
+        compact_open = f'<untrusted_external source="tracker-{safe_provider}">\n'
+        if len(intro + compact_open) + len(close_tag) <= max_chars:
+            open_tag = compact_open
+        else:
+            intro = ""
+            open_tag = "<untrusted_external>\n"
+        header = intro + open_tag + "\n".join(meta_lines)
 
     if not safe_desc:
         rendered = header + close_tag
@@ -372,7 +395,11 @@ def fence_external_item(
         avail_body,
         suffix="\n...[truncated to thin-card 4096-char cap]",
     )
-    return header + body_sep + clipped_body + close_tag
+    rendered = header + body_sep + clipped_body + close_tag
+    if len(rendered) > max_chars:
+        avail_total = max(0, max_chars - len(intro + open_tag) - len(close_tag))
+        rendered = intro + open_tag + _truncate_clean("\n".join(meta_lines) + body_sep + safe_desc, avail_total, suffix="...") + close_tag
+    return rendered
 
 
 # ---------------------------------------------------------------------------
@@ -444,15 +471,16 @@ def _private_stream_paths(repo_root: Path) -> set[Path]:
 
 
 def _is_epic_private_stream(repo_root: Path, ep: Any) -> bool:
-    """Return True iff target epic is non-tracked AND (gitignored OR configured as private stream)."""
+    """Return True iff target epic is untracked and gitignored (fail-closed in Git repos)."""
     ep_root = Path(ep.root).resolve()
     ep_work = Path(ep.work).resolve()
     git_root = _git_repo_root(repo_root)
     if git_root is not None:
         if _is_epic_tracked_in_git(git_root, ep_root):
             return False
-        if _is_path_gitignored(git_root, ep_work) or _is_path_gitignored(git_root, ep_root):
-            return True
+        # Fail-closed inside Git repos: raw PII is only permitted on genuinely gitignored paths
+        # so `git add .` can never commit PII and `validate()` stays strictly consistent.
+        return _is_path_gitignored(git_root, ep_work) or _is_path_gitignored(git_root, ep_root)
 
     for priv_p in _private_stream_paths(repo_root):
         if ep_root == priv_p or ep_root.is_relative_to(priv_p):
@@ -1525,8 +1553,13 @@ def export_status(
                 continue
             refs = card.lst("external_refs")
             ptags = _card_provider_tags(card, clean_provider)
+            all_ptags = _card_provider_tags(card)
             created_by = str(card.opt("created_by") or "").strip()
-            if ptags or (refs and (clean_provider == "generic" or created_by == EXTERNAL_SYNC_AUTHOR)):
+            if ptags or (
+                not all_ptags
+                and refs
+                and (clean_provider == "generic" or created_by == EXTERNAL_SYNC_AUTHOR)
+            ):
                 selected_ids.append(cid)
 
     rows: list[dict[str, Any]] = []
@@ -1670,6 +1703,7 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
 
 def _discover_public_epics(repo_root: Path) -> list[Any]:
     root = repo_root.resolve()
+    git_root = _git_repo_root(root)
     priv_paths = _private_stream_paths(root)
     epics: list[Any] = []
     seen: set[Path] = set()
@@ -1678,8 +1712,25 @@ def _discover_public_epics(repo_root: Path) -> list[Any]:
         if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
             resolved = cur.resolve()
             is_priv = any(resolved == p or resolved.is_relative_to(p) for p in priv_paths)
-            parts_low = {part.lower() for part in resolved.parts}
-            if not is_priv and "founder-private" not in parts_low and resolved not in seen:
+            try:
+                rel_parts_low = {part.lower() for part in resolved.relative_to(root).parts}
+            except ValueError:
+                rel_parts_low = set()
+            is_gitignored = (
+                git_root is not None
+                and not _is_epic_tracked_in_git(git_root, resolved)
+                and (
+                    _is_path_gitignored(git_root, resolved)
+                    or _is_path_gitignored(git_root, resolved / "_eos" / "work")
+                )
+            )
+            if (
+                not is_priv
+                and not is_gitignored
+                and "founder-private" not in rel_parts_low
+                and "private" not in rel_parts_low
+                and resolved not in seen
+            ):
                 seen.add(resolved)
                 try:
                     epics.append(epic_mod.load_epic(resolved))

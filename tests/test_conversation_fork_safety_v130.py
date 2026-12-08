@@ -498,3 +498,26 @@ def test_fork_aware_rules_text_and_check_rules_strict() -> None:
     )
     assert report["ok"] is True, report
     assert report["strict_ok"] is True, report
+
+
+def test_sessionless_claim_clears_stale_session_id_from_prior_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: a legacy sessionless claim on a previously session-claimed card must clear stale session_id."""
+    _clean_env(monkeypatch)
+    _repo, ep_dir = _init_repo_with_epic(tmp_path / "repo_stale_sid")
+    ep = epic_mod.load_epic(ep_dir)
+
+    # 1. Agent A claims with sess-OLD and releases back to todo (leaving session_id for historical lookup)
+    epic_mod.claim_card(ep, "S1-01", agent="agent-A", session_id="sess-OLD")
+    epic_mod.release_card(ep, "S1-01", agent="agent-A", status="todo", note="handoff", session_id="sess-OLD")
+
+    # 2. Legacy Agent B claims WITHOUT a session_id — stale session_id must be cleared
+    epic_mod.claim_card(ep, "S1-01", agent="agent-B")
+    card = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    assert card.opt("claimed_session_id") is None
+    assert card.opt("session_id") is None
+
+    # 3. Agent B later re-claims / releases with sess-NEW — must NOT raise false ForkedSessionError
+    epic_mod.claim_card(ep, "S1-01", agent="agent-B", owns_paths=["src/extra.py"], session_id="sess-NEW")
+    epic_mod.release_card(ep, "S1-01", agent="agent-B", status="todo", note="clean release", session_id="sess-NEW")

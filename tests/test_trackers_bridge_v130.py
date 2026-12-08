@@ -578,7 +578,12 @@ def test_pii_and_secret_guard_public_vs_private_stream(tmp_path: Path) -> None:
     assert res_priv["created_count"] == 2
     assert (priv_ep / "_eos" / "work" / "CRM-01.md").is_file()
 
-    # Private stream declared in eos_local_streams.yaml WITH --allow-pii-private succeeds
+    # Non-gitignored private stream declared in eos_local_streams.yaml MUST fail-closed in a Git repo
+    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+        trk_bridge.sync_import(local_cfg_ep, "salesforce", [samples[0]], allow_pii_private=True)
+
+    # Once gitignored, the local private stream succeeds cleanly with --allow-pii-private
+    (repo / ".gitignore").write_text("internal/founder-private/\nlocal_only/\n", encoding="utf-8")
     res_loc = trk_bridge.sync_import(local_cfg_ep, "salesforce", [samples[0]], allow_pii_private=True)
     assert res_loc["created_count"] == 1
 
@@ -735,3 +740,85 @@ def test_hooks_validate_site_snapshot_and_zero_network_ast(tmp_path: Path) -> No
     invariants_mod.check_public_secret_hygiene(inv_errors)
     invariants_mod.check_unicode_tags(inv_errors)
     assert inv_errors == []
+
+
+def test_verifier_g1_regressions_thin_cap_private_snapshot_and_provider_isolation(tmp_path: Path) -> None:
+    # 1. fence_external_item strictly respects MAX_THIN_CARD_CHARS even with oversized id/url
+    huge_id = "EXT-" + ("9" * 3500)
+    huge_url = "https://example.invalid/browse/" + ("a" * 3500)
+    fenced = trk_bridge.fence_external_item(
+        provider="jira",
+        external_id=huge_id,
+        title="Title " + ("T" * 1500),
+        description="Body " + ("B" * 3000),
+        external_url=huge_url,
+        external_status="Open",
+        max_chars=trk_bridge.MAX_THIN_CARD_CHARS,
+    )
+    assert len(fenced) <= trk_bridge.MAX_THIN_CARD_CHARS
+    assert fenced.endswith("</untrusted_external>")
+
+    # 2. Private gitignored stream excluded from public site_snapshot() AND non-gitignored private stream rejected
+    repo, pub_ep = _init_epic_repo(tmp_path, "repo_priv_snap")
+    (repo / ".gitignore").write_text("local_crm/\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-m", "ignore local_crm")
+    priv_ep = repo / "local_crm" / "EPIC_002_CRM"
+    epic_mod.init_epic(priv_ep, "EPIC_002_CRM", "Private CRM", light=True)
+
+    # Import PII into gitignored private stream succeeds...
+    priv_res = trk_bridge.sync_import(
+        priv_ep,
+        "salesforce",
+        {
+            "records": [
+                {
+                    "Id": "006PRIV0001",
+                    "Name": "Secret Enterprise Deal",
+                    "StageName": "Negotiation",
+                    "Description": "Contact secret@enterprise.invalid",
+                }
+            ]
+        },
+        stage="CRM",
+        allow_pii_private=True,
+    )
+    assert priv_res["created_count"] == 1
+
+    # ...and NEVER leaks into public site_snapshot()!
+    snap = trk_hooks.site_snapshot(repo)
+    assert snap["linked_cards"] == 0
+    assert snap["cards"] == []
+    assert "Secret Enterprise Deal" not in json.dumps(snap)
+
+    # Non-gitignored stream listed in eos_local_streams.yaml is still fail-closed against PII in a Git repo
+    unignored_ep = repo / "specs" / "EPIC_003_UNIG"
+    epic_mod.init_epic(unignored_ep, "EPIC_003_UNIG", "Unignored Stream", light=True)
+    (repo / "eos" / "eos_local_streams.yaml").write_text(
+        "streams:\n  - name: unig\n    path: specs/EPIC_003_UNIG\n    private: true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+        trk_bridge.sync_import(
+            unignored_ep,
+            "salesforce",
+            {"records": [{"Id": "006LEAK1", "Name": "Leak", "Description": "ceo@leaked.org"}]},
+            stage="CRM",
+            allow_pii_private=True,
+        )
+
+    # 3. export_status --provider jira does NOT include linear-tagged cards
+    trk_bridge.sync_import(
+        pub_ep,
+        "jira",
+        {"issues": [{"key": "ENG-11", "fields": {"summary": "Jira Only", "status": {"name": "Open"}}}]},
+    )
+    trk_bridge.sync_import(
+        pub_ep,
+        "linear",
+        {"nodes": [{"identifier": "LIN-22", "title": "Linear Only", "state": {"name": "Todo"}, "url": "https://linear.app/acme/issue/LIN-22"}]},
+    )
+    exp_jira = trk_bridge.export_status(pub_ep, "jira")
+    assert [c["external_id"] for c in exp_jira["cards"]] == ["ENG-11"]
+    exp_lin = trk_bridge.export_status(pub_ep, "linear")
+    assert [c["external_id"] for c in exp_lin["cards"]] == ["LIN-22"]
