@@ -146,11 +146,19 @@ def test_zero_machine_local_paths_in_bundle_and_installer():
         ROOT / ".claude-plugin" / "plugin.json",
         ROOT / ".cursor-plugin" / "plugin.json",
         ROOT / "examples" / "integrations" / "hermes-plugin-catalog-eos.yaml",
-        *(p for p in sorted((ROOT / "plugins" / "hermes-eos").rglob("*")) if p.is_file()),
+        *(
+            p
+            for p in sorted((ROOT / "plugins" / "hermes-eos").rglob("*"))
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+        ),
     ]
     files_to_scan = [
         INSTALLER_SCRIPT,
-        *(p for p in sorted(BUNDLE_DIR.rglob("*")) if p.is_file() and "__pycache__" not in p.parts),
+        *(
+            p
+            for p in sorted(BUNDLE_DIR.rglob("*"))
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+        ),
         *extra_marketplace_files,
     ]
     for path in files_to_scan:
