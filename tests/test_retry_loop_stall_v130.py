@@ -455,3 +455,23 @@ def test_sweep_stale_claims_reclaims_live_thrashing_agent_end_to_end(
     assert card_after.status == "todo"
     assert card_after.opt("agent") is None
     assert epic_mod.card_priority(card_after) < 1000
+
+
+def test_is_error_false_with_exit_code_text_does_not_false_positive(tmp_path: Path) -> None:
+    """Regression: a successful tool_result (is_error: false) reading text mentioning exit code 1 must not trigger."""
+    log = tmp_path / "read_log.jsonl"
+    lines = []
+    for i in range(6):
+        lines.append(json.dumps({"type": "tool_use", "id": f"c{i}", "name": "read_file", "input": {"path": "verify.log"}}))
+        lines.append(
+            json.dumps({
+                "type": "tool_result",
+                "tool_use_id": f"c{i}",
+                "is_error": False,
+                "content": "Historical output: Command exited with code 1\nTraceback (most recent call last):",
+            })
+        )
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    res = epic_mod.detect_transcript_retry_loop(log, threshold=5)
+    assert res["detected"] is False
+    assert res["consecutive_failures"] == 0

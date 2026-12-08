@@ -5734,7 +5734,7 @@ def _classify_transcript_result(
         or (exit_val is not None and exit_val != 0)
         or status_str in _RETRY_FAIL_STATUSES
         or bool(err_field_text)
-        or (bool(_RETRY_EXIT_TEXT_RE.search(combined_out)) and exit_val != 0)
+        or (exit_val is None and is_error_val is not False and bool(_RETRY_EXIT_TEXT_RE.search(combined_out)))
         or (exit_val is None and is_error_val is not False and bool(_RETRY_TRACEBACK_RE.search(combined_out)))
     )
     if failed:
@@ -5778,11 +5778,13 @@ def detect_transcript_retry_loop(
         return base
 
     path = Path(transcript_path)
-    if path.suffix.lower() == ".pb" or not path.is_file():
+    if path.suffix.lower() == ".pb":
         return base
 
     tail_limit = int(max_tail_bytes)
     try:
+        if not path.is_file():
+            return base
         with path.open("rb") as fh:
             fh.seek(0, os.SEEK_END)
             size = fh.tell()
