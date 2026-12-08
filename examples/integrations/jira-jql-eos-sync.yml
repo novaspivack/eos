@@ -1,0 +1,97 @@
+# EOS Selective Jira JQL Working-Set Sync Workflow (Copy-Ready Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/jira-jql-eos-sync.yml
+#
+# Prerequisites:
+# 1. Enable the optional `trackers` module in your repository:
+#      python3 /path/to/eos/scripts/install.py --destination . --upgrade --with-module trackers
+# 2. Configure repository secrets:
+#      JIRA_BASE_URL   (e.g., https://your-org.atlassian.net)
+#      JIRA_EMAIL      (service account email)
+#      JIRA_API_TOKEN  (Jira API token)
+# 3. Adjust the JQL query below to select ONLY your active Agent Working Set
+#    (never mirror an entire Jira instance into Git).
+name: EOS Jira JQL Working-Set Sync
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      jql:
+        description: "JQL filter for the active agent working set"
+        required: false
+        default: "labels = eos-ready AND statusCategory != Done ORDER BY priority DESC"
+
+permissions: {}
+
+jobs:
+  jira-working-set-sync:
+    name: Sync JQL working set to EOS and export verification receipts
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-jira-jql-sync-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      JIRA_JQL: ${{ github.event.inputs.jql || 'labels = eos-ready AND statusCategory != Done ORDER BY priority DESC' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade pyyaml
+
+      - name: Fetch JQL-filtered working set (maxResults=25)
+        run: |
+          if [ -z "${JIRA_BASE_URL}" ] || [ -z "${JIRA_EMAIL}" ] || [ -z "${JIRA_API_TOKEN}" ]; then
+            echo "ERROR: JIRA_BASE_URL, JIRA_EMAIL, and JIRA_API_TOKEN secrets are required." >&2
+            exit 1
+          fi
+          curl -sS --fail \
+            -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+            -G "${JIRA_BASE_URL%/}/rest/api/3/search/jql" \
+            --data-urlencode "jql=${JIRA_JQL}" \
+            --data-urlencode "maxResults=25" \
+            --data-urlencode "fields=summary,description,status,priority,labels,issuetype" \
+            -o /tmp/jira-working-set.json
+
+      - name: Preview drift and import thin quarantined EOS cards
+        run: |
+          python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_TRK --from-file /tmp/jira-working-set.json --limit 25 --json
+          python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_TRK --from-file /tmp/jira-working-set.json --limit 25
+
+      - name: Commit and push imported EOS cards
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No EOS card changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -d specs ] && git add -- specs/
+          if git diff --cached --quiet; then
+            echo "No staged EOS changes to commit."
+            exit 0
+          fi
+          git commit -m "eos(trackers): sync Jira JQL working set"
+          git push
+
+      - name: Export compact status and SHA-256 verification receipts
+        run: |
+          python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_TRK >> "${GITHUB_STEP_SUMMARY}"
+          python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_TRK --json > /tmp/jira-status-receipts.json
+          cat /tmp/jira-status-receipts.json

@@ -11,9 +11,11 @@ Run multiple AI coding sessions in parallel on the same repository and epic — 
 5. [Watching Dashboard Board and Presence](#watching-dashboard-board-and-presence)
 6. [Steering Running Swarms Without Breaking Locks](#steering-running-swarms-without-breaking-locks)
 7. [Avoiding Main Branch Commit Collisions](#avoiding-main-branch-commit-collisions)
-8. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
-9. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
-10. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
+8. [Conversation Forking Safety (`/fork` & `ForkedSessionError`)](#conversation-forking-safety-fork--forkedsessionerror)
+9. [Transcript Retry-Loop Stall Detection](#transcript-retry-loop-stall-detection)
+10. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
+11. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
+12. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
 
 ---
 
@@ -381,7 +383,7 @@ python3 eos/epic.py board post --from side-chat-docs --to @program-lead --kind h
 
 ### Recovering Stalled or Duplicate Local Claims
 
-If a chat window crashed or closed mid-card, run `reclaim --check-stalls` first — it **only inspects** all four liveness signals (claim age, board presence `last_seen`, local transcript mtime, and OS `owner_pid` + dirty tree check) without modifying any card. Then run `reclaim --sweep` (or `reclaim <CARD_ID>`) to perform the recovery (returning clean stalls to `todo`, moving dirty ones to `blocked`, and bumping `claim_epoch`):
+If a chat window crashed or closed mid-card, run `reclaim --check-stalls` first — it **only inspects** liveness signals (claim age, board presence `last_seen`, local transcript mtime plus [retry-loop stall detection](#transcript-retry-loop-stall-detection), and OS `owner_pid` + dirty tree check) without modifying any card. Then run `reclaim --sweep` (or `reclaim <CARD_ID>`) to perform the recovery (returning clean stalls to `todo`, moving dirty ones to `blocked`, and bumping `claim_epoch`):
 
 ```sh
 # 1. Inspect 4-signal liveness across active claims (read-only; modifies nothing)
@@ -402,6 +404,98 @@ If two offline or parallel sessions accidentally created the same card ID, renum
 # Renumber a colliding card ID cleanly across all references
 python3 eos/epic.py renumber S1-05 S1-09 --epic specs/EPIC_001_APP --note "Resolve parallel ID collision"
 ```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Conversation Forking Safety (`/fork` & `ForkedSessionError`)
+
+Modern AI IDEs and CLIs — including **Antigravity `v2.39.0`** (*"Fork in Current Folder"* and *"Fork in New Git Worktree"*) and CLI `/fork` commands — let you split an active conversation into a second parallel branch at any point. While convenient, a forked chat starts with a **new `session_id`** while inheriting the parent chat's transcript memory of previously claimed cards, branches, and `--agent` handles.
+
+Without explicit fencing, a forked session can mistakenly believe it still owns the parent chat's active card, collide on the shared working tree, launch a duplicate `/swarm` coordinator, or release a card the parent session is still editing. EOS prevents these collisions mechanically and procedurally.
+
+### Mechanical `session_id` Fencing (`ForkedSessionError`, Exit Code `2`)
+
+Whenever `epic.py claim` runs, EOS auto-detects the caller's session ID (`ANTIGRAVITY_CONVERSATION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `CURSOR_SESSION_ID`, or explicit `--session-id`) and stores it on the card (`claimed_session_id` / `session_id`) as well as in `.eos-board/presence.json`.
+
+Both `claim_card()` (when re-claiming or expanding `--owns-paths` on an active card) and `release_card()` enforce `evaluate_forked_session_gate()`:
+
+| Condition | Gate Result | Behavior |
+| :--- | :--- | :--- |
+| Different `--agent` handle holds the card | `deny_other_agent` | Raises `CardClaimedError` (fail-closed ownership protection). |
+| Same `--agent` handle, both card and caller have differing `session_id` values | `deny_forked_session_collision` | Raises `ForkedSessionError` (**CLI exit code `2`**) refusing the re-claim or release. |
+| Matching `session_id`, legacy card/caller without `session_id`, or explicit `epic.py reclaim` | `allow` | Preserves backward compatibility while enabling safe recovery of dead parents. |
+
+### Fork in Current Folder vs. Fork in New Git Worktree
+
+Treat every forked chat as a **brand-new concurrent session** and follow the rules matching how you forked:
+
+| Fork Mode | Shared State & Risk | Required Discipline |
+| :--- | :--- | :--- |
+| **Fork in Current Folder** | Shares the exact same working directory and `.git/index` as the parent chat. | Inspect `epic.py board presence` and `git status` first, adopt a fresh `--agent` handle (for example `<tool>-fork-<short>`), claim an **unclaimed non-overlapping** card, and never launch a duplicate `/swarm` on an epic that already has an active coordinator. |
+| **Fork in New Git Worktree** | Gives the fork an isolated directory and branch, while sharing `_eos/` and `.eos-board/` via `git-common-dir`. | Follow worktree discipline: register `--worktree` and `--branch` on your new claim, keep `_eos/` edits and `epic.py checkpoint` on the primary checkout, verify `git merge-base --is-ancestor <branch> main` before `done`, and check `epic.py doctor` (`DOC-08`) so zero unmerged worktrees sit abandoned. |
+
+```sh
+# 1. Always inspect live sessions, working tree, and worktrees immediately after forking
+python3 eos/epic.py board presence
+git status
+git worktree list
+
+# 2. Adopt a fresh --agent handle and claim a separate ready card (never steal the parent's card)
+python3 eos/epic.py ready --epic specs/EPIC_001_APP
+python3 eos/epic.py claim S1-04 --agent ag-fork-01 --epic specs/EPIC_001_APP --owns-paths src/reports/
+
+# 3. Run reclaim ONLY if the parent session actually crashed or closed
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py reclaim S1-01 --by ag-fork-01 --reason "Parent chat closed before release" --epic specs/EPIC_001_APP
+```
+
+*(Never run `epic.py release --force` on a card whose parent conversation is still open and editing files.)*
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Transcript Retry-Loop Stall Detection
+
+Checking only whether an OS process is alive (`pid_alive`) and whether its transcript file was modified recently (`transcript_age_seconds`) has a classic blind spot: an agent trapped in a tight retry loop — executing the exact same failing test, linter, or shell command over and over — keeps its process alive and keeps updating its transcript timestamp until optional token or wall-time caps run out.
+
+EOS closes that blind spot inside `assess_card_liveness()` by pairing mtime liveness with bounded retry-loop inspection across local JSONL/NDJSON transcripts (**Antigravity** `transcript.jsonl`/`.ndjson`, **Claude Code** `~/.claude/projects/*/<sid>.jsonl`, and **OpenAI Codex** `~/.codex/sessions/<sid>.jsonl`; binary `.pb` files are skipped).
+
+### How Bounded Tail Inspection Works
+
+- **Constant-memory 64 KB tail scan:** `detect_transcript_retry_loop()` reads at most the trailing **64 KB** (`65,536` bytes) of the session's active JSONL transcript, so long multi-hour sessions never slow down `reclaim --check-stalls`.
+- **Normalized failure signatures:** Consecutive failing tool or command results are normalized into a canonical `(tool, target_or_cmd, error_preview)` signature after stripping ephemeral ISO timestamps, times, UUIDs, hex addresses, PIDs, request IDs, durations, and large numbers.
+- **Instant reset on progress:** Any successful tool call (`exit_code == 0`, `is_error: false`, or `ok`/`success`/`completed`) — or switching to a different command or error — resets the failure streak counter back to zero.
+- **Early reclaim override:** When consecutive identical failures reach `reclaim.retry_loop_threshold` (default **`5`**), EOS overrides `transcript_fresh` even while `pid_alive` is `True`, flagging `retry_loop_detected: true` and reclaiming the card safely (**`blocked`** if uncommitted dirty code files exist, or **`todo`** if clean).
+
+### Configuration & Inspection Commands
+
+Tune or disable retry-loop detection per repository under `reclaim:` in `eos/eos_repo_config.yaml` (set `0` to disable):
+
+```yaml
+reclaim:
+  retry_loop_threshold: 5    # consecutive identical failing tool/command calls (0 disables)
+  local_dirty_action: block  # preserve uncommitted edits as blocked; clean trees return to todo
+```
+
+Inspect active claims for retry loops and sweep confirmed stalls cleanly:
+
+```sh
+# 1. Inspect liveness and retry-loop diagnostics across claimed cards (read-only)
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP --json
+
+# 2. Reclaim confirmed stalled or retry-looping cards safely (dirty -> blocked, clean -> todo)
+python3 eos/epic.py reclaim --sweep --by owner --epic specs/EPIC_001_APP
+```
+
+| Field / Config Key | Default | Meaning |
+| :--- | :---: | :--- |
+| `reclaim.retry_loop_threshold` | `5` | Consecutive identical failing calls before marking the card stalled (`0` disables). |
+| `retry_loop_detected` *(JSON output)* | `false` | `true` when the trailing 64 KB transcript tail hit or exceeded the threshold. |
+| `retry_loop_count` *(JSON output)* | `0` | Current trailing streak of identical failing calls. |
+| `retry_loop_signature` *(JSON output)* | `""` | Normalized `tool\|target\|error` signature causing the stall. |
 
 [↑ Back to Top](#table-of-contents)
 
