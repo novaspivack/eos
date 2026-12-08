@@ -170,11 +170,36 @@ EOS preserves your repo config, custom footers, and `AGENTS.md`, blocks unsafe u
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+```
+
+### Official IDE Plugins vs. Repo Install (Zero Conflict)
+
+EOS has three separate, non-overlapping layers — so installing the IDE plugin and updating directly from the repository **never conflict**:
+
+| Layer | Location | What It Gives You | How to Upgrade |
+| :--- | :--- | :--- | :--- |
+| **1. Per-Repo Runtime** | `<repo>/eos/` | Repo-local CLI, rules (`eos/EOS_AGENT_RULES.md`), templates, blueprints, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
+| **2. Global Trusted CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | Multi-Repo Portfolio Dashboard, zero-trust verification of external repos, and the live MCP server binary | `scripts/install_global.py --upgrade` |
+| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/eos/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`) | Registers EOS's 27-tool **Chief of Staff MCP** server across every workspace automatically, adds the on-demand **`eos-workflow` skill** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
+
+- **Why install the plugin if you already install EOS per repo?** Repo installs give agents the local `eos/` files inside that project; the plugin automatically wires `~/.eos/bin/eos mcp serve --profile cos` into **Antigravity, Claude Code, Cursor (Grok Build), or Codex** across *all* your repositories and loads deep EOS checklists on demand instead of consuming your always-on global rule budget.
+- **What if you update the repo/global CLI before refreshing the plugin?** Nothing breaks — the plugin's MCP config runs `~/.eos/bin/eos` live and its 8-line pointer rule defers straight to each repository's own `eos/EOS_AGENT_RULES.md`. Only the optional `eos-workflow` skill copy can lag, and **`DOC-10`** in `epic.py doctor` (plus `install_global.py --upgrade`) automatically alerts you across all four IDEs when a refresh is available ([IDE Plugins & GitHub Bridge Handbook](docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+
+```sh
+# 1. Install the Global Trusted CLI (~/.eos/bin/eos) once
+python3 /path/to/eos/scripts/install_global.py
+
+# 2. Install the IDE plugin for your tool (antigravity | claude | cursor | codex)
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+
+# 3. Later, refresh every already-installed IDE plugin in one command (never touches unused IDEs)
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 ```
 
 ### Choose Your Workflow (7 Quick-Start Runbooks)
 
-Full copy-pasteable commands live in **[QUICKSTART.md](QUICKSTART.md)** and the **[22 Operational Handbooks](docs/handbooks/README.md)**:
+Full copy-pasteable commands live in **[QUICKSTART.md](QUICKSTART.md)** and the **[25 Operational Handbooks](docs/handbooks/README.md)**:
 
 1. **Solo Coding:** Run one coding agent with persistent specs, atomic cards, hash-bound evidence, and a live local Dashboard ([User Guide](docs/USER_GUIDE.md)).
 2. **Local Multi-IDE Swarm:** Run Antigravity `/swarm`, Claude Code, Codex, and Cursor together on the same repo without file collisions ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
