@@ -1,5 +1,25 @@
 # Verification
 
+## v1.3.0 verification (Selective Tracker & CRM Working-Set Bridge `modules/trackers/`, Conversation Forking Safety `ForkedSessionError`, Transcript Retry-Loop Stall Detection `reclaim.retry_loop_threshold`, Dynamic All-Language UI i18n Ratchet & 3 New Lean 4 Proof Modules)
+
+Verified 2026-12-08 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Lean 4 `lake build`, TLA+ TLC):
+
+- **Targeted `v1.3.0` test suites (canonical English stage; final full `pytest -q` count stamped at the `S3-02` ship gate after 7-language `docs/i18n/` sync):**
+  - `tests/test_trackers_bridge_v130.py`: Verifies all 6 provider normalizers (`jira` incl. ADF, `linear`, `trello`, `notion`, `salesforce`, `generic`), `evaluate_tracker_import_gate()` fail-closed verdict precedence, `--limit 25` / `100` hard cap rejection, `<= 4096` thin-card bounds, `<untrusted_external>` + reserved-heading neutralization, idempotent `external_refs` dedup + `status_drift`, fail-closed PII & secret blocking (public tracked streams vs. untracked gitignored private streams with `--allow-pii-private`), `export-status` with real `epic.py verify` receipts, `validate()`, and `site_snapshot()` private-stream exclusion.
+  - `tests/test_conversation_fork_safety_v130.py`: Verifies the exhaustive 64-case `evaluate_forked_session_gate()` truth table, `ForkedSessionError(EosError)` CLI exit code `2` on `claim` re-claim/expand and `release`, matching-session and legacy sessionless compatibility, `reclaim` recovery + stale `session_id` clearing, `.eos-board/presence.json` multi-session `sid:` tags, and Fork-Aware rule parity across `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, and `plugins/antigravity-eos/skills/eos-workflow/SKILL.md`.
+  - `tests/test_retry_loop_stall_v130.py`: Verifies the 16-case `evaluate_retry_loop_stall_gate()` truth table, bounded `64 KB` local JSONL tail inspection across separate-line (Antigravity/Claude) and single-line (Codex/generic) tool/command events, streak reset on success (`is_error: false` guard included) or distinct failures, `.pb`/malformed/`OSError` resilience, `assess_card_liveness()` override even while `pid_alive` is `True`, and end-to-end `sweep_stale_claims()`.
+  - `tests/test_v130_formal_and_chaos.py`: Seeded `random.Random` chaos/property fuzzing across all 6 tracker providers, PII/secret injection, batch caps, prompt-injection fencing, forked-session sequences, randomized JSONL retry-loop transcripts, dynamic `check_dashboard_i18n_parity()` (15-locale positive + negative tests), Lean 14-module export parity, and `install.py --with-module trackers` E2E packaging.
+  - `tests/test_eos_assistant.py` & `tests/test_readme_and_quickstart.py -k "not i18n"`: Verifies `EOS_VERSION == "1.3.0"`, `EOS_ASSISTANT_KNOWLEDGE.md` parity, local `$0` EOS Chat Assistant `v1.3.0` responses, and canonical `README.md` / `QUICKSTART.md` / `docs/FAQ.md` / `modules/README.md` / `docs/handbooks/README.md` links, `#anchor`s, and CLI parser checks.
+- **Lean 4 Formal Proofs (`14` modules / `107` public machine-checked `decide` theorems, `116` total theorems, `0 sorry`, `0 axiom`, zero Mathlib):**
+  - Added 3 auto-exported load-bearing proof modules (`scripts/export_eos_tables_to_lean.py --check` exit `0`, `lake --dir formal/lean build` `32` jobs PASS):
+    - `formal/lean/EOSFormal/TrackerImportGateMatrix.lean` (`64` states, `9` `decide` theorems over `modules.trackers.bridge.evaluate_tracker_import_gate`).
+    - `formal/lean/EOSFormal/ForkedSessionGateMatrix.lean` (`64` states, `7` `decide` theorems over `epic.evaluate_forked_session_gate`).
+    - `formal/lean/EOSFormal/RetryLoopStallGateMatrix.lean` (`16` states, `5` `decide` theorems over `epic.evaluate_retry_loop_stall_gate`).
+- **TLA+ / TLC Concurrency Model Checker:** `4` models / `8` configs (`4` Fixed PASS, `4` Buggy expected-FAIL counterexamples).
+- **Static AST & Dynamic All-Language UI i18n Ratchets (`scripts/check_eos_invariants.py`):** Enforces strict AST zero-network import bans (`urllib`, `http`, `socket`, `ssl`, `requests`, `httpx`, `aiohttp`) across `modules/trackers/*.py` and dynamic `check_dashboard_i18n_parity()` reading `framework/site_assets/i18n/locales.json` + `KNOWN_MODULES` across all 14 current UI languages and any future locales.
+
+---
+
 ## v1.2.1 verification (Multi-Language Front-Door Docs in 7 Top Global Developer Languages + Multi-IDE Plugin Staleness Detection `DOC-10` & 1-Command Upgrade)
 
 Verified 2026-12-08 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, pure-stdlib Python 3.15 check for `install_plugin.py`, Lean 4 `lake build`):

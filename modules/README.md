@@ -24,8 +24,9 @@ A plain EOS install or upgrade never copies optional modules, and default agent 
 | **`lean`** | Your repo runs a 5–100+ agent Lean 4 formalization or proof swarm. | Code-only repositories without Lean 4 theorems | [LEAN_RULES.md](lean/LEAN_RULES.md) · [Handbook](../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) |
 | **`ops`** | Your repo runs founder/team CRM, outreach cadences, Chief of Staff overdue radar, or strict PII-commit guards. | Repositories with no outreach or CRM workflows | [OPS_RULES.md](ops/OPS_RULES.md) · [Handbook](../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
 | **`github_bridge`** | Your repo syncs labeled GitHub Issues into EOS cards and posts PR verification receipt summaries. | Repositories not using GitHub Issues or PR summaries | [GITHUB_BRIDGE_RULES.md](github_bridge/GITHUB_BRIDGE_RULES.md) · [Handbook](../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
+| **`trackers`** | Your repo syncs filtered active working sets from Jira, Linear, Trello, Notion, Salesforce/HubSpot CRM, or custom JSON and exports verification receipts. | Repositories without external issue trackers/CRMs, or full database mirroring | [TRACKERS_RULES.md](trackers/TRACKERS_RULES.md) · [Handbook](../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) |
 
-All six official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`, `ops`, and `github_bridge`) ship in `modules/` and stay dormant until enabled with `--with-module`.
+All seven official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, and `trackers`) ship in `modules/` and stay dormant until enabled with `--with-module`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -106,6 +107,19 @@ python3 eos/epic.py ops pii-scan --strict
 # Import a GitHub Issue JSON payload idempotently and format a PR verification comment
 python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --from-file issue.json --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01,S1-02
+```
+
+### `trackers` — Selective Tracker & CRM Working-Set Bridge
+
+- **Zero-network offline CLI (`epic.py sync`):** Registers `epic.py sync plan`, `epic.py sync import`, and `epic.py sync export-status` across **6 providers** (`jira` including ADF, `linear`, `trello`, `notion`, `salesforce`, and `generic`), reading strictly from `--from-file` or `--stdin` with zero network module imports (AST-enforced).
+- **Anti-bloat & zero-trust guardrails (`evaluate_tracker_import_gate`):** Enforces hard batch caps (`--limit 25` default, `100` max), `<= 4096`-character thin-card projection (ignoring comments and attachments), `<untrusted_external>` prompt-injection fencing with reserved-heading neutralization + `created_by: external-sync`, idempotent `external_refs` / `<provider>:<external_id>` dedup, and fail-closed PII/secret blocking (public tracked streams deny raw PII/secrets; private gitignored streams require explicit `--allow-pii-private`).
+- **Compact receipt export:** `epic.py sync export-status` emits a compact Markdown table and JSON report citing `external_refs`, card `status`, SHA-256 `evidence_hashes`, and `epic.py verify` PASS/FAIL exit-code receipts.
+
+```sh
+# Preview, import, and export receipts for a filtered Jira working set
+python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --limit 25
+python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --limit 25
+python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --json
 ```
 
 [↑ Back to Top](#table-of-contents)

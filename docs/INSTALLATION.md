@@ -184,14 +184,14 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade
 
 ## Optional Modules
 
-Optional domain modules (`theory`, `lean`, `experiments`, `releases`, `ops`, and `github_bridge`) are **off by default** and never copied during a plain install or upgrade. Enable one only when your repository needs it ([modules/README.md](../modules/README.md)):
+Optional domain modules (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, and `trackers`) are **off by default** and never copied during a plain install or upgrade. Enable one only when your repository needs it ([modules/README.md](../modules/README.md)):
 
 ```sh
 # Fresh install with an optional module
 python3 scripts/install.py --destination /path/to/project --with-module theory
 
-# Add an optional module to an existing installation
-python3 scripts/install.py --destination /path/to/project --upgrade --with-module lean
+# Add optional modules to an existing installation
+python3 scripts/install.py --destination /path/to/project --upgrade --with-module lean --with-module trackers
 ```
 
 Passing `--with-module` copies the module's rules and tools into `eos/modules/<name>/`, appends `<name>` to the `modules:` list in `eos/eos_repo_config.yaml` (leaving every other line untouched), and prints the rule pointer for your agent instructions. Subsequent plain `--upgrade` runs refresh already-installed modules automatically.

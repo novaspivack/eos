@@ -2321,9 +2321,10 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
-                "- **Core & Metaswarms:** Atomic card locking (`claim`/`release`), `owns_paths` guards, Cross-Session Presence & Message Board (`board post --to-epic`, zero-token `board watch --wake-on-message`), TTL reservations, Emergency Pause/Resume, and rolling board archives.\n"
-                "- **Dashboard & Localization:** 14-language Dashboard UI with full RTL (`ar`/`he`), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr` under `docs/i18n/` with SHA-256 sync guards in `v1.2.1`), Multi-Monitor Pop-Out & Dock-Back Tabs (`BroadcastChannel` sync), Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, and Custom Kanban Streams.\n"
-                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-10`, including multi-IDE plugin staleness checks), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, and **11 Lean 4 modules (86 zero-`sorry` theorems) + 4 TLA+ models**.\n"
+                "- **Selective Tracker & CRM Bridge (`v1.3.0`, `modules/trackers/`):** 7th official zero-dependency, zero-network optional module (`--with-module trackers`, `epic.py sync plan|import|export-status`) for **Jira (incl. ADF), Linear, Trello, Notion, Salesforce/HubSpot CRM, and Generic JSON** with hard `--limit 25`/`100` caps, `<= 4 KB` thin-card projection, `<untrusted_external>` fencing, idempotent `external_refs` dedup, fail-closed PII blocking (`--allow-pii-private` for private gitignored streams), and SHA-256 verification receipt export.\n"
+                "- **Conversation Forking Safety & Retry-Loop Stall Detection (`v1.3.0`):** Mechanical `session_id` fencing (`ForkedSessionError`, exit code `2`) across `claim`/`release`/`reclaim` and `.eos-board/presence.json` (`sid:` tags) for `Antigravity v2.39.0` `/fork` & CLI `/fork`, plus bounded 64 KB local JSONL tail inspection (`reclaim.retry_loop_threshold`, default `5`) catching thrashing tool/command retry loops even while `pid_alive` is true.\n"
+                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json` + native `modules.github_bridge` & `modules.trackers` labels), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **26 operational handbooks**.\n"
+                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-10`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, and **14 Lean 4 modules / 107 public machine-checked `decide` theorems** (`116` total, expanded from `11 Lean 4` modules in `v1.2.0`) + **4 TLA+ models**.\n"
                 "- **Universal Ecosystem Bridges (`v1.2.0`–`v1.2.1`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify` for Zapier/IFTTT/n8n/Make/Slack/Discord/PagerDuty), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `14`/`27`/`29` tools across `readonly`/`cos`/`full`)."
             ),
             "proposals": [],
@@ -2337,6 +2338,8 @@ def _local_grounded_chat(
         "mcp", "chief of staff", "orchestrator", "skeptic", "verify", "snapshot", "doctor",
         "language", "rtl", "i18n", "pop out", "pop-out", "formal", "lean", "tla", "budget",
         "sandbox", "module", "program-lead", "handbook",
+        "tracker", "jira", "linear", "trello", "notion", "salesforce", "hubspot", "crm",
+        "sync", "fork", "forkedsession", "session_id", "retry", "retry_loop", "stall", "pii",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()
@@ -2367,16 +2370,19 @@ def _local_grounded_chat(
         if knowledge:
             query_terms = [w for w in re.findall(r"[a-z0-9_-]{3,}", low) if w not in {"how", "does", "eos", "the", "and", "for", "with", "what", "about", "can", "use"}]
             klines = knowledge.splitlines()
-            matched_lines: list[str] = []
+            scored_matches: list[tuple[int, int, str]] = []
             for idx_ln, ln in enumerate(klines):
                 s = ln.strip()
                 if not s:
                     continue
-                if query_terms and any(term in s.lower() for term in query_terms):
-                    if s.startswith(("-", "*", "#")) or re.match(r"^\d+\.\s", s):
-                        matched_lines.append(ln)
-                        if len(matched_lines) >= 8:
-                            break
+                if not (s.startswith(("-", "*", "#")) or re.match(r"^\d+\.\s", s)):
+                    continue
+                s_low = s.lower()
+                hits = sum(1 for term in query_terms if term in s_low) if query_terms else 0
+                if hits > 0:
+                    scored_matches.append((hits, -idx_ln, ln))
+            scored_matches.sort(reverse=True)
+            matched_lines = [ln for _, _, ln in scored_matches[:8]]
             if not matched_lines:
                 matched_lines = [
                     ln for ln in klines

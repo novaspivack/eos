@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 40 most common questions about **EOS (Epic Operating System)** — covering collisions, crash recovery, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 43 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce tracker sync, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -52,6 +52,9 @@ Practical, code-grounded answers to the 40 most common questions about **EOS (Ep
   38. [Is there an official EOS plugin for Antigravity, Claude Code, Cursor, or Codex?](#38-is-there-an-official-eos-plugin-for-antigravity-claude-code-cursor-or-codex)
   39. [How does two-way GitHub Issues & PR verification receipt sync work?](#39-how-does-two-way-github-issues--pr-verification-receipt-sync-work)
   40. [How does EOS pair with `alphaXiv/OpenResearch` (`orx`) and scientific research swarms?](#40-how-does-eos-pair-with-alphaxivopenresearch-orx-and-scientific-research-swarms)
+  41. [How do I sync Jira, Linear, Trello, Notion, or Salesforce/HubSpot CRM items without bloating Git or leaking PII?](#41-how-do-i-sync-jira-linear-trello-notion-or-salesforcehubspot-crm-items-without-bloating-git-or-leaking-pii)
+  42. [What happens if I fork a conversation (`/fork` in Antigravity or CLI `/fork`) while a card is claimed?](#42-what-happens-if-i-fork-a-conversation-fork-in-antigravity-or-cli-fork-while-a-card-is-claimed)
+  43. [How does EOS catch an agent stuck in a failing tool or command retry loop?](#43-how-does-eos-catch-an-agent-stuck-in-a-failing-tool-or-command-retry-loop)
 
 ---
 
@@ -240,7 +243,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (86 public zero-sorry, zero-axiom theorems across 11 modules)
+# 3. Lean 4 formal proof sync & build (107 public zero-sorry, zero-axiom theorems across 14 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -310,9 +313,9 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `13` tools | Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, and PII-redacted `eos_ops_due`. Zero writes. |
-| **`cos`** *(default)* | `26` tools | Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
-| **`full`** | `28` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
+| **`readonly`** | `14` tools | Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, and PII-redacted `eos_ops_due`. Zero writes. |
+| **`cos`** *(default)* | `27` tools | Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
+| **`full`** | `29` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
 
 **Human-only security escapes are never exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
 
@@ -459,7 +462,7 @@ Standalone agentic memories typically store unstructured chat snippets in a vect
 
 - **Structured, status-aware memory:** Every card records explicit `status`, `depends_on`, `decisions`, `## Key facts`, `## History`, and SHA-256 hash-bound `evidence` so agents rehydrate verified state instead of fuzzy summaries.
 - **Append-only institutional memory:** `DECISIONS.md` preserves *why* choices were made (checked against `git HEAD`), while Rolling Phased Chat seals long sessions into searchable handoff capsules.
-- **Composable optional modules (all off by default):** Snap in `theory`, `lean`, `experiments`, `releases`, or `ops` via `--with-module` when specialized memory or workflow checks are needed ([modules/README.md](../modules/README.md)).
+- **Composable optional modules (all off by default):** Snap in `theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, or `trackers` via `--with-module` when specialized memory, tracker sync, or workflow checks are needed ([modules/README.md](../modules/README.md)).
 - **Zero-code & custom Streams:** Add unlimited topic Streams (CRM, Deferred Ideas, Research Notes, Watchlists, Outreach) or manage **zero-code** knowledge-base repositories ([Knowledge Base & Non-Code Handbook](handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)).
 
 ---
@@ -696,8 +699,47 @@ EOS and `alphaXiv/OpenResearch` (`orx`) sit at clean, complementary layers with 
 - **EOS owns** the surrounding Git repository's append-only scientific/architectural rulings (`DECISIONS.md`), SHA-256 evidence & paper-claim freshness (`epic.py snapshot` + `stale --strict`), optional `experiments` / `lean` / `theory` modules, and multi-researcher Metaswarm governance.
 - Register `~/.eos/bin/eos mcp serve --profile cos` alongside `orx` and pin winning `orx` run outputs (`artifacts/*.json`, metrics, plots) via `epic.py snapshot` so any newer experiment run automatically flags dependent paper claims stale ([OpenResearch & Scientific Swarms Handbook](handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)).
 
+---
+
+### 41. How do I sync Jira, Linear, Trello, Notion, or Salesforce/HubSpot CRM items without bloating Git or leaking PII?
+
+Enable the optional zero-dependency, zero-network `trackers` module (`--with-module trackers`). Your tracker or CRM stays the System of Record while EOS imports only a filtered active working set via `epic.py sync` ([Tracker & CRM Bridge Handbook](handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)):
+
+- **Hard working-set caps & thin cards:** `epic.py sync plan` and `sync import` cap each batch (`--limit 25` default, `100` ceiling, fail-closed `deny_over_limit`), truncate summaries to `<= 4096` characters, ignore comment threads and binary attachments, and deduplicate idempotently via `external_refs` and `<provider>:<external_id>` tags.
+- **Prompt-injection fencing & PII guard:** Imported text is fenced inside `<untrusted_external>` with reserved EOS Markdown headings neutralized and `created_by: external-sync` quarantine applied. Raw emails, phone numbers, SSNs, street addresses, credit cards, and API tokens are blocked fail-closed from tracked public streams (`deny_pii_or_secret`); only untracked, gitignored private streams with explicit `--allow-pii-private` may ingest unredacted CRM PII.
+- **Compact status & receipt export:** Run `epic.py sync export-status` to emit a concise status table citing `external_refs`, SHA-256 `evidence_hashes`, and `epic.py verify` PASS/FAIL receipts.
+
+```sh
+# 1. Enable the trackers module and preview a filtered Jira export without mutating disk
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module trackers
+python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
+
+# 2. Import thin quarantined cards and export verification receipts
+python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
+python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --json
+```
+
+---
+
+### 42. What happens if I fork a conversation (`/fork` in Antigravity or CLI `/fork`) while a card is claimed?
+
+A forked chat starts with a new `session_id` while inheriting the parent chat's transcript memory of previously claimed cards and `--agent` handles. EOS prevents accidental self-collisions with mechanical `session_id` fencing (`ForkedSessionError`, CLI exit code `2`) paired with explicit **Conversation Forking Discipline** rules ([Local Metaswarm Handbook](handbooks/LOCAL_METASWARM_HANDBOOK.md#conversation-forking-safety-fork--forkedsessionerror)):
+
+- **Mechanical fencing (`evaluate_forked_session_gate`):** When a card records a `claimed_session_id` and a forked session re-claims, expands `--owns-paths`, or runs `release` under the same `--agent` handle with a different `session_id`, EOS refuses the mutation (`ForkedSessionError`). Legacy cards and callers without a `session_id` remain 100% backward-compatible.
+- **Safe workflow after forking:** Inspect `epic.py board presence`, `git status`, and `git worktree list` first, adopt a fresh `--agent` handle (such as `ag-fork-01`), pick an unclaimed ready card, and run `epic.py reclaim` only if the parent conversation actually crashed or closed.
+
+---
+
+### 43. How does EOS catch an agent stuck in a failing tool or command retry loop?
+
+In addition to presence heartbeats, claim age, and `owner_pid`, `assess_card_liveness()` inspects a bounded `64 KB` tail of the active local JSONL session transcript (Antigravity, Claude Code, or Codex) via `detect_transcript_retry_loop()` ([Local Metaswarm Handbook](handbooks/LOCAL_METASWARM_HANDBOOK.md#transcript-retry-loop-stall-detection)):
+
+- **Early stall detection even while `pid_alive` is `True`:** If the agent hits `reclaim.retry_loop_threshold` (default `5`; set `0` to disable) consecutive identical failing tool or command calls, EOS overrides `transcript_fresh` and flags the card as stalled before daily token or cost caps burn out.
+- **Zero false positives on recovery:** Any successful tool/command result or distinct error signature immediately resets the consecutive failure streak to zero.
+- **Safe recovery:** `epic.py reclaim --sweep` transitions clean retry-looping claims to `todo` and moves dirty working-tree claims to `blocked` so uncommitted edits are never lost.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 25 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 26 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

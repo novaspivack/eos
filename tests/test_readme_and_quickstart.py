@@ -194,7 +194,10 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "OrchestratorAuthorityMatrix.lean",
         "WebhookSsrfMatrix.lean",
         "SkepticDoneGateMatrix.lean",
-        "86 public machine-checked `decide` theorems",
+        "TrackerImportGateMatrix.lean",
+        "ForkedSessionGateMatrix.lean",
+        "RetryLoopStallGateMatrix.lean",
+        "107 public machine-checked `decide` theorems",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
@@ -339,17 +342,17 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     import eos_config
     import eos_mcp
 
-    # Build full parser with all 6 optional modules enabled so lean/exp/rel/ops/gh subcommands parse too
+    # Build full parser with all 7 optional modules enabled so lean/exp/rel/ops/gh/sync subcommands parse too
     mod_repo = tmp_path / "doc_cli_repo"
     (mod_repo / "eos" / "modules").mkdir(parents=True)
-    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge"):
+    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers"):
         shutil.copytree(
             ROOT / "modules" / mod,
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
-        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge]\n",
+        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers]\n",
         encoding="utf-8",
     )
     eos_config.clear_module_hook_cache()
@@ -429,17 +432,17 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
                 f"{src_name} language bar missing link to docs/i18n/{stem}.{lang}.md"
             )
 
-    # Build full CLI parser with all 6 optional modules enabled
+    # Build full CLI parser with all 7 optional modules enabled
     mod_repo = tmp_path / "i18n_cli_repo"
     (mod_repo / "eos" / "modules").mkdir(parents=True)
-    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge"):
+    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers"):
         shutil.copytree(
             ROOT / "modules" / mod,
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
-        "repo_id: i18n-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge]\n",
+        "repo_id: i18n-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers]\n",
         encoding="utf-8",
     )
     eos_config.clear_module_hook_cache()

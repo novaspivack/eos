@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.2.1`)
+# EOS Quick Start (2 Minutes — `v1.3.0`)
 
 🌐 **Languages:** **English** · [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · [日本語](docs/i18n/QUICKSTART.ja.md) · [한국어](docs/i18n/QUICKSTART.ko.md) · [Español](docs/i18n/QUICKSTART.es.md) · [Português](docs/i18n/QUICKSTART.pt-BR.md) · [Deutsch](docs/i18n/QUICKSTART.de.md) · [Français](docs/i18n/QUICKSTART.fr.md)
 
@@ -51,7 +51,7 @@ Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_
 | :--- | :--- | :--- |
 | Plain install (`--destination <repo>`) | Full EOS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
 | Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
-| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory` | Specialized research, GitHub Issues/PR sync, proof, release, or CRM workflows |
+| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM working sets, proof, release, or ops workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
 | IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`), on-demand EOS workflow skill & lean pointer rule |
 
@@ -267,9 +267,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP Profile | Tool Count | Capabilities & Safety Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `13` tools | Status, ready queue, card reads, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, and PII-redacted `eos_ops_due`. |
-| **`cos`** *(default)* | `26` tools | Adds cards/bugs/comments, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
-| **`full`** | `28` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
+| **`readonly`** | `14` tools | Status, ready queue, card reads, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, and PII-redacted `eos_ops_due`. |
+| **`cos`** *(default)* | `27` tools | Adds cards/bugs/comments, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
+| **`full`** | `29` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
 
 - **Real-time alerts:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on new decisions, sentinels, pauses, and 100% epic completions. Pair OpenClaw chat relays (Telegram, WhatsApp, Slack, Discord) or scheduled email digests with `cos_daily_briefing` and `eos_ops_due`.
 
@@ -292,7 +292,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [22 Operational Handbooks](docs/handbooks/README.md) (including the [Autonomous Bot Fleet & Company Ops Handbook](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
+**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [26 Operational Handbooks](docs/handbooks/README.md) (including the [Tracker & CRM Bridge Handbook](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) and [Autonomous Bot Fleet & Company Ops Handbook](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -444,6 +444,8 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP

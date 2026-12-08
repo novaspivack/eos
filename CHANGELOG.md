@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.3.0 — 2026-12-08
+
+Ships **EOS v1.3.0** — **Selective Tracker & CRM Working-Set Bridge**, **Conversation Forking Safety**, **Transcript Retry-Loop Stall Detection**, **Permanent Dynamic All-Language Dashboard UI Localization Ratchets**, and **3 New Zero-`sorry` Lean 4 Proof Modules** (bringing EOS to **14 Lean 4 modules / 107 public machine-checked `decide` theorems**, **7 official optional modules**, and **26 operational handbooks**):
+
+### Added
+- **Selective Working-Set Tracker & CRM Bridge (`modules/trackers/`, `framework/eos_config.py`, `scripts/install.py`):**
+  - Added the 7th official optional zero-dependency module (`--with-module trackers`, registered in `KNOWN_MODULES` and `MODULE_POINTERS`, packaged by `scripts/install.py` and `scripts/install_global.py`) with **zero network module imports** (enforced by static AST ratchet banning `urllib`, `http`, `socket`, `ssl`, `requests`, `httpx`, and `aiohttp` across `modules/trackers/*.py`).
+  - Added 6 offline-deterministic JSON normalizers supporting **Jira** (including recursive Atlassian Document Format ADF text extraction), **Linear** (GraphQL `nodes[]`/`issues[]`), **Trello** (cards + list status resolution), **Notion** (database `results[]` properties), **Salesforce/HubSpot CRM** (`records[]`), and **Generic JSON** (`items[]`/list/object).
+  - Registered CLI subcommands `epic.py sync plan`, `epic.py sync import`, and `epic.py sync export-status` (`--provider`, `--epic`, `--from-file` | `--stdin`, `--limit` default `25` / max `100`, `--stage`, `--allow-pii-private`, `--dry-run`, `--cards`, `--json`).
+  - Enforced 4 mandatory anti-bloat and zero-trust guardrails via `evaluate_tracker_import_gate()`: hard batch cap (`MAX_TRACKER_IMPORT_LIMIT = 100`, `deny_over_limit`), `<= 4096`-character thin-card projection (ignoring comment threads and binary attachments), `<untrusted_external>` prompt-injection fencing with nested closing-tag and reserved-heading neutralization + `created_by: external-sync` quarantine, idempotent deduplication via canonical `external_refs` / `<provider>:<external_id>` tags + `status_drift` detection, fail-closed PII/secret blocking (`deny_pii_or_secret` on tracked public streams; explicit `--allow-pii-private` required on untracked gitignored private streams, with `_discover_public_epics()` keeping private gitignored streams out of `site_snapshot()`), and compact SHA-256 `epic.py verify` receipt export (`export-status`).
+- **Conversation Forking Safety (`framework/epic.py`, `framework/eos_board.py`, `instructions/`, `plugins/antigravity-eos/skills/eos-workflow/SKILL.md`):**
+  - Added `ForkedSessionError(EosError)` (CLI exit code `2`) and pure formalizable `evaluate_forked_session_gate()` wired into `claim_card()` (re-claim / `--owns-paths` expansion), `release_card()`, and `reclaim_card()`, paired with `_detect_session_context()` (`--session-id` CLI override + `EOS_SESSION_ID` / IDE conversation session env detection) and `claimed_session_id` card front-matter tracking while staying 100% backward-compatible with legacy sessionless cards/callers.
+  - Updated `framework/eos_board.py` to preserve distinct non-empty `session_id` presence entries in `.eos-board/presence.json` (with 12-char collision disambiguation) and display `sid:<short>` tags in `epic.py board presence` and peer banners.
+  - Added explicit **Conversation Forking Discipline** rules covering *"Fork in Current Folder"* and *"Fork in New Git Worktree"* (`Antigravity v2.39.0` `/fork` and CLI `/fork`) across `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, and `plugins/antigravity-eos/skills/eos-workflow/SKILL.md`.
+- **Transcript Retry-Loop Stall Detection (`framework/epic.py`, `framework/eos_config.py`, `framework/eos_board.py`):**
+  - Added `reclaim.retry_loop_threshold` (default `5`, non-negative integer, `0` disables) in `load_reclaim_config()` and `update_team_governance()`.
+  - Added `OSError`-guarded `_local_transcript_path()` and bounded `64 KB` (`65536`-byte) local JSONL tail inspector `detect_transcript_retry_loop()` supporting Antigravity, Claude Code, Codex, and generic tool/command JSONL schemas — normalizing `(tool, target/cmd, error_head)` signatures, resetting streaks on any successful call or distinct failure, skipping binary `.pb` files, and guarding `is_error: false` outputs.
+  - Added pure formalizable `evaluate_retry_loop_stall_gate()` wired into `assess_card_liveness()`, overriding `transcript_fresh` even while `pid_alive` is `True` so thrashing retry-loop sessions are safely reclaimed (`blocked` if dirty working tree, `todo` if clean).
+- **Permanent Dynamic All-Language Dashboard UI Localization Ratchet (`scripts/check_eos_invariants.py`, `framework/site_assets/i18n/*.json`, `framework/site_assets/app.js`):**
+  - Added `check_dashboard_i18n_parity()` in `scripts/check_eos_invariants.py` reading `framework/site_assets/i18n/locales.json` dynamically (enforcing all 14 current languages and automatically every future language added later) plus verifying `modules.<name>` translation coverage for every entry in `KNOWN_MODULES`.
+  - Added native 14-language labels for `modules.github_bridge` and `modules.trackers` across all 14 UI locale catalogs and mapped them in `MODULE_LABEL_KEYS` in `framework/site_assets/app.js`.
+- **3 New Auto-Exported Zero-`sorry` Lean 4 Proof Modules & Seeded Chaos Fuzz Suite (`formal/lean/`, `scripts/export_eos_tables_to_lean.py`, `tests/test_v130_formal_and_chaos.py`):**
+  - Added `TrackerImportGateMatrix.lean` (`9` theorems, `64` states), `ForkedSessionGateMatrix.lean` (`7` theorems, `64` states), and `RetryLoopStallGateMatrix.lean` (`5` theorems, `16` states), raising EOS to **14 Lean 4 modules / 107 public machine-checked `decide` theorems** (`116` total theorems, `0 sorry`, `0 axiom`, `lake build` 32 jobs).
+  - Added `tests/test_v130_formal_and_chaos.py` fuzzing all 6 tracker providers, PII/secret injection, batch caps, prompt-injection neutralization, forked-session `claim`/`release`/`reclaim` collisions, randomized JSONL retry-loop transcripts, dynamic i18n parity, and end-to-end `install.py --with-module trackers`.
+
+### Changed
+- **Version, Assistant Knowledge & Plugin Manifest Sync (`framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `framework/eos_control.py`, `plugins/antigravity-eos/plugin.json`):**
+  - Bumped `EOS_VERSION` to `1.3.0`, upgraded the built-in `$0` EOS Chat Assistant (`framework/eos_control.py`) with `v1.3.0` summary and ranked knowledge retrieval across tracker sync, conversation forking, and retry-loop stall detection, and synced `plugins/antigravity-eos/plugin.json` to `1.3.0`.
+
+### Documentation
+- **26th Operational Handbook & Copy-Ready Tracker Recipes (`docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md`, `examples/integrations/`):**
+  - Added the 26th handbook covering System of Record vs. Agent Working Set, `--with-module trackers`, `epic.py sync plan|import|export-status`, all 6 providers, the 4 anti-bloat & zero-trust guardrails, outbound receipt flows, and Open-Core vs. hosted OAuth boundaries, plus copy-ready recipes `examples/integrations/jira-jql-eos-sync.yml` and `examples/integrations/trello-linear-salesforce-sync.md`.
+- **Updated Local Metaswarm Handbook & Canonical Docs (`docs/handbooks/LOCAL_METASWARM_HANDBOOK.md`, `README.md`, `QUICKSTART.md`, `docs/FAQ.md`, `docs/INSTALLATION.md`, `docs/handbooks/README.md`, `modules/README.md`, `docs/VERIFICATION.md`, `specs/EOS_HOME.md`):**
+  - Added **Conversation Forking Safety** and **Transcript Retry-Loop Stall Detection** sections to `docs/handbooks/LOCAL_METASWARM_HANDBOOK.md`, added FAQs #41–#43 (`docs/FAQ.md`), and synchronized all canonical English docs and 7-language front-door translations under `docs/i18n/`.
+
+### Verification
+- Verified `tests/test_trackers_bridge_v130.py`, `tests/test_conversation_fork_safety_v130.py`, `tests/test_retry_loop_stall_v130.py`, `tests/test_v130_formal_and_chaos.py`, `tests/test_eos_assistant.py`, `tests/test_readme_and_quickstart.py`, `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `lake --dir formal/lean build` (14 modules / 107 public theorems, `0 sorry`), `scripts/run_tlc.py` (4 TLA+ models / 8 configs), `epic.py check-rules --strict`, `epic.py stale --strict`, `epic.py doctor --strict`, and full `pytest -q`.
+
 ## 1.2.1 — 2026-12-08
 
 Ships **EOS v1.2.1** — **Multi-Language Front-Door Docs**, bringing EOS's `README.md` and `QUICKSTART.md` to **8 languages** (canonical English plus **7 top global developer languages**) with zero clutter for English readers and automated SHA-256 source-sync enforcement in CI:
