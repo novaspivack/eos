@@ -26,8 +26,8 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | Empirical FinOps Ledger Schema, Durable Rollup Store, Attribution Gate & Leaderboard Engine | todo | — | finops-core | — | G1 | — |
-| [S1-02](../work/S1-02.md) | User-Configurable Pricing Table, Opt-In Session Log Parsers, CLI usage leaderboard/ingest & Doctor DOC-13 | todo | — | finops-parsers | — | G1 | S1-01 |
-| [S1-03](../work/S1-03.md) | eos top Pure-Stdlib TUI (curses + VT100 + --once --json), stat()-Gated Loop, Safe Controls & MCP Tool | todo | — | top-tui | — | G1 | S1-01 |
+| [S1-02](../work/S1-02.md) | User-Configurable Pricing Table, Opt-In Session Log Parsers, FinOps Helpers & Doctor DOC-15 | todo | — | finops-parsers | — | G1 | S1-01 |
+| [S1-03](../work/S1-03.md) | eos top Pure-Stdlib TUI (curses + VT100 + --once --json), stat()-Gated Loop, Safe Controls & MCP Tool | todo | — | top-tui | — | G1 | S1-01, S1-02 |
 
 ### S2
 

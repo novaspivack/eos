@@ -4,12 +4,6 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane core-hardening-mcp
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Core stale/verify Git-HEAD & Gitignored-Evidence Hardening, eos_check_pr_proof MCP Tool & Doctor DOC-13 · gate G1
-
 ### Lane github-actions-ux
 
 #### Stream (no stream)
@@ -36,23 +30,23 @@ _None._
 
 Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (1 cards): S1-01 (todo)
+Longest open chain (2 cards): S1-01 (todo) → S1-02 (todo)
 
 ### G2
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
-Longest open chain (2 cards): S1-01 (todo) → S2-01 (todo)
+Longest open chain (3 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo)
 
 ### G3
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 5.
 
-Longest open chain (4 cards): S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (5 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+5 cards: S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -75,6 +69,7 @@ graph TD
     S3_01["S3-01 · Canonical Docs, Installer Packaging, Rules, Handbooks & EOS…"]:::todo
     S3_02["S3-02 · 7-Language docs/i18n/ SHA-256 Sync, Chrome Visual QA, Cold…"]:::todo
   end
+  S1_01 --> S1_02
   S1_01 --> S2_01
   S1_02 --> S2_01
   S1_03 --> S2_01

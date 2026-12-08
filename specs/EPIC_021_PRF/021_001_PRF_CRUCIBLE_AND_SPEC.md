@@ -61,7 +61,7 @@ Every claim below is verified directly against live repository files:
 ## 4-Lens Crucible Findings & Resolved Design Tensions
 
 ### Lens 1 — Architecture & Systems
-- **Reuse, don't duplicate:** `modules/github_bridge/pr_proof.py` imports `eos_board.normalize_owned_paths` / `paths_overlap` (`framework/eos_board.py:345-479`), `eos_security._matches_protected_pattern` + `eos_config.get_protected_paths` (`framework/eos_config.py:1343-1353`), `eos_diff.is_sensitive_file_path` / secret redactor (`framework/eos_diff.py:273-288`), `epic.hash_evidence_target` (`framework/epic.py:415-442`), and `streams.scan_repo_stale_evidence` (`framework/streams.py:3026`).
+- **Reuse, don't duplicate:** `framework/eos_proof.py` (directly importable by `framework/eos_mcp.py` and `modules/github_bridge/` with zero `framework/ -> modules/` AST violations) imports `eos_board.normalize_owned_paths` / `paths_overlap` (`framework/eos_board.py:345-479`), `eos_security._matches_protected_pattern` + `eos_config.get_protected_paths` (`framework/eos_config.py:1343-1353`), `eos_diff.is_sensitive_path` / secret redactor (`framework/eos_diff.py:262-288`), `epic.hash_evidence_target` (`framework/epic.py:415-442`), and `streams.scan_repo_stale_evidence` (`framework/streams.py:3026`).
 - **Single pure policy core:** All merge-gating decisions flow through one pure function `evaluate_pr_proof_gate(...)` (8 boolean inputs -> 8 exact outcomes, `256` states), auto-exported to `formal/lean/EOSFormal/PrProofGateMatrix.lean`.
 - **Zero-network module invariant preserved:** `modules/github_bridge/` performs **zero** HTTP/socket calls (`check_v120_bridge_invariants`). Git diff inspection runs locally via `subprocess.run(["git", ...], shell=False)` with explicit timeouts and `--diff-file` / `--stdin` override for pure deterministic unit/chaos tests.
 
@@ -104,7 +104,7 @@ Every claim below is verified directly against live repository files:
 
 | Card | Files Owned | Purpose |
 | :--- | :--- | :--- |
-| **`S1-01`** | `modules/github_bridge/pr_proof.py` *(new)*, `modules/github_bridge/bridge.py`, `modules/github_bridge/hooks.py`, `tests/test_pr_proof_gate.py` *(new)* | Pure `evaluate_pr_proof_gate()`, git diff parser, `owns_paths` + `protected_paths` blast-radius engine, receipt binding & `Git HEAD` drift verifier, Proof Packet Markdown/JSON/Check-Run formatter, `gh check-pr` CLI, `site_snapshot` proof readiness fields, unit tests. |
+| **`S1-01`** | `framework/eos_proof.py` *(new)*, `modules/github_bridge/bridge.py`, `modules/github_bridge/hooks.py`, `tests/test_pr_proof_gate.py` *(new)* | Pure `evaluate_pr_proof_gate()`, git diff parser, `owns_paths` + `protected_paths` blast-radius engine, receipt binding & `Git HEAD` drift verifier in `framework/eos_proof.py`; thin GitHub adapter & Proof Packet Markdown/JSON/Check-Run formatter in `modules/github_bridge/`, `gh check-pr` CLI, `site_snapshot` proof readiness fields, unit tests. |
 | **`S1-02`** | `framework/epic.py`, `framework/streams.py`, `framework/eos_mcp.py`, `framework/eos_doctor.py`, `tests/test_pr_proof_cli_mcp.py` *(new)* | Harden `stale` (`--require-git-head-fresh` / tracked vs gitignored receipt visibility), add `eos_check_pr_proof` read-only MCP tool, add `DOC-13` doctor check (workflow `pull_request_target` / `fetch-depth: 0` / `env:` hygiene), unit/integration tests. |
 | **`S1-03`** | `actions/eos-proof-check/action.yml` *(new)*, `.github/workflows/eos-pr-proof-reusable.yml` *(new)*, `examples/ci/eos-pr-proof.yml` *(new)*, `examples/ci/eos-pr-proof-fork-comment.yml` *(new)*, `examples/ci/eos-github-bridge.yml`, `tests/test_pr_proof_action_workflows.py` *(new)* | Composite GitHub Action, reusable workflow, 5-line copy-paste template, safe two-stage `workflow_run` fork-PR commenter template, `eos-github-bridge.yml` upgrade option, YAML/script schema tests. |
 | **`S2-01`** | `scripts/export_eos_tables_to_lean.py`, `scripts/check_eos_invariants.py`, `formal/lean/EOSFormal/PrProofGateMatrix.lean` *(new)*, `formal/lean/EOSFormal.lean`, `tests/test_pr_proof_chaos_fuzz.py` *(new)* | Auto-export 256-state `evaluate_pr_proof_gate` to Lean 4 (`0 sorry`, `0 axiom`), extend AST/workflow/PII ratchets in `check_eos_invariants.py`, seeded chaos fuzz suite. |
@@ -114,7 +114,7 @@ Every claim below is verified directly against live repository files:
 
 ### Formal Verification Kernel (`evaluate_pr_proof_gate`)
 
-Pure Python function in `modules/github_bridge/pr_proof.py` (exported to `formal/lean/EOSFormal/PrProofGateMatrix.lean`, 8 booleans -> `256` states):
+Pure Python function in `framework/eos_proof.py` (exported to `formal/lean/EOSFormal/PrProofGateMatrix.lean`, 8 booleans -> `256` states):
 
 ```python
 PR_PROOF_DECISIONS: tuple[str, ...] = (
@@ -200,7 +200,7 @@ For every normalized changed path `p` in the PR diff:
 3. Bucket classification:
    - `in_scope`: matches a linked card's `owns_paths`.
    - `protected_escape`: matches `security.protected_paths` AND NOT in linked cards' `owns_paths` -> forces `protected_outside_owns = True` -> **hard FAIL**.
-   - `unowned_non_protected`: neither in `owns_paths` nor `allowed_unowned_globs` nor protected -> flags `non_protected_creep = True` (also tags `eos_diff.is_sensitive_file_path(p)` prominently!).
+   - `unowned_non_protected`: neither in `owns_paths` nor `allowed_unowned_globs` nor protected -> flags `non_protected_creep = True` (also tags `eos_diff.is_sensitive_path(p)` prominently!).
 
 ### 3. Receipt, Hash & Code-Drift Verification
 

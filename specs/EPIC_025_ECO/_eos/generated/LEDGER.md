@@ -34,7 +34,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S2-01](../work/S2-01.md) | Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retry-Loop Parser Parity (opencode, openhands, cline, roo, goose) & Wave 2 Installer Snippets | todo | — | wave2-ecosystems | — | G2 | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), Generalized Cloud Anti-Spoof & Secret-Scrubbing AST Ratchets, and Seeded Chaos Fuzzing | todo | — | formal-and-ratchets | — | G2 | S1-01, S1-02, S1-03 |
+| [S2-02](../work/S2-02.md) | Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), Generalized Cloud Anti-Spoof & Secret-Scrubbing AST Ratchets, and Seeded Chaos Fuzzing | todo | — | formal-and-ratchets | — | G2 | S1-01, S1-02, S1-03, S2-01 |
 
 ### S3
 

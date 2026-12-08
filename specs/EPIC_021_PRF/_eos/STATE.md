@@ -61,9 +61,9 @@ _None._
 
 _None._
 
-### Ready now: 3 cards (todo, every dependency done)
+### Ready now: 2 cards (todo, every dependency done)
 
-- G1: 3 — S1-01, S1-02, S1-03
+- G1: 2 — S1-01, S1-03
 
 ### Next fixed times (from PLAN.md 'Fixed times')
 

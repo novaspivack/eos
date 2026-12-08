@@ -26,7 +26,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | Blast-Radius Scope Audit, Pure PR Proof Gate Engine, Receipt/HEAD Drift Verifier & gh check-pr CLI | todo | — | pr-proof-engine | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Core stale/verify Git-HEAD & Gitignored-Evidence Hardening, eos_check_pr_proof MCP Tool & Doctor DOC-13 | todo | — | core-hardening-mcp | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Core stale/verify Git-HEAD & Gitignored-Evidence Hardening, eos_check_pr_proof MCP Tool & Doctor DOC-13 | todo | — | core-hardening-mcp | — | G1 | S1-01 |
 | [S1-03](../work/S1-03.md) | 1-Line Reusable GitHub Workflow, Composite Action, Fork-PR Safe Commenter & Shallow-Clone Guard | todo | — | github-actions-ux | — | G1 | — |
 
 ### S2

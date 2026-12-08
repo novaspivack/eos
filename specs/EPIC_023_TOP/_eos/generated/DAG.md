@@ -24,23 +24,23 @@ _None._
 
 Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-01 (todo) → S1-02 (todo)
+Longest open chain (3 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo)
 
 ### G2
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
-Longest open chain (3 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo)
+Longest open chain (4 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo)
 
 ### G3
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 5.
 
-Longest open chain (5 cards): S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (6 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+6 cards: S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -65,6 +65,7 @@ graph TD
   end
   S1_01 --> S1_02
   S1_01 --> S1_03
+  S1_02 --> S1_03
   S1_01 --> S2_01
   S1_02 --> S2_01
   S1_03 --> S2_01
