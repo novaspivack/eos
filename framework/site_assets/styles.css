@@ -587,7 +587,8 @@ button, input, select {
   line-height: 1;
 }
 
-body.eos-popout .topbar-inner {
+body.eos-popout .topbar-inner,
+body.eos-popout .tabs-bar {
   display: none;
 }
 
@@ -5131,6 +5132,10 @@ pre,
 /* Comprehensive RTL Layout Mirroring (ar / he) */
 [dir="rtl"] body {
   overflow-x: clip;
+}
+
+[dir="rtl"] svg {
+  direction: ltr;
 }
 
 [dir="rtl"] .topbar-group-utility {

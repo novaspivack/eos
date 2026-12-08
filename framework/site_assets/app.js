@@ -2007,6 +2007,8 @@
     _reconcilePopoutHandles();
     if (!_HAS_DOCUMENT) return;
     if (state.isPopout) {
+      const hdr = document.getElementById("popoutHeaderBar");
+      if (hdr) hdr.hidden = false;
       const repoEl = document.getElementById("popoutRepoName");
       const tabEl = document.getElementById("popoutTabTitle");
       const arWrap = document.getElementById("popoutAutoRefreshWrap");
@@ -7100,7 +7102,7 @@
       btn.setAttribute("aria-selected", String(state.tab === "board"));
       btn.setAttribute("aria-controls", "panel-board");
       btn.dataset.tab = "board";
-      btn.innerHTML = `${esc(t("tabs.board"))} <span class="tab-count" id="count-board">0</span><span class="tab-unread-dot" id="boardUnreadBadge" hidden>0</span>`;
+      btn.innerHTML = `<span data-i18n="tabs.board">${esc(t("tabs.board"))}</span> <span class="tab-count" id="count-board">0</span><span class="tab-unread-dot" id="boardUnreadBadge" hidden>0</span>`;
       btn.addEventListener("click", () => setTab("board"));
       anchor.insertAdjacentElement("afterend", btn);
 

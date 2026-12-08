@@ -7,7 +7,7 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**CLI Cheat Sheet**](#cli-cheat-sheet) · [**FAQ**](docs/FAQ.md) · [**Handbooks (21 Guides)**](docs/handbooks/README.md) · [Agent Permissions](docs/AGENT_PERMISSIONS.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**CLI Cheat Sheet**](#cli-cheat-sheet) · [**FAQ (36 Q&A)**](docs/FAQ.md) · [**Handbooks (21 Guides)**](docs/handbooks/README.md) · [Agent Permissions](docs/AGENT_PERMISSIONS.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
