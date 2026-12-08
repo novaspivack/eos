@@ -14,7 +14,8 @@ Last checkpoint: **2026-12-08 18:23 ET** (`_eos/` created). `epic.py checkpoint`
 
 <!-- A freeze, an approved architecture, or a spending line Project Owner ruled. A lane or a delegated ruling that contradicts one needs Project Owner's explicit yes. List each as `- **D-YYYYMMDD-NN**: what it freezes or approves.` Write "none yet" when there are none. `epic.py validate` warns when a decision marked `standing: true` is missing here. -->
 
-- **D-20261208-01**: Keep `EOS_VERSION = "1.3.1"` (do NOT bump to `1.4.0`; record `EPIC_020_GRD` changes under `## Unreleased` in `CHANGELOG.md`) and hold `git push`, tagging, and external publishing until Project Owner decides the final release version / bundling plan.
+- **D-20261208-01**: *(superseded by D-20261208-02)*
+- **D-20261208-02**: Ship `EPIC_020_GRD` as patch release **`v1.3.2`** (after immutable published `v1.3.1`; standing rule: always cut patch `.releases` unless truly major), executing full live visual UI inspection before push, green CI, `v1.3.2` tag, GitHub Release, PyPI/MCP Registry, pinned Discussion `#5`, and workstation refresh.
 
 ## Rulings made under delegation, for your review
 

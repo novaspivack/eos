@@ -33,3 +33,16 @@ Open questions for a person are not entries here: put them on the card they bloc
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** Swarm launch prompt (2026-12-08 17:53 ET).
+
+## D-20261208-02 — Ship EPIC_020_GRD as Patch Release EOS v1.3.2 After Live Visual UI Inspection
+
+- **date/time (ET):** 2026-12-08 18:25
+- **by:** Project Owner
+- **decision:** Ship `EPIC_020_GRD` as patch release **`v1.3.2`** (`EOS_VERSION = "1.3.2"`, following already-tagged and published immutable `v1.3.1` on GitHub/PyPI/Official MCP Registry). Adopt standing SemVer policy: always ship patch `.releases` (`1.3.x`) unless a release is truly major. Complete a thorough live visual UI inspection of all new Dashboard features (Private/Tracked badges, safe Move-to-Private, collapsible local-only Dirty Worktree Diff drawer, redaction, RTL, mobile) and fix any issues BEFORE pushing to `origin/main`, confirming green GitHub Actions CI, tagging `v1.3.2`, publishing the GitHub Release (Latest) + PyPI + Official MCP Registry, updating & pinning Discussion `#5`, and upgrading the local workstation.
+- **verbatim:** `Okay, actually, I think we should push this out as a .release, 1.1.3.1, and we should always make .releases unless it's a truly major release, FYI. When you finish and you build everything and everything's ready, we could follow our push playbook to get it out the door, which would include the README and anything else: the posting into the discussion, pinning it in the discussion, all of that. We could just get it pushed. This is a small release, so I'm good with it if we want to get it out there. But before you do that, I definitely want a visual inspection of the UI and the new features to make sure that everything looks good and works right, and that there aren't any big problems with any of that.` / `1.3.1`
+- **rationale:** `v1.3.1` is already tagged and immutable on GitHub, PyPI, Official MCP Registry, and `~/.eos/trusted/OFFICIAL_MANIFEST.json`, so the next patch `.release` is `v1.3.2`; live browser QA guarantees visual and functional polish prior to release.
+- **supersedes:** D-20261208-01
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner live redirect (2026-12-08 18:24 ET).
