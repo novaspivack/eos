@@ -8,7 +8,9 @@ _None._
 
 ## In progress
 
-- [S2-01](../work/S2-01.md) — Full Dashboard app.js & eos-widget.js String Extraction, Live Language Switcher & Frozen en.json · gate G2
+- [S3-01](../work/S3-01.md) — Native-Quality Translations for European Locales (es, fr, de, pt, it, nl) · gate G3
+- [S3-02](../work/S3-02.md) — Native-Quality Translations for East & South Asian Locales (ja, zh, zh-TW, ko, hi) · gate G3
+- [S3-03](../work/S3-03.md) — Native-Quality Translations for RTL Locales (ar, he) · gate G3
 
 ## Blocked
 
@@ -22,25 +24,23 @@ All 2 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-01 (in_progress)
+All 1 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 1.
+Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S2-01 (in_progress) → S3-01 (todo)
+Longest open chain (1 cards): S3-01 (in_progress)
 
 ### G4
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 4.
+Open cards on this gate: 1 of 1; open cards upstream of them: 3.
 
-Longest open chain (3 cards): S2-01 (in_progress) → S3-01 (todo) → S4-01 (todo)
+Longest open chain (2 cards): S3-01 (in_progress) → S4-01 (todo)
 
 ### Longest open chain overall
 
-3 cards: S2-01 (in_progress) → S3-01 (todo) → S4-01 (todo)
+2 cards: S3-01 (in_progress) → S4-01 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,20 +50,14 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Full Dashboard app.js & eos-widget.js String Extraction, Li…"]:::in_progress
-  end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Native-Quality Translations for European Locales (es, fr, d…"]:::todo
-    S3_02["S3-02 · Native-Quality Translations for East & South Asian Locales…"]:::todo
-    S3_03["S3-03 · Native-Quality Translations for RTL Locales (ar, he)"]:::todo
+    S3_01["S3-01 · Native-Quality Translations for European Locales (es, fr, d…"]:::in_progress
+    S3_02["S3-02 · Native-Quality Translations for East & South Asian Locales…"]:::in_progress
+    S3_03["S3-03 · Native-Quality Translations for RTL Locales (ar, he)"]:::in_progress
   end
   subgraph stage_S4 [S4]
     S4_01["S4-01 · Automated i18n Parity/Security Tests, Live Chrome LTR+RTL V…"]:::todo
   end
-  S2_01 --> S3_01
-  S2_01 --> S3_02
-  S2_01 --> S3_03
   S3_01 --> S4_01
   S3_02 --> S4_01
   S3_03 --> S4_01
