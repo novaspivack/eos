@@ -1,6 +1,9 @@
 # EOS Quick Start (2 Minutes — `v1.3.0`)
 
-🌐 **Languages:** **English** · [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · [日本語](docs/i18n/QUICKSTART.ja.md) · [한국어](docs/i18n/QUICKSTART.ko.md) · [Español](docs/i18n/QUICKSTART.es.md) · [Português](docs/i18n/QUICKSTART.pt-BR.md) · [Deutsch](docs/i18n/QUICKSTART.de.md) · [Français](docs/i18n/QUICKSTART.fr.md)
+> [!TIP]
+> **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
+>
+> *These 8 pages are the multilingual front door for getting started quickly — the interactive **EOS Dashboard UI** itself supports **14 languages** (including Arabic & Hebrew RTL) via **Settings → Language**.*
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 

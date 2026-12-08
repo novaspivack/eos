@@ -9,7 +9,10 @@
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
 [Quick Start](QUICKSTART.md) · [**CLI Cheat Sheet**](#cli-cheat-sheet) · [**FAQ (43 Q&A)**](docs/FAQ.md) · [**Handbooks (26 Guides)**](docs/handbooks/README.md) · [Agent Permissions](docs/AGENT_PERMISSIONS.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
-🌐 **Languages:** **English** · [简体中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Português](docs/i18n/README.pt-BR.md) · [Deutsch](docs/i18n/README.de.md) · [Français](docs/i18n/README.fr.md)
+> [!TIP]
+> **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/README.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/README.ja.md) · 🇰🇷 [한국어](docs/i18n/README.ko.md) · 🇪🇸 [Español](docs/i18n/README.es.md) · 🇧🇷 [Português](docs/i18n/README.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/README.de.md) · 🇫🇷 [Français](docs/i18n/README.fr.md)
+>
+> *These 8 pages are the multilingual front door for getting started quickly — the interactive **EOS Dashboard UI** itself supports **14 languages** (including Arabic & Hebrew RTL) via **Settings → Language**.*
 
 *Starred or forked EOS? Click **Watch -> Custom -> Releases** to get notified when new versions ship, or subscribe to the [Releases Atom feed](https://github.com/novaspivack/eos/releases.atom).*
 
