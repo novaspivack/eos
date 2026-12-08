@@ -1,0 +1,461 @@
+<!-- eos-i18n-source: QUICKSTART.md -->
+<!-- eos-i18n-source-sha256: 8aa5f4613c70018b58023cef40fc2ba171003a3043798533074ad98e847e557d -->
+
+# EOS クイックスタート（2分で完了 — `v1.2.1`）
+
+🌐 **言語:** [English](../../QUICKSTART.md) · [简体中文](QUICKSTART.zh-CN.md) · **日本語** · [한국어](QUICKSTART.ko.md) · [Español](QUICKSTART.es.md) · [Português](QUICKSTART.pt-BR.md) · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
+
+> [!NOTE]
+> このドキュメントの正本（Canonical Source）は英語版（[QUICKSTART.md](../../QUICKSTART.md)）です。より自然な日本語表現への改善・修正の Pull Request を歓迎します。
+
+データベース不要、API キー不要、クラッシュ安全なマルチエージェント協調を備えた **EOS（Epic Operating System）** を、2 分以内であなたの Git リポジトリに導入できます。このガイドは、同梱ショーケースを試す初めての方から、EOS の 7 つのワークフローのいずれかを構築するエンジニアまでを対象としています。
+
+> **前提条件：** プロジェクトが **Git リポジトリ**（`git init`）であり、macOS または Linux 上で **Python 3.10+** と `PyYAML` が動作している必要があります。
+
+## 目次
+
+1. [方法 A：コーディングエージェントによる自動セットアップ（推奨）](#1-方法-aコーディングエージェントによる自動セットアップ推奨)
+2. [方法 B：手動セットアップとインストールオプション](#2-方法-b手動セットアップとインストールオプション)
+3. [1 日目の基本ワークフロー](#3-1-日目の基本ワークフロー)
+4. [バンドル版ショーケースの体験と安全なアップグレード](#4-バンドル版ショーケースの体験と安全なアップグレード)
+5. [クイックスタート・ランブック（全 7 主要ワークフロー）](#5-クイックスタートランブック全-7-主要ワークフロー)
+6. [CLI チートシート](#6-cli-チートシート)
+
+---
+
+## 1. 方法 A：コーディングエージェントによる自動セットアップ（推奨）
+
+自分のリポジトリの隔離コピーで試す **100% 元に戻せるドライラン** から、**新規**または**既存**リポジトリへの本格導入まで、安心できるレベルを選べます。Git リポジトリ内で**任意の** AI コーディングエージェント（**Antigravity、Claude Code、Codex、Grok Build（旧 Cursor）、Windsurf、Gemini CLI**）を開き、次の 1 行を貼り付けてください。
+
+### 自分のリポジトリでのリスクゼロ・ドライラン *（100% 元に戻せます）*
+
+リポジトリを隔離された兄弟フォルダ（`../<repo>-eos-trial`）へクローンし、その試行用コピー内に完全動作する `eos/` ランタイムとリポジトリローカルのエージェントルールを組み込み、*あなた自身の実際のコードベース*上でライブダッシュボードを起動します。**元のリポジトリ、`main` ブランチ、グローバル IDE ファイルには一切変更を加えません**（完全なプレイブック：**[instructions/DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**）。
+
+```markdown
+Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
+```
+
+試用が終わったら、1 ステップで本番リポジトリへ昇格させるか、`../<repo>-eos-trial` を削除して痕跡をゼロにできます。
+
+### リポジトリへの導入 *（新規リポジトリ、既存リポジトリ、またはアップグレード）*
+
+**[instructions/GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)** を読み込み、1 ファイルも変更する前にルール競合を監査（`check-rules` / `doctor`）し、カスタマイズされた導入計画への承認を求め、追記するルールを可逆な `<!-- eos:start --> ... <!-- eos:end -->` マーカーで囲み（1 コミットでクリーンに導入）、すべてを検証し、ダッシュボードサーバーの起動／再起動を案内して、対話式の 5 択ネクストステップメニューで完了します。
+
+```markdown
+Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
+```
+
+[↑ 目次へ戻る](#目次)
+
+---
+
+## 2. 方法 B：手動セットアップとインストールオプション
+
+すべてのインストールでは、既存の `AGENTS.md` を上書きしたり EOS 自身の `specs/` や `examples/` をコピーしたりすることなく、**完全な EOS ランタイム**（`eos/`）、エージェントルール（`EOS_AGENT_RULES.md`、`EPIC_DEVELOPMENT_DISCIPLINE.md`）、テンプレート、ブループリント、ダッシュボードアセットがコピーされます。
+
+| インストールコマンド | インストール内容 | 最適な用途 |
+| :--- | :--- | :--- |
+| プレーンインストール（`--destination <repo>`） | 完全な EOS ランタイム、ルール、テンプレート、ブループリント、ダッシュボード（サンプルカードなし） | 既存リポジトリ、または実際のエピックをすぐ作成するチーム |
+| スターターインストール（`--with-starter`） | 完全な EOS ランタイム + 4 枚のサンプル導入エピック（`specs/EPIC_000_EOS`）およびスターター `specs/EOS_HOME.md` | 初回の探索や新規のサンドボックスリポジトリ |
+| ドメインモジュール（`--with-module <name>`） | 複数指定可能なオプトインモジュール：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory` | 研究、GitHub Issues/PR 同期、証明、リリース、CRM などの特化ワークフロー |
+| グローバルトラスト CLI（`scripts/install_global.py`） | 読み取り専用 `~/.eos/trusted/` + `~/.eos/bin/eos` ランチャー | マルチリポジトリ・ポートフォリオモードおよび外部リポジトリのゼロトラスト検証 |
+| IDE プラグインバンドル（`scripts/install_plugin.py`） | Antigravity プラグイン（`~/.gemini/config/plugins/eos/`）または Claude/Cursor/Codex スニペット（`--target all --upgrade` で導入済み IDE を一括更新） | 1 コマンド MCP（`cos`）、オンデマンド EOS ワークフロースキル＆軽量ポインタルール |
+
+```sh
+# プレーンインストール — 完全な EOS ランタイムのみ、サンプルエピックなし（既存リポジトリに推奨）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+
+# スターターインストール — 完全な EOS ランタイム + 4枚の導入用サンプルエピック（specs/EPIC_000_EOS）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# オプションのドメインモジュール（複数指定可）
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+
+# オプションのグローバルトラスト CLI（~/.eos/bin/eos）— ポートフォリオモードと外部リポジトリ検証用
+python3 /path/to/eos/scripts/install_global.py
+```
+
+一時的なボード状態がコミットに混入しないよう、EOS が生成するローカルディレクトリとロックファイルをリポジトリの `.gitignore` に追加します（または `python3 eos/epic.py doctor --fix-gitignore` を実行します）。
+
+```gitignore
+.eos-site/
+.eos-chat/
+.eos-board/
+.eos-local/
+**/.eos.lock
+eos/eos_local_streams.yaml
+```
+
+続いて、`eos/EOS_AGENT_RULES.md` 内の **Section 1（Localization Checklist）** に従い、`AGENTS.eos.example.md` をツールの指示ファイル（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/eos.mdc`）へマージし、`python3 eos/epic.py check-rules --strict` を実行してルール競合がゼロであることを確認してください。スムーズな Allow/Deny ターミナルプリセット（および任意でローカル Grok Bot アクセス）の設定は [エージェント権限](../../docs/AGENT_PERMISSIONS.md) を、設定全体の詳細は [インストールガイド](../../docs/INSTALLATION.md) をご覧ください。
+
+[↑ 目次へ戻る](#目次)
+
+---
+
+## 3. 1 日目の基本ワークフロー
+
+低レベルな `claim`、`comment`、`release` コマンドを手入力する必要はありません。`EOS_AGENT_RULES.md` をツールに組み込めば、コーディングエージェントがそれらを自動実行します。人間の実際の 1 日目の流れはわずか 4 ステップです。
+
+1. **EOS をインストールしエージェントルールを接続する：** 上記の **方法 A（1 プロンプト）** を使うか、セクション 2 の手動インストーラーを実行し、`.gitignore` の行を追加し、ツールの指示ファイル（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/eos.mdc`）から `eos/EOS_AGENT_RULES.md` を参照させ、必要に応じて [エージェント権限ガイド](../../docs/AGENT_PERMISSIONS.md) からターミナル許可リストを設定します。
+2. **既存リポジトリへ導入 — またはエージェントと新規プロジェクトを計画する：**
+   - **既存リポジトリ：** コーディングエージェントに [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) を貼り付けると、既存の PRD・ロードマップ・コードベースを読み取り、既存ドキュメントをリネームせずにアクティブな作業を EOS エピックへ整理します（[既存リポジトリ導入ハンドブック](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
+   - **新規プロジェクト：** 作りたいものを説明し、コーディングエージェントに最初のエピック・スペック・作業カードを書かせます。設計の重要度が高い場合は **Crucible**（並列スペシャリストによるアーキテクチャ／セキュリティレビュー）や組み込みの `hardened-epic` ブループリントを呼び出します（[ベストプラクティス & Crucible ハンドブック](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)）。
+3. **ライブダッシュボードを開く：** ローカルの書き込み可能ダッシュボード（または `scripts/install_global.py` 実行後に `~/.eos/bin/eos` 経由でマルチリポジトリ・ポートフォリオモード）を起動し、計画のレビュー、カンバンキューのドラッグ優先順位付け、**設定（Settings）**での **14 言語（アラビア語・ヘブライ語の完全 RTL 対応含む）**の切り替え、**`↗ Pop Out`** による別モニターへのタブ切り離し、保留中の判断（Decisions）の承認を行います。
+
+```sh
+# 単一リポジトリのダッシュボード（ループバック 127.0.0.1 専用）
+python3 eos/epic.py site serve --writable --port 8765
+
+# マルチリポジトリ・ポートフォリオダッシュボード（scripts/install_global.py が必要）
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+```
+
+4. **コーディングエージェントまたは並列エージェントを起動する：** コーディングエージェント — あるいは並列マルチエージェントタスク（Claude Code / Codex / Cursor のサブエージェント、Antigravity `/swarm`、マルチ IDE の Metaswarm など） — に、`specs/EOS_HOME.md` から着手可能な作業を実行するよう指示します。エージェントは裏側で自動的にカードをクレームし、ファイルスコープを宣言し、ボード更新を投稿し、証跡をハッシュ化し、厳格な検証を実行します。
+
+エージェントが実行する正確な CLI コマンドを確認したい場合 — またはパワーユーザー制御を直接呼び出したい場合は、下の **[6. CLI チートシート](#6-cli-チートシート)** へお進みいただくか、[ユーザーガイド](../../docs/USER_GUIDE.md) および [EOS 用語集](../../docs/VOCABULARY.md) をお読みください。
+
+[↑ 目次へ戻る](#目次)
+
+---
+
+## 4. バンドル版ショーケースの体験と安全なアップグレード
+
+自分のリポジトリを変更する前に、EOS チェックアウト内で直接 EOS のテストスイートを実行し、16 エピックの合成 **Demo Project** を探索できます。ローカルダッシュボードは厳格にループバック（`127.0.0.1`）にバインドされ、デフォルトでは読み取り専用です。
+
+```sh
+# 1. 仮想環境を作成し、オフラインテストスイートを実行
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+
+# 2. Demo Project の証跡鮮度を検証し、読み取り専用ダッシュボードを起動
+python3 framework/epic.py stale --strict --repo examples/showcase-demo
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+
+# 任意: 書き込み可能な人間用コントロールプレーンを有効にして起動
+python3 framework/epic.py site serve --writable --repo examples/showcase-demo --port 8766
+```
+
+`--writable` を追加すると、ドラッグによるカンバン並べ替え、ユニバーサルカードアクション、クレーム済みカードの不変性ロック（`HTTP 409`）が有効になります。画面ごとの手順ガイドと 30 秒間のマルチ IDE 衝突ラボについては、[デモプロジェクト & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) をご覧ください。
+
+既存のインストールを静穏時（どのエージェントも `_eos/` を変更していないタイミング）にアップグレードするには、アップグレーダーを実行します。
+
+```sh
+# リポジトリ状態を保持したままフレームワークコード、アセット、ルールを安全にアップグレード
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+```
+
+アップグレーダーは `eos/EOS_MANIFEST.json` をローカル変更やアクティブな `in_progress` クレームと照合し（`--force` を指定しない限り危険な上書きをブロック）、読み取り専用の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を自動実行します。
+
+| `--upgrade` で更新されるもの | `--upgrade` で厳格に保持されるもの |
+| :--- | :--- |
+| フレームワークランタイム（`eos/*.py`）およびテンプレート | `eos/eos_repo_config.yaml` および `eos/eos_local_streams.yaml` |
+| ダッシュボード静的アセット（`eos/site_assets/`） | `eos/ENV_PREFIX` およびカスタム `eos/footers/` |
+| `eos/EOS_AGENT_RULES.md` および `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` | 既存の `AGENTS.md`、`CLAUDE.md`、およびすべての `_eos/` カード・決定記録 |
+
+[↑ 目次へ戻る](#目次)
+
+---
+
+## 5. クイックスタート・ランブック（全 7 主要ワークフロー）
+
+現在の作業スタイルに合ったコピー＆ペースト可能なランブックをお選びください。すべてのワークフローは Python 3.10+ 標準ライブラリと `PyYAML` のみを使用し、Git 管理された Markdown と YAML 上で完全にオフライン動作します。
+
+### ランブック 1 — ソロコーディング（1 リポジトリ・儀式ゼロ）
+
+ソロモードはセキュリティ手続き・招待・コンテナのオーバーヘッドがゼロのまま、POSIX `flock` ロック、追記専用決定記録、ハッシュ結合された証跡鮮度を強制します。
+
+```sh
+# 1. EOS + スターターエピックを一度インストール
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# 2. ローカルの書き込み可能ダッシュボードを起動（ループバック 127.0.0.1 専用）
+python3 eos/epic.py site serve --writable --port 8765
+
+# 3. 次のカードを選び、クレームし、完了後にリリース、チェックポイント、鮮度検証を実行
+python3 eos/epic.py ready --epic specs/EPIC_000_EOS
+python3 eos/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_EOS
+python3 eos/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_EOS
+python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
+python3 eos/epic.py stale --strict
+```
+
+### ランブック 2 — ローカル・マルチ IDE スウォーム / Metaswarm（同一マシン・招待不要）
+
+招待なしで Antigravity `/swarm`、Claude Code、Codex、Grok Build（Cursor）を 1 つのリポジトリに対して同時稼働させます。コーディネーターが隔離されたワーカーブランチや worktree を起動する*前に*プライマリチェックアウト上で `epic.py claim` を実行することで、ライブロックとダッシュボードのサブウェイマップがリアルタイムに更新され、オプションの対話型プログラムオーケストレーター（`--role program-lead`）がトークン消費ゼロのリアクティブ起動によりエピック単位でライブスウォームを直接誘導できます（[ローカル Metaswarm ハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [プログラムオーケストレーターハンドブック](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)）。
+
+```sh
+# 1. ワーカーを起動する前に未作成パスをアトミック予約し、カードをクレーム
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
+python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
+
+# 2. IDE／チャット間で協調、ライブエピックを直接誘導、リアクティブ監視、またはセンチネル通知
+python3 eos/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 eos/epic.py check-rules --strict
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+```
+
+### ランブック 3 — 分散 / コミュニティチームスウォーム + 埋め込み可能ポータル
+
+ソロリポジトリおよび `team.leader` では摩擦ゼロを維持します。外部の `multi_user` Metaswarm に参加する場合や外部のコミュニティコントリビューターを受け入れる場合、EOS はリポジトリ外の読み取り専用 CLI（`~/.eos/bin/eos`）からリポジトリ整合性を検証し、コンテナサンドボックスを強制し、日次支出に上限を設け、許可リスト限定の公開ステータスウィジェットをエクスポートします（[セキュリティモデル](../../SECURITY.md) · [コミュニティスウォームポータルハンドブック](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)）。
+
+```sh
+# 1. 公式 novaspivack/eos からグローバルトラスト CLI（~/.eos/bin/eos）を一度インストール
+python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+
+# 2. AI IDE で開く「前」に任意の外部チェックアウトを検証
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# 3. リーダーの招待で参加（require_sandbox: true と保守的な上限を有効化）し、サンドボックス内で作業
+~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
+~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+~/.eos/bin/eos usage show --repo /path/to/external-repo
+
+# 4. コミュニティコントリビューター申請（オプトイン）と許可リスト限定・PII ゼロの埋め込みポータル
+python3 eos/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
+python3 eos/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
+python3 eos/epic.py team applications --status pending
+python3 eos/epic.py site export-public --out .eos-public --with-embed
+```
+
+ネイティブの **Cloud Agents**（Grok Build / Cursor Cloud、OpenAI Codex Cloud、GitHub Codespaces）および **Elastic Cloud Docker / GPU Metaswarm ワーカーノード** は、root 所有のコンテナマーカーによって自動検出されます（[クラウドワーカー & サンドボックスハンドブック](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [サンドボックス例](../../examples/zero-trust-sandbox/README.md)）。
+
+### ランブック 4 — Lean 4 証明スウォーム（`--with-module lean`）
+
+凍結された `*Defs.lean` および `*Stmt.lean` インターフェース、2 段階の証明／監査カード、自動 `#print axioms` 健全性チェックを用いて、Lean 4 形式化キャンペーン全体に 5〜100+ 体のエージェントをスケールさせます（[Lean 4 証明スウォームハンドブック](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [モジュール概要](../../modules/README.md)）。
+
+```sh
+# オプションの lean モジュールをインストール、キャンペーンブループリントを適用、証明カードを同期
+python3 /path/to/eos/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
+python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
+python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
+python3 eos/epic.py lean status --epic specs/EPIC_001_PRV
+python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
+```
+
+### ランブック 5 — 汎用 AutoResearch / 評価ラチェット（`--with-module experiments`）
+
+SHA-256 でロックされた評価スクリプト、非破壊な棄却復元、`_eos/experiments/ledger.jsonl` の追記専用リーダーボードを用いて、Karpathy 流の機械的オラクル最適化ループ（`greedy` または上位 $k$ 件の `beam`）を実行します（[実験 & AutoResearch ハンドブック](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
+
+```sh
+# オプションの experiments モジュールをインストール、autoresearch ブループリントを適用、評価ウェーブを実行
+python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
+python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
+python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
+```
+
+### ランブック 6 — Metaswarm マスターオーケストレーター / 参謀長 & アラート連携
+
+ローカル `stdio` JSON-RPC 2.0 経由で、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**Codex**、**Grok Build（Cursor）**、**VS Code / GitHub Copilot**、**Windsurf**、**Cline / Zed**、またはカスタム MCP エージェント（**LangGraph**、**CrewAI**、**PydanticAI**）を接続します。ポートフォリオモードで複数リポジトリを監視し、単調ポリシー上限とリアルタイムアラートのもとでスウォームを誘導できます（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [マスターオーケストレーターハンドブック](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)）。
+
+```sh
+# 1. ユーザーレベルの MCP 設定を生成（リポジトリローカルの .mcp.json は絶対にコミットしないこと）
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+
+# 2. アウターループ・マスターオーケストレーター（監視ティック、worktree 競合裁定、スケプティック QA）
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
+python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --json
+
+# 3. マルチリポジトリ・ポートフォリオダッシュボード + オプトインのブラウザデスクトップアラート（🔔 Alerts）
+python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
+```
+
+| MCP プロファイル | ツール数 | 機能と安全境界 |
+| :--- | :--- | :--- |
+| **`readonly`** | `13` ツール | ステータス、着手可能キュー、カード読み取り、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、PII 編集済み `eos_ops_due`。 |
+| **`cos`** *（デフォルト）* | `26` ツール | カード／バグ／コメント追加、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
+| **`full`** | `28` ツール | `eos_claim` と `eos_release` を追加。人間専用の安全回避操作はいかなるプロファイルでも MCP 上に一切出現しません。 |
+
+- **リアルタイムアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** をクリックすると、新規判断依頼、センチネル、一時停止、100% エピック完了時にブラウザデスクトップ通知を受け取れます。OpenClaw のチャットリレー（Telegram、WhatsApp、Slack、Discord）や定期メールダイジェストと `cos_daily_briefing`・`eos_ops_due` を組み合わせることもできます。
+
+### ランブック 7 — Demo Project + 30 秒衝突ラボ & 形式的検証
+
+16 エピックの **Demo Project** を探索したり、組み込みカードテンプレートやループブループリントを確認したり、30 秒の **Collision Lab** でライブマルチ IDE 協調のストレステストを行ったり、EOS の静的 AST・形式的検証チェックをローカルで実行したりできます（[検証レポート](../../docs/VERIFICATION.md) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
+
+```sh
+# 1. 16 エピックの Demo Project を体験し、10 個のカードテンプレート / 5 個のループブループリントを確認
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+python3 framework/epic.py template list
+python3 framework/epic.py blueprint list
+
+# 2. 使い捨てのマルチ IDE Collision Lab と 6 プロセス OS Metaswarm シミュレーターを起動
+python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+
+# 3. EOS リポジトリ内で <1s の静的 AST ラチェットと Lean/TLA+ 形式同期チェックを実行
+python3 scripts/check_eos_invariants.py
+python3 scripts/export_eos_tables_to_lean.py --check
+```
+
+**次のステップ：** [FAQ](../../docs/FAQ.md) に目を通すか、[22 の運用ハンドブック](../../docs/handbooks/README.md)（[自律ボットフリート & 企業運用ハンドブック](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
+
+[↑ 目次へ戻る](#目次)
+
+---
+
+## 6. CLI チートシート
+
+`eos/EOS_AGENT_RULES.md` を接続すれば、以下のカードライフサイクルコマンドのほとんどをコーディングエージェントが自動実行します。ダッシュボードの起動、作業の直接誘導、健全性／セキュリティチェックの実行、Metaswarm の協調、自動化スクリプトの作成時にこのセクションをご活用ください。
+
+### ダッシュボード・マルチリポジトリポートフォリオ・公開エクスポート
+
+```sh
+# 読み取り専用または書き込み可能なローカルダッシュボードを起動（厳格にループバック 127.0.0.1）
+python3 eos/epic.py site serve --port 8765
+python3 eos/epic.py site serve --writable --port 8765
+
+# 単一のマルチリポジトリ・ポートフォリオスイッチャーで複数リポジトリを提供
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+
+# 静的単一ファイル HTML スナップショットまたは許可リスト限定の公開進捗ポータル + 埋め込みウィジェットを生成
+python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py site export-public --out ./public-status --with-embed
+```
+
+### エピック & カードライフサイクル（エージェントが自動実行）
+
+```sh
+# 新しいエピックの初期化、または今すぐ着手可能なカードの照会
+python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 eos/epic.py ready --epic specs/EPIC_001_APP
+python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+
+# 作業カード・ファーストクラスバグの作成、またはオフライン重複 ID の採番し直し
+python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+
+# ファイル所有権宣言付きのアトミッククレーム、コメント、リリース、チェックポイント
+python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+### テンプレート・ブループリント・オーナー受信箱
+
+```sh
+# 組み込みカードテンプレートの一覧表示と適用（crucible, formal-verify, cold-eye-align, visual-qa, ...）
+python3 eos/epic.py template list
+python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+
+# アトミックなマルチカード・ループブループリントの一覧表示と展開（hardened-epic, autoresearch, lean-proof-campaign, ...）
+python3 eos/epic.py blueprint list
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+
+# _eos/OWNER_INBOX.md への人間からの指示のキューイングおよび確認応答
+python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
+python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+```
+
+### Metaswarm ボード・予約・一時停止／再開・クラッシュリカバリ
+
+```sh
+# ライブプレゼンス確認、ボードスレッドの閲覧／検索、クロス IDE またはエピック直接メッセージ投稿
+python3 eos/epic.py board status
+python3 eos/epic.py board presence
+python3 eos/epic.py board read --limit 20
+python3 eos/epic.py board search "schema"
+python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+
+# 未作成のエピック番号・カード ID・ファイルパスのアトミック予約
+python3 eos/epic.py board reserve epic --agent antigravity-coord
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py board reservations
+python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+
+# 緊急一時停止／再開、リアクティブな一時停止待機、非破壊ボードアーカイブ & Git 同期
+python3 eos/epic.py board pause --message "Hold for schema review"
+python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
+python3 eos/epic.py board resume --message "Schema approved"
+python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
+python3 eos/epic.py board sync
+
+# 停滞ロック検査（読み取り専用）とクラッシュロックの一掃／回収（clean -> todo, dirty -> blocked）
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 eos/epic.py sentinel check wave-1
+```
+
+### ヘルスチェック・検証・ルールリント・アップグレード
+
+```sh
+# ポストアップグレード・ドクター（デフォルトは読み取り専用; 任意で --fix-gitignore / --clean-junk / --ack）
+python3 eos/epic.py doctor
+python3 eos/epic.py doctor --fix-gitignore --clean-junk
+python3 eos/epic.py doctor --ack
+
+# 厳格エピック検証、コマンドレシート、SHA-256 証跡鮮度、バックフィル、外部スナップショット & ルールリンター
+python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --backfill
+python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 eos/epic.py check-rules --strict
+
+# リポジトリへのインストール、安全アップグレード、グローバルトラスト CLI（~/.eos/trusted/）の更新
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade
+```
+
+### ゼロトラストセキュリティ・デバイス予算・サンドボックス・チームガバナンス
+
+```sh
+# AI IDE で開く「前」に読み取り専用グローバルトラスト CLI から任意の外部リポジトリを検証
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# トラストポリシー、デバイスハードウェアプロファイル、24 時間／カード単位予算、Docker サンドボックスの確認
+~/.eos/bin/eos trust status --repo /path/to/external-repo
+~/.eos/bin/eos device detect
+~/.eos/bin/eos usage show --repo /path/to/your-repo
+~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+
+# マルチユーザー招待、コントリビューター申請、メンバー管理
+python3 eos/epic.py team invite --github bob --handle bob --role member
+python3 eos/epic.py team applications
+python3 eos/epic.py team kick bob --reason "Rotating access"
+```
+
+### ネイティブ MCP サーバー・マスターオーケストレーター・オプションモジュール
+
+```sh
+# Claude、Antigravity、Cursor、OpenClaw、VS Code 向け最小権限 MCP 設定出力または stdio 起動
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
+
+# マスターオーケストレーターのアウターループ（ステータス、ポリシー上限、監視ティック、裁定、スケプティック QA）
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator skeptic --solo --json
+
+# オプションモジュール（--with-module で有効化時）、署名付き Webhook、IDE プラグイン & UI ハイライトデッキ
+python3 eos/epic.py notify status
+python3 eos/epic.py notify test --dry-run
+python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
+python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 eos/epic.py ops due --days 14
+python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+```
+
+[↑ 目次へ戻る](#目次)
