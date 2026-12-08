@@ -787,15 +787,15 @@ def test_verifier_g1_regressions_thin_cap_private_snapshot_and_provider_isolatio
 
     # ...and NEVER leaks into public site_snapshot()!
     snap = trk_hooks.site_snapshot(repo)
-    assert snap["linked_cards"] == 0
-    assert snap["cards"] == []
+    assert snap["linked_cards"] == []
+    assert snap["summary"]["linked_cards"] == 0
     assert "Secret Enterprise Deal" not in json.dumps(snap)
 
     # Non-gitignored stream listed in eos_local_streams.yaml is still fail-closed against PII in a Git repo
-    unignored_ep = repo / "specs" / "EPIC_003_UNIG"
-    epic_mod.init_epic(unignored_ep, "EPIC_003_UNIG", "Unignored Stream", light=True)
+    unignored_ep = repo / "specs" / "EPIC_003_UNG"
+    epic_mod.init_epic(unignored_ep, "EPIC_003_UNG", "Unignored Stream", light=True)
     (repo / "eos" / "eos_local_streams.yaml").write_text(
-        "streams:\n  - name: unig\n    path: specs/EPIC_003_UNIG\n    private: true\n",
+        "streams:\n  - name: ung\n    path: specs/EPIC_003_UNG\n    private: true\n",
         encoding="utf-8",
     )
     with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
