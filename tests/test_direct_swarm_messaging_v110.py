@@ -10,6 +10,8 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -620,3 +622,364 @@ def test_claim_with_multiline_owns_paths_inserts_claim_epoch_after_list(tmp_path
 
     assert epic_mod.main(["checkpoint", "--epic", str(epic_dir)]) == 0
     assert epic_mod.main(["validate", "--strict", "--epic", str(epic_dir)]) == 0
+
+
+def test_board_watch_wake_on_message_preexisting_async_json_and_filtering(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, _ = _setup_repo(tmp_path, "wake_watch")
+    assert eos_board.EXIT_NEW_BOARD_MESSAGE == 12
+    assert epic_mod.EXIT_NEW_BOARD_MESSAGE == 12
+
+    # 1. Pre-existing unread messages targeting @agent, @all, and @owner trigger exit 12 immediately;
+    #    messages sent by --agent itself or targeting another agent are ignored.
+    eos_board.post_message(
+        repo,
+        from_agent="program-lead",
+        to="@owner",
+        kind="note",
+        message="Self-posted summary should be ignored",
+    )
+    eos_board.post_message(
+        repo,
+        from_agent="coord-1",
+        to="@other-agent",
+        kind="note",
+        message="Unrelated peer message",
+    )
+    m_direct = eos_board.post_message(
+        repo,
+        from_agent="coord-1",
+        to="@program-lead",
+        kind="handoff",
+        message="Wave 1 merged",
+    )
+    m_all = eos_board.post_message(
+        repo,
+        from_agent="coord-2",
+        to="@all",
+        kind="warning",
+        message="Schema frozen",
+    )
+    m_owner = eos_board.post_message(
+        repo,
+        from_agent="coord-3",
+        to="@owner",
+        kind="escalation",
+        message="Approve deploy window",
+    )
+
+    capsys.readouterr()
+    rc_json = epic_mod.main(
+        [
+            "board",
+            "watch",
+            "--repo",
+            str(repo),
+            "--agent",
+            "program-lead",
+            "--wake-on-message",
+            "--timeout",
+            "2.0",
+            "--interval",
+            "0.05",
+            "--json",
+        ]
+    )
+    assert rc_json == 12
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "NEW_BOARD_MESSAGE"
+    assert payload["exit_code"] == 12
+    assert payload["agent"] == "program-lead"
+    assert payload["count"] == 3
+    assert [m["id"] for m in payload["messages"]] == [m_direct["id"], m_all["id"], m_owner["id"]]
+
+    # Human-readable CLI output also formats concisely
+    rc_txt = epic_mod.main(
+        [
+            "board",
+            "watch",
+            "--repo",
+            str(repo),
+            "--agent",
+            "program-lead",
+            "--wake-on-message",
+            "--timeout",
+            "0.2",
+            "--interval",
+            "0.05",
+        ]
+    )
+    assert rc_txt == 12
+    txt_out = capsys.readouterr().out
+    assert "NEW_BOARD_MESSAGE (3 unread for program-lead):" in txt_out
+    assert f"[{m_direct['id']} handoff] coord-1 -> @program-lead: Wave 1 merged" in txt_out
+    assert f"[{m_owner['id']} escalation] coord-3 -> @owner: Approve deploy window" in txt_out
+
+    # 2. After acking, self/other-target messages do NOT wake watch; times out cleanly with exit 0
+    #    and os.stat() gating avoids re-reading messages.jsonl when unchanged.
+    eos_board.ack_messages(repo, agent="program-lead")
+    eos_board.post_message(
+        repo,
+        from_agent="program-lead",
+        to="@all",
+        kind="note",
+        message="Self broadcast after ack",
+    )
+    eos_board.post_message(
+        repo,
+        from_agent="coord-1",
+        to="@coord-2",
+        kind="note",
+        message="Peer-to-peer note",
+    )
+
+    read_calls = 0
+    orig_read_msgs = eos_board._read_messages_readonly
+
+    def _counting_read_msgs(path: Path) -> list[dict[str, object]]:
+        nonlocal read_calls
+        read_calls += 1
+        return orig_read_msgs(path)
+
+    monkeypatch.setattr(eos_board, "_read_messages_readonly", _counting_read_msgs)
+    capsys.readouterr()
+    rc_to = epic_mod.main(
+        [
+            "board",
+            "watch",
+            "--repo",
+            str(repo),
+            "--agent",
+            "program-lead",
+            "--wake-on-message",
+            "--timeout",
+            "0.22",
+            "--interval",
+            "0.04",
+            "--json",
+        ]
+    )
+    monkeypatch.undo()
+    assert rc_to == 0
+    assert read_calls == 1  # Initial read only; unchanged stat skips re-reads
+    to_payload = json.loads(capsys.readouterr().out)
+    assert to_payload["status"] == "TIMEOUT"
+    assert to_payload["exit_code"] == 0
+    assert to_payload["agent"] == "program-lead"
+    assert to_payload["count"] == 0
+    assert to_payload["messages"] == []
+
+    # 3. Asynchronous arrival from a background thread wakes watch immediately with exit 12
+    def _post_later() -> None:
+        time.sleep(0.08)
+        eos_board.post_message(
+            repo,
+            from_agent="owner",
+            to="@program-lead",
+            kind="directive",
+            priority="high",
+            message="Resume Wave 2 now",
+        )
+
+    t = threading.Thread(target=_post_later, daemon=True)
+    t.start()
+    capsys.readouterr()
+    t0 = time.monotonic()
+    rc_async = epic_mod.main(
+        [
+            "board",
+            "watch",
+            "--repo",
+            str(repo),
+            "--agent",
+            "program-lead",
+            "--wake-on-message",
+            "--timeout",
+            "3.0",
+            "--interval",
+            "0.04",
+            "--json",
+        ]
+    )
+    elapsed = time.monotonic() - t0
+    t.join(timeout=2)
+    assert rc_async == 12
+    assert elapsed < 2.0
+    async_payload = json.loads(capsys.readouterr().out)
+    assert async_payload["count"] == 1
+    assert async_payload["messages"][0]["message"] == "Resume Wave 2 now"
+
+
+def test_board_watch_wake_on_message_missing_board_dir_until_created(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, _ = _setup_repo(tmp_path, "missing_board_wake")
+    bdir = eos_board.board_dir(repo)
+    assert not bdir.exists()
+
+    # Short timeout with missing .eos-board/ exits 0 without creating .eos-board/
+    rc_empty = epic_mod.main(
+        [
+            "board",
+            "watch",
+            "--repo",
+            str(repo),
+            "--agent",
+            "program-lead",
+            "--wake-on-message",
+            "--timeout",
+            "0.12",
+            "--interval",
+            "0.04",
+        ]
+    )
+    assert rc_empty == 0
+    assert "TIMEOUT (0 unread for program-lead)" in capsys.readouterr().out
+    assert not bdir.exists()
+
+    # Background creation of .eos-board/messages.jsonl wakes watcher immediately with exit 12
+    def _create_board_and_post() -> None:
+        time.sleep(0.08)
+        eos_board.post_message(
+            repo,
+            from_agent="coord-1",
+            to="@all",
+            kind="handoff",
+            message="Board initialized",
+        )
+
+    t = threading.Thread(target=_create_board_and_post, daemon=True)
+    t.start()
+    rc_wake = epic_mod.main(
+        [
+            "board",
+            "watch",
+            "--repo",
+            str(repo),
+            "--agent",
+            "program-lead",
+            "--wake-on-message",
+            "--timeout",
+            "3.0",
+            "--interval",
+            "0.04",
+            "--json",
+        ]
+    )
+    t.join(timeout=2)
+    assert rc_wake == 12
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "NEW_BOARD_MESSAGE"
+    assert data["count"] == 1
+    assert data["messages"][0]["message"] == "Board initialized"
+
+
+def test_board_watch_default_timeout_and_pause_transition(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, _ = _setup_repo(tmp_path, "default_timeout_check")
+    captured_timeouts: list[float] = []
+
+    def _fake_watch_board(*args: object, **kwargs: object) -> tuple[int, dict[str, object]]:
+        captured_timeouts.append(float(kwargs["timeout_seconds"]))  # type: ignore[arg-type]
+        return (0, {"status": "TIMEOUT", "event": "TIMEOUT", "exit_code": 0, "pause_epoch": 0})
+
+    monkeypatch.setattr(eos_board, "watch_board", _fake_watch_board)
+    assert epic_mod.main(["board", "watch", "--repo", str(repo), "--agent", "a1"]) == 0
+    assert epic_mod.main(["board", "watch", "--repo", str(repo), "--agent", "a1", "--wake-on-message"]) == 0
+    assert captured_timeouts == [30.0, 300.0]
+    monkeypatch.undo()
+
+    # Mid-watch pause transition (even with post_broadcast=False) wakes watcher cleanly
+    def _pause_soon() -> None:
+        time.sleep(0.06)
+        eos_board.pause_board(repo, message="Emergency pause", by="owner", post_broadcast=False)
+
+    t = threading.Thread(target=_pause_soon, daemon=True)
+    t.start()
+    rc_p, payload_p = eos_board.watch_board(
+        repo,
+        agent="program-lead",
+        timeout_seconds=2.0,
+        poll_interval=0.03,
+        wake_on_message=True,
+    )
+    t.join(timeout=2)
+    assert rc_p == 11
+    assert payload_p["paused"] is True
+
+
+def test_program_orchestrator_ux_rules_and_wake_on_message_docs() -> None:
+    agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
+    handbook = (ROOT / "docs" / "handbooks" / "LOCAL_METASWARM_HANDBOOK.md").read_text(encoding="utf-8")
+
+    for doc_name, txt in (
+        ("instructions/EOS_AGENT_RULES.md", agent_rules),
+        ("docs/handbooks/LOCAL_METASWARM_HANDBOOK.md", handbook),
+    ):
+        # 1. Acknowledge-on-Pickup
+        assert "Acknowledge-on-Pickup" in txt, doc_name
+        assert "--kind answer --reply-to" in txt, doc_name
+
+        # 2. Orchestrator First-Turn Dashboard Command
+        assert "Orchestrator First-Turn Dashboard Command" in txt, doc_name
+        assert "python3 eos/epic.py site serve --writable --port 8765" in txt, doc_name
+        assert "~/.eos/bin/eos site serve --repos <repo1> <repo2> --writable-repos <repo1> <repo2> --port 8765" in txt, doc_name
+
+        # 3. Bidirectional Chat <-> Dashboard Mirroring
+        assert "Bidirectional Chat <-> Dashboard Mirroring" in txt, doc_name
+        assert "Direct to You (@owner)" in txt, doc_name
+        assert "User (via chat) -> @program-lead" in txt, doc_name
+
+        # 4. Multi-User / Multi-Device Metaswarm 'State of Play' Rollups
+        assert "State of Play" in txt, doc_name
+        assert "Running State of Play" in txt, doc_name
+        assert "zero-trust fencing" in txt.lower(), doc_name
+
+        # 5. Reactive Zero-Token Wakeup (board watch --wake-on-message)
+        assert "board watch --wake-on-message" in txt or "board watch --agent program-lead --wake-on-message" in txt, doc_name
+        assert "NEW_BOARD_MESSAGE" in txt, doc_name
+        assert "os.stat()" in txt, doc_name
+
+    # Handbook stays free of internal epic IDs and local paths, and all fenced sh CLI commands parse cleanly
+    assert "EPIC_016_I18" not in handbook
+    assert not re.search(r"(?:/Users/|/home/)", handbook)
+    from test_readme_and_quickstart import _extract_headings, _extract_markdown_links
+
+    headings = _extract_headings(handbook)
+    slug_set = {slug for _, _, slug, _ in headings}
+    for _label, target in _extract_markdown_links(handbook):
+        if target.startswith("#"):
+            assert target[1:] in slug_set, f"Broken handbook anchor {target}"
+
+    parser = epic_mod.build_parser()
+    in_fence = False
+    in_sh_fence = False
+    buf = ""
+    for lineno, raw_line in enumerate(handbook.splitlines(), 1):
+        stripped = raw_line.strip()
+        if stripped.startswith(("```", "~~~")):
+            if not in_fence:
+                in_fence = True
+                lang = stripped[3:].strip().lower()
+                in_sh_fence = lang in ("", "sh", "bash", "zsh")
+            else:
+                in_fence = False
+                in_sh_fence = False
+                buf = ""
+            continue
+        if not in_sh_fence or not stripped or stripped.startswith("#"):
+            continue
+        if stripped.endswith("\\"):
+            buf += stripped[:-1] + " "
+            continue
+        cmd_line = (buf + stripped).strip()
+        buf = ""
+        m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", cmd_line)
+        if m:
+            parser.parse_args(shlex.split(m.group(1)))

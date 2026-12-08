@@ -214,6 +214,28 @@ When running multiple concurrent agents — inside one tool (`/swarm`, `/teamwor
        python3 eos/epic.py board post --from program-lead --role program-lead --to @all --priority high --kind directive --message "..."
        ```
        announcing (a) that it is now live as Program Orchestrator, (b) which epics/sentinel chain it oversees, and (c) that active swarms and side chats should route escalations, gate completions, and uncommitted-file handoffs to `@program-lead` (which also immediately registers `program-lead` in `.eos-board/presence.json` for auto-discovery).
+     - **Orchestrator First-Turn Dashboard Command (`--role program-lead`):** On its very first turn, a `--role program-lead` Orchestrator **MUST** include a copy-ready fenced code block showing how to launch the visual EOS Dashboard for both the current repo and Multi-Repo Portfolio mode:
+       ```sh
+       # Current repository (writable Control Plane)
+       python3 eos/epic.py site serve --writable --port 8765
+
+       # Multi-Repo Portfolio option
+       ~/.eos/bin/eos site serve --repos <repo1> <repo2> --writable-repos <repo1> <repo2> --port 8765
+       ```
+     - **Acknowledge-on-Pickup (`@coordinator` & `@program-lead`):** Whenever `@coordinator` or `@program-lead` reads a new unread directive or handoff on `.eos-board/`, it **MUST** reply on the board with a 1-line `--kind answer --reply-to <MSG-ID>` confirming receipt and target card/wave **AND** briefly mention picked-up directives in its next visible chat milestone update so the human sees confirmation in both chat and the Dashboard:
+       ```sh
+       python3 eos/epic.py board post --from program-lead --role program-lead --to @owner --kind answer --reply-to MSG-20261206-120102-a1b2c3 --message "Ack: picked up directive for Wave 2 / S2-01."
+       ```
+     - **Bidirectional Chat <-> Dashboard Mirroring (`--role program-lead`):**
+       - *Orchestrator -> Dashboard (`@owner`):* Whenever a `--role program-lead` Orchestrator posts a milestone update, blocker, or decision request in chat, mirror a concise summary to `@owner` on `.eos-board/` (`--kind note` or `--kind handoff` for FYI milestones; `--kind question` or `--kind escalation` for decisions needing a reply) so it appears live in the Dashboard `Direct to You (@owner)` inbox.
+       - *Symmetry for user chat turns:* Also mirror user-initiated chat messages, approvals, or instructions sent to the Orchestrator onto `.eos-board/` (preserving honest sender attribution, e.g. `User (via chat) -> @program-lead: <summary>`, with `--reply-to <MSG-ID>` when resolving an open board prompt) followed by the Orchestrator's response so the full two-way Human <-> Orchestrator record stays 100% in sync between chat and Dashboard.
+       - *Reply in either place:* If the human replies in the Dashboard, `program-lead` picks it up on `board read`, posts a 1-line `--kind answer` ack on the board, and reflects it in its next chat update; if the human replies in chat, `program-lead` posts a 1-line `--kind answer`/`note` resolution (`--reply-to <MSG-ID>`) on the board so the Dashboard inbox never shows a stale unanswered prompt.
+     - **Multi-User / Multi-Device Metaswarm 'State of Play' Rollups:** In multi-user or multi-device Metaswarms, on periodic check-ins (after `epic.py board sync` when remote refs exist, and only when relevant updates occurred), a `--role program-lead` Orchestrator delivers a concise, attributed **"Running State of Play"** in chat (mirrored to the Dashboard) attributing every update clearly by `@user`, device/host, swarm/tool, epic, and card — highlighting cross-user dependencies, handoffs, blocks, and pending approvals while strictly preserving EOS zero-trust fencing (informational status only; never auto-executing peer cards without local consent).
+     - **Reactive Zero-Token Wakeup (`epic.py board watch --wake-on-message`):** Instead of noisy LLM polling loops, `--role program-lead` Orchestrators run background `board watch --wake-on-message` (pure-stdlib `os.stat()` loop on `.eos-board/messages.jsonl` and `.eos-board/control.json`, 0 LLM tokens) and speak in chat only when something relevant happens:
+       ```sh
+       python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+       ```
+       Exits immediately with code **`12`** (`NEW_BOARD_MESSAGE`) when any unread message addressed to `--agent`, `@all`, or `@owner` arrives (excluding messages sent by `--agent` itself; supports `--json` and `--interval`), or exits **`0`** (`TIMEOUT`) when `--timeout` elapses for a quiet periodic stall/CI/State-of-Play check.
      - **Zero overhead for single standalone swarms:** Do **not** offer a Program Orchestrator for 1 standalone swarm.
    - **Local Execution Sovereignty, Device Capacity & Serverless Metaswarm Invites (`trust`, `device`, `team`):**
      - *Local Execution Sovereignty (`multi_user` mode):* No remote push or peer message can trigger execution without local consent. Peer-authored cards require canonical SHA-256 execution approval in gitignored `.eos-local/approvals.json` via `<EOS_DIR>/epic.py trust approve <ID> --epic <EPIC_DIR>` (or one-shot `claim --accept-remote-card`), while Kanban priority drags never invalidate approved execution hashes. Lower-rank directives enter `pending_moderation` and overlapping equal-rank directives enter scoped `conflict_held` until resolved by the Leader (`epic.py inbox approve <ID>` or `epic.py inbox resolve --winner <ID> --supersedes <OTHER_ID> --by <leader>`).

@@ -95,6 +95,7 @@ PAUSE_STILL_ACTIVE_REMINDER_FMT = (
     "⏸ PAUSE STILL ACTIVE (epoch {epoch}). Reply/check-in only — DO NOT resume work until explicit Resume."
 )
 VALID_PRESENCE_ROLES = ("coordinator", "worker", "standalone", "program-lead")
+EXIT_NEW_BOARD_MESSAGE = 12
 
 _GLOB_CHARS = frozenset("*?[")
 _SCAN_SKIP_DIRS = frozenset({
@@ -4471,6 +4472,194 @@ def _is_human_pause_prompt(msg: dict[str, Any]) -> bool:
     return False
 
 
+def _wake_message_matches(
+    msg: dict[str, Any],
+    *,
+    clean_agent: str,
+    resolved_uid: str | None,
+    alias_tokens: set[str],
+) -> bool:
+    if _is_own_message(msg, for_agent=clean_agent, resolved_uid=resolved_uid, alias_tokens=alias_tokens):
+        return False
+    fa = str(msg.get("from_agent") or "").strip().lstrip("@").lower()
+    if fa and fa == clean_agent.lstrip("@").lower():
+        return False
+    if _message_targets_agent(msg, clean_agent, alias_tokens=alias_tokens):
+        return True
+    raw_to = str(msg.get("to") or "@all").strip()
+    norm_to = raw_to.lstrip("@").lower()
+    if norm_to == "owner":
+        return True
+    mentioned = {tok.lower() for tok in re.findall(r"@([a-zA-Z0-9_-]+)", raw_to)}
+    target_tokens = {clean_agent.lstrip("@").lower(), "all", "owner"} | alias_tokens
+    return bool(mentioned & target_tokens)
+
+
+def _find_unread_for_wake(
+    bdir: Path,
+    root: Path,
+    *,
+    clean_agent: str,
+    msgs: list[dict[str, Any]],
+    cursors: dict[str, dict[str, str]],
+    since_msg_id: str | None = None,
+) -> list[dict[str, Any]]:
+    cursor_key, resolved_uid, alias_tokens = _resolve_cursor_identity(bdir, root, agent=clean_agent)
+    cur = cursors.get(cursor_key) or cursors.get(clean_agent) or {}
+    cursor_ts = cur.get("last_read_ts")
+    cursor_id = cur.get("last_read_id")
+    cursor_idx = next((i for i, m in enumerate(msgs) if m.get("id") == cursor_id), None) if cursor_id else None
+    explicit_since = str(since_msg_id or "").strip()
+    since_idx = next((i for i, m in enumerate(msgs) if m.get("id") == explicit_since), None) if explicit_since else None
+    _, team_cfg, eff_local, protected_paths = _resolve_read_security_ctx(root)
+    unread: list[dict[str, Any]] = []
+    for idx, msg in enumerate(msgs):
+        if since_idx is not None and idx <= since_idx:
+            continue
+        if _is_msg_before_cursor(
+            msg, idx, cursor_ts=cursor_ts, cursor_id=cursor_id, cursor_idx=cursor_idx
+        ):
+            continue
+        if not _wake_message_matches(
+            msg, clean_agent=clean_agent, resolved_uid=resolved_uid, alias_tokens=alias_tokens
+        ):
+            continue
+        unread.append(
+            _enrich_message_for_read(
+                msg,
+                team_cfg=team_cfg,
+                local_handle=eff_local,
+                protected_paths=protected_paths,
+                fence=True,
+            )
+        )
+    return unread
+
+
+def _watch_board_wake_on_message(
+    root: Path,
+    bdir: Path,
+    *,
+    clean_agent: str,
+    eff_timeout: float,
+    eff_poll: float,
+    since_msg_id: str | None = None,
+) -> tuple[int, dict[str, Any]]:
+    ctrl_path = _control_path(bdir)
+    msgs_path = _messages_path(bdir)
+    cursors_path = _cursors_path(bdir)
+
+    ctrl = _load_control_readonly(ctrl_path)
+    messages = _read_messages_readonly(msgs_path)
+    cursors = _load_cursors_unlocked(bdir)
+    last_ctrl_sig = _file_stat_sig(ctrl_path)
+    last_msgs_sig = _file_stat_sig(msgs_path)
+    last_cursors_sig = _file_stat_sig(cursors_path)
+    was_paused = bool(ctrl.get("paused"))
+
+    def _wake_payload(unread: list[dict[str, Any]], control_state: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        cur_epoch = int(control_state.get("pause_epoch") or 0)
+        return (
+            EXIT_NEW_BOARD_MESSAGE,
+            {
+                "status": "NEW_BOARD_MESSAGE",
+                "event": "NEW_BOARD_MESSAGE",
+                "exit_code": EXIT_NEW_BOARD_MESSAGE,
+                "agent": clean_agent,
+                "count": len(unread),
+                "messages": unread,
+                "paused": bool(control_state.get("paused")),
+                "pause_epoch": cur_epoch,
+                "control": control_state,
+            },
+        )
+
+    unread = _find_unread_for_wake(
+        bdir,
+        root,
+        clean_agent=clean_agent,
+        msgs=messages,
+        cursors=cursors,
+        since_msg_id=since_msg_id,
+    )
+    if unread:
+        return _wake_payload(unread, ctrl)
+
+    deadline = time.monotonic() + eff_timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(eff_poll, remaining))
+        cur_ctrl_sig = _file_stat_sig(ctrl_path)
+        cur_msgs_sig = _file_stat_sig(msgs_path)
+        cur_cursors_sig = _file_stat_sig(cursors_path)
+        if (
+            cur_ctrl_sig == last_ctrl_sig
+            and cur_msgs_sig == last_msgs_sig
+            and cur_cursors_sig == last_cursors_sig
+        ):
+            continue
+        msgs_or_cursors_changed = False
+        if cur_ctrl_sig != last_ctrl_sig:
+            ctrl = _load_control_readonly(ctrl_path)
+            last_ctrl_sig = cur_ctrl_sig
+        if cur_msgs_sig != last_msgs_sig:
+            messages = _read_messages_readonly(msgs_path)
+            last_msgs_sig = cur_msgs_sig
+            msgs_or_cursors_changed = True
+        if cur_cursors_sig != last_cursors_sig:
+            cursors = _load_cursors_unlocked(bdir)
+            last_cursors_sig = cur_cursors_sig
+            msgs_or_cursors_changed = True
+        if msgs_or_cursors_changed:
+            unread = _find_unread_for_wake(
+                bdir,
+                root,
+                clean_agent=clean_agent,
+                msgs=messages,
+                cursors=cursors,
+                since_msg_id=since_msg_id,
+            )
+            if unread:
+                return _wake_payload(unread, ctrl)
+        is_paused = bool(ctrl.get("paused"))
+        if not was_paused and is_paused:
+            cur_epoch = int(ctrl.get("pause_epoch") or 0)
+            return (
+                11,
+                {
+                    "status": "STILL_PAUSED_TIMEOUT",
+                    "event": "STILL_PAUSED_TIMEOUT",
+                    "exit_code": 11,
+                    "agent": clean_agent,
+                    "count": 0,
+                    "messages": [],
+                    "paused": True,
+                    "pause_epoch": cur_epoch,
+                    "reminder": PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=cur_epoch),
+                    "control": ctrl,
+                },
+            )
+        was_paused = is_paused
+
+    cur_epoch = int(ctrl.get("pause_epoch") or 0)
+    return (
+        0,
+        {
+            "status": "TIMEOUT",
+            "event": "TIMEOUT",
+            "exit_code": 0,
+            "agent": clean_agent,
+            "count": 0,
+            "messages": [],
+            "paused": bool(ctrl.get("paused")),
+            "pause_epoch": cur_epoch,
+            "control": ctrl,
+        },
+    )
+
+
 def watch_board(
     repo_root: Path | str,
     *,
@@ -4478,13 +4667,19 @@ def watch_board(
     timeout_seconds: float = 30.0,
     poll_interval: float = 2.0,
     since_msg_id: str | None = None,
+    wake_on_message: bool = False,
 ) -> tuple[int, dict[str, Any]]:
-    """Stat-gated reactive pause loop (zero subprocesses inside polling loop).
+    """Stat-gated reactive pause or unread-message watch loop (zero subprocesses inside polling loop).
 
-    Exit codes:
+    Exit codes (default pause mode):
     - ``0`` (``RESUMED``): ``control.paused`` flipped to ``False``.
     - ``10`` (``OWNER_PROMPT_WHILE_PAUSED``): a new human prompt arrived while still paused.
     - ``11`` (``STILL_PAUSED_TIMEOUT``): ``timeout_seconds`` elapsed while still paused.
+
+    Exit codes (``wake_on_message=True``):
+    - ``12`` (``NEW_BOARD_MESSAGE``): one or more unread messages matching ``agent`` / ``@all`` / ``@owner`` exist.
+    - ``0`` (``TIMEOUT``): ``timeout_seconds`` elapsed with no matching unread messages.
+    - ``11`` (``STILL_PAUSED_TIMEOUT``): ``control.paused`` transitioned from ``False`` to ``True`` mid-watch.
     """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
@@ -4494,6 +4689,15 @@ def watch_board(
 
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
+    if wake_on_message:
+        return _watch_board_wake_on_message(
+            root,
+            bdir,
+            clean_agent=clean_agent,
+            eff_timeout=eff_timeout,
+            eff_poll=eff_poll,
+            since_msg_id=since_msg_id,
+        )
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
 

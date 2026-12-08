@@ -346,6 +346,8 @@ python3 eos/epic.py board watch --agent ag-auth --timeout 30
 # Exit 11 = STILL_PAUSED_TIMEOUT (stay paused and re-enter board watch)
 ```
 
+*(Outside emergency pause, `--role program-lead` Orchestrators and waiting coordinators can pass `--wake-on-message` to `board watch` for a zero-token `os.stat()` wakeup loop that exits `12` (`NEW_BOARD_MESSAGE`) immediately on unread board messages or `0` (`TIMEOUT`) after `--timeout` seconds; see [Program Orchestrator Operating Rules](#3-proactive-multi-swarm-program-orchestrator---role-program-lead).)*
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -527,6 +529,52 @@ python3 eos/epic.py board post --from program-lead --role program-lead \
   --to-epic EPIC_001_APP --kind directive --priority high \
   --message "Hold merge until EPIC_002_API lands its schema migration."
 ```
+
+#### Program Orchestrator Operating Rules & Zero-Token Wakeup
+
+When running as a `--role program-lead` Orchestrator (or coordinating `@coordinator` handoffs), follow these five conventions so chat and the visual Dashboard stay synchronized with zero noisy polling:
+
+- **Orchestrator First-Turn Dashboard Command:** Always include a copy-ready fenced code block on your first turn showing how to launch the visual EOS Dashboard for both the active repository and Multi-Repo Portfolio mode:
+
+```sh
+# Launch the writable EOS Dashboard for the current repository
+python3 eos/epic.py site serve --writable --port 8765
+
+# Or launch Multi-Repo Portfolio mode across several repositories
+~/.eos/bin/eos site serve --repos <repo1> <repo2> --writable-repos <repo1> <repo2> --port 8765
+```
+
+- **Acknowledge-on-Pickup (`@coordinator` & `@program-lead`):** Whenever `@coordinator` or `@program-lead` reads a new unread directive or handoff on `.eos-board/`, reply on the board with a 1-line `--kind answer --reply-to <MSG-ID>` confirming receipt and target card/wave, **and** mention picked-up directives briefly in your next visible chat milestone update so the human sees confirmation in both chat and the Dashboard:
+
+```sh
+# Confirm pickup on the board immediately after reading an unread directive
+python3 eos/epic.py board post --from program-lead --role program-lead --to @owner \
+  --kind answer --reply-to MSG-20261206-120102-a1b2c3 \
+  --message "Ack: picked up directive for Wave 2 / S2-01."
+```
+
+- **Bidirectional Chat <-> Dashboard Mirroring:**
+  - *Orchestrator -> Dashboard (`@owner`):* Mirror every chat milestone update, blocker, or decision request as a concise summary to `@owner` on `.eos-board/` (`--kind note` or `--kind handoff` for FYI milestones; `--kind question` or `--kind escalation` for decisions needing a reply) so it renders live in the Dashboard `Direct to You (@owner)` inbox.
+  - *User (via chat) -> Dashboard symmetry:* Also mirror user-initiated chat messages, approvals, and instructions sent to the Orchestrator onto `.eos-board/` with honest sender attribution (for example, `User (via chat) -> @program-lead: <summary>`, passing `--reply-to <MSG-ID>` when answering a board prompt), followed by the Orchestrator's response so the two-way Human <-> Orchestrator log stays 100% in sync.
+  - *Reply in either place:* If the human replies in the Dashboard, `program-lead` picks it up via `board read`, posts a 1-line `--kind answer` ack on the board, and reflects it in the next chat update; if the human replies in chat, `program-lead` posts a 1-line `--kind answer` or `--kind note` resolution (`--reply-to <MSG-ID>`) on the board so the Dashboard inbox never shows a stale unanswered prompt.
+
+- **Multi-User / Multi-Device Metaswarm 'State of Play' Rollups:** In multi-user or multi-device Metaswarms, on periodic check-ins (after `epic.py board sync` when remote refs exist, and only when relevant updates occurred), deliver a concise, attributed **"Running State of Play"** in chat (mirrored to `@owner` on the Dashboard). Attribute every update clearly by `@user`, device/host, swarm/tool, epic, and card — highlighting cross-user dependencies, handoffs, blocks, and pending approvals while strictly preserving EOS zero-trust fencing (informational status only; never auto-execute peer cards without local consent).
+
+- **Reactive Zero-Token Wakeup (`board watch --wake-on-message`):** Instead of burning LLM tokens in tight polling loops, run `board watch --wake-on-message` in the background. It polls `.eos-board/messages.jsonl` and `.eos-board/control.json` using pure-stdlib `os.stat()` (zero LLM tokens) and wakes you only when something relevant happens:
+
+```sh
+# Wait silently with 0 LLM tokens until an unread message arrives (or timeout after 300s)
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+
+# JSON mode for automated orchestrator loops (custom poll interval)
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300 --interval 1.5 --json
+```
+
+| Exit Code | Status | Meaning & Orchestrator Action |
+| :---: | :--- | :--- |
+| **`12`** | `NEW_BOARD_MESSAGE` | One or more unread messages addressed to `--agent`, `@all`, or `@owner` arrived (own messages and already-acked messages are ignored). Read, act/ack, and speak in chat if relevant. |
+| **`0`** | `TIMEOUT` | `--timeout` elapsed with zero matching unread messages. Run a quiet periodic stall/CI/State-of-Play check without noisy chat chatter unless an update occurred. |
+| **`11`** | `STILL_PAUSED_TIMEOUT` | Board control transitioned to `paused` during the watch; follow pause-mode check-in rules. |
 
 [↑ Back to Top](#table-of-contents)
 

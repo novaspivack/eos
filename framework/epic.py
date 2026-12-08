@@ -96,6 +96,7 @@ OPEN_STATUSES = frozenset({"todo", "in_progress", "blocked", "deferred"})
 MOVED_TO_RE = eos_config.moved_to_re(include_modules=False)
 EPIC_ID_RE = eos_config.epic_id_re()
 MAX_MOVED_HOPS = 5
+EXIT_NEW_BOARD_MESSAGE = 12
 # D is the legacy "dropped" stage of ledgers that predate EOS (legacy D-stage cards).
 # Standing ledger stages (PAP=paper/artifact claims, CRM=contacts/orgs/outreach, IDE=deferred ideas,
 # WCH=competitor/vendor/tech watchlist, NOT=living notes) are never queued engineering work, so the
@@ -8831,11 +8832,12 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_archive.add_argument("--force", action="store_true", help="archive even while paused or pending escalations/moderation exist")
     bd_archive.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_archive.add_argument("--repo", type=Path, default=None, help="repository root")
-    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause loop (exits 0=RESUMED, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT)")
+    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause or unread-message loop (exits 0=RESUMED/TIMEOUT, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT, 12=NEW_BOARD_MESSAGE)")
     bd_watch.add_argument("--agent", required=True, help="agent identifier watching the board")
-    bd_watch.add_argument("--timeout", type=float, default=30.0, help="timeout in seconds while paused (default: 30)")
+    bd_watch.add_argument("--wake-on-message", action="store_true", help="exit immediately with code 12 (NEW_BOARD_MESSAGE) when unread messages for --agent/@all/@owner exist or arrive, or 0 on timeout")
+    bd_watch.add_argument("--timeout", type=float, default=None, help="timeout in seconds (default: 30 in pause mode, 300 with --wake-on-message)")
     bd_watch.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
-    bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore owner prompts at or before this message ID")
+    bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore messages/prompts at or before this message ID")
     bd_watch.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_watch.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_pause = bd_sub.add_parser("pause", help="activate emergency Metaswarm pause (blocks new claims/reservations and warns active swarms)")
@@ -9996,15 +9998,35 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
                 if args.board_cmd == "watch":
+                    eff_timeout = (
+                        float(args.timeout)
+                        if args.timeout is not None
+                        else (300.0 if args.wake_on_message else 30.0)
+                    )
                     watch_rc, watch_payload = _eos_board.watch_board(
                         b_repo,
                         agent=args.agent,
-                        timeout_seconds=args.timeout,
+                        timeout_seconds=eff_timeout,
                         poll_interval=args.interval,
                         since_msg_id=args.since_msg_id,
+                        wake_on_message=bool(args.wake_on_message),
                     )
                     if args.as_json:
                         print(json.dumps(watch_payload, indent=2))
+                    elif args.wake_on_message:
+                        if int(watch_rc) == _eos_board.EXIT_NEW_BOARD_MESSAGE:
+                            msgs = watch_payload.get("messages") or []
+                            print(f"NEW_BOARD_MESSAGE ({len(msgs)} unread for {args.agent}):")
+                            for m in msgs:
+                                print(
+                                    f"  [{m.get('id', '')} {m.get('kind', 'note')}] "
+                                    f"{m.get('from_agent', '')} -> {m.get('to', '')}: {m.get('message', '')}"
+                                )
+                        elif int(watch_rc) == 0:
+                            print(f"TIMEOUT (0 unread for {args.agent})")
+                        else:
+                            ev = watch_payload.get("event") or "STILL_PAUSED_TIMEOUT"
+                            print(f"board watch ({args.agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
                     else:
                         ev = watch_payload.get("event") or ("RESUMED" if watch_rc == 0 else "STILL_PAUSED")
                         print(f"board watch ({args.agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
