@@ -4,6 +4,12 @@
 
 ## Ready now (status todo, every dependency done)
 
+### Lane backlog-hygiene
+
+#### Stream (no stream)
+
+- [S1-04](../work/S1-04.md) — Atomic Card Promotion (epic.py promote + promoted_from Backlink) & Cross-Epic Backlog Reconciliation Gate · gate G1
+
 ### Lane devin-integration
 
 #### Stream (no stream)
@@ -34,19 +40,19 @@ _None._
 
 ### G1
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 4 of 4; open cards upstream of them: 0.
 
 Longest open chain (1 cards): S1-01 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 4.
 
 Longest open chain (2 cards): S1-01 (todo) → S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 5.
+Open cards on this gate: 2 of 2; open cards upstream of them: 6.
 
 Longest open chain (4 cards): S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
@@ -66,10 +72,11 @@ graph TD
     S1_01["S1-01 · Strictly Private Local-Only Stream & Card Leak-Prevention G…"]:::todo
     S1_02["S1-02 · Reclaimed Card Dirty Worktree Diff Viewer Engine, CLI & MCP…"]:::todo
     S1_03["S1-03 · First-Class Cognition Devin Integration (devin-cloud Sandbo…"]:::todo
+    S1_04["S1-04 · Atomic Card Promotion (epic.py promote + promoted_from Back…"]:::todo
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Dashboard UI Privacy Controls (Private Badges + Safe Move-t…"]:::todo
-    S2_02["S2-02 · Formal Verification (2 New Zero-Sorry Lean 4 Modules), AST…"]:::todo
+    S2_02["S2-02 · Formal Verification (3 New Zero-Sorry Lean 4 Modules), AST…"]:::todo
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Sync Canonical EOS v1.4.0 Version Surfaces, Handbooks, Pack…"]:::todo
@@ -80,6 +87,7 @@ graph TD
   S1_01 --> S2_02
   S1_02 --> S2_02
   S1_03 --> S2_02
+  S1_04 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02

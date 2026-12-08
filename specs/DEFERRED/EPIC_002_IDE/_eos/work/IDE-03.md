@@ -4,7 +4,8 @@ title: "Opt-in GitHub Issues and PR status mirror plugin"
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_017_ECO/S1-03"
 owner: null
 depends_on: []
 decisions: []
@@ -12,7 +13,7 @@ spec: []
 evidence: []
 tags: [idea, github]
 created: "2026-12-02"
-updated: "2026-12-02"
+updated: "2026-12-08"
 ---
 
 # IDE-03 — Opt-in GitHub Issues and PR status mirror plugin
@@ -32,6 +33,7 @@ Tracked in `CHANGELOG.md` and `pytest` suite.
 ## History
 
 - 2026-12-02 19:40 ET — created (deferred).
+- 2026-12-08 17:41 ET — status deferred → moved. Already shipped in EOS v1.2.0 (EPIC_017_ECO/S1-03 github_bridge)
 
 ## Remaining
 
