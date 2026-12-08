@@ -9,27 +9,16 @@
   "homepage": "https://github.com/novaspivack/eos/tree/main/docs",
   "repository": "https://github.com/novaspivack/eos",
   "license": "AGPL-3.0",
+  "icon": ".claude-plugin/icon.png",
   "keywords": [
     "eos",
     "epic-operating-system",
     "metaswarm",
-    "mcp",
     "orchestration",
     "verification",
     "multi-agent"
   ],
   "skills": [
     "./skills/eos-workflow"
-  ],
-  "mcpServers": {
-    "eos": {
-      "command": "eos",
-      "args": [
-        "mcp",
-        "serve",
-        "--profile",
-        "cos"
-      ]
-    }
-  }
+  ]
 }
