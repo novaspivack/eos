@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 60b434f4af3269b189dd3b118c14d8248074189c51eea880576b7cc6a36ffa9a -->
+<!-- eos-i18n-source-sha256: fed0a628761fde268f414fb0e0ba74ef53ec187afba2d424939597091ee1809f -->
 
 # EOS — Epic Operating System
 
@@ -176,6 +176,31 @@ EOS はリポジトリ設定、カスタムフッター、`AGENTS.md` を保持�
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+```
+
+### 公式 IDE プラグイン vs. リポジトリインストール（競合ゼロ）
+
+EOS は重複しない 3 つの独立したレイヤーで構成されているため、IDE プラグインのインストールとリポジトリからの直接アップデートが**競合することは決してありません**：
+
+| レイヤー | 場所 | 提供されるもの | アップグレード方法 |
+| :--- | :--- | :--- | :--- |
+| **1. リポジトリごとのランタイム** | `<repo>/eos/` | リポジトリローカルの CLI、ルール（`eos/EOS_AGENT_RULES.md`）、テンプレート、ブループリント、ローカルダッシュボード | `scripts/install.py --destination <repo> --upgrade` |
+| **2. グローバルトラスト CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | マルチリポジトリ・ポートフォリオダッシュボード、外部リポジトリのゼロトラスト検証、ライブ MCP サーバーバイナリ | `scripts/install_global.py --upgrade` |
+| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/eos/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`） | EOS の 27 ツール構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、オンデマンドの **`eos-workflow` スキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
+
+- **すでにリポジトリごとに EOS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `eos/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex** に `~/.eos/bin/eos mcp serve --profile cos` を自動接続し、常時読み込みのグローバルルール予算を消費する代わりに、詳細な EOS チェックリストをオンデマンドで読み込みます。
+- **プラグインを更新する前にリポジトリ／グローバル CLI をアップデートした場合は？** 何も壊れません — プラグインの MCP 設定は `~/.eos/bin/eos` をライブ実行し、8 行のポインタルールは各リポジトリ自身の `eos/EOS_AGENT_RULES.md` へ直接委譲します。古くなり得るのは任意の `eos-workflow` スキルコピーだけであり、`epic.py doctor` の **`DOC-10`**（および `install_global.py --upgrade`）が 4 つの IDE すべてで更新可能になったことを自動通知します（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
+
+```sh
+# 1. グローバルトラスト CLI（~/.eos/bin/eos）を一度インストール
+python3 /path/to/eos/scripts/install_global.py
+
+# 2. お使いのツール向け IDE プラグインをインストール（antigravity | claude | cursor | codex）
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+
+# 3. その後、導入済みのすべての IDE プラグインを 1 コマンドで更新（未使用の IDE には一切触れません）
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 ```
 
 ### ワークフローを選ぶ（7 つのクイックスタート・ランブック）
