@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.0)
+Card: S3-03
+Epic: EPIC_019_TRK
+Agent: s3-marketplace-plugins
+Git HEAD: 22c97446a5f56b5bb057bfdd37621cbca287875f
+Command: python -m pytest -q tests/test_ide_plugins_v120.py tests/test_live_directive_push_v130.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T15:45:31Z
+Finished (UTC): 2026-12-08T15:45:35Z
+Duration (s): 4.085
+
+--- STDOUT ---
+...................                                                      [100%]
+19 passed in 3.81s
+
+--- STDERR ---
+

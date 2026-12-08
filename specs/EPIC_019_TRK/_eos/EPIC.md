@@ -1,13 +1,13 @@
 ---
 id: EPIC_019_TRK
 title: "EOS v1.3.0 — Selective Tracker/CRM Bridge (Jira/Linear/Trello/Notion/Salesforce) & Conversation Forking Safety"
-status: active
-scope: "Ship EOS v1.3.0 with the 7th official optional module modules/trackers/ (Selective Working-Set Bridge for Jira, Linear, Trello, Notion, Salesforce, and Generic JSON with hard ingestion caps, thin-card projection, prompt-injection fencing, and fail-closed PII guards), mechanical session_id fencing for Conversation Forking (Antigravity v2.39.0 /fork), 2 new zero-sorry Lean 4 proof modules, 26th handbook, and 8-language front-door i18n sync."
+status: complete
+scope: "Ship EOS v1.3.0 with the 7th official optional module modules/trackers/ (Selective Working-Set Bridge for Jira, Linear, Trello, Notion, Salesforce, and Generic JSON with hard ingestion caps, thin-card projection, prompt-injection fencing, and fail-closed PII guards), mechanical session_id fencing for Conversation Forking (Antigravity v2.39.0 /fork), Transcript Retry-Loop Stall Detection (reclaim.retry_loop_threshold), 6-Ecosystem Marketplace Plugin Wrappers + Antigravity PreInvocation Live Directive Push Hook + race-free board ack --up-to, dynamic all-language Dashboard UI i18n ratchet, 3 new zero-sorry Lean 4 proof modules (14 total / 107 public theorems), 26th handbook, and 8-language flag-switcher front-door i18n sync."
 supersedes: []
 superseded_by: []
 corrects: []
-tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+tracked_by: []
+open_items: []
 created: "2026-12-08"
 ---
 

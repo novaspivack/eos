@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.0)
+Card: S3-02
+Epic: EPIC_019_TRK
+Agent: s3-i18n-release
+Git HEAD: 22c97446a5f56b5bb057bfdd37621cbca287875f
+Command: python -m pytest -q tests/test_readme_and_quickstart.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T15:41:31Z
+Finished (UTC): 2026-12-08T15:41:32Z
+Duration (s): 1.192
+
+--- STDOUT ---
+........                                                                 [100%]
+8 passed in 0.44s
+
+--- STDERR ---
+

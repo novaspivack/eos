@@ -4,17 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane fork-safety
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Conversation Forking Safety (Antigravity v2.39.0 /fork): session_id Fencing on Claim/Release & Fork-Aware Rules · gate G1
-
-### Lane trackers-module
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Selective Working-Set Tracker & CRM Bridge Module (modules/trackers/: Jira, Linear, Trello, Notion, Salesforce, Generic JSON) · gate G1
+_None._
 
 ## In progress
 
@@ -28,51 +18,20 @@ _None._
 
 ### G1
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 2.
-
-Longest open chain (2 cards): S1-01 (todo) → S2-01 (todo)
+All 2 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 4.
-
-Longest open chain (4 cards): S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Selective Working-Set Tracker & CRM Bridge Module (modules/…"]:::todo
-    S1_02["S1-02 · Conversation Forking Safety (Antigravity v2.39.0 /fork): se…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Register trackers Module, 2 New Zero-Sorry Lean 4 Proof Mod…"]:::todo
-    S2_02["S2-02 · 26th Handbook (TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), Integra…"]:::todo
-  end
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Canonical EOS v1.3.0 Docs, README, QUICKSTART, 26-Handbook…"]:::todo
-    S3_02["S3-02 · 7-Language Front-Door docs/i18n/ Sync, Cold Verifier Audit,…"]:::todo
-  end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S3_01 --> S3_02
-```
+_No open cards._

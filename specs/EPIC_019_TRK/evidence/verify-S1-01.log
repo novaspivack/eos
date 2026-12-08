@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.2.1)
+Card: S1-01
+Epic: EPIC_019_TRK
+Agent: s1-trackers
+Git HEAD: 36472cc3644b430d404f9ddd6e3908e29e429e2e
+Command: python -m pytest -q tests/test_trackers_bridge_v130.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T14:47:06Z
+Finished (UTC): 2026-12-08T14:47:12Z
+Duration (s): 5.594
+
+--- STDOUT ---
+.........                                                                [100%]
+9 passed in 5.19s
+
+--- STDERR ---
+

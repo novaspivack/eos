@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.0)
+Card: S3-01
+Epic: EPIC_019_TRK
+Agent: s3-canonical-docs
+Git HEAD: 19fa19fd712b314c76a6b2dd7bfde2b1b0f9c264
+Command: python -m pytest -q tests/test_eos_assistant.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T15:16:46Z
+Finished (UTC): 2026-12-08T15:16:47Z
+Duration (s): 1.17
+
+--- STDOUT ---
+..                                                                       [100%]
+2 passed in 0.31s
+
+--- STDERR ---
+

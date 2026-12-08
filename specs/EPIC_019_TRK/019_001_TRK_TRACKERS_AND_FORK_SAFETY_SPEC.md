@@ -53,14 +53,25 @@
   3. Always adopt a fresh `--agent` handle (e.g., `<tool>-fork-<short>`) and never launch a duplicate `/swarm` against an epic that already has an active coordinator on `.eos-board/presence.json`.
   4. When using *"Fork in New Git Worktree"*, follow §8.4 Git Worktree Discipline (register `--worktree`/`--branch`, keep `_eos/` checkpoints on primary checkout, merge & verify ancestry before `done`, and check `DOC-08` so zero unmerged forked worktrees sit abandoned).
 
+### 2.3 Transcript Retry-Loop Stall Detection (`S1-03`, `S2-01`, per `D-20261208-01`)
+- **Blind spot closed:** mtime-only transcript liveness (`_local_transcript_age_seconds`) treats an agent stuck retrying the exact same failing tool/command call as alive until optional token/cost/wall-time caps fire.
+- **Bounded JSONL tail detector (`detect_transcript_retry_loop` in `framework/epic.py`):** Reads at most the last `64 KB` of the active local JSONL transcript (Antigravity `transcript.jsonl`, Claude Code `~/.claude/projects/*/<sid>.jsonl`, Codex `~/.codex/sessions/<sid>.jsonl`; skips binary `.pb`), extracts consecutive failing tool/command calls, normalizes `(tool, target/cmd, error_head)` stripping timestamps/UUIDs/request IDs, resets on any successful tool result or different signature, and trips when `consecutive_failures >= reclaim.retry_loop_threshold` (default `5`; `0` disables).
+- **Pure Formalizable Gate Function (`evaluate_retry_loop_stall_gate`):**
+  - Inputs: `threshold_enabled: bool`, `retry_loop_detected: bool`, `is_dirty: bool`, `dirty_blocks: bool`.
+  - Rules:
+    - If `threshold_enabled and retry_loop_detected`: return `"stalled_retry_loop_block"` when `is_dirty and dirty_blocks`, else `"stalled_retry_loop_todo"`.
+    - Otherwise: return `"no_retry_loop"`.
+- **Integration (`assess_card_liveness()`):** Overrides `transcript_fresh` even while `pid_alive is True`, surfacing `retry_loop_detected: True`, `retry_loop_count`, `retry_loop_signature`, and an actionable reason so `sweep_stale_claims()` / `reclaim_card()` immediately reclaim (to `blocked` if dirty, `todo` if clean).
+
 ---
 
 ## 3. Formal Verification, AST Ratchets & Chaos Fuzzing (`S2-01`)
 
-- Auto-export BOTH new live Python gates in `scripts/export_eos_tables_to_lean.py`:
+- Auto-export ALL THREE new live Python gates in `scripts/export_eos_tables_to_lean.py`:
   1. `formal/lean/EOSFormal/TrackerImportGateMatrix.lean` (over `modules/trackers/bridge.py::evaluate_tracker_import_gate`, proving over-limit denial, public-stream PII denial, invalid-provider denial, and quarantined external-sync allow with `decide`, `0 sorry`, `0 axiom`).
   2. `formal/lean/EOSFormal/ForkedSessionGateMatrix.lean` (over `framework/epic.py::evaluate_forked_session_gate`, proving mismatched-agent denial, forked-session collision denial, and matching-session / legacy compatibility with `decide`, `0 sorry`, `0 axiom`).
-- Verify `lake --dir formal/lean build` builds all **13 Lean 4 modules** with `0 sorry`, `0 axiom`.
+  3. `formal/lean/EOSFormal/RetryLoopStallGateMatrix.lean` (over `framework/epic.py::evaluate_retry_loop_stall_gate`, proving disabled-threshold safety, retry-loop detection stall override, dirty-tree block preservation, and clean-tree todo reclaim with `decide`, `0 sorry`, `0 axiom`).
+- Verify `lake --dir formal/lean build` builds all **14 Lean 4 modules** with `0 sorry`, `0 axiom`.
 - Add AST ratchet in `scripts/check_eos_invariants.py` banning network module imports (`urllib`, `http.client`, `socket`, `requests`, `httpx`) inside `modules/trackers/`.
 - Add seeded chaos/property fuzz suite `tests/test_v130_formal_and_chaos.py` exercising randomized tracker payloads, PII injections, oversized batches, and forked-session `claim`/`release` collision sequences.
 

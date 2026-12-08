@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.2.1)
+Card: S2-01
+Epic: EPIC_019_TRK
+Agent: s2-formal-ratchets
+Git HEAD: 705dab9dde53607da52205ca58f61b232a4a046a
+Command: python -m pytest -q tests/test_v130_formal_and_chaos.py tests/test_i18n_v110.py tests/test_security_seams.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T15:04:16Z
+Finished (UTC): 2026-12-08T15:04:29Z
+Duration (s): 12.86
+
+--- STDOUT ---
+...................................                                      [100%]
+35 passed in 12.42s
+
+--- STDERR ---
+
