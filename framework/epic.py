@@ -9891,7 +9891,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     mcp_cfg.add_argument(
         "--client",
         default="generic",
-        choices=("claude", "antigravity", "cursor", "openclaw", "vscode", "windsurf", "generic"),
+        choices=("claude", "antigravity", "cursor", "devin", "openclaw", "vscode", "windsurf", "generic"),
         help="target MCP client format (default: generic)",
     )
     mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")

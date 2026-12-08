@@ -98,6 +98,7 @@ VALID_MCP_CLIENTS: tuple[str, ...] = (
     "claude",
     "antigravity",
     "cursor",
+    "devin",
     "openclaw",
     "vscode",
     "windsurf",
@@ -3134,6 +3135,16 @@ def build_mcp_client_config(
         command = "python3"
         args = [str(tool_path), *serve_args]
 
+    if client == "devin":
+        return {
+            "mcpServers": {
+                "eos": {
+                    "type": "stdio",
+                    "command": command,
+                    "args": args,
+                }
+            }
+        }
     if client == "openclaw":
         return {
             "mcp": {

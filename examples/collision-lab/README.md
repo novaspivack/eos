@@ -97,3 +97,15 @@ Agent 2 waits until Agent 1 releases `S1-01` (or isolates into a `git worktree`)
 
 - Run `python3 eos/epic.py ready --epic specs/EPIC_001_LAB`: `S3-02` is automatically hidden until `S3-01` finishes.
 - While any card is `in_progress`, try editing or dragging it in the live Dashboard (`http://127.0.0.1:8769`) to confirm the `HTTP 409` lock and Follow-On / Owner Inbox guidance.
+
+---
+
+## 4. Devin Cloud + Claude Code + Antigravity Cross-Agent Demo
+
+To run an automated offline simulation of **Devin Cloud (`devin-cloud-1`)**, **Claude Code (`claude-code-1`)**, and **Antigravity (`antigravity-coord`)** collaborating on a disposable Git repository (with bare remote, `refs/eos/users/<handle>` board sync, `owns_paths` overlap refusal, monotonic `claim_epoch` fencing, and SHA-256 `epic.py verify` receipts):
+
+```sh
+python3 examples/collision-lab/devin_cross_agent_demo.py --json
+```
+
+See the full [EOS + Cognition Devin Integration Guide](../integrations/devin-eos-integration.md) for Devin Playbooks, lifecycle hooks, `--client devin` MCP presets, and bidirectional external API/MCP orchestration.

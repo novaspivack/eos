@@ -61,6 +61,10 @@ _CPU_THROTTLE_ENV_KEYS: tuple[str, ...] = (
 _CLOUD_AGENT_ENV_HINTS: tuple[tuple[str, str], ...] = (
     ("CODESPACES", "github-codespaces"),
     ("CURSOR_AGENT", "cursor-cloud-agent"),
+    ("DEVIN_SESSION_ID", "devin-cloud"),
+    ("DEVIN_WORKSPACE", "devin-cloud"),
+    ("DEVIN_ENV", "devin-cloud"),
+    ("COGNITION_DEVIN", "devin-cloud"),
     ("GROK_BUILD", "grok-build-cloud"),
     ("CODEX_SANDBOX", "openai-codex-cloud"),
     ("OPENAI_CODEX", "openai-codex-cloud"),
