@@ -325,6 +325,20 @@ def evaluate_forked_session_gate(
     return "allow"
 
 
+def evaluate_retry_loop_stall_gate(
+    threshold_enabled: bool,
+    retry_loop_detected: bool,
+    is_dirty: bool,
+    dirty_blocks: bool,
+) -> str:
+    """Pure formalizable decision gate classifying transcript retry-loop stalls."""
+    if threshold_enabled and retry_loop_detected:
+        if is_dirty and dirty_blocks:
+            return "stalled_retry_loop_block"
+        return "stalled_retry_loop_todo"
+    return "no_retry_loop"
+
+
 class SkepticQaError(EosError):
     """Raised when opt-in ``skeptic.auto_on_done`` rejects a corner-cut or self-audited ``done`` transition."""
 
@@ -5349,22 +5363,23 @@ def _parse_card_timestamp(raw: str | None) -> datetime | None:
     return None
 
 
-def _local_transcript_age_seconds(
+def _local_transcript_candidates(
     session_id: str | None,
     session_tool: str | None = None,
     *,
-    now: datetime | None = None,
-) -> float | None:
-    """Inspect local IDE/CLI session transcript mtime in seconds (returns None if unknown/missing)."""
+    include_binary: bool = False,
+) -> list[Path]:
+    """Return bounded candidate local transcript paths for a validated ``session_id``."""
     sid = str(session_id or "").strip()
     if not sid or "/" in sid or "\\" in sid or ".." in sid:
-        return None
-    now_ts = (now or datetime.now(timezone.utc)).timestamp()
+        return []
     home = Path.home()
     candidates: list[Path] = [
         home / ".gemini" / "antigravity" / "brain" / sid / ".system_generated" / "logs" / "transcript.jsonl",
-        home / ".gemini" / "antigravity" / "conversations" / f"{sid}.pb",
+        home / ".gemini" / "antigravity" / "brain" / sid / ".system_generated" / "logs" / "transcript.ndjson",
     ]
+    if include_binary:
+        candidates.append(home / ".gemini" / "antigravity" / "conversations" / f"{sid}.pb")
     claude_projects = home / ".claude" / "projects"
     if claude_projects.is_dir():
         try:
@@ -5373,12 +5388,48 @@ def _local_transcript_age_seconds(
                     break
                 if proj.is_dir():
                     candidates.append(proj / f"{sid}.jsonl")
+                    candidates.append(proj / f"{sid}.ndjson")
         except OSError:
             pass
     codex_dir = home / ".codex" / "sessions"
     if codex_dir.is_dir() and (session_tool or "").strip().lower() in ("", "codex"):
         candidates.append(codex_dir / f"{sid}.jsonl")
+        candidates.append(codex_dir / f"{sid}.ndjson")
+    return candidates
 
+
+def _local_transcript_path(
+    session_id: str | None,
+    session_tool: str | None = None,
+) -> Path | None:
+    """Return the freshest existing local ``.jsonl``/``.ndjson`` transcript file (never ``.pb``)."""
+    best_path: Path | None = None
+    best_mtime: float = -1.0
+    for cand in _local_transcript_candidates(session_id, session_tool, include_binary=False):
+        if cand.suffix.lower() not in (".jsonl", ".ndjson"):
+            continue
+        try:
+            if cand.is_file():
+                mtime = cand.stat().st_mtime
+                if mtime > best_mtime:
+                    best_mtime = mtime
+                    best_path = cand
+        except OSError:
+            continue
+    return best_path
+
+
+def _local_transcript_age_seconds(
+    session_id: str | None,
+    session_tool: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> float | None:
+    """Inspect local IDE/CLI session transcript mtime in seconds (returns None if unknown/missing)."""
+    candidates = _local_transcript_candidates(session_id, session_tool, include_binary=True)
+    if not candidates:
+        return None
+    now_ts = (now or datetime.now(timezone.utc)).timestamp()
     best_age: float | None = None
     for cand in candidates:
         try:
@@ -5389,6 +5440,411 @@ def _local_transcript_age_seconds(
         except OSError:
             continue
     return best_age
+
+
+_RETRY_ISO_TS_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b"
+)
+_RETRY_TIME_RE = re.compile(r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b")
+_RETRY_UUID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+_RETRY_HEX_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
+_RETRY_LABELED_ID_RE = re.compile(
+    r"\b(?:pid|ppid|request_id|req_id|req|request|trace_id|span_id|session_id|call_id|attempt|seq)\s*[:=#]\s*[A-Za-z0-9._-]+\b",
+    re.IGNORECASE,
+)
+_RETRY_PREFIXED_ID_RE = re.compile(r"\b(?:toolu|call|req|pid)_[A-Za-z0-9_-]+\b")
+_RETRY_PID_SPACE_RE = re.compile(r"\b(?:pid|ppid|request|req)\s+#?\d+\b", re.IGNORECASE)
+_RETRY_DURATION_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s)\b")
+_RETRY_LARGE_NUM_RE = re.compile(r"\b\d{4,}\b")
+_RETRY_EXIT_TEXT_RE = re.compile(r"Command exited with code [1-9]\d*")
+_RETRY_TRACEBACK_RE = re.compile(r"Traceback \(most recent call last\)")
+
+_RETRY_FAIL_STATUSES = frozenset({"error", "failed", "failure"})
+_RETRY_OK_STATUSES = frozenset({"ok", "success", "succeeded", "completed"})
+_RETRY_CALL_TYPES = frozenset({"tool_use", "tool_call", "function_call", "custom_tool_call"})
+_RETRY_RESULT_TYPES = frozenset({
+    "tool_result",
+    "function_call_output",
+    "custom_tool_call_output",
+    "command_execution",
+    "exec_command_end",
+    "tool_output",
+    "function_response",
+})
+
+
+def _normalize_retry_loop_text(text: str, *, max_len: int = 120) -> str:
+    """Strip ephemeral timestamps, UUIDs, hex pointers, and request/pid IDs from text."""
+    collapsed = " ".join(str(text or "").split())
+    if not collapsed:
+        return ""
+    norm = _RETRY_ISO_TS_RE.sub("<TS>", collapsed)
+    norm = _RETRY_TIME_RE.sub("<TIME>", norm)
+    norm = _RETRY_UUID_RE.sub("<UUID>", norm)
+    norm = _RETRY_HEX_RE.sub("<HEX>", norm)
+    norm = _RETRY_LABELED_ID_RE.sub("<ID>", norm)
+    norm = _RETRY_PREFIXED_ID_RE.sub("<ID>", norm)
+    norm = _RETRY_PID_SPACE_RE.sub("<ID>", norm)
+    norm = _RETRY_DURATION_RE.sub("<DUR>", norm)
+    norm = _RETRY_LARGE_NUM_RE.sub("<NUM>", norm)
+    return " ".join(norm.split())[:max_len]
+
+
+def _extract_transcript_text(val: Any) -> str:
+    """Extract readable text from nested string/list/dict tool output or error payloads."""
+    if val is None or isinstance(val, bool):
+        return ""
+    if isinstance(val, str):
+        return val
+    if isinstance(val, (int, float)):
+        return str(val)
+    if isinstance(val, list):
+        parts = [_extract_transcript_text(item) for item in val[:16]]
+        return "\n".join(p for p in parts if p)
+    if isinstance(val, dict):
+        pieces: list[str] = []
+        for key in (
+            "error",
+            "stderr",
+            "message",
+            "text",
+            "output",
+            "aggregated_output",
+            "content",
+            "stdout",
+            "result",
+            "detail",
+            "reason",
+        ):
+            if key in val and val[key] not in (None, "", [], {}):
+                sub = _extract_transcript_text(val[key])
+                if sub:
+                    pieces.append(sub)
+        if pieces:
+            return "\n".join(pieces)
+        try:
+            dumped = json.dumps(val, sort_keys=True)
+            return dumped if dumped != "{}" else ""
+        except TypeError:
+            return str(val)
+    return str(val)
+
+
+def _extract_transcript_target(args: Any, container: dict[str, Any] | None = None) -> str:
+    """Extract the target path, command, or primary argument from a tool/command record."""
+    parsed_args = args
+    if isinstance(args, str):
+        stripped = args.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                loaded = json.loads(stripped)
+                if isinstance(loaded, dict):
+                    parsed_args = loaded
+            except json.JSONDecodeError:
+                pass
+    target_keys = (
+        "CommandLine",
+        "command",
+        "cmd",
+        "Path",
+        "path",
+        "file_path",
+        "TargetFile",
+        "target",
+        "url",
+        "Url",
+        "Query",
+        "query",
+        "pattern",
+        "SearchPath",
+        "script",
+    )
+    for source in (parsed_args, container):
+        if not isinstance(source, dict):
+            continue
+        for key in target_keys:
+            val = source.get(key)
+            if val in (None, "", [], {}):
+                continue
+            if isinstance(val, list):
+                joined = " ".join(str(x) for x in val if x is not None).strip()
+                if joined:
+                    return joined
+            else:
+                txt = str(val).strip()
+                if txt:
+                    return txt
+    if isinstance(parsed_args, str):
+        return parsed_args.strip()
+    if isinstance(parsed_args, list):
+        return " ".join(str(x) for x in parsed_args if x is not None).strip()
+    if isinstance(parsed_args, dict) and parsed_args:
+        for k in sorted(parsed_args):
+            v = parsed_args[k]
+            if v not in (None, "", [], {}):
+                return f"{k}={v}"
+    return ""
+
+
+def _parse_transcript_exit_code(rec: dict[str, Any]) -> int | None:
+    for key in ("exit_code", "returncode"):
+        val = rec.get(key)
+        if isinstance(val, bool) or val is None:
+            continue
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str):
+            s = val.strip()
+            if s.lstrip("-").isdigit():
+                try:
+                    return int(s)
+                except ValueError:
+                    continue
+    return None
+
+
+def _iter_transcript_records(obj: dict[str, Any]) -> list[dict[str, Any]]:
+    """Expand nested IDE/CLI JSONL envelope objects into candidate tool/command records."""
+    records: list[dict[str, Any]] = []
+    if isinstance(obj.get("functionCall"), dict):
+        fc = dict(obj["functionCall"])
+        fc.setdefault("type", "function_call")
+        records.append(fc)
+    if isinstance(obj.get("functionResponse"), dict):
+        fr = dict(obj["functionResponse"])
+        resp = fr.get("response")
+        merged = dict(resp) if isinstance(resp, dict) else {"output": resp}
+        merged.update({k: v for k, v in fr.items() if k != "response"})
+        merged.setdefault("type", "function_response")
+        records.append(merged)
+
+    msg = obj.get("message")
+    if isinstance(msg, dict) and isinstance(msg.get("content"), list):
+        for item in msg["content"]:
+            if isinstance(item, dict):
+                records.append(item)
+
+    if isinstance(obj.get("content"), list):
+        for item in obj["content"]:
+            if isinstance(item, dict):
+                records.append(item)
+
+    if isinstance(obj.get("parts"), list):
+        for item in obj["parts"]:
+            if isinstance(item, dict):
+                records.extend(_iter_transcript_records(item))
+
+    if isinstance(obj.get("payload"), dict):
+        records.append(obj["payload"])
+    if isinstance(obj.get("item"), dict):
+        records.append(obj["item"])
+
+    if not records:
+        records.append(obj)
+    return records
+
+
+def _classify_transcript_result(
+    rec: dict[str, Any],
+    pending_calls: collections.OrderedDict[str, tuple[str, str]],
+) -> tuple[str, str, str, str] | None:
+    """Classify a single record, updating ``pending_calls``.
+
+    Returns ``("fail" | "ok", tool_name, target_or_cmd, error_preview)`` for terminal
+    tool/command results, or ``None`` for calls and non-result events.
+    """
+    rec_type = str(rec.get("type") or rec.get("kind") or rec.get("event") or "").strip().lower()
+    raw_status = rec.get("status")
+    status_str = str(raw_status or "").strip().lower()
+    exit_val = _parse_transcript_exit_code(rec)
+    is_error_val = rec.get("is_error")
+    err_field = rec.get("error")
+    err_field_text = _extract_transcript_text(err_field).strip() if err_field not in (None, False, "", [], {}) else ""
+
+    call_id = str(rec.get("tool_use_id") or rec.get("call_id") or rec.get("id") or "").strip()
+    raw_tool = str(rec.get("tool_name") or rec.get("tool") or rec.get("name") or "").strip()
+    raw_args = rec.get("input") if "input" in rec else (rec.get("args") if "args" in rec else (rec.get("arguments") if "arguments" in rec else rec.get("parameters")))
+    target = _extract_transcript_target(raw_args, rec)
+
+    has_outcome_signal = (
+        isinstance(is_error_val, bool)
+        or exit_val is not None
+        or status_str in _RETRY_FAIL_STATUSES
+        or status_str in _RETRY_OK_STATUSES
+        or bool(err_field_text)
+        or any(
+            rec.get(k) not in (None, "", [], {})
+            for k in ("output", "aggregated_output", "stderr", "stdout", "result")
+        )
+    )
+
+    if rec_type in _RETRY_CALL_TYPES or ("functionCall" in rec and not has_outcome_signal):
+        if call_id and (raw_tool or target):
+            pending_calls[call_id] = (raw_tool or "tool", target)
+            pending_calls.move_to_end(call_id)
+            while len(pending_calls) > 256:
+                pending_calls.popitem(last=False)
+        if not has_outcome_signal:
+            return None
+
+    is_result_record = (
+        rec_type in _RETRY_RESULT_TYPES
+        or (bool(rec.get("tool_use_id") or rec.get("call_id")) and has_outcome_signal)
+        or (bool(raw_tool or rec.get("command") or rec.get("cmd")) and has_outcome_signal)
+    )
+    if not is_result_record:
+        return None
+
+    lookup_id = str(rec.get("tool_use_id") or rec.get("call_id") or rec.get("id") or "").strip()
+    if lookup_id and lookup_id in pending_calls:
+        prev_tool, prev_target = pending_calls[lookup_id]
+        if not raw_tool:
+            raw_tool = prev_tool
+        if not target:
+            target = prev_target
+
+    if not raw_tool:
+        if rec_type in ("command_execution", "exec_command_end") or rec.get("command") or rec.get("cmd"):
+            raw_tool = "command"
+        else:
+            raw_tool = "tool"
+
+    stderr_text = _extract_transcript_text(rec.get("stderr")).strip()
+    output_text = "\n".join(
+        part
+        for part in (
+            _extract_transcript_text(rec.get("output")).strip(),
+            _extract_transcript_text(rec.get("aggregated_output")).strip(),
+            _extract_transcript_text(rec.get("content")).strip(),
+            _extract_transcript_text(rec.get("result")).strip(),
+            _extract_transcript_text(rec.get("stdout")).strip(),
+        )
+        if part
+    )
+    combined_out = "\n".join(p for p in (err_field_text, stderr_text, output_text) if p)
+
+    failed = (
+        is_error_val is True
+        or (exit_val is not None and exit_val != 0)
+        or status_str in _RETRY_FAIL_STATUSES
+        or bool(err_field_text)
+        or (bool(_RETRY_EXIT_TEXT_RE.search(combined_out)) and exit_val != 0)
+        or (exit_val is None and is_error_val is not False and bool(_RETRY_TRACEBACK_RE.search(combined_out)))
+    )
+    if failed:
+        preview_src = err_field_text or stderr_text or output_text
+        if not preview_src:
+            preview_src = f"exit_code={exit_val}" if exit_val is not None else (f"status={status_str}" if status_str else "is_error=true")
+        preview = " ".join(preview_src.splitlines()[:3])
+        preview = " ".join(preview.split())[:160]
+        return ("fail", raw_tool, target, preview)
+
+    succeeded = (
+        is_error_val is False
+        or exit_val == 0
+        or status_str in _RETRY_OK_STATUSES
+        or rec_type in ("tool_result", "function_call_output", "custom_tool_call_output", "function_response")
+    )
+    if succeeded:
+        return ("ok", raw_tool, target, "")
+    return None
+
+
+def detect_transcript_retry_loop(
+    transcript_path: Path | str | None,
+    *,
+    threshold: int = 5,
+    max_tail_bytes: int = 65536,
+) -> dict[str, Any]:
+    """Read a bounded tail of a local JSONL transcript and detect repeated identical tool/command failures."""
+    eff_threshold = max(0, int(threshold))
+    path_str = str(transcript_path) if transcript_path else ""
+    base: dict[str, Any] = {
+        "detected": False,
+        "consecutive_failures": 0,
+        "threshold": eff_threshold,
+        "signature": "",
+        "tool": "",
+        "error_preview": "",
+        "path": path_str,
+    }
+    if not transcript_path or eff_threshold <= 0 or int(max_tail_bytes) <= 0:
+        return base
+
+    path = Path(transcript_path)
+    if path.suffix.lower() == ".pb" or not path.is_file():
+        return base
+
+    tail_limit = int(max_tail_bytes)
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            if size <= 0:
+                return base
+            start_offset = max(0, size - tail_limit)
+            fh.seek(start_offset, os.SEEK_SET)
+            raw = fh.read(tail_limit)
+    except OSError:
+        return base
+
+    if not raw or b"\x00" in raw:
+        return base
+
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    if start_offset > 0 and lines:
+        lines = lines[1:]
+
+    pending_calls: collections.OrderedDict[str, tuple[str, str]] = collections.OrderedDict()
+    streak = 0
+    last_sig = ""
+    last_tool = ""
+    last_err_preview = ""
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            obj = json.loads(stripped)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        for rec in _iter_transcript_records(obj):
+            outcome = _classify_transcript_result(rec, pending_calls)
+            if outcome is None:
+                continue
+            kind, tool_name, target, preview = outcome
+            if kind == "ok":
+                streak = 0
+                last_sig = ""
+                last_tool = ""
+                last_err_preview = ""
+            else:
+                norm_tool = _normalize_retry_loop_text(tool_name, max_len=64).lower() or "tool"
+                norm_target = _normalize_retry_loop_text(target, max_len=120)
+                norm_err = _normalize_retry_loop_text(preview, max_len=120)
+                sig = f"{norm_tool}|{norm_target}|{norm_err}"
+                if sig == last_sig:
+                    streak += 1
+                else:
+                    streak = 1
+                    last_sig = sig
+                last_tool = tool_name
+                last_err_preview = preview[:160]
+
+    return {
+        "detected": bool(eff_threshold > 0 and streak >= eff_threshold),
+        "consecutive_failures": streak,
+        "threshold": eff_threshold,
+        "signature": last_sig,
+        "tool": last_tool,
+        "error_preview": last_err_preview[:160],
+        "path": str(path),
+    }
 
 
 def _git_dirty_code_files(checkout_dir: Path | None) -> list[str]:
@@ -5432,6 +5888,7 @@ def assess_card_liveness(
     holder = claimed_by(card)
     claimed_flag = is_card_claimed(card)
     epoch = card_claim_epoch(card)
+    retry_threshold = max(0, int(reclaim_cfg.get("retry_loop_threshold", 5)))
 
     if not claimed_flag or not holder:
         return {
@@ -5452,6 +5909,10 @@ def assess_card_liveness(
             "transcript_age_seconds": None,
             "pid_alive": None,
             "owner_pid": card.meta.get("owner_pid"),
+            "retry_loop_detected": False,
+            "retry_loop_count": 0,
+            "retry_loop_signature": "",
+            "retry_loop_threshold": retry_threshold,
             "reason": "card is not claimed",
             "recommended_status": "todo",
         }
@@ -5516,10 +5977,26 @@ def assess_card_liveness(
     raw_pid = card.meta.get("owner_pid")
     owner_pid_val = raw_pid if (isinstance(raw_pid, int) and not isinstance(raw_pid, bool) and raw_pid > 0) else None
     dirty_files: list[str] = []
+    retry_loop_detected = False
+    retry_loop_count = 0
+    retry_loop_signature = ""
+    retry_loop_tool = ""
+    retry_loop_preview = ""
     if not is_remote:
+        tx_sid = card.opt("claimed_session_id") or card.opt("session_id")
+        tx_tool = card.opt("session_tool")
         transcript_age_s = _local_transcript_age_seconds(
-            card.opt("session_id"), card.opt("session_tool"), now=now_utc
+            tx_sid, tx_tool, now=now_utc
         )
+        if retry_threshold > 0:
+            tx_path = _local_transcript_path(tx_sid, tx_tool)
+            if tx_path is not None:
+                rl = detect_transcript_retry_loop(tx_path, threshold=retry_threshold)
+                retry_loop_detected = bool(rl.get("detected"))
+                retry_loop_count = int(rl.get("consecutive_failures") or 0)
+                retry_loop_signature = str(rl.get("signature") or "")
+                retry_loop_tool = str(rl.get("tool") or "")
+                retry_loop_preview = str(rl.get("error_preview") or "")
         if owner_pid_val is not None:
             try:
                 os.kill(owner_pid_val, 0)
@@ -5573,7 +6050,24 @@ def assess_card_liveness(
             reason = f"remote holder {holder} silent {age:.1f}m > {timeout_min:.0f}m timeout"
             recommended_status = "todo" if remote_act != "block" else "blocked"
     else:
-        if pid_alive is False:
+        rl_verdict = evaluate_retry_loop_stall_gate(
+            threshold_enabled=retry_threshold > 0,
+            retry_loop_detected=retry_loop_detected,
+            is_dirty=is_dirty,
+            dirty_blocks=(dirty_act != "todo"),
+        )
+        if rl_verdict in ("stalled_retry_loop_block", "stalled_retry_loop_todo"):
+            stalled = True
+            liveness_status = "stalled_dirty" if is_dirty else "stalled_clean"
+            recommended_status = "blocked" if rl_verdict == "stalled_retry_loop_block" else "todo"
+            tool_label = retry_loop_tool or "tool"
+            preview = retry_loop_preview or retry_loop_signature or "repeated failure"
+            reason = (
+                f"retry loop detected: {tool_label} failed {retry_loop_count} consecutive times "
+                f"(threshold={retry_threshold}): {preview}"
+                + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else "")
+            )
+        elif pid_alive is False:
             stalled = True
             liveness_status = "stalled_dirty" if is_dirty else "stalled_clean"
             reason = f"owner_pid {owner_pid_val} exited" + (f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else " (clean tree)")
@@ -5606,7 +6100,7 @@ def assess_card_liveness(
                 reason = f"local holder {holder} silent {age:.1f}m > {eff_local_min:.0f}m (no recent transcript)" + (
                     f" with dirty tree ({len(dirty_files)} file(s))" if is_dirty else ""
                 )
-        if stalled:
+        if stalled and rl_verdict == "no_retry_loop":
             recommended_status = "blocked" if (is_dirty and dirty_act != "todo") else "todo"
 
     return {
@@ -5627,6 +6121,10 @@ def assess_card_liveness(
         "transcript_age_seconds": transcript_age_s,
         "pid_alive": pid_alive,
         "owner_pid": owner_pid_val,
+        "retry_loop_detected": retry_loop_detected,
+        "retry_loop_count": retry_loop_count,
+        "retry_loop_signature": retry_loop_signature,
+        "retry_loop_threshold": retry_threshold,
         "reason": reason,
         "recommended_status": recommended_status,
     }

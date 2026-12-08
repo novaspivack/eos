@@ -1390,6 +1390,7 @@ def load_reclaim_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "remote_uncommitted_action": "todo",
         "boost_blocking_priority": True,
         "notify_board": True,
+        "retry_loop_threshold": 5,
     }
     if not isinstance(cfg, dict):
         return defaults
@@ -1405,6 +1406,15 @@ def load_reclaim_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         except (TypeError, ValueError):
             return default
         return max(1, parsed)
+
+    def _nonneg_int(val: Any, default: int) -> int:
+        if val is None or isinstance(val, bool):
+            return default
+        try:
+            parsed = int(val)
+        except (TypeError, ValueError):
+            return default
+        return max(0, parsed)
 
     def _opt_pos_int(val: Any) -> int | None:
         if val is None or isinstance(val, bool) or str(val).strip() == "":
@@ -1438,6 +1448,8 @@ def load_reclaim_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         out["boost_blocking_priority"] = bool(raw["boost_blocking_priority"])
     if "notify_board" in raw and raw["notify_board"] is not None:
         out["notify_board"] = bool(raw["notify_board"])
+    if "retry_loop_threshold" in raw:
+        out["retry_loop_threshold"] = _nonneg_int(raw["retry_loop_threshold"], 5)
     return out
 
 
