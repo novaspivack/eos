@@ -55,6 +55,8 @@ ALLOWED_SCRIPT_MODULE_IMPORTS: dict[str, set[str]] = {
         "lean_audit",
         "modules.lean",
         "modules.lean.lean_audit",
+        "modules.trackers",
+        "modules.trackers.bridge",
     },
 }
 
@@ -167,10 +169,12 @@ def _is_allowed_script_module_import(rel: str, module_name: str, imported_names:
     allowed = ALLOWED_SCRIPT_MODULE_IMPORTS.get(rel)
     if not allowed:
         return False
-    if module_name in ("lean_audit", "modules.lean.lean_audit"):
+    if module_name in ("lean_audit", "modules.lean.lean_audit", "modules.trackers.bridge"):
         return True
     if module_name == "modules.lean" and imported_names:
         return all(name == "lean_audit" for name in imported_names)
+    if module_name == "modules.trackers" and imported_names:
+        return all(name == "bridge" for name in imported_names)
     return False
 
 
@@ -1126,6 +1130,193 @@ def check_i18n_frontdoor_sync(
                     errors.append(f"Internal epic/idea ID {token!r} leaked into public translation {rel}:{lineno}")
 
 
+_DASHBOARD_I18N_PLACEHOLDER_RE = re.compile(r"\{[a-zA-Z0-9_]+\}")
+_DASHBOARD_BIDI_TROJAN_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069]")
+_TRACKERS_BANNED_NET_ROOTS = frozenset({"urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp"})
+
+
+def check_v130_trackers_invariants(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce strict zero-network AST import ban (including urllib) across modules/trackers/*.py."""
+    trackers_dir = repo_root / "modules" / "trackers"
+    if not trackers_dir.is_dir():
+        return
+    for py_file in sorted(trackers_dir.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = _rel(py_file, repo_root) if py_file.is_relative_to(repo_root) else str(py_file)
+        tree = _parsed_ast(py_file, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root_mod = alias.name.split(".", 1)[0]
+                    if root_mod in _TRACKERS_BANNED_NET_ROOTS:
+                        errors.append(
+                            f"Offline ratchet violation: {rel}:{node.lineno} imports "
+                            f"network module {alias.name!r} inside modules/trackers/"
+                        )
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                root_mod = node.module.split(".", 1)[0]
+                if root_mod in _TRACKERS_BANNED_NET_ROOTS:
+                    errors.append(
+                        f"Offline ratchet violation: {rel}:{node.lineno} imports "
+                        f"network module {node.module!r} inside modules/trackers/"
+                    )
+
+
+def _load_known_modules(repo_root: pathlib.Path) -> tuple[str, ...]:
+    cfg_path = repo_root / "framework" / "eos_config.py"
+    if not cfg_path.is_file():
+        cfg_path = REPO_ROOT / "framework" / "eos_config.py"
+    if not cfg_path.is_file():
+        return ()
+    tree = ast.parse(cfg_path.read_text(encoding="utf-8"), str(cfg_path))
+    for node in tree.body:
+        target_name = None
+        value_node = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_name = node.targets[0].id
+            value_node = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            value_node = node.value
+        if target_name == "KNOWN_MODULES" and value_node is not None:
+            val = ast.literal_eval(value_node)
+            if isinstance(val, (tuple, list)):
+                return tuple(str(x) for x in val)
+    return ()
+
+
+def check_dashboard_i18n_parity(
+    errors: list[str],
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Dynamically verify Dashboard UI i18n parity across every locale in locales.json and every KNOWN_MODULES entry."""
+    import json
+
+    i18n_dir = repo_root / "framework" / "site_assets" / "i18n"
+    locales_path = i18n_dir / "locales.json"
+    if not locales_path.is_file():
+        errors.append(f"Missing Dashboard i18n registry: {_rel(locales_path, repo_root)}")
+        return
+
+    locales_raw = locales_path.read_text(encoding="utf-8")
+    bidi_m = _DASHBOARD_BIDI_TROJAN_RE.search(locales_raw)
+    if bidi_m:
+        errors.append(
+            f"BiDi Trojan Source character U+{ord(bidi_m.group(0)):04X} found in {_rel(locales_path, repo_root)}"
+        )
+    try:
+        locales_meta = json.loads(locales_raw)
+    except json.JSONDecodeError as exc:
+        errors.append(f"Invalid JSON in {_rel(locales_path, repo_root)}: {exc}")
+        return
+    if not isinstance(locales_meta, list) or not locales_meta:
+        errors.append(f"{_rel(locales_path, repo_root)} must be a non-empty JSON array")
+        return
+
+    codes: list[str] = []
+    seen_codes: set[str] = set()
+    for idx, entry in enumerate(locales_meta):
+        if not isinstance(entry, dict):
+            errors.append(f"{_rel(locales_path, repo_root)}[{idx}] must be a JSON object")
+            continue
+        code = entry.get("code")
+        if not isinstance(code, str) or not code.strip() or "/" in code or "\\" in code or ".." in code:
+            errors.append(f"{_rel(locales_path, repo_root)}[{idx}] has invalid locale code {code!r}")
+            continue
+        if code in seen_codes:
+            errors.append(f"Duplicate locale code {code!r} in {_rel(locales_path, repo_root)}")
+            continue
+        seen_codes.add(code)
+        codes.append(code)
+
+    if "en" not in seen_codes:
+        errors.append(f"Base locale 'en' must be registered in {_rel(locales_path, repo_root)}")
+        return
+
+    en_path = i18n_dir / "en.json"
+    if not en_path.is_file():
+        errors.append(f"Missing base Dashboard i18n catalog: {_rel(en_path, repo_root)}")
+        return
+    en_raw = en_path.read_text(encoding="utf-8")
+    en_bidi = _DASHBOARD_BIDI_TROJAN_RE.search(en_raw)
+    if en_bidi:
+        errors.append(f"BiDi Trojan Source character U+{ord(en_bidi.group(0)):04X} found in {_rel(en_path, repo_root)}")
+    try:
+        en_cat = json.loads(en_raw)
+    except json.JSONDecodeError as exc:
+        errors.append(f"Invalid JSON in {_rel(en_path, repo_root)}: {exc}")
+        return
+    if not isinstance(en_cat, dict) or not en_cat:
+        errors.append(f"{_rel(en_path, repo_root)} must be a non-empty JSON object")
+        return
+
+    en_keys = set(en_cat.keys())
+    for mod_name in _load_known_modules(repo_root):
+        mod_key = f"modules.{mod_name}"
+        val = en_cat.get(mod_key)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(
+                f"Missing or empty Dashboard i18n label {mod_key!r} in {_rel(en_path, repo_root)} "
+                f"for KNOWN_MODULES entry {mod_name!r}"
+            )
+
+    expected_files = {f"{code}.json" for code in codes} | {"locales.json"}
+    for extra_json in sorted(i18n_dir.glob("*.json")):
+        if extra_json.name not in expected_files:
+            errors.append(
+                f"Unregistered Dashboard i18n catalog {_rel(extra_json, repo_root)} not listed in locales.json"
+            )
+
+    for code in codes:
+        cat_path = i18n_dir / f"{code}.json"
+        rel = _rel(cat_path, repo_root)
+        if not cat_path.is_file():
+            errors.append(f"Missing Dashboard i18n catalog {rel} registered in locales.json")
+            continue
+        raw_text = cat_path.read_text(encoding="utf-8")
+        cat_bidi = _DASHBOARD_BIDI_TROJAN_RE.search(raw_text)
+        if cat_bidi:
+            errors.append(f"BiDi Trojan Source character U+{ord(cat_bidi.group(0)):04X} found in {rel}")
+        try:
+            cat = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            errors.append(f"Invalid JSON in {rel}: {exc}")
+            continue
+        if not isinstance(cat, dict):
+            errors.append(f"{rel} must be a JSON object")
+            continue
+
+        cat_keys = set(cat.keys())
+        missing = sorted(en_keys - cat_keys)
+        extra = sorted(cat_keys - en_keys)
+        if missing:
+            preview = ", ".join(missing[:5]) + ("..." if len(missing) > 5 else "")
+            errors.append(f"Dashboard i18n missing {len(missing)} key(s) in {rel}: {preview}")
+        if extra:
+            preview = ", ".join(extra[:5]) + ("..." if len(extra) > 5 else "")
+            errors.append(f"Dashboard i18n extra {len(extra)} key(s) in {rel}: {preview}")
+
+        for key in sorted(en_keys & cat_keys):
+            val = cat[key]
+            if not isinstance(val, str) or not val.strip():
+                errors.append(f"Dashboard i18n empty or non-string value in {rel}[{key!r}]")
+                continue
+            en_val = en_cat[key]
+            if isinstance(en_val, str):
+                en_ph = sorted(_DASHBOARD_I18N_PLACEHOLDER_RE.findall(en_val))
+                loc_ph = sorted(_DASHBOARD_I18N_PLACEHOLDER_RE.findall(val))
+                if loc_ph != en_ph:
+                    errors.append(
+                        f"Dashboard i18n placeholder mismatch in {rel}[{key!r}]: expected {en_ph}, got {loc_ph}"
+                    )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -1139,6 +1330,8 @@ def main() -> int:
     check_core_instruction_isolation(errors)
     check_public_secret_hygiene(errors)
     check_v120_bridge_invariants(errors, ast_cache=ast_cache)
+    check_v130_trackers_invariants(errors, ast_cache=ast_cache)
+    check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
     if errors:
@@ -1146,7 +1339,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, front-door i18n, and formal sync invariants passed.")
+    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, dashboard-i18n, front-door i18n, and formal sync invariants passed.")
     return 0
 
 
