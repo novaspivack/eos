@@ -1,5 +1,18 @@
 # Verification
 
+## v1.2.1 verification (Multi-Language Front-Door Docs in 7 Top Global Developer Languages + Multi-IDE Plugin Staleness Detection `DOC-10` & 1-Command Upgrade)
+
+Verified 2026-12-08 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, pure-stdlib Python 3.15 check for `install_plugin.py`, Lean 4 `lake build`):
+
+- **Full test suite:** `796 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration; `+6` new tests vs `v1.2.0`):
+  - `tests/test_readme_and_quickstart.py` (`8` tests): Verifies canonical `README.md` and `QUICKSTART.md` plus all **14 front-door localized files** (`docs/i18n/{README,QUICKSTART}.{zh-CN,ja,ko,es,pt-BR,de,fr}.md`) for exact `<!-- eos-i18n-source-sha256: ... -->` parity, top language bar cross-links, all relative paths & cross-file `#anchors`, all Unicode internal `#anchor` slugs (`_github_slug`), balanced code fences, `250+` parsed fenced CLI commands (`epic.build_parser()` with all 6 optional modules), all 12 demo screenshots, and negative-case drift / BiDi Trojan Source (`U+202E`) / leaked internal epic/idea ID detection.
+  - `tests/test_ide_plugins_v120.py` (`14` tests) & `tests/test_doctor_and_upgrade_hygiene.py` (`11` tests): Verifies `.eos-plugin.json` version stamps across `claude`/`cursor`/`codex` alongside Antigravity `plugin.json`, `detect_installed_plugins()` (stamped, legacy un-stamped fallback, symlink rejection, non-UTF-8 resilience), fail-closed `--target all` without `--upgrade` or with `--prefix`, selective `--target all --upgrade` (never creating unused IDE directories or clobbering user files), `DOC-10` (`stale_ide_plugin`) semver comparison (catching older/un-stamped plugins while staying clean on newer `v9.9.9` plugins and `--no-global`), and `scripts/install_global.py --upgrade --upgrade-plugins` (`--dry-run`, live upgrade, and multi-IDE `_audit_global_rules_and_plugins()`).
+- **Lean 4 Formal Proofs & Static Ratchets:** `scripts/export_eos_tables_to_lean.py --check` exit `0`, `lake --dir formal/lean build` (`26` jobs PASS; `11` modules / `86` public machine-checked `decide` theorems, `0 sorry`, `0 axiom`), and `scripts/check_eos_invariants.py` (including new `check_i18n_frontdoor_sync` SHA-256, BiDi Trojan Source, and leaked-ID ratchets) exit `0`.
+- **Strict CLI, Global Hygiene & Cold `@verifier` Audit:** `framework/epic.py check-rules --strict` (`0/0/0`), `framework/epic.py stale --strict` (`0 stale`), `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` (OK), `framework/epic.py validate --strict --epic specs/EPIC_018_DOC` (OK), maintainer `framework/epic.py doctor --strict` (with global checks enabled after upgrading `~/.eos/trusted/` to `v1.2.1`), and cold independent `@verifier` (`0 P0`, `0 P1`, `0 P2`) all passed.
+- **Untested limits:** Same platform boundaries as `v1.2.0` (disabled core worktree checkpoint adapter `worktree.enabled: false`, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement; IDE plugin installers verified against isolated `tmp_path` homes rather than live third-party IDE reloads).
+
+---
+
 ## v1.2.0 verification (Universal Ecosystem Bridges: Signed Outbound Webhooks + `repository_dispatch` Intake, Official Antigravity & Multi-IDE Plugin Bundle, Optional `github_bridge` Module, Two-Way Mobile Approval Relay / Linear / Jira / OpenResearch Handbooks, 2 New Lean 4 Proof Modules, Doctor `DOC-09`, Portfolio Placeholder Label Fix & Dual-License `CLA.md`)
 
 Verified 2026-12-08 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Lean 4 `lake build`, TLA+ TLC):

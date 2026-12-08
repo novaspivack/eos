@@ -231,9 +231,23 @@ def _audit_global_rules_and_plugins(current_version: str, *, home_dir: Path | No
     except Exception:  # noqa: BLE001
         pass
 
+    def _parse_sv(ver: str | None) -> tuple[int, int, int] | None:
+        if not ver:
+            return None
+        parts = ver.strip().lstrip("v").split("-")[0].split(".")
+        if len(parts) < 2 or not all(pt.isdigit() for pt in parts[:3]):
+            return None
+        nums = [int(pt) for pt in parts[:3]]
+        while len(nums) < 3:
+            nums.append(0)
+        return (nums[0], nums[1], nums[2])
+
+    cur_sv = _parse_sv(current_version)
     for p in install_plugin.detect_installed_plugins(home_dir=eff_home):
         pver = p.get("version")
-        if pver != current_version:
+        p_sv = _parse_sv(str(pver) if pver else None)
+        is_stale = p_sv is None or (cur_sv is not None and p_sv < cur_sv)
+        if is_stale:
             stale_plugins.append(
                 {
                     "target": p["target"],
@@ -359,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n⚠️  {audit['plugin_upgrade_hint']}")
         print(f'\nAdd `{res["launcher_path"].parent}` to your PATH, then verify external repos safely with:')
         print("  eos verify-repo --strict --repo /path/to/repo")
-    return 0
+    return 0 if (upgraded_plugins is None or upgraded_plugins.get("ok")) else 1
 
 
 if __name__ == "__main__":

@@ -408,3 +408,152 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert len(read_tools) == 14
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
+
+
+def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) -> None:
+    """Verify all 7 front-door locales match canonical SHA-256, resolve every link/anchor, and parse CLI fences."""
+    import hashlib
+    import epic
+    import eos_config
+
+    locales = ("zh-CN", "ja", "ko", "es", "pt-BR", "de", "fr")
+    i18n_dir = ROOT / "docs" / "i18n"
+    assert i18n_dir.is_dir(), "Missing docs/i18n/ directory"
+
+    # Canonical README.md & QUICKSTART.md must link to all 7 localized copies in their top language bar
+    for src_name in ("README.md", "QUICKSTART.md"):
+        src_text = (ROOT / src_name).read_text(encoding="utf-8")
+        stem = src_name[:-3]
+        for lang in locales:
+            assert f"docs/i18n/{stem}.{lang}.md" in src_text, (
+                f"{src_name} language bar missing link to docs/i18n/{stem}.{lang}.md"
+            )
+
+    # Build full CLI parser with all 6 optional modules enabled
+    mod_repo = tmp_path / "i18n_cli_repo"
+    (mod_repo / "eos" / "modules").mkdir(parents=True)
+    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge"):
+        shutil.copytree(
+            ROOT / "modules" / mod,
+            mod_repo / "eos" / "modules" / mod,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+    (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
+        "repo_id: i18n-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge]\n",
+        encoding="utf-8",
+    )
+    eos_config.clear_module_hook_cache()
+    parser = epic.build_parser(_pre_repo_root=mod_repo)
+
+    canonical_shas = {
+        name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        for name in ("README.md", "QUICKSTART.md")
+    }
+
+    total_checked_cmds = 0
+    for src_name in ("README.md", "QUICKSTART.md"):
+        stem = src_name[:-3]
+        expected_sha = canonical_shas[src_name]
+        for lang in locales:
+            loc_path = i18n_dir / f"{stem}.{lang}.md"
+            rel_label = f"docs/i18n/{stem}.{lang}.md"
+            assert loc_path.is_file(), f"Missing localized doc: {rel_label}"
+            text = loc_path.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            assert lines[0].strip() == f"<!-- eos-i18n-source: {src_name} -->", (
+                f"{rel_label}:1 missing source header"
+            )
+            assert lines[1].strip() == f"<!-- eos-i18n-source-sha256: {expected_sha} -->", (
+                f"{rel_label}:2 SHA-256 mismatch (expected {expected_sha})"
+            )
+            assert f"v{EOS_VERSION}" in text, f"{rel_label} missing v{EOS_VERSION}"
+            assert f"../../{src_name}" in text, f"{rel_label} missing canonical English back-link"
+
+            # Verify every internal #anchor, relative path, and cross-file #anchor resolves
+            headings = _extract_headings(text)
+            slug_set = {slug for _, _, slug, _ in headings}
+            for _label, target in _extract_markdown_links(text):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                if target.startswith("#"):
+                    anchor = target[1:]
+                    assert anchor in slug_set, f"{rel_label} has broken internal anchor #{anchor}"
+                    continue
+                rel_part, _, frag = target.partition("#")
+                resolved = (loc_path.parent / rel_part).resolve()
+                assert resolved.exists(), f"{rel_label} links to missing path {target!r} (resolved {resolved})"
+                if frag and resolved.is_file() and resolved.suffix.lower() == ".md":
+                    target_slugs = {
+                        s for _, _, s, _ in _extract_headings(resolved.read_text(encoding="utf-8"))
+                    }
+                    assert frag in target_slugs, (
+                        f"{rel_label} links to missing anchor #{frag} in {rel_part}"
+                    )
+
+            # Verify balanced code fences and parse every fenced epic.py / ~/.eos/bin/eos command
+            in_fence = False
+            fence_char = ""
+            for lineno, raw_line in enumerate(lines, 1):
+                stripped = raw_line.strip()
+                if stripped.startswith(("```", "~~~")):
+                    ch = stripped[:3]
+                    if not in_fence:
+                        in_fence = True
+                        fence_char = ch
+                    elif fence_char == ch:
+                        in_fence = False
+                    continue
+                if in_fence:
+                    m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", stripped)
+                    if m:
+                        argv = shlex.split(m.group(1))
+                        try:
+                            parser.parse_args(argv)
+                        except SystemExit as exc:
+                            raise AssertionError(
+                                f"{rel_label}:{lineno} failed argparse ({exc}): {m.group(1)!r}"
+                            ) from exc
+                        total_checked_cmds += 1
+            assert not in_fence, f"{rel_label} has an unclosed fenced code block"
+
+            if src_name == "README.md":
+                for img_rel in EXPECTED_DEMO_SCREENSHOTS:
+                    assert f"../../{img_rel}" in text, f"{rel_label} missing demo screenshot ../../{img_rel}"
+
+    assert total_checked_cmds >= 250, f"Expected >=250 parsed CLI commands across 14 i18n files, got {total_checked_cmds}"
+
+
+def test_i18n_frontdoor_sync_ratchet_catches_drift_and_leaks(tmp_path: Path) -> None:
+    """Negative test: check_i18n_frontdoor_sync catches stale SHA-256 drift, missing locales, and leaked IDs."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("check_eos_invariants", ROOT / "scripts" / "check_eos_invariants.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # Positive pass on real repo
+    real_errors: list[str] = []
+    mod.check_i18n_frontdoor_sync(real_errors, repo_root=ROOT)
+    assert not real_errors, f"Unexpected real-repo i18n errors: {real_errors}"
+
+    # Synthetic repo with drifted SHA-256, BiDi Trojan Source char, & leaked EPIC_025_FOO / IDE-12 IDs
+    fake_repo = tmp_path / "fake_i18n_repo"
+    (fake_repo / "docs" / "i18n").mkdir(parents=True)
+    (fake_repo / "README.md").write_text("# EOS\nhello\n", encoding="utf-8")
+    (fake_repo / "QUICKSTART.md").write_text("# QS\nhello\n", encoding="utf-8")
+    bad_sha = "0" * 64
+    (fake_repo / "docs" / "i18n" / "README.zh-CN.md").write_text(
+        f"<!-- eos-i18n-source: README.md -->\n<!-- eos-i18n-source-sha256: {bad_sha} -->\n"
+        + ("line\n" * 20)
+        + "See EPIC_025_FOO and IDE-12 for details.\n"
+        + "BiDi test \u202e hidden.\n",
+        encoding="utf-8",
+    )
+    neg_errors: list[str] = []
+    mod.check_i18n_frontdoor_sync(neg_errors, repo_root=fake_repo)
+    assert any("drift" in e.lower() for e in neg_errors), f"Expected SHA-256 drift error, got {neg_errors}"
+    assert any("EPIC_025_FOO" in e for e in neg_errors), f"Expected leaked epic ID error, got {neg_errors}"
+    assert any("IDE-12" in e for e in neg_errors), f"Expected leaked idea ID error, got {neg_errors}"
+    assert any("BiDi Trojan Source" in e and "U+202E" in e for e in neg_errors), f"Expected BiDi error, got {neg_errors}"
+    assert any("Missing front-door translation" in e for e in neg_errors), f"Expected missing locale error, got {neg_errors}"

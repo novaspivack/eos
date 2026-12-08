@@ -1038,13 +1038,19 @@ def run_doctor(
     # 9. Multi-IDE EOS plugin staleness check (DOC-10)
     if include_global:
         installed_plugins = _scan_installed_ide_plugins(eff_global_home, skipped=skipped_global)
-        stale_plugins = [p for p in installed_plugins if p.get("version") != EOS_VERSION]
+        cur_sv = parse_semver(EOS_VERSION)
+        stale_plugins: list[dict[str, Any]] = []
+        for p in installed_plugins:
+            pver = p.get("version")
+            p_sv = parse_semver(str(pver)) if pver else None
+            if p_sv is None or (cur_sv is not None and p_sv < cur_sv):
+                stale_plugins.append(p)
         if stale_plugins:
             desc_parts: list[str] = []
             for p in stale_plugins:
                 pver = p.get("version")
                 if pver:
-                    desc_parts.append(f"{p['target']} (installed v{pver}, expected v{EOS_VERSION})")
+                    desc_parts.append(f"{p['target']} (installed v{pver}, expected >= v{EOS_VERSION})")
                 else:
                     desc_parts.append(f"{p['target']} (un-stamped legacy, expected v{EOS_VERSION})")
             _add(
@@ -1053,7 +1059,7 @@ def run_doctor(
                 severity="warning",
                 path=", ".join(p["path"] for p in stale_plugins),
                 summary=(
-                    f"{len(stale_plugins)} installed EOS IDE plugin(s) differ from EOS v{EOS_VERSION} "
+                    f"{len(stale_plugins)} installed EOS IDE plugin(s) lag EOS v{EOS_VERSION} "
                     f"or lack a version stamp: {', '.join(desc_parts)}."
                 ),
                 recommendation=(

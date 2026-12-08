@@ -1,0 +1,17 @@
+EOS Verification Receipt (v1.2.1)
+Card: S3-01
+Epic: EPIC_018_DOC
+Agent: coordinator
+Git HEAD: 7c2552fd07e9e52e4dd51829b64afe38772dce82
+Command: python scripts/check_eos_invariants.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T13:05:45Z
+Finished (UTC): 2026-12-08T13:05:47Z
+Duration (s): 2.163
+
+--- STDOUT ---
+OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, front-door i18n, and formal sync invariants passed.
+
+--- STDERR ---
+

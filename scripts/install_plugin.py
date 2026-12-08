@@ -332,18 +332,18 @@ def install_plugin(
 
 def _safe_is_file(path: Path) -> bool:
     try:
-        return path.is_file()
+        return not path.is_symlink() and path.is_file()
     except OSError:
         return False
 
 
 def _read_json_version(path: Path) -> tuple[bool, str | None]:
-    """Return ``(readable_file, version_or_none)`` without raising on OSError/JSON errors."""
+    """Return ``(readable_file, version_or_none)`` without raising on OSError/UTF-8/JSON errors or following symlinks."""
     try:
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             return False, None
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except (OSError, UnicodeDecodeError):
         return False, None
     try:
         data = json.loads(raw)

@@ -651,3 +651,13 @@ def test_doctor_doc10_multi_ide_plugin_staleness_and_install_global_upgrade_plug
     install_plugin_mod.install_plugin("antigravity", prefix=fake_home / ".gemini" / "config", eos_home=eos_prefix)
     rep_clean_ag = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
     assert not any(f["code"] == "DOC-10" for f in rep_clean_ag["findings"])
+
+    # 7. Newer installed IDE plugin (e.g., v9.9.9 in a multi-repo environment) must NOT trigger DOC-10 or stale_plugins
+    (fake_home / ".gemini" / "config" / "plugins" / "eos" / "plugin.json").write_text(
+        '{"name": "eos", "version": "9.9.9"}\n', encoding="utf-8"
+    )
+    rep_newer = eos_doctor.run_doctor(repo, include_global=True, check_epics=False, home_dir=fake_home)
+    assert not any(f["code"] == "DOC-10" for f in rep_newer["findings"])
+    audit_newer = install_global_mod._audit_global_rules_and_plugins(EOS_VERSION, home_dir=fake_home)
+    assert audit_newer["stale_plugins"] == []
+    assert audit_newer["plugin_upgrade_hint"] is None

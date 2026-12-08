@@ -1,7 +1,7 @@
 ---
 id: EPIC_018_DOC
 title: "EOS v1.2.1 — Multi-Language Front-Door Docs (7 Top Global Developer Languages)"
-status: active
+status: complete
 scope: "Front-door localization of README.md and QUICKSTART.md into 7 top global developer languages under docs/i18n/ with automated SHA-256 sync and CI verification"
 supersedes: []
 superseded_by: []

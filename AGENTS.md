@@ -56,7 +56,7 @@ Whenever an epic finishes inside the EOS repository itself, complete EVERY item 
    - Verify `framework/eos_control.py`'s built-in `$0` local EOS Chat Assistant (`eos version`, `what's new`, and dynamic `EOS_ASSISTANT_KNOWLEDGE.md` retrieval) accurately covers the new capabilities and has regression tests.
 3. **Rules, Doctor & Installer Consistency:**
    - Verify `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `instructions/GET_STARTED_PROMPT.md`, and `plugins/antigravity-eos/` reflect any new commands, workflows, or safety boundaries without conflicting with `epic.py check-rules --strict`.
-   - Verify `framework/eos_doctor.py` (`DOC-01`..`DOC-09`) checks any new upgrade, permission, or secret-hygiene invariant.
+   - Verify `framework/eos_doctor.py` (`DOC-01`..`DOC-10`) checks any new upgrade, permission, plugin-staleness, or secret-hygiene invariant.
    - Verify `scripts/install.py`, `scripts/install_global.py`, `scripts/install_plugin.py`, and `framework/eos_config.py` (`KNOWN_MODULES`) package all new runtime files, assets, and modules cleanly.
 4. **Cold Independent `@verifier` Audit & Zero Known Bugs:**
    - Run a cold read-only `@verifier` audit (`0 P0`, `0 P1`, `0 P2`), fix every uncovered bug and re-verify before closing cards (`epic.py verify` + `epic.py release --skeptic-by verifier`), then run `epic.py checkpoint`.

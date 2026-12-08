@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| S2 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **9** | **0** | **0** | **0** | **0** | **0** | **0** | **9** |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S2 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **9** | **0** | **0** | **0** | **9** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 018_000_DOC_MASTER_ORCHESTRATION | 018_000_DOC_MASTER_ORCHESTRATION: 0 of 9 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S3-01 |
+| 018_000_DOC_MASTER_ORCHESTRATION | 018_000_DOC_MASTER_ORCHESTRATION: 9 of 9 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S3-01 |
 
 ## Cards
 
@@ -25,22 +25,22 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Simplified Chinese (zh-CN) README & QUICKSTART front-door translations | todo | — | i18n | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Japanese (ja) README & QUICKSTART front-door translations | todo | — | i18n | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Korean (ko) README & QUICKSTART front-door translations | todo | — | i18n | — | G1 | — |
-| [S1-04](../work/S1-04.md) | Spanish (es) README & QUICKSTART front-door translations | todo | — | i18n | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Simplified Chinese (zh-CN) README & QUICKSTART front-door translations | done | — | i18n | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Japanese (ja) README & QUICKSTART front-door translations | done | — | i18n | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Korean (ko) README & QUICKSTART front-door translations | done | — | i18n | — | G1 | — |
+| [S1-04](../work/S1-04.md) | Spanish (es) README & QUICKSTART front-door translations | done | — | i18n | — | G1 | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Brazilian Portuguese (pt-BR) README & QUICKSTART front-door translations | todo | — | i18n | — | G2 | — |
-| [S2-02](../work/S2-02.md) | German (de) README & QUICKSTART front-door translations | todo | — | i18n | — | G2 | — |
-| [S2-03](../work/S2-03.md) | French (fr) README & QUICKSTART front-door translations | todo | — | i18n | — | G2 | — |
-| [S2-04](../work/S2-04.md) | Multi-IDE plugin staleness detection (DOC-10) & 1-command upgrade (--target all / --upgrade-plugins) | todo | — | plugins | — | G2 | — |
+| [S2-01](../work/S2-01.md) | Brazilian Portuguese (pt-BR) README & QUICKSTART front-door translations | done | — | i18n | — | G2 | — |
+| [S2-02](../work/S2-02.md) | German (de) README & QUICKSTART front-door translations | done | — | i18n | — | G2 | — |
+| [S2-03](../work/S2-03.md) | French (fr) README & QUICKSTART front-door translations | done | — | i18n | — | G2 | — |
+| [S2-04](../work/S2-04.md) | Multi-IDE plugin staleness detection (DOC-10) & 1-command upgrade (--target all / --upgrade-plugins) | done | — | plugins | — | G2 | — |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | i18n CI ratchets, Checklists A & B sync, cold verifier audit & EOS v1.2.1 release gate | todo | — | release | — | G3 | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04 |
+| [S3-01](../work/S3-01.md) | i18n CI ratchets, Checklists A & B sync, cold verifier audit & EOS v1.2.1 release gate | done | — | release | — | G3 | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04 |

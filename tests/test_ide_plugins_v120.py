@@ -423,3 +423,32 @@ def test_target_all_fail_closed_and_selective_upgrade(tmp_path: Path):
     assert (cl_dir / "CLAUDE.md").read_text(encoding="utf-8") == "# Keep my personal Claude instructions\n"
     assert not (home / ".cursor").exists()
     assert not (home / ".codex").exists()
+
+
+def test_detect_installed_plugins_rejects_symlinks_and_survives_non_utf8(tmp_path: Path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("install_plugin", INSTALLER_SCRIPT)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    home = tmp_path / "adv_home"
+    # Non-UTF-8 bytes in Antigravity plugin.json must not crash with UnicodeDecodeError
+    ag_dir = home / ".gemini" / "config" / "plugins" / "eos"
+    ag_dir.mkdir(parents=True)
+    (ag_dir / "plugin.json").write_bytes(b"\xff\xfe\x00invalid-utf8")
+
+    # Symlinked .eos-plugin.json in Cursor pointing outside must NOT be followed/detected
+    outside_secret = tmp_path / "outside.json"
+    outside_secret.write_text('{"version": "0.1.0"}\n', encoding="utf-8")
+    cur_dir = home / ".cursor"
+    cur_dir.mkdir(parents=True)
+    (cur_dir / ".eos-plugin.json").symlink_to(outside_secret)
+
+    found = mod.detect_installed_plugins(home_dir=home)
+    targets = {p["target"]: p for p in found}
+    assert "antigravity" in targets
+    assert targets["antigravity"]["version"] is None
+    assert targets["antigravity"]["legacy_unstamped"] is True
+    assert "cursor" not in targets

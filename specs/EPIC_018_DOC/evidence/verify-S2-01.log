@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.2.1)
+Card: S2-01
+Epic: EPIC_018_DOC
+Agent: i18n-pt
+Git HEAD: 7c2552fd07e9e52e4dd51829b64afe38772dce82
+Command: python -m pytest -q tests/test_readme_and_quickstart.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T12:59:48Z
+Finished (UTC): 2026-12-08T12:59:49Z
+Duration (s): 0.665
+
+--- STDOUT ---
+........                                                                 [100%]
+8 passed in 0.43s
+
+--- STDERR ---
+

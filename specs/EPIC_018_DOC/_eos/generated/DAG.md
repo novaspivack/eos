@@ -4,23 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane i18n
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Simplified Chinese (zh-CN) README & QUICKSTART front-door translations · gate G1
-- [S1-02](../work/S1-02.md) — Japanese (ja) README & QUICKSTART front-door translations · gate G1
-- [S1-03](../work/S1-03.md) — Korean (ko) README & QUICKSTART front-door translations · gate G1
-- [S1-04](../work/S1-04.md) — Spanish (es) README & QUICKSTART front-door translations · gate G1
-- [S2-01](../work/S2-01.md) — Brazilian Portuguese (pt-BR) README & QUICKSTART front-door translations · gate G2
-- [S2-02](../work/S2-02.md) — German (de) README & QUICKSTART front-door translations · gate G2
-- [S2-03](../work/S2-03.md) — French (fr) README & QUICKSTART front-door translations · gate G2
-
-### Lane plugins
-
-#### Stream (no stream)
-
-- [S2-04](../work/S2-04.md) — Multi-IDE plugin staleness detection (DOC-10) & 1-command upgrade (--target all / --upgrade-plugins) · gate G2
+_None._
 
 ## In progress
 
@@ -34,55 +18,20 @@ _None._
 
 ### G1
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 4 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-01 (todo)
+All 4 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 8.
-
-Longest open chain (2 cards): S1-01 (todo) → S3-01 (todo)
+All 1 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-2 cards: S1-01 (todo) → S3-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Simplified Chinese (zh-CN) README & QUICKSTART front-door t…"]:::todo
-    S1_02["S1-02 · Japanese (ja) README & QUICKSTART front-door translations"]:::todo
-    S1_03["S1-03 · Korean (ko) README & QUICKSTART front-door translations"]:::todo
-    S1_04["S1-04 · Spanish (es) README & QUICKSTART front-door translations"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Brazilian Portuguese (pt-BR) README & QUICKSTART front-door…"]:::todo
-    S2_02["S2-02 · German (de) README & QUICKSTART front-door translations"]:::todo
-    S2_03["S2-03 · French (fr) README & QUICKSTART front-door translations"]:::todo
-    S2_04["S2-04 · Multi-IDE plugin staleness detection (DOC-10) & 1-command u…"]:::todo
-  end
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · i18n CI ratchets, Checklists A & B sync, cold verifier audi…"]:::todo
-  end
-  S1_01 --> S3_01
-  S1_02 --> S3_01
-  S1_03 --> S3_01
-  S1_04 --> S3_01
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S2_03 --> S3_01
-  S2_04 --> S3_01
-```
+_No open cards._

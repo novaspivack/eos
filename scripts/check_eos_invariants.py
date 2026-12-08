@@ -1044,6 +1044,88 @@ def check_v120_bridge_invariants(
                 )
 
 
+I18N_FRONTDOOR_LANGS: tuple[str, ...] = ("zh-CN", "ja", "ko", "es", "pt-BR", "de", "fr")
+I18N_FRONTDOOR_SOURCES: tuple[str, ...] = ("README.md", "QUICKSTART.md")
+_I18N_SOURCE_RE = re.compile(r"^<!--\s*eos-i18n-source:\s*([A-Za-z0-9._-]+)\s*-->$")
+_I18N_SHA_RE = re.compile(r"^<!--\s*eos-i18n-source-sha256:\s*([0-9a-f]{64})\s*-->$")
+_I18N_BIDI_TROJAN_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
+_I18N_PUBLIC_EXAMPLE_EPICS: frozenset[str] = frozenset({"EPIC_000_EOS", "EPIC_001_APP", "EPIC_001_DEM"})
+_I18N_INTERNAL_ID_RE = re.compile(r"\b(EPIC_\d{3}_[A-Z0-9]{3}|IDE-\d{2,})\b")
+
+
+def check_i18n_frontdoor_sync(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Enforce zero-drift SHA-256 sync, zero BiDi Trojan Source chars, and public hygiene across all 7 front-door doc locales."""
+    import hashlib
+
+    i18n_dir = repo_root / "docs" / "i18n"
+    if not i18n_dir.is_dir():
+        errors.append("Missing docs/i18n/ directory for front-door multi-language README & QUICKSTART")
+        return
+
+    canonical_shas: dict[str, str] = {}
+    for src_name in I18N_FRONTDOOR_SOURCES:
+        src_path = repo_root / src_name
+        if not src_path.is_file():
+            errors.append(f"Missing canonical source doc {src_name!r}")
+            continue
+        canonical_shas[src_name] = hashlib.sha256(src_path.read_bytes()).hexdigest()
+
+    for src_name in I18N_FRONTDOOR_SOURCES:
+        stem = src_name[:-3]  # README or QUICKSTART
+        expected_sha = canonical_shas.get(src_name)
+        for lang in I18N_FRONTDOOR_LANGS:
+            loc_path = i18n_dir / f"{stem}.{lang}.md"
+            rel = _rel(loc_path, repo_root)
+            if not loc_path.is_file():
+                errors.append(f"Missing front-door translation {rel} (required for {src_name})")
+                continue
+            text = loc_path.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            if len(lines) < 20:
+                errors.append(f"Front-door translation {rel} is unexpectedly short ({len(lines)} lines)")
+                continue
+            m_src = _I18N_SOURCE_RE.match(lines[0].strip())
+            m_sha = _I18N_SHA_RE.match(lines[1].strip())
+            if not m_src or m_src.group(1) != src_name:
+                errors.append(
+                    f"Missing or mismatched source header on line 1 of {rel} "
+                    f"(expected '<!-- eos-i18n-source: {src_name} -->')"
+                )
+            if not m_sha:
+                errors.append(
+                    f"Missing SHA-256 sync header on line 2 of {rel} "
+                    f"(expected '<!-- eos-i18n-source-sha256: <64-hex> -->')"
+                )
+            elif expected_sha and m_sha.group(1) != expected_sha:
+                errors.append(
+                    f"Front-door translation drift in {rel}: source SHA-256 is {m_sha.group(1)[:12]}..., "
+                    f"but canonical {src_name} is {expected_sha[:12]}... — refresh all 7 locales before release"
+                )
+            # Check zero BiDi Trojan Source chars (everywhere) and zero internal epic/idea IDs (prose)
+            in_fence = False
+            for lineno, line in enumerate(lines, 1):
+                bidi_m = _I18N_BIDI_TROJAN_RE.search(line)
+                if bidi_m:
+                    errors.append(
+                        f"BiDi Trojan Source character U+{ord(bidi_m.group(0)):04X} found in {rel}:{lineno}"
+                    )
+                if line.lstrip().startswith(("```", "~~~")):
+                    in_fence = not in_fence
+                    continue
+                if in_fence:
+                    continue
+                scrubbed = re.sub(r"`[^`]*`", "", line)
+                for m_id in _I18N_INTERNAL_ID_RE.finditer(scrubbed):
+                    token = m_id.group(1)
+                    if token in _I18N_PUBLIC_EXAMPLE_EPICS:
+                        continue
+                    errors.append(f"Internal epic/idea ID {token!r} leaked into public translation {rel}:{lineno}")
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -1057,13 +1139,14 @@ def main() -> int:
     check_core_instruction_isolation(errors)
     check_public_secret_hygiene(errors)
     check_v120_bridge_invariants(errors, ast_cache=ast_cache)
+    check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
     if errors:
         print("EOS invariant check FAILED:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, and formal sync invariants passed.")
+    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, front-door i18n, and formal sync invariants passed.")
     return 0
 
 
