@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.1)
+Card: S1-01
+Epic: EPIC_020_GRD
+Agent: coordinator-s1-01
+Git HEAD: 291b3663b5cd514d20f80943a3f04dcfc239bb06
+Command: /usr/bin/python3 -m pytest -q tests/test_privacy_guardrails_v140.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T23:09:06Z
+Finished (UTC): 2026-12-08T23:09:13Z
+Duration (s): 7.799
+
+--- STDOUT ---
+.........                                                                [100%]
+9 passed in 6.77s
+
+--- STDERR ---
+

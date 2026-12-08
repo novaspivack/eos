@@ -8,10 +8,10 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **8** | **0** | **0** | **0** | **0** | **0** | **0** | **8** |
+| **Total** | **4** | **0** | **0** | **4** | **0** | **0** | **0** | **8** |
 
 ## Spec coverage
 
@@ -23,10 +23,10 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (framework/eos_privacy.py, check-privacy, git hook installer & Doctor check) | todo | — | privacy-guardrails | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Reclaimed Card Dirty Worktree Diff Viewer Engine, CLI & MCP (framework/eos_diff.py, epic.py diff/reclaim --diff & eos_get_card_dirty_diff) | todo | — | dirty-diff-viewer | — | G1 | — |
-| [S1-03](../work/S1-03.md) | First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --client devin MCP Preset, Playbook/Hooks Recipe & Cross-Agent Zero-Collision Demo) | todo | — | devin-integration | — | G1 | — |
-| [S1-04](../work/S1-04.md) | Atomic Card Promotion (epic.py promote + promoted_from Backlink) & Cross-Epic Backlog Reconciliation Gate | todo | — | backlog-hygiene | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (framework/eos_privacy.py, check-privacy, git hook installer & Doctor check) | done | — | privacy-guardrails | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Reclaimed Card Dirty Worktree Diff Viewer Engine, CLI & MCP (framework/eos_diff.py, epic.py diff/reclaim --diff & eos_get_card_dirty_diff) | done | — | dirty-diff-viewer | — | G1 | — |
+| [S1-03](../work/S1-03.md) | First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --client devin MCP Preset, Playbook/Hooks Recipe & Cross-Agent Zero-Collision Demo) | done | — | devin-integration | — | G1 | — |
+| [S1-04](../work/S1-04.md) | Atomic Card Promotion (epic.py promote + promoted_from Backlink) & Cross-Epic Backlog Reconciliation Gate | done | — | backlog-hygiene | — | G1 | — |
 
 ### S2
 

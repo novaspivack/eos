@@ -4,29 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane backlog-hygiene
+### Lane dashboard-ui
 
 #### Stream (no stream)
 
-- [S1-04](../work/S1-04.md) — Atomic Card Promotion (epic.py promote + promoted_from Backlink) & Cross-Epic Backlog Reconciliation Gate · gate G1
+- [S2-01](../work/S2-01.md) — Dashboard UI Privacy Controls (Private Badges + Safe Move-to-Private) & Collapsible Dirty Worktree Diff Drawer with 14-Language i18n · gate G2
 
-### Lane devin-integration
-
-#### Stream (no stream)
-
-- [S1-03](../work/S1-03.md) — First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --client devin MCP Preset, Playbook/Hooks Recipe & Cross-Agent Zero-Collision Demo) · gate G1
-
-### Lane dirty-diff-viewer
+### Lane formal-verification
 
 #### Stream (no stream)
 
-- [S1-02](../work/S1-02.md) — Reclaimed Card Dirty Worktree Diff Viewer Engine, CLI & MCP (framework/eos_diff.py, epic.py diff/reclaim --diff & eos_get_card_dirty_diff) · gate G1
-
-### Lane privacy-guardrails
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Strictly Private Local-Only Stream & Card Leak-Prevention Guardrails (framework/eos_privacy.py, check-privacy, git hook installer & Doctor check) · gate G1
+- [S2-02](../work/S2-02.md) — Formal Verification (3 New Zero-Sorry Lean 4 Modules), AST Security Ratchets & Seeded Chaos Fuzz Suite · gate G2
 
 ## In progress
 
@@ -40,25 +28,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 4 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 4.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-01 (todo) → S2-01 (todo)
+Longest open chain (1 cards): S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 6.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
-Longest open chain (4 cards): S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (3 cards): S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+3 cards: S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -68,12 +54,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Strictly Private Local-Only Stream & Card Leak-Prevention G…"]:::todo
-    S1_02["S1-02 · Reclaimed Card Dirty Worktree Diff Viewer Engine, CLI & MCP…"]:::todo
-    S1_03["S1-03 · First-Class Cognition Devin Integration (devin-cloud Sandbo…"]:::todo
-    S1_04["S1-04 · Atomic Card Promotion (epic.py promote + promoted_from Back…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Dashboard UI Privacy Controls (Private Badges + Safe Move-t…"]:::todo
     S2_02["S2-02 · Formal Verification (3 New Zero-Sorry Lean 4 Modules), AST…"]:::todo
@@ -82,12 +62,6 @@ graph TD
     S3_01["S3-01 · Sync Canonical EOS v1.4.0 Version Surfaces, Handbooks, Pack…"]:::todo
     S3_02["S3-02 · 7-Language docs/i18n/ SHA-256 Sync, Cold Cross-Model @verif…"]:::todo
   end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
-  S1_03 --> S2_02
-  S1_04 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02

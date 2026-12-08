@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.1)
+Card: S1-02
+Epic: EPIC_020_GRD
+Agent: coordinator-s1-02
+Git HEAD: 9ae9fc437c22bd299ddb1adc9799f6a3e87b8e4e
+Command: /usr/bin/python3 -m pytest -q tests/test_reclaimed_dirty_diff_v140.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T23:06:06Z
+Finished (UTC): 2026-12-08T23:06:10Z
+Duration (s): 4.429
+
+--- STDOUT ---
+.........                                                                [100%]
+9 passed in 4.07s
+
+--- STDERR ---
+

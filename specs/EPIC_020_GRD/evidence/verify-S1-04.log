@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.1)
+Card: S1-04
+Epic: EPIC_020_GRD
+Agent: coordinator-s1-04
+Git HEAD: b2dccb371e463f6fd3490a38f4cd37b9bbd57f3d
+Command: /usr/bin/python3 -m pytest -q tests/test_backlog_promotion_v140.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T23:05:29Z
+Finished (UTC): 2026-12-08T23:05:35Z
+Duration (s): 6.629
+
+--- STDOUT ---
+...........                                                              [100%]
+11 passed in 5.97s
+
+--- STDERR ---
+
