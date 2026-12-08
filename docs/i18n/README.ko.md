@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 60b434f4af3269b189dd3b118c14d8248074189c51eea880576b7cc6a36ffa9a -->
+<!-- eos-i18n-source-sha256: fed0a628761fde268f414fb0e0ba74ef53ec187afba2d424939597091ee1809f -->
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
@@ -175,11 +175,36 @@ EOS는 저장소 설정, 사용자 지정 푸터, `AGENTS.md`를 보존하고, �
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+```
+
+### 공식 IDE 플러그인 vs. 저장소 설치 (충돌 없음)
+
+EOS는 서로 겹치지 않는 3개의 분리된 계층을 사용하므로, IDE 플러그인 설치와 저장소 직접 업데이트가 **절대 충돌하지 않습니다**:
+
+| 계층 | 위치 | 제공하는 기능 | 업그레이드 방법 |
+| :--- | :--- | :--- | :--- |
+| **1. 저장소별 런타임** | `<repo>/eos/` | 저장소 로컬 CLI, 규칙(`eos/EOS_AGENT_RULES.md`), 템플릿, 블루프린트 및 로컬 대시보드 | `scripts/install.py --destination <repo> --upgrade` |
+| **2. 전역 신뢰 CLI** | `~/.eos/trusted/` 및 `~/.eos/bin/eos` | 멀티 저장소 포트폴리오 대시보드, 외부 저장소 제로 트러스트 검증 및 실시간 MCP 서버 바이너리 | `scripts/install_global.py --upgrade` |
+| **3. 공식 IDE 플러그인** *(선택 사항, 권장)* | `~/.gemini/config/plugins/eos/` (또는 `~/.claude/`, `~/.cursor/`, `~/.codex/`) | 모든 워크스페이스에 EOS의 27-도구 **Chief of Staff MCP** 서버를 자동 등록하고, 온디맨드 **`eos-workflow` 스킬**(상시 컨텍스트 비대화 없음) 및 8줄 포인터 규칙을 추가 | `scripts/install_plugin.py --target all --upgrade` *(또는 `install_global.py`에 `--upgrade-plugins` 추가)* |
+
+- **저장소마다 EOS를 이미 설치했는데 왜 플러그인을 설치하나요?** 저장소 설치는 해당 프로젝트 내부에 로컬 `eos/` 파일을 제공합니다. 반면 플러그인은 *모든* 저장소에서 `~/.eos/bin/eos mcp serve --profile cos`를 **Antigravity, Claude Code, Cursor (Grok Build) 또는 Codex**에 자동으로 연결하고, 상시 적용 전역 규칙 예산을 소모하는 대신 필요할 때만(on-demand) 상세 EOS 체크리스트를 로드합니다.
+- **플러그인을 새로고침하기 전에 저장소/전역 CLI를 먼저 업데이트하면 어떻게 되나요?** 아무것도 깨지지 않습니다. 플러그인의 MCP 설정은 `~/.eos/bin/eos`를 실시간으로 실행하며 8줄 포인터 규칙은 각 저장소 자체의 `eos/EOS_AGENT_RULES.md`로 바로 위임합니다. 선택적 `eos-workflow` 스킬 사본만 구버전으로 남을 수 있으며, `epic.py doctor`의 **`DOC-10`**(및 `install_global.py --upgrade`)이 4개 IDE 모두에서 업데이트가 가능할 때 자동으로 알림을 표시합니다([IDE 플러그인 및 GitHub 브리지 핸드북](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+
+```sh
+# 1. 전역 신뢰 CLI (~/.eos/bin/eos)를 한 번 설치
+python3 /path/to/eos/scripts/install_global.py
+
+# 2. 사용 중인 도구용 IDE 플러그인 설치 (antigravity | claude | cursor | codex)
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+
+# 3. 이후 이미 설치된 모든 IDE 플러그인을 한 번에 갱신 (사용하지 않는 IDE는 건드리지 않음)
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 ```
 
 ### 워크플로 선택하기 (7가지 빠른 시작 런북)
 
-바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[22개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
+바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[25개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
 
 1. **단독 코딩 (Solo Coding):** 영속적인 스펙, 원자적 카드, 해시 결합 근거, 실시간 로컬 대시보드와 함께 단일 코딩 에이전트를 실행합니다([사용자 가이드](../../docs/USER_GUIDE.md)).
 2. **로컬 멀티 IDE 스웜 (Local Multi-IDE Swarm):** Antigravity `/swarm`, Claude Code, Codex, Cursor를 파일 충돌 없이 동일한 저장소에서 동시에 실행합니다([로컬 메타스웜 핸드북](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
