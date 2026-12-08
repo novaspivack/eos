@@ -4,7 +4,8 @@ title: "Support alphaXiv/OpenResearch (orx) integration via MCP + evidence snaps
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_017_ECO/S2-02"
 owner: null
 depends_on: []
 decisions: []
@@ -14,7 +15,7 @@ tags: [idea, integration, openresearch, mcp, research]
 external_refs: ["https://github.com/alphaXiv/OpenResearch"]
 created: "2026-12-07"
 created_by: owner
-updated: "2026-12-07"
+updated: "2026-12-08"
 ---
 
 # IDE-06 — Support alphaXiv/OpenResearch (orx) integration via MCP + evidence snapshots & optional outreach
@@ -50,6 +51,7 @@ Support clean, complementary interoperability with [alphaXiv/OpenResearch](https
 ## History
 
 - 2026-12-07 11:35 ET — created (deferred).
+- 2026-12-08 00:44 ET — status deferred → moved. Promoted into EPIC_017_ECO/S2-02 for EOS v1.2.0 release
 
 ## Remaining
 

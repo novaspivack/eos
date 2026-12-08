@@ -4,7 +4,9 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-- **All roadmap epics complete (`16/16`).** Ready for new epics or ideas from `specs/DEFERRED/EPIC_002_IDE/`.
+- **`specs/EPIC_017_ECO`** ([017_000_ECO_MASTER_ORCHESTRATION.md](EPIC_017_ECO/017_000_ECO_MASTER_ORCHESTRATION.md), 0/6 done) — *EOS `v1.2.0`: Universal Ecosystem Bridges — Outbound Signed Webhooks (`epic.py notify`) & Inbound GitHub `repository_dispatch` Intake (Zapier/IFTTT/n8n/Make/Slack/Discord), Official Antigravity & Multi-IDE Plugin Bundle (`plugins/antigravity-eos/` + `scripts/install_plugin.py`), GitHub Issues/PR Two-Way Bridge Module (`modules/github_bridge/`), Two-Way Mobile Approval Relay, Linear/Jira Recipes & OpenResearch (`orx`) Interop (25 handbooks)*.
+
+**Next authorized action:** Execute `EPIC_017_ECO` (`S1-01..S1-03` → `S2-01..S2-02` → `S3-01`) via `/swarm` and ship `EOS v1.2.0`.
 
 **Shipped Baseline:** **EOS `v1.1.0`** (`16/16` roadmap epics complete, formally verified with 9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets, 14-language Dashboard UI localization + full RTL + Multi-Monitor Pop-Out Tabs, Direct-to-Live-Swarm Messaging + `board watch --wake-on-message` + 22 handbooks + `docs/AGENT_PERMISSIONS.md`, and `691` passing pytest tests).
 
