@@ -4,7 +4,8 @@ title: "Direct-to-Live-Swarm Messaging Rule (Never Ask Humans to Paste Into Runn
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_016_I18/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -46,6 +47,7 @@ Eliminate the UX friction where an agent or ops watcher asks the human to manual
 ## History
 
 - 2026-12-07 21:11 ET — created (deferred) as a `v1.0.12` candidate.
+- 2026-12-07 21:28 ET — status deferred → moved. Promoted into EPIC_016_I18/S1-01 for EOS v1.1.0 release
 
 ## Remaining
 

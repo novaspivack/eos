@@ -4,11 +4,11 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-*No active roadmap epics.*
+- **`specs/EPIC_016_I18`** ([016_000_I18_MASTER_ORCHESTRATION.md](EPIC_016_I18/016_000_I18_MASTER_ORCHESTRATION.md), 0/7 done) — *EOS `v1.1.0`: 14-Language Dashboard Localization (`en`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, `zh-TW`, `ar`, `ko`, `hi`, `it`, `nl`, `he`) with Always-Available Settings Switcher & Full RTL Support + Direct-to-Live-Swarm Messaging Rule & `board post --to-epic` Routing*.
 
-**Next authorized action:** Ready for next roadmap wave or community-requested enhancement (`EOS v1.0.8` shipped).
+**Next authorized action:** Execute `EPIC_016_I18` (`S1-01`, `S1-02` → `S2-01` → `S3-01..S3-03` → `S4-01`) via `/swarm` and ship `EOS v1.1.0`.
 
-**Shipped Baseline:** **EOS `v1.0.8`** (`15/15` roadmap epics complete, formally verified with 9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, and AST ratchets).
+**Shipped Baseline:** **EOS `v1.0.11`** (`15/15` prior roadmap epics complete, formally verified with 9 Lean 4 modules / 74 public `decide` theorems, 4 TLA+ models / 8 Fixed+Buggy configs, AST ratchets, SHA-256 anti-laundering evidence pinning, `epic.py verify` receipts, worktree discipline + `DOC-08`, and `665` passing pytest tests).
 
 ## Completed Roadmap Epics
 

@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 5 | 0 | 2 | 7 |
-| **Total** | **0** | **0** | **0** | **0** | **5** | **0** | **2** | **7** |
+| IDE | 0 | 0 | 0 | 0 | 4 | 0 | 3 | 7 |
+| **Total** | **0** | **0** | **0** | **0** | **4** | **0** | **3** | **7** |
 
 ## Spec coverage
 
@@ -27,4 +27,4 @@ _No card cites a spec yet._
 | [IDE-04](../work/IDE-04.md) | File-scope overlap guards: owns_paths claim-time refusal, active-agent worktree guard, and release diff check | moved | — | — | — | — | — |
 | [IDE-05](../work/IDE-05.md) | Bundle portable multi-agent anti-collision stress-test lab under examples/collision-lab/ | moved | — | — | — | — | — |
 | [IDE-06](../work/IDE-06.md) | Support alphaXiv/OpenResearch (orx) integration via MCP + evidence snapshots & optional outreach | deferred | — | — | — | — | — |
-| [IDE-07](../work/IDE-07.md) | Direct-to-Live-Swarm Messaging Rule (Never Ask Humans to Paste Into Running Chats) | deferred | — | — | — | — | — |
+| [IDE-07](../work/IDE-07.md) | Direct-to-Live-Swarm Messaging Rule (Never Ask Humans to Paste Into Running Chats) | moved | — | — | — | — | — |
