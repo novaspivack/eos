@@ -7,22 +7,23 @@
 
 **A Git-native operating system for AI coding agents and humans.**  
 *End context rot, agent amnesia, and multi-agent clobbering — with zero databases, zero vendor lock-in, and real mechanical guardrails.*  
-[Quick Start](QUICKSTART.md) · [**CLI Cheat Sheet**](#cli-cheat-sheet) · [**FAQ (32 Q&A)**](docs/FAQ.md) · [**Handbooks (20 Guides)**](docs/handbooks/README.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
+[Quick Start](QUICKSTART.md) · [**CLI Cheat Sheet**](#cli-cheat-sheet) · [**FAQ**](docs/FAQ.md) · [**Handbooks (21 Guides)**](docs/handbooks/README.md) · [Agent Permissions](docs/AGENT_PERMISSIONS.md) · [Vocabulary](docs/VOCABULARY.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](docs/images/eos-cover.png)
 
 > [!NOTE]
-> **What's New in `v1.0.11`**
-> - **Tamper-Evident "Done" Hardening & Command Verification Receipts ([`v1.0.11`](CHANGELOG.md#1011--2026-12-07)):** Closes three subtle "fake done" loopholes — re-marking an already-`done` card can no longer silently re-pin modified evidence hashes (explicit re-hashing is logged audibly in History), `--skip-skeptic` can no longer silently bypass Skeptic QA (refused fail-closed when Master Policy locks it; loudly audited in card Comments when repo-level), and the new **`epic.py verify`** command runs real test/build commands and pins their exit code and output as hash-tracked receipts (pairable with `skeptic.require_evidence_files: true` to block prose-only summaries).
-> - **Git Worktree Discipline Rules & Unmerged-Worktree Doctor Guard ([`v1.0.10`](CHANGELOG.md#1010--2026-12-07)):** Added an explicit 5-step **Git Worktree Discipline** section to `EOS_AGENT_RULES.md` and `AGENTS.example.md` so any coding model knows exactly when and how to use `git worktree` safely without leaving unmerged checkpoints behind — backed by a new `epic.py doctor` check (`DOC-08`) that automatically flags any linked worktree with unmerged commits or uncommitted changes lying around.
-> - **True SHA-256 Card Evidence Hashing, Solo Skeptic QA & External Input Snapshots ([`v1.0.9`](CHANGELOG.md#109--2026-12-07)):** Marking a card `done` now records SHA-256 hashes of every local `evidence:` file or directory so `epic.py stale --strict` catches post-completion edits as well as deletions (with `stale --backfill` for legacy cards), **Skeptic QA** now supports solo on-demand runs (`--solo`), opt-in automatic checks on `done` (`skeptic.auto_on_done: true`), and independent-agent enforcement (`skeptic.require_different_agent: true`), and the new **`epic.py snapshot`** helper pins external API, database, or model outputs into the repo as hash-tracked evidence.
-> - **Present-First Dashboard, Kanban `Recently Added` & Custom Streams, and Floating EOS Chat ([`v1.0.8`](CHANGELOG.md#108--2026-12-07)):** Every Dashboard view now auto-follows your live active or newest epic with accurate timezone recency and a 1-click **Jump to Now** scroll control, **Kanban** adds a newest-first **Recently Added** lane alongside **+ New Stream** / safe **Delete & Reassign** stream management (with built-in streams protected as Hide-only), overflowing card pills truncate cleanly with tooltips, and a floating **EOS Chat** button stays docked without hiding any content or controls.
-> - **Agent-First 1-Prompt Quick Start, Zero-Risk Dry Run, CLI Cheat Sheet & Tool-Agnostic `/swarm` Rule ([`v1.0.7`](CHANGELOG.md#107--2026-12-07)):** Test-drive EOS safely on a disposable copy of your own repo with **[DRY_RUN_PROMPT.md](instructions/DRY_RUN_PROMPT.md)**, set up any new or existing repo in one line with **[GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)** (automatic conflict check, reversible `<!-- eos:start -->` wiring, and an interactive next-steps menu), browse the new 7-category **[CLI Cheat Sheet](#cli-cheat-sheet)**, and paste `/swarm` prompts seamlessly across Antigravity, Claude Code, Codex, and Cursor.
-> - **Clean Multi-Repo Portfolio Mode, `Recent Epic` Navigation, Epics Filters, Custom Kanban Columns & Cleaner Chat UI ([`v1.0.5`](CHANGELOG.md#105--2026-12-06)–[`v1.0.6`](CHANGELOG.md#106--2026-12-06)):** Switching between your own clean projects in Multi-Repo Portfolio mode (`--repos`) works without false read-only alerts under `~/.eos/bin/eos`, every epic-scoped Dashboard view jumps straight to your **most recently worked-on or finished epic** (`Recent Epic`), **Epics & Specs** adds 1-click status filter pills (**All / Open / Attention / Complete / Deferred**), **Kanban** lets you reorder and show/hide columns with saved per-repo preferences, and **EOS Chat** now uses plain-English controls (**History**, **New Chat**, **Model**) with clear tooltips and silent automatic context rollover.
-> - **Full Docs Readability Overhaul, Consumer CI Template & Forgotten-Card Guard ([`v1.0.4`](CHANGELOG.md#104--2026-12-06)):** Every handbook and reference guide now has a clickable Table of Contents, copy-ready command blocks, and progressive newcomer-to-expert depth — plus a drop-in GitHub Actions CI template (`examples/ci/`) and automatic `epic.py doctor` detection of forgotten or stale open cards.
-> - **Post-Upgrade Doctor & Smooth Upgrades ([`v1.0.2`](CHANGELOG.md#102--2026-12-06)–[`v1.0.3`](CHANGELOG.md#103--2026-12-06)):** Upgrading an existing project now runs an automatic health check that catches `.gitignore` drift, stale rules, OS junk, and legacy epics — plus clearer guidance whenever local manifests get out of sync.
-> - **Per-Card Budgets ([`v1.0.1`](CHANGELOG.md#101--2026-12-06)):** Prevent runaway agent sessions by setting optional token, dollar, or wall-time caps per card, complete with a live progress bar in the Dashboard and automatic escalation when a limit is hit.
-> - **Redesigned Dashboard, Composable Modules & Machine-Checked Safety ([`v1.0.0`](CHANGELOG.md#100--2026-12-06)):** Track entire multi-agent runs in a 6-tab UI with Subway/Grid/Gantt Progress Maps, snap in opt-in modules (Lean 4, AutoResearch, releases, CRM/ops), and rely on 9 Lean 4 and 4 TLA+ verified safety models.
+> **What's New in `v1.1.0`**
+> - **14-Language Dashboard & Full RTL Support ([`v1.1.0`](CHANGELOG.md#110--2026-12-07)):** Switch the entire Dashboard — and the embeddable `<eos-progress-map>` widget — between 14 languages (including full right-to-left layouts for Arabic and Hebrew) right from **Settings** across writable, read-only, and offline static builds.
+> - **Multi-Monitor Pop-Out Tabs with Live Sync ([`v1.1.0`](CHANGELOG.md#110--2026-12-07)):** Pop any active tab out into its own slim browser window beside your IDE and dock it back anytime — theme, language, and live card or board updates stay synchronized automatically across windows.
+> - **Direct-to-Live-Swarm Messaging & Optional Program Orchestrator ([`v1.1.0`](CHANGELOG.md#110--2026-12-07)):** Steer running swarms straight to the right epic without copy-pasting between chat windows, wake supervisors on new messages with zero LLM tokens, and follow the new **[Program Orchestrator Handbook](docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)** for calm multi-swarm supervision.
+> - **Agent Terminal Permissions & Grok Bot Guide ([`v1.1.0`](CHANGELOG.md#110--2026-12-07)):** Copy battle-tested Allow/Deny terminal presets for Antigravity, Claude Code, Codex CLI, Cursor / Grok Build, and Windsurf — plus local read-only Grok Bot board access — in the new **[Agent Permissions Guide](docs/AGENT_PERMISSIONS.md)**.
+>
+> **Recent Highlights:**
+> - **Tamper-Evident "Done" Hardening & Command Verification Receipts ([`v1.0.11`](CHANGELOG.md#1011--2026-12-07)):** Preserves pinned evidence hashes across `done` re-marks, locks `--skip-skeptic` against silent bypass, and adds **`epic.py verify`** command-receipt logs.
+> - **Git Worktree Discipline & Unmerged-Worktree Doctor Guard ([`v1.0.10`](CHANGELOG.md#1010--2026-12-07)):** Explicit 5-step worktree rules plus `DOC-08` detection of unmerged or dirty linked worktrees.
+> - **SHA-256 Card Evidence Hashing, Solo Skeptic QA & External Snapshots ([`v1.0.9`](CHANGELOG.md#109--2026-12-07)):** Automatic SHA-256 content pinning on `done`, opt-in solo Skeptic QA, and **`epic.py snapshot`** external input pinning.
+> - **Present-First Dashboard, Kanban Streams & Agent-First Onboarding ([`v1.0.7`](CHANGELOG.md#107--2026-12-07)–[`v1.0.8`](CHANGELOG.md#108--2026-12-07)):** Live `Recent Epic` auto-follow, custom Kanban streams, floating EOS Chat, 1-prompt **[GET_STARTED_PROMPT.md](instructions/GET_STARTED_PROMPT.md)**, and zero-risk **[DRY_RUN_PROMPT.md](instructions/DRY_RUN_PROMPT.md)**.
+> - **Multi-Repo Portfolio, Per-Card Budgets, Composable Modules & Formal Proofs ([`v1.0.0`](CHANGELOG.md#100--2026-12-06)–[`v1.0.6`](CHANGELOG.md#106--2026-12-06)):** 6-tab UI, Subway/Grid/Gantt Progress Maps, Lean 4 / AutoResearch / Releases / Ops modules, per-card spend caps, and 9 Lean 4 + 4 TLA+ verified safety models.
 >
 > Full technical details, CLI flags, and release history: **[CHANGELOG.md](CHANGELOG.md)** · **[Latest Release](https://github.com/novaspivack/eos/releases/latest)**
 
@@ -169,7 +170,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgra
 
 ### Choose Your Workflow (7 Quick-Start Runbooks)
 
-Full copy-pasteable commands live in **[QUICKSTART.md](QUICKSTART.md)** and the **[20 Operational Handbooks](docs/handbooks/README.md)**:
+Full copy-pasteable commands live in **[QUICKSTART.md](QUICKSTART.md)** and the **[21 Operational Handbooks](docs/handbooks/README.md)**:
 
 1. **Solo Coding:** Run one coding agent with persistent specs, atomic cards, hash-bound evidence, and a live local Dashboard ([User Guide](docs/USER_GUIDE.md)).
 2. **Local Multi-IDE Swarm:** Run Antigravity `/swarm`, Claude Code, Codex, and Cursor together on the same repo without file collisions ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
@@ -244,6 +245,8 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 - **Hard file-scope protection:** Agents declare the files they own when claiming a card, so overlapping claims are refused up front before merge conflicts happen.
 - **Queue discipline & stale-lock fencing:** Agents cannot jump ahead of higher-priority work or approved owner directives, and displaced sessions cannot accidentally overwrite a newer claim.
 - **Emergency Pause & crash recovery:** Hit **Pause** once to halt all active swarms across chats and laptops until you resume; if a laptop sleeps or an agent dies mid-task, EOS detects stalled locks across 4 liveness signals and reclaims them safely ([Incident & Recovery Runbook](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md)).
+- **Direct-to-live-swarm steering & Program Orchestrator:** Route mid-run directives straight to the active swarm for an epic (`epic.py board post --to-epic`), wake supervisors on new messages with zero LLM tokens (`epic.py board watch --wake-on-message`), and mirror updates between chat and the Dashboard via the optional interactive Program Orchestrator ([Program Orchestrator Handbook](docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)).
+- **Safe terminal allowlists & Grok Bot access:** Configure battle-tested Allow/Deny terminal presets for Antigravity, Claude Code, Codex CLI, Cursor / Grok Build, and Windsurf — or connect Grok Bot read-only to your live EOS board — in the [Agent Permissions Guide](docs/AGENT_PERMISSIONS.md).
 - **Try it in 30 seconds:** Spin up a disposable multi-IDE stress-test repo in [examples/collision-lab/README.md](examples/collision-lab/README.md).
 
 ### Multi-User Teams & Local Sovereignty
@@ -352,6 +355,9 @@ Every MCP tool call passes through a Lean 4–verified profile gate ([Chief of S
 ## Dashboard Tour & Live Interactive Showcase
 
 *All screenshots below come from the bundled synthetic **Demo Project** (`examples/showcase-demo/` — 16 epics, 152 cards, 38 decisions, and 353 Knowledge Graph nodes across 947 edges). Nothing in `examples/` is ever copied into your repo.*
+
+- **14-Language Localization & Full RTL:** Switch the Dashboard between English, Spanish, French, German, Portuguese, Japanese, Simplified & Traditional Chinese, Arabic (RTL), Korean, Hindi, Italian, Dutch, and Hebrew (RTL) from **Settings** across writable, read-only, and offline static builds — including localized `<eos-progress-map>` public embed widgets.
+- **Multi-Monitor Pop-Out & Dock-Back Tabs:** Click **`↗ Pop Out`** beside **Collapse All** to float any active tab (including **Modules**) into its own slim window with **`↙ Dock Back`** and live cross-window synchronization for themes, languages, and card or board updates.
 
 Launch the full interactive showcase locally in one command (see **[Demo Project & Collision Lab Handbook](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)**):
 
@@ -620,12 +626,14 @@ python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravi
 ### Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
 
 ```sh
-# Check live presence, read/search board threads, and post cross-IDE messages
+# Check live presence, read/search board threads, and post cross-IDE or direct-to-epic messages
 python3 eos/epic.py board status
 python3 eos/epic.py board presence
 python3 eos/epic.py board read --limit 20
 python3 eos/epic.py board search "schema"
 python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
 
 # Atomically reserve not-yet-created epic numbers, card IDs, or file paths
 python3 eos/epic.py board reserve epic --agent antigravity-coord
@@ -715,12 +723,12 @@ python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 
 ## Documentation & Examples
 
-- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (32 Q&A covering collisions, Metaswarms, crashes, security, MCP, budgets, cost, and licensing)
-- **[docs/handbooks/README.md](docs/handbooks/README.md)** — **20 Step-by-Step Operational Handbooks:**
-  - *Coordination & Swarms:* [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Multi-User Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Community Swarm Portal](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions covering collisions, Metaswarms, localization, orchestration, permissions, crashes, security, MCP, budgets, cost, and licensing
+- **[docs/handbooks/README.md](docs/handbooks/README.md)** — **21 Step-by-Step Operational Handbooks:**
+  - *Coordination & Swarms:* [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Program Orchestrator](docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [Multi-User Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Community Swarm Portal](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - *Engineering & Quality:* [Best Practices & Crucibles](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Rules & Conflict Linter](docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [Demo Project & Collision Lab](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
   - *Templates, Modules & Domains:* [Templates, Blueprints & Decks](docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Custom Modules](docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [Releases & Postmortems](docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [Research & Theory](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [Experiments & AutoResearch](docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 Proof Swarms](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM, Outreach & Ops](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Knowledge Base & Non-Code Repos](docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)
-- **Core Reference Docs:** [QUICKSTART.md](QUICKSTART.md) · [Dry Run Prompt](instructions/DRY_RUN_PROMPT.md) · [Get Started Prompt](instructions/GET_STARTED_PROMPT.md) · [Vocabulary](docs/VOCABULARY.md) · [Installation](docs/INSTALLATION.md) · [User Guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md) · [CHANGELOG.md](CHANGELOG.md) (`v0.1.0` → `v1.0.8`)
+- **Core Reference Docs:** [QUICKSTART.md](QUICKSTART.md) · [Agent Permissions & Grok Bot](docs/AGENT_PERMISSIONS.md) · [Dry Run Prompt](instructions/DRY_RUN_PROMPT.md) · [Get Started Prompt](instructions/GET_STARTED_PROMPT.md) · [Vocabulary](docs/VOCABULARY.md) · [Installation](docs/INSTALLATION.md) · [User Guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md) · [CHANGELOG.md](CHANGELOG.md) (`v0.1.0` → `v1.1.0`)
 - **Examples & Playgrounds:** [Demo Project](examples/showcase-demo/README.md) · [Collision Lab](examples/collision-lab/README.md) · [Zero-Trust Sandbox](examples/zero-trust-sandbox/README.md) · [GitHub Actions CI Template](examples/ci/README.md) · [Worktrees](examples/worktrees/README.md) · [Modules](modules/README.md) · [Formal CI Workflow](.github/workflows/formal.yml)
 
 [↑ Back to Top](#table-of-contents)
@@ -753,7 +761,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 EOS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using EOS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, EOS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS `v0.1` → `v1.0.8` (core engine, Dashboard & Live Progress Map, security hardening, queue-sync, formal verification, joiner sandboxing, per-card budgets, Post-Upgrade Doctor, composable modules, Community Portal, Master Orchestrator, and native MCP server).
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across EOS `v0.1` → `v1.1.0` (core engine, Dashboard & Live Progress Map, 14-language localization & RTL, pop-out tabs, security hardening, queue-sync, formal verification, joiner sandboxing, per-card budgets, Post-Upgrade Doctor, composable modules, Community Portal, Program & Master Orchestrators, and native MCP server).
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.

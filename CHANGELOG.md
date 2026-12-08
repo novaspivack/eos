@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.1.0 — 2026-12-07
+
+Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **14 languages (with full RTL support)**, adds **Multi-Monitor Pop-Out & Dock-Back Tabs** with live cross-window sync, introduces **Direct-to-Live-Swarm Messaging**, **Zero-Token Reactive Wakeup**, and the optional **Interactive Program Orchestrator**, and publishes the **Agent Terminal Permissions & Grok Bot Guide**:
+
+### Added
+- **14-Language Dashboard UI Localization & Full RTL Support (`framework/site_assets/i18n/`, `framework/eos_site.py`, `framework/site_assets/index.html`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`, `framework/site_assets/eos-widget.js`):**
+  - Added `locales.json` and 14 complete UTF-8 translation catalogs (`en`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, `zh-TW`, `ar` [RTL], `ko`, `hi`, `it`, `nl`, `he` [RTL]) containing **1,522 keys each** with 100% `{placeholder}` parity, genuine `zh` vs. `zh-TW` regional distinction, and zero external CDNs or BiDi Trojan Source characters.
+  - Added strictly allowlisted `GET /api/i18n/<locale>.json` delivery with `ETag` / `304` caching and path-traversal rejection in `eos_site.py`, `window.__EOS_I18N_META__` / `window.__EOS_I18N_EN__` boot injection in `site serve`, and full inline `window.__EOS_I18N_BUNDLES__` embedding in offline single-file `site build`.
+  - Wired an early `<head>` locale boot script (`localStorage("eos-ui-locale")` + browser fallback), an always-available Settings Language Switcher (`#settingsBtn` / `#settingsLanguageSelect`) across `--writable`, read-only `site serve`, AND offline `site build`, full `[dir="rtl"]` layout rules with LTR isolation for technical IDs/code/paths, and localized chrome + RTL support inside `<eos-progress-map>` (`eos-widget.js`).
+- **Multi-Monitor Pop-Out & Dock-Back Tabs (`framework/site_assets/index.html`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
+  - Added **`↗ Pop Out`** (`#popoutTabBtn`) beside `Collapse All` to open any active standard or `Modules ▾` tab (`?popout=<tabId>`) in a slim `body.eos-popout` window (`#popoutHeaderBar`) with **`↙ Dock Back`** (`#dockBackBtn`), `.is-popped-out` tab badges, and `#popoutActiveBanner` (`Focus Window` / `Dock Back`).
+  - Added loop-safe cross-window synchronization over `BroadcastChannel('eos-dashboard-sync')` with `localStorage` fallback (`eos-dashboard-sync-event`) syncing theme changes, 14-language locale switches, pop-out lifecycle, and card/board mutations across windows.
+- **Direct-to-Live-Swarm Messaging (`framework/eos_board.py`, `framework/epic.py`):**
+  - Added `--to-epic <EPIC_ID>`, `--allow-offline`, and `--json` to `epic.py board post`: normalizes `specs/<EPIC_ID>` paths, excludes the sender, prefers the live coordinator (or single active non-coordinator; `@all` scoped to the epic for multiple workers; keeps `paused` sessions reachable), and fails closed with offline guidance unless `--allow-offline` is passed.
+- **Zero-Token Reactive Board Wakeup (`framework/eos_board.py`, `framework/epic.py`):**
+  - Added `--wake-on-message` to `epic.py board watch`: pure-stdlib `os.stat()` polling (`st_mtime_ns`, `st_size`, `st_ino`) across `.eos-board/{messages.jsonl,control.json,cursors.json}` every `--interval` seconds (default `2.0s`, consuming `0` LLM tokens) returning exit `12` (`NEW_BOARD_MESSAGE`) when unread messages for `--agent`, `@all`, or `@owner` exist/arrive, exit `0` (`TIMEOUT`, default `--timeout 300`), or exit `11` (`STILL_PAUSED_TIMEOUT`).
+- **Optional Interactive Program Orchestrator Rules (`--role program-lead`, `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`):**
+  - Added `program-lead` to `VALID_PRESENCE_ROLES` and documented proactive 3-option offers for `>= 2` concurrent or Sentinel-chained swarms (never on single standalone swarms), Announce-on-Join (`@all`), First-Turn Dashboard + Multi-Repo Portfolio command output, Strict Non-Collision Contract, 3-Step Mid-Run Routing Ladder, Acknowledge-on-Pickup, Symmetrical Bidirectional Chat <-> Dashboard Mirroring, Uncommitted-Work Handoff (`ready-to-commit`) & Dangling-Files Sweep, and attributed Multi-User / Multi-Device "Running State of Play" rollups.
+
+### Changed
+- **Packaging & Installer Coverage (`scripts/install.py`, `scripts/install_global.py`):** Bundled `framework/site_assets/i18n/locales.json` and all 14 `<locale>.json` catalogs into consumer `eos/site_assets/i18n/` and read-only `~/.eos/trusted/site_assets/i18n/` with SHA-256 tracking in `EOS_MANIFEST.json` and `OFFICIAL_MANIFEST.json`.
+- **CI Concurrency Cancel-in-Progress (`.github/workflows/ci.yml`, `examples/ci/eos-validate.yml`):** Added top-level `concurrency` (`group: ${{ github.workflow }}-${{ github.ref }}`, `cancel-in-progress: true`) so superseded pushes cancel stale CI runs automatically.
+
+### Fixed
+- **Solo Team Members Deduplication (`framework/eos_board.py`, `framework/site_assets/app.js`):** Aligned the solo identity fallback chain (`identity.json` / settings -> `team.leader` -> normalized `_current_user()` -> `'owner'`) via `_resolve_effective_local_identity()` / `load_local_identity()`, and added `normalizeHostname()` + deduplicated `collectTeamMembers()` merging placeholder `'owner'` with local-host presence into a single `You · ★ Leader` entry (`1 person · solo`).
+- **Multiline Front-Matter `claim_epoch` Insertion (`framework/epic.py`):** Fixed `set_front_matter()` so inserting a field after a multiline YAML key (such as `owns_paths:` list items) advances past indented/list continuation lines before inserting instead of splitting the YAML block.
+
+### Documentation
+- **New Handbook (`docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md`):** Added the 21st operational handbook detailing `--role program-lead` workflows, non-collision rules, `--to-epic`, `--wake-on-message`, bidirectional mirroring, dangling-file sweeps, multi-device rollups, and a copy-ready universal launch prompt.
+- **New Permissions & Grok Bot Guide (`docs/AGENT_PERMISSIONS.md`):** Added defensive Allow/Deny terminal presets for Antigravity, Claude Code (`.claude/settings.json`), Codex CLI, Cursor / Grok Build, and Windsurf, an inline heredoc security warning, and Grok Bot local read-only CLI & stdio MCP (`--profile readonly`) setup.
+- **Cross-Doc Synchronization (`README.md`, `QUICKSTART.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `docs/handbooks/`, `docs/INSTALLATION.md`, `docs/FAQ.md`):** Updated version references to `v1.1.0`, handbook counts (`20 -> 21`), Dashboard Tour, Metaswarms/Orchestrator links, CLI Cheat Sheet, and FAQ entries.
+
+### Verification
+- Verified `tests/test_i18n_v110.py` (14-locale 1,522-key parity, `{placeholder}` checks, HTTP `/api/i18n/` ETag/404 security, offline `site build` bundles, Node runtime i18n/pop-out/widget tests, installer & global manifest checks), `tests/test_direct_swarm_messaging_v110.py` (`--to-epic`, `--wake-on-message`, pop-out sync, solo dedup, multiline `claim_epoch`), `tests/test_readme_and_quickstart.py`, `tests/test_board_v062.py`, and `scripts/check_eos_invariants.py`.
+
 ## 1.0.11 — 2026-12-07
 
 Ships **EOS v1.0.11** — closes three "fake `done`" loopholes so an agent can neither silently re-pin tampered evidence, quietly skip Skeptic QA, nor pass off a prose-only summary as a verified run:

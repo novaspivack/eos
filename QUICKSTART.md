@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.0.11`)
+# EOS Quick Start (2 Minutes — `v1.1.0`)
 
 Get **EOS (Epic Operating System)** running in your Git repository in under two minutes with zero databases, zero API keys, and crash-safe multi-agent coordination. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows.
 
@@ -77,7 +77,7 @@ Add EOS's local generated directories and lockfiles to your repository's `.gitig
 eos/eos_local_streams.yaml
 ```
 
-Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.md` and merge `AGENTS.eos.example.md` into your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`), then run `python3 eos/epic.py check-rules --strict` to verify zero rule conflicts. See the [Installation Guide](docs/INSTALLATION.md) for full configuration details.
+Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.md` and merge `AGENTS.eos.example.md` into your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`), then run `python3 eos/epic.py check-rules --strict` to verify zero rule conflicts. Configure smooth Allow/Deny terminal presets (and optional local Grok Bot access) via [Agent Permissions](docs/AGENT_PERMISSIONS.md), and see the [Installation Guide](docs/INSTALLATION.md) for full configuration details.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -87,11 +87,11 @@ Next, follow **Section 1 (Localization Checklist)** inside `eos/EOS_AGENT_RULES.
 
 You don't need to type low-level `claim`, `comment`, or `release` commands by hand — your coding agents run those automatically once `EOS_AGENT_RULES.md` is wired into your tool. A human's real Day-1 loop is just four steps:
 
-1. **Install EOS & wire your agent rules:** Use **Option A (1 Prompt)** above, or run the manual installer in Section 2, add the `.gitignore` lines, and point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`.
+1. **Install EOS & wire your agent rules:** Use **Option A (1 Prompt)** above, or run the manual installer in Section 2, add the `.gitignore` lines, point your tool's instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`) at `eos/EOS_AGENT_RULES.md`, and optionally configure terminal allowlists via the [Agent Permissions Guide](docs/AGENT_PERMISSIONS.md).
 2. **Adopt an existing repo — or plan a new project with your agent:**
    - **Existing repository:** Paste [instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md) into your coding agent so it reads your existing PRDs, roadmap, and codebase and organizes active work into EOS epics cleanly without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
    - **New project:** Describe what you are building and have your coding agent write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist architecture/security review) or EOS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
-3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode via `~/.eos/bin/eos` after running `scripts/install_global.py`) to review your plan, drag-prioritize the Kanban queue, and approve open decisions:
+3. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode via `~/.eos/bin/eos` after running `scripts/install_global.py`) to review your plan, drag-prioritize the Kanban queue, switch between **14 languages (including full RTL for Arabic and Hebrew)** in **Settings**, pop any tab out into a multi-monitor window with **`↗ Pop Out`**, and approve open decisions:
 
 ```sh
 # Single repository Dashboard (loopback 127.0.0.1 only)
@@ -174,7 +174,7 @@ python3 eos/epic.py stale --strict
 
 ### Runbook 2 — Local Multi-IDE Swarm / Metaswarm (Same Machine, Zero Invites)
 
-Run Antigravity `/swarm`, Claude Code, Codex, and Grok Build (Cursor) simultaneously against one repository with zero invites. Coordinators run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches or worktrees so live locks and the Dashboard Subway Map update in real time ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+Run Antigravity `/swarm`, Claude Code, Codex, and Grok Build (Cursor) simultaneously against one repository with zero invites. Coordinators run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches or worktrees so live locks and the Dashboard Subway Map update in real time, and optional Interactive Program Orchestrators (`--role program-lead`) can steer live swarms directly by epic with zero-token reactive wakeup ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Program Orchestrator Handbook](docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. Atomically reserve not-yet-created paths, then claim cards before dispatching workers
@@ -182,8 +182,10 @@ python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
 python3 eos/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
 python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
 
-# 2. Coordinate across IDEs/chats, lint rule conflicts, or signal overnight wave sentinels
+# 2. Coordinate across IDEs/chats, steer live epics directly, watch reactively, or signal sentinels
 python3 eos/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
 python3 eos/epic.py check-rules --strict
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
 ```
@@ -287,7 +289,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Next steps:** Browse the [FAQ (32 Q&A)](docs/FAQ.md), explore the [20 Operational Handbooks](docs/handbooks/README.md), or review the [Security Model](SECURITY.md) and [Architecture Guide](docs/ARCHITECTURE.md).
+**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [21 Operational Handbooks](docs/handbooks/README.md), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -352,12 +354,14 @@ python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravi
 ### Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
 
 ```sh
-# Check live presence, read/search board threads, and post cross-IDE messages
+# Check live presence, read/search board threads, and post cross-IDE or direct-to-epic messages
 python3 eos/epic.py board status
 python3 eos/epic.py board presence
 python3 eos/epic.py board read --limit 20
 python3 eos/epic.py board search "schema"
 python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
 
 # Atomically reserve not-yet-created epic numbers, card IDs, or file paths
 python3 eos/epic.py board reserve epic --agent antigravity-coord
