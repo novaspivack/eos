@@ -2451,8 +2451,13 @@ def create_live_server(
         eff_extra_streams = extra_streams_path if is_primary_root else None
         r_cfg = eos_config.load_repo_config(eff_cfg_path, repo_root=r_root)
         raw_rid = str(r_cfg.get("repo_id") or r_root.name).strip()
-        r_name = str((r_cfg.get("site") or {}).get("title") or raw_rid or r_root.name)
-        base_slug = _canonical_repo_slug(raw_rid)
+        effective_rid = (
+            r_root.name
+            if raw_rid.lower() in {"example-project", "your-repo", "my-repo"} and r_root.name
+            else raw_rid
+        )
+        r_name = str((r_cfg.get("site") or {}).get("title") or effective_rid or r_root.name)
+        base_slug = _canonical_repo_slug(effective_rid)
         slug = base_slug
         suffix_num = 2
         while slug in used_slugs:

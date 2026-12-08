@@ -9468,10 +9468,10 @@ def main(argv: list[str] | None = None) -> int:
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                     return
-                if not res.get("enabled"):
-                    print(f"webhooks disabled (source={res.get('source', 'none')}); 0 dispatched")
-                elif res.get("error"):
+                if res.get("error"):
                     print(f"ERROR: {res['error']}", file=sys.stderr)
+                elif not res.get("enabled"):
+                    print(f"webhooks disabled (source={res.get('source', 'none')}); 0 dispatched")
                 elif not res.get("results"):
                     print(f"event={res['event']}: no matching enabled targets; 0 dispatched")
                 else:

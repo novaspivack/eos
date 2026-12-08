@@ -2808,12 +2808,19 @@ def collect_repo_snapshot(
     except Exception:  # noqa: BLE001
         post_upgrade_notice = None
 
+    _placeholder_rids = {"example-project", "your-repo", "my-repo"}
+    _cfg_rid = str(cfg.get("repo_id") or "").strip()
+    _effective_rid = (
+        root.name
+        if (not _cfg_rid or _cfg_rid.lower() in _placeholder_rids) and root.name
+        else (_cfg_rid or root.name)
+    )
     snapshot_out: dict[str, Any] = {
         "schema_version": 1,
         "meta": {
             "eos_version": EOS_VERSION,
-            "repo_id": cfg.get("repo_id") or root.name,
-            "repo_name": str((cfg.get("site") or {}).get("title") or cfg.get("repo_id") or root.name),
+            "repo_id": _effective_rid,
+            "repo_name": str((cfg.get("site") or {}).get("title") or _effective_rid or root.name),
             "approval_authority": cfg.get("approval_authority") or "Project Owner",
             "repo_root": str(root),
             "post_upgrade_notice": post_upgrade_notice,

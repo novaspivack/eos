@@ -597,3 +597,19 @@ def test_install_with_github_bridge_and_gh_cli_end_to_end(tmp_path: Path) -> Non
     manifest = json.loads(global_res["manifest_path"].read_text(encoding="utf-8"))
     assert "eos_webhooks.py" in manifest["file_sha256"]
     assert "modules/github_bridge/bridge.py" in manifest["file_sha256"]
+
+
+def test_notify_cli_prints_config_error_on_malformed_webhooks_yaml(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _ep = _create_repo(tmp_path, name="bad_webhooks_cli")
+    cfg_dir = repo / ".eos-local"
+    cfg_dir.mkdir(exist_ok=True)
+    # Invalid YAML structure (targets is not a list) triggers WebhookConfigError with enabled=False
+    (cfg_dir / "webhooks.yaml").write_text("schema_version: 1\nenabled: true\ntargets: not-a-list\n", encoding="utf-8")
+
+    rc = epic_mod.main(["notify", "test", "--repo", str(repo)])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "ERROR:" in captured.err
+    assert "webhooks disabled" not in captured.out
