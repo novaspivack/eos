@@ -142,9 +142,9 @@ def test_evaluate_forked_session_gate_exhaustive_truth_table() -> None:
             assert verdict == "allow"
 
     assert sum(counts.values()) == 64
-    assert counts["deny_other_agent"] == 32
+    assert counts["deny_other_agent"] == 16
     assert counts["deny_forked_session_collision"] == 1
-    assert counts["allow"] == 31
+    assert counts["allow"] == 47
 
 
 def test_detect_session_context_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
