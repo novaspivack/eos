@@ -109,6 +109,7 @@ def _extract_host_port(host_header: str) -> int | None:
         return None
 
 ASSETS_DIR = Path(__file__).resolve().parent / "site_assets"
+I18N_DIR = ASSETS_DIR / "i18n"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 CONTENT_SECURITY_POLICY = (
     "default-src 'self' 'unsafe-inline' data: blob:; "
@@ -189,9 +190,13 @@ def is_allowed_loopback_origin(origin: str, *, expected_port: int | None = None)
     return True
 
 
-def _safe_json_for_script(data: Any) -> str:
+def _safe_json_for_script(data: Any, *, compact: bool = False) -> str:
     """Serialize JSON safely for embedding inside an inline ``<script>`` tag."""
-    raw = json.dumps(data, ensure_ascii=False)
+    raw = (
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        if compact
+        else json.dumps(data, ensure_ascii=False)
+    )
     return (
         raw.replace("<", "\\u003c")
         .replace(">", "\\u003e")
@@ -199,6 +204,76 @@ def _safe_json_for_script(data: Any) -> str:
         .replace("\u2028", "\\u2028")
         .replace("\u2029", "\\u2029")
     )
+
+
+def _load_i18n_locales_meta() -> list[dict[str, str]]:
+    """Load the allowlisted 14-locale metadata list from ``site_assets/i18n/locales.json``."""
+    meta_path = (I18N_DIR / "locales.json").resolve()
+    if not meta_path.is_relative_to(I18N_DIR.resolve()) or not meta_path.is_file():
+        return []
+    parsed = json.loads(meta_path.read_text(encoding="utf-8"))
+    if not isinstance(parsed, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in parsed:
+        if isinstance(item, dict) and isinstance(item.get("code"), str) and item["code"]:
+            out.append({str(k): str(v) for k, v in item.items()})
+    return out
+
+
+def _allowed_i18n_locale_codes() -> tuple[str, ...]:
+    """Return the exact allowlisted locale codes from ``locales.json``."""
+    return tuple(item["code"] for item in _load_i18n_locales_meta())
+
+
+def _resolve_i18n_catalog_path(locale_code: str) -> Path | None:
+    """Strictly validate ``locale_code`` against the 14-locale allowlist and resolve its JSON path."""
+    if not isinstance(locale_code, str) or not locale_code:
+        return None
+    if locale_code not in _allowed_i18n_locale_codes():
+        return None
+    base_dir = I18N_DIR.resolve()
+    target = (base_dir / f"{locale_code}.json").resolve()
+    if not target.is_relative_to(base_dir) or not target.is_file():
+        return None
+    return target
+
+
+def _load_i18n_catalog_bytes(locale_code: str) -> tuple[bytes, str] | None:
+    """Load raw UTF-8 JSON bytes and a stable ETag for an allowlisted locale catalog."""
+    target = _resolve_i18n_catalog_path(locale_code)
+    if target is None:
+        return None
+    raw_bytes = target.read_bytes()
+    parsed = json.loads(raw_bytes.decode("utf-8"))
+    if not isinstance(parsed, dict):
+        return None
+    etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+    return raw_bytes, etag
+
+
+def _load_i18n_catalog(locale_code: str) -> dict[str, str] | None:
+    """Load an allowlisted locale JSON catalog as a string-to-string mapping."""
+    target = _resolve_i18n_catalog_path(locale_code)
+    if target is None:
+        return None
+    parsed = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(parsed, dict):
+        return None
+    return {str(k): str(v) for k, v in parsed.items()}
+
+
+def _load_all_i18n_bundles(locales_meta: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+    """Load all present allowlisted locale catalogs for offline single-file HTML builds."""
+    bundles: dict[str, dict[str, str]] = {}
+    for item in locales_meta:
+        code = item.get("code")
+        if not code:
+            continue
+        catalog = _load_i18n_catalog(code)
+        if catalog is not None:
+            bundles[code] = catalog
+    return bundles
 
 
 def render_site_html(
@@ -283,13 +358,24 @@ def render_site_html(
         "board_pause_api": f"{prefix}/board/pause" if is_write else None,
         "board_resume_api": f"{prefix}/board/resume" if is_write else None,
         "board_archive_api": f"{prefix}/board/archive" if is_write else None,
+        "i18n_api": f"{prefix}/i18n" if is_live else None,
     }
+
+    locales_meta = _load_i18n_locales_meta()
+    en_catalog = _load_i18n_catalog("en") or {}
+    i18n_bundles = _load_all_i18n_bundles(locales_meta) if not is_live else None
 
     rendered = template.replace("__EOS_PAGE_TITLE__", page_title)
     rendered = rendered.replace("__EOS_INLINE_CSS__", css)
     rendered = rendered.replace("__EOS_SNAPSHOT_JSON__", _safe_json_for_script(snapshot))
     rendered = rendered.replace("__EOS_LIVE_API_JSON__", _safe_json_for_script(live_api_url))
     rendered = rendered.replace("__EOS_RUNTIME_JSON__", _safe_json_for_script(runtime_cfg))
+    rendered = rendered.replace("__EOS_I18N_META_JSON__", _safe_json_for_script(locales_meta, compact=True))
+    rendered = rendered.replace("__EOS_I18N_EN_JSON__", _safe_json_for_script(en_catalog, compact=True))
+    rendered = rendered.replace(
+        "__EOS_I18N_BUNDLES_JSON__",
+        _safe_json_for_script(i18n_bundles, compact=True) if i18n_bundles is not None else "null",
+    )
     rendered = rendered.replace("__EOS_INLINE_JS__", js)
     return rendered
 
@@ -2568,6 +2654,7 @@ def create_live_server(
             *,
             head_only: bool = False,
             etag: str | None = None,
+            cache_control: str = "no-store",
         ) -> None:
             payload = body
             compressed = False
@@ -2583,7 +2670,7 @@ def create_live_server(
             if content_type:
                 self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("X-EOS-Boot-Id", server_boot_id)
             if etag:
                 self.send_header("ETag", etag)
@@ -2597,10 +2684,10 @@ def create_live_server(
             if not head_only and status != 304 and payload:
                 self.wfile.write(payload)
 
-        def _send_304(self, etag: str) -> None:
+        def _send_304(self, etag: str, *, cache_control: str = "no-store") -> None:
             self.send_response(304)
             self.send_header("Content-Length", "0")
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("X-EOS-Boot-Id", server_boot_id)
             if etag:
                 self.send_header("ETag", etag)
@@ -2629,7 +2716,11 @@ def create_live_server(
                 return False
             parsed = urllib.parse.urlsplit(getattr(self, "path", "") or "/")
             req_path = parsed.path or "/"
-            is_api_path = req_path == "/api" or req_path.startswith("/api/")
+            is_api_path = (
+                req_path == "/api"
+                or req_path.startswith("/api/")
+                or (req_path.startswith("/r/") and "/api/" in req_path)
+            )
             sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
                 if (not is_get_head) or is_api_path:
@@ -2823,6 +2914,21 @@ def create_live_server(
 
             if parsed.path.startswith("/r/"):
                 rest = parsed.path[len("/r/"):]
+                if "/api/i18n/" in rest:
+                    cand_id, _, api_sub = rest.partition("/api/")
+                    ctx = repo_registry.get(cand_id)
+                    if not cand_id or "/" in cand_id or ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": cand_id}, head_only=head_only)
+                        return
+                    self._dispatch_repo_get(
+                        ctx,
+                        "/api/" + api_sub,
+                        qs,
+                        force=force,
+                        full_mode=full_mode,
+                        head_only=head_only,
+                    )
+                    return
                 if rest.endswith("/index.html"):
                     cand_id = rest[: -len("/index.html")]
                 else:
@@ -2876,6 +2982,33 @@ def create_live_server(
             full_mode: bool,
             head_only: bool,
         ) -> None:
+            if route_path.startswith("/api/i18n/"):
+                suffix = route_path[len("/api/i18n/"):]
+                if not suffix.endswith(".json"):
+                    self._send_json(404, {"error": "locale_not_found"}, head_only=head_only)
+                    return
+                locale_code = suffix[: -len(".json")]
+                loaded = _load_i18n_catalog_bytes(locale_code)
+                if loaded is None:
+                    self._send_json(
+                        404,
+                        {"error": "locale_not_found", "locale": locale_code},
+                        head_only=head_only,
+                    )
+                    return
+                raw_bytes, etag = loaded
+                if _etag_matches(self.headers.get("If-None-Match"), etag):
+                    self._send_304(etag, cache_control="no-cache")
+                    return
+                self._send(
+                    200,
+                    "application/json; charset=utf-8",
+                    raw_bytes,
+                    head_only=head_only,
+                    etag=etag,
+                    cache_control="no-cache",
+                )
+                return
             if route_path == "/api/snapshot.json":
                 snap_entry = ctx.get_snapshot_entry(force=force, lite=not full_mode)
                 etag = snap_entry["etag"]

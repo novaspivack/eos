@@ -4912,3 +4912,353 @@ dialog.stream-modal-dialog::backdrop {
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* ==========================================================================
+   i18n Settings Language Switcher, LTR Isolation & RTL Layout Support (v1.1.0)
+   ========================================================================== */
+
+.settings-lang-card {
+  margin-bottom: 14px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-lang-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-lang-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.settings-lang-select {
+  min-width: 240px;
+  max-width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-lang-select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.settings-lang-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.settings-readonly-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* Explicit LTR isolation for technical identifiers, paths, SHAs, code & telemetry */
+code,
+pre,
+.card-id,
+.epic-id,
+.pill-mono,
+.path-chip,
+.sm-slug-preview,
+.cmd-kbd,
+.search-kbd,
+.card-budget-meta,
+.mod-delta-pos,
+.mod-delta-neg,
+.pm-legend-cnt,
+.embed-code-block,
+.module-json-pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+pre,
+.embed-code-block,
+.module-json-pre,
+.path-chip {
+  text-align: left;
+}
+
+/* Comprehensive RTL Layout Mirroring (ar / he) */
+[dir="rtl"] body {
+  overflow-x: clip;
+}
+
+[dir="rtl"] .topbar-group-utility {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+[dir="rtl"] .search-box input {
+  padding: 7px 12px 7px 34px;
+}
+
+[dir="rtl"] .search-clear {
+  right: auto;
+  left: 6px;
+}
+
+[dir="rtl"] .search-kbd {
+  right: auto;
+  left: 8px;
+}
+
+[dir="rtl"] .export-dropdown,
+[dir="rtl"] .modules-dropdown,
+[dir="rtl"] .k-cols-menu {
+  right: auto;
+  left: 0;
+}
+
+[dir="rtl"] .export-menu-item,
+[dir="rtl"] .kpi-card,
+[dir="rtl"] .stream-tile,
+[dir="rtl"] .list-row,
+[dir="rtl"] .cmd-row,
+[dir="rtl"] .k-card,
+[dir="rtl"] .epic-nav-item,
+[dir="rtl"] .chat-phase-item,
+[dir="rtl"] .overview-sentinel-alert {
+  text-align: right;
+}
+
+[dir="rtl"] .stream-tile {
+  border-left: 1px solid var(--border);
+  border-right: 4px solid var(--stream-color, var(--accent));
+}
+
+[dir="rtl"] .k-card.is-claimed {
+  border-left: 1px solid color-mix(in srgb, var(--claimed) 40%, var(--border));
+  border-right: 4px solid var(--claimed);
+}
+
+[dir="rtl"] .k-card.is-held {
+  border-left: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
+  border-right: 4px solid var(--warn);
+}
+
+[dir="rtl"] .k-card.is-bug {
+  border-left: 1px solid color-mix(in srgb, var(--danger) 42%, var(--border));
+  border-right: 4px solid var(--danger);
+}
+
+[dir="rtl"] .k-card.is-bug.is-claimed {
+  border-left: 1px solid color-mix(in srgb, var(--claimed) 45%, var(--border));
+  border-right: 4px solid var(--claimed);
+}
+
+[dir="rtl"] .kanban-col-resizer {
+  right: auto;
+  left: -5px;
+}
+
+[dir="rtl"] .k-col-hdr-actions .k-col-icon-btn[data-kcol-dir] {
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] .k-card .pill .pulse-dot,
+[dir="rtl"] .inspector-dialog .pill .pulse-dot {
+  margin-right: 0;
+  margin-left: 4px;
+}
+
+[dir="rtl"] .active-epic-dot {
+  margin-right: 0;
+  margin-left: 5px;
+}
+
+[dir="rtl"] .legend-dot {
+  margin-right: 0;
+  margin-left: 4px;
+}
+
+[dir="rtl"] .pm-legend-hint {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+[dir="rtl"] .pane-collapse-btn {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
+[dir="rtl"] .pane-collapse-btn[aria-expanded="false"] svg {
+  transform: rotate(90deg);
+}
+
+[dir="rtl"] .section-heading:has(> .pane-collapse-btn) > .toolbar-group,
+[dir="rtl"] .kanban-col-header:has(> .pane-collapse-btn) > .toolbar-group,
+[dir="rtl"] .section-heading:has(> .pane-collapse-btn) > .pane-collapse-btn,
+[dir="rtl"] .kanban-col-header:has(> .pane-collapse-btn) > .pane-collapse-btn,
+[dir="rtl"] .chronology-day-head:has(> .pane-collapse-btn) > .pane-collapse-btn {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+[dir="rtl"] .section-heading:has(> .toolbar-group) > .pane-collapse-btn,
+[dir="rtl"] .kanban-col-header:has(> .toolbar-group) > .pane-collapse-btn {
+  margin-left: 0;
+  margin-right: 4px;
+}
+
+[dir="rtl"] .epic-doc-pathbar {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] .dag-minimap {
+  right: auto;
+  left: 12px;
+}
+
+[dir="rtl"] .dag-hint-chip {
+  left: auto;
+  right: 12px;
+}
+
+[dir="rtl"] .audit-scroll-list {
+  padding-right: 0;
+  padding-left: 4px;
+}
+
+[dir="rtl"] .board-res-card {
+  border-left: 1px solid var(--border);
+  border-right: 3.5px solid var(--purple);
+}
+
+[dir="rtl"] .board-msg-card {
+  border-left: 1px solid var(--border);
+  border-right: 3.5px solid var(--border-strong);
+}
+
+[dir="rtl"] .board-msg-card.is-reply {
+  margin-left: 0;
+  margin-right: 18px;
+}
+
+[dir="rtl"] .board-msg-card.is-kind-handoff { border-left-color: var(--border); border-right-color: var(--claimed); }
+[dir="rtl"] .board-msg-card.is-kind-question { border-left-color: var(--border); border-right-color: var(--purple); }
+[dir="rtl"] .board-msg-card.is-kind-answer { border-left-color: var(--border); border-right-color: var(--ok); }
+[dir="rtl"] .board-msg-card.is-kind-proposal { border-left-color: var(--border); border-right-color: var(--accent); }
+[dir="rtl"] .board-msg-card.is-kind-debug { border-left-color: var(--border); border-right-color: var(--warn); }
+[dir="rtl"] .board-msg-card.is-kind-warning { border-left-color: var(--border); border-right-color: var(--danger); }
+[dir="rtl"] .board-msg-card.is-kind-request { border-left-color: var(--border); border-right-color: var(--accent); }
+[dir="rtl"] .board-msg-card.is-kind-reservation { border-left-color: var(--border); border-right-color: #0d9488; }
+
+[dir="rtl"] .attention-item.is-action-needed {
+  border-left: 1px solid var(--border);
+  border-right: 3px solid var(--warn);
+}
+
+[dir="rtl"] .attention-item.is-fyi {
+  border-left: 1px solid var(--border);
+  border-right: 3px solid var(--border-strong);
+}
+
+[dir="rtl"] .data-table th,
+[dir="rtl"] .data-table td,
+[dir="rtl"] .md-body th,
+[dir="rtl"] .md-body td {
+  text-align: right;
+}
+
+[dir="rtl"] .md-body ul,
+[dir="rtl"] .md-body ol {
+  padding-left: 0;
+  padding-right: 22px;
+}
+
+[dir="rtl"] .md-body blockquote {
+  border-left: 0;
+  border-right: 3px solid var(--accent);
+}
+
+[dir="rtl"] dialog.inspector-dialog {
+  margin: 0 auto 0 0;
+  border-left: 0;
+  border-right: 1px solid var(--border-strong);
+  box-shadow: 12px 0 36px rgb(15 23 42 / 0.28);
+}
+
+[dir="rtl"] .chat-drawer {
+  right: auto;
+  left: 18px;
+}
+
+[dir="rtl"] .chat-fab-wrap {
+  right: auto;
+  left: 20px;
+}
+
+[dir="rtl"] .chat-fab-hide {
+  right: auto;
+  left: -6px;
+}
+
+[dir="rtl"] .toast-stack {
+  left: auto;
+  right: 24px;
+}
+
+[dir="rtl"] .toast.toast-warn {
+  border-left: 1px solid var(--claimed);
+  border-right: 4px solid var(--claimed);
+}
+
+[dir="rtl"] .toast.toast-error {
+  border-left: 1px solid var(--danger);
+  border-right: 4px solid var(--danger);
+}
+
+[dir="rtl"] .toast.toast-ok {
+  border-left: 1px solid var(--ok);
+  border-right: 4px solid var(--ok);
+}
+
+[dir="rtl"] .sm-color-custom-wrap {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+@media (max-width: 720px) {
+  [dir="rtl"] .chat-fab-wrap {
+    right: auto;
+    left: 14px;
+  }
+  [dir="rtl"] .toast-stack {
+    left: 72px;
+    right: 12px;
+  }
+}
+
+@media (max-width: 680px) {
+  [dir="rtl"] .pm-legend-hint {
+    margin-right: 0;
+  }
+}
+

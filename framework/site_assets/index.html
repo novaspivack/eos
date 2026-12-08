@@ -12,6 +12,68 @@
         document.querySelector('meta[name="color-scheme"]').content = savedScheme;
       }
     } catch (e) {}
+    (function () {
+      var bcp47 = {
+        en: "en-US",
+        es: "es",
+        fr: "fr",
+        de: "de",
+        pt: "pt",
+        ja: "ja",
+        zh: "zh-Hans",
+        "zh-TW": "zh-Hant",
+        ar: "ar",
+        ko: "ko",
+        hi: "hi",
+        it: "it",
+        nl: "nl",
+        he: "he"
+      };
+      function norm(raw) {
+        if (!raw) return null;
+        var s = String(raw).trim().replace(/_/g, "-").toLowerCase();
+        if (!s) return null;
+        var parts = s.split("-");
+        if (parts[0] === "zh") {
+          for (var i = 1; i < parts.length; i++) {
+            if (parts[i] === "tw" || parts[i] === "hk" || parts[i] === "mo" || parts[i] === "hant") {
+              return "zh-TW";
+            }
+          }
+          return "zh";
+        }
+        var base = parts[0];
+        if (base === "iw") base = "he";
+        if (base === "in") base = "hi";
+        return Object.prototype.hasOwnProperty.call(bcp47, base) ? base : null;
+      }
+      var code = null;
+      try {
+        code = norm(localStorage.getItem("eos-ui-locale"));
+      } catch (e) {}
+      if (!code) {
+        try {
+          var langs = [];
+          if (typeof navigator !== "undefined") {
+            if (Array.isArray(navigator.languages) && navigator.languages.length) {
+              langs = navigator.languages;
+            } else if (navigator.language) {
+              langs = [navigator.language];
+            }
+          }
+          for (var j = 0; j < langs.length; j++) {
+            var hit = norm(langs[j]);
+            if (hit) {
+              code = hit;
+              break;
+            }
+          }
+        } catch (e) {}
+      }
+      if (!code) code = "en";
+      document.documentElement.lang = bcp47[code] || "en-US";
+      document.documentElement.dir = (code === "ar" || code === "he") ? "rtl" : "ltr";
+    })();
   </script>
   <title>__EOS_PAGE_TITLE__</title>
   <style>__EOS_INLINE_CSS__</style>
@@ -23,72 +85,72 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">EOS</div>
           <div>
-            <h1 class="brand-title" id="repoTitle">EOS Dashboard</h1>
-            <div class="brand-sub" id="repoMeta">Loading snapshot…</div>
+            <h1 class="brand-title" id="repoTitle" data-i18n="topbar.brand_title">EOS Dashboard</h1>
+            <div class="brand-sub" id="repoMeta" data-i18n="topbar.loading_snapshot">Loading snapshot…</div>
           </div>
         </div>
         <div class="topbar-controls">
           <div class="topbar-group topbar-group-primary">
             <div id="portfolioControlsWrap" class="portfolio-controls-wrap" hidden>
-              <select id="portfolioRepoSelect" class="portfolio-repo-select" aria-label="Switch active repository" title="Switch between repositories loaded in Multi-Repo Portfolio mode"></select>
-              <button id="portfolioDrawerBtn" type="button" class="btn btn-quiet" title="Open the Multi-Repo Portfolio overview comparing swarms, bugs, inbox alerts, and trust status across repos">Portfolio <span class="tab-count" id="portfolioCountBadge">0</span></button>
+              <select id="portfolioRepoSelect" class="portfolio-repo-select" data-i18n-aria-label="portfolio.switch_repo_aria" aria-label="Switch active repository" data-i18n-title="portfolio.switch_repo_title" title="Switch between repositories loaded in Multi-Repo Portfolio mode"></select>
+              <button id="portfolioDrawerBtn" type="button" class="btn btn-quiet" data-i18n-title="topbar.portfolio_title" title="Open the Multi-Repo Portfolio overview comparing swarms, bugs, inbox alerts, and trust status across repos"><span data-i18n="topbar.portfolio">Portfolio</span> <span class="tab-count" id="portfolioCountBadge">0</span></button>
             </div>
             <div class="search-box">
-              <label for="globalSearch" class="visually-hidden">Search across all EOS streams</label>
-              <input id="globalSearch" type="search" placeholder="Search epics, cards, specs…" autocomplete="off">
-              <button id="globalSearchClear" type="button" class="search-clear" aria-label="Clear search" hidden>×</button>
+              <label for="globalSearch" class="visually-hidden" data-i18n="topbar.search_label">Search across all EOS streams</label>
+              <input id="globalSearch" type="search" data-i18n-placeholder="topbar.search_placeholder" placeholder="Search epics, cards, specs…" autocomplete="off">
+              <button id="globalSearchClear" type="button" class="search-clear" data-i18n-aria-label="topbar.search_clear_aria" aria-label="Clear search" hidden>×</button>
               <span class="search-kbd" id="globalSearchKbd" aria-hidden="true">/</span>
             </div>
-            <button id="cmdPaletteBtn" type="button" class="btn btn-quiet" title="Open Command Palette (⌘K / Ctrl+K)" aria-label="Open Command Palette">
+            <button id="cmdPaletteBtn" type="button" class="btn btn-quiet" data-i18n-title="topbar.cmd_palette_title" title="Open Command Palette (⌘K / Ctrl+K)" data-i18n-aria-label="topbar.cmd_palette_aria" aria-label="Open Command Palette">
               <span class="cmd-kbd">⌘K</span>
             </button>
-            <button id="quickAddBtn" type="button" class="btn btn-primary" title="Create a new card, bug, idea, or apply a multi-card Blueprint to this repository" hidden>+ Quick Add</button>
-            <button id="topInboxBtn" type="button" class="btn btn-inbox" title="Jump directly to your Human Attention Inbox on Board &amp; Swarms">Inbox <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
+            <button id="quickAddBtn" type="button" class="btn btn-primary" data-i18n="topbar.quick_add" data-i18n-title="topbar.quick_add_title" title="Create a new card, bug, idea, or apply a multi-card Blueprint to this repository" hidden>+ Quick Add</button>
+            <button id="topInboxBtn" type="button" class="btn btn-inbox" data-i18n-title="topbar.inbox_title" title="Jump directly to your Human Attention Inbox on Board &amp; Swarms"><span data-i18n="topbar.inbox">Inbox</span> <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
             <div class="export-menu-wrap" id="exportMenuWrap">
-              <button id="exportMenuBtn" type="button" class="btn btn-quiet" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown" title="Export the active view as PNG screenshot, SVG, Markdown, JSON, or full snapshot">Export ▾</button>
-              <div id="exportDropdown" class="export-dropdown" role="menu" aria-label="Export current view" hidden></div>
+              <button id="exportMenuBtn" type="button" class="btn btn-quiet" aria-haspopup="menu" aria-expanded="false" aria-controls="exportDropdown" data-i18n="topbar.export" data-i18n-title="topbar.export_title" title="Export the active view as PNG screenshot, SVG, Markdown, JSON, or full snapshot">Export ▾</button>
+              <div id="exportDropdown" class="export-dropdown" role="menu" data-i18n-aria-label="topbar.export_menu_aria" aria-label="Export current view" hidden></div>
             </div>
           </div>
           <div class="topbar-group topbar-group-utility">
-            <button id="alertsToggleBtn" type="button" class="btn btn-quiet" hidden title="Enable or disable browser desktop notifications">🔔 Alerts</button>
-            <button id="chatToggleBtn" type="button" class="btn btn-quiet" aria-controls="chatDrawer" aria-expanded="false" title="Open the EOS Assistant chat drawer grounded in live repository state">EOS Chat</button>
-            <button id="settingsBtn" type="button" class="btn btn-quiet" title="Configure EOS Assistant provider/model and local Dashboard preferences" hidden>Settings</button>
-            <label id="autoRefreshWrap" class="auto-refresh-toggle" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
+            <button id="alertsToggleBtn" type="button" class="btn btn-quiet" hidden data-i18n="topbar.alerts" data-i18n-title="topbar.alerts_title" title="Enable or disable browser desktop notifications">🔔 Alerts</button>
+            <button id="chatToggleBtn" type="button" class="btn btn-quiet" aria-controls="chatDrawer" aria-expanded="false" data-i18n="topbar.eos_chat" data-i18n-title="topbar.eos_chat_title" title="Open the EOS Assistant chat drawer grounded in live repository state">EOS Chat</button>
+            <button id="settingsBtn" type="button" class="btn btn-quiet" data-i18n="topbar.settings" data-i18n-title="topbar.settings_title" title="Configure EOS Assistant provider/model and local Dashboard preferences">Settings</button>
+            <label id="autoRefreshWrap" class="auto-refresh-toggle" data-i18n-title="topbar.auto_refresh_title" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
               <input id="autoRefreshChk" type="checkbox" checked>
-              <span>Auto-Refresh</span>
+              <span data-i18n="topbar.auto_refresh">Auto-Refresh</span>
             </label>
-            <button id="refreshBtn" type="button" class="btn btn-quiet" title="Re-scan repository files and reload live EOS state now" hidden>Refresh</button>
-            <div class="segmented" role="group" aria-label="Color theme">
-              <button type="button" data-theme="system" aria-pressed="true">System</button>
-              <button type="button" data-theme="light" aria-pressed="false">Light</button>
-              <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+            <button id="refreshBtn" type="button" class="btn btn-quiet" data-i18n="topbar.refresh" data-i18n-title="topbar.refresh_title" title="Re-scan repository files and reload live EOS state now" hidden>Refresh</button>
+            <div class="segmented" role="group" data-i18n-aria-label="topbar.color_theme_aria" aria-label="Color theme">
+              <button type="button" data-theme="system" aria-pressed="true" data-i18n="topbar.theme_system">System</button>
+              <button type="button" data-theme="light" aria-pressed="false" data-i18n="topbar.theme_light">Light</button>
+              <button type="button" data-theme="dark" aria-pressed="false" data-i18n="topbar.theme_dark">Dark</button>
             </div>
           </div>
         </div>
       </div>
 
       <div class="tabs-bar">
-        <nav class="tabs" role="tablist" aria-label="EOS Dashboard Views">
-          <button class="tab-btn" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+        <nav class="tabs" role="tablist" data-i18n-aria-label="tabs.nav_aria" aria-label="EOS Dashboard Views">
+          <button class="tab-btn" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview" data-i18n="tabs.overview">
             Overview
           </button>
           <button class="tab-btn" role="tab" id="tab-kanban" aria-selected="false" aria-controls="panel-kanban" data-tab="kanban">
-            Kanban <span class="tab-count" id="count-kanban">0</span>
+            <span data-i18n="tabs.kanban">Kanban</span> <span class="tab-count" id="count-kanban">0</span>
           </button>
           <button class="tab-btn" role="tab" id="tab-epics" aria-selected="false" aria-controls="panel-epics" data-tab="epics">
-            Epics &amp; Specs <span class="tab-count" id="count-epics">0</span>
+            <span data-i18n="tabs.epics">Epics &amp; Specs</span> <span class="tab-count" id="count-epics">0</span>
           </button>
           <button class="tab-btn" role="tab" id="tab-graphs" aria-selected="false" aria-controls="panel-graphs" data-tab="graphs">
-            Graphs <span class="tab-count" id="count-graphs">0</span>
+            <span data-i18n="tabs.graphs">Graphs</span> <span class="tab-count" id="count-graphs">0</span>
           </button>
           <button class="tab-btn" role="tab" id="tab-audit" aria-selected="false" aria-controls="panel-audit" data-tab="audit">
-            Audit &amp; Rules <span class="tab-count" id="count-audit">0</span>
+            <span data-i18n="tabs.audit">Audit &amp; Rules</span> <span class="tab-count" id="count-audit">0</span>
           </button>
           <button class="tab-btn" role="tab" id="tab-chronology" aria-selected="false" aria-controls="panel-chronology" data-tab="chronology">
-            Chronology <span class="tab-count" id="count-chronology">0</span>
+            <span data-i18n="tabs.chronology">Chronology</span> <span class="tab-count" id="count-chronology">0</span>
           </button>
         </nav>
-        <button id="tabCollapseAllBtn" type="button" class="btn btn-sm btn-quiet tab-collapse-all-btn" title="Collapse or expand all sections on the current tab" hidden>▾ Collapse All</button>
+        <button id="tabCollapseAllBtn" type="button" class="btn btn-sm btn-quiet tab-collapse-all-btn" data-i18n="tabs.collapse_all" data-i18n-title="tabs.collapse_all_title" title="Collapse or expand all sections on the current tab" hidden>▾ Collapse All</button>
       </div>
     </div>
   </header>
@@ -96,9 +158,9 @@
   <main class="main">
     <div id="serverRestartBanner" class="server-restart-banner" role="alert" hidden>
       <div>
-        <strong>Server restarted</strong> — This dashboard tab has a stale CSRF token or boot ID from an earlier server process.
+        <strong data-i18n="toast.server_restarted_title">Server restarted</strong> — <span data-i18n="toast.server_restarted_body">This dashboard tab has a stale CSRF token or boot ID from an earlier server process.</span>
       </div>
-      <button type="button" id="serverReloadBtn" class="btn btn-primary btn-sm">Reload Dashboard</button>
+      <button type="button" id="serverReloadBtn" class="btn btn-primary btn-sm" data-i18n="toast.reload_dashboard">Reload Dashboard</button>
     </div>
     <div id="globalTrustAlertBanner" hidden></div>
     <section id="panel-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tab-overview"></section>
@@ -113,10 +175,10 @@
     <div class="inspector-header">
       <div>
         <div id="inspectorBadges" class="k-card-meta"></div>
-        <h1 class="inspector-title" id="inspectorTitle">Details</h1>
+        <h1 class="inspector-title" id="inspectorTitle" data-i18n="inspector.details">Details</h1>
       </div>
       <form method="dialog">
-        <button type="submit" class="btn btn-sm" aria-label="Close inspector">Close</button>
+        <button type="submit" class="btn btn-sm" data-i18n="common.close" data-i18n-aria-label="inspector.close_aria" aria-label="Close inspector">Close</button>
       </form>
     </div>
     <div class="inspector-body" id="inspectorBody"></div>
@@ -124,49 +186,49 @@
 
   <template id="qaInsertPositionTemplate">
     <label id="qaInsertPosRow">
-      <div class="meta-cell-label" style="margin-bottom:4px">Insert Position</div>
+      <div class="meta-cell-label" style="margin-bottom:4px" data-i18n="quick_add.insert_position">Insert Position</div>
       <select name="insert_position" id="qaInsertPosSel">
-        <option value="bottom" selected>Bottom (default)</option>
-        <option value="top">Top of queue</option>
+        <option value="bottom" selected data-i18n="quick_add.insert_bottom">Bottom (default)</option>
+        <option value="top" data-i18n="quick_add.insert_top">Top of queue</option>
       </select>
     </label>
   </template>
 
-  <aside id="chatDrawer" class="chat-drawer" aria-label="EOS Agentic Assistant" hidden>
+  <aside id="chatDrawer" class="chat-drawer" data-i18n-aria-label="chat.drawer_aria" aria-label="EOS Agentic Assistant" hidden>
     <div class="chat-header">
       <div style="min-width:0">
-        <strong style="font-size:14px">EOS Assistant</strong>
-        <div id="chatSubtitle" style="font-size:11px;color:var(--text-secondary)">Grounded in live EOS state · Claimed cards stay locked</div>
+        <strong style="font-size:14px" data-i18n="chat.title">EOS Assistant</strong>
+        <div id="chatSubtitle" style="font-size:11px;color:var(--text-secondary)" data-i18n="chat.subtitle">Grounded in live EOS state · Claimed cards stay locked</div>
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0">
-        <button type="button" id="chatHistoryBtn" class="btn btn-sm" title="Browse and search past archived conversations (auto-saved on rollover or New Chat)" hidden>History</button>
-        <button type="button" id="chatNewPhaseBtn" class="btn btn-sm" title="Archive this conversation and start a fresh chat (context also rolls over automatically when full)" hidden>New Chat</button>
-        <button type="button" id="chatSettingsBtn" class="btn btn-sm" title="Choose the EOS Assistant provider and model ($0 local rules engine or your own OpenAI, Anthropic, or Gemini API key)" hidden>Model</button>
-        <button type="button" id="chatCloseBtn" class="btn btn-sm" title="Close the EOS Assistant chat drawer" aria-label="Close EOS Assistant">Close</button>
+        <button type="button" id="chatHistoryBtn" class="btn btn-sm" data-i18n="chat.history" data-i18n-title="chat.history_title" title="Browse and search past archived conversations (auto-saved on rollover or New Chat)" hidden>History</button>
+        <button type="button" id="chatNewPhaseBtn" class="btn btn-sm" data-i18n="chat.new_chat" data-i18n-title="chat.new_chat_title" title="Archive this conversation and start a fresh chat (context also rolls over automatically when full)" hidden>New Chat</button>
+        <button type="button" id="chatSettingsBtn" class="btn btn-sm" data-i18n="chat.model" data-i18n-title="chat.model_title" title="Choose the EOS Assistant provider and model ($0 local rules engine or your own OpenAI, Anthropic, or Gemini API key)" hidden>Model</button>
+        <button type="button" id="chatCloseBtn" class="btn btn-sm" data-i18n="common.close" data-i18n-title="chat.close_title" title="Close the EOS Assistant chat drawer" data-i18n-aria-label="chat.close_aria" aria-label="Close EOS Assistant">Close</button>
       </div>
     </div>
     <div id="chatPhaseBar" class="chat-phase-bar" hidden></div>
     <div id="chatHistoryPanel" class="chat-history-panel" hidden></div>
     <div id="chatMessages" class="chat-messages"></div>
     <form id="chatForm" class="chat-input-bar">
-      <label for="chatInput" class="visually-hidden">Ask EOS Assistant or request a safe change</label>
-      <input id="chatInput" type="text" placeholder="Ask what's claimed/ready, or request a change…" autocomplete="off">
-      <button type="submit" class="btn btn-primary btn-sm">Send</button>
+      <label for="chatInput" class="visually-hidden" data-i18n="chat.input_label">Ask EOS Assistant or request a safe change</label>
+      <input id="chatInput" type="text" data-i18n-placeholder="chat.input_placeholder" placeholder="Ask what's claimed/ready, or request a change…" autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm" data-i18n="chat.send">Send</button>
     </form>
   </aside>
 
   <dialog id="cmdPalette" class="cmd-palette" closedby="any" aria-labelledby="cmdPaletteTitle">
     <div class="cmd-palette-head">
-      <h1 id="cmdPaletteTitle" class="visually-hidden">EOS Command Palette</h1>
-      <input id="cmdPaletteInput" type="text" autofocus placeholder="Jump to any epic, card, bug, decision, or action…" autocomplete="off" aria-label="Search commands, epics, cards, and decisions">
+      <h1 id="cmdPaletteTitle" class="visually-hidden" data-i18n="palette.title">EOS Command Palette</h1>
+      <input id="cmdPaletteInput" type="text" autofocus data-i18n-placeholder="palette.input_placeholder" placeholder="Jump to any epic, card, bug, decision, or action…" autocomplete="off" data-i18n-aria-label="palette.input_aria" aria-label="Search commands, epics, cards, and decisions">
       <form method="dialog">
-        <button type="submit" class="btn btn-sm" aria-label="Close command palette">Esc</button>
+        <button type="submit" class="btn btn-sm" data-i18n="palette.esc" data-i18n-aria-label="palette.close_aria" aria-label="Close command palette">Esc</button>
       </form>
     </div>
-    <div id="cmdPaletteList" class="cmd-palette-list" role="listbox" aria-label="Command palette results"></div>
+    <div id="cmdPaletteList" class="cmd-palette-list" role="listbox" data-i18n-aria-label="palette.list_aria" aria-label="Command palette results"></div>
     <div class="cmd-palette-foot">
-      <span>↑↓ navigate · ↵ select · Esc close</span>
-      <span>Shortcuts: <code>/</code> search · <code>⌘K</code> palette</span>
+      <span data-i18n="palette.nav_hint">↑↓ navigate · ↵ select · Esc close</span>
+      <span><span data-i18n="palette.shortcuts_label">Shortcuts:</span> <code>/</code> <span data-i18n="palette.shortcut_search">search</span> · <code>⌘K</code> <span data-i18n="palette.shortcut_palette">palette</span></span>
     </div>
   </dialog>
 
@@ -174,23 +236,23 @@
     <div class="inspector-header">
       <div>
         <div id="portfolioDialogBadges" class="k-card-meta"></div>
-        <h1 class="inspector-title" id="portfolioDialogTitle">Multi-Repo Portfolio</h1>
+        <h1 class="inspector-title" id="portfolioDialogTitle" data-i18n="portfolio.title">Multi-Repo Portfolio</h1>
       </div>
       <form method="dialog">
-        <button type="submit" class="btn btn-sm" aria-label="Close portfolio drawer">Close</button>
+        <button type="submit" class="btn btn-sm" data-i18n="common.close" data-i18n-aria-label="portfolio.close_aria" aria-label="Close portfolio drawer">Close</button>
       </form>
     </div>
     <div class="inspector-body" id="portfolioDialogBody"></div>
   </dialog>
 
   <div id="chatFabWrap" class="chat-fab-wrap">
-    <button id="chatFabBtn" type="button" class="chat-fab" aria-label="Open EOS Chat Assistant" title="Open EOS Chat Assistant" aria-controls="chatDrawer" aria-expanded="false">
+    <button id="chatFabBtn" type="button" class="chat-fab" data-i18n-aria-label="chat.fab_aria" aria-label="Open EOS Chat Assistant" data-i18n-title="chat.fab_title" title="Open EOS Chat Assistant" aria-controls="chatDrawer" aria-expanded="false">
       <svg class="chat-fab-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
       </svg>
-      <span class="chat-fab-label">EOS Chat</span>
+      <span class="chat-fab-label" data-i18n="chat.fab_label">EOS Chat</span>
     </button>
-    <button id="chatFabHideBtn" type="button" class="chat-fab-hide" aria-label="Hide floating EOS Chat button" title="Hide floating EOS Chat button (reopen anytime from topbar EOS Chat or Settings)">×</button>
+    <button id="chatFabHideBtn" type="button" class="chat-fab-hide" data-i18n-aria-label="chat.fab_hide_aria" aria-label="Hide floating EOS Chat button" data-i18n-title="chat.fab_hide_title" title="Hide floating EOS Chat button (reopen anytime from topbar EOS Chat or Settings)">×</button>
   </div>
 
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
@@ -198,6 +260,9 @@
   <script>window.__EOS_SNAPSHOT__ = __EOS_SNAPSHOT_JSON__;</script>
   <script>window.__EOS_LIVE_API__ = __EOS_LIVE_API_JSON__;</script>
   <script>window.__EOS_RUNTIME__ = __EOS_RUNTIME_JSON__;</script>
+  <script>window.__EOS_I18N_META__ = __EOS_I18N_META_JSON__;</script>
+  <script>window.__EOS_I18N_EN__ = __EOS_I18N_EN_JSON__;</script>
+  <script>window.__EOS_I18N_BUNDLES__ = __EOS_I18N_BUNDLES_JSON__;</script>
   <script>__EOS_INLINE_JS__</script>
 </body>
 </html>
