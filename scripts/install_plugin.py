@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Install official EOS IDE plugin bundles and non-destructive MCP/skill snippets.
+
+Supports four IDE targets using pure Python 3.10+ stdlib:
+- ``antigravity``: installs ``plugins/antigravity-eos/`` into ``<prefix>/plugins/eos/``
+  (default ``~/.gemini/config``).
+- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets under ``<prefix>``
+  (default ``~/.claude``).
+- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets under
+  ``<prefix>`` (default ``~/.cursor``).
+- ``codex``: writes dedicated non-clobbering MCP TOML+JSON, skill, and AGENTS snippets
+  under ``<prefix>`` (default ``~/.codex``).
+
+Existing EOS plugin files are never overwritten unless ``--upgrade`` is passed, and
+existing user files (``settings.json``, ``CLAUDE.md``, ``AGENTS.md``, ``mcp.json``,
+``config.toml``) are never modified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import stat
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE_DIR = ROOT / "plugins" / "antigravity-eos"
+VALID_TARGETS: tuple[str, ...] = ("antigravity", "claude", "cursor", "codex")
+_SKIP_FILENAMES: frozenset[str] = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
+
+
+def _default_prefix(target: str) -> Path:
+    home = Path.home()
+    if target == "antigravity":
+        return home / ".gemini" / "config"
+    if target == "claude":
+        return home / ".claude"
+    if target == "cursor":
+        return home / ".cursor"
+    if target == "codex":
+        return home / ".codex"
+    raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
+
+
+def _resolve_eos_home(eos_home: Path | str | None = None) -> Path:
+    if eos_home is not None:
+        return Path(eos_home).expanduser().resolve()
+    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser().resolve()
+    return (Path.home() / ".eos").expanduser().resolve()
+
+
+def _load_bundle_version(bundle_dir: Path) -> str:
+    manifest_path = bundle_dir / "plugin.json"
+    if manifest_path.is_file():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("version"), str) and data["version"].strip():
+                return data["version"].strip()
+        except (OSError, ValueError):
+            pass
+    return "1.2.0"
+
+
+def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        try:
+            os.chmod(dest, stat.S_IRUSR | stat.S_IWUSR)
+        except OSError:
+            pass
+    fd, tmp_raw = tempfile.mkstemp(prefix=".eos-plugin.", suffix=".tmp", dir=str(dest.parent))
+    tmp = Path(tmp_raw)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.chmod(tmp, mode)
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _read_bundle_text(bundle_dir: Path, rel_path: str) -> bytes:
+    src = bundle_dir / rel_path
+    if not src.is_file() or src.is_symlink():
+        raise FileNotFoundError(f"Missing bundled plugin asset: {src}")
+    return src.read_bytes()
+
+
+def _build_cursor_mdc(rules_bytes: bytes) -> bytes:
+    body = rules_bytes.decode("utf-8").lstrip("\n")
+    frontmatter = (
+        "---\n"
+        "description: EOS (Epic Operating System) pointer rule for repositories using specs/EOS_HOME.md or eos/epic.py\n"
+        "globs:\n"
+        "alwaysApply: true\n"
+        "---\n\n"
+    )
+    return (frontmatter + body).encode("utf-8")
+
+
+def _build_codex_toml_snippet(mcp_bytes: bytes) -> bytes:
+    cfg = json.loads(mcp_bytes.decode("utf-8"))
+    eos_cfg = cfg.get("mcpServers", {}).get("eos", {})
+    command = str(eos_cfg.get("command", "~/.eos/bin/eos"))
+    args = [str(a) for a in eos_cfg.get("args", ["mcp", "serve", "--profile", "cos"])]
+    args_toml = ", ".join(json.dumps(a) for a in args)
+    text = (
+        "# EOS Chief of Staff stdio MCP server snippet (add to ~/.codex/config.toml)\n"
+        "[mcp_servers.eos]\n"
+        f"command = {json.dumps(command)}\n"
+        f"args = [{args_toml}]\n"
+    )
+    return text.encode("utf-8")
+
+
+def _plan_target_files(
+    target: str,
+    prefix: Path,
+    bundle_dir: Path,
+) -> tuple[Path, list[tuple[Path, bytes]], list[str]]:
+    if not bundle_dir.is_dir():
+        raise FileNotFoundError(f"Bundled plugin directory not found: {bundle_dir}")
+
+    mcp_bytes = _read_bundle_text(bundle_dir, "mcp_config.json")
+    skill_bytes = _read_bundle_text(bundle_dir, "skills/eos-workflow/SKILL.md")
+    rules_bytes = _read_bundle_text(bundle_dir, "rules/AGENTS.md")
+
+    if target == "antigravity":
+        install_dir = prefix / "plugins" / "eos"
+        planned: list[tuple[Path, bytes]] = []
+        for src in sorted(bundle_dir.rglob("*")):
+            if (
+                not src.is_file()
+                or src.is_symlink()
+                or "__pycache__" in src.parts
+                or src.name in _SKIP_FILENAMES
+                or src.name.startswith("._")
+            ):
+                continue
+            rel = src.relative_to(bundle_dir)
+            planned.append((install_dir / rel, src.read_bytes()))
+        next_steps = [
+            f"EOS Antigravity plugin installed at {install_dir}.",
+            "Toggle or inspect the `eos` plugin in Antigravity Customizations.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "claude":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-claude.snippet.md", rules_bytes),
+        ]
+        next_steps = [
+            f"Merge {install_dir / 'eos-mcp.snippet.json'} into your Claude MCP config (`~/.claude.json` or `~/.claude/settings.json` -> `mcpServers`).",
+            f"Optionally import {install_dir / 'eos-claude.snippet.md'} into your Claude instructions without clobbering existing `CLAUDE.md`.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "cursor":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "rules" / "eos.mdc", _build_cursor_mdc(rules_bytes)),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+        ]
+        next_steps = [
+            f"Merge {install_dir / 'eos-mcp.snippet.json'} into `{install_dir / 'mcp.json'}` -> `mcpServers`.",
+            f"Cursor/Grok Build rule snippet written to `{install_dir / 'rules' / 'eos.mdc'}`.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "codex":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.toml", _build_codex_toml_snippet(mcp_bytes)),
+            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-agents.snippet.md", rules_bytes),
+        ]
+        next_steps = [
+            f"Append `{install_dir / 'eos-mcp.snippet.toml'}` to `{install_dir / 'config.toml'}`.",
+            f"Optionally merge `{install_dir / 'eos-agents.snippet.md'}` into `{install_dir / 'AGENTS.md'}`.",
+        ]
+        return install_dir, planned, next_steps
+
+    raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
+
+
+def install_plugin(
+    target: str,
+    *,
+    prefix: Path | str | None = None,
+    dry_run: bool = False,
+    upgrade: bool = False,
+    bundle_dir: Path | None = None,
+    eos_home: Path | str | None = None,
+) -> dict[str, Any]:
+    """Install or preview EOS plugin artifacts for ``target`` without clobbering user files."""
+    if target not in VALID_TARGETS:
+        raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
+
+    src_bundle = (bundle_dir or BUNDLE_DIR).expanduser().resolve()
+    resolved_prefix = (
+        Path(prefix).expanduser().resolve() if prefix is not None else _default_prefix(target).expanduser().resolve()
+    )
+    resolved_eos_home = _resolve_eos_home(eos_home)
+    global_cli_path = resolved_eos_home / "bin" / "eos"
+    try:
+        global_cli_installed = global_cli_path.is_file()
+    except OSError:
+        global_cli_installed = False
+
+    global_cli_hint = (
+        ""
+        if global_cli_installed
+        else (
+            "Global Trusted EOS CLI not found at ~/.eos/bin/eos. "
+            "Run `python3 scripts/install_global.py` to install it before launching the EOS MCP server."
+        )
+    )
+
+    install_dir, planned, next_steps = _plan_target_files(target, resolved_prefix, src_bundle)
+    planned_paths = [dest for dest, _data in planned]
+
+    existing_files: list[Path] = [dest for dest in planned_paths if dest.exists() or dest.is_symlink()]
+    if target == "antigravity" and install_dir.exists() and not existing_files:
+        # Catch partially/differently populated existing plugin directory without overwriting.
+        for entry in sorted(install_dir.rglob("*")):
+            if entry.is_file() or entry.is_symlink():
+                existing_files.append(entry)
+
+    version = _load_bundle_version(src_bundle)
+
+    if existing_files and not upgrade:
+        return {
+            "ok": False,
+            "status": "already_installed",
+            "target": target,
+            "version": version,
+            "prefix": str(resolved_prefix),
+            "install_dir": str(install_dir),
+            "dry_run": bool(dry_run),
+            "upgrade": False,
+            "files": [str(p) for p in planned_paths],
+            "existing_files": [str(p) for p in existing_files],
+            "global_cli_path": str(global_cli_path),
+            "global_cli_installed": global_cli_installed,
+            "global_cli_hint": global_cli_hint,
+            "message": (
+                f"EOS plugin artifacts for target '{target}' already exist at {install_dir}. "
+                "Re-run with --upgrade to update existing EOS files cleanly."
+            ),
+            "next_steps": [
+                f"Re-run `python3 scripts/install_plugin.py --target {target} --prefix {resolved_prefix} --upgrade` to update."
+            ],
+        }
+
+    if dry_run:
+        return {
+            "ok": True,
+            "status": "dry_run",
+            "target": target,
+            "version": version,
+            "prefix": str(resolved_prefix),
+            "install_dir": str(install_dir),
+            "dry_run": True,
+            "upgrade": bool(upgrade),
+            "files": [str(p) for p in planned_paths],
+            "existing_files": [str(p) for p in existing_files],
+            "global_cli_path": str(global_cli_path),
+            "global_cli_installed": global_cli_installed,
+            "global_cli_hint": global_cli_hint,
+            "message": f"Dry run: would write {len(planned_paths)} file(s) for target '{target}' into {install_dir}.",
+            "next_steps": next_steps,
+        }
+
+    for dest, data in planned:
+        _atomic_write_bytes(dest, data, mode=0o644)
+
+    status = "upgraded" if (upgrade and existing_files) else "installed"
+    return {
+        "ok": True,
+        "status": status,
+        "target": target,
+        "version": version,
+        "prefix": str(resolved_prefix),
+        "install_dir": str(install_dir),
+        "dry_run": False,
+        "upgrade": bool(upgrade),
+        "files": [str(p) for p in planned_paths],
+        "existing_files": [str(p) for p in existing_files],
+        "global_cli_path": str(global_cli_path),
+        "global_cli_installed": global_cli_installed,
+        "global_cli_hint": global_cli_hint,
+        "message": f"{status.capitalize()} EOS v{version} bundle for target '{target}' at {install_dir}.",
+        "next_steps": next_steps,
+    }
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--target",
+        required=True,
+        choices=VALID_TARGETS,
+        help="IDE or agent client target (antigravity, claude, cursor, codex)",
+    )
+    ap.add_argument(
+        "--prefix",
+        type=Path,
+        default=None,
+        help="override target user config directory (defaults to ~/.gemini/config, ~/.claude, ~/.cursor, or ~/.codex)",
+    )
+    ap.add_argument(
+        "--eos-home",
+        type=Path,
+        default=None,
+        help="optional override for Global Trusted EOS home when checking bin/eos (default: ~/.eos)",
+    )
+    ap.add_argument("--dry-run", action="store_true", help="preview planned file writes without modifying disk")
+    ap.add_argument("--upgrade", action="store_true", help="update existing EOS-managed plugin/snippet files")
+    ap.add_argument("--json", dest="as_json", action="store_true", help="emit machine-readable JSON output")
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = _build_parser()
+    args = ap.parse_args(argv)
+    result = install_plugin(
+        args.target,
+        prefix=args.prefix,
+        dry_run=args.dry_run,
+        upgrade=args.upgrade,
+        eos_home=args.eos_home,
+    )
+    if args.as_json:
+        print(json.dumps(result, indent=2))
+    else:
+        stream = sys.stdout if result["ok"] else sys.stderr
+        print(result["message"], file=stream)
+        print(f"  Target:      {result['target']}", file=stream)
+        print(f"  Install dir: {result['install_dir']}", file=stream)
+        for file_path in result["files"]:
+            prefix_tag = "[preview]" if result["dry_run"] else "[file]   "
+            print(f"  {prefix_tag} {file_path}", file=stream)
+        if result["global_cli_hint"]:
+            print(f"\nHint: {result['global_cli_hint']}", file=stream)
+        if result["next_steps"]:
+            print("\nNext steps:", file=stream)
+            for step in result["next_steps"]:
+                print(f"  - {step}", file=stream)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

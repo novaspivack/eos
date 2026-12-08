@@ -1,0 +1,32 @@
+{
+  "name": "eos",
+  "displayName": "EOS (Epic Operating System)",
+  "version": "1.2.0",
+  "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents.",
+  "author": "Nova Spivack",
+  "license": "AGPL-3.0",
+  "homepage": "https://github.com/novaspivack/eos",
+  "repository": "https://github.com/novaspivack/eos",
+  "logo": "assets/logo.svg",
+  "mcp_config": "mcp_config.json",
+  "skills": [
+    "skills/eos-workflow"
+  ],
+  "rules": [
+    "rules/AGENTS.md"
+  ],
+  "keywords": [
+    "eos",
+    "epic-operating-system",
+    "metaswarm",
+    "mcp",
+    "orchestration",
+    "verification",
+    "multi-agent"
+  ],
+  "suggestedPrompts": [
+    "Check the active EOS epic status, ready queue, and any Owner Priority Directives",
+    "Claim the next ready EOS card and run its verification suite",
+    "Run EOS strict validation, stale-evidence check, and rule-conflict audit"
+  ]
+}

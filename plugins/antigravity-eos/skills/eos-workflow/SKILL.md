@@ -1,0 +1,83 @@
+---
+name: eos-workflow
+description: Execute EOS (Epic Operating System) epics, pre-dispatch card claims, command verification receipts, Direct-to-Live-Swarm Messaging, Program Orchestrator coordination, and strict pre-push gates without bloating always-on context.
+---
+
+# EOS Workflow (On-Demand Execution Guide)
+
+Use this skill whenever working in a repository managed by **EOS** (`specs/EOS_HOME.md`, `<EPIC>/_eos/`, `eos/epic.py`, or `framework/epic.py`).
+
+## 1. Rehydrate State Before Acting
+
+Never rely on chat memory or stale handoffs. Read live repository state first:
+
+1. Check pause and directive-conflict state:
+   ```sh
+   python3 eos/epic.py board status
+   ```
+   *(Inside the EOS source repo itself, substitute `framework/epic.py`; for external/multi-user repos, always use `~/.eos/bin/eos --repo <path> ...`.)*
+2. Read `specs/EOS_HOME.md` for active epics, current gates, next authorized action, and holds.
+3. Read the owning epic's `_eos/STATE.md`, `_eos/EPIC.md`, relevant append-only `_eos/DECISIONS.md` entries (`D-YYYYMMDD-NN`; append with `supersedes:`, never edit past decisions in place), and target card `_eos/work/<ID>.md`.
+4. Generate a card brief before non-trivial work:
+   ```sh
+   python3 eos/epic.py brief <CARD_ID> --epic <EPIC_DIR>
+   ```
+
+## 2. Pre-Dispatch Claim & Verification Receipts
+
+- **Claim before editing or dispatching workers:** Swarm coordinators and solo agents acquire atomic locks on the primary checkout before starting work:
+  ```sh
+  python3 eos/epic.py claim <CARD_ID> --agent <agent-id> --epic <EPIC_DIR> --owns-paths <paths...>
+  ```
+  If `QueuePrecedenceError` (exit `2`) fires, honor Inbox directives (`inbox ack`) or higher-priority ready cards unless an audited `--ack-precedence "<reason>"` applies.
+- **Run real command verification receipts (`epic.py verify`):** Execute verification commands through `epic.py verify` so EOS records a tamper-evident `EOS Verification Receipt` log (`evidence/verify-<ID>.log`) and binds its SHA-256 on completion:
+  ```sh
+  python3 eos/epic.py verify <CARD_ID> --epic <EPIC_DIR> -- pytest -q
+  ```
+- **Release and checkpoint on completion:** Never mark a card `done` while commits remain unmerged in a worktree branch. Merge, verify tests, then release and checkpoint:
+  ```sh
+  python3 eos/epic.py release <CARD_ID> --agent <agent-id> --status done --note "Verified" --epic <EPIC_DIR>
+  python3 eos/epic.py checkpoint --epic <EPIC_DIR>
+  ```
+
+## 3. Direct-to-Live-Swarm Messaging (Cross-Session Board)
+
+- **LAN vs. WAN boundary:** Intra-swarm workers communicate only on their native IDE board. Standalone sessions and swarm coordinators coordinate across sessions on `.eos-board/`.
+- **Message live swarms directly (never ask humans to copy-paste into running chats):** Check live recipients with `board presence` and steer running coordinators directly:
+  ```sh
+  python3 eos/epic.py board presence
+  python3 eos/epic.py board post --to-epic <EPIC_ID> --priority high --kind directive --message "<update>"
+  ```
+- **Check and acknowledge unread directives:**
+  ```sh
+  python3 eos/epic.py board read --for coordinator --unread
+  python3 eos/epic.py board ack --agent coordinator
+  ```
+
+## 4. Pre-Push Last-Minute Directives Check & Strict Gates
+
+Immediately before every `git push`, release tag, or epic close:
+
+1. Check for late directives (`board read --for coordinator --unread`, plus `board sync --pull-only` in multi-user repos) and reply to any open directive (`--kind answer --reply-to <MSG-ID>`).
+2. Run strict verification gates (exit `0` required):
+   ```sh
+   python3 eos/epic.py stale --strict
+   python3 eos/epic.py validate --strict --epic <EPIC_DIR>
+   python3 eos/epic.py check-rules --strict
+   ```
+
+## 5. Optional Interactive Program Orchestrator (`--role program-lead`)
+
+- Offer `--role program-lead` only when **2 or more concurrent or Sentinel-chained swarms** are active without an existing `program-lead` in `.eos-board/presence.json` (never on a single standalone swarm).
+- On first turn, announce live oversight with `board post --from program-lead --role program-lead --to @all --priority high --kind directive --message "..."` and provide Dashboard/Portfolio launch commands.
+- Maintain the **Strict Non-Collision Contract**: never edit, commit, or push repository files while execution swarms hold active cards; steer via `board post --to-epic <EPIC_ID>` and sweep `ready-to-commit` handoffs only after execution swarms push.
+
+## 6. Zero-Trust Boundaries (`~/.eos/bin/eos` vs. `--no-global`)
+
+- **External or `team.mode: multi_user` repos:** Never execute repo-local `eos/epic.py` directly. Always use the out-of-repo Global Trusted CLI (`~/.eos/bin/eos`) and verify supply-chain integrity first:
+  ```sh
+  ~/.eos/bin/eos verify-repo --strict --repo <repo_path>
+  ~/.eos/bin/eos --repo <repo_path> ready --epic <EPIC_DIR>
+  ```
+- **Isolating local diagnostics:** Pass `--no-global` on `epic.py doctor --no-global --strict` when validating a local repo checkout without reading global `~/.eos` state.
+- **Human-only security escapes:** Never automatically pass sandbox opt-outs, quota overrides, protected-path overrides, remote-card auto-accepts, or Skeptic skips; those flags are strictly human terminal actions and are denied over EOS MCP (`readonly` / `cos` / `full`).

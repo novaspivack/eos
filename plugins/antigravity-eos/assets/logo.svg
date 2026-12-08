@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="EOS Epic Operating System logo">
+  <defs>
+    <linearGradient id="eos-bg" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="eos-edge" x1="34" y1="34" x2="96" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#818CF8" />
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="24" fill="url(#eos-bg)" stroke="#4F46E5" stroke-width="2.5" />
+  <path d="M42 40 H86 M42 64 H76 M42 88 H86 M42 40 V88" fill="none" stroke="url(#eos-edge)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M86 40 L76 64 L86 88" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 4" opacity="0.7" />
+  <circle cx="42" cy="40" r="7" fill="#38BDF8" stroke="#0F172A" stroke-width="2" />
+  <circle cx="42" cy="64" r="7" fill="#818CF8" stroke="#0F172A" stroke-width="2" />
+  <circle cx="42" cy="88" r="7" fill="#38BDF8" stroke="#0F172A" stroke-width="2" />
+  <circle cx="86" cy="40" r="6.5" fill="#FBBF24" stroke="#0F172A" stroke-width="2" />
+  <circle cx="76" cy="64" r="6.5" fill="#34D399" stroke="#0F172A" stroke-width="2" />
+  <circle cx="86" cy="88" r="6.5" fill="#FBBF24" stroke="#0F172A" stroke-width="2" />
+</svg>

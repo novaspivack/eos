@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "eos": {
+      "command": "~/.eos/bin/eos",
+      "args": [
+        "mcp",
+        "serve",
+        "--profile",
+        "cos"
+      ]
+    }
+  }
+}
