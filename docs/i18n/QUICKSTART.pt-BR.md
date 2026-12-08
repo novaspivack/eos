@@ -1,9 +1,12 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 2b5beea0b4aa1522b9564a1e918bc0690c38a452576b559bf082217b08010ff8 -->
+<!-- eos-i18n-source-sha256: 88aeea3b75563aab2de0a9292d10584df4658ab32fe6f4dc7588f3dea58b7970 -->
 
 # Início rápido do EOS (2 minutos — `v1.3.0`)
 
-🌐 **Idiomas:** [English](../../QUICKSTART.md) · [简体中文](QUICKSTART.zh-CN.md) · [日本語](QUICKSTART.ja.md) · [한국어](QUICKSTART.ko.md) · [Español](QUICKSTART.es.md) · **Português** · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
+> [!TIP]
+> **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
+>
+> *Estas 8 páginas são a porta de entrada multilíngue para começar rapidamente — a própria **UI interativa do Painel do EOS** oferece suporte a **14 idiomas** (incluindo RTL para árabe e hebraico) em **Configurações (Settings) → Idioma**.*
 
 > [!NOTE]
 > A versão em [inglês (`QUICKSTART.md`)](../../QUICKSTART.md) é a fonte canônica de referência; contribuições via PR de falantes nativos são bem-vindas.

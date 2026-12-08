@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 29467f54aaba4d25cb55d495c7a75ea63c41841d14bbb1ca32b3f9c91e927237 -->
+<!-- eos-i18n-source-sha256: 7177c7e6d44ad00cc18e81a7f0351b82e3adc54051685efb612e7d8ef3a177f8 -->
 
 # EOS — Epic Operating System
 
@@ -12,7 +12,10 @@
 *Acabe com a degradação de contexto, amnésia de agentes e colisões multiagente — sem bancos de dados, sem dependência de fornecedor e com barreiras mecânicas reais.*  
 [Início rápido](QUICKSTART.pt-BR.md) · [**Folha de referência da CLI**](#folha-de-referência-da-cli) · [**FAQ (43 P&R)**](../../docs/FAQ.md) · [**Manuais (26 Guias)**](../../docs/handbooks/README.md) · [Permissões de agentes](../../docs/AGENT_PERMISSIONS.md) · [Vocabulário](../../docs/VOCABULARY.md) · [Modelo de segurança](../../SECURITY.md) · [Verificação](../../docs/VERIFICATION.md)
 
-🌐 **Idiomas:** [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Português** · [Deutsch](README.de.md) · [Français](README.fr.md)
+> [!TIP]
+> **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 [日本語](README.ja.md) · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)
+>
+> *Estas 8 páginas são a porta de entrada multilíngue para começar rapidamente — a própria **UI interativa do Painel do EOS** oferece suporte a **14 idiomas** (incluindo RTL para árabe e hebraico) em **Configurações (Settings) → Idioma**.*
 
 > [!NOTE]
 > A versão em [inglês (`README.md`)](../../README.md) é a fonte canônica de referência; contribuições via PR de falantes nativos são bem-vindas.
@@ -26,6 +29,7 @@
 > - **Ponte Seletiva de Conjuntos de Trabalho para Trackers e CRM ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Sincronize fatias ativas filtradas do **Jira, Linear, Trello, Notion, Salesforce, HubSpot e trackers JSON personalizados** em cartões enxutos do EOS isolados contra injeção de prompt e envie recibos compactos de verificação de volta — sem espelhamento de banco de dados, sem chamadas de rede dentro do EOS, com limites rígidos de lote e proteção de PII fail-closed ([Manual de Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 > - **Segurança contra Bifurcação de Conversa e Detecção de Travamento em Loops de Retentativa ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** O cercamento mecânico de sessão impede que chats bifurcados de IDE/CLI colidam com o cartão ativo do chat pai ou o liberem, enquanto a inspeção limitada de transcrições locais captura agentes presos em loops de falha na retentativa de ferramentas mesmo quando o processo ainda está vivo ([Manual de Metaswarm Local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 > - **3 novos módulos de prova em Lean 4 e catraca permanente de UI em todos os idiomas ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** A verificação formal expande para **14 módulos Lean 4 (`107` teoremas públicos sem `sorry`)**, combinada com verificações dinâmicas de tradução da UI do Painel em todos os 14 idiomas e em quaisquer idiomas futuros ([Manual de Verificação Formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
+> - **Plugins de Marketplace para 6 ecossistemas e envio automático de diretivas ao vivo ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Manifestos de plugin e registro do EOS prontos para instalar em **Antigravity** (com um hook automático `PreInvocation` de envio de diretivas ao vivo do quadro), **Claude Code**, **Cursor / Grok Build**, **OpenAI Codex / `skills.sh`**, **Nous Research Hermes** e o **Registro Oficial de MCP** ([Manual de Plugins de IDE e Ponte GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 >
 > **Destaques recentes:**
 > - **Documentação principal em 8 idiomas e atualizador de plugins multi-IDE ([`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)):** Leia `README.md` e `QUICKSTART.md` em **8 idiomas** pelo seletor acima com checagens automáticas de sincronização SHA-256, além de detecção de obsolescência de plugins multi-IDE no Antigravity, Claude Code, Cursor e Codex (`scripts/install_plugin.py --target all --upgrade`).
@@ -188,7 +192,8 @@ O EOS possui três camadas separadas e sem sobreposição — portanto instalar 
 | **2. CLI Global Confiável** | `~/.eos/trusted/` & `~/.eos/bin/eos` | Painel de Portfólio Multi-Repositório, verificação zero-trust de repos externos e o binário ao vivo do servidor MCP | `scripts/install_global.py --upgrade` |
 | **3. Plugin oficial de IDE** *(opcional, recomendado)* | `~/.gemini/config/plugins/eos/` (ou `~/.claude/`, `~/.cursor/`, `~/.codex/`) | Registra automaticamente o servidor **Chief of Staff MCP** de 27 ferramentas em todos os workspaces, adiciona a **skill `eos-workflow`** sob demanda (zero inchaço de contexto sempre ativo) e adiciona uma regra-ponteiro de 8 linhas | `scripts/install_plugin.py --target all --upgrade` *(ou adicione `--upgrade-plugins` ao `install_global.py`)* |
 
-- **Por que instalar o plugin se você já instala o EOS por repositório?** A instalação no repositório fornece aos agentes os arquivos locais `eos/` dentro daquele projeto; o plugin conecta automaticamente `~/.eos/bin/eos mcp serve --profile cos` no **Antigravity, Claude Code, Cursor (Grok Build) ou Codex** em *todos* os seus repositórios e carrega checklists detalhados do EOS sob demanda em vez de consumir o orçamento de regras globais sempre ativas.
+- **Por que instalar o plugin se você já instala o EOS por repositório?** A instalação no repositório fornece aos agentes os arquivos locais `eos/` dentro daquele projeto; o plugin conecta automaticamente `~/.eos/bin/eos mcp serve --profile cos` no **Antigravity, Claude Code, Cursor (Grok Build), Codex ou Hermes** em *todos* os seus repositórios, envia automaticamente diretivas não lidas do quadro no Antigravity antes de cada turno e carrega checklists detalhados do EOS sob demanda em vez de consumir o orçamento de regras globais sempre ativas.
+- **Suporte a marketplaces e registros de 6 ecossistemas:** Ao lado do instalador local (`scripts/install_plugin.py`), o EOS fornece manifestos nativos para **Antigravity**, **Claude Code** (`/plugin marketplace add novaspivack/eos`), **Cursor / Grok Build** ([.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`** (`npx skills add novaspivack/eos`), **Nous Research Hermes** ([plugins/hermes-eos/README.md](../../plugins/hermes-eos/README.md)) e o **Registro Oficial de MCP** ([server.json](../../server.json)).
 - **E se você atualizar o repositório ou a CLI global antes de atualizar o plugin?** Nada quebra — a configuração MCP do plugin executa `~/.eos/bin/eos` ao vivo e sua regra-ponteiro de 8 linhas delega diretamente para o `eos/EOS_AGENT_RULES.md` de cada repositório. Apenas a cópia opcional da skill `eos-workflow` pode ficar defasada, e o **`DOC-10`** no `epic.py doctor` (além de `install_global.py --upgrade`) alerta você automaticamente nas quatro IDEs quando houver uma atualização disponível ([Manual de Plugins de IDE e Ponte GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 
 ```sh
