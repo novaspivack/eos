@@ -4,9 +4,9 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-- **All roadmap epics complete (`18/18`).** Ready for next roadmap planning or community-driven enhancements (see `specs/DEFERRED/EPIC_002_IDE/` for parked horizon ideas `IDE-04`..`IDE-08`).
+- **`specs/EPIC_019_TRK`** ([019_000_TRK_MASTER_ORCHESTRATION.md](EPIC_019_TRK/019_000_TRK_MASTER_ORCHESTRATION.md), 0/6 done) — *EOS `v1.3.0`: Selective Working-Set Tracker & CRM Bridge (`modules/trackers/`: Jira, Linear, Trello, Notion, Salesforce, Generic JSON with hard `--limit` caps, `<= 4 KB` thin-card projection, `<untrusted_external>` fencing, and fail-closed PII guards), Conversation Forking Safety (`Antigravity v2.39.0` `/fork` — mechanical `session_id` fencing `ForkedSessionError` + Fork-Aware rules), 2 new zero-`sorry` Lean 4 proof modules (`13` total), 26th handbook, and 8-language front-door `docs/i18n/` sync*.
 
-**Next authorized action:** None pending — `EOS v1.2.1` (`EPIC_018_DOC`, 9/9 done) verified and shipped.
+**Next authorized action:** Execute `EPIC_019_TRK` (`S1-01`, `S1-02` → `S2-01`, `S2-02` → `S3-01` → `S3-02`) via `/swarm` and ship `EOS v1.3.0`.
 
 **Shipped Baseline:** **EOS `v1.2.1`** (`18/18` roadmap epics complete, **8-language front-door docs** `README.md` + `QUICKSTART.md` in English + 7 top global developer languages under `docs/i18n/` with CI-enforced SHA-256 sync + BiDi/link/anchor/CLI ratchets, **Multi-IDE Plugin Staleness Detection (`DOC-10`)** + 1-command `--target all --upgrade` / `--upgrade-plugins` across Antigravity/Claude/Cursor/Codex, formally verified with **11 Lean 4 modules / 86 public `decide` theorems**, **4 TLA+ models / 8 Fixed+Buggy configs**, Universal Signed Outbound Webhooks & zero-port `repository_dispatch` Intake, `6` optional domain modules including `github_bridge`, 14-language Dashboard UI + RTL + Multi-Monitor Pop-Out Tabs, Direct-to-Live-Swarm Messaging, **25 handbooks**, `40` FAQs, `CLA.md` dual-licensing, and `796` passing pytest tests).
 

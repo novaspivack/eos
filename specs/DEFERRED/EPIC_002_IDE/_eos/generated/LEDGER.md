@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 6 | 0 | 5 | 11 |
-| **Total** | **0** | **0** | **0** | **0** | **6** | **0** | **5** | **11** |
+| IDE | 0 | 0 | 0 | 0 | 4 | 0 | 7 | 11 |
+| **Total** | **0** | **0** | **0** | **0** | **4** | **0** | **7** | **11** |
 
 ## Spec coverage
 
@@ -30,5 +30,5 @@ _No card cites a spec yet._
 | [IDE-07](../work/IDE-07.md) | Direct-to-Live-Swarm Messaging Rule (Never Ask Humans to Paste Into Running Chats) | moved | — | — | — | — | — |
 | [IDE-08](../work/IDE-08.md) | EOS Cloud & Enterprise Commercial Edition (Hosted Control Plane, Org Governance, Compliance Audit Packs, AI FinOps & Managed Connectors) | deferred | — | — | — | — | — |
 | [IDE-09](../work/IDE-09.md) | Multi-Language Front-Door Docs (README + QUICKSTART in Top Global Developer Languages with SHA-256 Sync Guard) | moved | coordinator | — | — | — | — |
-| [IDE-10](../work/IDE-10.md) | Selective Working-Set Tracker & CRM Bridge (Jira, Linear, Trello, Notion, Salesforce, Generic JSON) with Hard Caps & PII Guard | deferred | — | — | — | — | — |
-| [IDE-11](../work/IDE-11.md) | Conversation Forking Safety (Antigravity v2.39.0 /fork): session_id Fencing on Claim/Release & Forked-Worktree Rules | deferred | — | — | — | — | — |
+| [IDE-10](../work/IDE-10.md) | Selective Working-Set Tracker & CRM Bridge (Jira, Linear, Trello, Notion, Salesforce, Generic JSON) with Hard Caps & PII Guard | moved | — | — | — | — | — |
+| [IDE-11](../work/IDE-11.md) | Conversation Forking Safety (Antigravity v2.39.0 /fork): session_id Fencing on Claim/Release & Forked-Worktree Rules | moved | — | — | — | — | — |

@@ -4,7 +4,8 @@ title: "Selective Working-Set Tracker & CRM Bridge (Jira, Linear, Trello, Notion
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_019_TRK/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -49,6 +50,7 @@ Allow EOS teams to pull a **small, explicitly filtered active Working Set** of e
 ## History
 
 - 2026-12-08 08:39 ET — created (deferred) as a `v1.2.2` / `v1.3.0` candidate per owner request.
+- 2026-12-08 09:03 ET — status deferred → moved. Promoted into EPIC_019_TRK/S1-01 for EOS v1.3.0 release
 
 ## Remaining
 

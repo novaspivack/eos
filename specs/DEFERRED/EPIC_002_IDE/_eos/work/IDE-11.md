@@ -4,7 +4,8 @@ title: "Conversation Forking Safety (Antigravity v2.39.0 /fork): session_id Fenc
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_019_TRK/S1-02"
 owner: null
 depends_on: []
 decisions: []
@@ -47,6 +48,7 @@ Protect EOS repositories against split-brain collisions when developers use **Co
 ## History
 
 - 2026-12-08 08:39 ET — created (deferred) as a `v1.2.2` / `v1.3.0` candidate per owner request.
+- 2026-12-08 09:04 ET — status deferred → moved. Promoted into EPIC_019_TRK/S1-02 for EOS v1.3.0 release
 
 ## Remaining
 
