@@ -63,7 +63,14 @@ def test_atomic_claim_and_release_guards(tmp_path):
         epic.release_card(ep, "S1-01", status="done", agent="codex-1", note="Wrong owner")
 
     # 5. Antigravity releases its own card cleanly -> status done & agent cleared
-    epic.release_card(ep, "S1-01", status="done", agent="antigravity-worker-1", note="Tests green")
+    epic.release_card(
+        ep,
+        "S1-01",
+        status="done",
+        agent="antigravity-worker-1",
+        session_id="ag-conv-1001",
+        note="Tests green",
+    )
     cards, _ = epic.load_cards(ep)
     assert cards["S1-01"].status == "done"
     assert cards["S1-01"].opt("agent") is None

@@ -378,7 +378,7 @@ def test_agent_rules_and_handbook_contain_direct_messaging_and_orchestrator_rule
 
     # Verify handbook TOC anchors resolve to real headings
     toc_anchors = re.findall(r"^\d+\.\s+\[[^\]]+\]\(#([a-z0-9_-]+)\)", handbook, re.MULTILINE)
-    assert len(toc_anchors) == 10
+    assert len(toc_anchors) >= 12
     heading_slugs = set()
     for line in handbook.splitlines():
         if line.startswith("## "):

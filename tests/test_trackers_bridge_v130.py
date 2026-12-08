@@ -39,19 +39,19 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
 MODULES_TRK = ROOT / "modules" / "trackers"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-if str(MODULES_TRK) not in sys.path:
-    sys.path.insert(0, str(MODULES_TRK))
 
 import check_eos_invariants as invariants_mod  # noqa: E402
 import eos_security  # noqa: E402
 import eos_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import hooks as trk_hooks  # noqa: E402
-import bridge as trk_bridge  # noqa: E402
+from modules.trackers import bridge as trk_bridge  # noqa: E402
+from modules.trackers import hooks as trk_hooks  # noqa: E402
 import install as installer  # noqa: E402
 
 
