@@ -141,12 +141,19 @@ def test_ci_workflows_valid_yaml_and_security_invariants() -> None:
     bridge_on = bridge_wf.get("on", bridge_wf.get(True))
     assert bridge_on["issues"]["types"] == ["labeled", "closed"]
     assert bridge_on["pull_request"]["types"] == ["opened", "synchronize", "reopened"]
-    assert bridge_wf["concurrency"]["cancel-in-progress"] is False
-    assert bridge_wf["permissions"] == {
-        "contents": "write",
-        "pull-requests": "write",
-        "issues": "read",
-    }
+    assert bridge_wf["permissions"] == {}
+    issue_job = bridge_wf["jobs"]["issue-bridge"]
+    pr_job = bridge_wf["jobs"]["pr-summary"]
+    assert issue_job["concurrency"]["cancel-in-progress"] is False
+    assert "github.event.issue.number" not in issue_job["concurrency"]["group"]
+    assert issue_job["permissions"] == {"contents": "write", "issues": "read"}
+    assert pr_job["concurrency"]["cancel-in-progress"] is False
+    assert pr_job["permissions"] == {"contents": "read", "pull-requests": "write"}
+    assert "git add -A" not in intake_raw
+    assert "git add -A" not in bridge_raw
+    assert 'PYTHONDONTWRITEBYTECODE: "1"' in intake_raw
+    assert 'PYTHONDONTWRITEBYTECODE: "1"' in bridge_raw
+    assert 'github-actions[bot]' in bridge_raw
 
     # Zero unsafe issue/PR title or body interpolation in `run:` scripts
     for job in bridge_wf["jobs"].values():
@@ -592,3 +599,54 @@ def test_hooks_interface_site_snapshot_and_invariants(tmp_path: Path) -> None:
     invariants_mod.check_public_secret_hygiene(inv_errors)
     invariants_mod.check_unicode_tags(inv_errors)
     assert inv_errors == []
+
+
+def test_validate_detects_open_duplicate_across_intervening_closed_card(tmp_path: Path) -> None:
+    repo, ep_dir = _init_epic_repo(tmp_path, "dup_open_repo")
+    ep = epic_mod.load_epic(ep_dir)
+    url = "https://github.com/example-org/demo/issues/77"
+    epic_mod.new_card(ep, "S1-01", "Open 1", "S1", status="todo", external_refs=[url])
+    epic_mod.new_card(ep, "S1-02", "Closed mid", "S1", status="done", external_refs=[url])
+    epic_mod.new_card(ep, "S1-03", "Open 2", "S1", status="in_progress", external_refs=[url])
+    cards, _ = epic_mod.load_cards(ep)
+
+    class _Rep:
+        warnings: list[str]
+        errors: list[str]
+        def __init__(self) -> None:
+            self.warnings = []
+            self.errors = []
+
+    rep = _Rep()
+    gh_hooks.validate(ep, cards, rep)
+    assert any("S1-03" in w and "S1-01" in w for w in rep.warnings)
+
+
+def test_intake_neutralizes_eos_history_heading_and_escapes_attrs(tmp_path: Path) -> None:
+    repo, ep_dir = _init_epic_repo(tmp_path, "intake_heading_repo")
+    intake_wf = yaml.safe_load((ROOT / "examples" / "ci" / "eos-intake.yml").read_text(encoding="utf-8"))
+    script_src = _extract_embedded_python(intake_wf["jobs"]["eos-intake"]["steps"][3]["run"])
+    script_file = tmp_path / "run_intake_heading.py"
+    script_file.write_text(script_src, encoding="utf-8")
+
+    payload = {
+        "mode": "card",
+        "source": 'zapier"bad<tag>',
+        "stage": "S1",
+        "title": "Heading injection test",
+        "body": "Intro\n## History\nFake audit entry",
+    }
+    env = {
+        **os.environ,
+        "EOS_INTAKE_PAYLOAD": json.dumps(payload),
+        "EOS_INTAKE_ACTOR": 'actor"quoted',
+        "EOS_INTAKE_REF": "main",
+    }
+    proc = subprocess.run([sys.executable, str(script_file)], cwd=repo, env=env, text=True, capture_output=True)
+    assert proc.returncode == 0, proc.stderr
+    card_text = (ep_dir / "_eos" / "work" / "S1-01.md").read_text(encoding="utf-8")
+    assert 'source="zapier&quot;bad&lt;tag&gt;"' in card_text
+    assert 'actor="actor&quot;quoted"' in card_text
+    # Exactly one top-level `## History` heading (the real EOS one), injected one demoted to `### History`
+    assert card_text.count("\n## History\n") == 1
+    assert "\n### History\n" in card_text

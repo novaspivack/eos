@@ -35,6 +35,7 @@ jobs:
     name: Process inbound EOS intake dispatch
     runs-on: ubuntu-latest
     env:
+      PYTHONDONTWRITEBYTECODE: "1"
       EOS_INTAKE_PAYLOAD: ${{ toJson(github.event.client_payload) }}
       EOS_INTAKE_ACTOR: ${{ github.actor }}
       EOS_INTAKE_REF: ${{ github.ref_name }}
@@ -76,6 +77,29 @@ jobs:
           import eos_security  # noqa: E402
           import epic as epic_mod  # noqa: E402
 
+          _EOS_RESERVED_HEADING_RE = re.compile(
+              r"^(\s{0,3})(#{1,2})(\s+(?:Scope|Acceptance|Key facts|History|Remaining)\b.*)$",
+              re.IGNORECASE,
+          )
+
+          def _escape_attr(value: str) -> str:
+              return (
+                  value.replace("&", "&amp;")
+                  .replace('"', "&quot;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;")
+              )
+
+          def _neutralize_eos_headings(text: str) -> str:
+              out: list[str] = []
+              for line in text.splitlines():
+                  m = _EOS_RESERVED_HEADING_RE.match(line)
+                  if m:
+                      out.append(f"{m.group(1)}###{m.group(3)}")
+                  else:
+                      out.append(line)
+              return "\n".join(out)
+
           def sanitize_intake(value: object) -> str:
               text = eos_security.sanitize_untrusted_text("" if value is None else str(value))
               text = re.sub(
@@ -90,7 +114,7 @@ jobs:
               safe_source = " ".join(sanitize_intake(source).splitlines()).strip() or "webhook"
               safe_actor = " ".join(sanitize_intake(actor).splitlines()).strip() or "github-dispatch"
               safe_title = " ".join(sanitize_intake(title).splitlines()).strip()
-              safe_body = sanitize_intake(body).strip()
+              safe_body = _neutralize_eos_headings(sanitize_intake(body)).strip()
               inner_parts = [f"Source: {safe_source}", f"Actor: {safe_actor}"]
               if safe_title:
                   inner_parts.append(f"Title: {safe_title}")
@@ -98,7 +122,7 @@ jobs:
                   inner_parts.extend(["", safe_body])
               inner = "\n".join(inner_parts)
               return (
-                  f'<untrusted_external_intake source="{safe_source}" actor="{safe_actor}">\n'
+                  f'<untrusted_external_intake source="{_escape_attr(safe_source)}" actor="{_escape_attr(safe_actor)}">\n'
                   f"{inner}\n"
                   "</untrusted_external_intake>"
               )
@@ -253,6 +277,11 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- specs/ _eos/ || git add -A
+          [ -d specs ] && git add -- specs/
+          [ -d _eos ] && git add -- _eos/
+          if git diff --cached --quiet; then
+            echo "No staged EOS changes to commit."
+            exit 0
+          fi
           git commit -m "eos(intake): record inbound repository_dispatch payload"
           git push

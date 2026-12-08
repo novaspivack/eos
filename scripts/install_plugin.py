@@ -69,7 +69,7 @@ def _load_bundle_version(bundle_dir: Path) -> str:
 
 def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
+    if dest.exists() and not dest.is_symlink():
         try:
             os.chmod(dest, stat.S_IRUSR | stat.S_IWUSR)
         except OSError:

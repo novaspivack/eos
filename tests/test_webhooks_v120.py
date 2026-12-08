@@ -733,3 +733,48 @@ targets:
             raise_on_error=True,
             opener=_FailingOpener(),
         )
+
+
+def test_dispatch_failsafe_on_symlink_log_and_non_json_metadata(tmp_path: Path) -> None:
+    repo = tmp_path / "repo_failsafe"
+    repo.mkdir()
+    cfg_dir = repo / ".eos-local"
+    cfg_dir.mkdir()
+    (cfg_dir / "webhooks.yaml").write_text(
+        """
+schema_version: 1
+enabled: true
+targets:
+  - id: zapier-hook
+    url: https://hooks.zapier.com/hooks/catch/999/secret/
+    format: zapier
+    events: [custom]
+""".lstrip(),
+        encoding="utf-8",
+    )
+    # Symlinked webhook_log.jsonl must NOT leak WebhookDeliveryError when raise_on_error=False
+    outside = tmp_path / "outside.log"
+    outside.write_text("", encoding="utf-8")
+    (cfg_dir / "webhook_log.jsonl").symlink_to(outside)
+
+    res = eos_webhooks.dispatch_event(
+        repo,
+        "custom",
+        summary="Non-JSON metadata & symlinked log",
+        metadata={"path_obj": Path("/tmp/sample"), "tags_set": {"a", "b"}},
+        dry_run=True,
+        raise_on_error=False,
+    )
+    assert res["ok"] is True
+    assert res["dispatched"] == 1
+    assert outside.read_text(encoding="utf-8") == ""
+
+    # With raise_on_error=True, symlinked log raises WebhookDeliveryError
+    with pytest.raises(eos_webhooks.WebhookDeliveryError):
+        eos_webhooks.dispatch_event(
+            repo,
+            "custom",
+            summary="Symlinked log strict",
+            dry_run=True,
+            raise_on_error=True,
+        )

@@ -172,7 +172,7 @@ def assert_local_only_config_path(
 ) -> Path:
     """Verify ``config_path`` is strictly local-only (not tracked, not in tracked repo dirs)."""
     expanded = Path(config_path).expanduser()
-    if expanded.is_symlink():
+    if expanded.is_symlink() or expanded.parent.is_symlink():
         raise WebhookConfigError(f"Refusing symlinked webhook config path: {config_path}")
     resolved = expanded.resolve()
 
@@ -631,7 +631,7 @@ def format_payload(fmt: str, payload_dict: dict[str, Any]) -> dict[str, Any]:
             "actor": str(actor or ""),
             "summary": summary,
             "timestamp": timestamp,
-            "metadata_json": json.dumps(metadata, sort_keys=True, ensure_ascii=False),
+            "metadata_json": json.dumps(metadata, sort_keys=True, ensure_ascii=False, default=str),
         }
 
     scope_parts = [p for p in (repo_id or "eos", str(epic) if epic else "", str(card) if card else "") if p]
@@ -900,23 +900,29 @@ def dispatch_event(
         secret_val = os.environ.get(secret_env, "") if secret_env else ""
         signed = bool(secret_val)
 
-        formatted_payload = format_payload(fmt, base_payload)
-        body_bytes = json.dumps(formatted_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-
-        headers: dict[str, str] = {
-            "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "EOS-Webhooks/1.2.0",
-            "X-EOS-Event": clean_event,
-        }
-        if signed:
-            headers["X-EOS-Signature-256"] = sign_payload(body_bytes, secret_val)
-
+        formatted_payload: dict[str, Any] | None = None
         status_label = "dry_run" if dry_run else "ok"
         http_status: int | None = None
         error_msg: str | None = None
         ok = True
 
         try:
+            formatted_payload = format_payload(fmt, base_payload)
+            body_bytes = json.dumps(
+                formatted_payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                default=str,
+            ).encode("utf-8")
+
+            headers: dict[str, str] = {
+                "Content-Type": "application/json; charset=utf-8",
+                "User-Agent": "EOS-Webhooks/1.2.0",
+                "X-EOS-Event": clean_event,
+            }
+            if signed:
+                headers["X-EOS-Signature-256"] = sign_payload(body_bytes, secret_val)
+
             validate_webhook_url(
                 raw_url,
                 allow_private=allow_private,
@@ -944,7 +950,7 @@ def dispatch_event(
             error_msg = _sanitize_error_message(exc, raw_url, redacted_url)
             if first_error is None:
                 first_error = WebhookDeliveryError(f"Webhook {tid!r} HTTP {http_status}: {error_msg}")
-        except (WebhookError, urllib.error.URLError, OSError, ValueError) as exc:
+        except (WebhookError, urllib.error.URLError, OSError, ValueError, TypeError) as exc:
             ok = False
             status_label = "error"
             error_msg = _sanitize_error_message(exc, raw_url, redacted_url)
@@ -983,7 +989,7 @@ def dispatch_event(
 
     try:
         _append_delivery_log(repo_root, log_entries)
-    except OSError as exc:
+    except (OSError, WebhookError) as exc:
         if raise_on_error and first_error is None:
             raise WebhookDeliveryError(f"Failed to append webhook log: {exc}") from exc
 

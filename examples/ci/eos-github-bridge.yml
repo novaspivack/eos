@@ -20,9 +20,12 @@
 #     comment keyed by `<!-- eos-pr-summary -->`.
 #
 # Security & Concurrency Invariants:
-# - Serialized `concurrency` (`cancel-in-progress: false`) prevents concurrent
-#   issue-import writes from dropping or colliding.
-# - Least-privilege `permissions`: `contents: write`, `pull-requests: write`, `issues: read`.
+# - Job-scoped serialized `concurrency` (`cancel-in-progress: false`):
+#   `issue-bridge` serializes per branch so concurrent issue labels never race
+#   on next card ID allocation or `git push`; `pr-summary` serializes per PR.
+# - Strict least-privilege `permissions`: top-level `permissions: {}`;
+#   `issue-bridge` gets only `contents: write` + `issues: read`; `pr-summary`
+#   gets only `contents: read` + `pull-requests: write` (never `contents: write`).
 # - Event payloads are passed strictly via `env:` (`toJson(...)`), never via
 #   inline `github.event.issue.title` or `github.event.issue.body`
 #   shell interpolation.
@@ -34,21 +37,21 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-concurrency:
-  group: eos-github-bridge-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
-
-permissions:
-  contents: write
-  pull-requests: write
-  issues: read
+permissions: {}
 
 jobs:
   issue-bridge:
     name: Sync labeled/closed GitHub issue with EOS
     if: github.event_name == 'issues'
     runs-on: ubuntu-latest
+    concurrency:
+      group: eos-github-bridge-issues-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: read
     env:
+      PYTHONDONTWRITEBYTECODE: "1"
       GH_EVENT_ACTION: ${{ github.event.action }}
       GH_ISSUE_JSON: ${{ toJson(github.event.issue) }}
       GH_LABEL_NAME: ${{ github.event.label.name }}
@@ -156,7 +159,12 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- specs/ _eos/ || git add -A
+          [ -d specs ] && git add -- specs/
+          [ -d _eos ] && git add -- _eos/
+          if git diff --cached --quiet; then
+            echo "No staged EOS changes to commit."
+            exit 0
+          fi
           git commit -m "eos(github-bridge): import linked GitHub issue"
           git push
 
@@ -164,7 +172,14 @@ jobs:
     name: Post or update EOS card verification summary on PR
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    concurrency:
+      group: eos-github-bridge-pr-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
     env:
+      PYTHONDONTWRITEBYTECODE: "1"
       GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
       GH_REPOSITORY: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -271,7 +286,10 @@ jobs:
           with urllib.request.urlopen(list_req, timeout=15) as resp:
               comments = json.loads(resp.read().decode("utf-8"))
               for c in comments:
-                  if marker in str(c.get("body") or ""):
+                  if (
+                      (c.get("user") or {}).get("login") == "github-actions[bot]"
+                      and marker in str(c.get("body") or "")
+                  ):
                       existing_id = c.get("id")
                       break
 
