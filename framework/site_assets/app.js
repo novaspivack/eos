@@ -24,6 +24,313 @@
     chat_api: null,
   };
 
+  // --- Zero-Dependency Frontend i18n Runtime ---
+  const _DEFAULT_I18N_META = [
+    { code: "en", nativeName: "English", englishName: "English", direction: "ltr", bcp47: "en-US" },
+    { code: "es", nativeName: "Español", englishName: "Spanish", direction: "ltr", bcp47: "es" },
+    { code: "fr", nativeName: "Français", englishName: "French", direction: "ltr", bcp47: "fr" },
+    { code: "de", nativeName: "Deutsch", englishName: "German", direction: "ltr", bcp47: "de" },
+    { code: "pt", nativeName: "Português", englishName: "Portuguese", direction: "ltr", bcp47: "pt" },
+    { code: "ja", nativeName: "日本語", englishName: "Japanese", direction: "ltr", bcp47: "ja" },
+    { code: "zh", nativeName: "简体中文", englishName: "Chinese (Simplified)", direction: "ltr", bcp47: "zh-Hans" },
+    { code: "zh-TW", nativeName: "繁體中文", englishName: "Chinese (Traditional)", direction: "ltr", bcp47: "zh-Hant" },
+    { code: "ar", nativeName: "العربية", englishName: "Arabic", direction: "rtl", bcp47: "ar" },
+    { code: "ko", nativeName: "한국어", englishName: "Korean", direction: "ltr", bcp47: "ko" },
+    { code: "hi", nativeName: "हिन्दी", englishName: "Hindi", direction: "ltr", bcp47: "hi" },
+    { code: "it", nativeName: "Italiano", englishName: "Italian", direction: "ltr", bcp47: "it" },
+    { code: "nl", nativeName: "Nederlands", englishName: "Dutch", direction: "ltr", bcp47: "nl" },
+    { code: "he", nativeName: "עברית", englishName: "Hebrew", direction: "rtl", bcp47: "he" },
+  ];
+
+  const _EN_VM_FALLBACK = {
+    "audit.rule_health": "Rule Health",
+    "board.applications": "Community Applications Queue",
+    "board.intent_action": "Decision / Reply Needed",
+    "board.intent_fyi": "FYI · No Action Needed",
+    "board.sentinels": "Overnight Chaining Sentinels",
+    "export.md_heading": "EOS Dashboard Export — {tab}",
+    "kanban.delete_empty_confirm": "Delete empty custom stream {stream}?",
+    "kanban.default_stream_hide_hint": "Default stream — use Hide instead",
+    "kanban.drag_disabled_virtual": "Priority drag disabled in virtual Recently Added lane — drag inside an epic/stream column",
+    "kanban.recently_added": "Recently Added",
+    "kanban.virtual_col_hide_hint": "Virtual column — use Hide instead",
+    "modules.active_btn_prefix": "Module: {label} ▾",
+    "modules.experiments": "Experiments",
+    "modules.lean": "Lean 4 Proofs",
+    "modules.ops": "Ops & Runbooks",
+    "modules.releases": "Releases",
+    "modules.theory": "Theory & Reasoning",
+    "modules.theory.relation_warnings": "Relation warnings ({count})",
+    "overview.awaiting_prefix": "Awaiting {who}",
+    "palette.action_audit": "Audit & Rules (Rule Health)",
+    "palette.action_dag_map": "Graphs: Dependency DAG — All Epics Bird's-Eye Map",
+    "palette.action_kg": "Graphs: Knowledge Graph",
+    "palette.action_portfolio": "Open Multi-Repo Portfolio Drawer",
+    "palette.module_prefix": "Module",
+    "progress_map.unscheduled_lane": "Unscheduled (no timestamps) — {count} {unit}",
+    "tabs.modules": "Modules ▾",
+    "trust.skew_hint_title": "Common benign cause:",
+  };
+
+  let _currentLocale = "en";
+  let _i18nSetSeq = 0;
+  const _i18nCatalogs = new Map();
+
+  function getLocalesMeta() {
+    const raw = _HAS_WINDOW && Array.isArray(window.__EOS_I18N_META__) && window.__EOS_I18N_META__.length
+      ? window.__EOS_I18N_META__
+      : _DEFAULT_I18N_META;
+    return raw.filter((item) => item && typeof item.code === "string" && item.code);
+  }
+
+  function _tryNormalizeLocale(raw) {
+    if (raw == null) return null;
+    const s = String(raw).trim().replace(/_/g, "-").toLowerCase();
+    if (!s) return null;
+    const parts = s.split("-").filter(Boolean);
+    if (!parts.length) return null;
+    const metaList = getLocalesMeta();
+    const byLower = new Map(metaList.map((m) => [m.code.toLowerCase(), m.code]));
+    if (parts[0] === "zh") {
+      for (let i = 1; i < parts.length; i += 1) {
+        if (parts[i] === "tw" || parts[i] === "hk" || parts[i] === "mo" || parts[i] === "hant") {
+          return byLower.get("zh-tw") || "zh-TW";
+        }
+      }
+      return byLower.get("zh") || "zh";
+    }
+    let base = parts[0];
+    if (base === "iw") base = "he";
+    if (base === "in") base = "hi";
+    return byLower.get(base) || null;
+  }
+
+  function normalizeLocale(raw) {
+    return _tryNormalizeLocale(raw) || "en";
+  }
+
+  function detectBrowserLocale() {
+    try {
+      if (typeof navigator !== "undefined" && navigator) {
+        const langs = Array.isArray(navigator.languages) && navigator.languages.length
+          ? navigator.languages
+          : navigator.language
+          ? [navigator.language]
+          : [];
+        for (let i = 0; i < langs.length; i += 1) {
+          const hit = _tryNormalizeLocale(langs[i]);
+          if (hit) return hit;
+        }
+      }
+    } catch (_err) {}
+    return "en";
+  }
+
+  function getLocaleMeta(code) {
+    const target = normalizeLocale(code == null ? _currentLocale : code);
+    const list = getLocalesMeta();
+    return list.find((m) => m.code === target) || list.find((m) => m.code === "en") || _DEFAULT_I18N_META[0];
+  }
+
+  function getCurrentLocale() {
+    return _currentLocale;
+  }
+
+  function t(key, vars) {
+    const k = String(key == null ? "" : key);
+    if (!k) return "";
+    let template = null;
+    if (_currentLocale !== "en") {
+      const activeCat = _i18nCatalogs.get(_currentLocale);
+      if (activeCat && Object.prototype.hasOwnProperty.call(activeCat, k) && typeof activeCat[k] === "string" && activeCat[k] !== "") {
+        template = activeCat[k];
+      }
+    }
+    if (template === null) {
+      const enWin = _HAS_WINDOW && window.__EOS_I18N_EN__ && typeof window.__EOS_I18N_EN__ === "object"
+        ? window.__EOS_I18N_EN__
+        : null;
+      if (enWin && Object.prototype.hasOwnProperty.call(enWin, k) && typeof enWin[k] === "string" && enWin[k] !== "") {
+        template = enWin[k];
+      } else {
+        const enCached = _i18nCatalogs.get("en");
+        if (enCached && Object.prototype.hasOwnProperty.call(enCached, k) && typeof enCached[k] === "string" && enCached[k] !== "") {
+          template = enCached[k];
+        } else if (Object.prototype.hasOwnProperty.call(_EN_VM_FALLBACK, k)) {
+          template = _EN_VM_FALLBACK[k];
+        }
+      }
+    }
+    if (template === null) template = k;
+    if (!vars || typeof vars !== "object") return template;
+    return String(template).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => {
+      if (Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== undefined && vars[name] !== null) {
+        return String(vars[name]);
+      }
+      return match;
+    });
+  }
+
+  function formatLocalizedNumber(n, opts) {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return String(n == null ? "" : n);
+    const meta = getLocaleMeta(_currentLocale);
+    try {
+      if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+        return new Intl.NumberFormat((meta && meta.bcp47) || "en-US", opts || undefined).format(num);
+      }
+    } catch (_err) {}
+    return String(num);
+  }
+
+  function formatLocalizedDate(dateOrIso, opts) {
+    if (dateOrIso == null || dateOrIso === "") return "";
+    let d;
+    if (dateOrIso instanceof Date) {
+      d = dateOrIso;
+    } else if (typeof dateOrIso === "number") {
+      d = new Date(dateOrIso);
+    } else {
+      const ms = typeof parseRecencyEpochMs === "function" ? parseRecencyEpochMs(dateOrIso) : 0;
+      d = ms ? new Date(ms) : new Date(String(dateOrIso));
+    }
+    if (!(d instanceof Date) || Number.isNaN(d.getTime())) {
+      return String(dateOrIso);
+    }
+    const meta = getLocaleMeta(_currentLocale);
+    try {
+      if (typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
+        return new Intl.DateTimeFormat((meta && meta.bcp47) || "en-US", opts || undefined).format(d);
+      }
+    } catch (_err) {}
+    return String(dateOrIso);
+  }
+
+  function applyStaticI18n(root) {
+    if (!_HAS_DOCUMENT) return;
+    const scope = root || document;
+    if (!scope || typeof scope.querySelectorAll !== "function") return;
+    scope.querySelectorAll("[data-i18n]").forEach((el) => {
+      const k = el.getAttribute("data-i18n");
+      if (k) el.textContent = t(k);
+    });
+    scope.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-placeholder");
+      if (k) {
+        const val = t(k);
+        el.placeholder = val;
+        if (typeof el.setAttribute === "function") el.setAttribute("placeholder", val);
+      }
+    });
+    scope.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-title");
+      if (k) el.title = t(k);
+    });
+    scope.querySelectorAll("[data-i18n-aria-label]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-aria-label");
+      if (k && typeof el.setAttribute === "function") el.setAttribute("aria-label", t(k));
+    });
+  }
+
+  async function loadLocaleCatalog(code) {
+    const norm = normalizeLocale(code);
+    const enCatalog = (_HAS_WINDOW && window.__EOS_I18N_EN__ && typeof window.__EOS_I18N_EN__ === "object")
+      ? window.__EOS_I18N_EN__
+      : (_i18nCatalogs.get("en") || {});
+    if (norm === "en") {
+      return enCatalog;
+    }
+    if (_i18nCatalogs.has(norm)) {
+      return _i18nCatalogs.get(norm);
+    }
+    const bundles = _HAS_WINDOW && window.__EOS_I18N_BUNDLES__ && typeof window.__EOS_I18N_BUNDLES__ === "object"
+      ? window.__EOS_I18N_BUNDLES__
+      : null;
+    if (bundles && bundles[norm] && typeof bundles[norm] === "object") {
+      _i18nCatalogs.set(norm, bundles[norm]);
+      return bundles[norm];
+    }
+    if (typeof fetch === "function") {
+      const baseApi = (RUNTIME && typeof RUNTIME.i18n_api === "string" && RUNTIME.i18n_api)
+        ? RUNTIME.i18n_api.replace(/\/+$/, "")
+        : "/api/i18n";
+      const url = `${baseApi}/${encodeURIComponent(norm)}.json`;
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (res && res.ok) {
+          const data = await res.json();
+          if (data && typeof data === "object" && !Array.isArray(data)) {
+            _i18nCatalogs.set(norm, data);
+            return data;
+          }
+        }
+      } catch (_err) {}
+    }
+    return enCatalog;
+  }
+
+  function _applyDocumentLocaleAttrs(meta) {
+    if (!_HAS_DOCUMENT || !document.documentElement || !meta) return;
+    document.documentElement.lang = meta.bcp47 || meta.code || "en-US";
+    document.documentElement.dir = meta.direction === "rtl" ? "rtl" : "ltr";
+    if (typeof document.documentElement.setAttribute === "function") {
+      document.documentElement.setAttribute("lang", document.documentElement.lang);
+      document.documentElement.setAttribute("dir", document.documentElement.dir);
+    }
+  }
+
+  async function setLocale(code, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const norm = normalizeLocale(code);
+    const seq = ++_i18nSetSeq;
+    await loadLocaleCatalog(norm);
+    if (seq !== _i18nSetSeq) return _currentLocale;
+    _currentLocale = norm;
+    const meta = getLocaleMeta(norm);
+    if (options.persist !== false) {
+      try {
+        localStorage.setItem("eos-ui-locale", norm);
+      } catch (_err) {}
+    }
+    _applyDocumentLocaleAttrs(meta);
+    if (_HAS_DOCUMENT) {
+      const repoName = (SNAP && SNAP.meta && SNAP.meta.repo_name) || t("topbar.brand_title");
+      document.title = `${repoName} — ${t("topbar.brand_title")}`;
+      if (!options.skipRender) {
+        applyStaticI18n();
+        if (typeof updateHeader === "function") updateHeader();
+        if (typeof renderActiveTab === "function") renderActiveTab();
+        if (state && state.chatOpen && typeof renderChat === "function") renderChat();
+        const inspDlg = document.getElementById("inspectorDialog");
+        if (inspDlg && inspDlg.open) {
+          if (state.activeInspectorUid === "__settings__" && typeof openSettingsModal === "function") {
+            await openSettingsModal({ preserveOpen: true });
+          } else if (state.activeInspectorUid && typeof openItemInspector === "function") {
+            openItemInspector(state.activeInspectorUid);
+          }
+        }
+      }
+    }
+    return norm;
+  }
+
+  const __EOS_I18N_API__ = {
+    normalizeLocale,
+    detectBrowserLocale,
+    getLocalesMeta,
+    getLocaleMeta,
+    getCurrentLocale,
+    t,
+    formatLocalizedNumber,
+    formatLocalizedDate,
+    applyStaticI18n,
+    loadLocaleCatalog,
+    setLocale,
+  };
+  if (_HAS_WINDOW) {
+    window.__EOS_I18N_API__ = __EOS_I18N_API__;
+  }
+
   const state = {
     tab: "overview",
     globalQuery: "",
@@ -371,17 +678,17 @@
       try {
         const { res, data } = await apiPostJson(RUNTIME.board_ack_api, payload);
         if (!res.ok) {
-          if (!options.silent) showToast(data.message || "Failed to mark message read.", "error");
+          if (!options.silent) showToast(data.message || t("board.mark_read_failed"), "error");
           return false;
         }
         if (data.board) SNAP.board = data.board;
         rebuildSnapIndex(SNAP);
         updateHeader();
         if (!options.skipRender && state.tab === "board") renderBoard();
-        if (!options.silent) showToast(options.all ? "Marked all messages read." : "Marked read.", "ok");
+        if (!options.silent) showToast(options.all ? t("board.marked_all_read") : t("board.marked_read"), "ok");
         return true;
       } catch (err) {
-        if (!options.silent) showToast("Could not reach board ack endpoint.", "error");
+        if (!options.silent) showToast(t("board.ack_unreachable"), "error");
         return false;
       }
     }
@@ -394,7 +701,7 @@
     updateHeader();
     if (!options.skipRender && state.tab === "board") renderBoard();
     if (!options.silent) {
-      showToast(options.all ? "Marked all read locally (read-only browser state)." : "Marked read locally (read-only mode).", "info");
+      showToast(options.all ? t("board.marked_all_read_local") : t("board.marked_read_local"), "info");
     }
     return true;
   }
@@ -443,7 +750,7 @@
       if (m && m.id && m.unread && isActionableBoardMessage(m)) {
         out.push({
           eventId: `board_att:${m.id}`,
-          title: `Decision / Reply Needed · @${m.from_agent || "agent"}`,
+          title: t("alerts.decision_needed_title", { agent: m.from_agent || "agent" }),
           body: String(m.message || "").slice(0, 160),
           onClick: () => {
             setTab("board", true);
@@ -457,7 +764,7 @@
       if (a && a.uid) {
         out.push({
           eventId: `awaiting:${a.uid}`,
-          title: `Awaiting Your Decision · ${a.id || a.uid}`,
+          title: t("alerts.awaiting_decision_title", { card: a.id || a.uid }),
           body: `${a.title || ""}${a.question ? " — " + a.question : ""}`.slice(0, 160),
           onClick: () => openItemInspector(a.uid),
         });
@@ -469,8 +776,8 @@
       if (sn && sn.slug && (st === "READY" || st === "BLOCKED")) {
         out.push({
           eventId: `sentinel:${sn.slug}:${st}:${sn.updated_at_utc || ""}`,
-          title: `Sentinel ${sn.slug}: ${st}`,
-          body: String(sn.error_summary || sn.notes || (st === "READY" ? "Downstream series unblocked." : "Sentinel reported BLOCKED.")).slice(0, 160),
+          title: t("alerts.sentinel_title", { slug: sn.slug, status: st }),
+          body: String(sn.error_summary || sn.notes || (st === "READY" ? t("alerts.sentinel_ready_body") : t("alerts.sentinel_blocked_body"))).slice(0, 160),
           onClick: () => setTab("board", true),
         });
       }
@@ -479,8 +786,8 @@
     if (ctrl.paused) {
       out.push({
         eventId: `pause:${ctrl.pause_epoch || ctrl.paused_at || "paused"}`,
-        title: "Metaswarm PAUSED",
-        body: String(ctrl.reason || "Hold for further instructions").slice(0, 160),
+        title: t("alerts.metaswarm_paused_title"),
+        body: String(ctrl.reason || t("alerts.metaswarm_paused_body")).slice(0, 160),
         onClick: () => setTab("board", true),
       });
     }
@@ -492,8 +799,8 @@
       if (e && e.id && tot > 0 && done >= tot) {
         out.push({
           eventId: `epic100:${e.id}`,
-          title: `Epic ${e.id} Complete (100%)`,
-          body: String(e.title || `${done}/${tot} cards done`).slice(0, 160),
+          title: t("alerts.epic_complete_title", { epic: e.id }),
+          body: String(e.title || t("alerts.epic_complete_body", { done, total: tot })).slice(0, 160),
           onClick: () => {
             state.epicsAutoFollow = false;
             state.selectedEpicId = e.id;
@@ -553,22 +860,22 @@
     const active = isDesktopAlertsActive();
     btn.classList.toggle("btn-alerts-on", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
-    btn.textContent = active ? "🔔 Alerts On" : "🔔 Alerts";
+    btn.textContent = active ? t("settings.alerts_on") : t("topbar.alerts");
     btn.title = active
-      ? "Browser desktop alerts enabled for decisions, sentinels, pauses, and 100% epic completions (click to turn off)"
-      : "Opt in to browser desktop alerts for decisions, sentinels, pauses, and epic completions";
+      ? t("alerts.btn_title_on")
+      : t("alerts.btn_title_off");
   }
 
   async function toggleDesktopAlerts() {
     if (!isDesktopAlertsSupported()) {
-      showToast("Your browser does not support native desktop notifications.", "warn");
+      showToast(t("alerts.unsupported"), "warn");
       return;
     }
     if (isDesktopAlertsActive()) {
       state.desktopAlertsEnabled = false;
       try { localStorage.setItem("eos-desktop-alerts", "0"); } catch (e) {}
       syncAlertsToggleButton();
-      showToast("Desktop alerts turned off.", "info");
+      showToast(t("alerts.turned_off"), "info");
       return;
     }
     let perm = Notification.permission;
@@ -583,14 +890,14 @@
       state.desktopAlertsEnabled = false;
       try { localStorage.setItem("eos-desktop-alerts", "0"); } catch (e) {}
       syncAlertsToggleButton();
-      showToast("Browser notification permission was denied. Enable notifications in browser site settings to turn on Alerts.", "warn");
+      showToast(t("alerts.permission_denied"), "warn");
       return;
     }
     seedCurrentDesktopAlertEvents(SNAP);
     state.desktopAlertsEnabled = true;
     try { localStorage.setItem("eos-desktop-alerts", "1"); } catch (e) {}
     syncAlertsToggleButton();
-    showToast("Desktop alerts enabled for new decisions, sentinels, pauses, and epic completions.", "ok");
+    showToast(t("alerts.enabled"), "ok");
   }
 
   function incrementFetchSeq() {
@@ -775,7 +1082,7 @@
   }
 
   function renderMarkdown(md, opts) {
-    if (!md) return '<p class="empty-state">No content.</p>';
+    if (!md) return `<p class="empty-state">${esc(t("common.no_content"))}</p>`;
     const lines = String(md).replace(/\r\n/g, "\n").split("\n");
     let i = 0;
     if (lines[0] && lines[0].trim() === "---") {
@@ -912,7 +1219,7 @@
     const actionHtml = options.actionLabel
       ? `<button type="button" class="btn btn-sm btn-primary toast-action-btn">${esc(options.actionLabel)}</button>`
       : "";
-    node.innerHTML = `<span style="flex:1">${esc(message)}</span><span style="display:flex;gap:6px;align-items:center;flex-shrink:0">${actionHtml}<button type="button" class="btn btn-sm toast-close-btn" aria-label="Dismiss">×</button></span>`;
+    node.innerHTML = `<span style="flex:1">${esc(message)}</span><span style="display:flex;gap:6px;align-items:center;flex-shrink:0">${actionHtml}<button type="button" class="btn btn-sm toast-close-btn" aria-label="${esc(t("common.dismiss"))}">×</button></span>`;
     const actionBtn = node.querySelector(".toast-action-btn");
     if (actionBtn && typeof options.onAction === "function") {
       actionBtn.addEventListener("click", async () => {
@@ -933,20 +1240,24 @@
 
   function statusLabel(st) {
     const map = {
-      claimed: "Claimed",
-      held: "On Hold",
-      ready: "Ready",
-      waiting_deps: "Waiting Deps",
-      in_progress: "Claimed",
-      blocked: "Blocked",
-      done: "Done",
-      deferred: "Deferred",
-      moved: "Moved",
-      dropped: "Dropped",
-      todo: "Todo",
-      active: "Active",
+      claimed: "status.claimed",
+      held: "status.held",
+      ready: "status.ready",
+      waiting_deps: "status.waiting_deps",
+      in_progress: "status.in_progress",
+      blocked: "status.blocked",
+      done: "status.done",
+      deferred: "status.deferred",
+      moved: "status.moved",
+      dropped: "status.dropped",
+      todo: "status.todo",
+      active: "status.active",
+      complete: "status.complete",
+      pending: "status.pending",
     };
-    return map[st] || st || "Open";
+    const key = map[st];
+    if (key) return t(key);
+    return st || t("status.open");
   }
 
   function statusColor(st) {
@@ -1302,11 +1613,21 @@
     if (!Array.isArray(blockedDeps) || !blockedDeps.length) return;
     const first = blockedDeps[0];
     const depIds = Array.from(new Set(blockedDeps.map((d) => d.dep_id).filter(Boolean)));
-    const label = depIds.length === 1 ? `Elevate ${depIds[0]} too` : `Elevate ${depIds.length} prereqs too`;
+    const label = depIds.length === 1
+      ? t("toast.elevate_one_prereq", { dep: depIds[0] })
+      : t("toast.elevate_many_prereqs", { count: depIds.length });
     const detail =
       blockedDeps.length === 1
-        ? `${first.card_id} depends on open ${first.dep_id}${first.dep_title ? ` (${first.dep_title})` : ""} placed below it.`
-        : `${first.card_id} has ${blockedDeps.length} open prerequisite(s) placed below it (${depIds.join(", ")}).`;
+        ? t("toast.blocked_by_one_dep", {
+            card: first.card_id,
+            dep: first.dep_id,
+            title: first.dep_title ? ` (${first.dep_title})` : "",
+          })
+        : t("toast.blocked_by_many_deps", {
+            card: first.card_id,
+            count: blockedDeps.length,
+            deps: depIds.join(", "),
+          });
     showToast(detail, "warn", {
       actionLabel: label,
       onAction: async () => {
@@ -1351,7 +1672,7 @@
     if (result && result.queue_rev && targetEpic) {
       state.epicQueueRevs[targetEpic] = result.queue_rev;
     }
-    showToast((result && result.message) || "Updated EOS state.", "ok");
+    showToast((result && result.message) || t("toast.updated_eos_state"), "ok");
     if (result && Array.isArray(result.overlap_warnings) && result.overlap_warnings.length) {
       showToast(result.overlap_warnings.join(" "), "warn");
     }
@@ -1363,7 +1684,7 @@
 
   async function reorderCardsRequest(payload) {
     if (!RUNTIME.writable) {
-      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to apply changes.", "warn");
+      showToast(t("toast.readonly_restart"), "warn");
       return null;
     }
     const endpoint = RUNTIME.reorder_api || "/api/card/reorder";
@@ -1374,7 +1695,7 @@
       }
       if (!res.ok) {
         if (res.status === 409 && data.error === "queue_rev_conflict") {
-          showToast(data.message || "Queue order changed concurrently — refreshed live board.", "warn");
+          showToast(data.message || t("toast.queue_conflict"), "warn");
           if (data.snapshot) {
             SNAP = data.snapshot;
             rebuildSnapIndex(SNAP);
@@ -1385,22 +1706,22 @@
             await refreshSnapshot(true);
           }
         } else if (res.status === 409 && data.error === "card_claimed_by_agent") {
-          showToast(data.message || "Card is claimed by an active agent and cannot be modified mid-flight.", "warn");
+          showToast(data.message || t("toast.card_claimed_locked"), "warn");
         } else {
-          showToast(data.message || data.error || "Reorder failed.", "error");
+          showToast(data.message || data.error || t("toast.reorder_failed"), "error");
         }
         return null;
       }
       return await _applyControlResponse(data, payload && payload.epic_id);
     } catch (err) {
-      showToast("Failed to reach local EOS server.", "error");
+      showToast(t("toast.server_unreachable"), "error");
       return null;
     }
   }
 
   async function quickAddCardRequest(payload) {
     if (!RUNTIME.writable) {
-      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to apply changes.", "warn");
+      showToast(t("toast.readonly_restart"), "warn");
       return null;
     }
     const endpoint = RUNTIME.quick_add_api || "/api/card/quick-add";
@@ -1410,26 +1731,26 @@
         return await executeControlAction("quick_capture_card", payload);
       }
       if (!res.ok) {
-        showToast(data.message || data.error || "Quick Add failed.", "error");
+        showToast(data.message || data.error || t("toast.quick_add_failed"), "error");
         return null;
       }
       return await _applyControlResponse(data, payload && payload.epic_id);
     } catch (err) {
-      showToast("Failed to reach local EOS server.", "error");
+      showToast(t("toast.server_unreachable"), "error");
       return null;
     }
   }
 
   async function executeControlAction(action, payload) {
     if (!RUNTIME.writable || !RUNTIME.action_api) {
-      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to apply changes.", "warn");
+      showToast(t("toast.readonly_restart"), "warn");
       return null;
     }
     try {
       const { res, data } = await apiPostJson(RUNTIME.action_api, { action, payload });
       if (!res.ok) {
         if (res.status === 409 && data.error === "queue_rev_conflict") {
-          showToast(data.message || "Queue order changed concurrently — refreshed live board.", "warn");
+          showToast(data.message || t("toast.queue_conflict"), "warn");
           if (data.snapshot) {
             SNAP = data.snapshot;
             rebuildSnapIndex(SNAP);
@@ -1440,15 +1761,15 @@
             await refreshSnapshot(true);
           }
         } else if (res.status === 409 && data.error === "card_claimed_by_agent") {
-          showToast(data.message || "Card is claimed by an active agent and cannot be modified mid-flight.", "warn");
+          showToast(data.message || t("toast.card_claimed_locked"), "warn");
         } else {
-          showToast(data.message || data.error || "Action failed.", "error");
+          showToast(data.message || data.error || t("toast.action_failed"), "error");
         }
         return null;
       }
       return await _applyControlResponse(data, payload && payload.epic_id);
     } catch (err) {
-      showToast("Failed to reach local EOS server.", "error");
+      showToast(t("toast.server_unreachable"), "error");
       return null;
     }
   }
@@ -1537,7 +1858,7 @@
   }
 
   function openInspector({ title, badgesHtml, bodyHtml }) {
-    inspectorTitle.textContent = title || "Details";
+    inspectorTitle.textContent = title || t("inspector.details");
     inspectorBadges.innerHTML = badgesHtml || "";
     inspectorBody.innerHTML = bodyHtml || "";
     if (!inspectorDialog.open) {
@@ -1579,9 +1900,9 @@
     const stalledNoHb = !pres && claimAgeMin !== null && claimAgeMin >= idleMin;
     const stalled = Boolean(longLock || stalledByHb || stalledNoHb);
     let reason = "";
-    if (longLock) reason = `Long-lock (${Math.round(claimAgeMin)}m ≥ ${maxBlockMin}m max)`;
-    else if (stalledByHb) reason = `Stalled heartbeat (${Math.round(hbAgeMin)}m ≥ ${localStallMin}m)`;
-    else if (stalledNoHb) reason = `Offline / idle (${Math.round(claimAgeMin)}m ≥ ${idleMin}m)`;
+    if (longLock) reason = t("inspector.liveness_long_lock", { minutes: Math.round(claimAgeMin), max: maxBlockMin });
+    else if (stalledByHb) reason = t("inspector.liveness_stalled_hb", { minutes: Math.round(hbAgeMin), max: localStallMin });
+    else if (stalledNoHb) reason = t("inspector.liveness_offline_idle", { minutes: Math.round(claimAgeMin), max: idleMin });
     return { stalled, longLock, reason, hbAgeMin, claimAgeMin, pres };
   }
 
@@ -1593,71 +1914,71 @@
       const curStage = String(it.stage || "S1").toUpperCase();
       if (!stages.includes(curStage)) stages.push(curStage);
       return `<form class="inline-form" id="inspActionForm" data-form-action="card_edit">
-        <strong>✏️ Edit Card <code>${esc(it.id)}</code></strong>
-        <label style="font-size:12px;font-weight:600">Title
+        <strong>✏️ ${esc(t("inspector.edit_card_heading"))} <code>${esc(it.id)}</code></strong>
+        <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_title"))}
           <input name="title" type="text" required value="${esc(it.title || "")}">
         </label>
-        <label style="font-size:12px;font-weight:600">Scope
-          <textarea name="scope" id="editCardScopeInput" rows="4" required placeholder="Card scope and acceptance criteria…">${esc(scopeSeed)}</textarea>
+        <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_scope"))}
+          <textarea name="scope" id="editCardScopeInput" rows="4" required placeholder="${esc(t("inspector.field_scope_placeholder"))}">${esc(scopeSeed)}</textarea>
         </label>
         <div class="board-compose-row">
-          <label style="font-size:12px;font-weight:600">Priority (number)
-            <input name="priority" type="number" step="1" value="${it.priority != null ? esc(it.priority) : ""}" placeholder="e.g. 1000">
+          <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_priority"))}
+            <input name="priority" type="number" step="1" value="${it.priority != null ? esc(it.priority) : ""}" placeholder="${esc(t("inspector.field_priority_placeholder"))}">
           </label>
-          <label style="font-size:12px;font-weight:600">Stage
+          <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_stage"))}
             <select name="stage">
               ${stages.map((st) => `<option value="${esc(st)}" ${curStage === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
             </select>
           </label>
-          <label style="font-size:12px;font-weight:600">Tags (comma-separated)
+          <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_tags"))}
             <input name="tags" type="text" value="${esc((it.tags || []).join(", "))}" placeholder="frontend, bug">
           </label>
         </div>
         <div class="board-compose-row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-          <label style="font-size:12px;font-weight:600">Depends On (comma-separated IDs)
+          <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_depends_on"))}
             <input name="depends_on" type="text" value="${esc((it.depends_on_raw || it.depends_on || []).join(", "))}" placeholder="S1-01, S1-02">
           </label>
-          <label style="font-size:12px;font-weight:600">Owns Paths (comma-separated)
+          <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_owns_paths"))}
             <input name="owns_paths" type="text" value="${esc((it.owns_paths || []).join(", "))}" placeholder="framework/site_assets/app.js">
           </label>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <label class="checkbox-label" style="font-weight:600">
-            <input name="hold" type="checkbox" ${it.hold ? "checked" : ""}> Hold Card
+            <input name="hold" type="checkbox" ${it.hold ? "checked" : ""}> ${esc(t("inspector.hold_card"))}
           </label>
-          <input name="hold_reason" type="text" value="${esc(it.hold_reason || "")}" placeholder="Hold reason (optional)" style="flex:1;min-width:180px">
+          <input name="hold_reason" type="text" value="${esc(it.hold_reason || "")}" placeholder="${esc(t("inspector.hold_reason_placeholder"))}" style="flex:1;min-width:180px">
         </div>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Save Card Changes</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.save_card_changes"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "message_agent" && it.claimed) {
       const targetAgent = `@${it.claimed_by || "agent"}`;
       return `<form class="inline-form" id="inspActionForm" data-form-action="message_agent">
-        <strong>💬 Message <code>${esc(targetAgent)}</code> about <code>${esc(it.id)}</code></strong>
-        <div style="font-size:12px;color:var(--text-secondary)">Posts a high-priority directive to <code>${esc(targetAgent)}</code> tagged with <code>${esc(it.epic_id)}/${esc(it.id)}</code> without breaking the card lock.</div>
-        <label style="font-size:12px;font-weight:600">To
+        <strong>💬 ${esc(t("inspector.message_agent_title", { agent: targetAgent, card: it.id }))}</strong>
+        <div style="font-size:12px;color:var(--text-secondary)">${esc(t("inspector.message_agent_desc", { agent: targetAgent, ref: `${it.epic_id}/${it.id}` }))}</div>
+        <label style="font-size:12px;font-weight:600">${esc(t("common.to"))}
           <input name="to" type="text" value="${esc(targetAgent)}" required>
         </label>
-        <label style="font-size:12px;font-weight:600">Message
-          <textarea name="message" required rows="3" placeholder="Guidance, interface clarification, or urgent correction for ${esc(targetAgent)}…"></textarea>
+        <label style="font-size:12px;font-weight:600">${esc(t("common.message"))}
+          <textarea name="message" required rows="3" placeholder="${esc(t("inspector.message_agent_placeholder", { agent: targetAgent }))}"></textarea>
         </label>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Send High-Priority Message</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.send_high_priority"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "discuss_board") {
       return `<form class="inline-form" id="inspActionForm" data-form-action="discuss_board">
-        <strong>💬 Discuss <code>${esc(it.id)}</code> on Board</strong>
+        <strong>💬 ${esc(t("inspector.discuss_board_title", { card: it.id }))}</strong>
         <div class="board-compose-row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-          <label style="font-size:12px;font-weight:600">To
+          <label style="font-size:12px;font-weight:600">${esc(t("common.to"))}
             <input name="to" type="text" value="${esc(it.claimed && it.claimed_by ? `@${it.claimed_by}` : "@all")}" required>
           </label>
-          <label style="font-size:12px;font-weight:600">Kind
+          <label style="font-size:12px;font-weight:600">${esc(t("common.kind"))}
             <select name="kind">
               <option value="note" selected>note</option>
               <option value="question">question</option>
@@ -1667,64 +1988,64 @@
             </select>
           </label>
         </div>
-        <label style="font-size:12px;font-weight:600">Message
-          <textarea name="message" required rows="3" placeholder="Cross-session note or question linked to ${esc(it.epic_id)}/${esc(it.id)}…"></textarea>
+        <label style="font-size:12px;font-weight:600">${esc(t("common.message"))}
+          <textarea name="message" required rows="3" placeholder="${esc(t("inspector.discuss_board_placeholder", { ref: `${it.epic_id}/${it.id}` }))}"></textarea>
         </label>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Post to Board</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.post_to_board"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "comment") {
       return `<form class="inline-form" id="inspActionForm" data-form-action="card_comment">
-        <strong>📝 Add Comment on <code>${esc(it.id)}</code></strong>
-        <textarea name="message" required rows="3" placeholder="Timestamped note or handoff comment appended to ## Comments…"></textarea>
+        <strong>📝 ${esc(t("inspector.add_comment_title", { card: it.id }))}</strong>
+        <textarea name="message" required rows="3" placeholder="${esc(t("inspector.add_comment_placeholder"))}"></textarea>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Post Comment</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.post_comment"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "follow_on") {
       return `<form class="inline-form" id="inspActionForm" data-form-action="add_follow_on">
-        <strong>Add Follow-On Task (depends_on: <code>${esc(it.id)}</code>)</strong>
-        <input name="title" type="text" required placeholder="Short imperative title for the follow-on card…">
-        <textarea name="scope" placeholder="Optional scope details or acceptance criteria…"></textarea>
+        <strong>${esc(t("inspector.follow_on_title", { card: it.id }))}</strong>
+        <input name="title" type="text" required placeholder="${esc(t("inspector.follow_on_title_placeholder"))}">
+        <textarea name="scope" placeholder="${esc(t("inspector.follow_on_scope_placeholder"))}"></textarea>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Create Follow-On Card</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.create_follow_on"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "inbox") {
       return `<form class="inline-form" id="inspActionForm" data-form-action="queue_inbox">
-        <strong>Queue Owner Inbox Directive (<code>${esc(it.epic_id)}/_eos/OWNER_INBOX.md</code>)</strong>
-        <textarea name="message" required placeholder="Instruction or note for agents at the next wave/checkpoint…"></textarea>
+        <strong>${esc(t("inspector.queue_inbox_title", { epic: it.epic_id }))}</strong>
+        <textarea name="message" required placeholder="${esc(t("inspector.queue_inbox_placeholder"))}"></textarea>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Queue Directive</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.queue_directive"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "hold") {
       return `<form class="inline-form" id="inspActionForm" data-form-action="set_hold">
-        <strong>Place Owner Hold on <code>${esc(it.id)}</code></strong>
-        <input name="reason" type="text" placeholder="Why is this card paused? (excluded from epic.py ready)">
+        <strong>${esc(t("inspector.place_hold_title", { card: it.id }))}</strong>
+        <input name="reason" type="text" placeholder="${esc(t("inspector.place_hold_placeholder"))}">
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Confirm Hold</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.confirm_hold"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
     if (state.activeInspectorForm === "answer") {
       return `<form class="inline-form" id="inspActionForm" data-form-action="answer_awaiting">
-        <strong>Answer Awaiting Question on <code>${esc(it.id)}</code></strong>
-        ${it.question ? `<div style="font-size:12px;color:var(--text-secondary)">Question: ${esc(it.question)}</div>` : ""}
-        <textarea name="answer" required placeholder="Your decision or answer…"></textarea>
+        <strong>${esc(t("inspector.answer_title", { card: it.id }))}</strong>
+        ${it.question ? `<div style="font-size:12px;color:var(--text-secondary)">${esc(t("inspector.answer_question_prefix"))} ${esc(it.question)}</div>` : ""}
+        <textarea name="answer" required placeholder="${esc(t("inspector.answer_placeholder"))}"></textarea>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary btn-sm">Record Answer</button>
-          <button type="button" class="btn btn-sm" data-cancel-form>Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">${esc(t("inspector.record_answer"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
         </div>
       </form>`;
     }
@@ -1739,23 +2060,23 @@
     const badges = [
       `<span class="pill pill-mono">${esc(it.id)}</span>`,
       it.claimed
-        ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> Claimed · ${esc(it.claimed_by)}</span>`
+        ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))} · ${esc(it.claimed_by)}</span>`
         : `<span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>`,
       `<span class="pill">${esc(it.stream_title)}</span>`,
     ];
     if (it.priority != null) badges.push(`<span class="pill pill-prio">P${esc(it.priority)}</span>`);
     if (it.is_bug) badges.push(bugBadgesHtml(it));
-    if (it.hold) badges.push(`<span class="pill pill-held">On Hold</span>`);
+    if (it.hold) badges.push(`<span class="pill pill-held">${esc(t("status.held"))}</span>`);
     if (it.epic_id) badges.push(`<span class="pill pill-mono">${esc(it.epic_id)}</span>`);
-    if (it.private) badges.push(`<span class="pill pill-private">Private</span>`);
-    if (it.stale_evidence) badges.push(`<span class="pill pill-danger">Stale Evidence</span>`);
+    if (it.private) badges.push(`<span class="pill pill-private">${esc(t("common.private"))}</span>`);
+    if (it.stale_evidence) badges.push(`<span class="pill pill-danger">${esc(t("inspector.stale_evidence"))}</span>`);
 
     function renderPathChip(rawPath) {
       const full = String(rawPath || "").trim();
       const parts = full.split("/");
       const base = parts.pop() || full;
       const dir = parts.length ? (parts.length > 2 ? `…/${parts.slice(-2).join("/")}/` : `${parts.join("/")}/`) : "";
-      return `<button type="button" class="path-chip" data-copy-path="${esc(full)}" title="${esc(full)} (click to copy path)">` +
+      return `<button type="button" class="path-chip" data-copy-path="${esc(full)}" title="${esc(t("inspector.copy_path_title", { path: full }))}">` +
         (dir ? `<span class="path-chip-dir">${esc(dir)}</span>` : "") +
         `<span class="path-chip-name">${esc(base)}</span>` +
         `</button>`;
@@ -1768,30 +2089,30 @@
         metaCells.push(`<div class="${cls}"><div class="meta-cell-label">${esc(label)}</div><div class="meta-cell-val">${val}</div></div>`);
       }
     };
-    addCell("File", renderPathChip(it.rel_path), true);
-    if (it.stage) addCell("Stage", esc(it.stage));
-    if (it.owner) addCell("Owner", esc(it.owner));
-    if (it.claimed) addCell("Active Lock", `Claimed by ${esc(it.claimed_by)} (direct edits disabled)`);
+    addCell(t("inspector.meta_file"), renderPathChip(it.rel_path), true);
+    if (it.stage) addCell(t("inspector.meta_stage"), esc(it.stage));
+    if (it.owner) addCell(t("inspector.meta_owner"), esc(it.owner));
+    if (it.claimed) addCell(t("inspector.meta_active_lock"), esc(t("inspector.claimed_lock_desc", { agent: it.claimed_by })));
     if (it.session_tool || it.session_id) {
       const sLbl = [it.session_tool, it.chat_title, it.session_id ? `<code>${esc(it.session_id)}</code>` : ""].filter(Boolean).join(" · ");
-      addCell("Agent Session", sLbl);
+      addCell(t("inspector.meta_agent_session"), sLbl);
     }
-    if (it.priority != null) addCell("Priority", `P${esc(it.priority)}`);
-    if (it.hold) addCell("Owner Hold", esc(it.hold_reason || "Paused by owner"));
-    if (it.awaiting) addCell("Awaiting", `${esc(it.awaiting)}${it.question ? " — " + esc(it.question) : ""}`);
+    if (it.priority != null) addCell(t("inspector.meta_priority"), `P${esc(it.priority)}`);
+    if (it.hold) addCell(t("inspector.meta_owner_hold"), esc(it.hold_reason || t("inspector.paused_by_owner")));
+    if (it.awaiting) addCell(t("inspector.meta_awaiting"), `${esc(it.awaiting)}${it.question ? " — " + esc(it.question) : ""}`);
     const cardTel = it.telemetry || (SNAP.telemetry && SNAP.telemetry.by_card && SNAP.telemetry.by_card[it.uid]) || null;
     const cardTelText = formatTelemetrySummary(cardTel);
-    if (cardTelText) addCell("Telemetry", esc(cardTelText));
+    if (cardTelText) addCell(t("inspector.meta_telemetry"), esc(cardTelText));
     const cardBud = it.budget_status && it.budget_status.has_budget ? it.budget_status : null;
     if (cardBud) {
       const bStatus = String(cardBud.status || "ok");
       const bPct = Math.min(100, Math.round(Number((cardBud.ratios && cardBud.ratios.max) || 0) * 100));
       const bCls = bStatus === "exceeded" ? "is-exceeded" : bStatus === "warning" ? "is-warn" : "is-ok";
-      const bLbl = bStatus === "exceeded" ? "Exceeded" : bStatus === "warning" ? "Warning (≥80%)" : "Within Budget";
+      const bLbl = bStatus === "exceeded" ? t("inspector.budget_exceeded") : bStatus === "warning" ? t("inspector.budget_warning") : t("inspector.budget_within");
       const lim = cardBud.limits || {};
       const usg = cardBud.usage || {};
       const parts = [];
-      if (lim.max_tokens != null) parts.push(`${Number(usg.tokens || 0).toLocaleString()} / ${Number(lim.max_tokens).toLocaleString()} tok`);
+      if (lim.max_tokens != null) parts.push(`${formatLocalizedNumber(usg.tokens || 0)} / ${formatLocalizedNumber(lim.max_tokens)} tok`);
       if (lim.max_cost_usd != null) parts.push(`$${Number(usg.cost_usd || 0).toFixed(2)} / $${Number(lim.max_cost_usd).toFixed(2)}`);
       if (lim.max_wall_minutes != null) parts.push(`${Number(usg.wall_minutes || 0).toFixed(1)}m / ${Number(lim.max_wall_minutes)}m`);
       const budHtml = `
@@ -1806,30 +2127,30 @@
           <div class="card-budget-meta">${esc(parts.join(" · "))}</div>
         </div>
       `;
-      addCell("Card Budget", budHtml, true);
+      addCell(t("inspector.meta_card_budget"), budHtml, true);
     }
-    if (it.org) addCell("Organization", esc(it.org));
-    if (it.contact) addCell("Contact", esc(it.contact));
-    if (it.entity_type) addCell("Entity Type", esc(it.entity_type));
-    if (it.pipeline_stage) addCell("Pipeline Stage", esc(it.pipeline_stage));
-    if (it.last_touch) addCell("Last Touch", esc(it.last_touch));
-    if (it.next_due) addCell("Next Due", esc(it.next_due));
+    if (it.org) addCell(t("inspector.meta_org"), esc(it.org));
+    if (it.contact) addCell(t("inspector.meta_contact"), esc(it.contact));
+    if (it.entity_type) addCell(t("inspector.meta_entity_type"), esc(it.entity_type));
+    if (it.pipeline_stage) addCell(t("inspector.meta_pipeline_stage"), esc(it.pipeline_stage));
+    if (it.last_touch) addCell(t("inspector.meta_last_touch"), esc(it.last_touch));
+    if (it.next_due) addCell(t("inspector.meta_next_due"), esc(it.next_due));
     if (it.moved_to) {
       addCell(
-        "Moved To",
+        t("inspector.meta_moved_to"),
         `<button type="button" class="btn btn-sm" data-open-item="${esc(it.moved_to)}">${esc(it.moved_to)}</button>`
       );
     }
     if (it.tags && it.tags.length) {
       addCell(
-        "Tags",
-        `<div class="meta-chip-list">${it.tags.map((t) => `<span class="pill">${esc(t)}</span>`).join("")}</div>`,
+        t("inspector.meta_tags"),
+        `<div class="meta-chip-list">${it.tags.map((tag) => `<span class="pill">${esc(tag)}</span>`).join("")}</div>`,
         it.tags.length > 4
       );
     }
     if (it.depends_on && it.depends_on.length) {
       addCell(
-        "Depends On",
+        t("inspector.meta_depends_on"),
         `<div class="meta-chip-list">${it.depends_on
           .map((d) => `<button type="button" class="btn btn-sm" data-open-item="${esc(d)}">${esc(d)}</button>`)
           .join("")}</div>`,
@@ -1838,7 +2159,7 @@
     }
     if (it.decisions && it.decisions.length) {
       addCell(
-        "Decisions",
+        t("tabs.decisions_short"),
         `<div class="meta-chip-list">${it.decisions
           .map((d) => `<button type="button" class="btn btn-sm" data-open-decision="${esc(it.epic_id ? it.epic_id + "/" + d : d)}">${esc(d)}</button>`)
           .join("")}</div>`,
@@ -1847,14 +2168,14 @@
     }
     if (it.specs && it.specs.length) {
       addCell(
-        "Linked Specs",
+        t("inspector.meta_linked_specs"),
         `<div class="meta-chip-list">${it.specs.map((s) => renderPathChip(s)).join("")}</div>`,
         true
       );
     }
     if (it.external_refs && it.external_refs.length) {
       addCell(
-        "External Links",
+        t("inspector.meta_external_links"),
         it.external_refs
           .map((u) => {
             const safe = safeUrl(u, it);
@@ -1867,7 +2188,7 @@
 
     const liveness = evaluateCardClaimLiveness(it);
     if (it.claimed && liveness.stalled) {
-      badges.push(`<span class="pill stalled-badge" title="${esc(liveness.reason)}">⚠ ${liveness.longLock ? "Long-Lock" : "Stalled"}</span>`);
+      badges.push(`<span class="pill stalled-badge" title="${esc(liveness.reason)}">⚠ ${esc(liveness.longLock ? t("inspector.long_lock") : t("inspector.stalled"))}</span>`);
     }
 
     let claimedBannerHtml = "";
@@ -1876,42 +2197,41 @@
       const sessionActions = [];
       if (it.session_id) {
         if (toolLow === "antigravity" || !toolLow) {
-          sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="conversation://${esc(it.session_id)}">Copy conversation:// Link</button>`);
+          sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="conversation://${esc(it.session_id)}">${esc(t("inspector.copy_conv_link"))}</button>`);
         }
         if (toolLow === "claude-code" || toolLow === "claude") {
-          sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="claude --resume ${esc(it.session_id)}">Copy claude --resume</button>`);
+          sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="claude --resume ${esc(it.session_id)}">${esc(t("inspector.copy_claude_resume"))}</button>`);
         }
         if (toolLow === "codex") {
-          sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="codex resume ${esc(it.session_id)}">Copy codex resume</button>`);
+          sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="codex resume ${esc(it.session_id)}">${esc(t("inspector.copy_codex_resume"))}</button>`);
         }
-        sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="${esc(it.session_id)}">Copy Session ID</button>`);
+        sessionActions.push(`<button type="button" class="btn btn-sm" data-copy-text="${esc(it.session_id)}">${esc(t("inspector.copy_session_id"))}</button>`);
       }
       if (it.path && (toolLow === "cursor" || toolLow === "grok" || toolLow === "grok-build")) {
         const cursorUri = safeCursorFileUri(it);
         if (cursorUri) {
-          sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">Open in Grok Build / Cursor</a>`);
+          sessionActions.push(`<a class="btn btn-sm" href="${esc(cursorUri)}">${esc(t("inspector.open_in_ide"))}</a>`);
         }
       }
       const sessHeader = it.session_id
-        ? `<div style="margin-top:6px;font-size:12px">Session: <strong>${esc(it.session_tool || "agent")}</strong>${it.chat_title ? " · " + esc(it.chat_title) : ""} · <code>${esc(it.session_id)}</code></div>`
+        ? `<div style="margin-top:6px;font-size:12px">${esc(t("inspector.session_prefix"))} <strong>${esc(it.session_tool || "agent")}</strong>${it.chat_title ? " · " + esc(it.chat_title) : ""} · <code>${esc(it.session_id)}</code></div>`
         : "";
       const transcriptShell = RUNTIME.transcript_api && it.session_id
         ? `<div id="liveTranscriptBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-              <strong style="font-size:12px">Live Agent Activity (Transcript Tail)</strong>
-              <button type="button" class="btn btn-sm" id="refreshTranscriptBtn">Refresh Activity</button>
+              <strong style="font-size:12px">${esc(t("inspector.live_activity_title"))}</strong>
+              <button type="button" class="btn btn-sm" id="refreshTranscriptBtn">${esc(t("inspector.refresh_activity"))}</button>
             </div>
-            <div id="liveTranscriptBody" style="font-size:12px;color:var(--text-secondary)">Loading recent activity…</div>
+            <div id="liveTranscriptBody" style="font-size:12px;color:var(--text-secondary)">${esc(t("inspector.loading_activity"))}</div>
           </div>`
         : "";
       if (it.claimed) {
         const stallWarn = liveness.stalled
-          ? `<div style="margin-top:6px;font-size:12px;color:var(--warn);font-weight:600">⚠ ${esc(liveness.reason)} — You can safely Reclaim / Force Release this lock.</div>`
+          ? `<div style="margin-top:6px;font-size:12px;color:var(--warn);font-weight:600">⚠ ${esc(liveness.reason)} — ${esc(t("inspector.reclaim_hint"))}</div>`
           : "";
         claimedBannerHtml = `<div class="claimed-banner">
-          <strong>Locked — Claimed by ${esc(it.claimed_by)}</strong><br>
-          This card is currently being worked on by an active agent (direct card field edits are disabled mid-flight).
-          You can <strong>Message @${esc(it.claimed_by)}</strong>, <strong>Comment</strong>, or <strong>Add Follow-On Task</strong>.
+          <strong>${esc(t("inspector.locked_claimed_by", { agent: it.claimed_by }))}</strong><br>
+          ${esc(t("inspector.claimed_banner_body", { agent: it.claimed_by }))}
           ${stallWarn}
           ${sessHeader}
           ${sessionActions.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${sessionActions.join("")}</div>` : ""}
@@ -1919,7 +2239,7 @@
         </div>`;
       } else if (it.session_id || it.session_tool) {
         claimedBannerHtml = `<div class="panel" style="margin-bottom:14px">
-          <strong>Recorded Agent Session</strong>
+          <strong>${esc(t("inspector.recorded_session"))}</strong>
           ${sessHeader}
           ${sessionActions.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${sessionActions.join("")}</div>` : ""}
           ${transcriptShell}
@@ -1932,55 +2252,55 @@
       if (RUNTIME.writable) {
         if (it.claimed) {
           controlButtons = `
-            ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-primary btn-sm" data-insp-form="message_agent">💬 Message @${esc(it.claimed_by || "agent")}</button>` : ""}
-            ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-sm" data-insp-form="discuss_board">💬 Discuss on Board</button>` : ""}
-            ${RUNTIME.card_comment_api ? `<button type="button" class="btn btn-sm" data-insp-form="comment">📝 Comment</button>` : ""}
-            <button type="button" class="btn btn-sm" data-insp-form="follow_on">+ Add Follow-On</button>
-            <button type="button" class="btn btn-sm" data-insp-form="inbox">Queue Owner Note</button>
-            ${it.awaiting ? '<button type="button" class="btn btn-sm" data-insp-form="answer">Answer Question (Inbox)</button>' : ""}
-            ${RUNTIME.card_reclaim_api && (it.status === "in_progress" || liveness.stalled) ? `<button type="button" class="btn btn-danger btn-sm" data-reclaim-card="${esc(it.uid)}">${liveness.stalled ? "⚠ Reclaim Stalled Lock" : "Force Release Lock"}</button>` : ""}
+            ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-primary btn-sm" data-insp-form="message_agent">💬 ${esc(t("inspector.btn_message_agent", { agent: it.claimed_by || "agent" }))}</button>` : ""}
+            ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-sm" data-insp-form="discuss_board">💬 ${esc(t("inspector.btn_discuss"))}</button>` : ""}
+            ${RUNTIME.card_comment_api ? `<button type="button" class="btn btn-sm" data-insp-form="comment">📝 ${esc(t("inspector.btn_comment"))}</button>` : ""}
+            <button type="button" class="btn btn-sm" data-insp-form="follow_on">${esc(t("inspector.btn_add_follow_on"))}</button>
+            <button type="button" class="btn btn-sm" data-insp-form="inbox">${esc(t("inspector.btn_queue_note"))}</button>
+            ${it.awaiting ? `<button type="button" class="btn btn-sm" data-insp-form="answer">${esc(t("inspector.btn_answer_inbox"))}</button>` : ""}
+            ${RUNTIME.card_reclaim_api && (it.status === "in_progress" || liveness.stalled) ? `<button type="button" class="btn btn-danger btn-sm" data-reclaim-card="${esc(it.uid)}">${esc(liveness.stalled ? t("inspector.btn_reclaim_stalled") : t("inspector.btn_force_release"))}</button>` : ""}
           `;
         } else {
           controlButtons = `
-            ${RUNTIME.card_edit_api ? `<button type="button" class="btn btn-primary btn-sm" data-insp-form="edit">✏️ Edit Card</button>` : ""}
-            ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-sm" data-insp-form="discuss_board">💬 Discuss on Board</button>` : ""}
-            ${RUNTIME.card_comment_api ? `<button type="button" class="btn btn-sm" data-insp-form="comment">📝 Comment</button>` : ""}
-            ${it.status === "todo" ? `<button type="button" class="btn btn-sm" data-quick-prio="${esc(it.uid)}">Prioritize Top (P1)</button>` : ""}
+            ${RUNTIME.card_edit_api ? `<button type="button" class="btn btn-primary btn-sm" data-insp-form="edit">✏️ ${esc(t("inspector.btn_edit_card"))}</button>` : ""}
+            ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-sm" data-insp-form="discuss_board">💬 ${esc(t("inspector.btn_discuss"))}</button>` : ""}
+            ${RUNTIME.card_comment_api ? `<button type="button" class="btn btn-sm" data-insp-form="comment">📝 ${esc(t("inspector.btn_comment"))}</button>` : ""}
+            ${it.status === "todo" ? `<button type="button" class="btn btn-sm" data-quick-prio="${esc(it.uid)}">${esc(t("inspector.btn_prioritize_top"))}</button>` : ""}
             ${it.hold
-              ? `<button type="button" class="btn btn-sm" data-clear-hold="${esc(it.uid)}">Clear Hold</button>`
-              : `<button type="button" class="btn btn-sm" data-insp-form="hold">Hold Card</button>`}
-            ${it.awaiting ? '<button type="button" class="btn btn-sm" data-insp-form="answer">Answer Question</button>' : ""}
-            <button type="button" class="btn btn-sm" data-insp-form="follow_on">+ Add Follow-On</button>
-            <button type="button" class="btn btn-sm" data-insp-form="inbox">Queue Owner Note</button>
+              ? `<button type="button" class="btn btn-sm" data-clear-hold="${esc(it.uid)}">${esc(t("inspector.btn_clear_hold"))}</button>`
+              : `<button type="button" class="btn btn-sm" data-insp-form="hold">${esc(t("inspector.btn_hold_card"))}</button>`}
+            ${it.awaiting ? `<button type="button" class="btn btn-sm" data-insp-form="answer">${esc(t("inspector.btn_answer_question"))}</button>` : ""}
+            <button type="button" class="btn btn-sm" data-insp-form="follow_on">${esc(t("inspector.btn_add_follow_on"))}</button>
+            <button type="button" class="btn btn-sm" data-insp-form="inbox">${esc(t("inspector.btn_queue_note"))}</button>
           `;
         }
       } else {
-        controlButtons = `<span class="pill" title="Restart with eos/epic.py site serve --writable to enable actions">Read-only mode</span>`;
+        controlButtons = `<span class="pill" title="${esc(t("inspector.readonly_title"))}">${esc(t("inspector.readonly_mode"))}</span>`;
       }
     }
 
     let warningHtml = "";
     if (it.stale_evidence && it.stale_reasons && it.stale_reasons.length) {
       warningHtml = `<div class="panel" style="border-color:var(--danger);margin-bottom:14px">
-        <strong style="color:var(--danger)">Evidence Attention Required</strong>
+        <strong style="color:var(--danger)">${esc(t("inspector.evidence_attention"))}</strong>
         <ul>${it.stale_reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
       </div>`;
     }
 
     const actionsHtml = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
       ${controlButtons}
-      ${it.epic_id ? `<button type="button" class="btn btn-sm" data-jump-epic="${esc(it.epic_id)}">Open Epic &amp; Specs</button>` : ""}
-      ${it.item_kind === "card" ? `<button type="button" class="btn btn-sm" data-jump-dag="${esc(it.epic_id)}">View in DAG</button>` : ""}
-      ${RUNTIME.writable && it.item_kind === "card" && it.epic_id ? `<button type="button" class="btn btn-sm" data-report-bug-for="${esc(it.uid)}">Report Bug</button>` : ""}
-      <button type="button" class="btn btn-sm" data-copy-path="${esc(it.path)}">Copy Path</button>
+      ${it.epic_id ? `<button type="button" class="btn btn-sm" data-jump-epic="${esc(it.epic_id)}">${esc(t("inspector.btn_open_epic"))}</button>` : ""}
+      ${it.item_kind === "card" ? `<button type="button" class="btn btn-sm" data-jump-dag="${esc(it.epic_id)}">${esc(t("inspector.btn_view_dag"))}</button>` : ""}
+      ${RUNTIME.writable && it.item_kind === "card" && it.epic_id ? `<button type="button" class="btn btn-sm" data-report-bug-for="${esc(it.uid)}">${esc(t("inspector.btn_report_bug"))}</button>` : ""}
+      <button type="button" class="btn btn-sm" data-copy-path="${esc(it.path)}">${esc(t("inspector.btn_copy_path"))}</button>
     </div>`;
 
     const cardComments = Array.isArray(it.comments) ? it.comments : [];
     const commentsSectionHtml = it.item_kind === "card"
       ? `<div class="card-comments-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-            <strong style="font-size:13px">📝 Card Comments (${cardComments.length})</strong>
-            ${RUNTIME.writable && RUNTIME.card_comment_api ? '<span style="font-size:11px;color:var(--text-muted)">Appended to ## Comments</span>' : ""}
+            <strong style="font-size:13px">📝 ${esc(t("inspector.card_comments_title", { count: cardComments.length }))}</strong>
+            ${RUNTIME.writable && RUNTIME.card_comment_api ? `<span style="font-size:11px;color:var(--text-muted)">${esc(t("inspector.appended_to_comments"))}</span>` : ""}
           </div>
           ${
             cardComments.length
@@ -1997,13 +2317,13 @@
                     )
                     .join("")}
                 </div>`
-              : '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">No comments yet.</div>'
+              : `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">${esc(t("inspector.no_comments"))}</div>`
           }
           ${
             RUNTIME.writable && RUNTIME.card_comment_api
               ? `<form id="inspInlineCommentForm" style="display:flex;gap:8px;align-items:center">
-                  <input name="message" type="text" required placeholder="Add a persistent comment to ${esc(it.id)}…" style="flex:1;padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface)">
-                  <button type="submit" class="btn btn-sm btn-primary">Comment</button>
+                  <input name="message" type="text" required placeholder="${esc(t("inspector.inline_comment_placeholder", { card: it.id }))}" style="flex:1;padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface)">
+                  <button type="submit" class="btn btn-sm btn-primary">${esc(t("inspector.btn_comment"))}</button>
                 </form>`
               : ""
           }
@@ -2025,8 +2345,8 @@
     const linkedBoardHtml = linkedMsgs.length
       ? `<div class="card-linked-msgs">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-            <strong style="font-size:13px">💬 Linked Board Discussions (${linkedMsgs.length})</strong>
-            ${hasBoardTab() ? '<button type="button" class="btn btn-sm" data-kpi-jump="board">Open Board</button>' : ""}
+            <strong style="font-size:13px">💬 ${esc(t("inspector.linked_board_title", { count: linkedMsgs.length }))}</strong>
+            ${hasBoardTab() ? `<button type="button" class="btn btn-sm" data-kpi-jump="board">${esc(t("inspector.open_board"))}</button>` : ""}
           </div>
           <div class="list-stack" style="max-height:220px;overflow-y:auto">
             ${linkedMsgs
@@ -2052,7 +2372,7 @@
     const mdHtml = hasMd
       ? renderMarkdown(it.markdown, it)
       : RUNTIME.doc_api
-      ? '<div style="color:var(--text-secondary);font-size:13px">Loading full markdown document…</div>'
+      ? `<div style="color:var(--text-secondary);font-size:13px">${esc(t("inspector.loading_markdown"))}</div>`
       : renderMarkdown(it.excerpt || "", it);
 
     const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
@@ -2075,16 +2395,16 @@
     async function loadTranscript() {
       const box = document.getElementById("liveTranscriptBody");
       if (!box || !RUNTIME.transcript_api) return;
-      box.textContent = "Loading recent activity…";
+      box.textContent = t("inspector.loading_activity");
       try {
         const res = await fetch(`${RUNTIME.transcript_api}?uid=${encodeURIComponent(it.uid)}&limit=12`, { cache: "no-store" });
         const data = await res.json();
         if (!res.ok || !data.available) {
-          box.textContent = (data && (data.hint || data.message)) || "No live transcript available.";
+          box.textContent = (data && (data.hint || data.message)) || t("inspector.no_live_transcript");
           return;
         }
         if (!data.events || !data.events.length) {
-          box.textContent = "Transcript file exists, no recent summary events yet.";
+          box.textContent = t("inspector.transcript_empty");
           return;
         }
         box.innerHTML = `<div class="list-stack" style="max-height:200px;overflow-y:auto">
@@ -2099,7 +2419,7 @@
             .join("")}
         </div>`;
       } catch (err) {
-        box.textContent = "Could not load live transcript.";
+        box.textContent = t("inspector.transcript_error");
       }
     }
     const refTBtn = document.getElementById("refreshTranscriptBtn");
@@ -2130,13 +2450,13 @@
             message: msg,
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to post comment.", "error");
+            showToast(data.message || data.error || t("inspector.comment_failed"), "error");
             return;
           }
           await _applyControlResponse(data, it.epic_id);
           openItemInspector(uid);
         } catch (err) {
-          showToast("Could not reach card comment endpoint.", "error");
+          showToast(t("inspector.comment_unreachable"), "error");
         }
       });
     }
@@ -2167,14 +2487,14 @@
           try {
             const { res, data } = await apiPostJson(endpoint, bodyPayload);
             if (!res.ok) {
-              showToast(data.message || data.error || "Failed to edit card.", "error");
+              showToast(data.message || data.error || t("inspector.edit_failed"), "error");
               return;
             }
             await _applyControlResponse(data, it.epic_id);
             state.activeInspectorForm = null;
             openItemInspector(uid);
           } catch (err) {
-            showToast("Could not reach card edit endpoint.", "error");
+            showToast(t("inspector.edit_unreachable"), "error");
           }
           return;
         }
@@ -2196,7 +2516,7 @@
           try {
             const { res, data } = await apiPostJson(endpoint, bodyPayload);
             if (!res.ok) {
-              showToast(data.message || data.error || "Failed to post board message.", "error");
+              showToast(data.message || data.error || t("inspector.board_post_failed"), "error");
               return;
             }
             if (data.board) {
@@ -2206,9 +2526,9 @@
             }
             state.activeInspectorForm = null;
             openItemInspector(uid);
-            showToast(`Posted message to ${bodyPayload.to}.`, "ok");
+            showToast(t("inspector.board_posted_to", { target: bodyPayload.to }), "ok");
           } catch (err) {
-            showToast("Could not reach board post endpoint.", "error");
+            showToast(t("inspector.board_post_unreachable"), "error");
           }
           return;
         }
@@ -2222,14 +2542,14 @@
               message: String(fd.get("message") || "").trim(),
             });
             if (!res.ok) {
-              showToast(data.message || data.error || "Failed to post comment.", "error");
+              showToast(data.message || data.error || t("inspector.comment_failed"), "error");
               return;
             }
             await _applyControlResponse(data, it.epic_id);
             state.activeInspectorForm = null;
             openItemInspector(uid);
           } catch (err) {
-            showToast("Could not reach card comment endpoint.", "error");
+            showToast(t("inspector.comment_unreachable"), "error");
           }
           return;
         }
@@ -2285,17 +2605,17 @@
     const insertPosRowHtml = insertPosTpl
       ? insertPosTpl.innerHTML
       : `<label id="qaInsertPosRow">
-          <div class="meta-cell-label" style="margin-bottom:4px">Insert Position</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.insert_position"))}</div>
           <select name="insert_position" id="qaInsertPosSel">
-            <option value="bottom" selected>Bottom (default)</option>
-            <option value="top">Top of queue</option>
+            <option value="bottom" selected>${esc(t("quick_add.insert_bottom"))}</option>
+            <option value="top">${esc(t("quick_add.insert_top"))}</option>
           </select>
         </label>`;
     const cachedCat = state.templatesCatalog || { templates: [], blueprints: [] };
     const buildTemplateOptionsHtml = (tpls) => [
-      '<option value="">Blank Card (Custom)</option>',
+      `<option value="">${esc(t("quick_add.blank_card"))}</option>`,
       ...(tpls || []).map(
-        (t) => `<option value="${esc(t.name)}">${esc(t.title || t.name)} [${esc(t.stage || "S1")}${t.kind ? " · " + esc(t.kind) : ""}]</option>`
+        (tpl) => `<option value="${esc(tpl.name)}">${esc(tpl.title || tpl.name)} [${esc(tpl.stage || "S1")}${tpl.kind ? " · " + esc(tpl.kind) : ""}]</option>`
       ),
     ].join("");
     const buildBlueprintBoxHtml = (bps) => {
@@ -2303,19 +2623,19 @@
       return `
         <div class="qa-blueprint-box" id="qaBlueprintBox">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-            <strong style="font-size:13px">Apply Loop Blueprint</strong>
-            <span class="pill">${bps.length} available</span>
+            <strong style="font-size:13px">${esc(t("quick_add.apply_loop_blueprint"))}</strong>
+            <span class="pill">${esc(t("quick_add.available_count", { count: bps.length }))}</span>
           </div>
           <form class="inline-form" id="qaBlueprintApplyForm">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
               <label>
-                <div class="meta-cell-label" style="margin-bottom:4px">Blueprint</div>
+                <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.blueprint_label"))}</div>
                 <select name="blueprint" id="qaBlueprintSel">
-                  ${bps.map((bp) => `<option value="${esc(bp.name)}">${esc(bp.title || bp.name)} (${esc(bp.card_count || 0)} cards)</option>`).join("")}
+                  ${bps.map((bp) => `<option value="${esc(bp.name)}">${esc(bp.title || bp.name)} (${esc(t("common.cards_count", { count: bp.card_count || 0 }))})</option>`).join("")}
                 </select>
               </label>
               <label>
-                <div class="meta-cell-label" style="margin-bottom:4px">Target Epic</div>
+                <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.target_epic"))}</div>
                 <select name="epic_id" id="qaBlueprintEpicSel">
                   ${epics.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEpicId ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 36))}</option>`).join("")}
                 </select>
@@ -2324,7 +2644,7 @@
             <div id="qaBlueprintMeta" style="font-size:12px;color:var(--text-secondary)"></div>
             <div id="qaBlueprintVarsHost"></div>
             <div style="display:flex;gap:8px">
-              <button type="submit" class="btn btn-sm btn-primary">Apply Blueprint</button>
+              <button type="submit" class="btn btn-sm btn-primary">${esc(t("quick_add.apply_blueprint_btn"))}</button>
             </div>
           </form>
         </div>`;
@@ -2335,8 +2655,8 @@
           RUNTIME.templates_api
             ? `<label id="qaTemplateRow">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
-                  <span class="meta-cell-label">+ From Template</span>
-                  <button type="button" class="btn btn-sm" id="qaApplyTemplateForceBtn" hidden>Apply Template Fields</button>
+                  <span class="meta-cell-label">${esc(t("quick_add.from_template"))}</span>
+                  <button type="button" class="btn btn-sm" id="qaApplyTemplateForceBtn" hidden>${esc(t("quick_add.apply_template_fields"))}</button>
                 </div>
                 <select name="template" id="qaTemplateSel">
                   ${buildTemplateOptionsHtml(cachedCat.templates)}
@@ -2346,62 +2666,63 @@
             : ""
         }
         <label>
-          <div class="meta-cell-label" style="margin-bottom:4px">Action Type</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.action_type"))}</div>
           <select name="kind" id="qaKindSel">
-            <option value="bug" ${defaultKind === "bug" ? "selected" : ""}>New Bug Report (BUG-NN)</option>
-            <option value="idea" ${defaultKind === "idea" ? "selected" : ""}>New Deferred Idea Card</option>
-            <option value="card" ${defaultKind === "card" ? "selected" : ""}>New Epic Work Card</option>
-            <option value="inbox" ${defaultKind === "inbox" ? "selected" : ""}>Queue Owner Inbox Directive</option>
-            ${wchStreams.length ? `<option value="watchlist" ${defaultKind === "watchlist" ? "selected" : ""}>Add Watchlist Row</option>` : ""}
+            <option value="bug" ${defaultKind === "bug" ? "selected" : ""}>${esc(t("quick_add.kind_bug"))}</option>
+            <option value="idea" ${defaultKind === "idea" ? "selected" : ""}>${esc(t("quick_add.kind_idea"))}</option>
+            <option value="card" ${defaultKind === "card" ? "selected" : ""}>${esc(t("quick_add.kind_card"))}</option>
+            <option value="inbox" ${defaultKind === "inbox" ? "selected" : ""}>${esc(t("quick_add.kind_inbox"))}</option>
+            ${wchStreams.length ? `<option value="watchlist" ${defaultKind === "watchlist" ? "selected" : ""}>${esc(t("quick_add.kind_watchlist"))}</option>` : ""}
           </select>
         </label>
         <label id="qaEpicRow">
-          <div class="meta-cell-label" style="margin-bottom:4px">Target Epic</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.target_epic"))}</div>
           <select name="epic_id" id="qaEpicSel">
             ${epics.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEpicId ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 48))}</option>`).join("")}
           </select>
         </label>
         <label id="qaStageRow" hidden>
-          <div class="meta-cell-label" style="margin-bottom:4px">Stage</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("inspector.meta_stage"))}</div>
           <input name="stage" id="qaStageInput" type="text" value="S1" placeholder="S1, S2, BUG, …">
         </label>
         <label id="qaSeverityRow">
-          <div class="meta-cell-label" style="margin-bottom:4px">Bug Severity</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.bug_severity"))}</div>
           <select name="severity" id="qaSeveritySel">
-            <option value="P0">P0 — Blocker / Broken Core Flow</option>
-            <option value="P1" selected>P1 — High Impact Bug</option>
-            <option value="P2">P2 — Medium / Edge Case</option>
-            <option value="P3">P3 — Low / Polish</option>
+            <option value="P0">${esc(t("quick_add.sev_p0"))}</option>
+            <option value="P1" selected>${esc(t("quick_add.sev_p1"))}</option>
+            <option value="P2">${esc(t("quick_add.sev_p2"))}</option>
+            <option value="P3">${esc(t("quick_add.sev_p3"))}</option>
           </select>
         </label>
         ${insertPosRowHtml}
         <label id="qaTitleRow">
-          <div class="meta-cell-label" style="margin-bottom:4px">Title / Item Name</div>
-          <input name="title" id="qaTitleInput" type="text" required autofocus placeholder="${defaultKind === "bug" ? "Short symptom summary…" : "Concise title or tool name…"}">
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.title_label"))}</div>
+          <input name="title" id="qaTitleInput" type="text" required autofocus placeholder="${esc(defaultKind === "bug" ? t("quick_add.title_placeholder_bug") : t("quick_add.title_placeholder_default"))}">
         </label>
         <label id="qaUrlRow" hidden>
-          <div class="meta-cell-label" style="margin-bottom:4px">URL / Repo (optional)</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.url_label"))}</div>
           <input name="url" type="url" placeholder="https://…">
         </label>
         <label>
-          <div class="meta-cell-label" style="margin-bottom:4px">Details / Repro / Directive</div>
-          <textarea name="details" id="qaDetailsInput" placeholder="Repro steps, expected vs actual, scope, or instruction for agents…">${relatedCardUid ? `Found while reviewing ${esc(relatedCardUid)}.\n` : ""}</textarea>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.details_label"))}</div>
+          <textarea name="details" id="qaDetailsInput" placeholder="${esc(t("quick_add.details_placeholder"))}">${relatedCardUid ? esc(t("quick_add.found_while_reviewing", { uid: relatedCardUid })) + "\n" : ""}</textarea>
         </label>
         <label id="qaTagsRow">
-          <div class="meta-cell-label" style="margin-bottom:4px">Tags (comma-separated, optional)</div>
+          <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.tags_label"))}</div>
           <input name="tags" id="qaTagsInput" type="text" placeholder="bug, ux, security">
         </label>
         <div style="display:flex;gap:8px">
-          <button type="submit" class="btn btn-primary">Save to EOS</button>
+          <button type="submit" class="btn btn-primary">${esc(t("quick_add.save_btn"))}</button>
         </div>
       </form>
       <div id="qaBlueprintContainer">${buildBlueprintBoxHtml(cachedCat.blueprints)}</div>
     `;
     openInspector({
-      title: defaultKind === "bug" ? "Report Bug to EOS" : "Quick Add to EOS",
-      badgesHtml: defaultKind === "bug" ? '<span class="pill pill-bug">BUG</span><span class="pill pill-writable">Atomic Write</span>' : '<span class="pill pill-writable">Atomic Write</span>',
+      title: defaultKind === "bug" ? t("quick_add.title_bug") : t("quick_add.title_default"),
+      badgesHtml: defaultKind === "bug" ? `<span class="pill pill-bug">BUG</span><span class="pill pill-writable">${esc(t("quick_add.atomic_write"))}</span>` : `<span class="pill pill-writable">${esc(t("quick_add.atomic_write"))}</span>`,
       bodyHtml,
     });
+    if (insertPosTpl) applyStaticI18n(document.getElementById("qaInsertPosRow"));
     const kindSel = document.getElementById("qaKindSel");
     const epicSel = document.getElementById("qaEpicSel");
     const sevSel = document.getElementById("qaSeveritySel");
@@ -2460,12 +2781,12 @@
         return;
       }
       if (tplDesc) {
-        const reqMods = (tpl.required_modules || []).length ? ` · Requires module: ${tpl.required_modules.join(", ")}` : "";
+        const reqMods = (tpl.required_modules || []).length ? ` · ${t("quick_add.requires_module", { modules: tpl.required_modules.join(", ") })}` : "";
         tplDesc.textContent = `${tpl.description || ""}${reqMods}`;
       }
       if (userTouchedDetails && !forceOverwrite) {
         if (tplForceBtn) tplForceBtn.hidden = false;
-        showToast("Kept your manual edits — click 'Apply Template Fields' to overwrite.", "info");
+        showToast(t("quick_add.kept_manual_edits"), "info");
         return;
       }
       if (tplForceBtn) tplForceBtn.hidden = true;
@@ -2516,7 +2837,7 @@
         const bp = bps.find((x) => x.name === bpSel.value);
         if (!bp) return;
         if (bpMeta) {
-          const reqMods = (bp.required_modules || []).length ? ` · Modules: ${bp.required_modules.join(", ")}` : "";
+          const reqMods = (bp.required_modules || []).length ? ` · ${t("quick_add.modules_prefix", { modules: bp.required_modules.join(", ") })}` : "";
           bpMeta.textContent = `${bp.description || ""}${reqMods}`;
         }
         if (bpVarsHost) {
@@ -2529,7 +2850,7 @@
                   .map(
                     (vn) => `<label>
                       <div class="meta-cell-label" style="margin-bottom:3px">${esc(vn)}${reqVars.includes(vn) ? " *" : ""}</div>
-                      <input type="text" data-bp-var="${esc(vn)}" value="${esc(defVars[vn] || "")}" ${reqVars.includes(vn) ? "required" : ""} placeholder="Value for ${esc(vn)}">
+                      <input type="text" data-bp-var="${esc(vn)}" value="${esc(defVars[vn] || "")}" ${reqVars.includes(vn) ? "required" : ""} placeholder="${esc(t("quick_add.bp_var_placeholder", { name: vn }))}">
                     </label>`
                   )
                   .join("")}
@@ -2556,14 +2877,14 @@
               variables,
             });
             if (!res.ok) {
-              showToast(data.message || data.error || "Failed to apply blueprint.", "error");
+              showToast(data.message || data.error || t("quick_add.blueprint_failed"), "error");
               return;
             }
             await _applyControlResponse(data, fd.get("epic_id"));
             if (inspectorDialog.open) inspectorDialog.close();
-            showToast(`Applied blueprint ${fd.get("blueprint")} to ${fd.get("epic_id")}.`, "ok");
+            showToast(t("quick_add.blueprint_applied", { blueprint: fd.get("blueprint"), epic: fd.get("epic_id") }), "ok");
           } catch (err) {
-            showToast("Could not reach apply-blueprint endpoint.", "error");
+            showToast(t("quick_add.blueprint_unreachable"), "error");
           }
         });
       }
@@ -2638,7 +2959,7 @@
           stream_id: wchStreams[0].id,
           item: fd.get("title"),
           url: fd.get("url") || "",
-          notes: fd.get("details") || "Added via EOS Dashboard",
+          notes: fd.get("details") || t("quick_add.default_watchlist_note"),
         });
       }
       if (ok && inspectorDialog.open) inspectorDialog.close();
@@ -2716,7 +3037,7 @@
   }
 
   function formatStreamCreateSuccessToast(streamTitle) {
-    return `Created custom stream ${streamTitle || ""}`.trim();
+    return t("kanban.stream_created_toast", { title: streamTitle || "" }).trim();
   }
 
   function formatStreamDeleteSuccessToast(streamTitle, data, opts) {
@@ -2726,13 +3047,17 @@
       const movedCount = Array.isArray(data && data.moved_cards)
         ? data.moved_cards.length
         : Number(options.cardCount || 0) || 0;
-      const targetName = options.targetStreamTitle || (data && data.target_stream_id) || "target stream";
-      return `Deleted stream ${streamTitle} and reassigned ${movedCount} card${movedCount === 1 ? "" : "s"} to ${targetName}`;
+      const targetName = options.targetStreamTitle || (data && data.target_stream_id) || t("kanban.target_stream_fallback");
+      return t("kanban.stream_deleted_reassigned_toast", {
+        title: streamTitle,
+        count: movedCount,
+        target: targetName,
+      });
     }
     if (action === "archive_config_only" || (data && data.files_preserved && Number(options.cardCount || (data && data.card_count) || 0) > 0)) {
-      return `Removed stream ${streamTitle} from Dashboard (files preserved on disk)`;
+      return t("kanban.stream_removed_preserved_toast", { title: streamTitle });
     }
-    return `Deleted empty custom stream ${streamTitle}`;
+    return t("kanban.stream_deleted_empty_toast", { title: streamTitle });
   }
 
   function closeKanbanColsMenu() {
@@ -2767,10 +3092,10 @@
       <div class="stream-modal-head">
         <div>
           <div id="streamModalBadges" class="k-card-meta"></div>
-          <h2 class="stream-modal-title" id="streamModalTitle">Manage Stream</h2>
+          <h2 class="stream-modal-title" id="streamModalTitle">${esc(t("kanban.manage_stream"))}</h2>
         </div>
         <form method="dialog">
-          <button type="submit" class="btn btn-sm" aria-label="Close stream modal">Close</button>
+          <button type="submit" class="btn btn-sm" aria-label="${esc(t("kanban.close_stream_modal_aria"))}">${esc(t("common.close"))}</button>
         </form>
       </div>
       <div class="stream-modal-body" id="streamModalBody"></div>
@@ -2801,7 +3126,7 @@
     const titleEl = document.getElementById("streamModalTitle");
     const badgesEl = document.getElementById("streamModalBadges");
     const bodyEl = document.getElementById("streamModalBody");
-    if (titleEl) titleEl.textContent = title || "Manage Stream";
+    if (titleEl) titleEl.textContent = title || t("kanban.manage_stream");
     if (badgesEl) badgesEl.innerHTML = badgesHtml || "";
     if (bodyEl) {
       bodyEl.innerHTML = bodyHtml || "";
@@ -2827,7 +3152,7 @@
 
   function openCreateStreamModal() {
     if (!RUNTIME || !RUNTIME.writable || !RUNTIME.stream_create_api) {
-      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to create custom streams.", "warn");
+      showToast(t("kanban.create_stream_readonly"), "warn");
       return;
     }
     closeKanbanColsMenu();
@@ -2837,57 +3162,57 @@
         <div id="smFormError" class="sm-error-banner" role="alert" hidden></div>
         <label>
           <div class="sm-field-head">
-            <span class="meta-cell-label">Stream Name *</span>
+            <span class="meta-cell-label">${esc(t("kanban.stream_name_label"))}</span>
             <span class="sm-slug-preview" id="smSlugPreview">id: stream</span>
           </div>
-          <input type="text" id="smTitleInput" name="title" required maxlength="120" autofocus placeholder="e.g., Partner Ops, Research Lab">
+          <input type="text" id="smTitleInput" name="title" required maxlength="120" autofocus placeholder="${esc(t("kanban.stream_name_placeholder"))}">
         </label>
         <label>
           <div class="sm-field-head">
-            <span class="meta-cell-label">Custom Stream ID (optional slug)</span>
+            <span class="meta-cell-label">${esc(t("kanban.stream_id_label"))}</span>
           </div>
-          <input type="text" id="smIdInput" name="id" maxlength="32" placeholder="auto-generated from name (e.g. partner-ops)">
-          <div class="sm-hint">Lowercase letters, numbers, hyphens, or underscores (2–32 chars, starts with a letter).</div>
+          <input type="text" id="smIdInput" name="id" maxlength="32" placeholder="${esc(t("kanban.stream_id_placeholder"))}">
+          <div class="sm-hint">${esc(t("kanban.stream_id_hint"))}</div>
         </label>
         <div>
           <div class="sm-field-head">
-            <span class="meta-cell-label">Color</span>
+            <span class="meta-cell-label">${esc(t("kanban.stream_color_label"))}</span>
           </div>
           <div class="sm-color-row">
-            <div class="sm-color-swatches" id="smColorSwatches" role="group" aria-label="Preset stream colors">
+            <div class="sm-color-swatches" id="smColorSwatches" role="group" aria-label="${esc(t("kanban.preset_colors_aria"))}">
               ${CUSTOM_STREAM_PALETTE.map(
                 (hex) =>
-                  `<button type="button" class="sm-swatch-btn" data-sm-color="${esc(hex)}" aria-pressed="${hex.toLowerCase() === defaultColor.toLowerCase()}" title="${esc(hex)}" aria-label="Select color ${esc(hex)}"><span style="background:${esc(hex)}"></span></button>`
+                  `<button type="button" class="sm-swatch-btn" data-sm-color="${esc(hex)}" aria-pressed="${hex.toLowerCase() === defaultColor.toLowerCase()}" title="${esc(hex)}" aria-label="${esc(t("kanban.select_color_aria", { color: hex }))}"><span style="background:${esc(hex)}"></span></button>`
               ).join("")}
             </div>
             <div class="sm-color-custom-wrap">
-              <input type="color" id="smColorPicker" value="${esc(defaultColor)}" aria-label="Pick custom stream color">
-              <input type="text" id="smColorHex" name="color" value="${esc(defaultColor)}" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" aria-label="Hex color code">
+              <input type="color" id="smColorPicker" value="${esc(defaultColor)}" aria-label="${esc(t("kanban.pick_color_aria"))}">
+              <input type="text" id="smColorHex" name="color" value="${esc(defaultColor)}" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" aria-label="${esc(t("kanban.hex_color_aria"))}">
             </div>
           </div>
         </div>
         <label>
           <div class="sm-field-head">
-            <span class="meta-cell-label">Description (optional)</span>
+            <span class="meta-cell-label">${esc(t("kanban.stream_desc_label"))}</span>
           </div>
-          <textarea id="smDescInput" name="description" rows="2" placeholder="Short description of what cards or initiatives belong in this stream…"></textarea>
+          <textarea id="smDescInput" name="description" rows="2" placeholder="${esc(t("kanban.stream_desc_placeholder"))}"></textarea>
         </label>
         <label class="sm-toggle-card">
           <input type="checkbox" id="smPrivateChk" name="private">
           <div>
-            <div class="sm-toggle-title">Private local-only stream</div>
-            <div class="sm-hint">Saved to gitignored local streams config under <code>.eos-local/streams/</code> (never committed or included in public snapshots).</div>
+            <div class="sm-toggle-title">${esc(t("kanban.stream_private_title"))}</div>
+            <div class="sm-hint">${esc(t("kanban.stream_private_hint"))} <code>.eos-local/streams/</code></div>
           </div>
         </label>
         <div class="stream-modal-foot">
-          <button type="button" class="btn btn-sm" id="smCancelBtn">Cancel</button>
-          <button type="submit" class="btn btn-sm btn-primary" id="smSubmitBtn">Create Stream</button>
+          <button type="button" class="btn btn-sm" id="smCancelBtn">${esc(t("common.cancel"))}</button>
+          <button type="submit" class="btn btn-sm btn-primary" id="smSubmitBtn">${esc(t("kanban.create_stream_btn"))}</button>
         </div>
       </form>
     `;
     const dlg = openStreamManagerModal({
-      title: "Create Custom Kanban Stream",
-      badgesHtml: '<span class="pill pill-writable">EOS Epic-Backed</span><span class="pill">Ready for + Quick Add</span>',
+      title: t("kanban.create_stream_title"),
+      badgesHtml: `<span class="pill pill-writable">${esc(t("kanban.epic_backed_badge"))}</span><span class="pill">${esc(t("kanban.ready_quick_add_badge"))}</span>`,
       bodyHtml,
     });
     if (!dlg) return;
@@ -2977,23 +3302,23 @@
         const isPrivate = Boolean(document.getElementById("smPrivateChk") && document.getElementById("smPrivateChk").checked);
 
         if (!titleVal) {
-          showErr("Stream Name is required.");
+          showErr(t("kanban.err_name_required"));
           if (titleInput) titleInput.focus();
           return;
         }
         if (titleVal.length > 120) {
-          showErr("Stream Name must be 120 characters or fewer.");
+          showErr(t("kanban.err_name_length"));
           if (titleInput) titleInput.focus();
           return;
         }
         const effectiveSlug = customIdVal || slugifyStreamId(titleVal);
         if (!STREAM_SLUG_RE.test(effectiveSlug)) {
-          showErr("Stream ID must be 2–32 chars, start with a lowercase letter, and use only a–z, 0–9, - or _.");
+          showErr(t("kanban.err_id_format"));
           if (idInput) idInput.focus();
           return;
         }
         if (colorVal && !STREAM_HEX_COLOR_RE.test(colorVal)) {
-          showErr("Color must be a 6-digit hex code like #2563eb.");
+          showErr(t("kanban.err_color_hex"));
           if (colorHex) colorHex.focus();
           return;
         }
@@ -3008,12 +3333,12 @@
 
         if (submitBtn) {
           submitBtn.disabled = true;
-          submitBtn.textContent = "Creating…";
+          submitBtn.textContent = t("kanban.creating_btn");
         }
         try {
           const { res, data } = await apiPostJson(RUNTIME.stream_create_api, payload);
           if (!res.ok) {
-            showErr((data && (data.message || data.error)) || `Failed to create stream (HTTP ${res.status}).`);
+            showErr((data && (data.message || data.error)) || t("kanban.err_create_failed", { status: res.status }));
             return;
           }
           dlg.close();
@@ -3024,11 +3349,11 @@
           const createdTitle = (data && data.stream && data.stream.title) || titleVal;
           showToast(formatStreamCreateSuccessToast(createdTitle), "ok");
         } catch (err) {
-          showErr("Could not reach local EOS server to create stream.");
+          showErr(t("kanban.err_create_unreachable"));
         } finally {
           if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.textContent = "Create Stream";
+            submitBtn.textContent = t("kanban.create_stream_btn");
           }
         }
       });
@@ -3037,12 +3362,12 @@
 
   function openDeleteStreamModal(streamId) {
     if (!RUNTIME || !RUNTIME.writable || !RUNTIME.stream_delete_api) {
-      showToast("Read-only mode: restart with `eos/epic.py site serve --writable` to delete custom streams.", "warn");
+      showToast(t("kanban.delete_stream_readonly"), "warn");
       return;
     }
     const stream = (SNAP.streams || []).find((s) => s && s.id === streamId) || null;
     if (!stream || !isStreamDeletable(stream)) {
-      showToast("Default or virtual streams cannot be deleted — use Hide in Columns instead.", "warn");
+      showToast(t("kanban.delete_stream_protected"), "warn");
       return;
     }
     closeKanbanColsMenu();
@@ -3051,9 +3376,9 @@
     const eligibleTargets = getEligibleReassignTargetStreams(SNAP.streams, SNAP.epics, stream.id);
     const defaultAction = eligibleTargets.length > 0 ? "reassign" : "archive_config_only";
     const badges = [
-      `<span class="pill">Custom</span>`,
-      stream.private ? `<span class="pill pill-deferred">Private</span>` : "",
-      `<span class="pill">${cardCount} ${cardCount === 1 ? "card" : "cards"}</span>`,
+      `<span class="pill">${esc(t("kanban.custom_badge"))}</span>`,
+      stream.private ? `<span class="pill pill-deferred">${esc(t("common.private"))}</span>` : "",
+      `<span class="pill">${esc(t("common.cards_count", { count: cardCount }))}</span>`,
     ]
       .filter(Boolean)
       .join("");
@@ -3062,38 +3387,42 @@
     if (cardCount === 0) {
       formBody = `
         <div class="sm-delete-summary">
-          Delete empty custom stream <strong>${esc(stream.title)}</strong> (<code>${esc(stream.id)}</code>)?
-          <div class="sm-hint" style="margin-top:6px">Removes the stream entry from config and cleans up its empty scaffold directory (any user-created files on disk are preserved).</div>
+          ${t("kanban.delete_empty_confirm", { stream: `<strong>${esc(stream.title)}</strong> (<code>${esc(stream.id)}</code>)` })}
+          <div class="sm-hint" style="margin-top:6px">${esc(t("kanban.delete_empty_hint"))}</div>
         </div>
         <div class="stream-modal-foot">
-          <button type="button" class="btn btn-sm" id="smCancelBtn">Cancel</button>
-          <button type="submit" class="btn btn-sm btn-danger" id="smDeleteSubmitBtn">Delete Stream</button>
+          <button type="button" class="btn btn-sm" id="smCancelBtn">${esc(t("common.cancel"))}</button>
+          <button type="submit" class="btn btn-sm btn-danger" id="smDeleteSubmitBtn">${esc(t("kanban.delete_stream_btn"))}</button>
         </div>
       `;
     } else {
       const activeWarnHtml = activeCards.length
-        ? `<div class="sm-warn-note">Note: ${activeCards.length} card${activeCards.length === 1 ? " is" : "s are"} actively claimed or <code>in_progress</code> (${activeCards
-            .slice(0, 3)
-            .map((c) => `<code>${esc(c.id)}</code>`)
-            .join(", ")}${activeCards.length > 3 ? "…" : ""}). Reassignment will be refused with HTTP 409 until claims are released — or choose <strong>Remove from Dashboard only</strong>.</div>`
+        ? `<div class="sm-warn-note">${t("kanban.delete_active_warn", {
+            count: activeCards.length,
+            cards: activeCards.slice(0, 3).map((c) => `<code>${esc(c.id)}</code>`).join(", ") + (activeCards.length > 3 ? "…" : ""),
+          })}</div>`
         : "";
       formBody = `
         <div class="sm-delete-summary">
-          Stream <strong>${esc(stream.title)}</strong> (<code>${esc(stream.id)}</code>) currently contains <strong>${cardCount}</strong> ${cardCount === 1 ? "card" : "cards"}. Choose how to handle these cards before removing the stream:
+          ${t("kanban.delete_nonempty_summary", {
+            title: esc(stream.title),
+            id: esc(stream.id),
+            count: cardCount,
+          })}
         </div>
-        <div class="sm-radio-stack" role="radiogroup" aria-label="Card handling action">
+        <div class="sm-radio-stack" role="radiogroup" aria-label="${esc(t("kanban.card_handling_aria"))}">
           <label class="sm-radio-card ${eligibleTargets.length === 0 ? "is-disabled" : ""}">
             <input type="radio" name="card_action" value="reassign" ${defaultAction === "reassign" ? "checked" : ""} ${eligibleTargets.length === 0 ? "disabled" : ""}>
             <div class="sm-radio-body">
-              <div class="sm-toggle-title">Reassign all ${cardCount} card${cardCount === 1 ? "" : "s"} to another stream</div>
+              <div class="sm-toggle-title">${esc(t("kanban.reassign_cards_label", { count: cardCount }))}</div>
               ${
                 eligibleTargets.length
-                  ? `<select id="smTargetStreamSel" name="target_stream_id" ${defaultAction !== "reassign" ? "disabled" : ""} aria-label="Target stream for card reassignment">
+                  ? `<select id="smTargetStreamSel" name="target_stream_id" ${defaultAction !== "reassign" ? "disabled" : ""} aria-label="${esc(t("kanban.target_stream_aria"))}">
                       ${eligibleTargets
-                        .map((t) => `<option value="${esc(t.id)}">${esc(t.title)} (${esc(t.id)})</option>`)
+                        .map((tgt) => `<option value="${esc(tgt.id)}">${esc(tgt.title)} (${esc(tgt.id)})</option>`)
                         .join("")}
                     </select>`
-                  : `<div class="sm-hint">No other EOS-epic-backed target streams are available for reassignment.</div>`
+                  : `<div class="sm-hint">${esc(t("kanban.no_reassign_targets"))}</div>`
               }
               ${activeWarnHtml}
             </div>
@@ -3101,20 +3430,20 @@
           <label class="sm-radio-card">
             <input type="radio" name="card_action" value="archive_config_only" ${defaultAction === "archive_config_only" ? "checked" : ""}>
             <div class="sm-radio-body">
-              <div class="sm-toggle-title">Remove from Dashboard only</div>
-              <div class="sm-hint">Keep all files and cards safely on disk (removes only the stream entry from config).</div>
+              <div class="sm-toggle-title">${esc(t("kanban.remove_dashboard_only"))}</div>
+              <div class="sm-hint">${esc(t("kanban.remove_dashboard_hint"))}</div>
             </div>
           </label>
         </div>
         <div class="stream-modal-foot">
-          <button type="button" class="btn btn-sm" id="smCancelBtn">Cancel</button>
-          <button type="submit" class="btn btn-sm btn-danger" id="smDeleteSubmitBtn">${defaultAction === "reassign" ? "Reassign &amp; Delete Stream" : "Remove from Dashboard"}</button>
+          <button type="button" class="btn btn-sm" id="smCancelBtn">${esc(t("common.cancel"))}</button>
+          <button type="submit" class="btn btn-sm btn-danger" id="smDeleteSubmitBtn">${esc(defaultAction === "reassign" ? t("kanban.reassign_and_delete_btn") : t("kanban.remove_from_dashboard_btn"))}</button>
         </div>
       `;
     }
 
     const dlg = openStreamManagerModal({
-      title: `Delete Custom Stream: ${stream.title}`,
+      title: t("kanban.delete_stream_title", { title: stream.title }),
       badgesHtml: badges,
       bodyHtml: `<form class="inline-form stream-modal-form" id="deleteStreamForm" novalidate><div id="smFormError" class="sm-error-banner" role="alert" hidden></div>${formBody}</form>`,
     });
@@ -3142,7 +3471,7 @@
       const act = getSelectedAction();
       if (targetSel) targetSel.disabled = act !== "reassign";
       if (submitBtn && cardCount > 0) {
-        submitBtn.textContent = act === "reassign" ? "Reassign & Delete Stream" : "Remove from Dashboard";
+        submitBtn.textContent = act === "reassign" ? t("kanban.reassign_and_delete_btn") : t("kanban.remove_from_dashboard_btn");
       }
     };
 
@@ -3170,18 +3499,18 @@
         if (cardCount > 0) {
           selectedAction = getSelectedAction();
           if (!selectedAction) {
-            showErr("Choose whether to reassign cards or remove from Dashboard only.");
+            showErr(t("kanban.err_choose_card_action"));
             return;
           }
           payload.card_action = selectedAction;
           if (selectedAction === "reassign") {
             const targetId = targetSel ? targetSel.value : "";
             if (!targetId) {
-              showErr("Select an eligible target stream for reassignment.");
+              showErr(t("kanban.err_select_target_stream"));
               return;
             }
             payload.target_stream_id = targetId;
-            const targetRec = eligibleTargets.find((t) => t.id === targetId);
+            const targetRec = eligibleTargets.find((tgt) => tgt.id === targetId);
             targetStreamTitle = (targetRec && targetRec.title) || targetId;
           }
         }
@@ -3189,12 +3518,12 @@
         const prevLabel = submitBtn ? submitBtn.textContent : "";
         if (submitBtn) {
           submitBtn.disabled = true;
-          submitBtn.textContent = "Deleting…";
+          submitBtn.textContent = t("kanban.deleting_btn");
         }
         try {
           const { res, data } = await apiPostJson(RUNTIME.stream_delete_api, payload);
           if (!res.ok) {
-            showErr((data && (data.message || data.error)) || `Failed to delete stream (HTTP ${res.status}).`);
+            showErr((data && (data.message || data.error)) || t("kanban.err_delete_failed", { status: res.status }));
             return;
           }
           dlg.close();
@@ -3216,11 +3545,11 @@
             "ok"
           );
         } catch (err) {
-          showErr("Could not reach local EOS server to delete stream.");
+          showErr(t("kanban.err_delete_unreachable"));
         } finally {
           if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.textContent = prevLabel || "Delete Stream";
+            submitBtn.textContent = prevLabel || t("kanban.delete_stream_btn");
           }
         }
       });
@@ -3233,14 +3562,14 @@
     const badges = [
       `<span class="pill pill-mono">${esc(d.id)}</span>`,
       `<span class="pill pill-mono">${esc(d.epic_id)}</span>`,
-      d.standing ? `<span class="pill pill-ready">Standing</span>` : "",
+      d.standing ? `<span class="pill pill-ready">${esc(t("audit.standing"))}</span>` : "",
       d.date ? `<span class="pill">${esc(d.date)}</span>` : "",
     ];
     const metaCells = [
-      `<div><div class="meta-cell-label">File</div><div class="meta-cell-val"><code>${esc(d.rel_path)}</code></div></div>`,
-      d.supersedes.length ? `<div><div class="meta-cell-label">Supersedes</div><div class="meta-cell-val">${d.supersedes.map(esc).join(", ")}</div></div>` : "",
+      `<div><div class="meta-cell-label">${esc(t("inspector.meta_file"))}</div><div class="meta-cell-val"><code>${esc(d.rel_path)}</code></div></div>`,
+      d.supersedes.length ? `<div><div class="meta-cell-label">${esc(t("audit.supersedes"))}</div><div class="meta-cell-val">${d.supersedes.map(esc).join(", ")}</div></div>` : "",
       d.cited_by.length
-        ? `<div><div class="meta-cell-label">Cited By</div><div class="meta-cell-val">${d.cited_by.map((c) => `<button type="button" class="btn btn-sm" data-open-item="${esc(c)}">${esc(c)}</button>`).join(" ")}</div></div>`
+        ? `<div><div class="meta-cell-label">${esc(t("audit.cited_by"))}</div><div class="meta-cell-val">${d.cited_by.map((c) => `<button type="button" class="btn btn-sm" data-open-item="${esc(c)}">${esc(c)}</button>`).join(" ")}</div></div>`
         : "",
     ].filter(Boolean);
     openInspector({
@@ -3288,7 +3617,7 @@
       .map((r) => {
         const rid = String(r.repo_id || "");
         const rname = String(r.repo_name || rid);
-        const roTag = r.forced_readonly ? " [forced RO]" : r.writable ? "" : " [RO]";
+        const roTag = r.forced_readonly ? ` [${t("portfolio.forced_ro_tag")}]` : r.writable ? "" : ` [${t("portfolio.ro_tag")}]`;
         return `<option value="${esc(rid)}" ${rid === activeId ? "selected" : ""}>${esc(rname)}${esc(roTag)}</option>`;
       })
       .join("");
@@ -3319,12 +3648,12 @@
     const renderPortfolioList = (repos, activeId, fromLive) => {
       if (badgesEl) {
         badgesEl.innerHTML = [
-          `<span class="pill pill-mono">${repos.length} repo${repos.length === 1 ? "" : "s"}</span>`,
-          fromLive ? '<span class="pill pill-live">Live Portfolio</span>' : '<span class="pill">Cached Summary</span>',
+          `<span class="pill pill-mono">${esc(t("portfolio.repos_count", { count: repos.length }))}</span>`,
+          fromLive ? `<span class="pill pill-live">${esc(t("portfolio.live_badge"))}</span>` : `<span class="pill">${esc(t("portfolio.cached_badge"))}</span>`,
         ].join("");
       }
       if (!repos.length) {
-        bodyEl.innerHTML = '<div class="empty-state">No repositories configured in this portfolio.</div>';
+        bodyEl.innerHTML = `<div class="empty-state">${esc(t("portfolio.empty"))}</div>`;
         return;
       }
       bodyEl.innerHTML = `<div class="portfolio-grid">
@@ -3341,13 +3670,14 @@
             const bugs = Number(r.open_bugs || 0);
             const unread = Number(r.unread_attention || 0);
             const modePill = forcedRo
-              ? '<span class="pill pill-danger">Forced Read-Only</span>'
+              ? `<span class="pill pill-danger">${esc(t("trust.forced_readonly"))}</span>`
               : writable
-              ? '<span class="pill pill-writable">Writable</span>'
-              : '<span class="pill">Read-Only</span>';
+              ? `<span class="pill pill-writable">${esc(t("portfolio.writable"))}</span>`
+              : `<span class="pill">${esc(t("portfolio.readonly"))}</span>`;
+            const trustLabel = trustSt === "verified" ? t("trust.trusted") : trustSt === "untrusted" ? t("trust.untrusted") : trustSt;
             const trustPill = trustSt === "ok" || trustSt === "verified"
-              ? `<span class="pill pill-ready">Trust: ${esc(trustSt)}</span>`
-              : `<span class="pill pill-held">Trust: ${esc(trustSt)}</span>`;
+              ? `<span class="pill pill-ready">${esc(t("portfolio.trust_prefix", { status: trustLabel }))}</span>`
+              : `<span class="pill pill-held">${esc(t("portfolio.trust_prefix", { status: trustLabel }))}</span>`;
             const sentinelSummary = sentinels.length
               ? sentinels
                   .map((s) => `<span class="pill pill-sentinel-${esc(String(s.status || "pending").toLowerCase())}">${esc(s.slug)}: ${esc(s.status || "PENDING")}</span>`)
@@ -3360,14 +3690,14 @@
                   <div style="font-size:11.5px;color:var(--text-muted)"><code>${esc(rid)}</code></div>
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
-                  ${isCurrent ? '<span class="pill pill-ready">Active</span>' : ""}
+                  ${isCurrent ? `<span class="pill pill-ready">${esc(t("status.active"))}</span>` : ""}
                   ${modePill}
                 </div>
               </div>
               <div class="portfolio-repo-stats">
-                <span class="pill ${swarms > 0 ? "pill-claimed" : ""}">${swarms} active swarm${swarms === 1 ? "" : "s"}</span>
-                <span class="pill ${bugs > 0 ? "pill-bug" : ""}">${bugs} open bug${bugs === 1 ? "" : "s"}</span>
-                <span class="pill ${unread > 0 ? "pill-held" : ""}">${unread} unread attention</span>
+                <span class="pill ${swarms > 0 ? "pill-claimed" : ""}">${esc(t("portfolio.active_swarms", { count: swarms }))}</span>
+                <span class="pill ${bugs > 0 ? "pill-bug" : ""}">${esc(t("portfolio.open_bugs", { count: bugs }))}</span>
+                <span class="pill ${unread > 0 ? "pill-held" : ""}">${esc(t("portfolio.unread_attention", { count: unread }))}</span>
                 ${trustPill}
               </div>
               ${sentinelSummary ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${sentinelSummary}</div>` : ""}
@@ -3375,8 +3705,8 @@
               <div style="display:flex;justify-content:flex-end;margin-top:auto">
                 ${
                   isCurrent
-                    ? '<span class="pill pill-mono">Viewing now</span>'
-                    : `<button type="button" class="btn btn-sm btn-primary" data-switch-portfolio-repo="${esc(rid)}">Switch to Repo →</button>`
+                    ? `<span class="pill pill-mono">${esc(t("portfolio.viewing_now"))}</span>`
+                    : `<button type="button" class="btn btn-sm btn-primary" data-switch-portfolio-repo="${esc(rid)}">${esc(t("portfolio.switch_repo"))}</button>`
                 }
               </div>
             </div>`;
@@ -3413,25 +3743,25 @@
   function updateHeader() {
     const m = SNAP.meta || {};
     const c = m.counts || {};
-    document.getElementById("repoTitle").textContent = m.repo_name || m.repo_id || "EOS Dashboard";
+    document.getElementById("repoTitle").textContent = m.repo_name || m.repo_id || t("topbar.brand_title");
     const isForcedRo = Boolean(RUNTIME.untrusted_forced_readonly || m.untrusted_forced_readonly);
     const metaBits = [
-      `<span>Repo: <code>${esc(m.repo_id || "")}</code></span>`,
+      `<span>${esc(t("topbar.meta_repo"))} <code>${esc(m.repo_id || "")}</code></span>`,
       m.eos_version ? `<span class="pill pill-mono">EOS v${esc(m.eos_version)}</span>` : "",
-      `<span>Generated: ${esc(m.generated_at || "")}</span>`,
+      `<span>${esc(t("topbar.meta_generated"))} ${esc(m.generated_at || "")}</span>`,
       `<span class="pill pill-mono">#${esc(m.snapshot_hash || "")}</span>`,
     ].filter(Boolean);
     const boardCtrl = (SNAP.board && SNAP.board.control) || {};
     if (boardCtrl.paused) {
-      metaBits.push(`<span class="pill pill-danger">⏸ METASWARM PAUSED</span>`);
+      metaBits.push(`<span class="pill pill-danger">${esc(t("topbar.metaswarm_paused"))}</span>`);
     }
     if (isForcedRo) {
-      metaBits.push(`<span class="pill pill-danger">⚠ Untrusted · Forced Read-Only</span>`);
+      metaBits.push(`<span class="pill pill-danger">${esc(t("topbar.untrusted_forced_ro"))}</span>`);
     } else if (LIVE_API) {
       metaBits.push(
         RUNTIME.writable
-          ? `<span class="pill pill-writable">Control Plane Active (Claimed Cards Locked)</span>`
-          : `<span class="pill pill-live">Live Read-Only Server</span>`
+          ? `<span class="pill pill-writable">${esc(t("topbar.control_plane_active"))}</span>`
+          : `<span class="pill pill-live">${esc(t("topbar.live_readonly_server"))}</span>`
       );
     }
     if (LIVE_API) {
@@ -3440,12 +3770,12 @@
       const arChk = document.getElementById("autoRefreshChk");
       if (arWrap) arWrap.hidden = false;
       if (arChk) arChk.checked = Boolean(state.autoRefresh);
-      const settingsBtn = document.getElementById("settingsBtn");
-      if (settingsBtn && RUNTIME.settings_api) settingsBtn.hidden = false;
     }
+    const settingsBtn = document.getElementById("settingsBtn");
+    if (settingsBtn) settingsBtn.hidden = false;
     document.getElementById("quickAddBtn").hidden = !RUNTIME.writable;
     if (m.exclude_private && m.private_streams_omitted > 0) {
-      metaBits.push(`<span class="pill pill-private">${m.private_streams_omitted} private stream(s) omitted</span>`);
+      metaBits.push(`<span class="pill pill-private">${esc(t("topbar.private_streams_omitted", { count: m.private_streams_omitted }))}</span>`);
     }
     document.getElementById("repoMeta").innerHTML = metaBits.join(" ");
 
@@ -3634,11 +3964,11 @@
     }
     btn.hidden = false;
     const allCollapsed = items.every((it) => it.container.classList.contains("is-collapsed-pane"));
-    btn.textContent = allCollapsed ? "▸ Expand All" : "▾ Collapse All";
+    btn.textContent = allCollapsed ? t("tabs.expand_all") : t("tabs.collapse_all");
     btn.setAttribute("aria-pressed", allCollapsed ? "true" : "false");
     btn.title = allCollapsed
-      ? "Expand all collapsible sections on this tab"
-      : "Collapse all collapsible sections on this tab";
+      ? t("tabs.expand_all_title")
+      : t("tabs.collapse_all_btn_title");
   }
 
   function applyCollapsiblePanes(panelEl) {
@@ -3667,8 +3997,8 @@
         headerEl.appendChild(toggleBtn);
       }
       toggleBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
-      toggleBtn.setAttribute("aria-label", isCollapsed ? "Expand section" : "Collapse section");
-      toggleBtn.title = isCollapsed ? "Expand section" : "Collapse section";
+      toggleBtn.setAttribute("aria-label", isCollapsed ? t("tabs.expand_section") : t("tabs.collapse_section"));
+      toggleBtn.title = isCollapsed ? t("tabs.expand_section") : t("tabs.collapse_section");
 
       if (!toggleBtn.dataset.collapseBound) {
         toggleBtn.dataset.collapseBound = "1";
@@ -3683,8 +4013,8 @@
           else delete state.collapsedPanes[curKey];
           saveCollapsedPanes();
           toggleBtn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
-          toggleBtn.setAttribute("aria-label", nextCollapsed ? "Expand section" : "Collapse section");
-          toggleBtn.title = nextCollapsed ? "Expand section" : "Collapse section";
+          toggleBtn.setAttribute("aria-label", nextCollapsed ? t("tabs.expand_section") : t("tabs.collapse_section"));
+          toggleBtn.title = nextCollapsed ? t("tabs.expand_section") : t("tabs.collapse_section");
           updateCollapseAllButton();
         });
       }
@@ -3713,12 +4043,12 @@
     const kgCount = (SNAP.knowledge && Array.isArray(SNAP.knowledge.nodes)) ? SNAP.knowledge.nodes.length : 0;
     el.innerHTML = `
       <div class="graphs-subbar">
-        <div class="segmented" role="group" aria-label="Graph view mode">
-          <button type="button" data-graphs-mode="dag" aria-pressed="${mode === "dag"}">Dependency DAG (${dagCount})</button>
-          <button type="button" data-graphs-mode="knowledge" aria-pressed="${mode === "knowledge"}">Knowledge Graph (${kgCount})</button>
+        <div class="segmented" role="group" aria-label="${esc(t("graphs.mode_aria"))}">
+          <button type="button" data-graphs-mode="dag" aria-pressed="${mode === "dag"}">${esc(t("graphs.dependency_dag"))} (${dagCount})</button>
+          <button type="button" data-graphs-mode="knowledge" aria-pressed="${mode === "knowledge"}">${esc(t("graphs.knowledge_graph"))} (${kgCount})</button>
         </div>
         <span style="font-size:12px;color:var(--text-secondary)">
-          ${mode === "dag" ? "Card dependency & critical-path map" : "Cross-repo specs, cards, decisions, and evidence links"}
+          ${esc(mode === "dag" ? t("graphs.dag_subtitle") : t("graphs.kg_subtitle"))}
         </span>
       </div>
       <div id="graphsContentHost"></div>
@@ -3760,18 +4090,18 @@
     live: "pill-ready",
   };
 
-  const MODULE_DISPLAY_LABELS = {
-    theory: "Theory & Reasoning",
-    lean: "Lean 4 Proofs",
-    experiments: "Experiments",
-    releases: "Releases",
-    ops: "Ops & Runbooks",
+  const MODULE_LABEL_KEYS = {
+    theory: "modules.theory",
+    lean: "modules.lean",
+    experiments: "modules.experiments",
+    releases: "modules.releases",
+    ops: "modules.ops",
   };
 
   function formatModuleLabel(modName) {
     const key = String(modName || "").trim();
-    if (MODULE_DISPLAY_LABELS[key]) return MODULE_DISPLAY_LABELS[key];
-    return key ? key.charAt(0).toUpperCase() + key.slice(1) : "Module";
+    if (MODULE_LABEL_KEYS[key]) return t(MODULE_LABEL_KEYS[key]);
+    return key ? key.charAt(0).toUpperCase() + key.slice(1) : t("modules.default_label");
   }
 
   function getEnabledModules() {
@@ -3813,7 +4143,7 @@
       wrap.className = "modules-menu-wrap";
       wrap.innerHTML = `
         <button type="button" id="modulesMenuBtn" class="btn btn-sm btn-quiet modules-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="modulesDropdown"></button>
-        <div id="modulesDropdown" class="modules-dropdown" role="menu" aria-label="Enabled EOS modules" hidden></div>
+        <div id="modulesDropdown" class="modules-dropdown" role="menu" aria-label="${esc(t("modules.menu_aria"))}" hidden></div>
       `;
       if (collapseBtn && collapseBtn.parentNode === tabsBar) {
         tabsBar.insertBefore(wrap, collapseBtn);
@@ -3869,15 +4199,15 @@
     if (btn) {
       btn.classList.toggle("is-active", Boolean(isModActive));
       btn.innerHTML = isModActive
-        ? `Modules: ${esc(formatModuleLabel(state.activeModule))} ▾`
-        : `Modules ▾ <span class="tab-count">${mods.length}</span>`;
+        ? esc(t("modules.active_btn_prefix", { label: formatModuleLabel(state.activeModule) }))
+        : `${esc(t("tabs.modules"))} <span class="tab-count">${mods.length}</span>`;
     }
     if (menu) {
       menu.innerHTML = mods
         .map((m) => {
           const cur = isModActive && state.activeModule === m;
           const badge = m === "theory" && SNAP.reasoning && SNAP.reasoning.counts
-            ? `${SNAP.reasoning.counts.links || 0} links`
+            ? t("modules.links_count", { count: SNAP.reasoning.counts.links || 0 })
             : "";
           return `<button type="button" class="export-menu-item modules-menu-item" role="menuitem" data-open-module="${esc(m)}" aria-current="${cur ? "true" : "false"}">
             <span>${esc(formatModuleLabel(m))}</span>
@@ -3907,7 +4237,7 @@
     const mods = getEnabledModules();
     const mod = modName && mods.includes(modName) ? modName : mods[0];
     if (!mod) {
-      el.innerHTML = '<div class="empty-state">No optional EOS modules are enabled in this repository.</div>';
+      el.innerHTML = `<div class="empty-state">${esc(t("modules.none_enabled"))}</div>`;
       return;
     }
     state.activeModule = mod;
@@ -3926,7 +4256,7 @@
           return;
         }
       } catch (err) {
-        el.innerHTML = `<div class="panel" style="border-color:var(--danger)"><strong>Module Renderer Error (${esc(mod)})</strong><div style="font-size:12.5px;margin-top:4px">${esc(err && err.message ? err.message : String(err))}</div></div>`;
+        el.innerHTML = `<div class="panel" style="border-color:var(--danger)"><strong>${esc(t("modules.renderer_error", { module: mod }))}</strong><div style="font-size:12.5px;margin-top:4px">${esc(err && err.message ? err.message : String(err))}</div></div>`;
         return;
       }
     }
@@ -3938,14 +4268,14 @@
 
     const modData = (SNAP.modules && SNAP.modules[mod]) || null;
     const modSelectorHtml = mods.length > 1
-      ? `<div class="segmented" role="group" aria-label="Switch enabled module">
+      ? `<div class="segmented" role="group" aria-label="${esc(t("modules.switch_aria"))}">
           ${mods.map((m) => `<button type="button" data-switch-mod="${esc(m)}" aria-pressed="${m === mod}">${esc(formatModuleLabel(m))}</button>`).join("")}
         </div>`
       : "";
 
     let bodyHtml = "";
     if (!modData || typeof modData !== "object") {
-      bodyHtml = `<div class="panel"><div class="empty-state">Module <code>${esc(mod)}</code> is enabled in <code>eos_repo_config.yaml</code>. No snapshot payload entries recorded yet.</div></div>`;
+      bodyHtml = `<div class="panel"><div class="empty-state">${esc(t("modules.no_payload", { module: mod }))}</div></div>`;
     } else {
       const scalarEntries = [];
       const complexEntries = [];
@@ -3971,12 +4301,12 @@
       const sectionsHtml = complexEntries
         .map(
           ([k, v]) => `<div class="panel" style="margin-bottom:12px" data-collapse-key="module:${esc(mod)}:${esc(k)}">
-            <h3 class="section-heading"><span>${esc(k.replace(/_/g, " "))}</span><span class="pill pill-mono">${Array.isArray(v) ? v.length + " items" : "object"}</span></h3>
+            <h3 class="section-heading"><span>${esc(k.replace(/_/g, " "))}</span><span class="pill pill-mono">${Array.isArray(v) ? esc(t("modules.items_count", { count: v.length })) : esc(t("modules.object_type"))}</span></h3>
             <pre class="module-json-pre"><code>${esc(JSON.stringify(v, null, 2))}</code></pre>
           </div>`
         )
         .join("");
-      bodyHtml = `${kvHtml}${sectionsHtml || '<div class="panel"><div class="empty-state">No detailed items in module snapshot.</div></div>'}`;
+      bodyHtml = `${kvHtml}${sectionsHtml || `<div class="panel"><div class="empty-state">${esc(t("modules.no_detailed_items"))}</div></div>`}`;
     }
 
     el.innerHTML = `
@@ -4026,22 +4356,22 @@
     const raw = String(rawUrl == null ? "" : rawUrl).trim();
     if (!raw) return { empty: true, valid: true, url: "", error: "" };
     if (raw.length > 2048 || /[\x00-\x1f\x7f]/.test(raw)) {
-      return { empty: false, valid: false, url: "", error: "URL exceeds length limit or contains control characters." };
+      return { empty: false, valid: false, url: "", error: t("progress_map.err_url_length") };
     }
     try {
       const parsed = new URL(raw);
       if (parsed.protocol !== "https:") {
-        return { empty: false, valid: false, url: "", error: "Apply URL must use https:// (non-https URLs are blocked and omitted)." };
+        return { empty: false, valid: false, url: "", error: t("progress_map.err_url_https") };
       }
       if (!parsed.hostname) {
-        return { empty: false, valid: false, url: "", error: "Apply URL must include a valid hostname." };
+        return { empty: false, valid: false, url: "", error: t("progress_map.err_url_host") };
       }
       if (parsed.username || parsed.password) {
-        return { empty: false, valid: false, url: "", error: "Apply URL must not include embedded credentials." };
+        return { empty: false, valid: false, url: "", error: t("progress_map.err_url_creds") };
       }
       return { empty: false, valid: true, url: parsed.href, error: "" };
     } catch (_err) {
-      return { empty: false, valid: false, url: "", error: "Invalid URL format — enter a full https:// URL." };
+      return { empty: false, valid: false, url: "", error: t("progress_map.err_url_invalid") };
     }
   }
 
@@ -4502,7 +4832,7 @@
     const colorMode = options.colorMode === "actor" ? "actor" : "status";
     const list = Array.isArray(nodes) ? nodes : [];
     if (!list.length) {
-      return `<svg id="pmSvg" class="pm-svg" viewBox="0 0 640 120" width="640" height="120" role="img" aria-label="Subway Progress Map"><text x="320" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">No cards in this scope.</text></svg>`;
+      return `<svg id="pmSvg" class="pm-svg" viewBox="0 0 640 120" width="640" height="120" role="img" aria-label="${esc(t("progress_map.subway_aria"))}"><text x="320" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">${esc(t("progress_map.empty_scope"))}</text></svg>`;
     }
 
     const epicBuckets = new Map();
@@ -4610,7 +4940,7 @@
 
     const svgH = Math.max(140, curY + 14);
     const parts = [];
-    parts.push(`<svg id="pmSvg" class="pm-svg pm-svg-subway" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="Live Subway Progress Map">`);
+    parts.push(`<svg id="pmSvg" class="pm-svg pm-svg-subway" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="${esc(t("progress_map.live_subway_aria"))}">`);
 
     // Lane bands, left-edge epic accent pills, and labels
     lanes.forEach((ln, idx) => {
@@ -4628,7 +4958,7 @@
       const epShort = ln.epic_id.length > 18 ? ln.epic_id.slice(0, 17) + "…" : ln.epic_id;
       const pct = ln.total ? Math.round((ln.done / ln.total) * 100) : 0;
       parts.push(`<text x="20" y="${ln.railY - 2}" fill="var(--text-primary)" font-size="12" font-weight="700" font-family="var(--font-mono)">${esc(epShort)}</text>`);
-      parts.push(`<text x="20" y="${ln.railY + 14}" fill="var(--text-muted)" font-size="10.5">${ln.done}/${ln.total} done (${pct}%)</text>`);
+      parts.push(`<text x="20" y="${ln.railY + 14}" fill="var(--text-muted)" font-size="10.5">${esc(t("progress_map.done_ratio_pct", { done: ln.done, total: ln.total, pct }))}</text>`);
     });
 
     // Metro dependency curves
@@ -4697,7 +5027,7 @@
     const list = Array.isArray(nodes) ? nodes : [];
     const W = 960;
     if (!list.length) {
-      return `<svg id="pmSvg" class="pm-svg pm-svg-grid" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="Completion Grid Progress Map"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">No cards in this scope.</text></svg>`;
+      return `<svg id="pmSvg" class="pm-svg pm-svg-grid" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="${esc(t("progress_map.grid_aria"))}"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">${esc(t("progress_map.empty_scope"))}</text></svg>`;
     }
 
     const epicBuckets = new Map();
@@ -4777,7 +5107,7 @@
     });
 
     const H = Math.max(120, curY + 6);
-    return `<svg id="pmSvg" class="pm-svg pm-svg-grid" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Completion Grid Progress Map">${parts.join("")}</svg>`;
+    return `<svg id="pmSvg" class="pm-svg pm-svg-grid" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(t("progress_map.grid_aria"))}">${parts.join("")}</svg>`;
   }
 
   function formatGanttAxisLabel(ms, spanMs) {
@@ -4797,7 +5127,7 @@
     const list = Array.isArray(nodes) ? nodes : [];
     const W = 980;
     if (!list.length) {
-      return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="Gantt Timeline Progress Map"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">No cards in this scope.</text></svg>`;
+      return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="${esc(t("progress_map.gantt_aria"))}"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">${esc(t("progress_map.empty_scope"))}</text></svg>`;
     }
 
     const scheduled = [];
@@ -4959,13 +5289,13 @@
         const nowX = timeToX(nowMs);
         parts.push(`<line class="pm-gantt-now-line" data-gantt-now="true" data-now-x="${nowX.toFixed(1)}" x1="${nowX.toFixed(1)}" y1="8" x2="${nowX.toFixed(1)}" y2="${HEADER_H + bodyHeight}" stroke="var(--claimed)" stroke-width="1.6" stroke-dasharray="4 3" />`);
         parts.push(`<rect class="pm-gantt-now-badge" data-gantt-now-badge="true" x="${(nowX - 18).toFixed(1)}" y="4" width="36" height="16" rx="8" fill="var(--claimed)" />`);
-        parts.push(`<text x="${nowX.toFixed(1)}" y="15" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="800">Now</text>`);
+        parts.push(`<text x="${nowX.toFixed(1)}" y="15" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="800">${esc(t("progress_map.now_label"))}</text>`);
       }
 
       curY += bodyHeight + 12;
     } else {
       parts.push(`<rect x="12" y="10" width="${W - 24}" height="32" rx="8" fill="var(--bg-elevated)" stroke="var(--border)" />`);
-      parts.push(`<text x="${W / 2}" y="30" text-anchor="middle" fill="var(--text-secondary)" font-size="12">No cards have timestamps — showing ${unscheduled.length} unscheduled card(s) below (dates are never fabricated).</text>`);
+      parts.push(`<text x="${W / 2}" y="30" text-anchor="middle" fill="var(--text-secondary)" font-size="12">${esc(t("progress_map.no_timestamps_note", { count: unscheduled.length }))}</text>`);
       curY = 54;
     }
 
@@ -4979,7 +5309,8 @@
       const laneH = 38 + uRows * (CHIP_H + CHIP_GAP) + 8;
 
       parts.push(`<rect x="12" y="${curY}" width="${W - 24}" height="${laneH}" rx="10" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-dasharray="5 4" />`);
-      parts.push(`<text x="24" y="${curY + 22}" fill="var(--text-secondary)" font-size="12" font-weight="700">Unscheduled (no timestamps) — ${unscheduled.length} card${unscheduled.length === 1 ? "" : "s"}</text>`);
+      const unitWord = unscheduled.length === 1 ? t("common.card_singular") : t("common.card_plural");
+      parts.push(`<text x="24" y="${curY + 22}" fill="var(--text-secondary)" font-size="12" font-weight="700">${esc(t("progress_map.unscheduled_lane", { count: unscheduled.length, unit: unitWord }))}</text>`);
 
       const chipStartY = curY + 34;
       unscheduled.forEach((n, idx) => {
@@ -4989,7 +5320,7 @@
         const cy = chipStartY + rowIdx * (CHIP_H + CHIP_GAP);
         const col = progressMapNodeColor(n, colorMode);
         const chipLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
-        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}] · Unscheduled (no timestamps)`;
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}] · ${t("progress_map.unscheduled_short")}`;
         parts.push(`<g class="pm-node pm-unscheduled-chip" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
         parts.push(`<rect x="${cx}" y="${cy}" width="${CHIP_W}" height="${CHIP_H}" rx="6" fill="var(--bg-surface)" stroke="${col}" stroke-width="1.5" />`);
         parts.push(`<circle cx="${cx + 12}" cy="${cy + CHIP_H / 2}" r="4" fill="${col}" />`);
@@ -5001,7 +5332,7 @@
     }
 
     const H = Math.max(140, curY + 8);
-    return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Gantt Timeline Progress Map">${parts.join("")}</svg>`;
+    return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(t("progress_map.gantt_aria"))}">${parts.join("")}</svg>`;
   }
 
   function renderProgressMapLegendHtml(nodes, colorMode) {
@@ -5020,17 +5351,17 @@
         .sort((a, b) => b[1] - a[1] || NATURAL_COLLATOR.compare(a[0], b[0]))
         .map(([actor, cnt]) => `<span class="pm-legend-item"><span class="legend-dot" style="background:${getActorColorVar(actor)}"></span>${esc(actor)} <span class="pm-legend-cnt">(${cnt})</span></span>`);
       if (unassignedCount > 0 || !items.length) {
-        items.push(`<span class="pm-legend-item"><span class="legend-dot" style="background:var(--text-muted)"></span>Unassigned <span class="pm-legend-cnt">(${unassignedCount})</span></span>`);
+        items.push(`<span class="pm-legend-item"><span class="legend-dot" style="background:var(--text-muted)"></span>${esc(t("common.unassigned"))} <span class="pm-legend-cnt">(${unassignedCount})</span></span>`);
       }
       return items.join("");
     }
     return [
-      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--ok)"></span>Done</span>`,
-      `<span class="pm-legend-item"><span class="legend-dot pm-dot-live" style="background:var(--claimed)"></span>Claimed / In Progress</span>`,
-      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--accent)"></span>Ready</span>`,
-      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--danger)"></span>Blocked</span>`,
-      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--warn)"></span>Held / Critical Path</span>`,
-      `<span class="pm-legend-item"><span class="legend-dot pm-dot-dashed"></span>Todo / Waiting</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--ok)"></span>${esc(t("status.done"))}</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot pm-dot-live" style="background:var(--claimed)"></span>${esc(t("progress_map.legend_claimed"))}</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--accent)"></span>${esc(t("status.ready"))}</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--danger)"></span>${esc(t("status.blocked"))}</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot" style="background:var(--warn)"></span>${esc(t("progress_map.legend_held_crit"))}</span>`,
+      `<span class="pm-legend-item"><span class="legend-dot pm-dot-dashed"></span>${esc(t("progress_map.legend_todo_wait"))}</span>`,
     ].join("");
   }
 
@@ -5128,11 +5459,11 @@
       dlg.innerHTML = `
         <div class="inspector-header">
           <div>
-            <div class="k-card-meta"><span class="pill pill-mono">Zero-CDN</span> <span class="pill">Public Export</span></div>
-            <h1 class="inspector-title" id="embedDialogTitle">Embed Live Progress Map</h1>
+            <div class="k-card-meta"><span class="pill pill-mono">${esc(t("embed.badge_zero_cdn"))}</span> <span class="pill">${esc(t("embed.badge_public_export"))}</span></div>
+            <h1 class="inspector-title" id="embedDialogTitle">${esc(t("embed.title"))}</h1>
           </div>
           <form method="dialog">
-            <button type="submit" class="btn btn-sm" aria-label="Close embed dialog">Close</button>
+            <button type="submit" class="btn btn-sm" aria-label="${esc(t("embed.close_aria"))}">${esc(t("common.close"))}</button>
           </form>
         </div>
         <div class="inspector-body" id="embedDialogBody"></div>
@@ -5150,38 +5481,38 @@
     if (body) {
       body.innerHTML = `
         <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
-          Share a live read-only progress map on any docs site, README portal, or community page using files generated by <code>epic.py site export-public --with-embed</code>.
+          ${esc(t("embed.intro_prefix"))} <code>epic.py site export-public --with-embed</code>.
         </p>
         <div class="embed-options-grid">
           <label>
-            <div class="meta-cell-label">Mode</div>
+            <div class="meta-cell-label">${esc(t("embed.mode_label"))}</div>
             <select id="embedOptMode">
-              <option value="subway" ${d.mode === "subway" ? "selected" : ""}>Subway Map</option>
-              <option value="grid" ${d.mode === "grid" ? "selected" : ""}>Completion Grid</option>
-              <option value="gantt" ${d.mode === "gantt" ? "selected" : ""}>Gantt Timeline</option>
+              <option value="subway" ${d.mode === "subway" ? "selected" : ""}>${esc(t("progress_map.subway"))}</option>
+              <option value="grid" ${d.mode === "grid" ? "selected" : ""}>${esc(t("progress_map.grid"))}</option>
+              <option value="gantt" ${d.mode === "gantt" ? "selected" : ""}>${esc(t("progress_map.gantt"))}</option>
             </select>
           </label>
           <label>
-            <div class="meta-cell-label">Color Mode</div>
+            <div class="meta-cell-label">${esc(t("embed.color_mode_label"))}</div>
             <select id="embedOptColor">
-              <option value="status" ${d.color === "status" ? "selected" : ""}>Status</option>
-              <option value="actor" ${d.color === "actor" ? "selected" : ""}>Agent / User</option>
+              <option value="status" ${d.color === "status" ? "selected" : ""}>${esc(t("embed.color_status"))}</option>
+              <option value="actor" ${d.color === "actor" ? "selected" : ""}>${esc(t("embed.color_actor"))}</option>
             </select>
           </label>
           <label>
-            <div class="meta-cell-label">Theme</div>
+            <div class="meta-cell-label">${esc(t("embed.theme_label"))}</div>
             <select id="embedOptTheme">
-              <option value="auto" selected>Auto (System)</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
+              <option value="auto" selected>${esc(t("embed.theme_auto"))}</option>
+              <option value="light">${esc(t("embed.theme_light"))}</option>
+              <option value="dark">${esc(t("embed.theme_dark"))}</option>
             </select>
           </label>
           <label>
-            <div class="meta-cell-label">Public Export Base URL</div>
+            <div class="meta-cell-label">${esc(t("embed.base_url_label"))}</div>
             <input id="embedOptBaseUrl" type="url" value="https://example.org/eos-public" placeholder="https://example.org/eos-public">
           </label>
           <label class="embed-opt-wide">
-            <div class="meta-cell-label">Optional "Apply to Join Swarm" URL (<code>https://</code> only)</div>
+            <div class="meta-cell-label">${esc(t("embed.apply_url_label"))} (<code>https://</code>)</div>
             <input id="embedOptApplyUrl" type="url" value="" placeholder="https://example.org/join-swarm">
             <div id="embedApplyWarn" class="embed-validation-warn" role="alert" hidden></div>
           </label>
@@ -5189,24 +5520,24 @@
 
         <div class="embed-snippet-section">
           <div class="embed-snippet-head">
-            <strong>1. &lt;iframe&gt; Snippet (<code>embed.html</code>)</strong>
-            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="iframe">Copy &lt;iframe&gt;</button>
+            <strong>${esc(t("embed.iframe_heading"))} (<code>embed.html</code>)</strong>
+            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="iframe">${esc(t("embed.copy_iframe"))}</button>
           </div>
           <pre class="module-json-pre embed-code-block"><code id="embedCodeIframe"></code></pre>
         </div>
 
         <div class="embed-snippet-section">
           <div class="embed-snippet-head">
-            <strong>2. Web Component Snippet (<code>&lt;eos-progress-map&gt;</code> + <code>eos-widget.js</code>)</strong>
-            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="widget">Copy Component</button>
+            <strong>${esc(t("embed.widget_heading"))} (<code>&lt;eos-progress-map&gt;</code> + <code>eos-widget.js</code>)</strong>
+            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="widget">${esc(t("embed.copy_widget"))}</button>
           </div>
           <pre class="module-json-pre embed-code-block"><code id="embedCodeWidget"></code></pre>
         </div>
 
         <div class="embed-snippet-section">
           <div class="embed-snippet-head">
-            <strong>3. GitHub Actions Auto-Refresh Workflow (<code>.github/workflows/eos-public.yml</code>)</strong>
-            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="workflow">Copy Workflow YAML</button>
+            <strong>${esc(t("embed.workflow_heading"))} (<code>.github/workflows/eos-public.yml</code>)</strong>
+            <button type="button" class="btn btn-sm btn-primary" data-embed-copy="workflow">${esc(t("embed.copy_workflow"))}</button>
           </div>
           <pre class="module-json-pre embed-code-block"><code id="embedCodeWorkflow"></code></pre>
         </div>
@@ -5263,12 +5594,12 @@
             : latestSnippets.workflowYaml;
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(txt).then(() => {
-              showToast(`Copied ${kind} snippet to clipboard.`, "ok");
+              showToast(t("embed.toast_copied", { kind }), "ok");
             }).catch(() => {
-              showToast("Clipboard unavailable — select and copy from the code block.", "warn");
+              showToast(t("embed.toast_clipboard_unavailable"), "warn");
             });
           } else {
-            showToast("Clipboard unavailable — select and copy from the code block.", "warn");
+            showToast(t("embed.toast_clipboard_unavailable"), "warn");
           }
         });
       });
@@ -5322,8 +5653,8 @@
       ? new Date(presentInfo.updatedMs).toISOString().slice(0, 16).replace("T", " ") + " UTC"
       : "";
     const prefix = presentInfo.mode === "active"
-      ? "Auto-follow actively running epic"
-      : "Auto-follow most recently worked-on or finished epic";
+      ? t("progress_map.tooltip_active_prefix")
+      : t("progress_map.tooltip_recent_prefix");
     return `${prefix}: ${presentInfo.epicId}${tsText ? " (" + tsText + ")" : ""}`;
   }
 
@@ -5387,7 +5718,7 @@
 
     const doneCount = filteredNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
     const epicOptionsHtml = [
-      `<option value="all" ${selectedEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>`,
+      `<option value="all" ${selectedEpic === "all" ? "selected" : ""}>${esc(t("progress_map.all_epics_option", { count: allNodes.length }))}</option>`,
       ...epicIdsInMap.map((epId) => {
         const epNodes = allNodes.filter((n) => n.epic_id === epId);
         const epDone = epNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
@@ -5397,55 +5728,58 @@
 
     const pmTooltip = formatPresentEpicTooltip(presentInfo, epics);
     const showPmHighest = Boolean(highestEpicId && highestEpicId !== "all" && highestEpicId !== latestEpicId);
+    const pmRecentLbl = t("progress_map.recent_epic");
     const pmQuickBtnHtml = latestEpicId && latestEpicId !== "all"
       ? (presentInfo.mode === "active"
-          ? `<button type="button" class="btn btn-sm is-active-epic" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active Epic</button>`
-          : `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}">Recent Epic</button>`)
+          ? `<button type="button" class="btn btn-sm is-active-epic" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> ${esc(t("progress_map.active_epic"))}</button>`
+          : pmRecentLbl === "Recent Epic"
+            ? `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}">Recent Epic</button>`
+            : `<button type="button" class="btn btn-sm" id="pmQuickLatest" aria-pressed="${selectedEpic === latestEpicId}" title="${esc(pmTooltip)}">${esc(pmRecentLbl)}</button>`)
       : "";
 
     const jumpNowTitle = mode === "gantt"
-      ? "Scroll timeline to the Now hairline and active bars"
-      : "Scroll directly to the active / top present epic lane";
-    const pmJumpNowBtnHtml = `<button type="button" class="btn btn-sm" id="pmJumpNowBtn" data-pm-jump-now="true" title="${esc(jumpNowTitle)}">Jump to Now</button>`;
+      ? t("progress_map.jump_now_gantt_title")
+      : t("progress_map.jump_now_lane_title");
+    const pmJumpNowBtnHtml = `<button type="button" class="btn btn-sm" id="pmJumpNowBtn" data-pm-jump-now="true" title="${esc(jumpNowTitle)}">${esc(t("progress_map.jump_to_now"))}</button>`;
 
     host.innerHTML = `
       <div class="panel pm-hero-panel" data-collapse-key="overview:progress_map">
         <div class="pane-header-bar pm-header-bar">
           <div class="pm-title-group">
             <h2 class="section-heading">
-              <span>Live Progress Map</span>
-              <span class="pill pill-mono">${doneCount}/${filteredNodes.length} done</span>
-              ${autoScoped ? `<span class="pill pill-claimed pm-scope-badge" title="Auto-scoped for readability because repository has ${allNodes.length} cards">Auto-scoped (&gt;80)</span>` : ""}
+              <span>${esc(t("overview.progress_map"))}</span>
+              <span class="pill pill-mono">${esc(t("progress_map.done_count", { done: doneCount, total: filteredNodes.length }))}</span>
+              ${autoScoped ? `<span class="pill pill-claimed pm-scope-badge" title="${esc(t("progress_map.auto_scoped_title", { count: allNodes.length }))}">${esc(t("progress_map.auto_scoped_badge"))}</span>` : ""}
             </h2>
           </div>
           <div class="pm-controls">
             ${pmQuickBtnHtml}
-            ${showPmHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="pmQuickHighest" aria-pressed="${selectedEpic === highestEpicId}" title="Jump to highest-numbered epic (${esc(highestEpicId)})">Latest #</button>` : ""}
+            ${showPmHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="pmQuickHighest" aria-pressed="${selectedEpic === highestEpicId}" title="${esc(t("progress_map.latest_title", { epic: highestEpicId }))}">${esc(t("progress_map.latest"))}</button>` : ""}
             ${pmJumpNowBtnHtml}
-            <select id="pmEpicSel" class="pm-epic-select" aria-label="Progress Map epic scope">
+            <select id="pmEpicSel" class="pm-epic-select" aria-label="${esc(t("progress_map.epic_scope_aria"))}">
               ${epicOptionsHtml}
             </select>
-            <div class="segmented" role="group" aria-label="Progress Map visualization mode">
-              <button type="button" data-pm-mode="subway" aria-pressed="${mode === "subway"}">Subway Map</button>
-              <button type="button" data-pm-mode="grid" aria-pressed="${mode === "grid"}">Completion Grid</button>
-              <button type="button" data-pm-mode="gantt" aria-pressed="${mode === "gantt"}">Gantt Timeline</button>
+            <div class="segmented" role="group" aria-label="${esc(t("progress_map.mode_group_aria"))}">
+              <button type="button" data-pm-mode="subway" aria-pressed="${mode === "subway"}">${esc(t("progress_map.subway"))}</button>
+              <button type="button" data-pm-mode="grid" aria-pressed="${mode === "grid"}">${esc(t("progress_map.grid"))}</button>
+              <button type="button" data-pm-mode="gantt" aria-pressed="${mode === "gantt"}">${esc(t("progress_map.gantt"))}</button>
             </div>
-            <div class="segmented" role="group" aria-label="Progress Map color mode">
-              <button type="button" data-pm-color="status" aria-pressed="${colorMode === "status"}">Color by Status</button>
-              <button type="button" data-pm-color="actor" aria-pressed="${colorMode === "actor"}">Color by Agent / User</button>
+            <div class="segmented" role="group" aria-label="${esc(t("progress_map.color_group_aria"))}">
+              <button type="button" data-pm-color="status" aria-pressed="${colorMode === "status"}">${esc(t("progress_map.color_status"))}</button>
+              <button type="button" data-pm-color="actor" aria-pressed="${colorMode === "actor"}">${esc(t("progress_map.color_agent"))}</button>
             </div>
             <div class="pm-export-group">
-              <button type="button" class="btn btn-sm" id="pmExportPngBtn" title="Download PNG image of current view">Export PNG</button>
-              <button type="button" class="btn btn-sm" id="pmExportSvgBtn" title="Download vector SVG of current view">Export SVG</button>
-              <button type="button" class="btn btn-sm btn-primary" id="pmEmbedBtn" title="Generate iframe, Web Component, and GitHub Actions embed snippets">Embed</button>
+              <button type="button" class="btn btn-sm" id="pmExportPngBtn" title="${esc(t("progress_map.export_png_title"))}">${esc(t("progress_map.export_png"))}</button>
+              <button type="button" class="btn btn-sm" id="pmExportSvgBtn" title="${esc(t("progress_map.export_svg_title"))}">${esc(t("progress_map.export_svg"))}</button>
+              <button type="button" class="btn btn-sm btn-primary" id="pmEmbedBtn" title="${esc(t("progress_map.embed_title"))}">${esc(t("progress_map.embed"))}</button>
             </div>
           </div>
         </div>
         <div class="pm-body">
           <div class="pm-canvas-wrap" id="pmCanvasWrap">${svgHtml}</div>
-          <div class="pm-legend" aria-label="Progress Map legend">
+          <div class="pm-legend" aria-label="${esc(t("progress_map.legend_aria"))}">
             ${renderProgressMapLegendHtml(filteredNodes, colorMode)}
-            <span class="pm-legend-hint">Click any node to inspect</span>
+            <span class="pm-legend-hint">${esc(t("progress_map.legend_hint"))}</span>
           </div>
         </div>
       </div>
@@ -5563,7 +5897,7 @@
         const repoId = (s.meta && s.meta.repo_id) || "repo";
         const fname = `eos-${repoId}-progress-${mode}.svg`;
         downloadTextFile(svgStr, fname, "image/svg+xml;charset=utf-8");
-        showToast(`Downloaded ${fname}.`, "ok");
+        showToast(t("toast.downloaded_file", { file: fname }), "ok");
       });
     }
 
@@ -5577,9 +5911,9 @@
         try {
           const blob = await captureSvgElementToPngBlob(svgEl, {});
           downloadBlob(blob, fname);
-          showToast(`Downloaded ${fname}.`, "ok");
+          showToast(t("toast.downloaded_file", { file: fname }), "ok");
         } catch (_err) {
-          showToast("PNG export failed in this browser — try Export SVG instead.", "warn");
+          showToast(t("progress_map.png_export_failed"), "warn");
         }
       });
     }
@@ -5603,7 +5937,7 @@
         const uid = nodeEl.getAttribute("data-pm-uid");
         const n = nodeByUid.get(uid);
         if (!n) return;
-        const depsTxt = (n.depends_on || []).length ? n.depends_on.join(", ") : "None";
+        const depsTxt = (n.depends_on || []).length ? n.depends_on.join(", ") : t("common.none");
         const telTxt = formatTelemetrySummary(n.telemetry);
         tip.innerHTML = `
           <div class="pm-tip-head">
@@ -5612,10 +5946,10 @@
           </div>
           <div class="pm-tip-title">${esc(n.title)}</div>
           <div class="pm-tip-meta">
-            <div><strong>Epic:</strong> ${esc(n.epic_id)}</div>
-            <div><strong>Actor:</strong> ${esc(n.actor || "Unassigned")}</div>
-            <div><strong>Depends on:</strong> ${esc(depsTxt)}</div>
-            ${telTxt ? `<div><strong>Telemetry:</strong> ${esc(telTxt)}</div>` : ""}
+            <div><strong>${esc(t("common.epic"))}:</strong> ${esc(n.epic_id)}</div>
+            <div><strong>${esc(t("common.actor"))}:</strong> ${esc(n.actor || t("common.unassigned"))}</div>
+            <div><strong>${esc(t("inspector.depends_on"))}:</strong> ${esc(depsTxt)}</div>
+            ${telTxt ? `<div><strong>${esc(t("inspector.telemetry"))}:</strong> ${esc(telTxt)}</div>` : ""}
           </div>
         `;
         tip.hidden = false;
@@ -5705,23 +6039,23 @@
     const unusedWarns = Number(sum.unused_premise_warnings || 0);
 
     const kpisHtml = renderModKpiCards([
-      { label: "Declarations", val: totalDecls, sub: `${sum.total_files || 0} Lean files · ${sum.locked_files || 0} locked` },
-      { label: "Proved", val: provedDecls, sub: `${pct.toFixed(1)}% proved`, color: "var(--ok)" },
-      { label: "Remaining sorrys", val: sorryCount, sub: `across ${sum.sorry_files || 0} file(s)`, color: sorryCount === 0 ? "var(--ok)" : "var(--danger)" },
-      { label: "Load-Bearing", val: sum.load_bearing_decls || 0, sub: `${sum.dead_branch_decls || 0} dead branch`, color: "var(--accent)" },
-      { label: "Axiom & Vacuity", val: soundErrs + vacWarns, sub: `${soundErrs} soundness · ${vacWarns} vacuity · ${unusedWarns} unused`, color: soundErrs ? "var(--danger)" : vacWarns ? "var(--warn)" : "var(--ok)" },
-      { label: "Cycles", val: sum.cycle_count || 0, sub: `${sum.done_cards || 0}/${sum.total_cards || 0} Lean cards done`, color: (sum.cycle_count || 0) > 0 ? "var(--danger)" : "var(--ok)" },
+      { label: t("modules.lean.declarations"), val: totalDecls, sub: t("modules.lean.files_locked_sub", { files: sum.total_files || 0, locked: sum.locked_files || 0 }) },
+      { label: t("modules.lean.proved"), val: provedDecls, sub: t("modules.lean.pct_proved", { pct: pct.toFixed(1) }), color: "var(--ok)" },
+      { label: t("modules.lean.remaining_sorrys"), val: sorryCount, sub: t("modules.lean.across_files", { count: sum.sorry_files || 0 }), color: sorryCount === 0 ? "var(--ok)" : "var(--danger)" },
+      { label: t("modules.lean.load_bearing"), val: sum.load_bearing_decls || 0, sub: t("modules.lean.dead_branch_sub", { count: sum.dead_branch_decls || 0 }), color: "var(--accent)" },
+      { label: t("modules.lean.axiom_vacuity"), val: soundErrs + vacWarns, sub: t("modules.lean.audit_sub", { sound: soundErrs, vac: vacWarns, unused: unusedWarns }), color: soundErrs ? "var(--danger)" : vacWarns ? "var(--warn)" : "var(--ok)" },
+      { label: t("modules.lean.cycles"), val: sum.cycle_count || 0, sub: t("modules.lean.cards_done_sub", { done: sum.done_cards || 0, total: sum.total_cards || 0 }), color: (sum.cycle_count || 0) > 0 ? "var(--danger)" : "var(--ok)" },
     ]);
 
     const goals = Array.isArray(modData.goal_theorems) ? modData.goal_theorems : [];
     const progressPanel = `
       <div class="panel" style="margin-bottom:14px" data-collapse-key="module:lean:progress">
-        <h3 class="section-heading"><span>Sorry Burndown Progress</span><span class="pill ${sorryCount === 0 ? "pill-done" : "pill-held"}">${pct.toFixed(1)}% proved</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.lean.sorry_burndown_title"))}</span><span class="pill ${sorryCount === 0 ? "pill-done" : "pill-held"}">${esc(t("modules.lean.pct_proved", { pct: pct.toFixed(1) }))}</span></h3>
         <div class="mod-progress-track"><div class="mod-progress-fill" style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></div></div>
         ${
           goals.length
             ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center">
-                <span style="font-size:12px;color:var(--text-secondary);font-weight:600">Goal Theorems:</span>
+                <span style="font-size:12px;color:var(--text-secondary);font-weight:600">${esc(t("modules.lean.goal_theorems"))}:</span>
                 ${goals.map((g) => `<span class="pill pill-mono">${esc(g)}</span>`).join("")}
               </div>`
             : ""
@@ -5732,11 +6066,11 @@
     const burndown = Array.isArray(modData.sorry_burndown) ? modData.sorry_burndown : [];
     const burndownHtml = `
       <div class="panel" style="margin-bottom:14px" data-collapse-key="module:lean:burndown">
-        <h3 class="section-heading"><span>Per-File / Module Sorry Breakdown</span><span class="pill">${burndown.length} files</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.lean.burndown_title"))}</span><span class="pill">${esc(t("modules.files_count", { count: burndown.length }))}</span></h3>
         ${
           burndown.length
             ? `<div class="board-table-wrap"><table class="data-table">
-                <thead><tr><th>File</th><th>Module</th><th>Proved / Total</th><th>Remaining sorrys</th><th>Flags</th></tr></thead>
+                <thead><tr><th>${esc(t("modules.col_file"))}</th><th>${esc(t("modules.col_module"))}</th><th>${esc(t("modules.lean.col_proved_total"))}</th><th>${esc(t("modules.lean.remaining_sorrys"))}</th><th>${esc(t("modules.col_flags"))}</th></tr></thead>
                 <tbody>
                   ${burndown.map((r) => {
                     const tot = Number(r.total_decls || 0);
@@ -5748,12 +6082,12 @@
                       <td><code>${esc(r.module || "")}</code></td>
                       <td>${prv}/${tot} (${fp}%)</td>
                       <td><span class="pill ${sc === 0 ? "pill-done" : "pill-danger"}">${sc}</span></td>
-                      <td>${r.locked ? '<span class="pill pill-claimed">Locked</span> ' : ""}${r.load_bearing ? '<span class="pill pill-ready">Load-Bearing</span>' : '<span class="pill">Support</span>'}</td>
+                      <td>${r.locked ? `<span class="pill pill-claimed">${esc(t("modules.lean.flag_locked"))}</span> ` : ""}${r.load_bearing ? `<span class="pill pill-ready">${esc(t("modules.lean.load_bearing"))}</span>` : `<span class="pill">${esc(t("modules.lean.flag_support"))}</span>`}</td>
                     </tr>`;
                   }).join("")}
                 </tbody>
               </table></div>`
-            : '<div class="empty-state">No Lean files discovered in snapshot.</div>'
+            : `<div class="empty-state">${esc(t("modules.lean.empty_files"))}</div>`
         }
       </div>
     `;
@@ -5764,39 +6098,39 @@
     const leanCards = Array.isArray(modData.cards) ? modData.cards : [];
     const dagPanel = `
       <div class="panel" style="margin-bottom:14px" data-collapse-key="module:lean:dag">
-        <h3 class="section-heading"><span>DAG &amp; Interface Breakdown</span><span class="pill pill-mono">${lbgNodes.length} decls · ${lbgEdges.length} edges</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.lean.dag_title"))}</span><span class="pill pill-mono">${esc(t("modules.lean.decls_edges", { decls: lbgNodes.length, edges: lbgEdges.length }))}</span></h3>
         ${
           leanCards.length
             ? `<div class="board-table-wrap"><table class="data-table">
-                <thead><tr><th>Card</th><th>Title</th><th>Status</th><th>Axioms Checked</th><th>Role</th></tr></thead>
+                <thead><tr><th>${esc(t("modules.col_card"))}</th><th>${esc(t("common.title"))}</th><th>${esc(t("common.status"))}</th><th>${esc(t("modules.lean.col_axioms_checked"))}</th><th>${esc(t("modules.lean.col_role"))}</th></tr></thead>
                 <tbody>
                   ${leanCards.map((c) => `<tr>
                     <td>${renderModCardLinkBtn(c.epic, c.id)}</td>
                     <td>${esc(c.title || "")}</td>
-                    <td><span class="pill ${pillClass(c.status)}">${esc(c.status || "todo")}</span></td>
-                    <td>${c.axioms_checked ? '<span class="pill pill-done">Verified</span>' : '<span class="pill pill-held">Pending</span>'}</td>
-                    <td>${c.dead_branch ? '<span class="pill pill-moved">Dead Branch</span>' : '<span class="pill pill-ready">Load-Bearing</span>'}</td>
+                    <td><span class="pill ${pillClass(c.status)}">${esc(statusLabel(c.status || "todo"))}</span></td>
+                    <td>${c.axioms_checked ? `<span class="pill pill-done">${esc(t("modules.lean.axioms_verified"))}</span>` : `<span class="pill pill-held">${esc(t("status.pending"))}</span>`}</td>
+                    <td>${c.dead_branch ? `<span class="pill pill-moved">${esc(t("modules.lean.role_dead_branch"))}</span>` : `<span class="pill pill-ready">${esc(t("modules.lean.load_bearing"))}</span>`}</td>
                   </tr>`).join("")}
                 </tbody>
               </table></div>`
-            : `<div style="font-size:12.5px;color:var(--text-secondary)">${lbgNodes.filter((n) => n.is_goal).length} goal declaration(s), ${lbgNodes.filter((n) => n.load_bearing).length} load-bearing declaration(s), ${lbgNodes.filter((n) => n.has_sorry).length} declaration(s) containing <code>sorry</code>.</div>`
+            : `<div style="font-size:12.5px;color:var(--text-secondary)">${esc(t("modules.lean.decl_summary", { goals: lbgNodes.filter((n) => n.is_goal).length, load_bearing: lbgNodes.filter((n) => n.load_bearing).length, sorry_count: lbgNodes.filter((n) => n.has_sorry).length }))}</div>`
         }
       </div>
     `;
 
     const audit = modData.audit || {};
     const findings = [
-      ...(Array.isArray(audit.soundness_findings) ? audit.soundness_findings : []).map((f) => ({ kind: "Soundness", sev: "pill-danger", text: typeof f === "string" ? f : JSON.stringify(f) })),
-      ...(Array.isArray(audit.vacuity_findings) ? audit.vacuity_findings : []).map((f) => ({ kind: "Anti-Vacuity", sev: "pill-held", text: typeof f === "string" ? f : JSON.stringify(f) })),
-      ...(Array.isArray(audit.unused_premises) ? audit.unused_premises : []).map((f) => ({ kind: "Unused Premise", sev: "pill-moved", text: typeof f === "string" ? f : JSON.stringify(f) })),
+      ...(Array.isArray(audit.soundness_findings) ? audit.soundness_findings : []).map((f) => ({ kind: t("modules.lean.finding_soundness"), sev: "pill-danger", text: typeof f === "string" ? f : JSON.stringify(f) })),
+      ...(Array.isArray(audit.vacuity_findings) ? audit.vacuity_findings : []).map((f) => ({ kind: t("modules.lean.finding_vacuity"), sev: "pill-held", text: typeof f === "string" ? f : JSON.stringify(f) })),
+      ...(Array.isArray(audit.unused_premises) ? audit.unused_premises : []).map((f) => ({ kind: t("modules.lean.finding_unused"), sev: "pill-moved", text: typeof f === "string" ? f : JSON.stringify(f) })),
     ];
     const auditPanel = `
       <div class="panel" data-collapse-key="module:lean:audit">
-        <h3 class="section-heading"><span>Anti-Vacuity &amp; Axiom Audit Findings</span><span class="pill ${findings.length ? "pill-held" : "pill-done"}">${findings.length || "Clean"}</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.lean.audit_title"))}</span><span class="pill ${findings.length ? "pill-held" : "pill-done"}">${findings.length || esc(t("common.clean"))}</span></h3>
         ${
           findings.length
             ? `<div class="list-stack">${findings.map((f) => `<div class="list-row" style="cursor:default"><div><span class="pill ${f.sev}">${esc(f.kind)}</span> ${esc(f.text)}</div></div>`).join("")}</div>`
-            : '<div class="empty-state">Zero soundness, anti-vacuity, or unused-premise findings.</div>'
+            : `<div class="empty-state">${esc(t("modules.lean.audit_clean"))}</div>`
         }
       </div>
     `;
@@ -5807,16 +6141,16 @@
   function renderExperimentsModuleBody(modData) {
     const sum = modData.summary || {};
     const kpisHtml = renderModKpiCards([
-      { label: "Experiments", val: sum.total_cards || 0, sub: `${sum.wave_count || 0} wave(s)` },
-      { label: "Kept", val: (sum.kept || 0) + (sum.beam_kept || 0), sub: `${sum.kept || 0} keep · ${sum.beam_kept || 0} beam`, color: "var(--ok)" },
-      { label: "Discarded", val: sum.discarded || 0, sub: "Eval ratchet rejected", color: (sum.discarded || 0) ? "var(--danger)" : "" },
-      { label: "Pending", val: sum.pending || 0, sub: "Awaiting evaluation", color: (sum.pending || 0) ? "var(--warn)" : "" },
-      { label: "Ledger Runs", val: sum.ledger_runs || 0, sub: "Recorded eval trials", color: "var(--accent)" },
+      { label: t("modules.experiments.kpi_experiments"), val: sum.total_cards || 0, sub: t("modules.experiments.waves_sub", { count: sum.wave_count || 0 }) },
+      { label: t("modules.experiments.kpi_kept"), val: (sum.kept || 0) + (sum.beam_kept || 0), sub: t("modules.experiments.kept_sub", { kept: sum.kept || 0, beam: sum.beam_kept || 0 }), color: "var(--ok)" },
+      { label: t("modules.experiments.kpi_discarded"), val: sum.discarded || 0, sub: t("modules.experiments.discarded_sub"), color: (sum.discarded || 0) ? "var(--danger)" : "" },
+      { label: t("status.pending"), val: sum.pending || 0, sub: t("modules.experiments.pending_sub"), color: (sum.pending || 0) ? "var(--warn)" : "" },
+      { label: t("modules.experiments.kpi_ledger_runs"), val: sum.ledger_runs || 0, sub: t("modules.experiments.ledger_sub"), color: "var(--accent)" },
     ]);
 
     const waves = Array.isArray(modData.waves) ? modData.waves : [];
     const wavesHtml = waves.length
-      ? `<div class="mod-wave-strip">${waves.map((w) => `<span class="pill pill-mono">Wave ${esc(w.wave)}: ${w.keep || 0} keep · ${w.beam_keep || 0} beam · ${w.discard || 0} discard (${w.total || 0})</span>`).join("")}</div>`
+      ? `<div class="mod-wave-strip">${waves.map((w) => `<span class="pill pill-mono">${esc(t("modules.experiments.wave_summary", { wave: w.wave, keep: w.keep || 0, beam: w.beam_keep || 0, discard: w.discard || 0, total: w.total || 0 }))}</span>`).join("")}</div>`
       : "";
 
     const rawBoard = Array.isArray(modData.leaderboard) ? modData.leaderboard : [];
@@ -5829,20 +6163,20 @@
     };
     const lbPanel = `
       <div class="panel" style="margin-bottom:14px" data-collapse-key="module:experiments:leaderboard">
-        <h3 class="section-heading"><span>Experiment Leaderboard</span><span class="pill">${board.length} entries</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.experiments.leaderboard_title"))}</span><span class="pill">${esc(t("modules.entries_count", { count: board.length }))}</span></h3>
         ${wavesHtml}
         ${
           board.length
             ? `<div class="board-table-wrap"><table class="data-table">
                 <thead><tr>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="id">Card</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="title">Title</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="wave">Wave</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="metric_name">Metric</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="baseline_value">Baseline</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="candidate_value">Candidate</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="delta">Delta</th>
-                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="keep_decision">Decision</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="id">${esc(t("modules.col_card"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="title">${esc(t("common.title"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="wave">${esc(t("modules.experiments.col_wave"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="metric_name">${esc(t("modules.experiments.col_metric"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="baseline_value">${esc(t("modules.experiments.col_baseline"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="candidate_value">${esc(t("modules.experiments.col_candidate"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="delta">${esc(t("modules.experiments.col_delta"))}</th>
+                  <th class="mod-sortable-th" data-mod-sort="experiments:leaderboard" data-col="keep_decision">${esc(t("modules.experiments.col_decision"))}</th>
                 </tr></thead>
                 <tbody>
                   ${board.map((r) => {
@@ -5864,7 +6198,7 @@
                   }).join("")}
                 </tbody>
               </table></div>`
-            : '<div class="empty-state">No experiment cards recorded yet.</div>'
+            : `<div class="empty-state">${esc(t("modules.experiments.empty"))}</div>`
         }
       </div>
     `;
@@ -5872,7 +6206,7 @@
     const ledger = Array.isArray(modData.recent_ledger) ? modData.recent_ledger : [];
     const ledgerPanel = ledger.length
       ? `<div class="panel" data-collapse-key="module:experiments:ledger">
-          <h3 class="section-heading"><span>Recent Ledger Runs</span><span class="pill">${ledger.length}</span></h3>
+          <h3 class="section-heading"><span>${esc(t("modules.experiments.recent_ledger"))}</span><span class="pill">${ledger.length}</span></h3>
           ${renderGenericObjectTable(ledger, "experiments:ledger")}
         </div>`
       : "";
@@ -5883,20 +6217,20 @@
   function renderReleasesModuleBody(modData) {
     const sum = modData.summary || {};
     const kpisHtml = renderModKpiCards([
-      { label: "Releases", val: sum.releases || 0, sub: `${sum.ready_releases || 0} ready to ship`, color: "var(--accent)" },
-      { label: "Ready Releases", val: sum.ready_releases || 0, sub: "All gates passing", color: "var(--ok)" },
-      { label: "Incidents", val: sum.incidents || 0, sub: `${sum.open_sev0_sev1 || 0} open SEV0/SEV1`, color: (sum.open_sev0_sev1 || 0) ? "var(--danger)" : "" },
-      { label: "Blocking Bugs", val: sum.open_p0_p1_bugs || 0, sub: "Open P0 / P1 bugs", color: (sum.open_p0_p1_bugs || 0) ? "var(--danger)" : "var(--ok)" },
+      { label: t("modules.releases.kpi_releases"), val: sum.releases || 0, sub: t("modules.releases.ready_sub", { count: sum.ready_releases || 0 }), color: "var(--accent)" },
+      { label: t("modules.releases.kpi_ready"), val: sum.ready_releases || 0, sub: t("modules.releases.gates_passing_sub"), color: "var(--ok)" },
+      { label: t("modules.releases.kpi_incidents"), val: sum.incidents || 0, sub: t("modules.releases.open_sev_sub", { count: sum.open_sev0_sev1 || 0 }), color: (sum.open_sev0_sev1 || 0) ? "var(--danger)" : "" },
+      { label: t("modules.releases.kpi_blocking_bugs"), val: sum.open_p0_p1_bugs || 0, sub: t("modules.releases.blocking_bugs_sub"), color: (sum.open_p0_p1_bugs || 0) ? "var(--danger)" : "var(--ok)" },
     ]);
 
     const releases = Array.isArray(modData.releases) ? modData.releases : [];
     const relPanel = `
       <div class="panel" style="margin-bottom:14px" data-collapse-key="module:releases:train">
-        <h3 class="section-heading"><span>Release Train &amp; Readiness</span><span class="pill">${releases.length} release(s)</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.releases.train_title"))}</span><span class="pill">${esc(t("modules.releases.releases_count", { count: releases.length }))}</span></h3>
         ${
           releases.length
             ? `<div class="board-table-wrap"><table class="data-table">
-                <thead><tr><th>Card</th><th>Version / Tag</th><th>Title</th><th>Status</th><th>Gate Checklist &amp; Readiness</th></tr></thead>
+                <thead><tr><th>${esc(t("modules.col_card"))}</th><th>${esc(t("modules.releases.col_version"))}</th><th>${esc(t("common.title"))}</th><th>${esc(t("common.status"))}</th><th>${esc(t("modules.releases.col_readiness"))}</th></tr></thead>
                 <tbody>
                   ${releases.map((r) => {
                     const gates = Array.isArray(r.release_gates) ? r.release_gates : [];
@@ -5904,12 +6238,12 @@
                     const warnings = Array.isArray(r.warnings) ? r.warnings : [];
                     return `<tr>
                       <td>${renderModCardLinkBtn(r.epic, r.id)}</td>
-                      <td><span class="pill pill-mono">${esc(r.release_tag || r.id || "untagged")}</span>${r.previous_tag ? `<div style="font-size:11px;color:var(--text-muted)">from ${esc(r.previous_tag)}</div>` : ""}</td>
+                      <td><span class="pill pill-mono">${esc(r.release_tag || r.id || t("modules.releases.untagged"))}</span>${r.previous_tag ? `<div style="font-size:11px;color:var(--text-muted)">${esc(t("modules.releases.from_tag", { tag: r.previous_tag }))}</div>` : ""}</td>
                       <td>${esc(r.title || "")}</td>
-                      <td><span class="pill ${pillClass(r.status)}">${esc(r.status || "todo")}</span></td>
+                      <td><span class="pill ${pillClass(r.status)}">${esc(statusLabel(r.status || "todo"))}</span></td>
                       <td>
-                        <span class="pill ${r.ready ? "pill-done" : "pill-danger"}">${r.ready ? "Ready" : `Blocked (${blockers.length})`}</span>
-                        <span class="pill">${gates.length} gate(s)</span>
+                        <span class="pill ${r.ready ? "pill-done" : "pill-danger"}">${r.ready ? esc(t("status.ready")) : esc(t("modules.releases.blocked_count", { count: blockers.length }))}</span>
+                        <span class="pill">${esc(t("modules.releases.gates_count", { count: gates.length }))}</span>
                         ${gates.length ? `<div style="margin-top:4px;font-size:11.5px;color:var(--text-secondary)">${gates.map((g) => `<code>${esc(g)}</code>`).join(" · ")}</div>` : ""}
                         ${blockers.length ? `<div style="margin-top:4px;font-size:11.5px;color:var(--danger)">${blockers.map((b) => esc(b)).join("; ")}</div>` : ""}
                         ${warnings.length ? `<div style="margin-top:2px;font-size:11.5px;color:var(--warn)">${warnings.map((w) => esc(w)).join("; ")}</div>` : ""}
@@ -5918,7 +6252,7 @@
                   }).join("")}
                 </tbody>
               </table></div>`
-            : '<div class="empty-state">No release cards found.</div>'
+            : `<div class="empty-state">${esc(t("modules.releases.empty"))}</div>`
         }
       </div>
     `;
@@ -5926,14 +6260,14 @@
     const incidents = Array.isArray(modData.incidents) ? modData.incidents : [];
     const incPanel = incidents.length
       ? `<div class="panel" style="margin-bottom:14px" data-collapse-key="module:releases:incidents">
-          <h3 class="section-heading"><span>Incidents</span><span class="pill">${incidents.length}</span></h3>
+          <h3 class="section-heading"><span>${esc(t("modules.releases.kpi_incidents"))}</span><span class="pill">${incidents.length}</span></h3>
           <div class="board-table-wrap"><table class="data-table">
-            <thead><tr><th>Card</th><th>Severity</th><th>Title</th><th>Status</th><th>Root Cause</th></tr></thead>
+            <thead><tr><th>${esc(t("modules.col_card"))}</th><th>${esc(t("modules.releases.col_severity"))}</th><th>${esc(t("common.title"))}</th><th>${esc(t("common.status"))}</th><th>${esc(t("modules.releases.col_root_cause"))}</th></tr></thead>
             <tbody>${incidents.map((inc) => `<tr>
               <td>${renderModCardLinkBtn(inc.epic, inc.id)}</td>
               <td><span class="pill">${esc(inc.incident_severity || "—")}</span></td>
               <td>${esc(inc.title || "")}</td>
-              <td><span class="pill ${pillClass(inc.status)}">${esc(inc.status || "")}</span></td>
+              <td><span class="pill ${pillClass(inc.status)}">${esc(statusLabel(inc.status || ""))}</span></td>
               <td>${inc.root_cause_card ? renderModCardLinkBtn(inc.epic, inc.root_cause_card) : "—"}</td>
             </tr>`).join("")}</tbody>
           </table></div>
@@ -5943,14 +6277,14 @@
     const bugs = Array.isArray(modData.open_p0_p1_bugs) ? modData.open_p0_p1_bugs : [];
     const bugsPanel = bugs.length
       ? `<div class="panel" data-collapse-key="module:releases:bugs">
-          <h3 class="section-heading"><span>Blocking P0 / P1 Bugs</span><span class="pill pill-bug">${bugs.length}</span></h3>
+          <h3 class="section-heading"><span>${esc(t("modules.releases.blocking_bugs_title"))}</span><span class="pill pill-bug">${bugs.length}</span></h3>
           <div class="board-table-wrap"><table class="data-table">
-            <thead><tr><th>Card</th><th>Severity</th><th>Title</th><th>Status</th></tr></thead>
+            <thead><tr><th>${esc(t("modules.col_card"))}</th><th>${esc(t("modules.releases.col_severity"))}</th><th>${esc(t("common.title"))}</th><th>${esc(t("common.status"))}</th></tr></thead>
             <tbody>${bugs.map((b) => `<tr>
               <td>${renderModCardLinkBtn(b.epic, b.id)}</td>
               <td><span class="pill pill-sev-${esc(b.severity)}">${esc(b.severity || "P0")}</span></td>
               <td>${esc(b.title || "")}</td>
-              <td><span class="pill ${pillClass(b.status)}">${esc(b.status || "")}</span></td>
+              <td><span class="pill ${pillClass(b.status)}">${esc(statusLabel(b.status || ""))}</span></td>
             </tr>`).join("")}</tbody>
           </table></div>
         </div>`
@@ -5963,20 +6297,20 @@
     const sum = modData.summary || {};
     const piiOk = modData.pii_scan_ok !== false && Number(sum.pii_violations || 0) === 0;
     const kpisHtml = renderModKpiCards([
-      { label: "Open Ops / CRM", val: sum.open_public_crm || 0, sub: "Public-safe cards" },
-      { label: "Due (7d)", val: sum.due_count || 0, sub: `${sum.overdue_count || 0} overdue · ${sum.due_soon_count || 0} due soon`, color: (sum.overdue_count || 0) ? "var(--danger)" : "var(--warn)" },
-      { label: "Overdue", val: sum.overdue_count || 0, sub: "Requires immediate follow-up", color: (sum.overdue_count || 0) ? "var(--danger)" : "var(--ok)" },
-      { label: "PII Hygiene", val: piiOk ? "Clean" : (sum.pii_violations || 1), sub: sum.public_export_excluded ? "Excluded from public export" : "Masked view", color: piiOk ? "var(--ok)" : "var(--danger)" },
+      { label: t("modules.ops.kpi_open"), val: sum.open_public_crm || 0, sub: t("modules.ops.public_safe_sub") },
+      { label: t("modules.ops.kpi_due_7d"), val: sum.due_count || 0, sub: t("modules.ops.due_sub", { overdue: sum.overdue_count || 0, due_soon: sum.due_soon_count || 0 }), color: (sum.overdue_count || 0) ? "var(--danger)" : "var(--warn)" },
+      { label: t("modules.ops.kpi_overdue"), val: sum.overdue_count || 0, sub: t("modules.ops.overdue_sub"), color: (sum.overdue_count || 0) ? "var(--danger)" : "var(--ok)" },
+      { label: t("modules.ops.kpi_pii"), val: piiOk ? t("common.clean") : (sum.pii_violations || 1), sub: sum.public_export_excluded ? t("modules.ops.pii_excluded_sub") : t("modules.ops.pii_masked_sub"), color: piiOk ? "var(--ok)" : "var(--danger)" },
     ]);
 
     const dueItems = Array.isArray(modData.due_items) ? modData.due_items : [];
     const duePanel = `
       <div class="panel" data-collapse-key="module:ops:due">
-        <h3 class="section-heading"><span>Ops &amp; Due-Items Runbook Summary</span><span class="pill">${dueItems.length} item(s)</span></h3>
+        <h3 class="section-heading"><span>${esc(t("modules.ops.due_title"))}</span><span class="pill">${esc(t("modules.items_count_parens", { count: dueItems.length }))}</span></h3>
         ${
           dueItems.length
             ? `<div class="board-table-wrap"><table class="data-table">
-                <thead><tr><th>Card</th><th>Title</th><th>Org / Account</th><th>Stage</th><th>Next Due</th><th>Urgency</th></tr></thead>
+                <thead><tr><th>${esc(t("modules.col_card"))}</th><th>${esc(t("common.title"))}</th><th>${esc(t("modules.ops.col_org"))}</th><th>${esc(t("modules.ops.col_stage"))}</th><th>${esc(t("modules.ops.col_next_due"))}</th><th>${esc(t("modules.ops.col_urgency"))}</th></tr></thead>
                 <tbody>
                   ${dueItems.map((it) => `<tr>
                     <td>${renderModCardLinkBtn(it.epic, it.id)}</td>
@@ -5984,11 +6318,11 @@
                     <td>${esc(it.org || it.account || "—")}</td>
                     <td>${it.pipeline_stage ? `<span class="pill">${esc(it.pipeline_stage)}</span>` : "—"}</td>
                     <td><code>${esc(it.next_due || "—")}</code></td>
-                    <td><span class="pill ${it.overdue ? "pill-danger" : "pill-deferred"}">${it.overdue ? "Overdue" : (it.days_until_due != null ? `In ${esc(it.days_until_due)}d` : "Due soon")}</span></td>
+                    <td><span class="pill ${it.overdue ? "pill-danger" : "pill-deferred"}">${it.overdue ? esc(t("modules.ops.kpi_overdue")) : (it.days_until_due != null ? esc(t("modules.ops.in_days", { days: it.days_until_due })) : esc(t("modules.ops.due_soon")))}</span></td>
                   </tr>`).join("")}
                 </tbody>
               </table></div>`
-            : '<div class="empty-state">No due or overdue public ops items in the 7-day window.</div>'
+            : `<div class="empty-state">${esc(t("modules.ops.empty"))}</div>`
         }
       </div>
     `;
@@ -5996,7 +6330,7 @@
   }
 
   function renderGenericObjectTable(rows, sortKey) {
-    if (!Array.isArray(rows) || !rows.length) return '<div class="empty-state">No entries.</div>';
+    if (!Array.isArray(rows) || !rows.length) return `<div class="empty-state">${esc(t("modules.no_entries"))}</div>`;
     const colSet = new Set();
     rows.slice(0, 50).forEach((r) => {
       if (r && typeof r === "object" && !Array.isArray(r)) {
@@ -6026,7 +6360,7 @@
 
   function renderGenericModuleBody(modName, modData) {
     if (!modData || typeof modData !== "object") {
-      return `<div class="panel"><div class="empty-state">Module <code>${esc(modName)}</code> is enabled. No snapshot payload entries recorded yet.</div></div>`;
+      return `<div class="panel"><div class="empty-state">${esc(t("modules.generic.no_payload", { module: modName }))}</div></div>`;
     }
     const parts = [];
     if (modData.summary && typeof modData.summary === "object" && !Array.isArray(modData.summary)) {
@@ -6058,14 +6392,14 @@
         } else if (v.length) {
           inner = `<div style="display:flex;flex-wrap:wrap;gap:6px">${v.map((it) => `<span class="pill pill-mono">${esc(String(it))}</span>`).join("")}</div>`;
         } else {
-          inner = '<div class="empty-state">Empty list.</div>';
+          inner = `<div class="empty-state">${esc(t("modules.generic.empty_list"))}</div>`;
         }
       } else {
         inner = `<pre class="module-json-pre"><code>${esc(JSON.stringify(v, null, 2))}</code></pre>`;
       }
-      parts.push(`<div class="panel" style="margin-bottom:12px" data-collapse-key="module:${esc(modName)}:${esc(k)}"><h3 class="section-heading"><span>${esc(title)}</span><span class="pill pill-mono">${Array.isArray(v) ? v.length + " items" : "object"}</span></h3>${inner}</div>`);
+      parts.push(`<div class="panel" style="margin-bottom:12px" data-collapse-key="module:${esc(modName)}:${esc(k)}"><h3 class="section-heading"><span>${esc(title)}</span><span class="pill pill-mono">${Array.isArray(v) ? esc(t("modules.generic.items_count", { count: v.length })) : esc(t("modules.generic.object_type"))}</span></h3>${inner}</div>`);
     });
-    return parts.join("") || '<div class="panel"><div class="empty-state">No detailed items in module snapshot.</div></div>';
+    return parts.join("") || `<div class="panel"><div class="empty-state">${esc(t("modules.generic.no_items"))}</div></div>`;
   }
 
   function buildModuleViewHtml(modName, snap) {
@@ -6075,7 +6409,7 @@
     const dataMods = (s.modules && typeof s.modules === "object") ? Object.keys(s.modules) : [];
     const mods = Array.from(new Set([...metaMods, ...dataMods, ...(s.reasoning ? ["theory"] : [])].filter(Boolean)));
     const modSelectorHtml = mods.length > 1
-      ? `<div class="segmented" role="group" aria-label="Switch enabled module">
+      ? `<div class="segmented" role="group" aria-label="${esc(t("modules.switch_aria"))}">
           ${mods.map((m) => `<button type="button" data-switch-mod="${esc(m)}" aria-pressed="${m === mod}">${esc(formatModuleLabel(m))}</button>`).join("")}
         </div>`
       : "";
@@ -6083,7 +6417,7 @@
     const modData = (s.modules && s.modules[mod]) || null;
     let bodyHtml = "";
     if (!modData && mod !== "theory") {
-      bodyHtml = `<div class="panel"><div class="empty-state">Module <code>${esc(mod)}</code> is enabled in <code>eos_repo_config.yaml</code>. No snapshot payload entries recorded yet.</div></div>`;
+      bodyHtml = `<div class="panel"><div class="empty-state">${esc(t("modules.generic.enabled_in_config", { module: mod }))}</div></div>`;
     } else if (mod === "lean") {
       bodyHtml = renderLeanModuleBody(modData);
     } else if (mod === "experiments") {
@@ -6175,20 +6509,20 @@
     const openBtn = (k) => {
       const n = byKey.get(k);
       if (!n) return "";
-      if (n.kind === "card") return `<button type="button" class="btn btn-sm" data-open-item="${esc(n.epic + "/" + n.id)}">Open card</button>`;
-      if (n.kind === "decision") return `<button type="button" class="btn btn-sm" data-open-decision="${esc(n.epic + "/" + n.id)}">Open decision</button>`;
-      return `<button type="button" class="btn btn-sm" data-kpi-jump="knowledge" data-reason-kg="${esc(k)}">In Knowledge Graph</button>`;
+      if (n.kind === "card") return `<button type="button" class="btn btn-sm" data-open-item="${esc(n.epic + "/" + n.id)}">${esc(t("modules.theory.open_card"))}</button>`;
+      if (n.kind === "decision") return `<button type="button" class="btn btn-sm" data-open-decision="${esc(n.epic + "/" + n.id)}">${esc(t("modules.theory.open_decision"))}</button>`;
+      return `<button type="button" class="btn btn-sm" data-kpi-jump="knowledge" data-reason-kg="${esc(k)}">${esc(t("modules.theory.in_kg"))}</button>`;
     };
 
     const kpis = [
-      ["Links", c.links],
-      ["Live heads", c.live_heads],
-      ["Dead heads", c.dead_heads],
-      ["Refuted", c.refuted],
-      ["Contested", c.contested],
-      ["Undermined", c.undermined],
-      ["Stale premise", c.stale_premise],
-      ["Errors", c.errors],
+      [t("modules.theory.kpi_links"), c.links],
+      [t("modules.theory.kpi_live_heads"), c.live_heads],
+      [t("modules.theory.kpi_dead_heads"), c.dead_heads],
+      [t("modules.theory.kpi_refuted"), c.refuted],
+      [t("modules.theory.kpi_contested"), c.contested],
+      [t("modules.theory.kpi_undermined"), c.undermined],
+      [t("modules.theory.kpi_stale_premise"), c.stale_premise],
+      [t("modules.theory.kpi_errors"), c.errors],
     ]
       .map(([label, v]) => `<div class="kpi-card"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${esc(String(v || 0))}</div></div>`)
       .join("");
@@ -6204,7 +6538,7 @@
       .filter((h) => h.versions.some(hit))
       .map((h) => {
         const chain = h.versions.slice().reverse().map((k) => (k === h.head ? `<strong>${nodeBtn(k)}</strong>` : nodeBtn(k))).join(' <span style="color:#9333ea">→</span> ');
-        return `<div class="list-row" style="padding:6px 0;border-bottom:1px solid var(--border)"><span class="pill ${h.live ? "pill-live" : "pill-danger"}">${h.live ? "LIVE" : "DEAD"}</span> ${chain}</div>`;
+        return `<div class="list-row" style="padding:6px 0;border-bottom:1px solid var(--border)"><span class="pill ${h.live ? "pill-live" : "pill-danger"}">${h.live ? esc(t("modules.theory.badge_live")) : esc(t("modules.theory.badge_dead"))}</span> ${chain}</div>`;
       })
       .join("");
 
@@ -6213,14 +6547,14 @@
       `<div style="margin:8px 0"><strong>${esc(title)} (${rows.length})</strong>${
         rows.length
           ? rows.filter((r) => hit(r.key)).map((r) => `<div style="padding:3px 0">${nodeBtn(r.key)} <span style="font-size:12px;color:var(--text-secondary)">${detail(r)}</span></div>`).join("")
-          : '<div style="font-size:12px;color:var(--text-muted)">none</div>'
+          : `<div style="font-size:12px;color:var(--text-muted)">${esc(t("common.none_lower"))}</div>`
       }</div>`;
     const keys = (xs) => (xs || []).map((k) => esc(k.split("/").slice(2).join("/"))).join(", ");
     const review =
-      section("Refuted", con.refuted || [], (r) => (r.by && r.by.length ? "by " + keys(r.by) : "verdict refuted") + (r.ignored && r.ignored.length ? " (ignored, marked refuted: " + keys(r.ignored) + ")" : "")) +
-      section("Contested", con.contested || [], (r) => "contradicts " + keys(r.with)) +
-      section("Undermined", con.undermined || [], (r) => "refuted premise " + keys(r.refuted_premises)) +
-      section("Stale premise", con.stale_premise || [], (r) => "superseded premise " + keys(r.superseded_premises));
+      section(t("modules.theory.kpi_refuted"), con.refuted || [], (r) => (r.by && r.by.length ? t("modules.theory.detail_by", { keys: keys(r.by) }) : t("modules.theory.detail_verdict_refuted")) + (r.ignored && r.ignored.length ? " " + t("modules.theory.detail_ignored", { keys: keys(r.ignored) }) : "")) +
+      section(t("modules.theory.kpi_contested"), con.contested || [], (r) => t("modules.theory.detail_contradicts", { keys: keys(r.with) })) +
+      section(t("modules.theory.kpi_undermined"), con.undermined || [], (r) => t("modules.theory.detail_refuted_premise", { keys: keys(r.refuted_premises) })) +
+      section(t("modules.theory.kpi_stale_premise"), con.stale_premise || [], (r) => t("modules.theory.detail_superseded_premise", { keys: keys(r.superseded_premises) }));
 
     // Chain explorer: premises upstream (supports / derives_from), conclusions downstream.
     const premisesOf = new Map();
@@ -6243,22 +6577,22 @@
         });
       };
       walk(start, 0);
-      return out.length ? out.join("") : '<div style="font-size:12px;color:var(--text-muted)">none</div>';
+      return out.length ? out.join("") : `<div style="font-size:12px;color:var(--text-muted)">${esc(t("common.none_lower"))}</div>`;
     };
-    let explorer = '<div class="empty-state">No reasoning links yet.</div>';
+    let explorer = `<div class="empty-state">${esc(t("modules.theory.no_links"))}</div>`;
     if (sel) {
       const n = byKey.get(sel);
       const other = edges.filter((e) => (e.from === sel || e.to === sel) && !["supports", "derives_from"].includes(e.rel));
-      const latest = (n.flags && n.flags.superseded) ? `<div style="margin:6px 0">Latest version: ${n.flags.superseded.head ? nodeBtn(n.flags.superseded.head) : `<span class="pill pill-danger">${esc(n.flags.superseded.walk)}: no single head</span>`}</div>` : "";
+      const latest = (n.flags && n.flags.superseded) ? `<div style="margin:6px 0">${esc(t("modules.theory.latest_version"))}: ${n.flags.superseded.head ? nodeBtn(n.flags.superseded.head) : `<span class="pill pill-danger">${esc(t("modules.theory.no_single_head", { walk: n.flags.superseded.walk }))}</span>`}</div>` : "";
       explorer = `
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${nodeBtn(sel)} ${openBtn(sel)}</div>
         ${latest}
-        <div style="margin-top:8px"><strong>Rests on (premises, upstream)</strong>${tree(sel, premisesOf, "up")}</div>
-        <div style="margin-top:8px"><strong>Leads to (conclusions, downstream)</strong>${tree(sel, conclusionsOf, "down")}</div>
-        <div style="margin-top:8px"><strong>Other links</strong>${
+        <div style="margin-top:8px"><strong>${esc(t("modules.theory.rests_on"))}</strong>${tree(sel, premisesOf, "up")}</div>
+        <div style="margin-top:8px"><strong>${esc(t("modules.theory.leads_to"))}</strong>${tree(sel, conclusionsOf, "down")}</div>
+        <div style="margin-top:8px"><strong>${esc(t("modules.theory.other_links"))}</strong>${
           other.length
-            ? other.map((e) => `<div style="padding:2px 0"><span class="pill pill-mono" style="color:${REASON_COLORS[e.rel]}">${esc(e.from === sel ? e.rel : e.rel + " (from)")}</span> ${nodeBtn(e.from === sel ? e.to : e.from)}</div>`).join("")
-            : '<div style="font-size:12px;color:var(--text-muted)">none</div>'
+            ? other.map((e) => `<div style="padding:2px 0"><span class="pill pill-mono" style="color:${REASON_COLORS[e.rel]}">${esc(e.from === sel ? e.rel : t("modules.theory.rel_from", { rel: e.rel }))}</span> ${nodeBtn(e.from === sel ? e.to : e.from)}</div>`).join("")
+            : `<div style="font-size:12px;color:var(--text-muted)">${esc(t("common.none_lower"))}</div>`
         }</div>`;
     }
     const options = nodes
@@ -6268,20 +6602,20 @@
 
     el.innerHTML = `
       <div class="toolbar"><div class="toolbar-group">
-        <input type="search" id="reasonSearch" placeholder="Filter reasoning items…" value="${esc(state.reasonQuery || "")}" style="min-width:240px">
-        <select id="reasonSel" aria-label="Item to explore">${options}</select>
+        <input type="search" id="reasonSearch" placeholder="${esc(t("modules.theory.search_placeholder"))}" value="${esc(state.reasonQuery || "")}" style="min-width:240px">
+        <select id="reasonSel" aria-label="${esc(t("modules.theory.item_select_aria"))}">${options}</select>
         <span style="font-size:12px;color:var(--text-secondary)">${legend}</span>
       </div></div>
       <div class="kpi-grid" style="grid-template-columns:repeat(8,minmax(0,1fr));margin:12px 0">${kpis}</div>
-      ${problems ? `<div class="panel" style="margin-bottom:12px"><strong>Relation errors</strong>${problems}</div>` : ""}
-      ${cautions ? `<div class="panel" style="margin-bottom:12px"><strong>Relation warnings (${(R.warnings || []).length})</strong><div style="font-size:12px;color:var(--text-secondary)">A verdict that disagrees with a link. Correct the record or review it.</div>${cautions}</div>` : ""}
+      ${problems ? `<div class="panel" style="margin-bottom:12px"><strong>${esc(t("modules.theory.relation_errors"))}</strong>${problems}</div>` : ""}
+      ${cautions ? `<div class="panel" style="margin-bottom:12px"><strong>${esc(t("modules.theory.relation_warnings", { count: (R.warnings || []).length }))}</strong><div style="font-size:12px;color:var(--text-secondary)">${esc(t("modules.theory.relation_warnings_note"))}</div>${cautions}</div>` : ""}
       <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px">
         <div>
-          <div class="panel" style="margin-bottom:12px"><h3 style="margin:0 0 6px;font-size:15px">Chain explorer</h3>${explorer}</div>
-          <div class="panel"><h3 style="margin:0 0 6px;font-size:15px">Latest versions (supersession chains, oldest → head)</h3>${headRows || '<div style="font-size:12px;color:var(--text-muted)">No supersession chains.</div>'}</div>
+          <div class="panel" style="margin-bottom:12px"><h3 style="margin:0 0 6px;font-size:15px">${esc(t("modules.theory.chain_explorer"))}</h3>${explorer}</div>
+          <div class="panel"><h3 style="margin:0 0 6px;font-size:15px">${esc(t("modules.theory.latest_versions"))}</h3>${headRows || `<div style="font-size:12px;color:var(--text-muted)">${esc(t("modules.theory.no_chains"))}</div>`}</div>
         </div>
-        <div class="panel"><h3 style="margin:0 0 6px;font-size:15px">Needs review</h3>
-          <div style="font-size:12px;color:var(--text-secondary)">Derived states are review signals, not verdicts.</div>${review}</div>
+        <div class="panel"><h3 style="margin:0 0 6px;font-size:15px">${esc(t("modules.theory.needs_review"))}</h3>
+          <div style="font-size:12px;color:var(--text-secondary)">${esc(t("modules.theory.derived_states_note"))}</div>${review}</div>
       </div>`;
 
     const search = document.getElementById("reasonSearch");
@@ -6311,7 +6645,7 @@
       btn.setAttribute("aria-selected", String(state.tab === "board"));
       btn.setAttribute("aria-controls", "panel-board");
       btn.dataset.tab = "board";
-      btn.innerHTML = 'Board &amp; Swarms <span class="tab-count" id="count-board">0</span><span class="tab-unread-dot" id="boardUnreadBadge" hidden>0</span>';
+      btn.innerHTML = `${esc(t("tabs.board"))} <span class="tab-count" id="count-board">0</span><span class="tab-unread-dot" id="boardUnreadBadge" hidden>0</span>`;
       btn.addEventListener("click", () => setTab("board"));
       anchor.insertAdjacentElement("afterend", btn);
 
@@ -6338,7 +6672,7 @@
         unreadEl.hidden = unreadHuman <= 0;
         if (unreadHuman > 0) {
           unreadEl.textContent = String(unreadHuman);
-          unreadEl.title = `${unreadHuman} unread human attention item(s)`;
+          unreadEl.title = t("board.unread_human_title", { count: unreadHuman });
         }
       }
     }
@@ -6363,17 +6697,17 @@
   }
 
   function formatRelativeAge(seconds) {
-    if (typeof seconds !== "number" || !Number.isFinite(seconds)) return "just now";
-    if (seconds < 60) return `${Math.max(0, Math.round(seconds))}s ago`;
-    if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
-    return `${(seconds / 3600).toFixed(1)}h ago`;
+    if (typeof seconds !== "number" || !Number.isFinite(seconds)) return t("time.just_now");
+    if (seconds < 60) return t("time.seconds_ago", { count: Math.max(0, Math.round(seconds)) });
+    if (seconds < 3600) return t("time.minutes_ago", { count: Math.round(seconds / 60) });
+    return t("time.hours_ago", { count: (seconds / 3600).toFixed(1) });
   }
 
   function formatRemainingTtl(seconds) {
-    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "expired";
-    if (seconds < 60) return `${Math.round(seconds)}s left`;
-    if (seconds < 3600) return `${Math.round(seconds / 60)}m left`;
-    return `${(seconds / 3600).toFixed(1)}h left`;
+    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return t("time.expired");
+    if (seconds < 60) return t("time.seconds_left", { count: Math.round(seconds) });
+    if (seconds < 3600) return t("time.minutes_left", { count: Math.round(seconds / 60) });
+    return t("time.hours_left", { count: (seconds / 3600).toFixed(1) });
   }
 
   function findItemUidByCardRef(epicId, cardId) {
@@ -6414,14 +6748,14 @@
     if (forcedRo) {
       parts.push(`<div class="board-trust-alert-banner" role="alert">
         <div style="flex:1 1 320px">
-          <strong>🔒 Read-Only Isolation Enforced (Untrusted / Unverified Repository)</strong>
+          <strong>🔒 ${esc(t("trust.ro_banner_title"))}</strong>
           <div style="font-size:12.5px;margin-top:4px">
-            Writes are locked to read-only mode for <code>${esc(getActiveRepoId())}</code> until repository integrity verification passes.
+            ${esc(t("trust.ro_banner_desc", { repo: getActiveRepoId() }))}
           </div>
           ${trustWarnings.length ? `<ul class="trust-alert-list">${trustWarnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
-          <div class="trust-alert-meta">Run <code>eos verify-repo --strict</code> in this repository and restart the server after resolving findings.</div>
+          <div class="trust-alert-meta">${esc(t("trust.ro_banner_cmd_prefix"))} <code>eos verify-repo --strict</code> ${esc(t("trust.ro_banner_cmd_suffix"))}</div>
         </div>
-        ${hasBoardTab() ? '<button type="button" class="btn btn-danger btn-sm" data-open-trust-governance>Inspect Trust &amp; Sandbox</button>' : ""}
+        ${hasBoardTab() ? `<button type="button" class="btn btn-danger btn-sm" data-open-trust-governance>${esc(t("trust.inspect_btn"))}</button>` : ""}
       </div>`);
     }
     if (hasTrustIssue) {
@@ -6441,7 +6775,7 @@
     const hasSkew = list.some((f) => /OFFICIAL_MANIFEST\.json/i.test(String(f || "")));
     if (!hasSkew) return "";
     return `<div class="trust-alert-meta" style="margin-top:6px">
-      <strong>Common benign cause:</strong> If you recently upgraded EOS or updated <code>~/.eos/trusted/</code>, this repo's vendored <code>eos/</code> copy and your local reference manifest may simply be out of sync. On your own trusted repo, re-run <code>scripts/install.py --destination &lt;repo&gt; --upgrade</code> (and <code>scripts/install_global.py --upgrade</code>) and restart <code>epic.py site serve</code>. On an untrusted or external repo, do not execute its vendored <code>eos/</code> — verify with <code>eos verify-repo --strict</code> first.
+      <strong>${esc(t("trust.skew_hint_title"))}</strong> ${esc(t("trust.skew_hint_body"))} <code>scripts/install.py --destination &lt;repo&gt; --upgrade</code> / <code>scripts/install_global.py --upgrade</code> / <code>eos verify-repo --strict</code>.
     </div>`;
   }
 
@@ -6453,35 +6787,35 @@
     const safeOfficial = safeUrl(officialUrl);
     const listHtml = findings.length
       ? `<ul class="trust-alert-list">${findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`
-      : `<div style="font-size:12.5px;margin-top:4px">Critical supply-chain or IDE/Git hook trap findings detected. Run <code>eos verify-repo --strict</code> before trusting this checkout.</div>`;
+      : `<div style="font-size:12.5px;margin-top:4px">${esc(t("trust.critical_fallback_desc"))} <code>eos verify-repo --strict</code></div>`;
     const skewHintHtml = renderManifestSkewHintHtml(findings);
     return `<div class="board-trust-alert-banner" role="alert">
       <div style="flex:1 1 320px">
-        <strong>🚨 Repository Supply-Chain / Security Alert${critCount ? ` (${esc(critCount)} critical)` : ""}</strong>
+        <strong>🚨 ${esc(t("trust.security_alert_title"))}${critCount ? ` (${esc(t("trust.critical_count_parens", { count: critCount }))})` : ""}</strong>
         ${listHtml}
         ${skewHintHtml}
         <div class="trust-alert-meta">
-          Verify against official EOS (${safeOfficial ? `<a href="${esc(safeOfficial)}" target="_blank" rel="noopener noreferrer">${esc(officialUrl)}</a>` : `<code>${esc(officialUrl)}</code>`}) and run <code>eos verify-repo --strict</code>.
+          ${esc(t("trust.verify_official_prefix"))} (${safeOfficial ? `<a href="${esc(safeOfficial)}" target="_blank" rel="noopener noreferrer">${esc(officialUrl)}</a>` : `<code>${esc(officialUrl)}</code>`}) · <code>eos verify-repo --strict</code>
         </div>
       </div>
-      <button type="button" class="btn btn-danger btn-sm" data-open-trust-governance>Inspect Trust &amp; Sandbox</button>
+      <button type="button" class="btn btn-danger btn-sm" data-open-trust-governance>${esc(t("trust.inspect_btn"))}</button>
     </div>`;
   }
 
   function renderPauseBannerHtml(control) {
     if (!control || !control.paused) return "";
     const who = control.paused_by || getLocalHandle();
-    const reason = control.reason || "Hold for further instructions";
+    const reason = control.reason || t("board.pause_default_reason");
     const ts = control.paused_at ? ` · ${control.paused_at}` : "";
     return `<div class="board-pause-banner" role="alert">
       <div>
-        <strong>⏸ METASWARM PAUSED BY ${esc(String(who).toUpperCase())}</strong><span style="font-size:12px;color:var(--text-secondary)">${esc(ts)}</span>
+        <strong>⏸ ${esc(t("board.paused_by_heading", { actor: String(who).toUpperCase() }))}</strong><span style="font-size:12px;color:var(--text-secondary)">${esc(ts)}</span>
         <div style="font-size:13px;margin-top:3px;color:var(--text-primary)">${esc(reason)}</div>
-        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px">New claims &amp; reservations are blocked. Active Metaswarms finish their current atomic step cleanly and hold until resumed.</div>
+        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px">${esc(t("board.pause_banner_note"))}</div>
       </div>
       ${
         RUNTIME.writable && RUNTIME.board_resume_api
-          ? `<button type="button" class="btn btn-ok btn-sm" data-open-board-resume>▶ Resume Metaswarms</button>`
+          ? `<button type="button" class="btn btn-ok btn-sm" data-open-board-resume>▶ ${esc(t("board.resume_metaswarms"))}</button>`
           : ""
       }
     </div>`;
@@ -6489,7 +6823,7 @@
 
   async function reclaimCardRequest(epicId, cardId, forceFlag) {
     if (!RUNTIME.writable || !RUNTIME.card_reclaim_api) {
-      showToast("Reclaim requires `--writable` live server.", "warn");
+      showToast(t("board.reclaim_writable_required"), "warn");
       return false;
     }
     try {
@@ -6501,43 +6835,42 @@
         reason: "Reclaimed from EOS Dashboard",
       });
       if (res.status === 409 && data && data.error === "card_healthy" && !forceFlag) {
-        if (window.confirm(`${data.message || "This claim still has a recent heartbeat."}\n\nForce release the lock anyway?`)) {
+        if (window.confirm(`${data.message || t("board.reclaim_healthy_msg")}\n\n${t("board.reclaim_force_prompt")}`)) {
           return await reclaimCardRequest(epicId, cardId, true);
         }
         return false;
       }
       if (!res.ok) {
-        showToast(data.message || data.error || "Failed to reclaim card lock.", "error");
+        showToast(data.message || data.error || t("board.reclaim_failed"), "error");
         return false;
       }
       await _applyControlResponse(data, epicId);
       return true;
     } catch (err) {
-      showToast("Could not reach card reclaim endpoint.", "error");
+      showToast(t("board.reclaim_unreachable"), "error");
       return false;
     }
   }
 
   function openBoardPauseModal() {
     if (!RUNTIME.board_pause_api) {
-      showToast("Pause requires `--writable` live server.", "warn");
+      showToast(t("board.pause_writable_required"), "warn");
       return;
     }
     openInspector({
-      title: "Pause All Metaswarms (Emergency Interrupt)",
-      badgesHtml: '<span class="pill pill-danger">Emergency Control</span><span class="pill pill-mono">.eos-board/control.json</span>',
+      title: t("board.pause_modal_title"),
+      badgesHtml: `<span class="pill pill-danger">${esc(t("board.pause_badge_emergency"))}</span><span class="pill pill-mono">.eos-board/control.json</span>`,
       bodyHtml: `
         <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
-          Broadcasting a pause immediately blocks new <code>epic.py claim</code> and <code>board reserve</code> calls and surfaces a loud
-          warning banner to every active Metaswarm so agents finish their current atomic step cleanly and hold for your instructions.
+          ${esc(t("board.pause_modal_desc"))}
         </p>
         <form id="boardPauseForm" class="inline-form">
-          <label style="font-size:12px;font-weight:600">Pause Instruction / Message to All Metaswarms
-            <textarea name="message" required rows="3" placeholder="e.g. Hold up — finish your current step and wait for schema review before starting new cards."></textarea>
+          <label style="font-size:12px;font-weight:600">${esc(t("board.pause_msg_label"))}
+            <textarea name="message" required rows="3" placeholder="${esc(t("board.pause_msg_placeholder"))}"></textarea>
           </label>
           <div style="display:flex;gap:8px;justify-content:flex-end">
-            <button type="button" class="btn btn-sm" id="boardPauseCancelBtn">Cancel</button>
-            <button type="submit" class="btn btn-danger btn-sm">⏸ Broadcast Pause to @all</button>
+            <button type="button" class="btn btn-sm" id="boardPauseCancelBtn">${esc(t("common.cancel"))}</button>
+            <button type="submit" class="btn btn-danger btn-sm">⏸ ${esc(t("board.pause_submit_btn"))}</button>
           </div>
         </form>
       `,
@@ -6554,7 +6887,7 @@
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_pause_api, { message: msg, by: getLocalHandle() });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to pause Metaswarms.", "error");
+            showToast(data.message || data.error || t("board.pause_failed"), "error");
             return;
           }
           if (data.board) {
@@ -6564,9 +6897,9 @@
           inspectorDialog.close();
           updateHeader();
           renderActiveTab();
-          showToast("Metaswarm paused and warning broadcast to @all.", "warn");
+          showToast(t("board.pause_success"), "warn");
         } catch (err) {
-          showToast("Could not reach local pause endpoint.", "error");
+          showToast(t("board.pause_unreachable"), "error");
         }
       });
     }
@@ -6574,23 +6907,23 @@
 
   function openBoardResumeModal() {
     if (!RUNTIME.board_resume_api) {
-      showToast("Resume requires `--writable` live server.", "warn");
+      showToast(t("board.resume_writable_required"), "warn");
       return;
     }
     openInspector({
-      title: "Resume Metaswarms (Lift Pause)",
-      badgesHtml: '<span class="pill pill-ready">Resume Control</span>',
+      title: t("board.resume_modal_title"),
+      badgesHtml: `<span class="pill pill-ready">${esc(t("board.resume_badge"))}</span>`,
       bodyHtml: `
         <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
-          Lifts the emergency hold, unlocks <code>epic.py claim</code> &amp; <code>board reserve</code>, and posts your resume message to <code>@all</code>.
+          ${esc(t("board.resume_modal_desc"))}
         </p>
         <form id="boardResumeForm" class="inline-form">
-          <label style="font-size:12px;font-weight:600">Resume Message (optional)
-            <textarea name="message" rows="2" placeholder="e.g. Pause lifted — proceed with the next ready cards."></textarea>
+          <label style="font-size:12px;font-weight:600">${esc(t("board.resume_msg_label"))}
+            <textarea name="message" rows="2" placeholder="${esc(t("board.resume_msg_placeholder"))}"></textarea>
           </label>
           <div style="display:flex;gap:8px;justify-content:flex-end">
-            <button type="button" class="btn btn-sm" id="boardResumeCancelBtn">Cancel</button>
-            <button type="submit" class="btn btn-ok btn-sm">▶ Lift Pause &amp; Resume</button>
+            <button type="button" class="btn btn-sm" id="boardResumeCancelBtn">${esc(t("common.cancel"))}</button>
+            <button type="submit" class="btn btn-ok btn-sm">▶ ${esc(t("board.resume_submit_btn"))}</button>
           </div>
         </form>
       `,
@@ -6606,7 +6939,7 @@
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_resume_api, { message: msg, by: getLocalHandle() });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to resume Metaswarms.", "error");
+            showToast(data.message || data.error || t("board.resume_failed"), "error");
             return;
           }
           if (data.board) {
@@ -6616,9 +6949,9 @@
           inspectorDialog.close();
           updateHeader();
           renderActiveTab();
-          showToast("Pause lifted — Metaswarms resumed.", "success");
+          showToast(t("board.resume_success"), "success");
         } catch (err) {
-          showToast("Could not reach local resume endpoint.", "error");
+          showToast(t("board.resume_unreachable"), "error");
         }
       });
     }
@@ -6636,8 +6969,8 @@
     const reasons = Array.isArray(msg.attention_reasons) ? msg.attention_reasons : [];
     const msgActionable = isActionableBoardMessage(msg);
     const intentPill = msgActionable
-      ? '<span class="pill pill-intent-action">Decision / Reply Needed</span>'
-      : '<span class="pill pill-intent-fyi">FYI · No Action Needed</span>';
+      ? `<span class="pill pill-intent-action">${esc(t("board.intent_action"))}</span>`
+      : `<span class="pill pill-intent-fyi">${esc(t("board.intent_fyi"))}</span>`;
     const localReadSet = !RUNTIME.writable ? getLocalReadAttSet() : new Set();
     const isEffectiveUnread = Boolean(msg.unread) && (RUNTIME.writable || !localReadSet.has(String(msg.id || "")));
     const badgesHtml = [
@@ -6645,12 +6978,12 @@
       intentPill,
       `<span class="pill pill-mono">${esc(msg.from_agent || "agent")} → ${esc(msg.to || "@all")}</span>`,
       msg.card ? `<span class="pill pill-mono">${esc(msg.card)}</span>` : "",
-      isEffectiveUnread ? '<span class="pill pill-held">Unread</span>' : "",
+      isEffectiveUnread ? `<span class="pill pill-held">${esc(t("board.unread"))}</span>` : "",
       ...reasons.map((r) => `<span class="pill ${r === "escalation" || r === "needs_human" ? "pill-danger" : "pill-mono"}">${esc(r)}</span>`),
     ].filter(Boolean).join("");
 
     const threadHtml = threadMsgs.length
-      ? `<div class="section-heading" style="margin-top:8px">Thread History (${threadMsgs.length + 1} messages)</div>
+      ? `<div class="section-heading" style="margin-top:8px">${esc(t("board.thread_history", { count: threadMsgs.length + 1 }))}</div>
          <div class="msg-thread-stack">
            ${threadMsgs.map((tm) => `<div class="board-msg-card is-kind-${esc(String(tm.kind || "note").toLowerCase())}">
              <div class="board-msg-head">
@@ -6664,36 +6997,36 @@
 
     const replyFormHtml = RUNTIME.writable && RUNTIME.board_post_api
       ? `<form id="drawerBoardReplyForm" class="panel" style="margin-top:12px">
-           <h3 class="section-heading" style="margin-top:0">Reply in Thread <span class="pill pill-mono">to @${esc(msg.from_agent || "all")}</span></h3>
+           <h3 class="section-heading" style="margin-top:0">${esc(t("board.reply_in_thread"))} <span class="pill pill-mono">${esc(t("board.to_handle", { handle: msg.from_agent || "all" }))}</span></h3>
            <div class="form-field">
-             <label for="drawerBoardReplyText">Message</label>
-             <textarea id="drawerBoardReplyText" name="message" class="spacious-textarea" rows="6" required placeholder="Write a full, detailed reply... (scrolls & resizes cleanly)"></textarea>
+             <label for="drawerBoardReplyText">${esc(t("board.message_label"))}</label>
+             <textarea id="drawerBoardReplyText" name="message" class="spacious-textarea" rows="6" required placeholder="${esc(t("board.reply_placeholder"))}"></textarea>
            </div>
            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-             <button type="submit" class="btn btn-primary">Send Reply</button>
+             <button type="submit" class="btn btn-primary">${esc(t("board.send_reply"))}</button>
            </div>
          </form>`
       : "";
 
     openInspector({
-      title: `Message from ${msg.from_agent || "agent"}${msg.card ? " · " + msg.card : ""}`,
+      title: `${t("board.message_from", { agent: msg.from_agent || "agent" })}${msg.card ? " · " + msg.card : ""}`,
       badgesHtml,
       bodyHtml: `
         <div class="meta-grid">
-          <div><div class="meta-label">MESSAGE ID</div><div class="meta-val"><button type="button" class="pill pill-mono msg-id-copy-btn" data-copy-msg-id="${esc(msg.id || "")}" title="Click to copy message ID">${esc(msg.id || "—")} ⧉</button></div></div>
-          <div><div class="meta-label">FROM</div><div class="meta-val">${esc(msg.from_agent || "—")}</div></div>
-          <div><div class="meta-label">TO</div><div class="meta-val">${esc(msg.to || "@all")}</div></div>
-          <div><div class="meta-label">TIMESTAMP</div><div class="meta-val">${esc(msg.ts || "—")}</div></div>
-          <div><div class="meta-label">TOOL / HOST</div><div class="meta-val">${esc([msg.from_tool, msg.from_host].filter(Boolean).join(" · ") || "—")}</div></div>
-          ${msg.epic ? `<div><div class="meta-label">EPIC</div><div class="meta-val">${esc(msg.epic)}</div></div>` : ""}
-          ${msg.card ? `<div><div class="meta-label">CARD</div><div class="meta-val">${esc(msg.card)}</div></div>` : ""}
+          <div><div class="meta-label">${esc(t("board.meta_msg_id"))}</div><div class="meta-val"><button type="button" class="pill pill-mono msg-id-copy-btn" data-copy-msg-id="${esc(msg.id || "")}" title="${esc(t("board.copy_msg_id_title"))}">${esc(msg.id || "—")} ⧉</button></div></div>
+          <div><div class="meta-label">${esc(t("board.meta_from"))}</div><div class="meta-val">${esc(msg.from_agent || "—")}</div></div>
+          <div><div class="meta-label">${esc(t("board.meta_to"))}</div><div class="meta-val">${esc(msg.to || "@all")}</div></div>
+          <div><div class="meta-label">${esc(t("board.meta_timestamp"))}</div><div class="meta-val">${esc(msg.ts || "—")}</div></div>
+          <div><div class="meta-label">${esc(t("board.meta_tool_host"))}</div><div class="meta-val">${esc([msg.from_tool, msg.from_host].filter(Boolean).join(" · ") || "—")}</div></div>
+          ${msg.epic ? `<div><div class="meta-label">${esc(t("common.epic"))}</div><div class="meta-val">${esc(msg.epic)}</div></div>` : ""}
+          ${msg.card ? `<div><div class="meta-label">${esc(t("common.card"))}</div><div class="meta-val">${esc(msg.card)}</div></div>` : ""}
         </div>
-        <div class="section-heading">Full Message</div>
+        <div class="section-heading">${esc(t("board.full_message"))}</div>
         <div class="msg-reader-box">${esc(msg.message || "")}</div>
         ${(msg.paths || []).length ? `<div class="meta-chip-list" style="margin-bottom:14px">${msg.paths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}</div>` : ""}
         <div class="toolbar-group" style="margin-bottom:14px;flex-wrap:wrap">
-          ${linkedUid ? `<button type="button" class="btn btn-primary btn-sm" id="drawerOpenLinkedCardBtn">Open Card ${esc(msg.card)}</button>` : ""}
-          ${isEffectiveUnread ? `<button type="button" class="btn btn-sm" id="drawerAckMsgBtn" title="${RUNTIME.writable ? "Persist read cursor on board" : "Read-only mode: marks read locally in your browser"}">✓ Mark Read</button>` : ""}
+          ${linkedUid ? `<button type="button" class="btn btn-primary btn-sm" id="drawerOpenLinkedCardBtn">${esc(t("board.open_card_btn", { card: msg.card }))}</button>` : ""}
+          ${isEffectiveUnread ? `<button type="button" class="btn btn-sm" id="drawerAckMsgBtn" title="${esc(RUNTIME.writable ? t("board.mark_read_writable_title") : t("board.mark_read_ro_title"))}">✓ ${esc(t("board.mark_read"))}</button>` : ""}
         </div>
         ${threadHtml}
         ${replyFormHtml}
@@ -6733,7 +7066,7 @@
           message: txt,
         });
         if (!res.ok) {
-          showToast(data.message || data.error || "Failed to post reply.", "error");
+          showToast(data.message || data.error || t("board.reply_post_failed"), "error");
           return;
         }
         if (data.board) SNAP.board = data.board;
@@ -6741,7 +7074,7 @@
         updateHeader();
         renderActiveTab();
         inspectorDialog.close();
-        showToast("Reply posted to board.", "success");
+        showToast(t("board.reply_posted"), "success");
       });
     }
   }
@@ -6751,27 +7084,27 @@
     const linkedUid = entry.card ? findItemUidByCardRef(entry.epic_id, entry.card) : null;
     const isPending = String(entry.status || "").toLowerCase() === "pending";
     openInspector({
-      title: `Owner Inbox Directive · ${entry.id || ""}`,
+      title: `${t("board.owner_inbox_directive")} · ${entry.id || ""}`,
       badgesHtml: [
         `<span class="pill pill-mono">${esc(entry.id || "")}</span>`,
-        `<span class="pill ${isPending ? "pill-held" : "pill-done"}">${esc(entry.status || "pending")}</span>`,
+        `<span class="pill ${isPending ? "pill-held" : "pill-done"}">${esc(statusLabel(entry.status || "pending"))}</span>`,
         `<span class="pill">${esc(entry.kind || "directive")}</span>`,
         entry.approval ? `<span class="pill pill-mono">${esc(entry.approval)}</span>` : "",
       ].filter(Boolean).join(""),
       bodyHtml: `
         <div class="meta-grid">
-          <div><div class="meta-label">EPIC</div><div class="meta-val">${esc(entry.epic_id || "—")}</div></div>
-          <div><div class="meta-label">CARD</div><div class="meta-val">${esc(entry.card || "Epic-wide")}</div></div>
-          <div><div class="meta-label">CREATED</div><div class="meta-val">${esc(entry.created || "—")}</div></div>
-          <div><div class="meta-label">SOURCE</div><div class="meta-val">${esc(entry.source || "shared")}</div></div>
-          ${entry.scope ? `<div><div class="meta-label">SCOPE</div><div class="meta-val">${esc(entry.scope)}</div></div>` : ""}
-          ${entry.acked_by ? `<div><div class="meta-label">ACKED BY</div><div class="meta-val">${esc(entry.acked_by)}</div></div>` : ""}
+          <div><div class="meta-label">${esc(t("common.epic"))}</div><div class="meta-val">${esc(entry.epic_id || "—")}</div></div>
+          <div><div class="meta-label">${esc(t("common.card"))}</div><div class="meta-val">${esc(entry.card || t("board.epic_wide"))}</div></div>
+          <div><div class="meta-label">${esc(t("board.meta_created"))}</div><div class="meta-val">${esc(entry.created || "—")}</div></div>
+          <div><div class="meta-label">${esc(t("board.meta_source"))}</div><div class="meta-val">${esc(entry.source || "shared")}</div></div>
+          ${entry.scope ? `<div><div class="meta-label">${esc(t("board.meta_scope"))}</div><div class="meta-val">${esc(entry.scope)}</div></div>` : ""}
+          ${entry.acked_by ? `<div><div class="meta-label">${esc(t("board.meta_acked_by"))}</div><div class="meta-val">${esc(entry.acked_by)}</div></div>` : ""}
         </div>
-        <div class="section-heading">Full Directive Message</div>
+        <div class="section-heading">${esc(t("board.full_directive"))}</div>
         <div class="msg-reader-box">${esc(entry.message || "")}</div>
         <div class="toolbar-group" style="flex-wrap:wrap">
-          ${linkedUid ? `<button type="button" class="btn btn-primary btn-sm" id="drawerOpenInboxCardBtn">Open Card ${esc(entry.card)}</button>` : ""}
-          ${RUNTIME.writable && isPending ? `<button type="button" class="btn btn-sm" id="drawerAckOwnerInboxBtn">Ack Directive</button>` : ""}
+          ${linkedUid ? `<button type="button" class="btn btn-primary btn-sm" id="drawerOpenInboxCardBtn">${esc(t("board.open_card_btn", { card: entry.card }))}</button>` : ""}
+          ${RUNTIME.writable && isPending ? `<button type="button" class="btn btn-sm" id="drawerAckOwnerInboxBtn">${esc(t("board.ack_directive_btn"))}</button>` : ""}
         </div>
       `,
     });
@@ -6790,35 +7123,33 @@
 
   function openBoardArchiveModal() {
     if (!RUNTIME.board_archive_api) {
-      showToast("Archiving requires `--writable` live server.", "warn");
+      showToast(t("board.archive_writable_required"), "warn");
       return;
     }
     const b = SNAP.board || {};
     const msgCnt = b.total_messages != null ? b.total_messages : (b.messages || []).length;
     const compCnt = (b.recently_completed || []).length;
     openInspector({
-      title: "Archive & Clear Active Board",
-      badgesHtml: '<span class="pill pill-mono">Non-Destructive Archive</span><span class="pill">.eos-board/archive/</span>',
+      title: t("board.archive_modal_title"),
+      badgesHtml: `<span class="pill pill-mono">${esc(t("board.archive_badge"))}</span><span class="pill">.eos-board/archive/</span>`,
       bodyHtml: `
         <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
-          <strong>Nothing is deleted.</strong> All <strong>${esc(msgCnt)}</strong> active board message(s) will be saved to an immutable
-          archive file under <code>.eos-board/archive/&lt;epic&gt;/board-NNN.jsonl</code> and indexed in <code>.eos-board/archive/index.json</code>
-          (searchable by both humans and agents). Active sessions and active reservations are never touched.
+          <strong>${esc(t("board.archive_nothing_deleted"))}</strong> ${esc(t("board.archive_modal_desc", { count: msgCnt }))}
         </p>
         <form id="boardArchiveForm" class="inline-form">
-          <label style="font-size:12px;font-weight:600">Archive Reason / Label
-            <input name="reason" type="text" value="Started fresh board session" required placeholder="e.g. Finished EPIC_001 run, starting Phase 2">
+          <label style="font-size:12px;font-weight:600">${esc(t("board.archive_reason_label"))}
+            <input name="reason" type="text" value="${esc(t("board.archive_reason_default"))}" required placeholder="${esc(t("board.archive_reason_placeholder"))}">
           </label>
-          <label style="font-size:12px;font-weight:600">Epic / Session Folder Name <span style="font-weight:400;color:var(--text-muted)">(optional — auto-detected from messages if blank)</span>
+          <label style="font-size:12px;font-weight:600">${esc(t("board.archive_epic_label"))} <span style="font-weight:400;color:var(--text-muted)">(${esc(t("board.archive_epic_hint"))})</span>
             <input name="epic" type="text" placeholder="e.g. EPIC_001_LAB">
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
             <input name="clear_released" type="checkbox" checked>
-            <span>Also clear ${esc(compCnt)} stale released/completed session row(s) (keeps active sessions &amp; reservations)</span>
+            <span>${esc(t("board.archive_clear_released", { count: compCnt }))}</span>
           </label>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
-            <button type="button" class="btn btn-sm" id="boardArchiveCancelBtn">Cancel</button>
-            <button type="submit" class="btn btn-primary btn-sm">Confirm Archive &amp; Clear Board</button>
+            <button type="button" class="btn btn-sm" id="boardArchiveCancelBtn">${esc(t("common.cancel"))}</button>
+            <button type="submit" class="btn btn-primary btn-sm">${esc(t("board.archive_confirm_btn"))}</button>
           </div>
         </form>
       `,
@@ -6833,13 +7164,13 @@
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_archive_api, {
             confirm: true,
-            reason: String(fd.get("reason") || "Started fresh board session").trim(),
+            reason: String(fd.get("reason") || t("board.archive_reason_default")).trim(),
             epic: String(fd.get("epic") || "").trim(),
             clear_released_presence: fd.get("clear_released") === "on",
             archived_by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to archive board.", "error");
+            showToast(data.message || data.error || t("board.archive_failed"), "error");
             return;
           }
           if (data.board) {
@@ -6854,12 +7185,12 @@
           renderActiveTab();
           showToast(
             data.archive_id
-              ? `Archived ${data.archived_messages} message(s) to ${data.archive_id} and started a fresh board.`
-              : "Cleared stale completed rows — board is fresh.",
+              ? t("board.archive_success", { count: data.archived_messages, archive_id: data.archive_id })
+              : t("board.archive_cleared_fresh"),
             "success"
           );
         } catch (err) {
-          showToast("Could not reach local board archive endpoint.", "error");
+          showToast(t("board.archive_unreachable"), "error");
         }
       });
     }
@@ -6981,30 +7312,30 @@
     const memberRows = collectTeamMembers(b, ident);
 
     const rolePill = ident.role === "leader"
-      ? '<span class="pill pill-ready">★ Leader</span>'
-      : `<span class="pill">${esc(ident.role || "Member")}</span>`;
+      ? `<span class="pill pill-ready">★ ${esc(t("trust.role_leader"))}</span>`
+      : `<span class="pill">${esc(ident.role || t("trust.role_member"))}</span>`;
 
     const trustCritList = Array.isArray(trust.critical_findings) ? trust.critical_findings : [];
     const trustWarnList = Array.isArray(trust.warnings) ? trust.warnings : [];
     const trustCritCount = Number(trust.critical_count || trustCritList.length || 0);
     const trustWarnCount = Number(trust.warning_count || trustWarnList.length || 0);
     const trustStatus = String(trust.status || "unknown").toLowerCase();
-    let trustStatusPill = '<span class="pill pill-mono">Trust Unknown</span>';
+    let trustStatusPill = `<span class="pill pill-mono">${esc(t("trust.status_unknown"))}</span>`;
     if (trust.ok === false || trustStatus === "critical_failed" || trustCritCount > 0) {
-      trustStatusPill = `<span class="pill pill-danger">🚨 Security Alert (${esc(trustCritCount)} critical)</span>`;
+      trustStatusPill = `<span class="pill pill-danger">🚨 ${esc(t("trust.status_alert", { count: trustCritCount }))}</span>`;
     } else if (trustStatus === "warnings" || trustWarnCount > 0) {
-      trustStatusPill = '<span class="pill pill-held">⚠ Warnings</span>';
+      trustStatusPill = `<span class="pill pill-held">⚠ ${esc(t("trust.status_warnings"))}</span>`;
     } else if (trustStatus === "verified") {
-      trustStatusPill = '<span class="pill pill-ready">✓ Verified Official EOS</span>';
+      trustStatusPill = `<span class="pill pill-ready">✓ ${esc(t("trust.status_verified"))}</span>`;
     } else if (trustStatus === "clean_unvendored") {
-      trustStatusPill = '<span class="pill pill-mono">Clean (Unvendored)</span>';
+      trustStatusPill = `<span class="pill pill-mono">${esc(t("trust.status_clean_unvendored"))}</span>`;
     }
 
     const sandboxPill = trust.is_sandboxed
-      ? '<span class="pill pill-ready">✓ Container / Cloud Sandbox Active</span>'
+      ? `<span class="pill pill-ready">✓ ${esc(t("trust.sandbox_active"))}</span>`
       : trust.sandbox_required
-      ? '<span class="pill pill-held">Sandbox Required for Joiners</span>'
-      : '<span class="pill pill-mono">Host Mode (Solo / Leader)</span>';
+      ? `<span class="pill pill-held">${esc(t("trust.sandbox_required"))}</span>`
+      : `<span class="pill pill-mono">${esc(t("trust.sandbox_host_mode"))}</span>`;
 
     const trustOriginRaw = String(trust.origin_url || "").trim();
     const trustOriginSafe = trustOriginRaw ? safeUrl(trustOriginRaw, { trustTier: "unverified_peer" }) : "";
@@ -7012,7 +7343,7 @@
       ? `<a href="${esc(trustOriginSafe)}" target="_blank" rel="noopener noreferrer">${esc(trustOriginRaw)}</a>`
       : trustOriginRaw
       ? `<code>${esc(trustOriginRaw)}</code>`
-      : '<span style="color:var(--text-muted)">No remote origin detected</span>';
+      : `<span style="color:var(--text-muted)">${esc(t("trust.no_origin"))}</span>`;
 
     const trustOfficialRaw = String(trust.official_eos_url || "https://github.com/novaspivack/eos").trim();
     const trustOfficialSafe = safeUrl(trustOfficialRaw);
@@ -7043,15 +7374,15 @@
 
     const inviteResultHtml = lastInviteData
       ? `<div class="gov-invite-box">
-          <strong>✓ Invite Created (${esc(lastInviteData.handle || lastInviteData.github_username)})</strong> — expires in ${Math.round((Number(lastInviteData.ttl_seconds) || 600) / 60)} min
+          <strong>✓ ${esc(t("trust.invite_created", { handle: lastInviteData.handle || lastInviteData.github_username }))}</strong> — ${esc(t("trust.invite_expires_min", { minutes: Math.round((Number(lastInviteData.ttl_seconds) || 600) / 60) }))}
           <div style="margin-top:6px">
-            <div style="font-size:11px;color:var(--text-muted)">Token URI:</div>
+            <div style="font-size:11px;color:var(--text-muted)">${esc(t("trust.token_uri"))}:</div>
             <code style="word-break:break-all;font-size:11.5px">${esc(lastInviteData.invite_uri || lastInviteData.token)}</code>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-            <button type="button" class="btn btn-sm" data-copy-text="${esc(lastInviteData.invite_uri || lastInviteData.token)}">Copy Token URI</button>
-            <button type="button" class="btn btn-sm" data-copy-text="${esc(inviteCliCmd)}">Copy CLI Join Command</button>
-            <button type="button" class="btn btn-sm" data-copy-text="${esc(inviteEmailSnippet)}">Copy Email / Chat Snippet</button>
+            <button type="button" class="btn btn-sm" data-copy-text="${esc(lastInviteData.invite_uri || lastInviteData.token)}">${esc(t("trust.copy_token_uri"))}</button>
+            <button type="button" class="btn btn-sm" data-copy-text="${esc(inviteCliCmd)}">${esc(t("trust.copy_cli_join"))}</button>
+            <button type="button" class="btn btn-sm" data-copy-text="${esc(inviteEmailSnippet)}">${esc(t("trust.copy_email_snippet"))}</button>
           </div>
         </div>`
       : "";
@@ -7060,11 +7391,11 @@
     const tokens24 = Number(usage24h.tokens_24h || 0);
     const cost24Num = Number(usage24h.cost_usd_24h || 0);
     const cost24Str = Number.isFinite(cost24Num) ? cost24Num.toFixed(2) : "0.00";
-    const usage24BadgeText = `Last 24h: ${claims24} claims · ${tokens24} tokens · $${cost24Str}`;
+    const usage24BadgeText = t("trust.usage_24h_badge", { claims: claims24, tokens: tokens24, cost: cost24Str });
     const formatCostCap = (val) => {
-      if (val == null) return "unlimited";
+      if (val == null) return t("trust.unlimited");
       const n = Number(val);
-      return Number.isFinite(n) ? `$${n.toFixed(2)}` : "unlimited";
+      return Number.isFinite(n) ? `$${n.toFixed(2)}` : t("trust.unlimited");
     };
 
     const gpu = devProf.gpu || {};
@@ -7072,48 +7403,48 @@
     const gpuTxt = gpu.available
       ? `${gpu.name || detGpu.name || "GPU"}${gpu.vram_gb ? ` (${gpu.vram_gb} GB)` : detGpu.vram_gb ? ` (${detGpu.vram_gb} GB)` : ""}`
       : detGpu.available
-      ? `Disabled by local cap (${detGpu.name || "GPU"} detected)`
-      : "None detected";
+      ? t("trust.gpu_disabled_cap", { name: detGpu.name || "GPU" })
+      : t("trust.none_detected");
     const detGpuTxt = detGpu.available
       ? `${detGpu.name || "GPU"}${detGpu.vram_gb ? ` (${detGpu.vram_gb} GB)` : ""}`
-      : "None detected";
-    const dockerTxt = devProf.docker_available === true ? "Available" : devProf.docker_available === false ? "Unavailable" : "Not probed";
-    const detDockerTxt = devDetected.docker_available === true ? "Available" : devDetected.docker_available === false ? "Unavailable" : "Not probed";
+      : t("trust.none_detected");
+    const dockerTxt = devProf.docker_available === true ? t("trust.available") : devProf.docker_available === false ? t("trust.unavailable") : t("trust.not_probed");
+    const detDockerTxt = devDetected.docker_available === true ? t("trust.available") : devDetected.docker_available === false ? t("trust.unavailable") : t("trust.not_probed");
     const curMaxTier = String(devProf.max_tier || "unrestricted").toLowerCase();
     const maxTierOptions = [
-      { value: "unrestricted", label: "unrestricted — Any tier your offered limits satisfy" },
-      { value: "light", label: "light — Lightweight docs, lint & small edits only" },
-      { value: "standard", label: "standard — Up to standard build & unit-test cards" },
-      { value: "heavy", label: "heavy — Up to heavy integration & full-build cards" },
-      { value: "gpu", label: "gpu — Up to GPU-accelerated training/inference cards" },
+      { value: "unrestricted", label: t("trust.tier_unrestricted") },
+      { value: "light", label: t("trust.tier_light") },
+      { value: "standard", label: t("trust.tier_standard") },
+      { value: "heavy", label: t("trust.tier_heavy") },
+      { value: "gpu", label: t("trust.tier_gpu") },
     ];
 
     const bodyHtml = `
       <div class="gov-section">
-        <h3><span>Local Identity</span>${rolePill}</h3>
+        <h3><span>${esc(t("trust.local_identity"))}</span>${rolePill}</h3>
         <form id="govIdentityForm" class="inline-form" style="margin-bottom:0;background:var(--bg-surface)">
           <div class="board-compose-row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-            <label style="font-size:12px;font-weight:600">Handle
+            <label style="font-size:12px;font-weight:600">${esc(t("trust.col_handle"))}
               <input name="handle" type="text" required value="${esc(ident.handle)}" ${RUNTIME.writable ? "" : "disabled"}>
             </label>
-            <label style="font-size:12px;font-weight:600">Display Name
+            <label style="font-size:12px;font-weight:600">${esc(t("trust.col_display_name"))}
               <input name="display_name" type="text" value="${esc(ident.display_name)}" ${RUNTIME.writable ? "" : "disabled"}>
             </label>
           </div>
           <div id="govIdentityErr" class="gov-inline-err" hidden></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <span style="font-size:11.5px;color:var(--text-muted)">UID: <code>${esc(ident.uid)}</code> · Source: ${esc(ident.source)}</span>
-            ${RUNTIME.writable && RUNTIME.board_identity_api ? '<button type="submit" class="btn btn-primary btn-sm">Save Handle</button>' : ""}
+            <span style="font-size:11.5px;color:var(--text-muted)">UID: <code>${esc(ident.uid)}</code> · ${esc(t("trust.source_prefix"))} ${esc(ident.source)}</span>
+            ${RUNTIME.writable && RUNTIME.board_identity_api ? `<button type="submit" class="btn btn-primary btn-sm">${esc(t("trust.save_handle"))}</button>` : ""}
           </div>
         </form>
       </div>
 
       <div class="gov-section">
-        <h3><span>Team Roster (${memberRows.length})</span><span class="pill">${esc(teamCfg.mode || "solo")}</span></h3>
+        <h3><span>${esc(t("trust.team_roster", { count: memberRows.length }))}</span><span class="pill">${esc(teamCfg.mode || "solo")}</span></h3>
         <div class="board-table-wrap" style="margin-bottom:10px">
           <table class="data-table" style="min-width:520px">
             <thead>
-              <tr><th>Handle</th><th>Display Name</th><th>Role</th><th>Host</th><th>Last Seen</th>${isLeader && RUNTIME.writable ? "<th>Actions</th>" : ""}</tr>
+              <tr><th>${esc(t("trust.col_handle"))}</th><th>${esc(t("trust.col_display_name"))}</th><th>${esc(t("trust.col_role"))}</th><th>${esc(t("trust.col_host"))}</th><th>${esc(t("trust.col_last_seen"))}</th>${isLeader && RUNTIME.writable ? `<th>${esc(t("trust.col_actions"))}</th>` : ""}</tr>
             </thead>
             <tbody>
               ${memberRows
@@ -7121,14 +7452,14 @@
                   const isSelf = m.handle.toLowerCase() === ident.handle.toLowerCase();
                   const actionsCell = isLeader && RUNTIME.writable
                     ? `<td style="white-space:nowrap">
-                        ${!isSelf && RUNTIME.board_governance_api && m.role !== "leader" ? `<button type="button" class="btn btn-sm" data-gov-transfer="${esc(m.handle)}">Make Leader</button> ` : ""}
-                        ${!isSelf && RUNTIME.board_kick_api ? `<button type="button" class="btn btn-danger btn-sm" data-gov-kick="${esc(m.handle)}">Kick</button>` : (isSelf ? '<span style="color:var(--text-muted);font-size:11px">You</span>' : "")}
+                        ${!isSelf && RUNTIME.board_governance_api && m.role !== "leader" ? `<button type="button" class="btn btn-sm" data-gov-transfer="${esc(m.handle)}">${esc(t("trust.make_leader"))}</button> ` : ""}
+                        ${!isSelf && RUNTIME.board_kick_api ? `<button type="button" class="btn btn-danger btn-sm" data-gov-kick="${esc(m.handle)}">${esc(t("trust.kick"))}</button>` : (isSelf ? `<span style="color:var(--text-muted);font-size:11px">${esc(t("trust.you"))}</span>` : "")}
                       </td>`
                     : "";
                   return `<tr>
                     <td><code>@${esc(m.handle)}</code></td>
                     <td>${esc(m.display_name)}</td>
-                    <td><span class="pill ${m.role === "leader" ? "pill-ready" : ""}">${m.role === "leader" ? "★ Leader" : esc(m.role)}</span></td>
+                    <td><span class="pill ${m.role === "leader" ? "pill-ready" : ""}">${m.role === "leader" ? `★ ${esc(t("trust.role_leader"))}` : esc(m.role)}</span></td>
                     <td><code>${esc(m.host)}</code></td>
                     <td>${esc(m.last_seen)}</td>
                     ${actionsCell}
@@ -7141,15 +7472,15 @@
         ${
           isLeader && RUNTIME.writable && RUNTIME.board_invite_api
             ? `<form id="govInviteForm" class="inline-form" style="margin-bottom:0;background:var(--bg-surface)">
-                <strong style="font-size:12.5px">Invite Collaborator (10-min expiring token)</strong>
+                <strong style="font-size:12.5px">${esc(t("trust.invite_heading"))}</strong>
                 <div class="board-compose-row">
-                  <label style="font-size:11.5px;font-weight:600">GitHub Username
+                  <label style="font-size:11.5px;font-weight:600">${esc(t("trust.github_username"))}
                     <input name="github_username" type="text" required placeholder="e.g. octocat">
                   </label>
-                  <label style="font-size:11.5px;font-weight:600">Handle (optional)
-                    <input name="handle" type="text" placeholder="defaults to GitHub user">
+                  <label style="font-size:11.5px;font-weight:600">${esc(t("trust.handle_optional"))}
+                    <input name="handle" type="text" placeholder="${esc(t("trust.handle_optional_placeholder"))}">
                   </label>
-                  <label style="font-size:11.5px;font-weight:600">Role
+                  <label style="font-size:11.5px;font-weight:600">${esc(t("trust.col_role"))}
                     <select name="role">
                       <option value="member" selected>member</option>
                       <option value="reviewer">reviewer</option>
@@ -7158,7 +7489,7 @@
                   </label>
                 </div>
                 <div style="display:flex;justify-content:flex-end">
-                  <button type="submit" class="btn btn-primary btn-sm">Generate Invite Token</button>
+                  <button type="submit" class="btn btn-primary btn-sm">${esc(t("trust.generate_invite_btn"))}</button>
                 </div>
               </form>
               ${inviteResultHtml}`
@@ -7167,7 +7498,7 @@
         ${
           invites.length
             ? `<div style="margin-top:10px">
-                <strong style="font-size:12px">Active Invites (${invites.length})</strong>
+                <strong style="font-size:12px">${esc(t("trust.active_invites", { count: invites.length }))}</strong>
                 <div class="list-stack" style="margin-top:6px">
                   ${invites
                     .map(
@@ -7178,7 +7509,7 @@
                         </div>
                         ${
                           isLeader && RUNTIME.writable && RUNTIME.board_invite_api && inv.status === "join_requested"
-                            ? `<button type="button" class="btn btn-ok btn-sm" data-gov-accept-invite="${esc(inv.invite_id)}">Accept Join</button>`
+                            ? `<button type="button" class="btn btn-ok btn-sm" data-gov-accept-invite="${esc(inv.invite_id)}">${esc(t("trust.accept_join"))}</button>`
                             : ""
                         }
                       </div>`
@@ -7191,59 +7522,59 @@
       </div>
 
       <form id="govPolicyForm" class="gov-section">
-        <h3><span>Messaging &amp; Auto-Reclaim Policy</span><span class="pill">eos_repo_config.yaml</span></h3>
+        <h3><span>${esc(t("trust.policy_heading"))}</span><span class="pill">eos_repo_config.yaml</span></h3>
         <div class="gov-policy-grid">
           <label class="gov-policy-card">
             <input type="radio" name="messaging_policy" value="all_authorized" ${msgPolicy === "all_authorized" ? "checked" : ""} ${isLeader && RUNTIME.writable ? "" : "disabled"}>
             <div>
-              <strong>All Authorized</strong>
-              <div style="font-size:11.5px;color:var(--text-secondary)">All team members post directly to the board.</div>
+              <strong>${esc(t("trust.policy_all_authorized"))}</strong>
+              <div style="font-size:11.5px;color:var(--text-secondary)">${esc(t("trust.policy_all_authorized_desc"))}</div>
             </div>
           </label>
           <label class="gov-policy-card">
             <input type="radio" name="messaging_policy" value="moderated" ${msgPolicy === "moderated" ? "checked" : ""} ${isLeader && RUNTIME.writable ? "" : "disabled"}>
             <div>
-              <strong>Moderated</strong>
-              <div style="font-size:11.5px;color:var(--text-secondary)">Collaborator messages queue for Leader approval.</div>
+              <strong>${esc(t("trust.policy_moderated"))}</strong>
+              <div style="font-size:11.5px;color:var(--text-secondary)">${esc(t("trust.policy_moderated_desc"))}</div>
             </div>
           </label>
           <label class="gov-policy-card">
             <input type="radio" name="messaging_policy" value="leader_only" ${msgPolicy === "leader_only" ? "checked" : ""} ${isLeader && RUNTIME.writable ? "" : "disabled"}>
             <div>
-              <strong>Leader Only</strong>
-              <div style="font-size:11.5px;color:var(--text-secondary)">Only the Team Leader can post human directives.</div>
+              <strong>${esc(t("trust.policy_leader_only"))}</strong>
+              <div style="font-size:11.5px;color:var(--text-secondary)">${esc(t("trust.policy_leader_only_desc"))}</div>
             </div>
           </label>
         </div>
 
         <label class="checkbox-label" style="font-weight:600;margin-bottom:6px">
           <input type="checkbox" name="auto_reclaim_enabled" ${reclaimCfg.auto_reclaim_enabled !== false ? "checked" : ""} ${isLeader && RUNTIME.writable ? "" : "disabled"}>
-          <span>Enable Stall, Long-Lock &amp; Offline Auto-Reclaim</span>
+          <span>${esc(t("trust.enable_auto_reclaim"))}</span>
         </label>
         <div class="gov-reclaim-grid">
-          <label>Blocking Timeout (min)
+          <label>${esc(t("trust.blocking_timeout_min"))}
             <input type="number" min="1" name="blocking_timeout_minutes" value="${esc(reclaimCfg.blocking_timeout_minutes ?? 30)}" ${isLeader && RUNTIME.writable ? "" : "disabled"}>
           </label>
-          <label>Idle Timeout (min)
+          <label>${esc(t("trust.idle_timeout_min"))}
             <input type="number" min="1" name="idle_timeout_minutes" value="${esc(reclaimCfg.idle_timeout_minutes ?? 60)}" ${isLeader && RUNTIME.writable ? "" : "disabled"}>
           </label>
-          <label>Max Blocking Claim (min)
-            <input type="number" min="1" name="max_blocking_claim_minutes" value="${reclaimCfg.max_blocking_claim_minutes != null ? esc(reclaimCfg.max_blocking_claim_minutes) : ""}" placeholder="none" ${isLeader && RUNTIME.writable ? "" : "disabled"}>
+          <label>${esc(t("trust.max_blocking_claim_min"))}
+            <input type="number" min="1" name="max_blocking_claim_minutes" value="${reclaimCfg.max_blocking_claim_minutes != null ? esc(reclaimCfg.max_blocking_claim_minutes) : ""}" placeholder="${esc(t("common.none_lower"))}" ${isLeader && RUNTIME.writable ? "" : "disabled"}>
           </label>
-          <label>Local Stall Threshold (min)
+          <label>${esc(t("trust.local_stall_min"))}
             <input type="number" min="1" name="local_stall_minutes" value="${esc(reclaimCfg.local_stall_minutes ?? 20)}" ${isLeader && RUNTIME.writable ? "" : "disabled"}>
           </label>
-          <label>Local Dirty Action
+          <label>${esc(t("trust.local_dirty_action"))}
             <select name="local_dirty_action" ${isLeader && RUNTIME.writable ? "" : "disabled"}>
-              <option value="block" ${(reclaimCfg.local_dirty_action || "block") === "block" ? "selected" : ""}>block (safer)</option>
-              <option value="todo" ${reclaimCfg.local_dirty_action === "todo" ? "selected" : ""}>todo (re-queue)</option>
+              <option value="block" ${(reclaimCfg.local_dirty_action || "block") === "block" ? "selected" : ""}>${esc(t("trust.dirty_block"))}</option>
+              <option value="todo" ${reclaimCfg.local_dirty_action === "todo" ? "selected" : ""}>${esc(t("trust.dirty_todo"))}</option>
             </select>
           </label>
         </div>
         ${
           isLeader && RUNTIME.writable && RUNTIME.board_governance_api
             ? `<div style="display:flex;justify-content:flex-end;margin-top:10px">
-                <button type="submit" class="btn btn-primary btn-sm">Save Governance &amp; Reclaim Policy</button>
+                <button type="submit" class="btn btn-primary btn-sm">${esc(t("trust.save_policy_btn"))}</button>
               </div>`
             : ""
         }
@@ -7251,23 +7582,23 @@
 
       <div class="gov-section">
         <h3>
-          <span>Supply-Chain, Trust &amp; Joiner Sandbox</span>
+          <span>${t("trust.supply_chain_heading") === "Supply-Chain, Trust & Joiner Sandbox" ? "Supply-Chain, Trust &amp; Joiner Sandbox" : esc(t("trust.supply_chain_heading"))}</span>
           <span style="display:flex;gap:6px;flex-wrap:wrap">${trustStatusPill}${sandboxPill}</span>
         </h3>
         <div class="gov-trust-meta">
           <div class="gov-trust-row">
-            <div class="meta-cell-label">Repository Origin</div>
+            <div class="meta-cell-label">${esc(t("trust.repo_origin"))}</div>
             <div>${trustOriginHtml}</div>
           </div>
           <div class="gov-trust-row">
-            <div class="meta-cell-label">Official EOS Source</div>
+            <div class="meta-cell-label">${esc(t("trust.official_eos_source"))}</div>
             <div>${trustOfficialHtml}</div>
           </div>
         </div>
         ${
           trustCritList.length
             ? `<div class="gov-trust-findings is-critical">
-                <strong style="color:var(--danger)">Critical Findings (${esc(trustCritCount)})</strong>
+                <strong style="color:var(--danger)">${esc(t("trust.critical_findings_heading", { count: trustCritCount }))}</strong>
                 <ul>${trustCritList.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
                 ${renderManifestSkewHintHtml(trustCritList)}
               </div>`
@@ -7276,7 +7607,7 @@
         ${
           trustWarnList.length
             ? `<div class="gov-trust-findings is-warning">
-                <strong style="color:var(--warn)">Warnings (${esc(trustWarnCount)})</strong>
+                <strong style="color:var(--warn)">${esc(t("trust.warnings_heading", { count: trustWarnCount }))}</strong>
                 <ul>${trustWarnList.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
               </div>`
             : ""
@@ -7284,14 +7615,14 @@
         ${
           !trustCritList.length && !trustWarnList.length
             ? `<div class="gov-device-help" style="margin-top:0">
-                ✓ No critical supply-chain, manifest, or IDE/Git hook trap findings detected. Verify untrusted checkouts anytime with <code>eos verify-repo --strict</code>.
+                ✓ ${esc(t("trust.no_critical_findings"))} <code>eos verify-repo --strict</code>.
               </div>`
             : ""
         }
         ${
           trust.sandbox_required && !trust.is_sandboxed
             ? `<div class="gov-device-help">
-                <strong>Joiner Sandbox Required:</strong> Run collaborator tasks inside <code>eos sandbox shell</code> or <code>.eos-local/devcontainer</code> (or explicitly opt out via <code>eos trust allow-unsandboxed --ack-host-risk</code>).
+                <strong>${esc(t("trust.joiner_sandbox_required"))}</strong> <code>eos sandbox shell</code> / <code>.eos-local/devcontainer</code> / <code>eos trust allow-unsandboxed --ack-host-risk</code>.
               </div>`
             : ""
         }
@@ -7299,14 +7630,14 @@
 
       <div class="gov-section" style="margin-bottom:0">
         <h3>
-          <span>Local Device Capacity &amp; Contribution Quotas ${RUNTIME.writable && RUNTIME.board_device_api ? "(Auto-Detected &amp; Offered Limits)" : "(Read-Only)"}</span>
-          <span class="pill ${devOverridden ? "pill-held" : "pill-mono"}">${devOverridden ? `Custom Cap · ${esc(curMaxTier)}` : `Auto-Detected · ${esc(curMaxTier)}`}</span>
+          <span>${esc(t("trust.device_capacity_heading"))} ${RUNTIME.writable && RUNTIME.board_device_api ? esc(t("trust.device_offered_suffix")) : esc(t("trust.readonly_suffix"))}</span>
+          <span class="pill ${devOverridden ? "pill-held" : "pill-mono"}">${devOverridden ? esc(t("trust.custom_cap_badge", { tier: curMaxTier })) : esc(t("trust.auto_detected_badge", { tier: curMaxTier }))}</span>
         </h3>
         <div class="gov-device-detected">
-          <strong>Auto-detected hardware:</strong>
-          ${esc(devDetected.cpu_cores ?? "—")} CPU cores ·
+          <strong>${esc(t("trust.auto_detected_hw"))}</strong>
+          ${esc(t("trust.cpu_cores_count", { count: devDetected.cpu_cores ?? "—" }))} ·
           ${devDetected.ram_gb != null ? `${esc(devDetected.ram_gb)} GB RAM` : "RAM —"} ·
-          ${devDetected.disk_free_gb != null ? `${esc(devDetected.disk_free_gb)} GB free disk` : "Disk —"} ·
+          ${devDetected.disk_free_gb != null ? esc(t("trust.disk_free_gb", { gb: devDetected.disk_free_gb })) : esc(t("trust.disk_dash"))} ·
           GPU: ${esc(detGpuTxt)} ·
           Docker: ${esc(detDockerTxt)}
         </div>
@@ -7314,16 +7645,16 @@
           RUNTIME.writable && RUNTIME.board_device_api
             ? `<form id="govDeviceForm" class="inline-form" style="margin-bottom:0;background:var(--bg-surface)">
                 <div class="gov-reclaim-grid" style="margin-top:0">
-                  <label>Offered CPU Cores
+                  <label>${esc(t("trust.offered_cpu"))}
                     <input type="number" min="1" step="1" name="cpu_cores" value="${esc(devProf.cpu_cores ?? "")}" placeholder="${esc(devDetected.cpu_cores ?? "auto")}">
                   </label>
-                  <label>Offered RAM (GB)
+                  <label>${esc(t("trust.offered_ram"))}
                     <input type="number" min="0.5" step="0.5" name="ram_gb" value="${devProf.ram_gb != null ? esc(devProf.ram_gb) : ""}" placeholder="${devDetected.ram_gb != null ? esc(devDetected.ram_gb) : "auto"}">
                   </label>
-                  <label>Offered Free Disk (GB)
+                  <label>${esc(t("trust.offered_disk"))}
                     <input type="number" min="0" step="1" name="disk_free_gb" value="${devProf.disk_free_gb != null ? esc(devProf.disk_free_gb) : ""}" placeholder="${devDetected.disk_free_gb != null ? esc(devDetected.disk_free_gb) : "auto"}">
                   </label>
-                  <label style="grid-column:span 2">Max Workload Tier
+                  <label style="grid-column:span 2">${esc(t("trust.max_workload_tier"))}
                     <select name="max_tier">
                       ${maxTierOptions
                         .map((o) => `<option value="${esc(o.value)}" ${curMaxTier === o.value ? "selected" : ""}>${esc(o.label)}</option>`)
@@ -7334,84 +7665,83 @@
                 <div class="gov-device-checks">
                   <label class="checkbox-label">
                     <input type="checkbox" name="allow_gpu" ${gpu.available ? "checked" : ""}>
-                    <span>Allow GPU Workloads (${esc(gpuTxt)})</span>
+                    <span>${esc(t("trust.allow_gpu"))} (${esc(gpuTxt)})</span>
                   </label>
                   <label class="checkbox-label">
                     <input type="checkbox" name="allow_docker" ${devProf.docker_available !== false ? "checked" : ""}>
-                    <span>Allow Docker Workloads (${esc(dockerTxt)})</span>
+                    <span>${esc(t("trust.allow_docker"))} (${esc(dockerTxt)})</span>
                   </label>
                 </div>
                 <div class="gov-quota-box">
                   <div class="gov-quota-header">
-                    <strong>Metaswarm Contribution Quotas (Anti-Freeloading / SETI@home)</strong>
+                    <strong>${esc(t("trust.quotas_heading"))}</strong>
                     <span class="pill pill-mono">${esc(usage24BadgeText)}</span>
                   </div>
                   <div class="gov-reclaim-grid">
-                    <label>Max Concurrent Agents
-                      <input type="number" min="1" step="1" name="max_concurrent_agents" value="${devProf.max_concurrent_agents != null ? esc(devProf.max_concurrent_agents) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_concurrent_agents"))}
+                      <input type="number" min="1" step="1" name="max_concurrent_agents" value="${devProf.max_concurrent_agents != null ? esc(devProf.max_concurrent_agents) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Subagents / Card
-                      <input type="number" min="1" step="1" name="max_subagents_per_card" value="${devProf.max_subagents_per_card != null ? esc(devProf.max_subagents_per_card) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_subagents_card"))}
+                      <input type="number" min="1" step="1" name="max_subagents_per_card" value="${devProf.max_subagents_per_card != null ? esc(devProf.max_subagents_per_card) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Cards / 24h
-                      <input type="number" min="1" step="1" name="max_cards_per_day" value="${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_cards_24h"))}
+                      <input type="number" min="1" step="1" name="max_cards_per_day" value="${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Daily Tokens
-                      <input type="number" min="1" step="1" name="max_daily_tokens" value="${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_daily_tokens"))}
+                      <input type="number" min="1" step="1" name="max_daily_tokens" value="${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Daily Cost ($)
-                      <input type="number" min="0.01" step="any" name="max_daily_cost_usd" value="${devProf.max_daily_cost_usd != null ? esc(devProf.max_daily_cost_usd) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_daily_cost"))}
+                      <input type="number" min="0.01" step="any" name="max_daily_cost_usd" value="${devProf.max_daily_cost_usd != null ? esc(devProf.max_daily_cost_usd) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Tokens / Card
-                      <input type="number" min="1" step="1" name="max_tokens_per_card" value="${devProf.max_tokens_per_card != null ? esc(devProf.max_tokens_per_card) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_tokens_card"))}
+                      <input type="number" min="1" step="1" name="max_tokens_per_card" value="${devProf.max_tokens_per_card != null ? esc(devProf.max_tokens_per_card) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Cost / Card ($)
-                      <input type="number" min="0.01" step="any" name="max_cost_usd_per_card" value="${devProf.max_cost_usd_per_card != null ? esc(devProf.max_cost_usd_per_card) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_cost_card"))}
+                      <input type="number" min="0.01" step="any" name="max_cost_usd_per_card" value="${devProf.max_cost_usd_per_card != null ? esc(devProf.max_cost_usd_per_card) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
-                    <label>Max Wall Min / Card
-                      <input type="number" min="1" step="any" name="max_wall_minutes_per_card" value="${devProf.max_wall_minutes_per_card != null ? esc(devProf.max_wall_minutes_per_card) : ""}" placeholder="unlimited">
+                    <label>${esc(t("trust.max_wall_card"))}
+                      <input type="number" min="1" step="any" name="max_wall_minutes_per_card" value="${devProf.max_wall_minutes_per_card != null ? esc(devProf.max_wall_minutes_per_card) : ""}" placeholder="${esc(t("trust.unlimited"))}">
                     </label>
                   </div>
                 </div>
                 <div id="govDeviceErr" class="gov-inline-err" hidden></div>
                 <div class="gov-device-help">
-                  Hardware is auto-detected into <code>~/.eos/device_profile.json</code>. Lower any field above or set contribution quotas (leave blank to clear a cap) in gitignored <code>.eos-local/device_profile.json</code>.
-                  <strong><code>max_tier: unrestricted</code></strong> means no tier ceiling is applied — agents may claim any workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose CPU, RAM, disk, GPU, and Docker minimums your offered limits satisfy.
+                  ${esc(t("trust.device_help_editable"))} <code>~/.eos/device_profile.json</code> · <code>.eos-local/device_profile.json</code>
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
-                  <button type="button" id="govDeviceResetBtn" class="btn btn-sm" ${devOverridden ? "" : "disabled"}>Reset to Auto-Detected</button>
-                  <button type="submit" class="btn btn-primary btn-sm">Save Capacity &amp; Quota Limits</button>
+                  <button type="button" id="govDeviceResetBtn" class="btn btn-sm" ${devOverridden ? "" : "disabled"}>${esc(t("trust.reset_auto_detected"))}</button>
+                  <button type="submit" class="btn btn-primary btn-sm">${esc(t("trust.save_device_limits"))}</button>
                 </div>
               </form>`
             : `<div class="gov-quota-header" style="margin-bottom:8px">
-                <strong>Hardware &amp; Metaswarm Contribution Quotas</strong>
+                <strong>${esc(t("trust.hw_quotas_heading"))}</strong>
                 <span class="pill pill-mono">${esc(usage24BadgeText)}</span>
               </div>
               <div class="gov-device-grid">
-                <div class="gov-device-stat"><div class="meta-cell-label">CPU Cores</div><strong>${esc(devProf.cpu_cores ?? "—")}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.col_cpu_cores"))}</div><strong>${esc(devProf.cpu_cores ?? "—")}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">RAM</div><strong>${devProf.ram_gb != null ? `${esc(devProf.ram_gb)} GB` : "—"}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Disk Free</div><strong>${devProf.disk_free_gb != null ? `${esc(devProf.disk_free_gb)} GB` : "—"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.col_disk_free"))}</div><strong>${devProf.disk_free_gb != null ? `${esc(devProf.disk_free_gb)} GB` : "—"}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">GPU</div><strong>${esc(gpuTxt)}</strong></div>
                 <div class="gov-device-stat"><div class="meta-cell-label">Docker</div><strong>${esc(dockerTxt)}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Tier</div><strong>${esc(curMaxTier)}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Concurrent Agents</div><strong>${devProf.max_concurrent_agents != null ? esc(devProf.max_concurrent_agents) : "unlimited"}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Subagents / Card</div><strong>${devProf.max_subagents_per_card != null ? esc(devProf.max_subagents_per_card) : "unlimited"}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Cards / 24h</div><strong>${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : "unlimited"}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Daily Tokens</div><strong>${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : "unlimited"}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Daily Cost ($)</div><strong>${esc(formatCostCap(devProf.max_daily_cost_usd))}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Tokens / Card</div><strong>${devProf.max_tokens_per_card != null ? esc(devProf.max_tokens_per_card) : "unlimited"}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Cost / Card ($)</div><strong>${esc(formatCostCap(devProf.max_cost_usd_per_card))}</strong></div>
-                <div class="gov-device-stat"><div class="meta-cell-label">Max Wall Min / Card</div><strong>${devProf.max_wall_minutes_per_card != null ? `${esc(devProf.max_wall_minutes_per_card)}m` : "unlimited"}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.col_max_tier"))}</div><strong>${esc(curMaxTier)}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_concurrent_agents"))}</div><strong>${devProf.max_concurrent_agents != null ? esc(devProf.max_concurrent_agents) : esc(t("trust.unlimited"))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_subagents_card"))}</div><strong>${devProf.max_subagents_per_card != null ? esc(devProf.max_subagents_per_card) : esc(t("trust.unlimited"))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_cards_24h"))}</div><strong>${devProf.max_cards_per_day != null ? esc(devProf.max_cards_per_day) : esc(t("trust.unlimited"))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_daily_tokens"))}</div><strong>${devProf.max_daily_tokens != null ? esc(devProf.max_daily_tokens) : esc(t("trust.unlimited"))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_daily_cost"))}</div><strong>${esc(formatCostCap(devProf.max_daily_cost_usd))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_tokens_card"))}</div><strong>${devProf.max_tokens_per_card != null ? esc(devProf.max_tokens_per_card) : esc(t("trust.unlimited"))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_cost_card"))}</div><strong>${esc(formatCostCap(devProf.max_cost_usd_per_card))}</strong></div>
+                <div class="gov-device-stat"><div class="meta-cell-label">${esc(t("trust.max_wall_card"))}</div><strong>${devProf.max_wall_minutes_per_card != null ? `${esc(devProf.max_wall_minutes_per_card)}m` : esc(t("trust.unlimited"))}</strong></div>
               </div>
               <div class="gov-device-help">
-                <strong><code>max_tier: unrestricted</code></strong> allows any card workload tier (<code>light</code>, <code>standard</code>, <code>heavy</code>, or <code>gpu</code>) whose resource minimums this machine satisfies. Restart with <code>--writable</code> to cap offered CPU, RAM, disk, GPU, Docker, tier, or contribution quotas locally in <code>.eos-local/device_profile.json</code>.
+                ${esc(t("trust.device_help_ro"))} <code>--writable</code> · <code>.eos-local/device_profile.json</code>.
               </div>`
         }
       </div>
     `;
 
     openInspector({
-      title: "Identity & Team Governance",
+      title: t("trust.modal_title"),
       badgesHtml: `<span class="pill pill-mono">@${esc(ident.handle)}</span>${rolePill}`,
       bodyHtml,
     });
@@ -7430,9 +7760,9 @@
             uid: ident.uid,
           });
           if (!res.ok) {
-            const msg = data.message || data.error || "Failed to update handle.";
+            const msg = data.message || data.error || t("trust.handle_update_failed");
             if (errBox) {
-              errBox.textContent = res.status === 409 ? `Handle conflict (409): ${msg}` : msg;
+              errBox.textContent = res.status === 409 ? `${t("trust.handle_conflict")}: ${msg}` : msg;
               errBox.hidden = false;
             }
             showToast(msg, "error");
@@ -7445,9 +7775,9 @@
           updateGlobalTrustAlertBanner();
           if (state.tab === "board") renderBoard();
           openGovernanceModal();
-          showToast(`Local identity updated to @${(data.local_identity || {}).handle || fd.get("handle")}.`, "ok");
+          showToast(t("trust.identity_updated", { handle: (data.local_identity || {}).handle || fd.get("handle") }), "ok");
         } catch (err) {
-          showToast("Could not reach identity endpoint.", "error");
+          showToast(t("trust.identity_unreachable"), "error");
         }
       });
     }
@@ -7465,7 +7795,7 @@
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to create invite.", "error");
+            showToast(data.message || data.error || t("trust.invite_failed"), "error");
             return;
           }
           if (data.board) {
@@ -7473,9 +7803,9 @@
             rebuildSnapIndex(SNAP);
           }
           openGovernanceModal(data.invite || null);
-          showToast("10-minute invite token created.", "ok");
+          showToast(t("trust.invite_created_toast"), "ok");
         } catch (err) {
-          showToast("Could not reach invite endpoint.", "error");
+          showToast(t("trust.invite_unreachable"), "error");
         }
       });
     }
@@ -7501,7 +7831,7 @@
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to save governance policy.", "error");
+            showToast(data.message || data.error || t("trust.policy_save_failed"), "error");
             return;
           }
           if (data.board) {
@@ -7511,9 +7841,9 @@
           updateGlobalTrustAlertBanner();
           if (state.tab === "board") renderBoard();
           openGovernanceModal();
-          showToast("Governance & reclaim policy saved.", "ok");
+          showToast(t("trust.policy_saved"), "ok");
         } catch (err) {
-          showToast("Could not reach governance endpoint.", "error");
+          showToast(t("trust.governance_unreachable"), "error");
         }
       });
     }
@@ -7557,7 +7887,7 @@
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_device_api, payload);
           if (!res.ok) {
-            const msg = data.message || data.error || "Failed to save device capacity limits.";
+            const msg = data.message || data.error || t("trust.device_save_failed");
             if (errBox) {
               errBox.textContent = msg;
               errBox.hidden = false;
@@ -7568,9 +7898,9 @@
           if (data.board) SNAP.board = data.board;
           rebuildSnapIndex(SNAP);
           openGovernanceModal();
-          showToast("Saved local device capacity limits (.eos-local/device_profile.json).", "ok");
+          showToast(t("trust.device_saved"), "ok");
         } catch (err) {
-          showToast("Could not reach device capacity endpoint.", "error");
+          showToast(t("trust.device_unreachable"), "error");
         }
       });
 
@@ -7580,15 +7910,15 @@
           try {
             const { res, data } = await apiPostJson(RUNTIME.board_device_api, { reset: true });
             if (!res.ok) {
-              showToast(data.message || data.error || "Failed to reset device capacity.", "error");
+              showToast(data.message || data.error || t("trust.device_reset_failed"), "error");
               return;
             }
             if (data.board) SNAP.board = data.board;
             rebuildSnapIndex(SNAP);
             openGovernanceModal();
-            showToast("Reset local device capacity to auto-detected hardware.", "ok");
+            showToast(t("trust.device_reset_ok"), "ok");
           } catch (err) {
-            showToast("Could not reach device capacity endpoint.", "error");
+            showToast(t("trust.device_unreachable"), "error");
           }
         });
       }
@@ -7597,7 +7927,7 @@
     inspectorBody.querySelectorAll("[data-gov-kick]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const target = btn.dataset.govKick;
-        if (!target || !window.confirm(`Revoke/kick @${target} and reclaim all of their active card locks?`)) return;
+        if (!target || !window.confirm(t("trust.confirm_kick", { handle: target }))) return;
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_kick_api, {
             handle: target,
@@ -7605,7 +7935,7 @@
             reason: `Revoked by @${getLocalHandle()}`,
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to kick member.", "error");
+            showToast(data.message || data.error || t("trust.kick_failed"), "error");
             return;
           }
           if (data.snapshot) SNAP = data.snapshot;
@@ -7615,9 +7945,9 @@
           renderActiveTab();
           openGovernanceModal();
           const recCnt = Array.isArray(data.reclaimed_cards) ? data.reclaimed_cards.length : 0;
-          showToast(`Revoked @${target}${recCnt ? ` and reclaimed ${recCnt} card(s)` : ""}.`, "warn");
+          showToast(recCnt ? t("trust.revoked_reclaimed", { handle: target, count: recCnt }) : t("trust.revoked_handle", { handle: target }), "warn");
         } catch (err) {
-          showToast("Could not reach kick endpoint.", "error");
+          showToast(t("trust.kick_unreachable"), "error");
         }
       });
     });
@@ -7625,14 +7955,14 @@
     inspectorBody.querySelectorAll("[data-gov-transfer]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const target = btn.dataset.govTransfer;
-        if (!target || !window.confirm(`Transfer team leadership to @${target}?`)) return;
+        if (!target || !window.confirm(t("trust.confirm_transfer", { handle: target }))) return;
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_governance_api, {
             transfer_leader_to: target,
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to transfer leadership.", "error");
+            showToast(data.message || data.error || t("trust.transfer_failed"), "error");
             return;
           }
           if (data.board) SNAP.board = data.board;
@@ -7641,9 +7971,9 @@
           updateGlobalTrustAlertBanner();
           if (state.tab === "board") renderBoard();
           openGovernanceModal();
-          showToast(`Transferred leadership to @${target}.`, "ok");
+          showToast(t("trust.transferred_leadership", { handle: target }), "ok");
         } catch (err) {
-          showToast("Could not reach governance endpoint.", "error");
+          showToast(t("trust.governance_unreachable"), "error");
         }
       });
     });
@@ -7659,15 +7989,15 @@
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to accept join.", "error");
+            showToast(data.message || data.error || t("trust.accept_join_failed"), "error");
             return;
           }
           if (data.board) SNAP.board = data.board;
           rebuildSnapIndex(SNAP);
           openGovernanceModal();
-          showToast(`Accepted invite ${invId}.`, "ok");
+          showToast(t("trust.accepted_invite", { id: invId }), "ok");
         } catch (err) {
-          showToast("Could not reach invite endpoint.", "error");
+          showToast(t("trust.invite_unreachable"), "error");
         }
       });
     });
@@ -7685,9 +8015,9 @@
       } else {
         state.boardApplicationsData = data;
       }
-      if (showToastOnDone) showToast("Refreshed contributor applications.", "ok");
+      if (showToastOnDone) showToast(t("board.apps_refreshed"), "ok");
     } catch (err) {
-      state.boardApplicationsError = "Could not load contributor applications.";
+      state.boardApplicationsError = t("board.apps_load_failed");
     } finally {
       state.boardApplicationsLoading = false;
       if (state.tab === "board") renderBoard();
@@ -7700,16 +8030,16 @@
     const warns = Array.isArray(app.suspicious_warnings) ? app.suspicious_warnings : [];
     const badges = [
       `<span class="pill pill-mono">${esc(app.application_id || "")}</span>`,
-      `<span class="pill ${st === "pending" ? "pill-held" : st === "accepted" ? "pill-ready" : "pill-danger"}">${esc(st)}</span>`,
+      `<span class="pill ${st === "pending" ? "pill-held" : st === "accepted" ? "pill-ready" : "pill-danger"}">${esc(statusLabel(st))}</span>`,
       `<span class="pill pill-mono">${esc(app.role_requested || "contributor")}</span>`,
-      app.ssh_pop_verified ? '<span class="pill pill-ready">SSH PoP Verified</span>' : '<span class="pill pill-held">SSH PoP Unverified</span>',
+      app.ssh_pop_verified ? `<span class="pill pill-ready">${esc(t("board.app_ssh_verified"))}</span>` : `<span class="pill pill-held">${esc(t("board.app_ssh_unverified"))}</span>`,
     ];
     const isPending = st === "pending";
     const actionFormHtml = isPending && RUNTIME.writable && RUNTIME.applications_api
       ? `<form id="appReviewForm" class="inline-form" style="margin-top:14px">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <label>
-              <div class="meta-cell-label" style="margin-bottom:4px">Assigned Role</div>
+              <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("board.app_assigned_role"))}</div>
               <select name="role">
                 <option value="contributor" ${(app.role_requested || "contributor") === "contributor" ? "selected" : ""}>contributor</option>
                 <option value="member" ${app.role_requested === "member" ? "selected" : ""}>member</option>
@@ -7717,38 +8047,38 @@
               </select>
             </label>
             <label>
-              <div class="meta-cell-label" style="margin-bottom:4px">Reason / Welcome Note (optional)</div>
-              <input name="message" type="text" placeholder="Welcome message or decline reason…">
+              <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("board.app_reason_label"))}</div>
+              <input name="message" type="text" placeholder="${esc(t("board.app_reason_placeholder"))}">
             </label>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-ok btn-sm" id="appAcceptBtn">✓ Accept Application</button>
-            <button type="button" class="btn btn-danger btn-sm" id="appDeclineBtn">✕ Decline Application</button>
+            <button type="button" class="btn btn-ok btn-sm" id="appAcceptBtn">✓ ${esc(t("board.app_accept_btn"))}</button>
+            <button type="button" class="btn btn-danger btn-sm" id="appDeclineBtn">✕ ${esc(t("board.app_decline_btn"))}</button>
           </div>
         </form>`
       : "";
 
     openInspector({
-      title: `Contributor Application · @${app.github_handle || "applicant"}`,
+      title: `${t("board.app_inspector_title")} · @${app.github_handle || "applicant"}`,
       badgesHtml: badges.join(""),
       bodyHtml: `
         <div class="board-trust-alert-banner" style="margin-bottom:12px" role="note">
           <div>
-            <strong>Untrusted External Application Fence</strong>
-            <div style="font-size:12px;margin-top:2px">Applicant fields below are untrusted user-submitted text. Verify GitHub identity and SSH fingerprint before accepting.</div>
+            <strong>${esc(t("board.app_untrusted_fence_title"))}</strong>
+            <div style="font-size:12px;margin-top:2px">${esc(t("board.app_untrusted_fence_desc"))}</div>
           </div>
         </div>
-        ${warns.length ? `<div class="panel" style="border-color:var(--danger);margin-bottom:12px"><strong style="color:var(--danger)">Suspicious Warnings</strong><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+        ${warns.length ? `<div class="panel" style="border-color:var(--danger);margin-bottom:12px"><strong style="color:var(--danger)">${esc(t("board.app_suspicious_warnings"))}</strong><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
         <div class="meta-grid">
-          <div class="meta-cell"><div class="meta-cell-label">GitHub Handle</div><div class="meta-cell-val"><code>@${esc(app.github_handle || "")}</code></div></div>
-          <div class="meta-cell"><div class="meta-cell-label">Submitted</div><div class="meta-cell-val">${esc(app.submitted_at || "—")}</div></div>
-          <div class="meta-cell"><div class="meta-cell-label">SSH Fingerprint</div><div class="meta-cell-val"><code>${esc(app.ssh_key_fingerprint || "—")}</code></div></div>
-          <div class="meta-cell"><div class="meta-cell-label">Source</div><div class="meta-cell-val">${esc(app.source || "cli")} ${app.source_ref ? `(${esc(app.source_ref)})` : ""}</div></div>
-          <div class="meta-cell meta-cell-full"><div class="meta-cell-label">Hardware</div><div class="meta-cell-val">${esc(app.hardware || "—")}</div></div>
-          <div class="meta-cell meta-cell-full"><div class="meta-cell-label">Experience</div><div class="meta-cell-val">${esc(app.experience || "—")}</div></div>
+          <div class="meta-cell"><div class="meta-cell-label">${esc(t("board.app_col_github"))}</div><div class="meta-cell-val"><code>@${esc(app.github_handle || "")}</code></div></div>
+          <div class="meta-cell"><div class="meta-cell-label">${esc(t("board.app_col_submitted"))}</div><div class="meta-cell-val">${esc(app.submitted_at || "—")}</div></div>
+          <div class="meta-cell"><div class="meta-cell-label">${esc(t("board.app_col_ssh"))}</div><div class="meta-cell-val"><code>${esc(app.ssh_key_fingerprint || "—")}</code></div></div>
+          <div class="meta-cell"><div class="meta-cell-label">${esc(t("board.meta_source"))}</div><div class="meta-cell-val">${esc(app.source || "cli")} ${app.source_ref ? `(${esc(app.source_ref)})` : ""}</div></div>
+          <div class="meta-cell meta-cell-full"><div class="meta-cell-label">${esc(t("board.app_col_hardware"))}</div><div class="meta-cell-val">${esc(app.hardware || "—")}</div></div>
+          <div class="meta-cell meta-cell-full"><div class="meta-cell-label">${esc(t("board.app_col_experience"))}</div><div class="meta-cell-val">${esc(app.experience || "—")}</div></div>
         </div>
-        <div class="section-heading" style="margin-top:12px">Statement</div>
-        <div class="msg-reader-box">${esc(app.statement || "No statement provided.")}</div>
+        <div class="section-heading" style="margin-top:12px">${esc(t("board.app_statement"))}</div>
+        <div class="msg-reader-box">${esc(app.statement || t("board.app_no_statement"))}</div>
         ${actionFormHtml}
       `,
     });
@@ -7768,20 +8098,20 @@
       box.id = "appAcceptedResultBox";
 
       const titleEl = document.createElement("strong");
-      titleEl.textContent = `✓ Accepted @${app.github_handle || "applicant"} — Single-Use Invite Minted (${ttlMin} min TTL)`;
+      titleEl.textContent = `✓ ${t("board.app_accepted_minted", { handle: app.github_handle || "applicant", minutes: ttlMin })}`;
       box.appendChild(titleEl);
 
       const warnEl = document.createElement("div");
       warnEl.style.fontSize = "12px";
       warnEl.style.marginTop = "4px";
-      warnEl.textContent = "Copy and send this single-use invite now — only its SHA-256 hash is stored on disk, so closing this modal discards the URI permanently.";
+      warnEl.textContent = t("board.app_copy_now_warn");
       box.appendChild(warnEl);
 
       const uriWrap = document.createElement("div");
       uriWrap.style.marginTop = "10px";
       const uriLabel = document.createElement("div");
       uriLabel.className = "meta-cell-label";
-      uriLabel.textContent = "Single-Use Invite URI";
+      uriLabel.textContent = t("board.app_single_use_uri");
       uriWrap.appendChild(uriLabel);
 
       const uriInput = document.createElement("input");
@@ -7803,7 +8133,7 @@
       uriCopyBtn.className = "btn btn-sm";
       uriCopyBtn.style.marginTop = "6px";
       uriCopyBtn.dataset.copyText = inviteUri;
-      uriCopyBtn.textContent = "Copy Invite URI";
+      uriCopyBtn.textContent = t("board.app_copy_uri_btn");
       uriWrap.appendChild(uriCopyBtn);
       box.appendChild(uriWrap);
 
@@ -7812,7 +8142,7 @@
         replyWrap.style.marginTop = "12px";
         const replyLabel = document.createElement("div");
         replyLabel.className = "meta-cell-label";
-        replyLabel.textContent = "Reply / Welcome Markdown";
+        replyLabel.textContent = t("board.app_reply_markdown");
         replyWrap.appendChild(replyLabel);
 
         const replyArea = document.createElement("textarea");
@@ -7834,7 +8164,7 @@
         replyCopyBtn.className = "btn btn-sm";
         replyCopyBtn.style.marginTop = "6px";
         replyCopyBtn.dataset.copyText = replyMd;
-        replyCopyBtn.textContent = "Copy Reply Markdown";
+        replyCopyBtn.textContent = t("board.app_copy_reply_btn");
         replyWrap.appendChild(replyCopyBtn);
         box.appendChild(replyWrap);
       }
@@ -7847,7 +8177,7 @@
       doneBtn.type = "button";
       doneBtn.id = "appDoneCloseBtn";
       doneBtn.className = "btn btn-primary btn-sm";
-      doneBtn.textContent = "Done / Close";
+      doneBtn.textContent = t("board.app_done_close");
       doneBtn.addEventListener("click", () => {
         if (inspectorDialog.open) inspectorDialog.close();
       });
@@ -7884,13 +8214,13 @@
       try {
         const { res, data } = await apiPostJson(RUNTIME.applications_api, payload);
         if (!res.ok) {
-          showToast(data.message || data.error || `Failed to ${action} application.`, "error");
+          showToast(data.message || data.error || t("board.app_decision_failed", { action }), "error");
           return;
         }
         state.boardApplicationsData = null;
         if (action === "accept") {
           renderAcceptedInviteResult((data && data.result) || {});
-          showToast(`Accepted @${app.github_handle}. Copy the single-use invite URI before closing.`, "ok");
+          showToast(t("board.app_accepted_toast", { handle: app.github_handle }), "ok");
           void fetchBoardApplications(false);
           void refreshSnapshot(true);
           return;
@@ -7898,9 +8228,9 @@
         if (inspectorDialog.open) inspectorDialog.close();
         await fetchBoardApplications(false);
         await refreshSnapshot(true);
-        showToast(`Declined @${app.github_handle}.`, "warn");
+        showToast(t("board.app_declined_toast", { handle: app.github_handle }), "warn");
       } catch (err) {
-        showToast("Could not reach applications endpoint.", "error");
+        showToast(t("board.app_endpoint_unreachable"), "error");
       }
     };
     const accBtn = document.getElementById("appAcceptBtn");
@@ -7976,15 +8306,15 @@
     };
 
     const filterDefs = [
-      { key: "all", label: "All", match: () => true },
-      { key: "human_escalations", label: "Human / Escalations", match: isHumanOrEscalation },
-      { key: "handoff", label: "Handoff", match: (m) => m.kind === "handoff" },
-      { key: "qa", label: "Question / Answer", match: (m) => m.kind === "question" || m.kind === "answer" },
-      { key: "proposal", label: "Proposal", match: (m) => m.kind === "proposal" },
-      { key: "debug", label: "Debug", match: (m) => m.kind === "debug" },
-      { key: "warning", label: "Warning", match: (m) => m.kind === "warning" },
-      { key: "request", label: "Request", match: (m) => m.kind === "request" },
-      { key: "note", label: "Note", match: (m) => (m.kind || "note") === "note" || m.kind === "reservation" },
+      { key: "all", label: t("common.all"), match: () => true },
+      { key: "human_escalations", label: t("board.filter_human_escalations"), match: isHumanOrEscalation },
+      { key: "handoff", label: t("board.filter_handoff"), match: (m) => m.kind === "handoff" },
+      { key: "qa", label: t("board.filter_qa"), match: (m) => m.kind === "question" || m.kind === "answer" },
+      { key: "proposal", label: t("board.filter_proposal"), match: (m) => m.kind === "proposal" },
+      { key: "debug", label: t("board.filter_debug"), match: (m) => m.kind === "debug" },
+      { key: "warning", label: t("board.filter_warning"), match: (m) => m.kind === "warning" },
+      { key: "request", label: t("board.filter_request"), match: (m) => m.kind === "request" },
+      { key: "note", label: t("board.filter_note"), match: (m) => (m.kind || "note") === "note" || m.kind === "reservation" },
     ];
     const activeFilter = filterDefs.find((f) => f.key === state.boardKindFilter) || filterDefs[0];
 
@@ -8008,35 +8338,35 @@
 
     const kpis = [
       {
-        label: "Active Sessions",
+        label: t("board.active_sessions"),
         val: pres.length,
         sub: pres.length
-          ? `${uniqueTools.length} tool${uniqueTools.length === 1 ? "" : "s"} · ${uniqueHosts.length || 1} host${uniqueHosts.length === 1 ? "" : "s"}`
+          ? t("board.tools_hosts_sub", { tools: uniqueTools.length, hosts: uniqueHosts.length || 1 })
           : completed.length
-          ? `${completed.length} recently completed`
-          : "All quiet",
+          ? t("board.recently_completed_sub", { count: completed.length })
+          : t("board.all_quiet"),
         color: pres.length ? "var(--claimed)" : completed.length ? "var(--ok)" : "",
       },
       {
-        label: "Active Reservations",
+        label: t("board.kpi_active_reservations"),
         val: reservations.length,
-        sub: "Atomic epic / card / path locks",
+        sub: t("board.kpi_reservations_sub"),
         color: reservations.length ? "var(--purple)" : "",
       },
       {
-        label: "Board Messages",
+        label: t("board.kpi_messages"),
         val: totalActiveMsgs,
-        sub: `${threadCounts.size} thread${threadCounts.size === 1 ? "" : "s"}${archivedMsgsCount ? ` · +${archivedMsgsCount} archived` : ""}`,
+        sub: t("board.threads_sub", { count: threadCounts.size }) + (archivedMsgsCount ? ` · +${archivedMsgsCount} ${t("board.archived_suffix")}` : ""),
         color: "var(--accent)",
       },
       {
-        label: completed.length && !pres.length ? "Recently Completed" : "Metaswarm Coordinators",
+        label: completed.length && !pres.length ? t("board.recently_completed") : t("board.kpi_coordinators"),
         val: completed.length && !pres.length
           ? completed.length
           : pres.filter((p) => p.role === "coordinator" || p.role === "program-lead").length,
         sub: completed.length && !pres.length
-          ? "Finished & released cleanly"
-          : `${completed.length} completed · peer coordinators`,
+          ? t("board.finished_released_sub")
+          : t("board.completed_coordinators_sub", { count: completed.length }),
         color: "var(--ok)",
       },
     ];
@@ -8050,7 +8380,7 @@
               ? cardUid
                 ? `<button type="button" class="btn btn-sm" data-open-item="${esc(cardUid)}">${esc(p.card)}</button>`
                 : `<span class="pill pill-mono">${esc(p.card)}</span>`
-              : '<span style="color:var(--text-muted)">idle</span>';
+              : `<span style="color:var(--text-muted)">${esc(t("board.idle"))}</span>`;
             const pathsHtml = (p.owns_paths || []).length
               ? `<div class="meta-chip-list">${p.owns_paths.map((pth) => `<span class="pill pill-mono">${esc(pth)}</span>`).join("")}</div>`
               : '<span style="color:var(--text-muted)">—</span>';
@@ -8063,34 +8393,34 @@
               <td><code>${esc(p.user || "dev")}@${esc(p.host || "localhost")}</code></td>
               <td>${cardCell}${p.epic ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(p.epic)}</div>` : ""}</td>
               <td>${pathsHtml}</td>
-              <td>${wtBits || '<span style="color:var(--text-muted)">primary</span>'}</td>
+              <td>${wtBits || `<span style="color:var(--text-muted)">${esc(t("board.primary_wt"))}</span>`}</td>
               <td style="white-space:nowrap;color:var(--text-secondary)">${esc(seenTxt)}</td>
             </tr>`;
           })
           .join("")
-      : `<tr><td colspan="8" class="empty-state">${
+      : `<tr><td colspan="8" class="empty-state">${esc(
           completed.length
-            ? "All sessions have finished and released cleanly (see Recently Completed below)."
-            : "No active cross-session agents registered right now."
-        }</td></tr>`;
+            ? t("board.all_sessions_finished_empty")
+            : t("board.no_active_sessions")
+        )}</td></tr>`;
 
     const completedSectionHtml = filteredCompleted.length
       ? `<div class="panel" style="margin-bottom:16px;border-color:color-mix(in srgb, var(--ok) 40%, var(--border))">
           <h2 class="section-heading">
-            <span>Recently Completed / Released Sessions</span>
-            <span class="pill pill-ready">✓ ${filteredCompleted.length} finished</span>
+            <span>${esc(t("board.recently_completed_heading"))}</span>
+            <span class="pill pill-ready">✓ ${esc(t("board.finished_count", { count: filteredCompleted.length }))}</span>
           </h2>
           <div class="board-table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Agent</th>
-                  <th>Role</th>
-                  <th>IDE / Tool</th>
-                  <th>User @ Host</th>
-                  <th>Completed Card</th>
-                  <th>Completion Note</th>
-                  <th>Finished</th>
+                  <th>${esc(t("board.col_agent"))}</th>
+                  <th>${esc(t("trust.col_role"))}</th>
+                  <th>${esc(t("board.col_tool"))}</th>
+                  <th>${esc(t("board.col_user_host"))}</th>
+                  <th>${esc(t("board.col_completed_card"))}</th>
+                  <th>${esc(t("board.col_completion_note"))}</th>
+                  <th>${esc(t("board.col_finished"))}</th>
                 </tr>
               </thead>
               <tbody>
@@ -8111,7 +8441,7 @@
                       <td><span class="pill pill-mono">${esc(p.tool || "cli")}</span></td>
                       <td><code>${esc(p.user || "dev")}@${esc(p.host || "localhost")}</code></td>
                       <td>${cardCell}${p.epic ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(p.epic)}</div>` : ""}</td>
-                      <td style="font-size:12.5px;color:var(--text-secondary)">${esc(p.note || "Released cleanly")}</td>
+                      <td style="font-size:12.5px;color:var(--text-secondary)">${esc(p.note || t("board.released_cleanly"))}</td>
                       <td style="white-space:nowrap;color:var(--text-secondary)">${esc(ageTxt)}</td>
                     </tr>`;
                   })
@@ -8136,9 +8466,9 @@
               </div>
               ${r.note ? `<div class="board-res-note">${esc(r.note)}</div>` : ""}
               <div class="board-res-meta">
-                <span>Held by <strong>${esc(r.agent)}</strong></span>
+                <span>${esc(t("board.held_by"))} <strong>${esc(r.agent)}</strong></span>
                 ${r.host ? `<span>· ${esc(r.host)}</span>` : ""}
-                ${r.expires_at ? `<span>· expires ${esc(r.expires_at)}</span>` : ""}
+                ${r.expires_at ? `<span>· ${esc(t("board.expires_prefix"))} ${esc(r.expires_at)}</span>` : ""}
               </div>
             </div>`;
           })
@@ -8160,12 +8490,12 @@
                 : `<span class="pill pill-mono">${esc(m.card)}</span>`
               : "";
             const srcPill = m.source && m.source !== "active"
-              ? `<span class="pill pill-mono" title="From archived chunk">${esc(m.source)}</span>`
+              ? `<span class="pill pill-mono" title="${esc(t("board.archived_chunk_title"))}">${esc(m.source)}</span>`
               : "";
             const pathsRow = (m.paths || []).length
               ? `<div class="meta-chip-list" style="margin-top:4px">${m.paths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}</div>`
               : "";
-            return `<article class="board-msg-card is-kind-${esc(kind)}${isReply ? " is-reply" : ""}" data-open-board-msg="${esc(m.id)}" title="Click to open full message & reply in side tray">
+            return `<article class="board-msg-card is-kind-${esc(kind)}${isReply ? " is-reply" : ""}" data-open-board-msg="${esc(m.id)}" title="${esc(t("board.open_msg_tray_title"))}">
               <div class="board-msg-head">
                 <div class="board-msg-meta">
                   ${srcPill}
@@ -8173,18 +8503,18 @@
                   <strong>${esc(m.from_agent)}</strong>
                   <span style="color:var(--text-muted)">→</span>
                   <span class="pill pill-mono">${esc(m.to || "@all")}</span>
-                  ${isReply ? `<span class="pill pill-mono" title="Replying to ${esc(m.reply_to)}">↳ reply to ${esc(parentMsg ? parentMsg.from_agent : m.reply_to)}</span>` : ""}
-                  ${tCount > 1 && !isReply ? `<span class="pill">Thread · ${tCount} msgs</span>` : ""}
+                  ${isReply ? `<span class="pill pill-mono" title="${esc(t("board.replying_to_title", { id: m.reply_to }))}">↳ ${esc(t("board.reply_to_agent", { agent: parentMsg ? parentMsg.from_agent : m.reply_to }))}</span>` : ""}
+                  ${tCount > 1 && !isReply ? `<span class="pill">${esc(t("board.thread_count_badge", { count: tCount }))}</span>` : ""}
                   ${cardPill}
                 </div>
                 <div class="board-msg-meta">
-                  ${m.id ? `<button type="button" class="pill pill-mono msg-id-copy-btn" data-copy-msg-id="${esc(m.id)}" title="Click to copy message ID ${esc(m.id)}">${esc(m.id)} ⧉</button>` : ""}
+                  ${m.id ? `<button type="button" class="pill pill-mono msg-id-copy-btn" data-copy-msg-id="${esc(m.id)}" title="${esc(t("board.copy_msg_id_title"))}">${esc(m.id)} ⧉</button>` : ""}
                   <span>${esc(m.ts || "")}</span>
                   ${m.from_tool ? `<span class="pill pill-mono">${esc(m.from_tool)}</span>` : ""}
                   ${m.from_host ? `<span>${esc(m.from_host)}</span>` : ""}
                   ${
                     RUNTIME.writable && RUNTIME.board_post_api && !viewingArchive
-                      ? `<button type="button" class="btn btn-sm" data-board-reply-id="${esc(m.id)}" data-board-reply-to="@${esc(m.from_agent)}" data-board-thread-id="${esc(tid)}">Reply</button>`
+                      ? `<button type="button" class="btn btn-sm" data-board-reply-id="${esc(m.id)}" data-board-reply-to="@${esc(m.from_agent)}" data-board-thread-id="${esc(tid)}">${esc(t("board.reply_btn"))}</button>`
                       : ""
                   }
                 </div>
@@ -8194,7 +8524,7 @@
             </article>`;
           })
           .join("")
-      : '<div class="empty-state">No cross-session messages match this filter.</div>';
+      : `<div class="empty-state">${esc(t("board.no_matching_messages"))}</div>`;
 
     // Right Rail 1: Direct to You / Human Attention Panel
     const hasEscalation = humanAttItems.some((it) => it._effectiveUnread && ((it.attention_reasons || []).includes("escalation") || (it.attention_reasons || []).includes("needs_human") || it.kind === "escalation"));
@@ -8205,15 +8535,15 @@
     if (zeroActiveAttention) {
       humanAttentionHtml = `<div class="panel board-attention-panel is-collapsed" id="boardHumanAttentionPanel">
         <div class="board-attention-compact">
-          <span>✓ <strong>Direct to You</strong> (<code>@${esc(ident.handle)}</code>) — 0 unread / active items</span>
-          <span class="pill">All caught up</span>
+          <span>✓ <strong>${esc(t("board.direct_inbox"))}</strong> (<code>@${esc(ident.handle)}</code>) — ${esc(t("board.zero_unread_summary"))}</span>
+          <span class="pill">${esc(t("board.all_caught_up"))}</span>
         </div>
       </div>`;
     } else if (isAttCollapsed) {
       humanAttentionHtml = `<div class="panel board-attention-panel is-collapsed" id="boardHumanAttentionPanel">
         <div class="board-attention-compact">
-          <span><strong>Direct to You</strong> (<code>@${esc(ident.handle)}</code>) · 0 unread · ${humanAttItems.length} recent</span>
-          <button type="button" class="btn btn-sm" id="toggleHumanAttBtn">Show (${humanAttItems.length})</button>
+          <span><strong>${esc(t("board.direct_inbox"))}</strong> (<code>@${esc(ident.handle)}</code>) · ${esc(t("board.zero_unread_short"))} · ${esc(t("board.recent_count", { count: humanAttItems.length }))}</span>
+          <button type="button" class="btn btn-sm" id="toggleHumanAttBtn">${esc(t("board.show_count", { count: humanAttItems.length }))}</button>
         </div>
       </div>`;
     } else {
@@ -8222,15 +8552,15 @@
         .sort((a, b2) => compareDates(a.ts, b2.ts, "desc", a.id, b2.id));
       humanAttentionHtml = `<div class="panel board-attention-panel ${unreadHumanCount > 0 ? "has-unread" : ""} ${hasEscalation ? "has-escalation" : ""}" id="boardHumanAttentionPanel">
         <h2 class="section-heading">
-          <span>Direct to You (<code>@${esc(ident.handle)}</code>)</span>
+          <span>${esc(t("board.direct_inbox"))} (<code>@${esc(ident.handle)}</code>)</span>
           <span class="toolbar-group">
-            ${unreadHumanCount > 0 ? `<span class="pill pill-held">${unreadHumanCount} unread</span>` : '<span class="pill">0 unread</span>'}
+            ${unreadHumanCount > 0 ? `<span class="pill pill-held">${esc(t("board.unread_count", { count: unreadHumanCount }))}</span>` : `<span class="pill">${esc(t("board.zero_unread_short"))}</span>`}
             ${
               unreadHumanCount > 0
-                ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn" title="${RUNTIME.writable ? "Acknowledge and persist read cursor on board" : "Read-only mode: marks all read locally in your browser"}">Mark All Read</button>`
+                ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn" title="${esc(RUNTIME.writable ? t("board.ack_all_writable_title") : t("board.ack_all_ro_title"))}">${esc(t("board.mark_all_read"))}</button>`
                 : ""
             }
-            ${unreadHumanCount === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">Collapse</button>` : ""}
+            ${unreadHumanCount === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">${esc(t("board.collapse_btn"))}</button>` : ""}
           </span>
         </h2>
         <div class="list-stack" style="max-height:320px;overflow-y:auto">
@@ -8240,17 +8570,17 @@
               const isEsc = reasons.includes("escalation") || reasons.includes("needs_human") || it.kind === "escalation";
               const actionable = isActionableBoardMessage(it);
               const intentPill = actionable
-                ? '<span class="pill pill-intent-action">Decision / Reply Needed</span>'
-                : '<span class="pill pill-intent-fyi">FYI · No Action Needed</span>';
+                ? `<span class="pill pill-intent-action">${esc(t("board.intent_action"))}</span>`
+                : `<span class="pill pill-intent-fyi">${esc(t("board.intent_fyi"))}</span>`;
               const tid = it.thread_id || it.id;
-              return `<div class="attention-item ${it._effectiveUnread ? "is-unread" : ""} ${actionable ? "is-action-needed" : "is-fyi"} ${isEsc ? "is-escalation" : ""}" data-open-board-msg="${esc(it.id)}" title="Click to open full message & mark read">
+              return `<div class="attention-item ${it._effectiveUnread ? "is-unread" : ""} ${actionable ? "is-action-needed" : "is-fyi"} ${isEsc ? "is-escalation" : ""}" data-open-board-msg="${esc(it.id)}" title="${esc(t("board.open_mark_read_title"))}">
                 <div class="attention-item-head">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <strong>${esc(it.from_agent || "agent")}</strong>
                     <span class="pill pill-kind-${esc(String(it.kind || "note").toLowerCase())}">${esc(it.kind || "note")}</span>
                     ${intentPill}
                     ${reasons.map((r) => `<span class="pill ${r === "escalation" || r === "needs_human" ? "pill-danger" : "pill-mono"}">${esc(r)}</span>`).join("")}
-                    ${it._effectiveUnread ? '<span class="pill pill-held">Unread</span>' : ""}
+                    ${it._effectiveUnread ? `<span class="pill pill-held">${esc(t("board.unread"))}</span>` : ""}
                   </div>
                   <span style="color:var(--text-muted)">${esc(it.ts || "")}</span>
                 </div>
@@ -8258,12 +8588,12 @@
                 <div class="attention-item-actions">
                   ${
                     RUNTIME.writable && RUNTIME.board_post_api
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-board-reply-id="${esc(it.id)}" data-board-reply-to="@${esc(it.from_agent)}" data-board-thread-id="${esc(tid)}">Reply</button>`
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-board-reply-id="${esc(it.id)}" data-board-reply-to="@${esc(it.from_agent)}" data-board-thread-id="${esc(tid)}">${esc(t("board.reply_btn"))}</button>`
                       : ""
                   }
                   ${
                     it._effectiveUnread
-                      ? `<button type="button" class="btn btn-sm" data-ack-human-id="${esc(it.id)}" title="${RUNTIME.writable ? "Mark read on board" : "Read-only mode: marks read locally in your browser"}">✓ Mark Read</button>`
+                      ? `<button type="button" class="btn btn-sm" data-ack-human-id="${esc(it.id)}" title="${esc(RUNTIME.writable ? t("board.mark_read_on_board_title") : t("board.mark_read_ro_title"))}">✓ ${esc(t("board.mark_read"))}</button>`
                       : ""
                   }
                   ${it.card && findItemUidByCardRef(it.epic, it.card) ? `<button type="button" class="btn btn-sm" data-open-item="${esc(findItemUidByCardRef(it.epic, it.card))}">${esc(it.card)}</button>` : ""}
@@ -8291,12 +8621,12 @@
         (m) => String(m.approval_state || "").toLowerCase() === "pending_moderation"
       ).length;
       const badgeText = isLeader
-        ? `${pendingVisibleCount} pending`
-        : `${visibleModItems.length} item${visibleModItems.length === 1 ? "" : "s"}`;
+        ? t("board.pending_count", { count: pendingVisibleCount })
+        : t("board.items_count", { count: visibleModItems.length });
       moderationHtml = `<div class="panel board-moderation-panel" id="boardModerationPanel">
         <h2 class="section-heading">
-          <span>Moderation Queue</span>
-          <span class="pill pill-private">${badgeText}</span>
+          <span>${esc(t("board.moderation_queue"))}</span>
+          <span class="pill pill-private">${esc(badgeText)}</span>
         </h2>
         <div class="list-stack" style="max-height:280px;overflow-y:auto">
           ${visibleModItems
@@ -8317,17 +8647,17 @@
                     ? `<textarea class="mod-edit-textarea" id="modEditInput-${esc(item.id)}" rows="3" style="width:100%;padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-elevated)">${esc(state.editingModText || item.message || "")}</textarea>`
                     : `<div style="font-size:13px">${esc(item.message || "")}</div>`
                 }
-                ${item.moderation_reason ? `<div style="font-size:11.5px;color:var(--danger)">Note: ${esc(item.moderation_reason)}</div>` : ""}
+                ${item.moderation_reason ? `<div style="font-size:11.5px;color:var(--danger)">${esc(t("board.mod_note_prefix"))} ${esc(item.moderation_reason)}</div>` : ""}
                 ${
                   isLeader && RUNTIME.writable && RUNTIME.board_moderate_api && st === "pending_moderation"
                     ? `<div class="attention-item-actions">
                         ${
                           isEditing
-                            ? `<button type="button" class="btn btn-ok btn-sm" data-mod-save-edit="${esc(item.id)}">Save &amp; Approve</button>
-                               <button type="button" class="btn btn-sm" data-mod-cancel-edit>Cancel</button>`
-                            : `<button type="button" class="btn btn-ok btn-sm" data-mod-approve="${esc(item.id)}">Approve &amp; Send</button>
-                               <button type="button" class="btn btn-sm" data-mod-start-edit="${esc(item.id)}">Edit &amp; Approve</button>
-                               <button type="button" class="btn btn-danger btn-sm" data-mod-reject="${esc(item.id)}">Reject</button>`
+                            ? `<button type="button" class="btn btn-ok btn-sm" data-mod-save-edit="${esc(item.id)}">${esc(t("board.mod_save_approve"))}</button>
+                               <button type="button" class="btn btn-sm" data-mod-cancel-edit>${esc(t("common.cancel"))}</button>`
+                            : `<button type="button" class="btn btn-ok btn-sm" data-mod-approve="${esc(item.id)}">${esc(t("board.mod_approve_send"))}</button>
+                               <button type="button" class="btn btn-sm" data-mod-start-edit="${esc(item.id)}">${esc(t("board.mod_edit_approve"))}</button>
+                               <button type="button" class="btn btn-danger btn-sm" data-mod-reject="${esc(item.id)}">${esc(t("board.mod_reject"))}</button>`
                         }
                       </div>`
                     : ""
@@ -8345,10 +8675,10 @@
     const teamModeLabel = String((b.team_config && b.team_config.mode) || (humanRoster.length > 1 ? "multi_user" : "solo"));
     const humanRosterPanelHtml = `<div class="panel" style="margin-bottom:16px">
       <h2 class="section-heading">
-        <span>Team Members (Humans)</span>
+        <span>${esc(t("board.team_members"))}</span>
         <span class="toolbar-group">
-          <span class="pill">${humanRoster.length} ${humanRoster.length === 1 ? "person" : "people"} · ${esc(teamModeLabel)}</span>
-          <button type="button" class="btn btn-sm btn-action" id="openTeamRosterManageBtn" title="Invite collaborators, transfer leadership, or manage team members">👥 Invite / Manage</button>
+          <span class="pill">${esc(t("board.people_mode", { count: humanRoster.length, mode: teamModeLabel }))}</span>
+          <button type="button" class="btn btn-sm btn-action" id="openTeamRosterManageBtn" title="${esc(t("board.invite_manage_title"))}">👥 ${esc(t("board.invite_manage_btn"))}</button>
         </span>
       </h2>
       <div class="board-team-grid">
@@ -8356,21 +8686,21 @@
           .map((m) => {
             const isLeaderMember = m.role === "leader";
             const roleBadge = isLeaderMember
-              ? '<span class="pill pill-leader">★ Leader</span>'
+              ? `<span class="pill pill-leader">★ ${esc(t("trust.role_leader"))}</span>`
               : `<span class="pill">${esc(m.role || "member")}</span>`;
-            const youBadge = m.is_self ? '<span class="pill pill-mono">You</span>' : "";
+            const youBadge = m.is_self ? `<span class="pill pill-mono">${esc(t("trust.you"))}</span>` : "";
             const agentsLine = m.active_agents.length
-              ? `Active agents: ${m.active_agents.map((a) => `<code>${esc(a)}</code>`).join(", ")}`
-              : "No active agents running";
+              ? `${esc(t("board.active_agents_prefix"))} ${m.active_agents.map((a) => `<code>${esc(a)}</code>`).join(", ")}`
+              : esc(t("board.no_active_agents"));
             const contactBtn =
               RUNTIME.writable && RUNTIME.board_post_api
-                ? `<button type="button" class="btn btn-sm btn-action" data-board-dm-human="${esc(m.handle)}" title="Compose a direct cross-session message to @${esc(m.handle)}">💬 Message @${esc(m.handle)}</button>`
-                : `<button type="button" class="btn btn-sm" data-copy-text="@${esc(m.handle)}" title="Copy handle @${esc(m.handle)}">Copy @${esc(m.handle)}</button>`;
+                ? `<button type="button" class="btn btn-sm btn-action" data-board-dm-human="${esc(m.handle)}" title="${esc(t("board.dm_human_title", { handle: m.handle }))}">💬 ${esc(t("board.message_handle_btn", { handle: m.handle }))}</button>`
+                : `<button type="button" class="btn btn-sm" data-copy-text="@${esc(m.handle)}" title="${esc(t("board.copy_handle_title", { handle: m.handle }))}">${esc(t("board.copy_handle_btn", { handle: m.handle }))}</button>`;
             return `<div class="board-team-card${isLeaderMember ? " is-leader" : ""}">
               <div class="board-team-head">
                 <div>
                   <div class="board-team-name">
-                    <span class="team-online-dot${m.online ? " is-online" : ""}" title="${m.online ? "Online / active recently" : "Offline"}"></span>
+                    <span class="team-online-dot${m.online ? " is-online" : ""}" title="${esc(m.online ? t("board.online_recent") : t("board.offline"))}"></span>
                     <span>${esc(m.display_name || m.handle)}</span>
                   </div>
                   <div class="board-team-handle">@${esc(m.handle)}</div>
@@ -8381,11 +8711,11 @@
                 </div>
               </div>
               <div class="board-team-meta">
-                <span>Host: <code>${esc(m.host || "—")}</code> · Last seen: ${esc(m.last_seen || "—")}</span>
+                <span>${esc(t("trust.col_host"))}: <code>${esc(m.host || "—")}</code> · ${esc(t("trust.col_last_seen"))}: ${esc(m.last_seen || "—")}</span>
                 <span>${agentsLine}</span>
               </div>
               <div class="board-team-actions">
-                <span style="font-size:11px;color:var(--text-muted)">${m.online ? "Online" : "Offline"}</span>
+                <span style="font-size:11px;color:var(--text-muted)">${esc(m.online ? t("board.online") : t("board.offline"))}</span>
                 ${contactBtn}
               </div>
             </div>`;
@@ -8395,7 +8725,7 @@
     </div>`;
     const pausedComposeBanner = control.paused
       ? `<div class="board-compose-paused-note" role="status">
-          <strong>⏸ Metaswarm is Paused:</strong> Messages posted here request agent check-ins only and will <strong>NOT</strong> resume Metaswarms.
+          <strong>⏸ ${esc(t("board.compose_paused_prefix"))}</strong> ${esc(t("board.compose_paused_body"))}
         </div>`
       : "";
 
@@ -8403,28 +8733,28 @@
       RUNTIME.writable && RUNTIME.board_post_api
         ? `<div class="panel">
             <h2 class="section-heading">
-              <span>Post Cross-Session Message</span>
-              <span class="pill pill-writable">as @${esc(ident.handle)}</span>
+              <span>${esc(t("board.compose_heading"))}</span>
+              <span class="pill pill-writable">${esc(t("board.as_handle", { handle: ident.handle }))}</span>
             </h2>
             ${pausedComposeBanner}
             <form id="boardTabPostForm" class="board-compose-form">
               <input id="boardComposeThreadId" name="thread_id" type="hidden" value="${esc(state.boardThreadId || "")}">
               <div class="board-compose-row">
-                <label>To
-                  <input id="boardComposeTo" name="to" type="text" list="boardAgentOptions" value="${esc(state.boardComposeTo || "@all")}" placeholder="@all or @agent">
+                <label>${esc(t("board.meta_to"))}
+                  <input id="boardComposeTo" name="to" type="text" list="boardAgentOptions" value="${esc(state.boardComposeTo || "@all")}" placeholder="${esc(t("board.to_placeholder"))}">
                   <datalist id="boardAgentOptions">
                     ${agentSuggestions.map((a) => `<option value="${esc(a)}"></option>`).join("")}
                   </datalist>
                 </label>
-                <label>Kind
+                <label>${esc(t("board.kind_label"))}
                   <select id="boardComposeKind" name="kind">
                     ${["note", "handoff", "question", "answer", "proposal", "debug", "warning", "request", "reservation", "directive", "escalation"]
                       .map((k) => `<option value="${k}" ${state.boardComposeKind === k ? "selected" : ""}>${k}</option>`)
                       .join("")}
                   </select>
                 </label>
-                <label>Reply To (optional)
-                  <input id="boardComposeReplyTo" name="reply_to" type="text" list="boardReplyToOptions" value="${esc(state.boardReplyTo || "")}" placeholder="Pick message or click Reply">
+                <label>${esc(t("board.reply_to_label"))}
+                  <input id="boardComposeReplyTo" name="reply_to" type="text" list="boardReplyToOptions" value="${esc(state.boardReplyTo || "")}" placeholder="${esc(t("board.reply_to_placeholder"))}">
                   <datalist id="boardReplyToOptions">
                     ${msgs
                       .filter((m) => m && m.id)
@@ -8437,22 +8767,22 @@
                   </datalist>
                 </label>
               </div>
-              <label>Message
-                <textarea id="boardComposeMsg" name="message" required placeholder="Coordinate handoffs, ask another coordinator a question, flag a shared-DB test run, or propose an interface change…">${esc(state.boardDraftMessage || "")}</textarea>
+              <label>${esc(t("board.message_label"))}
+                <textarea id="boardComposeMsg" name="message" required placeholder="${esc(t("board.compose_placeholder"))}">${esc(state.boardDraftMessage || "")}</textarea>
               </label>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                <span style="font-size:11.5px;color:var(--text-muted)">Persisted atomically in gitignored <code>.eos-board/</code> · sync across devices via <code>epic.py board sync</code></span>
-                <button type="submit" class="btn btn-primary btn-sm">Post Message</button>
+                <span style="font-size:11.5px;color:var(--text-muted)">${esc(t("board.persisted_hint"))} <code>.eos-board/</code> · <code>epic.py board sync</code></span>
+                <button type="submit" class="btn btn-primary btn-sm">${esc(t("board.post_message_btn"))}</button>
               </div>
             </form>
           </div>`
         : `<div class="panel">
             <h2 class="section-heading">
-              <span>Cross-Session Coordination CLI</span>
-              <span class="pill">Read-Only View</span>
+              <span>${esc(t("board.cli_heading"))}</span>
+              <span class="pill">${esc(t("board.readonly_view"))}</span>
             </h2>
             ${pausedComposeBanner}
-            <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-secondary)">Restart with <code>epic.py site serve --writable</code> to compose, pause/resume, or archive directly from the Dashboard, or run from any terminal/IDE:</p>
+            <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-secondary)">${esc(t("board.readonly_cli_hint"))} <code>epic.py site serve --writable</code>:</p>
             <pre style="margin:0;padding:10px 12px;border-radius:var(--radius-sm);background:#0f172a;color:#e2e8f0;font-size:11.5px;overflow-x:auto"><code>python eos/epic.py board post --from ${esc(ident.handle)} --to @coordinator-b --kind question --message "Ready to merge OTLP schema?"
 python eos/epic.py board pause --message "Finish current step and hold for review"
 python eos/epic.py board search "SummaryRecord"</code></pre>
@@ -8460,12 +8790,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const archiveSelectHtml =
       RUNTIME.board_archive_read_api && archives.length
-        ? `<select id="boardArchiveSelect" aria-label="View active board or archived session">
-            <option value="" ${!state.boardArchiveSelected ? "selected" : ""}>Active Board (${totalActiveMsgs} msgs)</option>
+        ? `<select id="boardArchiveSelect" aria-label="${esc(t("board.archive_select_aria"))}">
+            <option value="" ${!state.boardArchiveSelected ? "selected" : ""}>${esc(t("board.active_board_opt", { count: totalActiveMsgs }))}</option>
             ${archives
               .map(
                 (a) =>
-                  `<option value="${esc(a.id)}" ${state.boardArchiveSelected === a.id ? "selected" : ""}>Archive ${esc(a.id)} [${esc(a.epic || "general")}] · ${esc(a.count || 0)} msgs</option>`
+                  `<option value="${esc(a.id)}" ${state.boardArchiveSelected === a.id ? "selected" : ""}>${esc(t("board.archive_opt", { id: a.id, epic: a.epic || "general", count: a.count || 0 }))}</option>`
               )
               .join("")}
           </select>`
@@ -8475,47 +8805,47 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       !viewingSearch && (b.has_more_active || archives.length > 0)
         ? `<div class="board-fold-footer">
             <span>
-              ${b.has_more_active ? `Showing latest ${activeMsgs.length} of ${totalActiveMsgs} active messages. ` : ""}
+              ${b.has_more_active ? `${esc(t("board.showing_latest", { shown: activeMsgs.length, total: totalActiveMsgs }))} ` : ""}
               ${
                 archives.length
-                  ? `<strong>${archives.length} archived chunk${archives.length === 1 ? "" : "s"}</strong> (${archivedMsgsCount} older msgs) indexed in <code>${esc(b.archive_index_path || ".eos-board/archive/index.json")}</code>.`
+                  ? `${esc(t("board.archived_chunks_summary", { chunks: archives.length, msgs: archivedMsgsCount }))} <code>${esc(b.archive_index_path || ".eos-board/archive/index.json")}</code>.`
                   : ""
               }
             </span>
-            <span>Use Search above or <code>epic.py board search "&lt;query&gt;"</code></span>
+            <span>${esc(t("board.use_search_above"))} <code>epic.py board search "&lt;query&gt;"</code></span>
           </div>`
         : "";
 
     const identityPillLabel = ident.role === "leader"
-      ? `@${ident.handle} ★ Leader`
-      : `@${ident.handle} · ${ident.role || "Member"}`;
+      ? `@${ident.handle} ★ ${t("trust.role_leader")}`
+      : `@${ident.handle} · ${ident.role || t("trust.role_member")}`;
 
     const controlBarHtml = `<div class="board-control-bar">
       <div class="board-control-group">
-        <button type="button" class="identity-pill-btn" id="openGovernanceModalBtn" title="Identity, Team Invites, Messaging &amp; Auto-Reclaim Governance">${esc(identityPillLabel)}</button>
-        <button type="button" class="btn btn-sm btn-action" id="openTeamInvitesBtn" title="Invite collaborators (10-min expiring token), remove members, or edit Messaging &amp; Auto-Reclaim policy">👥 Team &amp; Invites</button>
+        <button type="button" class="identity-pill-btn" id="openGovernanceModalBtn" title="${esc(t("board.gov_btn_title"))}">${esc(identityPillLabel)}</button>
+        <button type="button" class="btn btn-sm btn-action" id="openTeamInvitesBtn" title="${esc(t("board.team_invites_title"))}">👥 ${esc(t("board.team_invites_btn"))}</button>
         ${
           LIVE_API
             ? `<label class="auto-refresh-toggle">
                 <input id="boardAutoRefreshChk" type="checkbox" ${state.autoRefresh ? "checked" : ""}>
-                <span>Live Auto-Refresh</span>
+                <span>${esc(t("board.live_auto_refresh"))}</span>
               </label>
-              <span class="pill ${state.autoRefresh ? "pill-live" : ""}">${state.autoRefresh ? "Live · 3s" : "Manual refresh"}</span>`
-            : `<span class="pill">Static Snapshot</span>`
+              <span class="pill ${state.autoRefresh ? "pill-live" : ""}">${esc(state.autoRefresh ? t("board.live_3s") : t("board.manual_refresh"))}</span>`
+            : `<span class="pill">${esc(t("board.static_snapshot"))}</span>`
         }
-        ${control.paused ? `<span class="pill pill-danger">⏸ PAUSED</span>` : `<span class="pill pill-ready">Running</span>`}
+        ${control.paused ? `<span class="pill pill-danger">⏸ ${esc(t("board.status_paused"))}</span>` : `<span class="pill pill-ready">${esc(t("board.status_running"))}</span>`}
       </div>
       <div class="board-control-group">
         ${
           RUNTIME.writable && RUNTIME.board_pause_api
             ? control.paused
-              ? `<button type="button" class="btn btn-ok btn-sm" data-open-board-resume>▶ Resume Metaswarms</button>`
-              : `<button type="button" class="btn btn-danger btn-sm" data-open-board-pause>⏸ Pause All Metaswarms</button>`
+              ? `<button type="button" class="btn btn-ok btn-sm" data-open-board-resume>▶ ${esc(t("board.resume_metaswarms"))}</button>`
+              : `<button type="button" class="btn btn-danger btn-sm" data-open-board-pause>⏸ ${esc(t("board.pause_all_btn"))}</button>`
             : ""
         }
         ${
           RUNTIME.writable && RUNTIME.board_archive_api
-            ? `<button type="button" class="btn btn-sm" data-open-board-archive>Archive &amp; Clear Board</button>`
+            ? `<button type="button" class="btn btn-sm" data-open-board-archive>${esc(t("board.archive_modal_title"))}</button>`
             : ""
         }
       </div>
@@ -8526,10 +8856,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ? `<div class="panel" style="margin-bottom:16px" data-collapse-key="board:sentinels">
           <div class="pane-header-bar">
             <h2 class="section-heading">
-              <span>Overnight Chaining Sentinels</span>
+              <span>${esc(t("board.sentinels"))}</span>
               <span class="pill">${sentinelsList.length}</span>
             </h2>
-            ${RUNTIME.sentinels_api ? '<button type="button" class="btn btn-sm" id="refreshSentinelsBtn" style="margin-left:auto">↻ Refresh</button>' : ""}
+            ${RUNTIME.sentinels_api ? `<button type="button" class="btn btn-sm" id="refreshSentinelsBtn" style="margin-left:auto">↻ ${esc(t("common.refresh"))}</button>` : ""}
           </div>
           <div class="sentinel-grid">
             ${sentinelsList
@@ -8544,20 +8874,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     <span class="pill pill-sentinel-${esc(stLow)}">${esc(st)}</span>
                   </div>
                   <div style="display:flex;gap:5px;flex-wrap:wrap;font-size:11.5px">
-                    <span class="pill ${sn.ci_verified_green ? "pill-ready" : "pill-held"}">${sn.ci_verified_green ? "✓ CI Green" : "CI Unverified"}</span>
+                    <span class="pill ${sn.ci_verified_green ? "pill-ready" : "pill-held"}">${sn.ci_verified_green ? `✓ ${esc(t("board.sentinel_ci_green"))}` : esc(t("board.sentinel_ci_unverified"))}</span>
                     ${shortSha ? `<span class="pill pill-mono" title="${esc(sn.head_sha)}">HEAD ${esc(shortSha)}</span>` : ""}
-                    ${sn.by_agent ? `<span class="pill">by ${esc(sn.by_agent)}</span>` : ""}
+                    ${sn.by_agent ? `<span class="pill">${esc(t("board.by_prefix"))} ${esc(sn.by_agent)}</span>` : ""}
                   </div>
-                  ${epicsTxt ? `<div style="font-size:11.5px;color:var(--text-secondary)">Epics: <code>${esc(epicsTxt)}</code></div>` : ""}
-                  ${sn.error_summary ? `<div style="font-size:12px;color:var(--danger)"><strong>Error:</strong> ${esc(sn.error_summary)}</div>` : ""}
+                  ${epicsTxt ? `<div style="font-size:11.5px;color:var(--text-secondary)">${esc(t("tabs.epics"))}: <code>${esc(epicsTxt)}</code></div>` : ""}
+                  ${sn.error_summary ? `<div style="font-size:12px;color:var(--danger)"><strong>${esc(t("board.error_prefix"))}</strong> ${esc(sn.error_summary)}</div>` : ""}
                   ${sn.notes ? `<div style="font-size:12px;color:var(--text-secondary)">${esc(sn.notes)}</div>` : ""}
-                  ${sn.updated_at_utc ? `<div style="font-size:11px;color:var(--text-muted)">Updated ${esc(sn.updated_at_utc)}</div>` : ""}
+                  ${sn.updated_at_utc ? `<div style="font-size:11px;color:var(--text-muted)">${esc(t("board.updated_prefix"))} ${esc(sn.updated_at_utc)}</div>` : ""}
                   ${
                     RUNTIME.writable && RUNTIME.sentinels_api
                       ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-                          <button type="button" class="btn btn-sm btn-ok" data-sentinel-set-ready="${esc(sn.slug)}">Set READY</button>
-                          <button type="button" class="btn btn-sm btn-danger" data-sentinel-set-blocked="${esc(sn.slug)}">Set BLOCKED</button>
-                          <button type="button" class="btn btn-sm" data-sentinel-clear="${esc(sn.slug)}">Clear</button>
+                          <button type="button" class="btn btn-sm btn-ok" data-sentinel-set-ready="${esc(sn.slug)}">${esc(t("board.set_ready"))}</button>
+                          <button type="button" class="btn btn-sm btn-danger" data-sentinel-set-blocked="${esc(sn.slug)}">${esc(t("board.set_blocked"))}</button>
+                          <button type="button" class="btn btn-sm" data-sentinel-clear="${esc(sn.slug)}">${esc(t("common.clear"))}</button>
                         </div>`
                       : ""
                   }
@@ -8581,34 +8911,34 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const skepticAudits = Array.isArray(o.recent_skeptic_audits) ? o.recent_skeptic_audits : [];
       const pendingEsc = Array.isArray(o.pending_escalations) ? o.pending_escalations : [];
       const ceilingLabel = [
-        pol.has_master_policy ? "Master Policy" : null,
-        pol.has_parent_policy ? "Parent Policy" : null,
-        "Project Policy",
+        pol.has_master_policy ? t("board.orch_master_policy") : null,
+        pol.has_parent_policy ? t("board.orch_parent_policy") : null,
+        t("board.orch_project_policy"),
       ].filter(Boolean).join(" + ");
       orchestratorSectionHtml = `<div class="panel" style="margin-bottom:16px" data-collapse-key="board:orchestrator">
         <div class="pane-header-bar">
           <h2 class="section-heading">
-            <span>Metaswarm Master Orchestrator</span>
-            <span class="pill ${o.enabled ? "pill-ready" : ""}">${o.enabled ? esc(o.mode || "enabled") : "Standby (Multi-User)"}</span>
-            <span class="pill ${cbTripped ? "pill-danger" : "pill-ready"}">${cbTripped ? "⚠ Circuit Breaker Tripped" : "Circuit Breaker OK"}</span>
+            <span>${esc(t("board.master_orchestrator"))}</span>
+            <span class="pill ${o.enabled ? "pill-ready" : ""}">${o.enabled ? esc(o.mode || t("board.enabled")) : esc(t("board.orch_standby"))}</span>
+            <span class="pill ${cbTripped ? "pill-danger" : "pill-ready"}">${cbTripped ? `⚠ ${esc(t("board.cb_tripped"))}` : esc(t("board.cb_ok"))}</span>
           </h2>
-          ${RUNTIME.orchestrator_api ? '<button type="button" class="btn btn-sm" id="refreshOrchestratorBtn" style="margin-left:auto">↻ Refresh</button>' : ""}
+          ${RUNTIME.orchestrator_api ? `<button type="button" class="btn btn-sm" id="refreshOrchestratorBtn" style="margin-left:auto">↻ ${esc(t("common.refresh"))}</button>` : ""}
         </div>
         <div class="orchestrator-kv-grid">
-          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Effective Ceiling</div><div><strong>${esc(ceilingLabel)}</strong></div></div>
-          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Leader / Root Human</div><div><code>@${esc(pol.root_human_handle || ident.handle)}</code> · ${esc(pol.leader_type || "human")}</div></div>
-          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Escalation Target</div><div><code>${esc(pol.escalation_target || "owner_inbox")}</code> (max depth ${esc(String(pol.max_escalation_depth != null ? pol.max_escalation_depth : 3))})</div></div>
-          <div class="orchestrator-kv-cell"><div class="meta-cell-label">Pending Escalations</div><div><strong>${esc(String(pendingEsc.length || o.pending_inbox_count || 0))}</strong></div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">${esc(t("board.orch_effective_ceiling"))}</div><div><strong>${esc(ceilingLabel)}</strong></div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">${esc(t("board.orch_leader"))}</div><div><code>@${esc(pol.root_human_handle || ident.handle)}</code> · ${esc(pol.leader_type || "human")}</div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">${esc(t("board.orch_escalation_target"))}</div><div><code>${esc(pol.escalation_target || "owner_inbox")}</code> (${esc(t("board.orch_max_depth", { depth: pol.max_escalation_depth != null ? pol.max_escalation_depth : 3 }))})</div></div>
+          <div class="orchestrator-kv-cell"><div class="meta-cell-label">${esc(t("board.orch_pending_escalations"))}</div><div><strong>${esc(String(pendingEsc.length || o.pending_inbox_count || 0))}</strong></div></div>
         </div>
-        ${cbReasons.length ? `<div style="font-size:12px;color:var(--danger);margin-bottom:8px">Circuit-Breaker Reasons: ${cbReasons.map((r) => esc(r)).join("; ")}</div>` : ""}
+        ${cbReasons.length ? `<div style="font-size:12px;color:var(--danger);margin-bottom:8px">${esc(t("board.cb_reasons_prefix"))} ${cbReasons.map((r) => esc(r)).join("; ")}</div>` : ""}
         ${
           pendingEsc.length
             ? `<div style="margin-bottom:8px">
-                <strong style="font-size:12.5px">Pending escalate_and_wait (${pendingEsc.length})</strong>
+                <strong style="font-size:12.5px">${esc(t("board.orch_pending_wait", { count: pendingEsc.length }))}</strong>
                 <div class="list-stack" style="margin-top:4px">
                   ${pendingEsc
                     .slice(0, 6)
-                    .map((pe) => `<div class="list-row" style="cursor:default"><div><strong>${esc(pe.action || pe.id || "escalation")}</strong> — ${esc(pe.reason || pe.summary || JSON.stringify(pe))}</div><span class="pill pill-held">Waiting</span></div>`)
+                    .map((pe) => `<div class="list-row" style="cursor:default"><div><strong>${esc(pe.action || pe.id || "escalation")}</strong> — ${esc(pe.reason || pe.summary || JSON.stringify(pe))}</div><span class="pill pill-held">${esc(t("board.waiting"))}</span></div>`)
                     .join("")}
                 </div>
               </div>`
@@ -8620,7 +8950,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 ${
                   adjudications.length
                     ? `<div>
-                        <strong style="font-size:12.5px">Recent Adjudications (${adjudications.length})</strong>
+                        <strong style="font-size:12.5px">${esc(t("board.orch_recent_adj", { count: adjudications.length }))}</strong>
                         <div class="list-stack" style="margin-top:4px">
                           ${adjudications
                             .slice(0, 4)
@@ -8633,7 +8963,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 ${
                   skepticAudits.length
                     ? `<div>
-                        <strong style="font-size:12.5px">Recent Skeptic Checks (${skepticAudits.length})</strong>
+                        <strong style="font-size:12.5px">${esc(t("board.orch_recent_skeptic", { count: skepticAudits.length }))}</strong>
                         <div class="list-stack" style="margin-top:4px">
                           ${skepticAudits
                             .slice(0, 4)
@@ -8644,7 +8974,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     : ""
                 }
               </div>`
-            : '<div style="font-size:12px;color:var(--text-muted)">No recent adjudications or skeptic audits recorded.</div>'
+            : `<div style="font-size:12px;color:var(--text-muted)">${esc(t("board.orch_no_recent"))}</div>`
         }
       </div>`;
     }
@@ -8665,15 +8995,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const pendingBadgeCount = appRows.length ? pendingApps.length : Number(commMeta.pending_applications || 0);
       applicationsSectionHtml = `<div class="panel applications-queue-card" data-collapse-key="board:community_applications">
         <h2 class="section-heading">
-          <span>Community Applications Queue</span>
+          <span>${esc(t("board.applications"))}</span>
           <span class="toolbar-group">
-            <span class="pill ${pendingBadgeCount > 0 ? "pill-held" : ""}">${pendingBadgeCount} pending</span>
-            ${RUNTIME.applications_api ? '<button type="button" class="btn btn-sm" id="refreshApplicationsBtn">↻ Refresh</button>' : ""}
+            <span class="pill ${pendingBadgeCount > 0 ? "pill-held" : ""}">${esc(t("board.pending_count", { count: pendingBadgeCount }))}</span>
+            ${RUNTIME.applications_api ? `<button type="button" class="btn btn-sm" id="refreshApplicationsBtn">↻ ${esc(t("common.refresh"))}</button>` : ""}
           </span>
         </h2>
         ${
           state.boardApplicationsLoading && !appRows.length
-            ? '<div style="font-size:12.5px;color:var(--text-secondary)">Loading contributor applications…</div>'
+            ? `<div style="font-size:12.5px;color:var(--text-secondary)">${esc(t("board.apps_loading"))}</div>`
             : state.boardApplicationsError
             ? `<div style="font-size:12.5px;color:var(--danger)">${esc(state.boardApplicationsError)}</div>`
             : appRows.length
@@ -8687,18 +9017,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                         <div class="list-row-title">
                           <strong>@${esc(app.github_handle || "applicant")}</strong>
                           <span class="pill pill-mono">${esc(app.role_requested || "contributor")}</span>
-                          <span class="pill ${st === "pending" ? "pill-held" : st === "accepted" ? "pill-ready" : "pill-danger"}">${esc(st)}</span>
+                          <span class="pill ${st === "pending" ? "pill-held" : st === "accepted" ? "pill-ready" : "pill-danger"}">${esc(statusLabel(st))}</span>
                           ${app.ssh_pop_verified ? '<span class="pill pill-ready">SSH PoP ✓</span>' : ""}
-                          ${warnCount ? `<span class="pill pill-danger">⚠ ${warnCount} warning${warnCount === 1 ? "" : "s"}</span>` : ""}
+                          ${warnCount ? `<span class="pill pill-danger">⚠ ${esc(t("board.warnings_count", { count: warnCount }))}</span>` : ""}
                         </div>
-                        <div class="list-row-meta">${esc(app.hardware || "No hardware listed")} · ${esc(app.submitted_at || "")}</div>
+                        <div class="list-row-meta">${esc(app.hardware || t("board.no_hardware_listed"))} · ${esc(app.submitted_at || "")}</div>
                       </div>
-                      <span class="pill">Inspect →</span>
+                      <span class="pill">${esc(t("board.inspect_arrow"))}</span>
                     </button>`;
                   })
                   .join("")}
               </div>`
-            : '<div class="empty-state">No contributor applications yet.</div>'
+            : `<div class="empty-state">${esc(t("board.no_applications"))}</div>`
         }
       </div>`;
     }
@@ -8725,23 +9055,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       <div class="panel" style="margin-bottom:16px">
         <h2 class="section-heading">
-          <span>Active Sessions &amp; Presence Roster</span>
+          <span>${esc(t("board.active_sessions_roster"))}</span>
           <span class="pill ${filteredPres.length ? "pill-claimed" : completed.length ? "pill-ready" : ""}">
-            ${filteredPres.length ? `${filteredPres.length} active` : completed.length ? "✓ All sessions finished" : "0 active"}
+            ${filteredPres.length ? esc(t("board.active_count", { count: filteredPres.length })) : completed.length ? `✓ ${esc(t("board.all_sessions_finished_badge"))}` : esc(t("board.active_count", { count: 0 }))}
           </span>
         </h2>
         <div class="board-table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Agent</th>
-                <th>Role</th>
-                <th>IDE / Tool</th>
-                <th>User @ Host</th>
-                <th>Card</th>
-                <th>Owned Paths</th>
-                <th>Worktree / Branch</th>
-                <th>Last Seen</th>
+                <th>${esc(t("board.col_agent"))}</th>
+                <th>${esc(t("trust.col_role"))}</th>
+                <th>${esc(t("board.col_tool"))}</th>
+                <th>${esc(t("board.col_user_host"))}</th>
+                <th>${esc(t("common.card"))}</th>
+                <th>${esc(t("board.col_owned_paths"))}</th>
+                <th>${esc(t("board.col_worktree"))}</th>
+                <th>${esc(t("trust.col_last_seen"))}</th>
               </tr>
             </thead>
             <tbody>${rosterRows}</tbody>
@@ -8756,16 +9086,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <h2 class="section-heading">
             <span>${
               viewingSearch
-                ? `Search Results: “${esc(state.boardSearchQuery)}”`
+                ? esc(t("board.search_results_heading", { query: state.boardSearchQuery }))
                 : viewingArchive
-                ? `Archived Board: ${esc(state.boardArchiveSelected)}`
-                : "Main Agent Stream"
+                ? esc(t("board.archived_board_heading", { id: state.boardArchiveSelected }))
+                : esc(t("board.main_stream"))
             }</span>
             <span class="toolbar-group">
-              <label class="checkbox-label" title="Hide human-only messages">
-                <input type="checkbox" id="boardAgentOnlyChk" ${state.boardAgentOnly ? "checked" : ""}> Agent-only
+              <label class="checkbox-label" title="${esc(t("board.agent_only_title"))}">
+                <input type="checkbox" id="boardAgentOnlyChk" ${state.boardAgentOnly ? "checked" : ""}> ${esc(t("board.agent_only"))}
               </label>
-              <span class="pill">${filteredMsgs.length} of ${msgs.length}</span>
+              <span class="pill">${esc(t("board.shown_of_total", { shown: filteredMsgs.length, total: msgs.length }))}</span>
             </span>
           </h2>
           ${
@@ -8773,9 +9103,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               ? `<div class="board-stream-controls">
                   ${
                     RUNTIME.board_search_api
-                      ? `<input id="boardStreamSearch" type="search" value="${esc(state.boardSearchQuery || "")}" placeholder="Search active + archived board messages…">
-                         <button type="button" id="boardStreamSearchBtn" class="btn btn-sm">Search</button>
-                         ${viewingSearch ? '<button type="button" id="boardStreamSearchClear" class="btn btn-sm">Clear</button>' : ""}`
+                      ? `<input id="boardStreamSearch" type="search" value="${esc(state.boardSearchQuery || "")}" placeholder="${esc(t("board.stream_search_placeholder"))}">
+                         <button type="button" id="boardStreamSearchBtn" class="btn btn-sm">${esc(t("common.search"))}</button>
+                         ${viewingSearch ? `<button type="button" id="boardStreamSearchClear" class="btn btn-sm">${esc(t("common.clear"))}</button>` : ""}`
                       : ""
                   }
                   ${archiveSelectHtml}
@@ -8804,8 +9134,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             filteredRes.length
               ? `<div class="panel" style="border-color:color-mix(in srgb, var(--purple) 45%, var(--border))">
                   <h2 class="section-heading">
-                    <span>Active Reservations</span>
-                    <span class="pill pill-prio">${filteredRes.length} active</span>
+                    <span>${esc(t("board.kpi_active_reservations"))}</span>
+                    <span class="pill pill-prio">${esc(t("board.active_count", { count: filteredRes.length }))}</span>
                   </h2>
                   <div class="board-res-list">${resCards}</div>
                 </div>`
@@ -8855,7 +9185,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (threadInput) threadInput.value = "";
         if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
         if (msgInput) msgInput.focus();
-        showToast(`Composing direct message to @${targetHandle}`, "ok");
+        showToast(t("board.composing_dm", { handle: targetHandle }), "ok");
       });
     });
 
@@ -8903,10 +9233,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           if (res.ok && Array.isArray(data.sentinels)) {
             SNAP.sentinels = data.sentinels;
             renderBoard();
-            showToast("Refreshed sentinel states.", "ok");
+            showToast(t("board.sentinels_refreshed"), "ok");
           }
         } catch (err) {
-          showToast("Could not refresh sentinels.", "error");
+          showToast(t("board.sentinels_refresh_failed"), "error");
         }
       });
     }
@@ -8915,7 +9245,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       try {
         const { res, data } = await apiPostJson(RUNTIME.sentinels_api, payload);
         if (!res.ok) {
-          showToast(data.message || data.error || "Sentinel update failed.", "error");
+          showToast(data.message || data.error || t("board.sentinel_update_failed"), "error");
           return;
         }
         if (Array.isArray(data.sentinels)) {
@@ -8926,7 +9256,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderBoard();
         showToast(okMsg, "ok");
       } catch (err) {
-        showToast("Could not reach sentinels endpoint.", "error");
+        showToast(t("board.sentinels_unreachable"), "error");
       }
     };
 
@@ -8935,7 +9265,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const slug = btn.dataset.sentinelSetReady;
         postSentinelAction(
           { action: "set", slug, status: "READY", ci_verified_green: true, by_agent: getLocalHandle() },
-          `Marked sentinel ${slug} READY.`
+          t("board.sentinel_marked_ready", { slug })
         );
       });
     });
@@ -8943,12 +9273,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.querySelectorAll("[data-sentinel-set-blocked]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const slug = btn.dataset.sentinelSetBlocked;
-        const reason = window.prompt(`Reason for marking sentinel ${slug} BLOCKED:`, "Marked BLOCKED via Dashboard");
+        const reason = window.prompt(t("board.sentinel_blocked_prompt", { slug }), t("board.sentinel_blocked_default"));
         if (reason === null) return;
-        const cleanReason = reason.trim() || "Marked BLOCKED via Dashboard";
+        const cleanReason = reason.trim() || t("board.sentinel_blocked_default");
         postSentinelAction(
           { action: "set", slug, status: "BLOCKED", error_summary: cleanReason, by_agent: getLocalHandle() },
-          `Marked sentinel ${slug} BLOCKED.`
+          t("board.sentinel_marked_blocked", { slug })
         );
       });
     });
@@ -8956,7 +9286,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.querySelectorAll("[data-sentinel-clear]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const slug = btn.dataset.sentinelClear;
-        postSentinelAction({ action: "clear", slug }, `Cleared sentinel ${slug}.`);
+        postSentinelAction({ action: "clear", slug }, t("board.sentinel_cleared", { slug }));
       });
     });
 
@@ -8969,10 +9299,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           if (res.ok && data.orchestrator) {
             SNAP.orchestrator = data.orchestrator;
             renderBoard();
-            showToast("Refreshed orchestrator status.", "ok");
+            showToast(t("board.orch_refreshed"), "ok");
           }
         } catch (err) {
-          showToast("Could not refresh orchestrator status.", "error");
+          showToast(t("board.orch_refresh_failed"), "error");
         }
       });
     }
@@ -9001,16 +9331,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || "Failed to approve message.", "error");
+            showToast(data.message || t("board.mod_approve_failed"), "error");
             return;
           }
           if (data.board) SNAP.board = data.board;
           rebuildSnapIndex(SNAP);
           updateHeader();
           renderBoard();
-          showToast("Approved and posted to board.", "ok");
+          showToast(t("board.mod_approved_toast"), "ok");
         } catch (err) {
-          showToast("Could not reach moderation endpoint.", "error");
+          showToast(t("board.mod_unreachable"), "error");
         }
       });
     });
@@ -9044,7 +9374,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || "Failed to edit & approve.", "error");
+            showToast(data.message || t("board.mod_edit_approve_failed"), "error");
             return;
           }
           state.editingModItemId = null;
@@ -9053,15 +9383,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           rebuildSnapIndex(SNAP);
           updateHeader();
           renderBoard();
-          showToast("Edited, approved, and posted to board.", "ok");
+          showToast(t("board.mod_edited_approved_toast"), "ok");
         } catch (err) {
-          showToast("Could not reach moderation endpoint.", "error");
+          showToast(t("board.mod_unreachable"), "error");
         }
       });
     });
     el.querySelectorAll("[data-mod-reject]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const reason = window.prompt("Optional rejection reason:") || "";
+        const reason = window.prompt(t("board.mod_reject_prompt")) || "";
         try {
           const { res, data } = await apiPostJson(RUNTIME.board_moderate_api, {
             action: "reject",
@@ -9070,16 +9400,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             by: getLocalHandle(),
           });
           if (!res.ok) {
-            showToast(data.message || "Failed to reject message.", "error");
+            showToast(data.message || t("board.mod_reject_failed"), "error");
             return;
           }
           if (data.board) SNAP.board = data.board;
           rebuildSnapIndex(SNAP);
           updateHeader();
           renderBoard();
-          showToast("Rejected moderated message.", "warn");
+          showToast(t("board.mod_rejected_toast"), "warn");
         } catch (err) {
-          showToast("Could not reach moderation endpoint.", "error");
+          showToast(t("board.mod_unreachable"), "error");
         }
       });
     });
@@ -9108,14 +9438,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           const res = await fetch(`${RUNTIME.board_archive_read_api}?id=${encodeURIComponent(chosen)}&limit=150`, { cache: "no-store" });
           const data = await res.json();
           if (!res.ok) {
-            showToast(data.message || "Could not load archive.", "error");
+            showToast(data.message || t("board.archive_load_failed"), "error");
             state.boardArchiveSelected = "";
             state.boardArchiveData = null;
           } else {
             state.boardArchiveData = data;
           }
         } catch (err) {
-          showToast("Could not reach board archive endpoint.", "error");
+          showToast(t("board.archive_unreachable"), "error");
         }
         renderBoard();
       });
@@ -9136,7 +9466,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const data = await res.json();
         state.boardSearchHits = Array.isArray(data.hits) ? data.hits : [];
       } catch (err) {
-        showToast("Board search failed.", "error");
+        showToast(t("board.search_failed"), "error");
         state.boardSearchHits = [];
       }
       renderBoard();
@@ -9210,7 +9540,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             message: text,
           });
           if (!res.ok) {
-            showToast(data.message || data.error || "Failed to post message.", "error");
+            showToast(data.message || data.error || t("board.post_failed"), "error");
             return;
           }
           if (data.board) {
@@ -9225,9 +9555,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           updateHeader();
           renderBoard();
           const modState = data.entry && data.entry.approval_state === "pending_moderation";
-          showToast(modState ? "Message queued for Leader moderation." : `Posted ${kindVal} message to ${toVal}.`, "ok");
+          showToast(modState ? t("board.queued_moderation") : t("board.posted_toast", { kind: kindVal, to: toVal }), "ok");
         } catch (err) {
-          showToast("Could not reach local EOS board endpoint.", "error");
+          showToast(t("board.endpoint_unreachable"), "error");
         }
       });
     }
@@ -9272,10 +9602,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       searchResultsHtml = `
         <div class="panel search-results-banner">
           <h2 class="section-heading">
-            <span>Search results for &ldquo;${esc(q)}&rdquo;</span>
+            <span>${esc(t("overview.search_results_for", { query: q }))}</span>
             <span class="toolbar-group">
-              <span class="pill">${totalHits ? totalHits + " top matches" : "0 matches"}</span>
-              <button type="button" class="btn btn-sm" data-kpi-jump="knowledge">All in Knowledge Graph</button>
+              <span class="pill">${totalHits ? esc(t("overview.top_matches_count", { count: totalHits })) : esc(t("overview.zero_matches"))}</span>
+              <button type="button" class="btn btn-sm" data-kpi-jump="knowledge">${esc(t("overview.all_in_kg"))}</button>
             </span>
           </h2>
           ${
@@ -9285,10 +9615,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     .map(
                       (e) => `<button type="button" class="list-row" data-jump-epic="${esc(e.id)}">
                         <div>
-                          <div class="list-row-title"><span class="pill pill-mono">epic</span> <span class="pill pill-mono">${esc(e.id)}</span> ${esc(e.title)}</div>
-                          <div class="list-row-meta">${esc(e.stream_title)} · ${esc(e.health)}</div>
+                          <div class="list-row-title"><span class="pill pill-mono">${esc(t("common.epic"))}</span> <span class="pill pill-mono">${esc(e.id)}</span> ${esc(e.title)}</div>
+                          <div class="list-row-meta">${esc(e.stream_title)} · ${esc(statusLabel(e.health))}</div>
                         </div>
-                        <span class="pill">Open Epic</span>
+                        <span class="pill">${esc(t("overview.open_epic"))}</span>
                       </button>`
                     )
                     .join("")}
@@ -9310,12 +9640,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                           <div class="list-row-title"><span class="pill pill-mono">${esc(d.id)}</span> ${esc(d.title)}</div>
                           <div class="list-row-meta">${esc(d.epic_id)}${d.date ? " · " + esc(d.date) : ""}</div>
                         </div>
-                        <span class="pill">Decision</span>
+                        <span class="pill">${esc(t("common.decision"))}</span>
                       </button>`
                     )
                     .join("")}
                 </div>`
-              : '<div class="empty-state">No epics, cards, or decisions matched your search.</div>'
+              : `<div class="empty-state">${esc(t("overview.search_no_matches"))}</div>`
           }
         </div>`;
     }
@@ -9349,35 +9679,35 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     });
     const blockedSentinelsCount = alertSentinels.filter((sn) => String(sn.status || "").toUpperCase() === "BLOCKED").length;
     const overviewSentinelPillHtml = alertSentinels.length
-      ? `<button type="button" class="overview-sentinel-alert ${blockedSentinelsCount > 0 ? "is-blocked" : ""}" data-kpi-jump="board" title="Open Board &amp; Swarms to inspect or update Overnight Sentinels">
+      ? `<button type="button" class="overview-sentinel-alert ${blockedSentinelsCount > 0 ? "is-blocked" : ""}" data-kpi-jump="board" title="${esc(t("overview.sentinel_pill_title"))}">
           <span>
-            <span class="pill ${blockedSentinelsCount > 0 ? "pill-sentinel-blocked" : "pill-sentinel-pending"}">${blockedSentinelsCount > 0 ? "SENTINEL BLOCKED" : "SENTINEL PENDING"}</span>
+            <span class="pill ${blockedSentinelsCount > 0 ? "pill-sentinel-blocked" : "pill-sentinel-pending"}">${blockedSentinelsCount > 0 ? esc(t("overview.sentinel_blocked")) : esc(t("overview.sentinel_pending"))}</span>
             <strong>${alertSentinels.map((s) => esc(s.slug)).join(", ")}</strong>
             ${alertSentinels[0] && (alertSentinels[0].error_summary || alertSentinels[0].notes) ? ` — ${esc(alertSentinels[0].error_summary || alertSentinels[0].notes)}` : ""}
           </span>
-          <span class="pill">Open Board &amp; Swarms →</span>
+          <span class="pill">${esc(t("overview.open_board_arrow"))}</span>
         </button>`
       : "";
 
     const postUpgradeNotice = SNAP.meta && SNAP.meta.post_upgrade_notice ? SNAP.meta.post_upgrade_notice : null;
     const postUpgradePillHtml = postUpgradeNotice
-      ? `<button type="button" class="overview-sentinel-alert" data-kpi-jump="audit" title="Run python3 eos/epic.py doctor to review post-upgrade hygiene items">
+      ? `<button type="button" class="overview-sentinel-alert" data-kpi-jump="audit" title="${esc(t("overview.post_upgrade_title"))}">
           <span>
-            <span class="pill pill-sentinel-pending">EOS UPGRADED · v${esc(postUpgradeNotice.installed_version || "")}</span>
-            <strong>${esc(postUpgradeNotice.actionable_count || 0)} post-upgrade hygiene item(s)</strong>
-            — run <code>python3 eos/epic.py doctor</code> (${esc((postUpgradeNotice.categories || []).slice(0, 4).join(", "))})
+            <span class="pill pill-sentinel-pending">${esc(t("overview.eos_upgraded_badge", { version: postUpgradeNotice.installed_version || "" }))}</span>
+            <strong>${esc(t("overview.post_upgrade_items", { count: postUpgradeNotice.actionable_count || 0 }))}</strong>
+            — <code>python3 eos/epic.py doctor</code> (${esc((postUpgradeNotice.categories || []).slice(0, 4).join(", "))})
           </span>
-          <span class="pill">Open Audit &amp; Rules →</span>
+          <span class="pill">${esc(t("overview.open_audit_arrow"))}</span>
         </button>`
       : "";
 
     const kpis = [
-      { label: "Streams", val: c.streams || 0, sub: `${c.epics || 0} epics · ${c.specs || 0} specs`, jump: "epics" },
-      { label: "Claimed (Locked)", val: c.claimed || 0, sub: `Active agent work · ${c.held || 0} held`, color: c.claimed ? "var(--claimed)" : "", jump: "kanban-status" },
-      { label: "Ready Now", val: c.ready_now || 0, sub: `${c.blocked || 0} blocked${openBugs.length ? ` · ${openBugs.length} open bug${openBugs.length === 1 ? "" : "s"}` : " · priority-ordered"}`, color: "var(--ok)", jump: "kanban-ready" },
-      { label: "Completed", val: c.done || 0, sub: `of ${c.cards || 0} total EOS cards${repoTelText ? " · " + repoTelText : ""}`, jump: "kanban-status" },
-      { label: "Awaiting & Inbox", val: (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0), sub: `${c.owner_inbox_pending || 0} pending inbox · ${c.overdue_ledger || 0} due ≤7d`, color: (c.awaiting_owner || c.owner_inbox_pending) ? "var(--warn)" : "", jump: "audit" },
-      { label: "Knowledge Graph", val: c.knowledge_nodes || 0, sub: `${c.knowledge_edges || 0} edges · ${c.stale_evidence || 0} stale`, color: c.stale_evidence ? "var(--danger)" : "", jump: "knowledge" },
+      { label: t("overview.streams"), val: c.streams || 0, sub: t("overview.kpi_streams_sub", { epics: c.epics || 0, specs: c.specs || 0 }), jump: "epics" },
+      { label: t("overview.kpi_claimed"), val: c.claimed || 0, sub: t("overview.kpi_claimed_sub", { held: c.held || 0 }), color: c.claimed ? "var(--claimed)" : "", jump: "kanban-status" },
+      { label: t("overview.kpi_ready_now"), val: c.ready_now || 0, sub: t("overview.kpi_blocked_sub", { blocked: c.blocked || 0 }) + (openBugs.length ? ` · ${t("overview.open_bugs_count", { count: openBugs.length })}` : ` · ${t("overview.priority_ordered")}`), color: "var(--ok)", jump: "kanban-ready" },
+      { label: t("overview.kpi_completed"), val: c.done || 0, sub: t("overview.kpi_completed_sub", { total: c.cards || 0 }) + (repoTelText ? " · " + repoTelText : ""), jump: "kanban-status" },
+      { label: t("overview.kpi_awaiting_inbox"), val: (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0), sub: t("overview.kpi_awaiting_sub", { inbox: c.owner_inbox_pending || 0, due: c.overdue_ledger || 0 }), color: (c.awaiting_owner || c.owner_inbox_pending) ? "var(--warn)" : "", jump: "audit" },
+      { label: t("tabs.knowledge"), val: c.knowledge_nodes || 0, sub: t("overview.kpi_kg_sub", { edges: c.knowledge_edges || 0, stale: c.stale_evidence || 0 }), color: c.stale_evidence ? "var(--danger)" : "", jump: "knowledge" },
     ];
 
     el.innerHTML = `
@@ -9402,10 +9732,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         openBugs.length
           ? `<div class="panel" style="border-color:var(--danger);margin-bottom:18px">
               <h2 class="section-heading">
-                <span>Open Bugs Requiring Triage</span>
+                <span>${esc(t("overview.open_bugs_heading"))}</span>
                 <span class="toolbar-group">
-                  <span class="pill pill-bug">${openBugs.length} open</span>
-                  <button type="button" class="btn btn-sm" data-kpi-jump="kanban-bugs">Filter Bugs in Kanban</button>
+                  <span class="pill pill-bug">${esc(t("overview.open_count_badge", { count: openBugs.length }))}</span>
+                  <button type="button" class="btn btn-sm" data-kpi-jump="kanban-bugs">${esc(t("overview.filter_bugs_kanban"))}</button>
                 </span>
               </h2>
               <div class="list-stack">
@@ -9415,7 +9745,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     (it) => `<button type="button" class="list-row" data-open-item="${esc(it.uid)}">
                       <div>
                         <div class="list-row-title">${bugBadgesHtml(it)} <span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
-                        <div class="list-row-meta">${esc(it.epic_id)} · ${esc(statusLabel(it.effective_status))}${it.claimed ? " · Claimed by " + esc(it.claimed_by) : ""}</div>
+                        <div class="list-row-meta">${esc(it.epic_id)} · ${esc(statusLabel(it.effective_status))}${it.claimed ? " · " + esc(t("overview.claimed_by_inline", { actor: it.claimed_by })) : ""}</div>
                       </div>
                       <span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>
                     </button>`
@@ -9430,7 +9760,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         claimedItems.length
           ? `<div class="panel" style="border-color:var(--claimed);margin-bottom:18px">
               <h2 class="section-heading">
-                <span><span class="pulse-dot"></span> Actively Claimed by Agents (Locked Mid-Flight)</span>
+                <span><span class="pulse-dot"></span> ${esc(t("overview.actively_claimed_heading"))}</span>
                 <span class="pill pill-claimed">${claimedItems.length}</span>
               </h2>
               <div class="list-stack">
@@ -9440,9 +9770,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     (it) => `<button type="button" class="list-row" style="border-color:color-mix(in srgb, var(--claimed) 45%, var(--border))" data-open-item="${esc(it.uid)}">
                       <div>
                         <div class="list-row-title">${bugBadgesHtml(it)} <span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
-                        <div class="list-row-meta">${esc(it.epic_id)} · Claimed by <strong>${esc(it.claimed_by)}</strong> · Click to add follow-on or queue inbox note</div>
+                        <div class="list-row-meta">${esc(it.epic_id)} · ${esc(t("overview.claimed_by_inline", { actor: it.claimed_by }))} · ${esc(t("overview.click_follow_on_hint"))}</div>
                       </div>
-                      <span class="pill pill-claimed">Claimed</span>
+                      <span class="pill pill-claimed">${esc(t("status.claimed"))}</span>
                     </button>`
                   )
                   .join("")}
@@ -9460,10 +9790,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           if (!pres.length && !msgs.length && !res.length) return "";
           return `<div class="panel" style="border-color:color-mix(in srgb, var(--accent) 55%, var(--border));margin-bottom:18px">
               <h2 class="section-heading">
-                <span>Cross-Session Presence &amp; Message Board</span>
+                <span>${esc(t("overview.presence_board_heading"))}</span>
                 <span class="toolbar-group">
-                  <span class="pill">${pres.length} active · ${res.length} lock${res.length === 1 ? "" : "s"} · ${msgs.length} msg${msgs.length === 1 ? "" : "s"}</span>
-                  <button type="button" class="btn btn-sm" data-kpi-jump="board">Open Board &amp; Swarms →</button>
+                  <span class="pill">${esc(t("overview.presence_summary", { active: pres.length, locks: res.length, msgs: msgs.length }))}</span>
+                  <button type="button" class="btn btn-sm" data-kpi-jump="board">${esc(t("overview.open_board_arrow"))}</button>
                 </span>
               </h2>
               ${
@@ -9492,7 +9822,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                           (m) => `<div class="list-row" style="cursor:default">
                             <div>
                               <div class="list-row-title"><span class="pill pill-kind-${esc(m.kind || "note")}">${esc(m.kind || "note")}</span> <span class="pill pill-mono">${esc(m.from_agent)} → ${esc(m.to)}</span> ${esc(m.message)}</div>
-                              <div class="list-row-meta">${esc(m.ts)}${m.card ? " · " + esc(m.card) : ""}${m.from_host ? " · " + esc(m.from_host) : ""}${m.reply_to ? " · reply" : ""}</div>
+                              <div class="list-row-meta">${esc(m.ts)}${m.card ? " · " + esc(m.card) : ""}${m.from_host ? " · " + esc(m.from_host) : ""}${m.reply_to ? " · " + esc(t("overview.reply_tag")) : ""}</div>
                             </div>
                           </div>`
                         )
@@ -9507,8 +9837,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${
         activeRadarEpics.length
           ? `<h2 class="section-heading">
-              <span>Active Epics Radar</span>
-              <button type="button" class="btn btn-sm" data-kpi-jump="epics">All ${c.epics || 0} Epics</button>
+              <span>${esc(t("overview.active_epics"))}</span>
+              <button type="button" class="btn btn-sm" data-kpi-jump="epics">${esc(t("overview.all_epics_btn", { count: c.epics || 0 }))}</button>
             </h2>
             <div class="radar-grid">
               ${activeRadarEpics
@@ -9522,19 +9852,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     <div class="radar-card-head">
                       <span class="k-card-meta">
                         <span class="pill pill-mono">${esc(e.id)}</span>
-                        ${hasClaimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${st.in_progress} active</span>` : `<span class="pill ${pillClass(e.health)}">${esc(e.health)}</span>`}
-                        ${st.open_bugs ? `<span class="pill pill-bug">${st.open_bugs} bug${st.open_bugs === 1 ? "" : "s"}</span>` : ""}
+                        ${hasClaimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("board.active_count", { count: st.in_progress }))}</span>` : `<span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>`}
+                        ${st.open_bugs ? `<span class="pill pill-bug">${esc(t("overview.bugs_count", { count: st.open_bugs }))}</span>` : ""}
                       </span>
                       <span style="font-size:11.5px;font-weight:700;color:var(--text-secondary)">${done}/${tot} (${pct}%)</span>
                     </div>
                     <div class="radar-card-title">${esc(e.title)}</div>
                     <div class="progress-bar" style="margin-top:0"><div class="progress-fill" style="width:${pct}%"></div></div>
                     <div class="radar-card-actions">
-                      <span style="font-size:11px;color:var(--text-muted)">${st.ready || 0} ready${formatTimestamp(e.updated_at) ? " · " + esc(formatTimestamp(e.updated_at)) : ""}</span>
+                      <span style="font-size:11px;color:var(--text-muted)">${esc(t("overview.ready_count", { count: st.ready || 0 }))}${formatTimestamp(e.updated_at) ? " · " + esc(formatTimestamp(e.updated_at)) : ""}</span>
                       <span style="display:flex;gap:5px">
-                        <button type="button" class="btn btn-sm" data-jump-epic="${esc(e.id)}">Specs</button>
+                        <button type="button" class="btn btn-sm" data-jump-epic="${esc(e.id)}">${esc(t("overview.btn_specs"))}</button>
                         <button type="button" class="btn btn-sm" data-jump-dag="${esc(e.id)}">DAG</button>
-                        <button type="button" class="btn btn-sm" data-jump-kanban-epic="${esc(e.id)}">Board</button>
+                        <button type="button" class="btn btn-sm" data-jump-kanban-epic="${esc(e.id)}">${esc(t("overview.btn_board"))}</button>
                       </span>
                     </div>
                   </div>`;
@@ -9547,17 +9877,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${
         pendingInbox.length
           ? `<div class="panel" style="border-color:var(--warn);margin-bottom:18px">
-              <h2 class="section-heading">Pending Owner Inbox Directives (Queued for Agents) <span class="pill pill-held">${pendingInbox.length}</span></h2>
+              <h2 class="section-heading">${esc(t("overview.pending_inbox_heading"))} <span class="pill pill-held">${pendingInbox.length}</span></h2>
               <div class="list-stack">
                 ${pendingInbox
                   .slice(0, 8)
                   .map(
-                    (e) => `<div class="list-row" data-open-owner-inbox="${esc(e.epic_id)}|${esc(e.id)}" title="Click to read full directive in side tray">
+                    (e) => `<div class="list-row" data-open-owner-inbox="${esc(e.epic_id)}|${esc(e.id)}" title="${esc(t("overview.open_directive_title"))}">
                       <div>
                         <div class="list-row-title"><span class="pill pill-mono">${esc(e.id)}</span> <span class="pill">${esc(e.kind)}</span> ${esc(e.epic_id)}${e.card ? "/" + esc(e.card) : ""}</div>
                         <div class="list-row-meta">${esc(e.message)} · ${esc(e.created)}</div>
                       </div>
-                      ${RUNTIME.writable ? `<button type="button" class="btn btn-sm" data-ack-inbox="${esc(e.epic_id)}|${esc(e.id)}">Ack</button>` : '<span class="pill pill-held">Pending</span>'}
+                      ${RUNTIME.writable ? `<button type="button" class="btn btn-sm" data-ack-inbox="${esc(e.epic_id)}|${esc(e.id)}">${esc(t("overview.ack_btn"))}</button>` : `<span class="pill pill-held">${esc(t("status.pending"))}</span>`}
                     </div>`
                   )
                   .join("")}
@@ -9566,7 +9896,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           : ""
       }
 
-      <h2 class="section-heading">Streams (${streams.length})</h2>
+      <h2 class="section-heading">${esc(t("overview.streams"))} (${streams.length})</h2>
       <div class="stream-grid">
         ${streams
           .map(
@@ -9577,8 +9907,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>
           <div class="k-card-meta">
             <span class="pill pill-mono">${esc(s.category)}</span>
-            ${s.private ? '<span class="pill pill-private">Private</span>' : ""}
-            ${s.source_missing ? '<span class="pill pill-danger">Missing source</span>' : ""}
+            ${s.private ? `<span class="pill pill-private">${esc(t("common.private"))}</span>` : ""}
+            ${s.source_missing ? `<span class="pill pill-danger">${esc(t("overview.missing_source"))}</span>` : ""}
           </div>
           ${s.description ? `<p class="stream-tile-desc">${esc(s.description)}</p>` : ""}
         </button>`
@@ -9588,7 +9918,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       <div class="overview-columns">
         <div class="panel">
-          <h2 class="section-heading">Ready Now <span class="pill pill-ready">${readyItems.length}</span></h2>
+          <h2 class="section-heading">${esc(t("overview.kpi_ready_now"))} <span class="pill pill-ready">${readyItems.length}</span></h2>
           <div class="list-stack">
             ${
               readyItems.length
@@ -9604,17 +9934,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   </div>
                   <div class="list-row-meta">${esc(it.epic_id)} · ${esc(it.stream_title)}${it.stage ? " · " + esc(it.stage) : ""}</div>
                 </div>
-                <span class="pill pill-ready">Ready</span>
+                <span class="pill pill-ready">${esc(t("status.ready"))}</span>
               </button>`
                     )
                     .join("")
-                : '<div class="empty-state">No ready cards right now.</div>'
+                : `<div class="empty-state">${esc(t("overview.no_ready_cards"))}</div>`
             }
           </div>
         </div>
 
         <div class="panel">
-          <h2 class="section-heading">Awaiting Owner &amp; Follow-Ups <span class="pill">${awaiting.length + overdue.length}</span></h2>
+          <h2 class="section-heading">${esc(t("overview.awaiting_followups_heading"))} <span class="pill">${awaiting.length + overdue.length}</span></h2>
           <div class="list-stack">
             ${
               awaiting.length || overdue.length
@@ -9623,28 +9953,28 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       (a) => `<button type="button" class="list-row" data-open-item="${esc(a.uid)}">
                         <div>
                           <div class="list-row-title"><span class="pill pill-mono">${esc(a.id)}</span> ${esc(a.title)}</div>
-                          <div class="list-row-meta">Awaiting ${esc(a.awaiting)}${a.question ? ": " + esc(a.question) : ""}</div>
+                          <div class="list-row-meta">${esc(t("overview.awaiting_prefix", { who: a.awaiting }))}${a.question ? ": " + esc(a.question) : ""}</div>
                         </div>
-                        <span class="pill pill-deferred">Awaiting</span>
+                        <span class="pill pill-deferred">${esc(t("status.awaiting"))}</span>
                       </button>`
                     ),
                     ...overdue.slice(0, 6).map(
                       (o) => `<button type="button" class="list-row" data-open-item="${esc(o.uid)}">
                         <div>
                           <div class="list-row-title"><span class="pill pill-mono">${esc(o.id)}</span> ${esc(o.title)}</div>
-                          <div class="list-row-meta">${esc(o.org || o.epic_id)} · Due ${esc(o.next_due)}</div>
+                          <div class="list-row-meta">${esc(o.org || o.epic_id)} · ${esc(t("overview.due_prefix"))} ${esc(o.next_due)}</div>
                         </div>
-                        <span class="pill ${o.overdue ? "pill-danger" : "pill-deferred"}">${o.overdue ? "Overdue" : "Due Soon"}</span>
+                        <span class="pill ${o.overdue ? "pill-danger" : "pill-deferred"}">${o.overdue ? esc(t("modules.ops.kpi_overdue")) : esc(t("modules.ops.due_soon"))}</span>
                       </button>`
                     ),
                   ].join("")
-                : '<div class="empty-state">Nothing awaiting owner or due in the next 7 days.</div>'
+                : `<div class="empty-state">${esc(t("overview.nothing_awaiting"))}</div>`
             }
           </div>
         </div>
 
         <div class="panel">
-          <h2 class="section-heading">Recent Decisions <span class="pill">${(SNAP.decisions || []).length}</span></h2>
+          <h2 class="section-heading">${esc(t("overview.recent_decisions_heading"))} <span class="pill">${(SNAP.decisions || []).length}</span></h2>
           <div class="list-stack">
             ${
               recentDecisions.length
@@ -9653,12 +9983,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       (d) => `<button type="button" class="list-row" data-open-decision="${esc(d.uid)}">
                 <div>
                   <div class="list-row-title"><span class="pill pill-mono">${esc(d.id)}</span> ${esc(d.title)}</div>
-                  <div class="list-row-meta">${esc(d.epic_id)}${d.date ? " · " + esc(d.date) : ""}${d.standing ? " · Standing" : ""}</div>
+                  <div class="list-row-meta">${esc(d.epic_id)}${d.date ? " · " + esc(d.date) : ""}${d.standing ? " · " + esc(t("common.standing")) : ""}</div>
                 </div>
               </button>`
                     )
                     .join("")
-                : '<div class="empty-state">No recorded decisions yet.</div>'
+                : `<div class="empty-state">${esc(t("overview.no_decisions"))}</div>`
             }
           </div>
         </div>
@@ -9682,7 +10012,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const options = opts || {};
     const disablePriorityDrag = Boolean(options.disablePriorityDrag);
     const tags = (it.tags || []).slice(0, 3);
-    const crmMeta = [it.org, it.contact, it.pipeline_stage, it.next_due ? `Due ${it.next_due}` : ""].filter(Boolean);
+    const crmMeta = [it.org, it.contact, it.pipeline_stage, it.next_due ? `${t("overview.due_prefix")} ${it.next_due}` : ""].filter(Boolean);
     const cardClasses = ["k-card"];
     if (it.claimed) cardClasses.push("is-claimed");
     else if (it.hold) cardClasses.push("is-held");
@@ -9690,7 +10020,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const isDraggableCard = RUNTIME.writable && it.item_kind === "card" && (it.claimed || ["todo", "deferred", "blocked"].includes(it.status));
     const canDrag = !disablePriorityDrag && isDraggableCard;
     const dragDisabledHint = disablePriorityDrag && RUNTIME.writable && it.item_kind === "card"
-      ? "Priority drag disabled in virtual Recently Added lane — drag inside an epic/stream column"
+      ? t("kanban.drag_disabled_virtual")
       : "";
     const cardUid = it.uid || `${it.epic_id || ""}/${it.id || ""}`;
     const hasPriorityTie = Boolean(priorityTieSet && priorityTieSet.has(cardUid));
@@ -9698,15 +10028,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const liveness = it.claimed ? evaluateCardClaimLiveness(it) : { stalled: false, longLock: false, reason: "" };
 
     const quickActions = it.item_kind === "card" && RUNTIME.writable
-      ? `<div class="k-card-actions" aria-label="Quick card actions">
+      ? `<div class="k-card-actions" aria-label="${esc(t("kanban.quick_actions_aria"))}">
           ${
             it.claimed
               ? `${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="message_agent" data-card-uid="${esc(cardUid)}">💬 @${esc(it.claimed_by || "agent")}</button>` : ""}`
-              : `${RUNTIME.card_edit_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="edit" data-card-uid="${esc(cardUid)}">✏️ Edit</button>` : ""}`
+              : `${RUNTIME.card_edit_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="edit" data-card-uid="${esc(cardUid)}">✏️ ${esc(t("common.edit"))}</button>` : ""}`
           }
-          ${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="discuss_board" data-card-uid="${esc(cardUid)}">💬 Discuss</button>` : ""}
-          ${RUNTIME.card_comment_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="comment" data-card-uid="${esc(cardUid)}">📝 Comment</button>` : ""}
-          ${it.claimed && liveness.stalled && RUNTIME.card_reclaim_api ? `<button type="button" class="k-card-qbtn" style="color:var(--danger);border-color:var(--danger)" data-reclaim-card="${esc(cardUid)}">Reclaim</button>` : ""}
+          ${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="discuss_board" data-card-uid="${esc(cardUid)}">💬 ${esc(t("kanban.discuss_btn"))}</button>` : ""}
+          ${RUNTIME.card_comment_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="comment" data-card-uid="${esc(cardUid)}">📝 ${esc(t("kanban.comment_btn"))}</button>` : ""}
+          ${it.claimed && liveness.stalled && RUNTIME.card_reclaim_api ? `<button type="button" class="k-card-qbtn" style="color:var(--danger);border-color:var(--danger)" data-reclaim-card="${esc(cardUid)}">${esc(t("kanban.reclaim_btn"))}</button>` : ""}
         </div>`
       : "";
 
@@ -9724,25 +10054,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <span class="pill pill-mono" title="${esc(it.id)}">${esc(it.id)}</span>
           ${bugBadgesHtml(it)}
           ${it.priority != null ? `<span class="pill pill-prio">P${esc(it.priority)}</span>` : ""}
-          ${hasPriorityTie ? `<span class="pill pill-held" data-priority-tie="1" title="Priority tie: another open todo card in ${esc(it.epic_id)} also shares P${esc(it.priority)}">⚠ Tie P${esc(it.priority)}</span>` : ""}
-          ${liveness.stalled ? `<span class="pill stalled-badge" title="${esc(liveness.reason)}">⚠ ${liveness.longLock ? "Long-Lock" : "Stalled"}</span>` : ""}
+          ${hasPriorityTie ? `<span class="pill pill-held" data-priority-tie="1" title="${esc(t("kanban.priority_tie_title", { epic: it.epic_id, priority: it.priority }))}">⚠ ${esc(t("kanban.tie_badge", { priority: it.priority }))}</span>` : ""}
+          ${liveness.stalled ? `<span class="pill stalled-badge" title="${esc(liveness.reason)}">⚠ ${esc(liveness.longLock ? t("kanban.long_lock_badge") : t("kanban.stalled_badge"))}</span>` : ""}
         </span>
         ${
           it.claimed
-            ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> Claimed</span>`
+            ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))}</span>`
             : `<span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>`
         }
       </div>
       <div class="k-card-title">${esc(it.title)}</div>
-      ${it.claimed ? `<div style="font-size:11.5px;color:var(--claimed);font-weight:600;margin-bottom:5px">Locked by ${esc(it.claimed_by)} · Message @agent or add follow-on</div>` : ""}
+      ${it.claimed ? `<div style="font-size:11.5px;color:var(--claimed);font-weight:600;margin-bottom:5px">${esc(t("kanban.locked_by_hint", { actor: it.claimed_by }))}</div>` : ""}
       ${it.excerpt ? `<p class="k-card-excerpt">${esc(it.excerpt)}</p>` : ""}
       <div class="k-card-meta">
         ${it.epic_id ? `<span class="pill pill-mono" title="${esc(it.epic_id)}">${esc(it.epic_id)}</span>` : ""}
-        ${it.hold ? '<span class="pill pill-held">Held</span>' : ""}
-        ${it.stale_evidence ? '<span class="pill pill-danger">Stale</span>' : ""}
-        ${it.awaiting ? `<span class="pill pill-deferred" title="Awaiting ${esc(it.awaiting)}">Awaiting ${esc(it.awaiting)}</span>` : ""}
-        ${it.depends_on && it.depends_on.length ? `<span class="pill">Deps: ${it.depends_on.length}</span>` : ""}
-        ${commentCount > 0 ? `<span class="pill" title="${commentCount} comment(s)">📝 ${commentCount}</span>` : ""}
+        ${it.hold ? `<span class="pill pill-held">${esc(t("status.held"))}</span>` : ""}
+        ${it.stale_evidence ? `<span class="pill pill-danger">${esc(t("kanban.stale_badge"))}</span>` : ""}
+        ${it.awaiting ? `<span class="pill pill-deferred" title="${esc(t("overview.awaiting_prefix", { who: it.awaiting }))}">${esc(t("overview.awaiting_prefix", { who: it.awaiting }))}</span>` : ""}
+        ${it.depends_on && it.depends_on.length ? `<span class="pill">${esc(t("kanban.deps_count", { count: it.depends_on.length }))}</span>` : ""}
+        ${commentCount > 0 ? `<span class="pill" title="${esc(t("kanban.comments_count_title", { count: commentCount }))}">📝 ${commentCount}</span>` : ""}
         ${crmMeta.slice(0, 2).map((m) => `<span class="pill" title="${esc(m)}">${esc(m)}</span>`).join("")}
         ${tags.map((t) => `<span class="pill" title="#${esc(t)}">#${esc(t)}</span>`).join("")}
       </div>
@@ -9779,7 +10109,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }).length;
     return {
       key: "virtual:recently_added",
-      title: "Recently Added",
+      title: t("kanban.recently_added"),
       color: "#0ea5e9",
       isVirtual: true,
       defaultLimit: Math.min(25, Math.max(20, recent7dCount)),
@@ -9799,13 +10129,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (!cardEl) return;
       if (cardEl.dataset.dragDisabled === "1" || (cardEl.closest && cardEl.closest('[data-virtual-col="1"]'))) {
         ev.preventDefault();
-        showToast("Priority drag disabled in virtual Recently Added lane — drag inside an epic/stream column.", "warn");
+        showToast(t("kanban.drag_disabled_virtual"), "warn");
         return;
       }
       if (cardEl.dataset.cardClaimed === "1") {
         ev.preventDefault();
         showToast(
-          `No — ${cardEl.dataset.cardId} is claimed and being worked on by ${cardEl.dataset.cardClaimedBy}. Open it to message @${cardEl.dataset.cardClaimedBy} or add a Follow-On Task.`,
+          t("kanban.drag_claimed_blocked", { id: cardEl.dataset.cardId, actor: cardEl.dataset.cardClaimedBy }),
           "warn"
         );
         return;
@@ -9850,7 +10180,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       cardEl.classList.remove("drag-over");
       if (!draggedUid || cardEl.dataset.cardUid === draggedUid) return;
       if (cardEl.dataset.cardEpic !== draggedEpic) {
-        showToast("Drag cards within the same epic to change their `epic.py ready` priority order.", "warn");
+        showToast(t("kanban.drag_same_epic_only"), "warn");
         return;
       }
       const colBody = cardEl.closest(".kanban-col-body");
@@ -10066,8 +10396,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const showKanbanHighest = Boolean(highestKanbanEpicId && highestKanbanEpicId !== "all" && highestKanbanEpicId !== latestKanbanEpicId);
     const kQuickBtnHtml = latestKanbanEpicId && latestKanbanEpicId !== "all"
       ? (presentKanban.mode === "active"
-          ? `<button type="button" class="btn btn-sm is-active-epic" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="${esc(kTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active Epic</button>`
-          : `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="${esc(kTooltip)}">Recent Epic</button>`)
+          ? `<button type="button" class="btn btn-sm is-active-epic" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="${esc(kTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> ${esc(t("progress_map.active_epic"))}</button>`
+          : `<button type="button" class="btn btn-sm" id="kQuickLatest" aria-pressed="${state.kanbanEpic === latestKanbanEpicId}" title="${esc(kTooltip)}">${esc(t("progress_map.recent_epic"))}</button>`)
       : "";
     const priorityTieSet = findPriorityTies(allItems);
     const allTags = Array.from(new Set(allItems.flatMap((i) => i.tags || []))).sort();
@@ -10131,21 +10461,22 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
     } else {
       const statusDefs = [
-        { key: "claimed", title: "Claimed (Locked)", color: "#06b6d4" },
-        { key: "ready", title: "Ready Now", color: "#059669" },
-        { key: "held", title: "On Hold", color: "#f59e0b" },
-        { key: "waiting_deps", title: "Waiting on Deps", color: "#64748b" },
-        { key: "blocked", title: "Blocked", color: "#dc2626" },
-        { key: "deferred", title: "Deferred / Ideas", color: "#d97706" },
-        { key: "active", title: "Notes / Watchlist", color: "#7c3aed" },
-        { key: "done", title: "Done", color: "#10b981" },
-        { key: "moved", title: "Moved / Dropped", color: "#94a3b8" },
+        { key: "claimed", title: t("overview.kpi_claimed"), color: "#06b6d4", defaultShow: true },
+        { key: "ready", title: t("overview.kpi_ready_now"), color: "#059669", defaultShow: true },
+        { key: "held", title: t("kanban.status_on_hold"), color: "#f59e0b", defaultShow: false },
+        { key: "waiting_deps", title: t("kanban.status_waiting_deps"), color: "#64748b", defaultShow: false },
+        { key: "blocked", title: t("status.blocked"), color: "#dc2626", defaultShow: true },
+        { key: "deferred", title: t("kanban.status_deferred_ideas"), color: "#d97706", defaultShow: false },
+        { key: "active", title: t("kanban.status_notes_watchlist"), color: "#7c3aed", defaultShow: false },
+        { key: "done", title: t("status.done"), color: "#10b981", defaultShow: true },
+        { key: "moved", title: t("kanban.status_moved_dropped"), color: "#94a3b8", defaultShow: false },
       ];
       cols = statusDefs
         .map((d) => ({
           key: `status:${d.key}`,
           title: d.title,
           color: d.color,
+          defaultShow: d.defaultShow,
           items: sortKanbanItems(
             filtered.filter((it) =>
               d.key === "moved"
@@ -10154,7 +10485,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             )
           ),
         }))
-        .filter((c) => c.items.length > 0 || ["Claimed (Locked)", "Ready Now", "Blocked", "Done"].includes(c.title));
+        .filter((c) => c.items.length > 0 || c.defaultShow);
     }
 
     const colPrefs = loadKanbanColumnPrefs(state.kanbanMode);
@@ -10163,48 +10494,48 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const hiddenSet = new Set(colPrefs.hidden);
     const hasCustomCols = colPrefs.order.length > 0 || hiddenCols.length > 0;
     const colsBtnLabel = hiddenCols.length
-      ? `Columns (${visibleCols.length}/${orderedCols.length})`
-      : "Columns";
+      ? `${t("kanban.columns_count_btn", { visible: visibleCols.length, total: orderedCols.length })} ▾`
+      : t("kanban.columns_btn");
 
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="kTypeaheadInput" class="inline-typeahead" list="kanbanSearchHints" value="${esc(state.kanbanQuery || "")}" placeholder="Type-ahead filter cards (ID, title, epic, #tag, agent)…" style="width:270px">
+          <input type="search" id="kTypeaheadInput" class="inline-typeahead" list="kanbanSearchHints" value="${esc(state.kanbanQuery || "")}" placeholder="${esc(t("kanban.typeahead_placeholder"))}" style="width:270px">
           <datalist id="kanbanSearchHints">
             ${kanbanHints.map((h) => `<option value="${esc(h)}"></option>`).join("")}
           </datalist>
-          <div class="segmented" role="group" aria-label="Kanban grouping mode">
-            <button type="button" data-kmode="stream" aria-pressed="${state.kanbanMode === "stream"}">By Stream</button>
-            <button type="button" data-kmode="status" aria-pressed="${state.kanbanMode === "status"}">By Status</button>
+          <div class="segmented" role="group" aria-label="${esc(t("kanban.grouping_aria"))}">
+            <button type="button" data-kmode="stream" aria-pressed="${state.kanbanMode === "stream"}">${esc(t("kanban.by_stream"))}</button>
+            <button type="button" data-kmode="status" aria-pressed="${state.kanbanMode === "status"}">${esc(t("kanban.by_status"))}</button>
           </div>
-          <select id="kStreamSel" aria-label="Filter by stream">
-            <option value="all">All Streams (${streams.length})</option>
+          <select id="kStreamSel" aria-label="${esc(t("kanban.filter_stream_aria"))}">
+            <option value="all">${esc(t("kanban.all_streams_opt", { count: streams.length }))}</option>
             ${streams.map((s) => `<option value="${esc(s.id)}" ${state.kanbanStream === s.id ? "selected" : ""}>${esc(s.title)} (${s.item_count})</option>`).join("")}
           </select>
-          <select id="kEpicSel" aria-label="Filter by epic">
-            <option value="all">All Epics (${epics.length})</option>
+          <select id="kEpicSel" aria-label="${esc(t("kanban.filter_epic_aria"))}">
+            <option value="all">${esc(t("kanban.all_epics_opt", { count: epics.length }))}</option>
             ${epics.map((e) => `<option value="${esc(e.id)}" ${state.kanbanEpic === e.id ? "selected" : ""}>${esc(e.id)} — ${esc(e.title.slice(0, 36))}</option>`).join("")}
           </select>
           ${kQuickBtnHtml}
-          ${showKanbanHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="kQuickHighest" aria-pressed="${state.kanbanEpic === highestKanbanEpicId}" title="Filter to highest-numbered epic (${esc(highestKanbanEpicId)})">Latest #</button>` : ""}
-          <select id="kTagSel" aria-label="Filter by tag">
-            <option value="all">All Tags</option>
+          ${showKanbanHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="kQuickHighest" aria-pressed="${state.kanbanEpic === highestKanbanEpicId}" title="${esc(t("progress_map.latest_title", { epic: highestKanbanEpicId }))}">${esc(t("progress_map.latest"))}</button>` : ""}
+          <select id="kTagSel" aria-label="${esc(t("kanban.filter_tag_aria"))}">
+            <option value="all">${esc(t("kanban.all_tags_opt"))}</option>
             ${allTags.map((t) => `<option value="${esc(t)}" ${state.kanbanTag === t ? "selected" : ""}>#${esc(t)}</option>`).join("")}
           </select>
         </div>
         <div class="toolbar-group">
-          ${RUNTIME.writable ? '<span class="pill pill-writable">Drag unclaimed cards to reprioritize</span>' : ""}
+          ${RUNTIME.writable ? `<span class="pill pill-writable">${esc(t("kanban.drag_hint_pill"))}</span>` : ""}
           <label class="checkbox-label">
-            <input type="checkbox" id="kHideDone" ${state.kanbanHideDone ? "checked" : ""}> Hide done/closed
+            <input type="checkbox" id="kHideDone" ${state.kanbanHideDone ? "checked" : ""}> ${esc(t("kanban.hide_done"))}
           </label>
           <label class="checkbox-label">
-            <input type="checkbox" id="kCompactChk" ${state.kanbanCompact ? "checked" : ""}> Compact
+            <input type="checkbox" id="kCompactChk" ${state.kanbanCompact ? "checked" : ""}> ${esc(t("kanban.compact"))}
           </label>
           <div class="k-cols-wrap" id="kColumnsWrap">
-            <button type="button" class="btn btn-sm" id="kColumnsBtn" aria-expanded="${Boolean(state.kanbanColsMenuOpen)}" aria-pressed="${hasCustomCols}" title="Show, hide, or reorder Kanban columns (saved per repo &amp; mode)">${esc(colsBtnLabel)} ▾</button>
-            <div class="k-cols-menu" id="kColumnsMenu" ${state.kanbanColsMenuOpen ? "" : "hidden"} role="dialog" aria-label="Customize Kanban columns">
+            <button type="button" class="btn btn-sm" id="kColumnsBtn" aria-expanded="${Boolean(state.kanbanColsMenuOpen)}" aria-pressed="${hasCustomCols}" title="${esc(t("kanban.cols_btn_title"))}">${esc(colsBtnLabel)}</button>
+            <div class="k-cols-menu" id="kColumnsMenu" ${state.kanbanColsMenuOpen ? "" : "hidden"} role="dialog" aria-label="${esc(t("kanban.cols_menu_aria"))}">
               <div class="k-cols-menu-head">
-                <span>Kanban Columns (${state.kanbanMode === "stream" ? "By Stream" : "By Status"})</span>
+                <span>${esc(t("kanban.cols_menu_head", { mode: state.kanbanMode === "stream" ? t("kanban.by_stream") : t("kanban.by_status") }))}</span>
               </div>
               <div class="k-cols-menu-list">
                 ${orderedCols
@@ -10217,11 +10548,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     let streamGuardHtml = "";
                     if (state.kanbanMode === "stream") {
                       if (isDeletableStream) {
-                        streamGuardHtml = `<button type="button" class="k-col-icon-btn k-col-delete-btn" data-stream-delete="${esc(col.stream.id)}" title="Delete custom stream" aria-label="Delete custom stream ${esc(col.title)}">${STREAM_TRASH_ICON_SVG}</button>`;
+                        streamGuardHtml = `<button type="button" class="k-col-icon-btn k-col-delete-btn" data-stream-delete="${esc(col.stream.id)}" title="${esc(t("kanban.delete_stream_title"))}" aria-label="${esc(t("kanban.delete_stream_aria", { title: col.title }))}">${STREAM_TRASH_ICON_SVG}</button>`;
                       } else if (col.isVirtual) {
-                        streamGuardHtml = `<span class="k-col-guard-hint" title="Virtual column — use Hide instead" aria-label="Virtual column — use Hide instead">🔒</span>`;
+                        streamGuardHtml = `<span class="k-col-guard-hint" title="${esc(t("kanban.virtual_col_hide_hint"))}" aria-label="${esc(t("kanban.virtual_col_hide_hint"))}">🔒</span>`;
                       } else if (col.stream && !isStreamDeletable(col.stream)) {
-                        streamGuardHtml = `<span class="k-col-guard-hint" title="Default stream — use Hide instead" aria-label="Default stream — use Hide instead">🔒</span>`;
+                        streamGuardHtml = `<span class="k-col-guard-hint" title="${esc(t("kanban.default_stream_hide_hint"))}" aria-label="${esc(t("kanban.default_stream_hide_hint"))}">🔒</span>`;
                       }
                     }
                     return `<div class="k-cols-menu-row">
@@ -10233,8 +10564,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       </label>
                       <span class="k-cols-move-group">
                         ${streamGuardHtml}
-                        <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${idx === 0 ? "disabled" : ""} title="Move left / up" aria-label="Move ${esc(col.title)} earlier">↑</button>
-                        <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${idx === orderedCols.length - 1 ? "disabled" : ""} title="Move right / down" aria-label="Move ${esc(col.title)} later">↓</button>
+                        <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${idx === 0 ? "disabled" : ""} title="${esc(t("kanban.move_up_title"))}" aria-label="${esc(t("kanban.move_earlier_aria", { title: col.title }))}">↑</button>
+                        <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${idx === orderedCols.length - 1 ? "disabled" : ""} title="${esc(t("kanban.move_down_title"))}" aria-label="${esc(t("kanban.move_later_aria", { title: col.title }))}">↓</button>
                       </span>
                     </div>`;
                   })
@@ -10242,36 +10573,36 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               </div>
               <div class="k-cols-menu-foot">
                 <div class="k-cols-menu-foot-actions">
-                  <button type="button" class="btn btn-sm btn-quiet" id="kColsShowAllBtn" ${hiddenCols.length === 0 ? "disabled" : ""}>Show All</button>
-                  <button type="button" class="btn btn-sm btn-quiet" id="kColsResetBtn" ${!hasCustomCols ? "disabled" : ""}>Reset Default</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="kColsShowAllBtn" ${hiddenCols.length === 0 ? "disabled" : ""}>${esc(t("kanban.show_all"))}</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="kColsResetBtn" ${!hasCustomCols ? "disabled" : ""}>${esc(t("kanban.reset_default"))}</button>
                 </div>
-                ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kColsNewStreamBtn" title="Create a new custom Kanban stream">+ New Stream</button>` : ""}
+                ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kColsNewStreamBtn" title="${esc(t("kanban.new_stream_title"))}">${esc(t("kanban.new_stream"))}</button>` : ""}
               </div>
             </div>
           </div>
-          ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kNewStreamBtn" title="Create a new custom Kanban stream (backed by an EOS epic)">+ New Stream</button>` : ""}
-          <span class="pill">${filtered.length} shown</span>
+          ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kNewStreamBtn" title="${esc(t("kanban.new_stream_full_title"))}">${esc(t("kanban.new_stream"))}</button>` : ""}
+          <span class="pill">${esc(t("kanban.shown_count", { count: filtered.length }))}</span>
         </div>
       </div>
-      <div class="chip-bar" role="group" aria-label="Quick card filters">
-        <button type="button" class="filter-chip" data-kqf="all" aria-pressed="${state.kanbanQuickFilter === "all"}">All (${qfCounts.all})</button>
-        <button type="button" class="filter-chip" data-kqf="open" aria-pressed="${state.kanbanQuickFilter === "open"}">Open (${qfCounts.open})</button>
-        <button type="button" class="filter-chip" data-kqf="claimed" aria-pressed="${state.kanbanQuickFilter === "claimed"}">Claimed (${qfCounts.claimed})</button>
-        <button type="button" class="filter-chip" data-kqf="ready" aria-pressed="${state.kanbanQuickFilter === "ready"}">Ready (${qfCounts.ready})</button>
-        <button type="button" class="filter-chip is-bug-chip" data-kqf="bugs" aria-pressed="${state.kanbanQuickFilter === "bugs"}">Bugs (${qfCounts.bugs})</button>
-        <button type="button" class="filter-chip" data-kqf="blocked" aria-pressed="${state.kanbanQuickFilter === "blocked"}">Blocked (${qfCounts.blocked})</button>
+      <div class="chip-bar" role="group" aria-label="${esc(t("kanban.quick_filters_aria"))}">
+        <button type="button" class="filter-chip" data-kqf="all" aria-pressed="${state.kanbanQuickFilter === "all"}">${esc(t("common.all"))} (${qfCounts.all})</button>
+        <button type="button" class="filter-chip" data-kqf="open" aria-pressed="${state.kanbanQuickFilter === "open"}">${esc(t("kanban.qf_open"))} (${qfCounts.open})</button>
+        <button type="button" class="filter-chip" data-kqf="claimed" aria-pressed="${state.kanbanQuickFilter === "claimed"}">${esc(t("status.claimed"))} (${qfCounts.claimed})</button>
+        <button type="button" class="filter-chip" data-kqf="ready" aria-pressed="${state.kanbanQuickFilter === "ready"}">${esc(t("status.ready"))} (${qfCounts.ready})</button>
+        <button type="button" class="filter-chip is-bug-chip" data-kqf="bugs" aria-pressed="${state.kanbanQuickFilter === "bugs"}">${esc(t("kanban.qf_bugs"))} (${qfCounts.bugs})</button>
+        <button type="button" class="filter-chip" data-kqf="blocked" aria-pressed="${state.kanbanQuickFilter === "blocked"}">${esc(t("status.blocked"))} (${qfCounts.blocked})</button>
       </div>
       ${
         hiddenCols.length
-          ? `<div class="k-hidden-bar" role="region" aria-label="Hidden Kanban columns">
-              <span class="k-hidden-label">Hidden columns:</span>
+          ? `<div class="k-hidden-bar" role="region" aria-label="${esc(t("kanban.hidden_cols_aria"))}">
+              <span class="k-hidden-label">${esc(t("kanban.hidden_cols_label"))}</span>
               ${hiddenCols
                 .map(
                   (hc) =>
-                    `<button type="button" class="filter-chip" data-kcol-unhide="${esc(hc.key)}" title="Show ${esc(hc.title)} column">+ ${esc(hc.title)} (${hc.items.length})</button>`
+                    `<button type="button" class="filter-chip" data-kcol-unhide="${esc(hc.key)}" title="${esc(t("kanban.show_col_title", { title: hc.title }))}">+ ${esc(hc.title)} (${hc.items.length})</button>`
                 )
                 .join("")}
-              <button type="button" class="btn btn-sm btn-quiet" id="kHiddenShowAllBtn">Show all</button>
+              <button type="button" class="btn btn-sm btn-quiet" id="kHiddenShowAllBtn">${esc(t("kanban.show_all"))}</button>
             </div>`
           : ""
       }
@@ -10292,18 +10623,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   } catch (e) {}
                   const widthAttr = savedWidth ? ` style="width:${Math.round(savedWidth)}px"` : "";
                   return `<div class="kanban-col" data-kcol-key="${esc(col.key)}" data-kcol-virtual="${col.isVirtual ? "1" : "0"}"${widthAttr}>
-            <div class="kanban-col-header" draggable="true" data-kcol-drag="${esc(col.key)}" style="--col-color:${esc(col.color)}" title="Drag header to reorder column">
+            <div class="kanban-col-header" draggable="true" data-kcol-drag="${esc(col.key)}" style="--col-color:${esc(col.color)}" title="${esc(t("kanban.drag_col_title"))}">
               <span class="kanban-col-title">${esc(col.title)}</span>
               <span class="pill">${col.items.length}</span>
               <span class="toolbar-group k-col-hdr-actions">
-                <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="Move column left" aria-label="Move ${esc(col.title)} left">←</button>
-                <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${vIdx === visibleCols.length - 1 ? "disabled" : ""} title="Move column right" aria-label="Move ${esc(col.title)} right">→</button>
+                <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="${esc(t("kanban.move_left_title"))}" aria-label="${esc(t("kanban.move_left_aria", { title: col.title }))}">←</button>
+                <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${vIdx === visibleCols.length - 1 ? "disabled" : ""} title="${esc(t("kanban.move_right_title"))}" aria-label="${esc(t("kanban.move_right_aria", { title: col.title }))}">→</button>
                 ${
                   state.kanbanMode === "stream" && canDeleteStream && col.stream && isStreamDeletable(col.stream)
-                    ? `<button type="button" class="k-col-icon-btn k-col-delete-btn" data-stream-delete="${esc(col.stream.id)}" title="Delete custom stream" aria-label="Delete custom stream ${esc(col.title)}">${STREAM_TRASH_ICON_SVG}</button>`
+                    ? `<button type="button" class="k-col-icon-btn k-col-delete-btn" data-stream-delete="${esc(col.stream.id)}" title="${esc(t("kanban.delete_stream_title"))}" aria-label="${esc(t("kanban.delete_stream_aria", { title: col.title }))}">${STREAM_TRASH_ICON_SVG}</button>`
                     : ""
                 }
-                <button type="button" class="k-col-icon-btn" data-kcol-hide="${esc(col.key)}" title="Hide ${esc(col.title)} column" aria-label="Hide ${esc(col.title)} column">✕</button>
+                <button type="button" class="k-col-icon-btn" data-kcol-hide="${esc(col.key)}" title="${esc(t("kanban.hide_col_title", { title: col.title }))}" aria-label="${esc(t("kanban.hide_col_title", { title: col.title }))}">✕</button>
               </span>
             </div>
             <div class="kanban-col-body" data-virtual-col="${col.isVirtual ? "1" : "0"}">
@@ -10311,18 +10642,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 visibleItems.length
                   ? visibleItems.map((it) => renderKanbanCard(it, priorityTieSet, { disablePriorityDrag: Boolean(col.isVirtual) })).join("") +
                     (remaining > 0
-                      ? `<button type="button" class="btn btn-sm k-col-more" data-kcol-more="${esc(col.key)}" data-kcol-default-limit="${defaultLimit}">Show more (${remaining} remaining)</button>`
+                      ? `<button type="button" class="btn btn-sm k-col-more" data-kcol-more="${esc(col.key)}" data-kcol-default-limit="${defaultLimit}">${esc(t("kanban.show_more_remaining", { count: remaining }))}</button>`
                       : "")
-                  : '<div class="empty-state">No matching items.</div>'
+                  : `<div class="empty-state">${esc(t("kanban.empty_col", { column: col.title }))}</div>`
               }
             </div>
-            <div class="kanban-col-resizer" data-kcol-resize="${esc(col.key)}" title="Drag to resize column (double-click to reset)" role="separator" aria-orientation="vertical" aria-label="Resize ${esc(col.title)} column"></div>
+            <div class="kanban-col-resizer" data-kcol-resize="${esc(col.key)}" title="${esc(t("kanban.resize_col_title"))}" role="separator" aria-orientation="vertical" aria-label="${esc(t("kanban.resize_col_aria", { title: col.title }))}"></div>
           </div>`;
                 })
                 .join("")
             : hiddenCols.length
-            ? '<div class="empty-state">All Kanban columns are hidden. Use the <strong>Columns</strong> menu or <strong>Show all</strong> above to restore them.</div>'
-            : '<div class="empty-state">No columns match the current filters.</div>'
+            ? `<div class="empty-state">${esc(t("kanban.all_hidden_empty"))}</div>`
+            : `<div class="empty-state">${esc(t("kanban.no_cols_match"))}</div>`
         }
       </div>
     `;
@@ -10599,15 +10930,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const specTabs = [];
     if (active && active.master_doc) {
-      const mTitle = String(active.master_doc.title || "Master").trim();
-      specTabs.push({ key: "master", label: `Master: ${mTitle}`, doc: active.master_doc });
+      const mTitle = String(active.master_doc.title || t("epics.master_label")).trim();
+      specTabs.push({ key: "master", label: t("epics.master_tab", { title: mTitle }), doc: active.master_doc });
     }
     if (active) {
       (active.specs || []).forEach((sp, idx) => {
         specTabs.push({ key: `spec-${idx}`, label: sp.id, doc: sp });
       });
-      specTabs.push({ key: "cards", label: `Cards (${epicCards.length})`, doc: null });
-      specTabs.push({ key: "decisions", label: `Decisions (${epicDecisions.length})`, doc: null });
+      specTabs.push({ key: "cards", label: `${t("epics.cards_tab")} (${epicCards.length})`, doc: null });
+      specTabs.push({ key: "decisions", label: `${t("audit.decisions")} (${epicDecisions.length})`, doc: null });
     }
 
     if (specTabs.length && !specTabs.some((t) => t.key === state.selectedSpecKey)) {
@@ -10618,7 +10949,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     let readerHtml = "";
     let pendingSpecDoc = null;
     if (!active || !currentSpecTab) {
-      readerHtml = '<div class="empty-state">No matching epics found. Adjust or clear the filter on the left.</div>';
+      readerHtml = `<div class="empty-state">${esc(t("epics.no_matching_epics"))}</div>`;
     } else if (currentSpecTab.doc) {
       const doc = currentSpecTab.doc;
       const hasDocMd = typeof doc.markdown === "string" && doc.markdown.length > 0;
@@ -10633,14 +10964,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           hasDocMd
             ? renderMarkdown(doc.markdown, doc)
             : RUNTIME.doc_api
-            ? '<div style="color:var(--text-secondary);font-size:13px">Loading specification markdown…</div>'
+            ? `<div style="color:var(--text-secondary);font-size:13px">${esc(t("epics.loading_spec"))}</div>`
             : renderMarkdown(doc.summary || "", doc)
         }</div>
       `;
     } else if (currentSpecTab.key === "cards") {
       readerHtml = epicCards.length
         ? `<table class="data-table">
-            <thead><tr><th>ID</th><th>Title</th><th>Stage</th><th>Status</th><th>Owner / Lock</th></tr></thead>
+            <thead><tr><th>ID</th><th>${esc(t("common.title"))}</th><th>${esc(t("epics.col_stage"))}</th><th>${esc(t("common.status"))}</th><th>${esc(t("epics.col_owner_lock"))}</th></tr></thead>
             <tbody>
               ${epicCards
                 .map(
@@ -10648,14 +10979,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 <td><span class="pill pill-mono">${esc(c.id)}</span> ${c.priority != null ? `<span class="pill pill-prio">P${esc(c.priority)}</span>` : ""}</td>
                 <td><strong>${esc(c.title)}</strong></td>
                 <td>${esc(c.stage)}</td>
-                <td>${c.claimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> Claimed</span>` : `<span class="pill ${pillClass(c.effective_status)}">${esc(statusLabel(c.effective_status))}</span>`}</td>
-                <td>${c.claimed ? esc(c.claimed_by) : esc(c.owner || "—")}${c.depends_on.length ? ` · ${c.depends_on.length} dep(s)` : ""}</td>
+                <td>${c.claimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))}</span>` : `<span class="pill ${pillClass(c.effective_status)}">${esc(statusLabel(c.effective_status))}</span>`}</td>
+                <td>${c.claimed ? esc(c.claimed_by) : esc(c.owner || "—")}${c.depends_on.length ? ` · ${esc(t("epics.deps_suffix", { count: c.depends_on.length }))}` : ""}</td>
               </tr>`
                 )
                 .join("")}
             </tbody>
           </table>`
-        : '<div class="empty-state">No cards in this epic.</div>';
+        : `<div class="empty-state">${esc(t("epics.no_cards"))}</div>`;
     } else {
       readerHtml = epicDecisions.length
         ? `<div class="list-stack">${epicDecisions
@@ -10665,46 +10996,49 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               <div class="list-row-title"><span class="pill pill-mono">${esc(d.id)}</span> ${esc(d.title)}</div>
               <div class="list-row-meta">${esc(d.summary)}</div>
             </div>
-            ${d.standing ? '<span class="pill pill-ready">Standing</span>' : ""}
+            ${d.standing ? `<span class="pill pill-ready">${esc(t("common.standing"))}</span>` : ""}
           </button>`
             )
             .join("")}</div>`
-        : '<div class="empty-state">No decisions recorded in this epic.</div>';
+        : `<div class="empty-state">${esc(t("epics.no_decisions"))}</div>`;
     }
 
     const epicQuickTooltip = formatPresentEpicTooltip(presentSidebar, allSortedEpics);
     const showEpicHighest = Boolean(highestSidebarEpicId && highestSidebarEpicId !== "all" && highestSidebarEpicId !== latestSidebarEpicId);
+    const epicRecentLbl = t("epics.recent_short");
     const epicQuickBtnHtml = latestSidebarEpicId && latestSidebarEpicId !== "all"
       ? (presentSidebar.mode === "active"
-          ? `<button type="button" class="btn btn-sm is-active-epic" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active</button>`
-          : `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap">Recent</button>`)
+          ? `<button type="button" class="btn btn-sm is-active-epic" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> ${esc(t("epics.active_short"))}</button>`
+          : epicRecentLbl === "Recent"
+            ? `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap">Recent</button>`
+            : `<button type="button" class="btn btn-sm" id="epicQuickLatest" aria-pressed="${Boolean(active && active.id === latestSidebarEpicId && activeStatusFilter === "all")}" title="${esc(epicQuickTooltip)}" style="margin-left:auto;white-space:nowrap">${esc(epicRecentLbl)}</button>`)
       : "";
 
     el.innerHTML = `
       <div class="split-explorer">
-        <aside class="epic-sidebar" data-collapse-key="epics:sidebar" aria-label="Epics list">
+        <aside class="epic-sidebar" data-collapse-key="epics:sidebar" aria-label="${esc(t("epics.sidebar_aria"))}">
           <div class="epic-sidebar-head">
-            <span style="font-size:12.5px;font-weight:700;color:var(--text-primary);white-space:nowrap">Epics (${epics.length})</span>
+            <span style="font-size:12.5px;font-weight:700;color:var(--text-primary);white-space:nowrap">${esc(t("tabs.epics"))} (${epics.length})</span>
             ${epicQuickBtnHtml}
-            ${showEpicHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="epicQuickHighest" aria-pressed="${Boolean(active && active.id === highestSidebarEpicId)}" title="Jump to highest-numbered epic (${esc(highestSidebarEpicId)})" style="white-space:nowrap">Latest #</button>` : ""}
-            <select id="epicSortSel" aria-label="Sort epics" style="font-size:12px;padding:4px 6px;max-width:142px;min-width:0;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)${latestSidebarEpicId && latestSidebarEpicId !== "all" ? "" : ";margin-left:auto"}">
-              <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>Newest (#)</option>
-              <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>Oldest (#)</option>
-              <option value="updated" ${state.epicSort === "updated" ? "selected" : ""}>Recently updated</option>
-              <option value="active" ${state.epicSort === "active" ? "selected" : ""}>Active / Attention</option>
+            ${showEpicHighest ? `<button type="button" class="btn btn-sm btn-quiet" id="epicQuickHighest" aria-pressed="${Boolean(active && active.id === highestSidebarEpicId)}" title="${esc(t("progress_map.latest_title", { epic: highestSidebarEpicId }))}" style="white-space:nowrap">${esc(t("progress_map.latest"))}</button>` : ""}
+            <select id="epicSortSel" aria-label="${esc(t("epics.sort_aria"))}" style="font-size:12px;padding:4px 6px;max-width:142px;min-width:0;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary)${latestSidebarEpicId && latestSidebarEpicId !== "all" ? "" : ";margin-left:auto"}">
+              <option value="newest" ${state.epicSort === "newest" || state.epicSort === "num_desc" ? "selected" : ""}>${esc(t("epics.sort_newest"))}</option>
+              <option value="oldest" ${state.epicSort === "oldest" || state.epicSort === "num_asc" ? "selected" : ""}>${esc(t("epics.sort_oldest"))}</option>
+              <option value="updated" ${state.epicSort === "updated" ? "selected" : ""}>${esc(t("epics.sort_updated"))}</option>
+              <option value="active" ${state.epicSort === "active" ? "selected" : ""}>${esc(t("epics.sort_active"))}</option>
             </select>
           </div>
           <div class="epic-sidebar-controls">
-            <input type="search" id="epicSidebarSearch" class="inline-typeahead" list="epicSearchHints" value="${esc(state.epicQuery || "")}" placeholder="Type-ahead filter epics by ID, title, stream, status…">
+            <input type="search" id="epicSidebarSearch" class="inline-typeahead" list="epicSearchHints" value="${esc(state.epicQuery || "")}" placeholder="${esc(t("epics.search_placeholder"))}">
             <datalist id="epicSearchHints">
               ${allSortedEpics.slice(0, 60).map((e) => `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join("")}
             </datalist>
-            <div class="epic-status-chips" role="group" aria-label="Filter epics by status">
-              <button type="button" class="filter-chip" data-epic-status-filter="all" aria-pressed="${activeStatusFilter === "all"}">All (${statusCounts.all})</button>
-              <button type="button" class="filter-chip" data-epic-status-filter="open" aria-pressed="${activeStatusFilter === "open"}">Open (${statusCounts.open})</button>
-              ${statusCounts.attention > 0 ? `<button type="button" class="filter-chip is-bug-chip" data-epic-status-filter="attention" aria-pressed="${activeStatusFilter === "attention"}">Attention (${statusCounts.attention})</button>` : ""}
-              <button type="button" class="filter-chip" data-epic-status-filter="complete" aria-pressed="${activeStatusFilter === "complete"}">Complete (${statusCounts.complete})</button>
-              <button type="button" class="filter-chip" data-epic-status-filter="deferred" aria-pressed="${activeStatusFilter === "deferred"}">Deferred (${statusCounts.deferred})</button>
+            <div class="epic-status-chips" role="group" aria-label="${esc(t("epics.status_filter_aria"))}">
+              <button type="button" class="filter-chip" data-epic-status-filter="all" aria-pressed="${activeStatusFilter === "all"}">${esc(t("epics.filter_all"))} (${statusCounts.all})</button>
+              <button type="button" class="filter-chip" data-epic-status-filter="open" aria-pressed="${activeStatusFilter === "open"}">${esc(t("epics.filter_open"))} (${statusCounts.open})</button>
+              ${statusCounts.attention > 0 ? `<button type="button" class="filter-chip is-bug-chip" data-epic-status-filter="attention" aria-pressed="${activeStatusFilter === "attention"}">${esc(t("epics.filter_attention"))} (${statusCounts.attention})</button>` : ""}
+              <button type="button" class="filter-chip" data-epic-status-filter="complete" aria-pressed="${activeStatusFilter === "complete"}">${esc(t("epics.filter_complete"))} (${statusCounts.complete})</button>
+              <button type="button" class="filter-chip" data-epic-status-filter="deferred" aria-pressed="${activeStatusFilter === "deferred"}">${esc(t("epics.filter_deferred"))} (${statusCounts.deferred})</button>
             </div>
           </div>
           ${
@@ -10720,23 +11054,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     return `<button type="button" class="epic-nav-item ${active && e.id === active.id ? "active" : ""}" data-select-epic="${esc(e.id)}">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
                         <span class="pill pill-mono">${esc(e.id)}</span>
-                        <span class="pill ${pillClass(e.health)}">${esc(e.health)}</span>
+                        <span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>
                       </div>
                       <div style="font-weight:600;font-size:13px;margin-top:4px">${esc(e.title)}</div>
                       <div style="font-size:11px;color:var(--text-secondary);margin-top:2px">
-                        ${esc(e.stream_title)} · ${done}/${tot} done · ${(e.specs || []).length + (e.master_doc ? 1 : 0)} specs${shortDate ? " · " + esc(shortDate) : ""}
+                        ${esc(e.stream_title)} · ${esc(t("progress_map.done_count", { done, total: tot }))} · ${esc(t("epics.specs_count", { count: (e.specs || []).length + (e.master_doc ? 1 : 0) }))}${shortDate ? " · " + esc(shortDate) : ""}
                       </div>
                       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
                     </button>`;
                   })
                   .join("")
-              : '<div class="empty-state">No epics match that filter.</div>'
+              : `<div class="empty-state">${esc(t("epics.no_epics_match"))}</div>`
           }
           ${
             remainingEpics > 0
               ? `<div class="pane-load-more-bar">
-                  <button type="button" class="btn btn-sm" id="epicLoadMoreBtn">Load 25 more (${remainingEpics} remaining)</button>
-                  <button type="button" class="btn btn-sm btn-quiet" id="epicShowAllBtn">Show all (${epics.length})</button>
+                  <button type="button" class="btn btn-sm" id="epicLoadMoreBtn">${esc(t("epics.load_more", { count: remainingEpics }))}</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="epicShowAllBtn">${esc(t("epics.show_all_count", { count: epics.length }))}</button>
                 </div>`
               : ""
           }
@@ -10748,27 +11082,27 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   <div style="flex:1 1 auto;min-width:0">
                     <div class="k-card-meta" style="margin-bottom:6px">
                       <span class="pill pill-mono">${esc(active.id)}</span>
-                      <span class="pill ${pillClass(active.health)}">${esc(active.health)}</span>
+                      <span class="pill ${pillClass(active.health)}">${esc(statusLabel(active.health))}</span>
                       <span class="pill">${esc(active.stream_title)}</span>
-                      ${active.private ? '<span class="pill pill-private">Private</span>' : ""}
-                      ${active.last_checkpoint ? `<span class="pill">Checkpoint: ${esc(active.last_checkpoint)}</span>` : ""}
+                      ${active.private ? `<span class="pill pill-private">${esc(t("common.private"))}</span>` : ""}
+                      ${active.last_checkpoint ? `<span class="pill">${esc(t("epics.checkpoint_prefix"))} ${esc(active.last_checkpoint)}</span>` : ""}
                       ${(() => {
                         const eTel = active.telemetry || (SNAP.telemetry && SNAP.telemetry.by_epic && SNAP.telemetry.by_epic[active.id]) || null;
                         const eTelTxt = formatTelemetrySummary(eTel);
-                        return eTelTxt ? `<span class="pill pill-mono" title="Epic aggregated telemetry">${esc(eTelTxt)}</span>` : "";
+                        return eTelTxt ? `<span class="pill pill-mono" title="${esc(t("epics.telemetry_title"))}">${esc(eTelTxt)}</span>` : "";
                       })()}
                     </div>
                     <h2 style="margin:0 0 6px;font-size:19px">${esc(active.title)}</h2>
                     ${active.scope ? `<p style="margin:0;color:var(--text-secondary);font-size:13px">${esc(active.scope)}</p>` : ""}
                   </div>
                   <div class="epic-action-bar">
-                    <button type="button" class="btn btn-sm btn-action" data-jump-dag="${esc(active.id)}">⑂ View DAG</button>
-                    <button type="button" class="btn btn-sm btn-action" data-jump-kanban-epic="${esc(active.id)}">▦ Open in Kanban</button>
-                    ${currentSpecTab && currentSpecTab.doc ? `<button type="button" class="btn btn-sm btn-action" data-copy-path="${esc(currentSpecTab.doc.path)}">📋 Copy Path</button>` : ""}
+                    <button type="button" class="btn btn-sm btn-action" data-jump-dag="${esc(active.id)}">⑂ ${esc(t("epics.view_dag"))}</button>
+                    <button type="button" class="btn btn-sm btn-action" data-jump-kanban-epic="${esc(active.id)}">▦ ${esc(t("epics.open_in_kanban"))}</button>
+                    ${currentSpecTab && currentSpecTab.doc ? `<button type="button" class="btn btn-sm btn-action" data-copy-path="${esc(currentSpecTab.doc.path)}">📋 ${esc(t("epics.copy_path"))}</button>` : ""}
                   </div>
                 </div>
 
-                <div class="spec-pills" role="tablist" aria-label="Epic documents and views">
+                <div class="spec-pills" role="tablist" aria-label="${esc(t("epics.docs_tablist_aria"))}">
                   ${specTabs
                     .map(
                       (t) => `<button type="button" class="spec-pill ${currentSpecTab && t.key === currentSpecTab.key ? "active" : ""}" data-select-spec="${esc(t.key)}" title="${esc(t.label)}">${esc(t.label)}</button>`
@@ -10871,7 +11205,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           pendingSpecDoc.markdown = docData.markdown;
           if (bodyEl) bodyEl.innerHTML = renderMarkdown(docData.markdown, pendingSpecDoc);
         } else if (bodyEl) {
-          bodyEl.innerHTML = renderMarkdown(pendingSpecDoc.summary || "_Specification preview unavailable._", pendingSpecDoc);
+          bodyEl.innerHTML = renderMarkdown(pendingSpecDoc.summary || `_${t("epics.preview_unavailable")}_`, pendingSpecDoc);
         }
       });
     }
@@ -11049,7 +11383,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         return `<g class="dag-cluster" data-dag-focus-epic="${esc(cb.epicId)}">
           <rect x="${cb.x}" y="${cb.y}" width="${cb.w}" height="${cb.h}" rx="12" fill="color-mix(in srgb, var(--bg-elevated) 55%, transparent)" stroke="var(--border)" stroke-width="1.2" />
           <text x="${cb.x + 14}" y="${cb.y + 23}" font-size="12" font-weight="700" fill="var(--text-primary)" style="cursor:pointer">${esc(shortLbl)}</text>
-          <text x="${cb.x + cb.w - 14}" y="${cb.y + 23}" text-anchor="end" font-family="var(--font-mono)" font-size="10.5" fill="var(--text-muted)">${cb.count} cards</text>
+          <text x="${cb.x + cb.w - 14}" y="${cb.y + 23}" text-anchor="end" font-family="var(--font-mono)" font-size="10.5" fill="var(--text-muted)">${esc(t("graphs.cards_count", { count: cb.count }))}</text>
         </g>`;
       })
       .join("");
@@ -11089,8 +11423,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const shortTitle = n.title.length > 28 ? n.title.slice(0, 27) + "…" : n.title;
         const bugTag = n.is_bug ? `BUG${n.severity ? " " + n.severity : ""} · ` : "";
         const subText = n.claimed
-          ? `${bugTag}Claimed · ${n.claimed_by || "agent"}`
-          : `${bugTag}${statusLabel(n.effective_status)}${n.critical_path ? " · Critical Path" : ""}`;
+          ? `${bugTag}${t("status.claimed")} · ${n.claimed_by || "agent"}`
+          : `${bugTag}${statusLabel(n.effective_status)}${n.critical_path ? " · " + t("graphs.critical_path_tag") : ""}`;
         return `<g class="dag-node" data-dag-uid="${esc(n.uid)}" transform="translate(${p.x},${p.y})" style="cursor:pointer">
           <title>${esc(`${n.id} (${n.epic_id}) — ${n.title} [${subText}]`)}</title>
           <rect class="dag-card-bg" width="${NODE_W}" height="${NODE_H}" rx="8" fill="var(--bg-elevated)"${ring} />
@@ -11124,19 +11458,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const dagTooltip = formatPresentEpicTooltip(presentDag, sortedEpics);
     const showDagHighest = Boolean(highestDagEpicId && highestDagEpicId !== "all" && highestDagEpicId !== latestEpicId);
     const dagQuickBtnHtml = presentDag.mode === "active"
-      ? `<button type="button" class="is-active-epic" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="${esc(dagTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> Active Epic</button>`
-      : `<button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="${esc(dagTooltip)}">Recent Epic</button>`;
+      ? `<button type="button" class="is-active-epic" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="${esc(dagTooltip)}"><span class="pulse-dot active-epic-dot" aria-hidden="true"></span> ${esc(t("progress_map.active_epic"))}</button>`
+      : `<button type="button" id="dagQuickLatest" aria-pressed="${state.dagEpic === latestEpicId}" title="${esc(dagTooltip)}">${esc(t("progress_map.recent_epic"))}</button>`;
 
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <div class="segmented" role="group" aria-label="Quick DAG scope">
-            <button type="button" id="dagQuickAll" aria-pressed="${state.dagEpic === "all"}">All Epics</button>
+          <div class="segmented" role="group" aria-label="${esc(t("graphs.quick_scope_aria"))}">
+            <button type="button" id="dagQuickAll" aria-pressed="${state.dagEpic === "all"}">${esc(t("graphs.all_epics_btn"))}</button>
             ${dagQuickBtnHtml}
-            ${showDagHighest ? `<button type="button" id="dagQuickHighest" aria-pressed="${state.dagEpic === highestDagEpicId}" title="Jump to highest-numbered epic (${esc(highestDagEpicId)})">Latest #</button>` : ""}
+            ${showDagHighest ? `<button type="button" id="dagQuickHighest" aria-pressed="${state.dagEpic === highestDagEpicId}" title="${esc(t("progress_map.latest_title", { epic: highestDagEpicId }))}">${esc(t("progress_map.latest"))}</button>` : ""}
           </div>
-          <select id="dagEpicSel" aria-label="Select epic for DAG" style="max-width:380px">
-            <option value="all" ${state.dagEpic === "all" ? "selected" : ""}>All Epics (${allNodes.length} cards)</option>
+          <select id="dagEpicSel" aria-label="${esc(t("graphs.select_epic_aria"))}" style="max-width:380px">
+            <option value="all" ${state.dagEpic === "all" ? "selected" : ""}>${esc(t("progress_map.all_epics_option", { count: allNodes.length }))}</option>
             ${sortedEpics
               .map((e) => {
                 const marker = e.health === "active" || e.health === "attention" ? "● " : e.health === "complete" ? "✓ " : "";
@@ -11146,29 +11480,29 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </select>
           ${
             state.dagEpic === "all" && uniqueEpics.length > 1
-              ? `<div class="segmented" role="group" aria-label="All-epics DAG layout">
-                  <button type="button" data-dag-layout="cluster" aria-pressed="${state.dagLayout === "cluster"}">Group by Epic</button>
-                  <button type="button" data-dag-layout="flat" aria-pressed="${state.dagLayout === "flat"}">Flat Depth</button>
+              ? `<div class="segmented" role="group" aria-label="${esc(t("graphs.all_epics_layout_aria"))}">
+                  <button type="button" data-dag-layout="cluster" aria-pressed="${state.dagLayout === "cluster"}">${esc(t("graphs.group_by_epic"))}</button>
+                  <button type="button" data-dag-layout="flat" aria-pressed="${state.dagLayout === "flat"}">${esc(t("graphs.flat_depth"))}</button>
                 </div>`
               : ""
           }
           <label class="checkbox-label">
-            <input type="checkbox" id="dagCritChk" ${state.dagHighlightCritical ? "checked" : ""}> Highlight critical path
+            <input type="checkbox" id="dagCritChk" ${state.dagHighlightCritical ? "checked" : ""}> ${esc(t("graphs.highlight_critical"))}
           </label>
           <label class="checkbox-label">
-            <input type="checkbox" id="dagRelChk" ${state.dagShowRelated ? "checked" : ""}> Show cross-epic / related
+            <input type="checkbox" id="dagRelChk" ${state.dagShowRelated ? "checked" : ""}> ${esc(t("graphs.show_related"))}
           </label>
         </div>
         <div class="toolbar-group">
-          <button type="button" class="btn btn-sm" id="dagZoomOut" aria-label="Zoom out" title="Zoom out (-)">−</button>
+          <button type="button" class="btn btn-sm" id="dagZoomOut" aria-label="${esc(t("graphs.zoom_out"))}" title="${esc(t("graphs.zoom_out"))} (−)">−</button>
           <span class="pill pill-mono" id="dagZoomVal" style="min-width:52px;justify-content:center">${Math.round((state.dagZoom || 1) * 100)}%</span>
-          <button type="button" class="btn btn-sm" id="dagZoomIn" aria-label="Zoom in" title="Zoom in (+)">+</button>
-          <button type="button" class="btn btn-sm" id="dagFit" title="Fit entire graph in view (0)">Fit</button>
-          <button type="button" class="btn btn-sm" id="dagReset" title="Reset to 100% (1)">100%</button>
+          <button type="button" class="btn btn-sm" id="dagZoomIn" aria-label="${esc(t("graphs.zoom_in"))}" title="${esc(t("graphs.zoom_in"))} (+)">+</button>
+          <button type="button" class="btn btn-sm" id="dagFit" title="${esc(t("graphs.fit_title"))}">${esc(t("graphs.fit_btn"))}</button>
+          <button type="button" class="btn btn-sm" id="dagReset" title="${esc(t("graphs.reset_zoom"))} (1)">100%</button>
         </div>
       </div>
 
-      <div class="dag-stage" id="dagStage" tabindex="0" aria-label="Dependency graph canvas. Drag or scroll to pan, Ctrl+scroll or pinch to zoom, press 0 to fit.">
+      <div class="dag-stage" id="dagStage" tabindex="0" aria-label="${esc(t("graphs.canvas_aria"))}">
         ${
           nodes.length
             ? `<svg class="dag-canvas" id="dagSvg" viewBox="0 0 1200 620" preserveAspectRatio="xMinYMin meet">
@@ -11188,7 +11522,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               </svg>
               ${
                 showMinimap
-                  ? `<div class="dag-minimap" id="dagMinimap" title="Click or drag minimap to pan">
+                  ? `<div class="dag-minimap" id="dagMinimap" title="${esc(t("graphs.minimap_title"))}">
                       <svg viewBox="0 0 ${maxW} ${maxH}" preserveAspectRatio="xMidYMid meet">
                         ${minimapRects}
                         <rect id="dagMinimapVp" x="0" y="0" width="${maxW}" height="${maxH}" fill="color-mix(in srgb, var(--accent) 18%, transparent)" stroke="var(--accent)" stroke-width="${Math.max(10, Math.round(Math.max(maxW, maxH) * 0.006))}" />
@@ -11196,19 +11530,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     </div>`
                   : ""
               }
-              <div class="dag-hint-chip">Drag &amp; flick to glide · Scroll to pan · Ctrl/⌘+scroll to zoom · 0 to fit</div>`
-            : '<div class="empty-state">No cards match this DAG view.</div>'
+              <div class="dag-hint-chip">${esc(t("graphs.hint_chip"))}</div>`
+            : `<div class="empty-state">${esc(t("graphs.empty_dag"))}</div>`
         }
       </div>
 
       <div class="dag-legend">
-        <span><span class="legend-dot" style="background:#06b6d4"></span>Claimed (Locked)</span>
-        <span><span class="legend-dot" style="background:#059669"></span>Ready</span>
-        <span><span class="legend-dot" style="background:#f59e0b"></span>Held / Critical Path</span>
-        <span><span class="legend-dot" style="background:#dc2626"></span>Blocked</span>
-        <span><span class="legend-dot" style="background:#10b981"></span>Done</span>
-        <span><span class="legend-dot" style="background:#9333ea"></span>Moved To</span>
-        <span style="margin-left:auto">${nodes.length} nodes · ${edges.length} edges${useClusterLayout ? " · Click any epic title to focus it" : ""}</span>
+        <span><span class="legend-dot" style="background:#06b6d4"></span>${esc(t("overview.kpi_claimed"))}</span>
+        <span><span class="legend-dot" style="background:#059669"></span>${esc(t("status.ready"))}</span>
+        <span><span class="legend-dot" style="background:#f59e0b"></span>${esc(t("graphs.legend_held_critical"))}</span>
+        <span><span class="legend-dot" style="background:#dc2626"></span>${esc(t("status.blocked"))}</span>
+        <span><span class="legend-dot" style="background:#10b981"></span>${esc(t("status.done"))}</span>
+        <span><span class="legend-dot" style="background:#9333ea"></span>${esc(t("graphs.legend_moved_to"))}</span>
+        <span style="margin-left:auto">${esc(t("graphs.nodes_edges_count", { nodes: nodes.length, edges: edges.length }))}${useClusterLayout ? " · " + esc(t("graphs.click_epic_focus")) : ""}</span>
       </div>
     `;
 
@@ -11714,7 +12048,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return stripped.slice(0, Math.max(4, maxLen - 1)).trimEnd() + "…";
     }
 
-    let detailHtml = '<div class="empty-state">Select a node on the left to explore its connections.</div>';
+    let detailHtml = `<div class="empty-state">${esc(t("graphs.kg_select_prompt"))}</div>`;
     if (selected) {
       const incoming = edges.filter((e) => e.to === selected.id && byId.has(e.from));
       const outgoing = edges.filter((e) => e.from === selected.id && byId.has(e.to));
@@ -11763,19 +12097,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       );
 
       const openAction = selected.item_uid
-        ? `<button type="button" class="btn btn-primary btn-sm" data-open-item="${esc(selected.item_uid)}">Open Full Record</button>`
+        ? `<button type="button" class="btn btn-primary btn-sm" data-open-item="${esc(selected.item_uid)}">${esc(t("graphs.open_full_record"))}</button>`
         : selected.kind === "decision"
-        ? `<button type="button" class="btn btn-primary btn-sm" data-open-decision="${esc(selected.id.replace(/^decision\//, ""))}">Open Decision</button>`
+        ? `<button type="button" class="btn btn-primary btn-sm" data-open-decision="${esc(selected.id.replace(/^decision\//, ""))}">${esc(t("modules.theory.open_decision"))}</button>`
         : selected.kind === "epic"
-        ? `<button type="button" class="btn btn-primary btn-sm" data-jump-epic="${esc(selected.id.replace(/^epic\//, ""))}">Open Epic</button>`
+        ? `<button type="button" class="btn btn-primary btn-sm" data-jump-epic="${esc(selected.id.replace(/^epic\//, ""))}">${esc(t("overview.open_epic"))}</button>`
         : "";
 
       detailHtml = `
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
           <div class="k-card-meta">
             <span class="pill pill-mono">${esc(selected.kind)}</span>
-            <span class="pill">${esc(selected.status)}</span>
-            ${selected.stale ? '<span class="pill pill-danger">Stale</span>' : ""}
+            <span class="pill">${esc(statusLabel(selected.status))}</span>
+            ${selected.stale ? `<span class="pill pill-danger">${esc(t("kanban.stale_badge"))}</span>` : ""}
           </div>
           ${openAction}
         </div>
@@ -11788,23 +12122,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
 
         <div style="font-size:12px">
-          <strong>Outgoing (${outgoing.length})</strong>
+          <strong>${esc(t("graphs.kg_outgoing", { count: outgoing.length }))}</strong>
           <div class="list-stack" style="margin:6px 0 12px">
             ${
               outgoing.length
                 ? outgoing
                     .slice(0, 12)
                     .map((e) => {
-                      const t = byId.get(e.to);
-                      return `<button type="button" class="list-row" data-kg-select="${esc(t.id)}">
-                        <span><span class="pill pill-mono">${esc(e.rel)}</span> ${esc(t.label)}</span>
+                      const target = byId.get(e.to);
+                      return `<button type="button" class="list-row" data-kg-select="${esc(target.id)}">
+                        <span><span class="pill pill-mono">${esc(e.rel)}</span> ${esc(target.label)}</span>
                       </button>`;
                     })
                     .join("")
-                : '<span style="color:var(--text-muted)">None</span>'
+                : `<span style="color:var(--text-muted)">${esc(t("common.none"))}</span>`
             }
           </div>
-          <strong>Incoming (${incoming.length})</strong>
+          <strong>${esc(t("graphs.kg_incoming", { count: incoming.length }))}</strong>
           <div class="list-stack" style="margin-top:6px">
             ${
               incoming.length
@@ -11817,7 +12151,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       </button>`;
                     })
                     .join("")
-                : '<span style="color:var(--text-muted)">None</span>'
+                : `<span style="color:var(--text-muted)">${esc(t("common.none"))}</span>`
             }
           </div>
         </div>
@@ -11830,26 +12164,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="kgSearchInput" value="${esc(state.kgQuery)}" placeholder="Search nodes, tags, paths…" style="min-width:240px">
-          <select id="kgKindSel" aria-label="Filter by node kind">
-            <option value="all">All Kinds (${nodes.length})</option>
+          <input type="search" id="kgSearchInput" value="${esc(state.kgQuery)}" placeholder="${esc(t("graphs.kg_search_placeholder"))}" style="min-width:240px">
+          <select id="kgKindSel" aria-label="${esc(t("graphs.kg_kind_aria"))}">
+            <option value="all">${esc(t("graphs.kg_all_kinds", { count: nodes.length }))}</option>
             ${kinds.map((k) => `<option value="${esc(k)}" ${state.kgKind === k ? "selected" : ""}>${esc(k)}</option>`).join("")}
           </select>
-          <select id="kgStreamSel" aria-label="Filter by stream">
-            <option value="all">All Streams</option>
+          <select id="kgStreamSel" aria-label="${esc(t("kanban.filter_stream_aria"))}">
+            <option value="all">${esc(t("graphs.kg_all_streams"))}</option>
             ${streams.map((s) => `<option value="${esc(s.id)}" ${state.kgStream === s.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}
           </select>
-          <select id="kgSortSel" aria-label="Sort knowledge graph nodes">
-            <option value="newest" ${state.kgSort === "newest" ? "selected" : ""}>Newest first (Epic # High → Low)</option>
-            <option value="oldest" ${state.kgSort === "oldest" ? "selected" : ""}>Oldest first (Epic # Low → High)</option>
-            <option value="updated" ${state.kgSort === "updated" ? "selected" : ""}>Recently updated</option>
-            <option value="alpha" ${state.kgSort === "alpha" ? "selected" : ""}>Name (A → Z)</option>
+          <select id="kgSortSel" aria-label="${esc(t("graphs.kg_sort_aria"))}">
+            <option value="newest" ${state.kgSort === "newest" ? "selected" : ""}>${esc(t("graphs.kg_sort_newest"))}</option>
+            <option value="oldest" ${state.kgSort === "oldest" ? "selected" : ""}>${esc(t("graphs.kg_sort_oldest"))}</option>
+            <option value="updated" ${state.kgSort === "updated" ? "selected" : ""}>${esc(t("epics.sort_updated"))}</option>
+            <option value="alpha" ${state.kgSort === "alpha" ? "selected" : ""}>${esc(t("graphs.kg_sort_alpha"))}</option>
           </select>
           <label class="checkbox-label">
-            <input type="checkbox" id="kgStaleChk" ${state.kgStaleOnly ? "checked" : ""}> Stale only
+            <input type="checkbox" id="kgStaleChk" ${state.kgStaleOnly ? "checked" : ""}> ${esc(t("graphs.kg_stale_only"))}
           </label>
         </div>
-        <span class="pill">${matched.length} nodes · ${edges.length} edges</span>
+        <span class="pill">${esc(t("graphs.nodes_edges_count", { nodes: matched.length, edges: edges.length }))}</span>
       </div>
 
       <div class="kg-layout">
@@ -11865,14 +12199,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   <div class="list-row-title"><span class="pill pill-mono">${esc(n.kind)}</span> ${esc(n.label)}</div>
                   <div class="list-row-meta">${tsLabel ? esc(tsLabel) + " · " : ""}${esc(n.rel_path || n.id)}${n.summary ? " — " + esc(n.summary.slice(0, 100)) : ""}</div>
                 </div>
-                ${n.stale ? '<span class="pill pill-danger">Stale</span>' : `<span class="pill">${esc(n.status)}</span>`}
+                ${n.stale ? `<span class="pill pill-danger">${esc(t("kanban.stale_badge"))}</span>` : `<span class="pill">${esc(statusLabel(n.status))}</span>`}
               </button>`;
                     })
                     .join("") +
                   (remainingNodes > 0
-                    ? `<button type="button" class="btn btn-sm kg-load-more" id="kgLoadMoreBtn">Show more (${remainingNodes} remaining)</button>`
+                    ? `<button type="button" class="btn btn-sm kg-load-more" id="kgLoadMoreBtn">${esc(t("graphs.show_more_remaining", { count: remainingNodes }))}</button>`
                     : "")
-                : '<div class="empty-state">No knowledge graph nodes match your query.</div>'
+                : `<div class="empty-state">${esc(t("graphs.kg_empty"))}</div>`
             }
           </div>
         </div>
@@ -11927,45 +12261,47 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
-  const RULE_LAYERS_CATALOG = [
-    {
-      layer: "L1_host_safety",
-      title: "Layer 1 · Host Safety",
-      desc: "Local zero-trust protections (never weakened by repo rules)",
-      rules: [
-        { code: "RL-04", title: "No automated verify-repo, sandbox, or quota bypasses" },
-      ],
-    },
-    {
-      layer: "L2_mechanical",
-      title: "Layer 2 · Mechanical Invariants",
-      desc: "Non-negotiable invariants enforced by epic.py & validate --strict",
-      rules: [
-        { code: "RL-01", title: "Canonical card ID format (<STAGE>-<ALNUM>)" },
-        { code: "RL-02", title: "Append-only DECISIONS.md (no in-place rewrites)" },
-        { code: "RL-03", title: "Claim / owns_paths & Claimed-Card Immutability" },
-      ],
-    },
-    {
-      layer: "L3_repo_contract",
-      title: "Layer 3 · Repo Contract",
-      desc: "Shared team conventions, context budget & unique naming",
-      rules: [
-        { code: "RL-05", title: "Single source of truth (no competing status trackers)" },
-        { code: "RL-06", title: "Scoped multi-agent git add / stash hygiene" },
-        { code: "RL-08", title: "Always-on rule context budget (≤12,000 chars)" },
-        { code: "RL-09", title: "EOS instruction wiring & unique EPIC/spec keys" },
-      ],
-    },
-    {
-      layer: "L4_personal",
-      title: "Layer 4 · Personal Boundaries",
-      desc: "User-local preferences & external agentic memory split",
-      rules: [
-        { code: "RL-07", title: "External agentic memory boundary vs EOS state" },
-      ],
-    },
-  ];
+  function getRuleLayersCatalog() {
+    return [
+      {
+        layer: "L1_host_safety",
+        title: t("audit.layer1_title"),
+        desc: t("audit.layer1_desc"),
+        rules: [
+          { code: "RL-04", title: t("audit.rl04_title") },
+        ],
+      },
+      {
+        layer: "L2_mechanical",
+        title: t("audit.layer2_title"),
+        desc: t("audit.layer2_desc"),
+        rules: [
+          { code: "RL-01", title: t("audit.rl01_title") },
+          { code: "RL-02", title: t("audit.rl02_title") },
+          { code: "RL-03", title: t("audit.rl03_title") },
+        ],
+      },
+      {
+        layer: "L3_repo_contract",
+        title: t("audit.layer3_title"),
+        desc: t("audit.layer3_desc"),
+        rules: [
+          { code: "RL-05", title: t("audit.rl05_title") },
+          { code: "RL-06", title: t("audit.rl06_title") },
+          { code: "RL-08", title: t("audit.rl08_title") },
+          { code: "RL-09", title: t("audit.rl09_title") },
+        ],
+      },
+      {
+        layer: "L4_personal",
+        title: t("audit.layer4_title"),
+        desc: t("audit.layer4_desc"),
+        rules: [
+          { code: "RL-07", title: t("audit.rl07_title") },
+        ],
+      },
+    ];
+  }
 
   async function fetchRulesCheck(forceRefresh) {
     if (!RUNTIME.rules_check_api || state.rulesCheckLoading) return;
@@ -11982,7 +12318,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.rulesCheckRepo = getActiveRepoId();
       }
     } catch (err) {
-      state.rulesCheckError = "Could not reach rules-check endpoint.";
+      state.rulesCheckError = t("audit.rules_endpoint_unreachable");
     } finally {
       state.rulesCheckLoading = false;
       if (state.tab === "audit") renderAudit();
@@ -12069,11 +12405,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   <div class="list-row-title"><span class="pill pill-mono">${esc(s.uid)}</span> ${esc(s.title)}</div>
                   <div class="list-row-meta">${esc((s.reasons || []).join("; "))}</div>
                 </div>
-                <span class="pill pill-danger">Needs Review</span>
+                <span class="pill pill-danger">${esc(t("audit.needs_review"))}</span>
               </button>`
             )
             .join("")
-        : '<div class="empty-state">All indexed evidence references and claim bindings are current.</div>';
+        : `<div class="empty-state">${esc(t("audit.stale_empty"))}</div>`;
     } else if (activeQueueView === "awaiting") {
       queueTotalCount = awaiting.length;
       const shownAwaiting = awaiting.slice(0, qLimit);
@@ -12085,11 +12421,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   <div class="list-row-title"><span class="pill pill-mono">${esc(a.id)}</span> ${esc(a.title)}</div>
                   <div class="list-row-meta">${esc(a.epic_id)}${a.question ? " · " + esc(a.question) : ""}</div>
                 </div>
-                <span class="pill pill-held">Awaiting Owner</span>
+                <span class="pill pill-held">${esc(t("audit.awaiting_owner"))}</span>
               </button>`
             )
             .join("")
-        : '<div class="empty-state">No cards are currently awaiting owner input.</div>';
+        : `<div class="empty-state">${esc(t("audit.awaiting_empty"))}</div>`;
     } else {
       const fList =
         activeQueueView === "overdue"
@@ -12105,19 +12441,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               (o) => `<button type="button" class="list-row" data-open-item="${esc(o.uid)}">
                 <div>
                   <div class="list-row-title"><span class="pill pill-mono">${esc(o.id)}</span> ${esc(o.title)}</div>
-                  <div class="list-row-meta">${esc(o.org || o.epic_id)}${o.contact ? " · " + esc(o.contact) : ""} · Due ${esc(o.next_due)}</div>
+                  <div class="list-row-meta">${esc(o.org || o.epic_id)}${o.contact ? " · " + esc(o.contact) : ""} · ${esc(t("overview.due_prefix"))} ${esc(o.next_due)}</div>
                 </div>
-                <span class="pill ${o.overdue ? "pill-danger" : "pill-deferred"}">${o.overdue ? "Overdue" : "Due ≤7d"}</span>
+                <span class="pill ${o.overdue ? "pill-danger" : "pill-deferred"}">${o.overdue ? esc(t("modules.ops.kpi_overdue")) : esc(t("audit.due_7d_badge"))}</span>
               </button>`
             )
             .join("")
-        : `<div class="empty-state">${
+        : `<div class="empty-state">${esc(
             activeQueueView === "overdue"
-              ? "No overdue follow-ups."
+              ? t("audit.overdue_empty")
               : activeQueueView === "upcoming"
-              ? "No upcoming follow-ups due within 7 days."
-              : "No overdue or upcoming follow-ups due within 7 days."
-          }</div>`;
+              ? t("audit.upcoming_empty")
+              : t("audit.followups_empty")
+          )}</div>`;
     }
     const queueRemaining = Math.max(0, queueTotalCount - qLimit);
     const inboxLimit = state.auditInboxLimit || 25;
@@ -12136,27 +12472,27 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="Filter all audit sections…" style="min-width:240px">
-          <select id="auditSortSel" aria-label="Sort decisions">
-            <option value="newest" ${state.auditSort === "newest" ? "selected" : ""}>Newest first</option>
-            <option value="oldest" ${state.auditSort === "oldest" ? "selected" : ""}>Oldest first</option>
-            <option value="epic" ${state.auditSort === "epic" ? "selected" : ""}>By Epic (newest)</option>
-            <option value="standing" ${state.auditSort === "standing" ? "selected" : ""}>Standing first</option>
+          <input type="search" id="auditSearch" value="${esc(state.auditQuery)}" placeholder="${esc(t("audit.search_placeholder"))}" style="min-width:240px">
+          <select id="auditSortSel" aria-label="${esc(t("audit.sort_aria"))}">
+            <option value="newest" ${state.auditSort === "newest" ? "selected" : ""}>${esc(t("audit.sort_newest"))}</option>
+            <option value="oldest" ${state.auditSort === "oldest" ? "selected" : ""}>${esc(t("audit.sort_oldest"))}</option>
+            <option value="epic" ${state.auditSort === "epic" ? "selected" : ""}>${esc(t("audit.sort_by_epic"))}</option>
+            <option value="standing" ${state.auditSort === "standing" ? "selected" : ""}>${esc(t("audit.sort_standing"))}</option>
           </select>
         </div>
         <div class="toolbar-group">
-          <span class="pill">${decisions.length} decisions</span>
-          <button type="button" class="pill ${stale.length ? "pill-danger" : "pill-ready"}" data-audit-qview="stale" style="cursor:pointer">${stale.length} stale evidence</button>
-          <button type="button" class="pill" data-audit-qview="awaiting" style="cursor:pointer">${awaiting.length} awaiting owner</button>
-          <span class="pill">${inbox.filter((e) => e.status === "pending").length} pending inbox</span>
-          <span class="pill">${errors.length} parse errors</span>
+          <span class="pill">${esc(t("audit.decisions_count", { count: decisions.length }))}</span>
+          <button type="button" class="pill ${stale.length ? "pill-danger" : "pill-ready"}" data-audit-qview="stale" style="cursor:pointer">${esc(t("audit.stale_evidence_count", { count: stale.length }))}</button>
+          <button type="button" class="pill" data-audit-qview="awaiting" style="cursor:pointer">${esc(t("audit.awaiting_owner_count", { count: awaiting.length }))}</button>
+          <span class="pill">${esc(t("audit.pending_inbox_count", { count: inbox.filter((e) => e.status === "pending").length }))}</span>
+          <span class="pill">${esc(t("audit.parse_errors_count", { count: errors.length }))}</span>
         </div>
       </div>
 
       ${
         errors.length
           ? `<div class="panel" data-collapse-key="audit:parse_errors" style="border-color:var(--danger);margin-bottom:16px">
-              <h2 class="section-heading" style="color:var(--danger)">Parse &amp; Stream Warnings (${errors.length})</h2>
+              <h2 class="section-heading" style="color:var(--danger)">${esc(t("audit.parse_warnings_heading", { count: errors.length }))}</h2>
               <ul>${errors.map((err) => `<li><code>${esc(err)}</code></li>`).join("")}</ul>
             </div>`
           : ""
@@ -12165,23 +12501,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${
         inbox.length
           ? `<div class="panel" data-collapse-key="audit:owner_inbox" style="margin-bottom:16px">
-              <h2 class="section-heading"><span>Owner Inbox Directives (_eos/OWNER_INBOX.md)</span><span class="pill">${inbox.length}</span></h2>
+              <h2 class="section-heading"><span>${esc(t("audit.owner_inbox"))} (<code>_eos/OWNER_INBOX.md</code>)</span><span class="pill">${inbox.length}</span></h2>
               <div class="list-stack">
                 ${shownInbox
                   .map(
-                    (e) => `<div class="list-row" data-open-owner-inbox="${esc(e.epic_id)}|${esc(e.id)}" title="Click to read full directive in side tray">
+                    (e) => `<div class="list-row" data-open-owner-inbox="${esc(e.epic_id)}|${esc(e.id)}" title="${esc(t("overview.open_directive_title"))}">
                       <div>
                         <div class="list-row-title">
                           <span class="pill pill-mono">${esc(e.id)}</span>
-                          <span class="pill ${e.status === "pending" ? "pill-held" : "pill-done"}">${esc(e.status)}</span>
+                          <span class="pill ${e.status === "pending" ? "pill-held" : "pill-done"}">${esc(statusLabel(e.status))}</span>
                           <span class="pill">${esc(e.kind)}</span>
                           ${esc(e.epic_id)}${e.card ? "/" + esc(e.card) : ""}
                         </div>
-                        <div class="list-row-meta">${esc(e.message)} · ${esc(e.created)}${e.acked_by ? " · Acked by " + esc(e.acked_by) : ""}</div>
+                        <div class="list-row-meta">${esc(e.message)} · ${esc(e.created)}${e.acked_by ? " · " + esc(t("audit.acked_by_prefix", { actor: e.acked_by })) : ""}</div>
                       </div>
                       ${
                         RUNTIME.writable && e.status === "pending"
-                          ? `<button type="button" class="btn btn-sm" data-ack-inbox="${esc(e.epic_id)}|${esc(e.id)}">Ack</button>`
+                          ? `<button type="button" class="btn btn-sm" data-ack-inbox="${esc(e.epic_id)}|${esc(e.id)}">${esc(t("overview.ack_btn"))}</button>`
                           : ""
                       }
                     </div>`
@@ -12191,8 +12527,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               ${
                 inboxRemaining > 0
                   ? `<div class="pane-load-more-bar">
-                      <button type="button" class="btn btn-sm" id="auditInboxMoreBtn">Load 25 more (${inboxRemaining} remaining)</button>
-                      <button type="button" class="btn btn-sm btn-quiet" id="auditInboxAllBtn">Show all (${inbox.length})</button>
+                      <button type="button" class="btn btn-sm" id="auditInboxMoreBtn">${esc(t("epics.load_more", { count: inboxRemaining }))}</button>
+                      <button type="button" class="btn btn-sm btn-quiet" id="auditInboxAllBtn">${esc(t("epics.show_all_count", { count: inbox.length }))}</button>
                     </div>`
                   : ""
               }
@@ -12203,25 +12539,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       <div class="panel" data-collapse-key="audit:rule_health" style="margin-bottom:16px">
         <div class="pane-header-bar">
           <h2 class="section-heading">
-            <span>Rule Health (<code>check-rules</code>)</span>
+            <span>${esc(t("audit.rule_health"))} (<code>check-rules</code>)</span>
             ${(() => {
               const rep = state.rulesCheckReport;
-              if (!rep) return state.rulesCheckLoading ? '<span class="pill">Scanning…</span>' : '<span class="pill">Not scanned yet</span>';
+              if (!rep) return state.rulesCheckLoading ? `<span class="pill">${esc(t("audit.scanning"))}</span>` : `<span class="pill">${esc(t("audit.not_scanned"))}</span>`;
               const cnt = rep.counts || {};
               const errN = Number(cnt.errors || 0);
               const warnN = Number(cnt.warnings || 0);
               const infoN = Number(cnt.info || 0);
               return [
-                `<span class="pill ${errN > 0 ? "pill-danger" : warnN > 0 ? "pill-held" : "pill-ready"}">${errN > 0 ? `${errN} error(s)` : warnN > 0 ? `${warnN} warning(s)` : "All 4 Layers Healthy"}</span>`,
+                `<span class="pill ${errN > 0 ? "pill-danger" : warnN > 0 ? "pill-held" : "pill-ready"}">${errN > 0 ? esc(t("audit.errors_count", { count: errN })) : warnN > 0 ? esc(t("audit.warnings_count", { count: warnN })) : esc(t("audit.all_layers_healthy"))}</span>`,
                 infoN > 0 ? `<span class="pill">${infoN} info</span>` : "",
-                `<span class="pill">${(rep.scanned_files || []).length} file(s) · ${rep.epics_scanned || 0} epic(s)</span>`,
+                `<span class="pill">${esc(t("audit.scanned_files_epics", { files: (rep.scanned_files || []).length, epics: rep.epics_scanned || 0 }))}</span>`,
               ].filter(Boolean).join(" ");
             })()}
           </h2>
           ${
             RUNTIME.rules_check_api
-              ? `<button type="button" class="btn btn-sm" id="refreshRulesCheckBtn" style="margin-left:auto" ${state.rulesCheckLoading ? "disabled" : ""}>${state.rulesCheckLoading ? "Scanning…" : "↻ Refresh"}</button>`
-              : '<span class="pill" style="margin-left:auto">Live server required</span>'
+              ? `<button type="button" class="btn btn-sm" id="refreshRulesCheckBtn" style="margin-left:auto" ${state.rulesCheckLoading ? "disabled" : ""}>${state.rulesCheckLoading ? esc(t("audit.scanning")) : `↻ ${esc(t("common.refresh"))}`}</button>`
+              : `<span class="pill" style="margin-left:auto">${esc(t("audit.live_server_required"))}</span>`
           }
         </div>
         ${(() => {
@@ -12231,17 +12567,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           const rep = state.rulesCheckReport;
           const findings = (rep && Array.isArray(rep.findings)) ? rep.findings : [];
           return `<div class="rule-health-grid">
-            ${RULE_LAYERS_CATALOG.map((grp) => {
+            ${getRuleLayersCatalog().map((grp) => {
               const layerFindings = findings.filter((f) => f.layer === grp.layer);
               const layerErrs = layerFindings.filter((f) => f.severity === "error").length;
               const layerWarns = layerFindings.filter((f) => f.severity === "warning").length;
               const layerPill = !rep
                 ? '<span class="pill">—</span>'
                 : layerErrs > 0
-                ? `<span class="pill pill-danger">${layerErrs} error</span>`
+                ? `<span class="pill pill-danger">${esc(t("audit.layer_err_count", { count: layerErrs }))}</span>`
                 : layerWarns > 0
-                ? `<span class="pill pill-held">${layerWarns} warn</span>`
-                : '<span class="pill pill-ready">Pass</span>';
+                ? `<span class="pill pill-held">${esc(t("audit.layer_warn_count", { count: layerWarns }))}</span>`
+                : `<span class="pill pill-ready">${esc(t("common.pass"))}</span>`;
               return `<div class="rule-layer-card">
                 <div class="rule-layer-head">
                   <span>${esc(grp.title)}</span>
@@ -12255,14 +12591,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     const hasWarn = ruleFindings.some((f) => f.severity === "warning");
                     const hasInfo = ruleFindings.some((f) => f.severity === "info");
                     const stPill = !rep
-                      ? '<span class="pill">Pending</span>'
+                      ? `<span class="pill">${esc(t("status.pending"))}</span>`
                       : hasErr
-                      ? `<span class="pill pill-danger">${ruleFindings.length} err</span>`
+                      ? `<span class="pill pill-danger">${esc(t("audit.layer_err_count", { count: ruleFindings.length }))}</span>`
                       : hasWarn
-                      ? `<span class="pill pill-held">${ruleFindings.length} warn</span>`
+                      ? `<span class="pill pill-held">${esc(t("audit.layer_warn_count", { count: ruleFindings.length }))}</span>`
                       : hasInfo
                       ? `<span class="pill">${ruleFindings.length} info</span>`
-                      : '<span class="pill pill-ready">Pass</span>';
+                      : `<span class="pill pill-ready">${esc(t("common.pass"))}</span>`;
                     return `<div class="rule-item-row">
                       <span><code style="font-weight:700">${esc(r.code)}</code> ${esc(r.title)}</span>
                       ${stPill}
@@ -12282,7 +12618,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                             </div>
                             <div style="font-weight:600">${esc(f.summary)}</div>
                             ${f.excerpt ? `<div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px"><code>${esc(f.excerpt)}</code></div>` : ""}
-                            ${f.recommendation ? `<div style="font-size:11.5px;color:var(--text-secondary);margin-top:3px">Fix: ${esc(f.recommendation)}</div>` : ""}
+                            ${f.recommendation ? `<div style="font-size:11.5px;color:var(--text-secondary);margin-top:3px">${esc(t("audit.fix_prefix"))} ${esc(f.recommendation)}</div>` : ""}
                           </div>`
                         )
                         .join("")
@@ -12296,13 +12632,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       <div class="panel" data-collapse-key="audit:followups_queue" style="margin-bottom:16px">
         <div class="pane-header-bar">
-          <h2 class="section-heading">Follow-Ups &amp; Audit Queue</h2>
-          <div class="segmented" role="group" aria-label="Filter follow-ups and audit queue" style="margin-left:auto">
-            <button type="button" data-audit-qview="all_followups" aria-pressed="${activeQueueView === "all_followups"}">All Follow-Ups (${followupsAll.length})</button>
-            <button type="button" data-audit-qview="overdue" aria-pressed="${activeQueueView === "overdue"}">Overdue (${followupsOverdue.length})</button>
-            <button type="button" data-audit-qview="upcoming" aria-pressed="${activeQueueView === "upcoming"}">Upcoming ≤7d (${followupsUpcoming.length})</button>
-            <button type="button" data-audit-qview="awaiting" aria-pressed="${activeQueueView === "awaiting"}">Awaiting Owner (${awaiting.length})</button>
-            <button type="button" data-audit-qview="stale" aria-pressed="${activeQueueView === "stale"}">Stale Evidence (${stale.length})</button>
+          <h2 class="section-heading">${esc(t("audit.evidence_audit"))} &amp; ${esc(t("audit.followups_queue"))}</h2>
+          <div class="segmented" role="group" aria-label="${esc(t("audit.filter_queue_aria"))}" style="margin-left:auto">
+            <button type="button" data-audit-qview="all_followups" aria-pressed="${activeQueueView === "all_followups"}">${esc(t("audit.qview_all_followups", { count: followupsAll.length }))}</button>
+            <button type="button" data-audit-qview="overdue" aria-pressed="${activeQueueView === "overdue"}">${esc(t("audit.qview_overdue", { count: followupsOverdue.length }))}</button>
+            <button type="button" data-audit-qview="upcoming" aria-pressed="${activeQueueView === "upcoming"}">${esc(t("audit.qview_upcoming", { count: followupsUpcoming.length }))}</button>
+            <button type="button" data-audit-qview="awaiting" aria-pressed="${activeQueueView === "awaiting"}">${esc(t("audit.qview_awaiting", { count: awaiting.length }))}</button>
+            <button type="button" data-audit-qview="stale" aria-pressed="${activeQueueView === "stale"}">${esc(t("audit.qview_stale", { count: stale.length }))}</button>
           </div>
         </div>
         <div class="list-stack audit-scroll-list">
@@ -12311,8 +12647,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         ${
           queueRemaining > 0
             ? `<div class="pane-load-more-bar">
-                <button type="button" class="btn btn-sm" id="auditQueueMoreBtn">Load 25 more (${queueRemaining} remaining)</button>
-                <button type="button" class="btn btn-sm btn-quiet" id="auditQueueAllBtn">Show all (${queueTotalCount})</button>
+                <button type="button" class="btn btn-sm" id="auditQueueMoreBtn">${esc(t("epics.load_more", { count: queueRemaining }))}</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="auditQueueAllBtn">${esc(t("epics.show_all_count", { count: queueTotalCount }))}</button>
               </div>`
             : ""
         }
@@ -12320,8 +12656,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
       <div class="panel" data-collapse-key="audit:decisions_ledger">
         <div class="pane-header-bar">
-          <h2 class="section-heading">Append-Only Decisions Ledger <span class="pill">${decisions.length}</span></h2>
-          <input type="search" id="auditDecisionsFilter" class="inline-typeahead" list="auditDecisionsHints" value="${esc(state.auditDecisionsQuery || "")}" placeholder="Type-ahead filter decisions (ID, epic, title, summary)…" style="width:300px;margin-left:auto">
+          <h2 class="section-heading">${esc(t("audit.decisions_ledger_heading"))} <span class="pill">${decisions.length}</span></h2>
+          <input type="search" id="auditDecisionsFilter" class="inline-typeahead" list="auditDecisionsHints" value="${esc(state.auditDecisionsQuery || "")}" placeholder="${esc(t("audit.decisions_filter_placeholder"))}" style="width:300px;margin-left:auto">
           <datalist id="auditDecisionsHints">
             ${decisionHints.map((h) => `<option value="${esc(h)}"></option>`).join("")}
           </datalist>
@@ -12329,7 +12665,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         ${
           shownDecisions.length
             ? `<table class="data-table">
-                <thead><tr><th>ID</th><th>Epic</th><th>Title &amp; Summary</th><th>Flags / Links</th></tr></thead>
+                <thead><tr><th>ID</th><th>${esc(t("common.epic"))}</th><th>${esc(t("audit.col_title_summary"))}</th><th>${esc(t("audit.col_flags_links"))}</th></tr></thead>
                 <tbody>
                   ${shownDecisions
                     .map(
@@ -12341,9 +12677,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     <td><span class="pill pill-mono">${esc(d.epic_id)}</span></td>
                     <td><strong>${esc(d.title)}</strong><div style="font-size:12px;color:var(--text-secondary)">${esc(d.summary)}</div></td>
                     <td>
-                      ${d.standing ? '<span class="pill pill-ready">Standing</span> ' : ""}
-                      ${d.supersedes.length ? `<span class="pill">Supersedes ${esc(d.supersedes.join(", "))}</span> ` : ""}
-                      ${d.cited_by.length ? `<span class="pill">Cited by ${d.cited_by.length}</span>` : ""}
+                      ${d.standing ? `<span class="pill pill-ready">${esc(t("common.standing"))}</span> ` : ""}
+                      ${d.supersedes.length ? `<span class="pill">${esc(t("audit.supersedes_prefix", { ids: d.supersedes.join(", ") }))}</span> ` : ""}
+                      ${d.cited_by.length ? `<span class="pill">${esc(t("audit.cited_by_count", { count: d.cited_by.length }))}</span>` : ""}
                     </td>
                   </tr>`
                     )
@@ -12353,12 +12689,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               ${
                 decRemaining > 0
                   ? `<div class="pane-load-more-bar">
-                      <button type="button" class="btn btn-sm" id="auditDecisionsMoreBtn">Load 25 more (${decRemaining} remaining)</button>
-                      <button type="button" class="btn btn-sm btn-quiet" id="auditDecisionsAllBtn">Show all (${decisions.length})</button>
+                      <button type="button" class="btn btn-sm" id="auditDecisionsMoreBtn">${esc(t("epics.load_more", { count: decRemaining }))}</button>
+                      <button type="button" class="btn btn-sm btn-quiet" id="auditDecisionsAllBtn">${esc(t("epics.show_all_count", { count: decisions.length }))}</button>
                     </div>`
                   : ""
               }`
-            : '<div class="empty-state">No decisions match the filter.</div>'
+            : `<div class="empty-state">${esc(t("audit.decisions_empty"))}</div>`
         }
       </div>
     `;
@@ -12626,13 +12962,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const { merged, filtered } = getFilteredChronologyEvents();
     const groupDefs = [
-      { key: "all", label: "All" },
-      { key: "cards", label: "Cards & Claims" },
-      { key: "decisions", label: "Decisions" },
-      { key: "owner_inbox", label: "Owner Inbox" },
-      { key: "board", label: "Board" },
-      { key: "pause", label: "Pause / Resume" },
-      { key: "checkpoints", label: "Checkpoints & Archives" },
+      { key: "all", label: t("chronology.filter_all") },
+      { key: "cards", label: t("chronology.group_cards") },
+      { key: "decisions", label: t("audit.decisions") },
+      { key: "owner_inbox", label: t("audit.owner_inbox") },
+      { key: "board", label: t("overview.btn_board") },
+      { key: "pause", label: t("chronology.group_pause") },
+      { key: "checkpoints", label: t("chronology.group_checkpoints") },
     ];
     const groupCounts = {};
     groupDefs.forEach((g) => (groupCounts[g.key] = g.key === "all" ? merged.length : 0));
@@ -12651,7 +12987,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const days = [];
     const byDay = new Map();
     shown.forEach((ev) => {
-      const day = String(ev.ts_utc || "").slice(0, 10) || "Unknown Date";
+      const day = String(ev.ts_utc || "").slice(0, 10) || t("chronology.unknown_date");
       if (!byDay.has(day)) {
         const list = [];
         byDay.set(day, list);
@@ -12661,7 +12997,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     });
 
     const timelineHtml = state.chronologyLoading && !merged.length
-      ? '<div class="panel empty-state">Loading full chronological history from server…</div>'
+      ? `<div class="panel empty-state">${esc(t("chronology.loading"))}</div>`
       : days.length
       ? `<div class="chronology-rail">
           ${days
@@ -12669,7 +13005,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               ([day, evs]) => `<div class="chronology-day-group" data-collapse-key="chronology:day:${esc(day)}">
                 <div class="chronology-day-head">
                   <span>${esc(day)} <span style="font-weight:400;font-size:12px;color:var(--text-muted)">(UTC)</span></span>
-                  <span class="pill">${evs.length} event${evs.length === 1 ? "" : "s"}</span>
+                  <span class="pill">${esc(t("chronology.events_count", { count: evs.length }))}</span>
                 </div>
                 <div class="chronology-events">
                   ${evs
@@ -12679,9 +13015,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       const rawDecisionRef = String(ev.id || "").replace(/^decision:/, "");
                       const decUid = ev.uid || (rawDecisionRef.includes("/") ? rawDecisionRef : `${ev.epic_id}/${rawDecisionRef}`);
                       const openCardBtn = ev.uid && itemByUid(ev.uid)
-                        ? `<button type="button" class="btn btn-sm" data-open-item="${esc(ev.uid)}">Open ${esc(ev.card_id || "Card")}</button>`
+                        ? `<button type="button" class="btn btn-sm" data-open-item="${esc(ev.uid)}">${esc(t("board.open_card_btn", { card: ev.card_id || t("common.card") }))}</button>`
                         : ev.kind === "decision" && decUid && decisionByUid(decUid)
-                        ? `<button type="button" class="btn btn-sm" data-open-decision="${esc(decUid)}">Open Decision</button>`
+                        ? `<button type="button" class="btn btn-sm" data-open-decision="${esc(decUid)}">${esc(t("modules.theory.open_decision"))}</button>`
                         : ev.epic_id
                         ? `<button type="button" class="btn btn-sm" data-jump-epic="${esc(ev.epic_id)}">${esc(ev.epic_id)}</button>`
                         : "";
@@ -12708,13 +13044,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           ${
             remaining > 0
               ? `<div class="pane-load-more-bar">
-                  <button type="button" class="btn btn-sm" id="chronologyShowMoreBtn">Load 40 more (${remaining} remaining)</button>
-                  <button type="button" class="btn btn-sm btn-quiet" id="chronologyShowAllBtn">Show all (${filtered.length})</button>
+                  <button type="button" class="btn btn-sm" id="chronologyShowMoreBtn">${esc(t("chronology.load_40_more", { count: remaining }))}</button>
+                  <button type="button" class="btn btn-sm btn-quiet" id="chronologyShowAllBtn">${esc(t("epics.show_all_count", { count: filtered.length }))}</button>
                 </div>`
               : ""
           }
         </div>`
-      : '<div class="panel empty-state">No chronological events match the current filters.</div>';
+      : `<div class="panel empty-state">${esc(merged.length ? t("chronology.empty_filtered") : t("chronology.empty"))}</div>`;
 
     const chronHints = Array.from(
       new Set([
@@ -12727,32 +13063,32 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     el.innerHTML = `
       <div class="toolbar">
         <div class="toolbar-group">
-          <input type="search" id="chronologySearchInput" class="inline-typeahead" list="chronologySearchHints" value="${esc(state.chronologyQuery)}" placeholder="Type-ahead filter events, actors, epics, cards…" style="width:270px">
+          <input type="search" id="chronologySearchInput" class="inline-typeahead" list="chronologySearchHints" value="${esc(state.chronologyQuery)}" placeholder="${esc(t("chronology.search_placeholder"))}" style="width:270px">
           <datalist id="chronologySearchHints">
             ${chronHints.map((h) => `<option value="${esc(h)}"></option>`).join("")}
           </datalist>
-          <select id="chronologyEpicSel" aria-label="Filter chronology by epic">
-            <option value="all">All Epics (${epicsSet.length})</option>
+          <select id="chronologyEpicSel" aria-label="${esc(t("chronology.filter_epic_aria"))}">
+            <option value="all">${esc(t("kanban.all_epics_opt", { count: epicsSet.length }))}</option>
             ${epicsSet.map((ep) => `<option value="${esc(ep)}" ${state.chronologyEpic === ep ? "selected" : ""}>${esc(ep)}</option>`).join("")}
           </select>
-          <select id="chronologyActorSel" aria-label="Filter chronology by actor">
-            <option value="all">All Actors (${actorsSet.length})</option>
+          <select id="chronologyActorSel" aria-label="${esc(t("chronology.filter_actor_aria"))}">
+            <option value="all">${esc(t("chronology.all_actors_opt", { count: actorsSet.length }))}</option>
             ${actorsSet.map((ac) => `<option value="${esc(ac)}" ${state.chronologyActor === ac ? "selected" : ""}>@${esc(ac)}</option>`).join("")}
           </select>
-          <select id="chronologyWindowSel" aria-label="Filter chronology by time window">
-            <option value="all" ${state.chronologyWindow === "all" ? "selected" : ""}>All Time</option>
-            <option value="24h" ${state.chronologyWindow === "24h" ? "selected" : ""}>Last 24 hours</option>
-            <option value="7d" ${state.chronologyWindow === "7d" ? "selected" : ""}>Last 7 days</option>
-            <option value="30d" ${state.chronologyWindow === "30d" ? "selected" : ""}>Last 30 days</option>
+          <select id="chronologyWindowSel" aria-label="${esc(t("chronology.filter_window_aria"))}">
+            <option value="all" ${state.chronologyWindow === "all" ? "selected" : ""}>${esc(t("chronology.window_all"))}</option>
+            <option value="24h" ${state.chronologyWindow === "24h" ? "selected" : ""}>${esc(t("chronology.window_24h"))}</option>
+            <option value="7d" ${state.chronologyWindow === "7d" ? "selected" : ""}>${esc(t("chronology.window_7d"))}</option>
+            <option value="30d" ${state.chronologyWindow === "30d" ? "selected" : ""}>${esc(t("chronology.window_30d"))}</option>
           </select>
         </div>
         <div class="toolbar-group">
-          <button type="button" class="btn btn-sm" id="chronExportJsonBtn">Export JSON</button>
-          <button type="button" class="btn btn-sm" id="chronExportMdBtn">Export Markdown</button>
-          <span class="pill">${filtered.length} events</span>
+          <button type="button" class="btn btn-sm" id="chronExportJsonBtn">${esc(t("export.json"))}</button>
+          <button type="button" class="btn btn-sm" id="chronExportMdBtn">${esc(t("export.markdown"))}</button>
+          <span class="pill">${esc(t("chronology.events_count", { count: filtered.length }))}</span>
         </div>
       </div>
-      <div class="chip-bar" role="group" aria-label="Chronology event categories">
+      <div class="chip-bar" role="group" aria-label="${esc(t("chronology.categories_aria"))}">
         ${groupDefs
           .map(
             (g) =>
@@ -12959,31 +13295,31 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   function buildTabExportMarkdown(payload) {
     const p = payload || buildTabExportPayload(state.tab);
     const lines = [
-      `# EOS Dashboard Export — ${p.tab}`,
+      `# ${t("export.md_heading", { tab: p.tab })}`,
       "",
-      `- **Repo:** \`${p.repo_id}\``,
-      `- **Exported (UTC):** ${p.exported_at}`,
-      `- **Schema Version:** ${p.schema_version}`,
+      `- **${t("export.md_repo")}:** \`${p.repo_id}\``,
+      `- **${t("export.md_exported_utc")}:** ${p.exported_at}`,
+      `- **${t("export.md_schema_version")}:** ${p.schema_version}`,
       "",
     ];
     const d = p.data || {};
     if (p.tab === "chronology" && Array.isArray(d.events)) {
-      lines.push(`## Events (${d.events.length})`, "");
+      lines.push(`## ${t("export.md_events")} (${d.events.length})`, "");
       d.events.forEach((ev) => {
         lines.push(`- **${ev.ts_utc}** \`[${ev.kind}]\` ${ev.epic_id ? `\`${ev.epic_id}\` ` : ""}${ev.actor ? `(@${ev.actor}) ` : ""}${ev.title}${ev.summary ? ` — ${ev.summary}` : ""}`);
       });
     } else if (p.tab === "kanban" && Array.isArray(d.items)) {
-      lines.push(`## Cards (${d.items.length})`, "");
+      lines.push(`## ${t("export.md_cards")} (${d.items.length})`, "");
       d.items.forEach((it) => {
-        lines.push(`- \`${it.uid || it.id}\` [${it.effective_status || it.status}] ${it.title}${it.claimed_by ? ` *(claimed by ${it.claimed_by})*` : ""}`);
+        lines.push(`- \`${it.uid || it.id}\` [${it.effective_status || it.status}] ${it.title}${it.claimed_by ? ` *(${t("export.md_claimed_by", { actor: it.claimed_by })})*` : ""}`);
       });
     } else if (p.tab === "board") {
-      lines.push(`## Active Sessions (${(d.presence || []).length})`, "");
+      lines.push(`## ${t("board.active_sessions")} (${(d.presence || []).length})`, "");
       (d.presence || []).forEach((pr) => lines.push(`- **${pr.agent}** (${pr.role}) · ${pr.card || "idle"}`));
-      lines.push("", `## Messages (${(d.messages || []).length})`, "");
+      lines.push("", `## ${t("export.md_messages")} (${(d.messages || []).length})`, "");
       (d.messages || []).forEach((m) => lines.push(`- **${m.ts}** \`${m.kind || "note"}\` **${m.from_agent}** → ${m.to || "@all"}: ${m.message}`));
     } else if (p.tab === "audit") {
-      lines.push(`## Decisions (${(d.decisions || []).length})`, "");
+      lines.push(`## ${t("audit.decisions")} (${(d.decisions || []).length})`, "");
       (d.decisions || []).forEach((dec) => lines.push(`- \`${dec.id}\` (${dec.epic_id}) — **${dec.title}**: ${dec.summary || ""}`));
     } else {
       lines.push("```json", JSON.stringify(d, null, 2), "```");
@@ -13012,7 +13348,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const payload = buildTabExportPayload(tabName || state.tab);
     const fname = `eos-${payload.repo_id || "repo"}-${payload.tab}.json`;
     downloadTextFile(JSON.stringify(payload, null, 2), fname, "application/json;charset=utf-8");
-    showToast(`Exported ${fname}.`, "ok");
+    showToast(t("export.exported_file", { file: fname }), "ok");
   }
 
   function exportTabMarkdown(tabName) {
@@ -13020,14 +13356,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const md = buildTabExportMarkdown(payload);
     const fname = `eos-${payload.repo_id || "repo"}-${payload.tab}.md`;
     downloadTextFile(md, fname, "text/markdown;charset=utf-8");
-    showToast(`Exported ${fname}.`, "ok");
+    showToast(t("export.exported_file", { file: fname }), "ok");
   }
 
   function exportFullSnapshotJson() {
     const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
     const fname = `eos-${repoId}-snapshot.json`;
     downloadTextFile(JSON.stringify(SNAP, null, 2), fname, "application/json;charset=utf-8");
-    showToast(`Exported ${fname}.`, "ok");
+    showToast(t("export.exported_file", { file: fname }), "ok");
   }
 
   function parseCssColorToRgb(rawColor) {
@@ -13372,10 +13708,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   function openTaintedScreenshotFallback(tabName) {
     showToast(
-      "Your browser blocked HTML-to-Canvas capture (Safari foreignObject security). Use Print / PDF or Standalone HTML instead — no blank image was copied.",
+      t("export.tainted_canvas_toast"),
       "warn",
       {
-        actionLabel: "Download HTML",
+        actionLabel: t("export.download_html_btn"),
         onAction: () => {
           const html = buildStandaloneTabHtml(tabName);
           const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
@@ -13384,16 +13720,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
     );
     openInspector({
-      title: `Export ${tabName} (Print / PDF or HTML)`,
-      badgesHtml: '<span class="pill pill-held">Browser Canvas Fallback</span>',
+      title: t("export.fallback_modal_title", { tab: tabName }),
+      badgesHtml: `<span class="pill pill-held">${esc(t("export.fallback_badge"))}</span>`,
       bodyHtml: `
         <p style="margin-top:0;font-size:13px;color:var(--text-secondary)">
-          Safari/WebKit taints <code>&lt;foreignObject&gt;</code> canvases when converting HTML DOM directly to PNG, so nothing blank was placed on your clipboard.
-          Choose a lossless option below:
+          ${esc(t("export.fallback_modal_desc"))}
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button type="button" class="btn btn-primary" id="taintedPrintBtn">🖨 Print / Save as PDF</button>
-          <button type="button" class="btn" id="taintedHtmlBtn">⬇ Download Standalone .html</button>
+          <button type="button" class="btn btn-primary" id="taintedPrintBtn">🖨 ${esc(t("export.print_save_pdf"))}</button>
+          <button type="button" class="btn" id="taintedHtmlBtn">⬇ ${esc(t("export.download_standalone_html"))}</button>
         </div>
       `,
     });
@@ -13460,7 +13795,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const item = new ClipboardItem({ "image/png": blobPromise });
         navigator.clipboard
           .write([item])
-          .then(() => showToast("Copied PNG screenshot to clipboard.", "ok"))
+          .then(() => showToast(t("export.copied_png_clipboard"), "ok"))
           .catch(async (err) => {
             if (err && /tainted|security/i.test(String(err.name || err.message || ""))) {
               openTaintedScreenshotFallback(tabName || state.tab);
@@ -13469,7 +13804,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             try {
               const b = await blobPromise;
               downloadBlob(b, fallbackFilename);
-              showToast(`Clipboard unavailable — downloaded ${fallbackFilename}.`, "info");
+              showToast(t("export.clipboard_unavailable_downloaded", { file: fallbackFilename }), "info");
             } catch (e2) {
               openTaintedScreenshotFallback(tabName || state.tab);
             }
@@ -13483,7 +13818,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     blobPromise
       .then((blob) => {
         downloadBlob(blob, fallbackFilename);
-        showToast(`Downloaded ${fallbackFilename}.`, "info");
+        showToast(t("toast.downloaded_file", { file: fallbackFilename }), "info");
       })
       .catch(() => {
         openTaintedScreenshotFallback(tabName || state.tab);
@@ -13493,7 +13828,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   function downloadActiveGraphSvg() {
     const svgEl = getActiveGraphSvgElement();
     if (!svgEl) {
-      showToast("No vector SVG graph on the current tab.", "warn");
+      showToast(t("export.no_svg_on_tab"), "warn");
       return;
     }
     const resolved = resolveSvgCssVars(svgEl, {});
@@ -13501,7 +13836,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
     const fname = `eos-${repoId}-${state.tab}.svg`;
     downloadTextFile(svgStr, fname, "image/svg+xml;charset=utf-8");
-    showToast(`Downloaded ${fname}.`, "ok");
+    showToast(t("toast.downloaded_file", { file: fname }), "ok");
   }
 
   function initExportMenu() {
@@ -13520,34 +13855,34 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const isDag = (state.tab === "dag" || (state.tab === "graphs" && state.graphsMode !== "knowledge")) && hasGraph;
       menu.innerHTML = `
         <button type="button" class="export-menu-item" role="menuitem" data-exp-act="copy_png">
-          <span>📷 Copy Screenshot (PNG)</span>
+          <span>📷 ${esc(t("export.copy_png"))}</span>
         </button>
         ${
           isDag
             ? `<button type="button" class="export-menu-item" role="menuitem" data-exp-act="copy_full_dag_png">
-                <span>🗺 Copy Full Graph PNG</span>
+                <span>🗺 ${esc(t("export.copy_full_dag_png"))}</span>
               </button>`
             : ""
         }
         ${
           hasGraph
             ? `<button type="button" class="export-menu-item" role="menuitem" data-exp-act="download_svg">
-                <span>⬇ Download SVG</span>
+                <span>⬇ ${esc(t("export.download_svg"))}</span>
               </button>`
             : ""
         }
         <div class="export-menu-sep"></div>
         <button type="button" class="export-menu-item" role="menuitem" data-exp-act="tab_json">
-          <span>{} Export Tab JSON</span>
+          <span>{} ${esc(t("export.json"))}</span>
         </button>
         <button type="button" class="export-menu-item" role="menuitem" data-exp-act="tab_md">
-          <span>📝 Export Tab Markdown</span>
+          <span>📝 ${esc(t("export.markdown"))}</span>
         </button>
         <button type="button" class="export-menu-item" role="menuitem" data-exp-act="full_snapshot">
-          <span>📦 Full Snapshot JSON</span>
+          <span>📦 ${esc(t("export.full_snapshot"))}</span>
         </button>
         <button type="button" class="export-menu-item" role="menuitem" data-exp-act="print_pdf">
-          <span>🖨 Print / Save PDF</span>
+          <span>🖨 ${esc(t("export.print_pdf"))}</span>
         </button>
       `;
     };
@@ -13597,35 +13932,142 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   // --- Model & Provider Settings Modal ---
   async function openSettingsModal() {
-    if (!RUNTIME.settings_api) {
-      showToast("Settings require the live server (`eos/epic.py site serve`).", "warn");
-      return;
-    }
-    try {
-      const res = await fetch(RUNTIME.settings_api, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      state.chatSettings = await res.json();
-    } catch (err) {
-      showToast("Live EOS server is unreachable (did `epic.py site serve` stop or change ports?). Restart it and reload.", "error");
-      return;
+    const rawOpts = arguments.length > 0 ? arguments[0] : undefined;
+    const options = rawOpts && typeof rawOpts === "object" ? rawOpts : {};
+    let settingsFetchFailed = false;
+    if (RUNTIME.settings_api) {
+      if (!options.preserveOpen || !state.chatSettings) {
+        try {
+          const res = await fetch(RUNTIME.settings_api, { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          state.chatSettings = await res.json();
+        } catch (err) {
+          settingsFetchFailed = true;
+          if (!options.preserveOpen) {
+            showToast(t("settings.server_unreachable"), "warn");
+          }
+        }
+      }
     }
 
+    state.activeInspectorUid = "__settings__";
+    state.activeInspectorForm = null;
+
     const s = state.chatSettings;
-    const providers = s.providers || [];
+    const providers = (s && Array.isArray(s.providers)) ? s.providers : [];
+    const localesMeta = getLocalesMeta();
+    const curLocale = getCurrentLocale();
+    const formatLangOption = (m) => (m.nativeName === m.englishName ? m.nativeName : `${m.nativeName} (${m.englishName})`);
+
+    const sourceBadgeText = s
+      ? (s.source === "repo"
+          ? t("settings.source_repo")
+          : s.source === "global"
+          ? t("settings.source_global")
+          : s.source === "env"
+          ? t("settings.source_env")
+          : t("settings.source_local"))
+      : t("settings.browser_prefs_badge");
+
     document.getElementById("inspectorBadges").innerHTML = `
-      <span class="pill pill-mono">EOS Settings</span>
-      <span class="pill">${esc(s.source === "repo" ? "Per-Repo Override" : s.source === "global" ? "Global Default" : s.source === "env" ? "Env Override" : "Default ($0 Local)")}</span>
+      <span class="pill pill-mono">${esc(t("settings.badge"))}</span>
+      <span class="pill">${esc(sourceBadgeText)}</span>
     `;
-    document.getElementById("inspectorTitle").textContent = "EOS Settings, Team & Chat Model";
+    document.getElementById("inspectorTitle").textContent = t("settings.title");
+
+    const aiSectionHtml = RUNTIME.settings_api && s
+      ? `<div class="settings-note">
+          <strong>${esc(t("settings.agnostic_title"))}</strong> ${esc(t("settings.agnostic_body_pre"))}
+          <code>eos/epic.py</code>.
+          ${esc(t("settings.agnostic_body_post"))}
+        </div>
+
+        <form id="eosSettingsForm" class="inline-form">
+          <label style="font-size:12px;font-weight:600">${esc(t("settings.provider_label"))}
+            <select name="provider" id="settingsProviderSelect">
+              ${providers.map((p) => `<option value="${esc(p.id)}" ${p.id === s.provider ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
+            </select>
+          </label>
+          <div id="settingsProviderHint" style="font-size:12px;color:var(--text-secondary)"></div>
+
+          <label style="font-size:12px;font-weight:600">${esc(t("settings.model_label"))}
+            <input type="text" name="model" id="settingsModelInput" value="${esc(s.model || "")}" placeholder="${esc(t("settings.model_placeholder"))}">
+          </label>
+
+          <div id="localDetectRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" id="detectModelsBtn" class="btn btn-sm">${esc(t("settings.detect_models"))}</button>
+            <span id="detectModelsStatus" style="font-size:11.5px;color:var(--text-secondary)"></span>
+          </div>
+          <div id="detectedModelsPills" class="detected-models-row"></div>
+
+          <label style="font-size:12px;font-weight:600">${esc(t("settings.base_url_label"))} <span style="font-weight:400;color:var(--text-muted)">${esc(t("settings.base_url_hint"))}</span>
+            <input type="text" name="base_url" id="settingsBaseUrlInput" value="${esc(s.base_url || "")}" placeholder="http://127.0.0.1:11434/v1 or https://openrouter.ai/api/v1">
+          </label>
+
+          <label style="font-size:12px;font-weight:600">${esc(t("settings.api_key_env_label"))} <span style="font-weight:400;color:var(--text-muted)">${esc(t("settings.api_key_env_hint"))}</span>
+            <input type="text" name="api_key_env" id="settingsKeyEnvInput" value="${esc(s.api_key_env || "")}" placeholder="e.g. OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY">
+          </label>
+          <div id="settingsKeyBadge" style="font-size:12px">
+            ${
+              !s.requires_key
+                ? `<span class="pill pill-ready">${esc(t("settings.no_key_required"))}</span>`
+                : s.api_key_present
+                ? `<span class="pill pill-ready">✓ ${esc(t("settings.key_detected", { env: s.api_key_env }))}</span>`
+                : `<span class="pill pill-held">${esc(t("settings.key_missing", { env: s.api_key_env || "API_KEY" }))}</span>`
+            }
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <label style="font-size:12px;font-weight:600">${esc(t("settings.context_budget_label"))}
+              <input type="number" name="context_budget_tokens" min="4000" max="128000" step="1000" value="${esc(s.context_budget_tokens || 16000)}">
+            </label>
+            <label style="font-size:12px;font-weight:600">${esc(t("settings.rollover_pct_label"))}
+              <input type="number" name="auto_rollover_pct" min="50" max="95" step="5" value="${esc(Math.round((s.auto_rollover_ratio || 0.8) * 100))}">
+            </label>
+          </div>
+
+          <label style="font-size:12px;font-weight:600">${esc(t("settings.save_scope_label"))}
+            <select name="scope">
+              <option value="global" ${s.source !== "repo" ? "selected" : ""}>${esc(t("settings.scope_global"))}</option>
+              <option value="repo" ${s.source === "repo" ? "selected" : ""}>${esc(t("settings.scope_repo"))}</option>
+              ${s.has_repo_override ? `<option value="clear_repo">${esc(t("settings.scope_clear_repo"))}</option>` : ""}
+            </select>
+          </label>
+
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+            <button type="submit" class="btn btn-primary btn-sm">${esc(t("settings.save"))}</button>
+          </div>
+        </form>
+
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:8px">
+          ${esc(t("settings.storage_note_pre"))} <code>.eos-chat/sessions/</code>.
+          ${esc(t("settings.storage_note_post"))}
+        </div>`
+      : `<div class="settings-note">${esc(settingsFetchFailed ? t("settings.server_unreachable") : t("settings.ai_readonly_note"))}</div>`;
+
     document.getElementById("inspectorBody").innerHTML = `
+      <div class="panel" style="margin-bottom:14px;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <strong style="font-size:13.5px">🌐 ${esc(t("settings.language_section"))}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.language_hint"))}</div>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;min-width:220px;font-size:12px;font-weight:600">
+            <span>${esc(t("settings.language_label"))}</span>
+            <select id="settingsLanguageSelect" aria-label="${esc(t("settings.language_label"))}">
+              ${localesMeta.map((m) => `<option value="${esc(m.code)}" ${m.code === curLocale ? "selected" : ""}>${esc(formatLangOption(m))}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+      </div>
       ${
         hasBoardTab()
           ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
               <div>
-                <strong style="font-size:13.5px">👥 Team, Invites &amp; Metaswarm Governance</strong>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Invite collaborators (10-min expiring token), inspect Supply-Chain &amp; Sandbox status, cap CPU/RAM &amp; SETI@home contribution quotas, or tune Messaging &amp; Auto-Reclaim policies.</div>
+                <strong style="font-size:13.5px">👥 ${esc(t("settings.team_title"))}</strong>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.team_desc"))}</div>
               </div>
-              <button type="button" id="settingsOpenGovBtn" class="btn btn-primary btn-sm">Open Team &amp; Invites →</button>
+              <button type="button" id="settingsOpenGovBtn" class="btn btn-primary btn-sm">${esc(t("settings.team_open"))}</button>
             </div>`
           : ""
       }
@@ -13633,91 +14075,35 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         isDesktopAlertsSupported()
           ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13.5px">🔔 Browser Desktop Alerts</strong>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Opt in to OS notifications when live auto-refresh detects new Decision / Reply Needed messages, Awaiting Owner cards, Sentinels READY/BLOCKED, Metaswarm pauses, or 100% epic completions.</div>
+                <strong style="font-size:13.5px">🔔 ${esc(t("settings.alerts_title"))}</strong>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.alerts_desc"))}</div>
               </div>
-              <button type="button" id="settingsAlertsToggleBtn" class="btn btn-sm ${isDesktopAlertsActive() ? "btn-alerts-on" : ""}">${isDesktopAlertsActive() ? "🔔 Alerts On" : "Enable Alerts"}</button>
+              <button type="button" id="settingsAlertsToggleBtn" class="btn btn-sm ${isDesktopAlertsActive() ? "btn-alerts-on" : ""}">${esc(isDesktopAlertsActive() ? t("settings.alerts_on") : t("settings.alerts_enable"))}</button>
             </div>`
           : ""
       }
       <div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div>
-          <strong style="font-size:13.5px">💬 Floating EOS Chat Button</strong>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">Keep a quick-access floating EOS Chat button in the bottom-right corner (auto-hides under drawers &amp; modals; topbar EOS Chat is always available).</div>
+          <strong style="font-size:13.5px">💬 ${esc(t("settings.fab_title"))}</strong>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.fab_desc"))}</div>
         </div>
         <label class="checkbox-label">
           <input type="checkbox" id="settingsShowChatFabChk" ${!isChatFabHidden() ? "checked" : ""}>
-          <span>Show floating EOS Chat button</span>
+          <span>${esc(t("settings.fab_show"))}</span>
         </label>
       </div>
-      <div class="settings-note">
-        <strong>Core EOS is 100% model-agnostic and zero-overhead:</strong> your AI IDE or agent
-        (Antigravity, Grok Build (formerly Cursor), Claude Code, Codex) always uses its own model directly with <code>eos/epic.py</code>.
-        These settings configure <em>only</em> this optional browser Assistant drawer.
-      </div>
-
-      <form id="eosSettingsForm" class="inline-form">
-        <label style="font-size:12px;font-weight:600">Provider
-          <select name="provider" id="settingsProviderSelect">
-            ${providers.map((p) => `<option value="${esc(p.id)}" ${p.id === s.provider ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
-          </select>
-        </label>
-        <div id="settingsProviderHint" style="font-size:12px;color:var(--text-secondary)"></div>
-
-        <label style="font-size:12px;font-weight:600">Model ID
-          <input type="text" name="model" id="settingsModelInput" value="${esc(s.model || "")}" placeholder="e.g. qwen2.5:14b, openai/gpt-4.1-mini, claude-sonnet-4-20250514">
-        </label>
-
-        <div id="localDetectRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <button type="button" id="detectModelsBtn" class="btn btn-sm">Detect Local Models</button>
-          <span id="detectModelsStatus" style="font-size:11.5px;color:var(--text-secondary)"></span>
-        </div>
-        <div id="detectedModelsPills" class="detected-models-row"></div>
-
-        <label style="font-size:12px;font-weight:600">Base URL <span style="font-weight:400;color:var(--text-muted)">(blank for Local Deterministic)</span>
-          <input type="text" name="base_url" id="settingsBaseUrlInput" value="${esc(s.base_url || "")}" placeholder="http://127.0.0.1:11434/v1 or https://openrouter.ai/api/v1">
-        </label>
-
-        <label style="font-size:12px;font-weight:600">API Key Environment Variable Name <span style="font-weight:400;color:var(--text-muted)">(never enter a raw secret here)</span>
-          <input type="text" name="api_key_env" id="settingsKeyEnvInput" value="${esc(s.api_key_env || "")}" placeholder="e.g. OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY">
-        </label>
-        <div id="settingsKeyBadge" style="font-size:12px">
-          ${
-            !s.requires_key
-              ? '<span class="pill pill-ready">No API key required</span>'
-              : s.api_key_present
-              ? `<span class="pill pill-ready">✓ ${esc(s.api_key_env)} detected in shell environment</span>`
-              : `<span class="pill pill-held">Set export ${esc(s.api_key_env || "API_KEY")}=... before starting epic.py site serve</span>`
-          }
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <label style="font-size:12px;font-weight:600">Soft Context Budget (tokens/phase)
-            <input type="number" name="context_budget_tokens" min="4000" max="128000" step="1000" value="${esc(s.context_budget_tokens || 16000)}">
-          </label>
-          <label style="font-size:12px;font-weight:600">Auto-Rollover Threshold (%)
-            <input type="number" name="auto_rollover_pct" min="50" max="95" step="5" value="${esc(Math.round((s.auto_rollover_ratio || 0.8) * 100))}">
-          </label>
-        </div>
-
-        <label style="font-size:12px;font-weight:600">Save Scope
-          <select name="scope">
-            <option value="global" ${s.source !== "repo" ? "selected" : ""}>Global Default (~/.eos/settings.json — all EOS repos)</option>
-            <option value="repo" ${s.source === "repo" ? "selected" : ""}>This Repo Only (.eos-chat/settings.json — gitignored)</option>
-            ${s.has_repo_override ? '<option value="clear_repo">Clear Repo Override (fall back to Global Default)</option>' : ""}
-          </select>
-        </label>
-
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
-          <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
-        </div>
-      </form>
-
-      <div style="font-size:11.5px;color:var(--text-muted);margin-top:8px">
-        Rolling chat phases and summaries are stored locally in gitignored <code>.eos-chat/sessions/</code>.
-        Raw API keys are never written to disk—EOS reads them at runtime from your shell environment variable.
-      </div>
+      ${aiSectionHtml}
     `;
+
+    const langSel = document.getElementById("settingsLanguageSelect");
+    if (langSel) {
+      langSel.addEventListener("change", async () => {
+        const chosen = langSel.value;
+        const applied = await setLocale(chosen, { persist: true });
+        const meta = getLocaleMeta(applied);
+        showToast(t("settings.language_switched", { language: formatLangOption(meta) }), "ok");
+      });
+    }
 
     const settingsOpenGovBtn = document.getElementById("settingsOpenGovBtn");
     if (settingsOpenGovBtn) {
@@ -13729,7 +14115,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         await toggleDesktopAlerts();
         const active = isDesktopAlertsActive();
         settingsAlertsBtn.classList.toggle("btn-alerts-on", active);
-        settingsAlertsBtn.textContent = active ? "🔔 Alerts On" : "Enable Alerts";
+        settingsAlertsBtn.textContent = active ? t("settings.alerts_on") : t("settings.alerts_enable");
       });
     }
     const settingsFabChk = document.getElementById("settingsShowChatFabChk");
@@ -13739,94 +14125,102 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       });
     }
 
-    const provSel = document.getElementById("settingsProviderSelect");
-    const hintEl = document.getElementById("settingsProviderHint");
-    const modelInput = document.getElementById("settingsModelInput");
-    const baseInput = document.getElementById("settingsBaseUrlInput");
-    const keyInput = document.getElementById("settingsKeyEnvInput");
-    const detectRow = document.getElementById("localDetectRow");
+    const settingsForm = document.getElementById("eosSettingsForm");
+    if (settingsForm && s) {
+      const provSel = document.getElementById("settingsProviderSelect");
+      const hintEl = document.getElementById("settingsProviderHint");
+      const modelInput = document.getElementById("settingsModelInput");
+      const baseInput = document.getElementById("settingsBaseUrlInput");
+      const keyInput = document.getElementById("settingsKeyEnvInput");
+      const detectRow = document.getElementById("localDetectRow");
 
-    function syncProviderMeta(applyDefaults) {
-      const spec = providers.find((p) => p.id === provSel.value) || providers[0];
-      if (!spec) return;
-      hintEl.textContent = spec.notes || "";
-      detectRow.style.display = spec.local_detect ? "flex" : "none";
-      if (applyDefaults) {
-        modelInput.value = spec.default_model || "";
-        baseInput.value = spec.default_base_url || "";
-        keyInput.value = spec.default_api_key_env || "";
-      }
-    }
-    syncProviderMeta(false);
-    provSel.addEventListener("change", () => syncProviderMeta(true));
-
-    document.getElementById("detectModelsBtn").addEventListener("click", async () => {
-      const st = document.getElementById("detectModelsStatus");
-      const pills = document.getElementById("detectedModelsPills");
-      st.textContent = "Checking local server…";
-      pills.innerHTML = "";
-      try {
-        const res = await fetch(`${RUNTIME.detect_models_api}?base_url=${encodeURIComponent(baseInput.value.trim())}`, { cache: "no-store" });
-        const data = await res.json();
-        if (!data.ok || !data.models || !data.models.length) {
-          st.textContent = data.error || "No models reported by local server.";
-          return;
+      function syncProviderMeta(applyDefaults) {
+        const spec = providers.find((p) => p.id === provSel.value) || providers[0];
+        if (!spec) return;
+        hintEl.textContent = spec.notes || "";
+        detectRow.style.display = spec.local_detect ? "flex" : "none";
+        if (applyDefaults) {
+          modelInput.value = spec.default_model || "";
+          baseInput.value = spec.default_base_url || "";
+          keyInput.value = spec.default_api_key_env || "";
         }
-        st.textContent = `Found ${data.models.length} local model(s) — click one to select:`;
-        pills.innerHTML = data.models
-          .map((m) => `<button type="button" class="btn btn-sm" data-pick-model="${esc(m)}">${esc(m)}</button>`)
-          .join("");
-        pills.querySelectorAll("[data-pick-model]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            modelInput.value = btn.dataset.pickModel;
+      }
+      syncProviderMeta(false);
+      provSel.addEventListener("change", () => syncProviderMeta(true));
+
+      const detectBtn = document.getElementById("detectModelsBtn");
+      if (detectBtn) {
+        detectBtn.addEventListener("click", async () => {
+          const st = document.getElementById("detectModelsStatus");
+          const pills = document.getElementById("detectedModelsPills");
+          st.textContent = t("settings.detecting_models");
+          pills.innerHTML = "";
+          try {
+            const res = await fetch(`${RUNTIME.detect_models_api}?base_url=${encodeURIComponent(baseInput.value.trim())}`, { cache: "no-store" });
+            const data = await res.json();
+            if (!data.ok || !data.models || !data.models.length) {
+              st.textContent = data.error || t("settings.no_local_models");
+              return;
+            }
+            st.textContent = t("settings.found_local_models", { count: data.models.length });
+            pills.innerHTML = data.models
+              .map((m) => `<button type="button" class="btn btn-sm" data-pick-model="${esc(m)}">${esc(m)}</button>`)
+              .join("");
+            pills.querySelectorAll("[data-pick-model]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                modelInput.value = btn.dataset.pickModel;
+              });
+            });
+          } catch (e) {
+            st.textContent = t("settings.local_models_error");
+          }
+        });
+      }
+
+      settingsForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const body = {
+          provider: String(fd.get("provider") || "local"),
+          model: String(fd.get("model") || ""),
+          base_url: String(fd.get("base_url") || ""),
+          api_key_env: String(fd.get("api_key_env") || ""),
+          context_budget_tokens: parseInt(String(fd.get("context_budget_tokens") || "16000"), 10) || 16000,
+          auto_rollover_ratio: (parseInt(String(fd.get("auto_rollover_pct") || "80"), 10) || 80) / 100,
+          scope: String(fd.get("scope") || "global"),
+        };
+        try {
+          const res = await fetch(RUNTIME.settings_api, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-EOS-CSRF": RUNTIME.csrf_token || "",
+            },
+            body: JSON.stringify(body),
           });
-        });
-      } catch (e) {
-        st.textContent = "Could not query local model endpoint.";
-      }
-    });
-
-    document.getElementById("eosSettingsForm").addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.target);
-      const body = {
-        provider: String(fd.get("provider") || "local"),
-        model: String(fd.get("model") || ""),
-        base_url: String(fd.get("base_url") || ""),
-        api_key_env: String(fd.get("api_key_env") || ""),
-        context_budget_tokens: parseInt(String(fd.get("context_budget_tokens") || "16000"), 10) || 16000,
-        auto_rollover_ratio: (parseInt(String(fd.get("auto_rollover_pct") || "80"), 10) || 80) / 100,
-        scope: String(fd.get("scope") || "global"),
-      };
-      try {
-        const res = await fetch(RUNTIME.settings_api, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-EOS-CSRF": RUNTIME.csrf_token || "",
-          },
-          body: JSON.stringify(body),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showToast(data.message || data.error || "Failed to save settings", "error");
-          return;
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.message || data.error || t("settings.save_failed"), "error");
+            return;
+          }
+          state.chatSettings = data.settings;
+          showToast(t("settings.saved_toast", { provider: data.settings.provider_label, model: data.settings.model }), "success");
+          inspectorDialog.close();
+          if (state.chatOpen) {
+            await loadChatState(null);
+          }
+        } catch (e) {
+          showToast(t("settings.endpoint_unreachable"), "error");
         }
-        state.chatSettings = data.settings;
-        showToast(`Saved EOS Assistant settings (${data.settings.provider_label}: ${data.settings.model}).`, "success");
-        inspectorDialog.close();
-        if (state.chatOpen) {
-          await loadChatState(null);
-        }
-      } catch (e) {
-        showToast("Could not reach local settings endpoint.", "error");
-      }
-    });
+      });
+    }
 
     if (!inspectorDialog.open) {
       inspectorDialog.showModal();
     }
-    inspectorBody.scrollTop = 0;
+    if (!options.preserveOpen) {
+      inspectorBody.scrollTop = 0;
+    }
   }
 
   // --- Agentic Chat Drawer (Rolling Phased Archive + Searchable History) ---
@@ -13865,18 +14259,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.message || "Could not start new phase.", "error");
+        showToast(data.message || t("chat.new_phase_failed"), "error");
         return;
       }
       if (data.created_new) {
-        showToast(`Archived ${data.previous_phase} and started ${data.active_phase}.`, "success");
+        showToast(t("chat.new_phase_created", { prev: data.previous_phase, next: data.active_phase }), "success");
       } else {
-        showToast(`${data.active_phase} is already a fresh phase.`, "info");
+        showToast(t("chat.phase_already_fresh", { phase: data.active_phase }), "info");
       }
       state.chatHistoryOpen = false;
       await loadChatState(null);
     } catch (e) {
-      showToast("Could not reach local phase endpoint.", "error");
+      showToast(t("chat.phase_endpoint_unreachable"), "error");
     }
   }
 
@@ -13907,10 +14301,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const q = (state.chatSearchQuery || "").trim();
 
     panel.innerHTML = `
-      <input type="search" id="chatHistorySearch" value="${esc(state.chatSearchQuery)}" placeholder="Search past archived chats…">
+      <input type="search" id="chatHistorySearch" value="${esc(state.chatSearchQuery)}" placeholder="${esc(t("chat.history_search_placeholder"))}">
       ${
         q
-          ? `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">Search Results (${hits.length})</div>
+          ? `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">${esc(t("chat.search_results_count", { count: hits.length }))}</div>
              ${
                hits.length
                  ? hits
@@ -13922,16 +14316,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                        </button>`
                      )
                      .join("")
-                 : '<div style="font-size:11.5px;color:var(--text-muted)">No matching archived messages.</div>'
+                 : `<div style="font-size:11.5px;color:var(--text-muted)">${esc(t("chat.no_matching_archived"))}</div>`
              }`
-          : `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">Saved Chat History (${phases.length}) · Auto-archived in .eos-chat/</div>
+          : `<div style="font-size:11px;font-weight:600;color:var(--text-muted)">${esc(t("chat.saved_history_heading", { count: phases.length }))}</div>
              ${
                phases
                  .map(
                    (p) => `<button type="button" class="chat-phase-item ${p.id === state.chatSelectedPhase ? "is-active" : ""}" data-open-phase="${esc(p.id)}">
                      <div style="display:flex;justify-content:space-between;gap:6px">
                        <strong>${esc(p.id)} · ${esc(p.title || p.id)}</strong>
-                       <span class="pill">${p.sealed_at ? "Archived" : "Active"} · ${p.turn_count || 0}t</span>
+                       <span class="pill">${esc(p.sealed_at ? t("chat.archived_badge") : t("status.active"))} · ${p.turn_count || 0}t</span>
                      </div>
                      ${p.summary_preview ? `<div style="margin-top:3px;font-size:11px;color:var(--text-secondary)">${esc(p.summary_preview)}</div>` : ""}
                    </button>`
@@ -14012,13 +14406,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (setBtn) setBtn.hidden = !RUNTIME.settings_api;
 
     const s = state.chatSettings;
-    const providerTxt = s ? `${s.provider === "local" ? "Local ($0)" : `${s.provider}:${s.model}`}` : "Local ($0)";
+    const providerTxt = s ? `${s.provider === "local" ? t("chat.local_free") : `${s.provider}:${s.model}`}` : t("chat.local_free");
     const sub = document.getElementById("chatSubtitle");
     sub.textContent = RUNTIME.writable
-      ? `${providerTxt} · Control plane active · Claimed cards locked`
+      ? t("chat.subtitle_writable", { provider: providerTxt })
       : RUNTIME.chat_api
-      ? `${providerTxt} · Read-only Q&A + CLI previews`
-      : "Offline static Q&A · Run `eos/epic.py site serve --writable` for live actions";
+      ? t("chat.subtitle_ro", { provider: providerTxt })
+      : t("chat.subtitle_offline");
 
     const phaseBar = document.getElementById("chatPhaseBar");
     if (phaseBar) {
@@ -14036,14 +14430,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         phaseBar.hidden = false;
         phaseBar.innerHTML = `
           <span style="display:inline-flex;align-items:center;gap:6px">
-            <span class="pill pill-mono" title="Current saved chat segment">${esc(state.chatSelectedPhase)}</span>
+            <span class="pill pill-mono" title="${esc(t("chat.segment_title"))}">${esc(state.chatSelectedPhase)}</span>
             ${
               state.chatViewingArchive
-                ? `<button type="button" class="btn btn-sm" data-open-phase="${esc(state.chatActivePhase)}" title="Return to your live active chat">Back to current chat</button>`
-                : `<span>${totalSaved} saved chat${totalSaved === 1 ? "" : "s"}</span>`
+                ? `<button type="button" class="btn btn-sm" data-open-phase="${esc(state.chatActivePhase)}" title="${esc(t("chat.back_current_title"))}">${esc(t("chat.back_current_btn"))}</button>`
+                : `<span>${esc(t("chat.saved_chats_count", { count: totalSaved }))}</span>`
             }
           </span>
-          <span class="token-meter" title="Automatically archives with a summary and rolls into a fresh context window at ${tm.rollover_at_tokens.toLocaleString()} tokens">
+          <span class="token-meter" title="${esc(t("chat.token_meter_title", { tokens: formatLocalizedNumber(tm.rollover_at_tokens) }))}">
             <span>~${effK}k / ${budK}k tok</span>
             <span class="token-bar"><span class="token-bar-fill ${warnCls}" style="width:${tm.percent}%"></span></span>
           </span>
@@ -14059,8 +14453,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (inputEl) {
       inputEl.disabled = state.chatViewingArchive;
       inputEl.placeholder = state.chatViewingArchive
-        ? `Viewing archived ${state.chatSelectedPhase} — return to ${state.chatActivePhase} to chat`
-        : "Ask what's claimed/ready, or request a change…";
+        ? t("chat.archived_placeholder", { selected: state.chatSelectedPhase, active: state.chatActivePhase })
+        : t("chat.input_placeholder");
     }
 
     const box = document.getElementById("chatMessages");
@@ -14069,10 +14463,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const c = (SNAP.meta && SNAP.meta.counts) || {};
       msgsToRender.push({
         role: "assistant",
-        text:
-          `Hi! I'm grounded in **${(SNAP.meta && SNAP.meta.repo_name) || "this repo"}** ` +
-          `(${c.epics || 0} epics, ${c.claimed || 0} claimed, ${c.ready_now || 0} ready).\n\n` +
-          `Ask me *"What's claimed right now?"*, *"What's ready next?"*, or request a safe change like *"Add follow-on after S1-02: ..."* or *"Add idea: ..."*.`,
+        text: t("chat.welcome_message", {
+          repo: (SNAP.meta && SNAP.meta.repo_name) || "this repo",
+          epics: c.epics || 0,
+          claimed: c.claimed || 0,
+          ready: c.ready_now || 0,
+        }),
         proposals: [],
       });
     }
@@ -14105,20 +14501,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 <div class="proposal-actions">
                   ${
                     applied
-                      ? '<span class="pill pill-ready">Applied</span>'
+                      ? `<span class="pill pill-ready">${esc(t("chat.applied"))}</span>`
                       : dismissed
-                      ? '<span class="pill">Dismissed</span>'
+                      ? `<span class="pill">${esc(t("chat.dismissed"))}</span>`
                       : RUNTIME.writable
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-approve-proposal="${key}">Approve &amp; Apply</button>
-                         <button type="button" class="btn btn-sm" data-dismiss-proposal="${key}">Dismiss</button>`
-                      : '<span class="pill">Restart with --writable to apply in 1 click</span>'
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-approve-proposal="${key}">${esc(t("chat.approve_apply"))}</button>
+                         <button type="button" class="btn btn-sm" data-dismiss-proposal="${key}">${esc(t("chat.dismiss"))}</button>`
+                      : `<span class="pill">${esc(t("chat.ro_apply_hint"))}</span>`
                   }
                 </div>
               </div>`;
             })
             .join("");
           const fallbackNote = m.fallback_reason
-            ? `<div style="margin-top:6px;font-size:11px;color:var(--warn)">Fallback to local engine: ${esc(m.fallback_reason)}</div>`
+            ? `<div style="margin-top:6px;font-size:11px;color:var(--warn)">${esc(t("chat.fallback_prefix"))} ${esc(m.fallback_reason)}</div>`
             : "";
           return `<div class="chat-bubble assistant">
             <div class="md-body">${renderMarkdown(m.text)}</div>
@@ -14136,20 +14532,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (low.includes("claimed") || low.includes("locked") || low.includes("working")) {
       const cl = cards.filter((c) => c.claimed);
       return cl.length
-        ? `**${cl.length} claimed card(s):**\n` + cl.slice(0, 8).map((c) => `- \`${c.uid}\` — ${c.title} *(claimed by ${c.claimed_by})*`).join("\n")
-        : "No cards are currently claimed.";
+        ? `**${t("chat.offline_claimed_hdr", { count: cl.length })}**\n` + cl.slice(0, 8).map((c) => `- \`${c.uid}\` — ${c.title} *(${t("export.md_claimed_by", { actor: c.claimed_by })})*`).join("\n")
+        : t("chat.offline_no_claimed");
     }
     if (low.includes("ready")) {
       const rd = cards.filter((c) => c.effective_status === "ready");
       return rd.length
-        ? `**${rd.length} ready card(s):**\n` + rd.slice(0, 8).map((c) => `- \`${c.uid}\` — ${c.title}`).join("\n")
-        : "No ready cards right now.";
+        ? `**${t("chat.offline_ready_hdr", { count: rd.length })}**\n` + rd.slice(0, 8).map((c) => `- \`${c.uid}\` — ${c.title}`).join("\n")
+        : t("chat.offline_no_ready");
     }
     const hits = (SNAP.items || []).filter((it) => matchesQuery(`${it.uid} ${it.title} ${it.excerpt} ${(it.tags || []).join(" ")}`, q));
     if (hits.length) {
-      return `Found **${hits.length}** matching item(s):\n` + hits.slice(0, 8).map((it) => `- \`${it.uid}\` [${it.stream_title}] — ${it.title}`).join("\n");
+      return `${t("chat.offline_found_hdr", { count: hits.length })}\n` + hits.slice(0, 8).map((it) => `- \`${it.uid}\` [${it.stream_title}] — ${it.title}`).join("\n");
     }
-    return "Static offline view: run `eos/epic.py site serve --writable` for full agentic chat and 1-click proposals.";
+    return t("chat.offline_default");
   }
 
   async function sendChatMessage(text) {
@@ -14178,24 +14574,24 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       });
       const data = await res.json();
       if (!res.ok) {
-        state.chatMessages.push({ role: "assistant", text: `Error: ${data.message || data.error || res.status}`, proposals: [] });
+        state.chatMessages.push({ role: "assistant", text: `${t("chat.error_prefix")} ${data.message || data.error || res.status}`, proposals: [] });
       } else {
         state.chatMessages.push({
           role: "assistant",
-          text: data.reply || "Done.",
+          text: data.reply || t("status.done"),
           proposals: Array.isArray(data.proposals) ? data.proposals : [],
           fallback_reason: data.fallback_reason || "",
         });
         if (data.token_meter) state.chatTokenMeter = data.token_meter;
         if (Array.isArray(data.phases)) state.chatPhases = data.phases;
         if (data.rolled_over && data.active_phase) {
-          showToast(`Context budget reached — archived ${data.previous_phase} and rolled into ${data.active_phase}.`, "info");
+          showToast(t("chat.rolled_over_toast", { prev: data.previous_phase, next: data.active_phase }), "info");
           await loadChatState(null);
           return;
         }
       }
     } catch (err) {
-      state.chatMessages.push({ role: "assistant", text: "Could not reach local EOS chat endpoint.", proposals: [] });
+      state.chatMessages.push({ role: "assistant", text: t("chat.endpoint_unreachable"), proposals: [] });
     }
     renderChat();
   }
@@ -14418,12 +14814,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(txt).then(() => {
           if (msgIdVal) {
-            showToast(`Copied message ID: ${txt}`, "success");
+            showToast(t("toast.copied_msg_id", { id: txt }), "success");
           } else if (copyBtn.classList.contains("path-chip")) {
-            showToast(`Copied: ${txt}`, "success");
+            showToast(t("toast.copied_value", { value: txt }), "success");
           } else {
             const orig = copyBtn.textContent;
-            copyBtn.textContent = "Copied!";
+            copyBtn.textContent = t("common.copied_bang");
             setTimeout(() => (copyBtn.textContent = orig), 1200);
           }
         });
@@ -14542,56 +14938,56 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const q = (query || "").trim();
       const rows = [];
       const actions = [
-        { badge: "action", title: "Graphs: Dependency DAG — All Epics Bird's-Eye Map", sub: "Zoom-to-fit cluster map across all epics", run: () => { state.dagAutoFollow = false; state.dagEpic = "all"; state.dagZoom = null; state.graphsMode = "dag"; setTab("graphs"); } },
-        { badge: "action", title: "Graphs: Knowledge Graph", sub: "Explore cross-repo specs, cards, decisions, and evidence links", run: () => { state.graphsMode = "knowledge"; setTab("graphs"); } },
-        { badge: "action", title: "Audit & Rules (Rule Health)", sub: "Inspect Decisions, Owner Inbox, Evidence, and 4-Layer Rule Health", run: () => setTab("audit") },
-        { badge: "action", title: "Filter Open Bugs in Kanban", sub: "Show all open bug cards ordered by severity", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "bugs"; state.kanbanHideDone = true; setTab("kanban"); } },
-        { badge: "action", title: "Filter Ready Now in Kanban", sub: "Priority-ordered ready cards across streams", run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "ready"; state.kanbanHideDone = true; setTab("kanban"); } },
-        { badge: "action", title: "Open EOS Assistant Chat", sub: "Ask what's claimed, ready, or propose safe actions", run: () => { state.chatOpen = true; renderChat(); } },
-        { badge: "action", title: "Switch Theme: Light / Dark", sub: "Toggle between light and dark color scheme", run: () => {
+        { badge: "action", title: t("palette.action_dag_map"), sub: t("palette.sub_dag_map"), run: () => { state.dagAutoFollow = false; state.dagEpic = "all"; state.dagZoom = null; state.graphsMode = "dag"; setTab("graphs"); } },
+        { badge: "action", title: t("palette.action_kg"), sub: t("palette.sub_kg"), run: () => { state.graphsMode = "knowledge"; setTab("graphs"); } },
+        { badge: "action", title: t("palette.action_audit"), sub: t("palette.sub_audit"), run: () => setTab("audit") },
+        { badge: "action", title: t("palette.action_bugs"), sub: t("palette.sub_bugs"), run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "bugs"; state.kanbanHideDone = true; setTab("kanban"); } },
+        { badge: "action", title: t("palette.action_ready"), sub: t("palette.sub_ready"), run: () => { state.kanbanMode = "status"; state.kanbanQuickFilter = "ready"; state.kanbanHideDone = true; setTab("kanban"); } },
+        { badge: "action", title: t("palette.action_chat"), sub: t("palette.sub_chat"), run: () => { state.chatOpen = true; renderChat(); } },
+        { badge: "action", title: t("palette.action_theme"), sub: t("palette.sub_theme"), run: () => {
           const cur = document.querySelector('meta[name="color-scheme"]')?.content || "system";
           applyTheme(cur === "dark" ? "light" : "dark", true);
         } },
       ];
       if (isMultiRepoMode()) {
-        actions.push({ badge: "action", title: "Open Multi-Repo Portfolio Drawer", sub: "Compare swarms, bugs, attention & sentinels across repos", run: () => openPortfolioDrawer() });
+        actions.push({ badge: "action", title: t("palette.action_portfolio"), sub: t("palette.sub_portfolio"), run: () => openPortfolioDrawer() });
       }
       if (RUNTIME.writable) {
-        actions.unshift({ badge: "bug", title: "Report New Bug (Quick Add)", sub: "Create an atomic BUG-NN card with severity P0–P3", run: () => openQuickAddModal({ defaultKind: "bug" }) });
-        actions.push({ badge: "action", title: "Quick Add Idea / Card / Template / Blueprint", sub: "Capture or instantiate from template directly into EOS", run: () => openQuickAddModal({ defaultKind: "card" }) });
+        actions.unshift({ badge: "bug", title: t("palette.action_report_bug"), sub: t("palette.sub_report_bug"), run: () => openQuickAddModal({ defaultKind: "bug" }) });
+        actions.push({ badge: "action", title: t("palette.action_quick_add"), sub: t("palette.sub_quick_add"), run: () => openQuickAddModal({ defaultKind: "card" }) });
       }
       if (LIVE_API) {
-        actions.push({ badge: "action", title: "Refresh Live Snapshot", sub: "Reload latest EOS state from disk", run: () => refreshSnapshot(true) });
+        actions.push({ badge: "action", title: t("palette.action_refresh"), sub: t("palette.sub_refresh"), run: () => refreshSnapshot(true) });
       }
       if (hasBoardTab()) {
-        actions.push({ badge: "action", title: "Open Board & Swarms", sub: "Active sessions, Sentinels, Orchestrator & Direct to You inbox", run: () => setTab("board") });
-        actions.push({ badge: "action", title: "Identity & Team Governance", sub: "Handle, invites, messaging policy & auto-reclaim thresholds", run: () => openGovernanceModal() });
+        actions.push({ badge: "action", title: t("palette.action_board"), sub: t("palette.sub_board"), run: () => setTab("board") });
+        actions.push({ badge: "action", title: t("trust.modal_title"), sub: t("palette.sub_governance"), run: () => openGovernanceModal() });
       }
       getEnabledModules().forEach((modName) => {
         actions.push({
           badge: "module",
-          title: `Module: ${formatModuleLabel(modName)}`,
-          sub: `Open optional ${modName} module view`,
+          title: `${t("palette.module_prefix")}: ${formatModuleLabel(modName)}`,
+          sub: t("palette.sub_module", { module: modName }),
           run: () => { state.activeModule = modName; setTab("module"); },
         });
       });
-      actions.push({ badge: "action", title: "Open Chronology Timeline", sub: "Unified UTC timeline across cards, decisions, inbox & board", run: () => setTab("chronology") });
-      actions.push({ badge: "export", title: "Copy Screenshot (PNG)", sub: `Capture current ${state.tab} view to clipboard`, run: () => {
+      actions.push({ badge: "action", title: t("palette.action_chronology"), sub: t("palette.sub_chronology"), run: () => setTab("chronology") });
+      actions.push({ badge: "export", title: t("export.copy_png"), sub: t("palette.sub_copy_png", { tab: state.tab }), run: () => {
         const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
         copyPngWithGesture(() => captureActiveTabPngBlob({ fullGraph: false }), `eos-${repoId}-${state.tab}.png`, state.tab);
       } });
       if ((state.tab === "dag" || (state.tab === "graphs" && state.graphsMode !== "knowledge")) && getActiveGraphSvgElement()) {
-        actions.push({ badge: "export", title: "Copy Full Graph PNG (DAG)", sub: "Rasterize entire dependency graph at 2x Retina", run: () => {
+        actions.push({ badge: "export", title: t("palette.action_copy_full_dag_png"), sub: t("palette.sub_copy_full_dag_png"), run: () => {
           const repoId = (SNAP.meta && SNAP.meta.repo_id) || "repo";
           copyPngWithGesture(() => captureActiveTabPngBlob({ fullGraph: true }), `eos-${repoId}-dag-full.png`, "graphs");
         } });
       }
       if (getActiveGraphSvgElement()) {
-        actions.push({ badge: "export", title: "Download SVG", sub: `Save vector SVG from ${state.tab}`, run: () => downloadActiveGraphSvg() });
+        actions.push({ badge: "export", title: t("export.download_svg"), sub: t("palette.sub_download_svg", { tab: state.tab }), run: () => downloadActiveGraphSvg() });
       }
-      actions.push({ badge: "export", title: "Export Tab JSON", sub: `Download structured JSON for ${state.tab}`, run: () => exportTabJson(state.tab) });
-      actions.push({ badge: "export", title: "Export Tab Markdown", sub: `Download Markdown summary for ${state.tab}`, run: () => exportTabMarkdown(state.tab) });
-      actions.push({ badge: "export", title: "Export Full Snapshot JSON", sub: "Download complete EOS snapshot JSON", run: () => exportFullSnapshotJson() });
+      actions.push({ badge: "export", title: t("export.json"), sub: t("palette.sub_export_json", { tab: state.tab }), run: () => exportTabJson(state.tab) });
+      actions.push({ badge: "export", title: t("export.markdown"), sub: t("palette.sub_export_md", { tab: state.tab }), run: () => exportTabMarkdown(state.tab) });
+      actions.push({ badge: "export", title: t("export.full_snapshot"), sub: t("palette.sub_full_snapshot"), run: () => exportFullSnapshotJson() });
 
       actions.forEach((a) => {
         if (!q || matchesQuery(`${a.title} ${a.sub} ${a.badge}`, q)) rows.push(a);
@@ -14604,7 +15000,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           rows.push({
             badge: "epic",
             title: `${e.id} — ${e.title}`,
-            sub: `${e.stream_title} · ${e.health} · ${(e.status_summary?.done || 0)}/${(e.status_summary?.total || 0)} done`,
+            sub: `${e.stream_title} · ${statusLabel(e.health)} · ${t("progress_map.done_count", { done: e.status_summary?.done || 0, total: e.status_summary?.total || 0 })}`,
             run: () => { state.epicsAutoFollow = false; state.selectedEpicId = e.id; state.selectedSpecKey = "master"; setTab("epics"); },
           });
         });
@@ -14642,7 +15038,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       currentRows = buildEntries(input.value);
       if (activeIdx >= currentRows.length) activeIdx = Math.max(0, currentRows.length - 1);
       if (!currentRows.length) {
-        listEl.innerHTML = '<div class="empty-state">No matching commands, epics, cards, or decisions.</div>';
+        listEl.innerHTML = `<div class="empty-state">${esc(t("palette.empty"))}</div>`;
         return;
       }
       listEl.innerHTML = currentRows
@@ -14720,6 +15116,22 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   // --- Bootstrap ---
   function init() {
+    let bootLocale = null;
+    try {
+      bootLocale = _tryNormalizeLocale(localStorage.getItem("eos-ui-locale"));
+    } catch (_err) {}
+    if (!bootLocale) bootLocale = detectBrowserLocale();
+    const bootMeta = getLocaleMeta(bootLocale);
+    _applyDocumentLocaleAttrs(bootMeta);
+    const bundles = _HAS_WINDOW && window.__EOS_I18N_BUNDLES__ && typeof window.__EOS_I18N_BUNDLES__ === "object"
+      ? window.__EOS_I18N_BUNDLES__
+      : null;
+    if (bootLocale !== "en" && bundles && bundles[bootLocale] && typeof bundles[bootLocale] === "object") {
+      _i18nCatalogs.set(bootLocale, bundles[bootLocale]);
+      _currentLocale = bootLocale;
+    }
+    applyStaticI18n();
+
     rebuildSnapIndex(SNAP);
     initTheme();
     initDialogFallback();
@@ -14805,7 +15217,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       chatFabHideBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         setChatFabHidden(true);
-        showToast("Floating button hidden — reopen anytime from the topbar EOS Chat button or Settings", "info");
+        showToast(t("chat.fab_hidden_toast"), "info");
       });
     }
     syncChatFabVisibility();
@@ -14837,8 +15249,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           const tBtn = headerEl.querySelector(":scope > .pane-collapse-btn");
           if (tBtn) {
             tBtn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
-            tBtn.setAttribute("aria-label", nextCollapsed ? "Expand section" : "Collapse section");
-            tBtn.title = nextCollapsed ? "Expand section" : "Collapse section";
+            tBtn.setAttribute("aria-label", nextCollapsed ? t("common.expand_section") : t("common.collapse_section"));
+            tBtn.title = nextCollapsed ? t("common.expand_section") : t("common.collapse_section");
           }
         });
         saveCollapsedPanes();
@@ -14851,6 +15263,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     updateHeader();
     const hashTab = (window.location.hash || "").replace(/^#/, "");
     setTab(hashTab || "overview", false);
+    if (bootLocale && bootLocale !== _currentLocale) {
+      void setLocale(bootLocale, { persist: false });
+    }
     window.addEventListener("hashchange", () => {
       const h = (window.location.hash || "").replace(/^#/, "");
       if (h && h !== state.tab) setTab(h, false);
@@ -14936,6 +15351,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       buildGanttTimelineSvgString,
       buildEmbedSnippets,
       buildModuleViewHtml,
+      normalizeLocale,
+      detectBrowserLocale,
+      getLocalesMeta,
+      getLocaleMeta,
+      getCurrentLocale,
+      t,
+      formatLocalizedNumber,
+      formatLocalizedDate,
+      applyStaticI18n,
+      loadLocaleCatalog,
+      setLocale,
+      openSettingsModal,
+      updateHeader,
+      __EOS_I18N_API__,
       setTestSnapshot: (nextSnap) => {
         SNAP = nextSnap || SNAP;
         return rebuildSnapIndex(SNAP);

@@ -8,6 +8,403 @@
   var VALID_MODES = ["subway", "grid", "gantt"];
   var VALID_COLORS = ["status", "actor"];
   var VALID_THEMES = ["auto", "light", "dark"];
+  var VALID_LOCALES = ["en", "es", "fr", "de", "pt", "ja", "zh", "zh-TW", "ar", "ko", "hi", "it", "nl", "he"];
+  var RTL_LOCALES = { ar: true, he: true };
+
+  var WIDGET_I18N = {
+    en: {
+      default_title: "EOS Community Swarm Progress",
+      loading: "Loading public progress...",
+      waiting: "Waiting for public-status.json...",
+      invalid_src: "Invalid status source URL (only relative paths or https:// URLs are allowed).",
+      load_error: "Unable to load public status: {err}",
+      progress_sub: "{done}/{total} cards done ({pct}%)",
+      subway: "Subway Map",
+      grid: "Completion Grid",
+      gantt: "Gantt Timeline",
+      status: "Status",
+      actor: "Actor",
+      apply: "Apply to Join Swarm",
+      epics: "Epics",
+      in_progress: "In Progress",
+      ready: "Ready",
+      blocked: "Blocked",
+      lean_sorrys: "Lean sorrys",
+      experiments: "Experiments",
+      unassigned: "unassigned",
+      status_lbl: "status",
+      stage_lbl: "stage",
+      actor_lbl: "actor",
+      aria_subway: "EOS Subway Progress Map"
+    },
+    es: {
+      default_title: "Progreso del Enjambre Comunitario EOS",
+      loading: "Cargando progreso público...",
+      waiting: "Esperando public-status.json...",
+      invalid_src: "URL de origen no válida (solo se permiten rutas relativas o URLs https:// únicamente).",
+      load_error: "No se puede cargar el estado público: {err}",
+      progress_sub: "{done}/{total} tarjetas completadas ({pct}%)",
+      subway: "Mapa de Metro",
+      grid: "Cuadrícula de Avance",
+      gantt: "Línea de Gantt",
+      status: "Estado",
+      actor: "Agente",
+      apply: "Solicitar Unirse",
+      epics: "Épicas",
+      in_progress: "En progreso",
+      ready: "Listas",
+      blocked: "Bloqueadas",
+      lean_sorrys: "Sorrys Lean",
+      experiments: "Experimentos",
+      unassigned: "sin asignar",
+      status_lbl: "estado",
+      stage_lbl: "etapa",
+      actor_lbl: "actor",
+      aria_subway: "Mapa de progreso de metro EOS"
+    },
+    fr: {
+      default_title: "Progression de l'Essaim Communautaire EOS",
+      loading: "Chargement de la progression publique...",
+      waiting: "En attente de public-status.json...",
+      invalid_src: "URL source invalide (seuls les chemins relatifs ou https:// sont autorisés).",
+      load_error: "Impossible de charger le statut public : {err}",
+      progress_sub: "{done}/{total} cartes terminées ({pct}%)",
+      subway: "Plan Métro",
+      grid: "Grille d'Achèvement",
+      gantt: "Chronologie Gantt",
+      status: "Statut",
+      actor: "Acteur",
+      apply: "Postuler à l'Essaim",
+      epics: "Épiques",
+      in_progress: "En cours",
+      ready: "Prêtes",
+      blocked: "Bloquées",
+      lean_sorrys: "Sorrys Lean",
+      experiments: "Expériences",
+      unassigned: "non assigné",
+      status_lbl: "statut",
+      stage_lbl: "étape",
+      actor_lbl: "acteur",
+      aria_subway: "Plan métro de progression EOS"
+    },
+    de: {
+      default_title: "EOS Community-Schwarm-Fortschritt",
+      loading: "Öffentlicher Fortschritt wird geladen...",
+      waiting: "Warte auf public-status.json...",
+      invalid_src: "Ungültige Quell-URL (nur relative Pfade oder https:// erlaubt).",
+      load_error: "Öffentlicher Status konnte nicht geladen werden: {err}",
+      progress_sub: "{done}/{total} Karten erledigt ({pct}%)",
+      subway: "Liniennetz",
+      grid: "Fortschrittsraster",
+      gantt: "Gantt-Zeitachse",
+      status: "Status",
+      actor: "Akteur",
+      apply: "Für Schwarm bewerben",
+      epics: "Epics",
+      in_progress: "In Arbeit",
+      ready: "Bereit",
+      blocked: "Blockiert",
+      lean_sorrys: "Lean-Sorrys",
+      experiments: "Experimente",
+      unassigned: "nicht zugewiesen",
+      status_lbl: "Status",
+      stage_lbl: "Phase",
+      actor_lbl: "Akteur",
+      aria_subway: "EOS Liniennetz-Fortschrittskarte"
+    },
+    pt: {
+      default_title: "Progresso do Enxame Comunitário EOS",
+      loading: "Carregando progresso público...",
+      waiting: "Aguardando public-status.json...",
+      invalid_src: "URL de origem inválida (apenas caminhos relativos ou URLs https:// são permitidos).",
+      load_error: "Não foi possível carregar o status público: {err}",
+      progress_sub: "{done}/{total} cartões concluídos ({pct}%)",
+      subway: "Mapa de Metrô",
+      grid: "Grade de Conclusão",
+      gantt: "Linha Gantt",
+      status: "Status",
+      actor: "Ator",
+      apply: "Candidatar-se",
+      epics: "Épicos",
+      in_progress: "Em andamento",
+      ready: "Prontos",
+      blocked: "Bloqueados",
+      lean_sorrys: "Sorrys Lean",
+      experiments: "Experimentos",
+      unassigned: "não atribuído",
+      status_lbl: "status",
+      stage_lbl: "etapa",
+      actor_lbl: "ator",
+      aria_subway: "Mapa de metrô de progresso EOS"
+    },
+    ja: {
+      default_title: "EOS コミュニティスウォーム進捗",
+      loading: "公開進捗を読み込み中...",
+      waiting: "public-status.json を待機中...",
+      invalid_src: "無効なソースURLです（相対パスまたは https:// のみ許可）。",
+      load_error: "公開ステータスを読み込めません: {err}",
+      progress_sub: "{done}/{total} カード完了 ({pct}%)",
+      subway: "路線図",
+      grid: "完了グリッド",
+      gantt: "ガントタイムライン",
+      status: "ステータス",
+      actor: "担当",
+      apply: "参加を申請",
+      epics: "エピック",
+      in_progress: "進行中",
+      ready: "準備完了",
+      blocked: "ブロック中",
+      lean_sorrys: "Lean sorry",
+      experiments: "実験",
+      unassigned: "未割り当て",
+      status_lbl: "状態",
+      stage_lbl: "ステージ",
+      actor_lbl: "担当",
+      aria_subway: "EOS 路線図進捗マップ"
+    },
+    zh: {
+      default_title: "EOS 社区蜂群进度",
+      loading: "正在加载公开进度...",
+      waiting: "正在等待 public-status.json...",
+      invalid_src: "无效的状态源 URL（仅允许相对路径或 https:// URL）。",
+      load_error: "无法加载公开状态: {err}",
+      progress_sub: "已完成 {done}/{total} 张卡片 ({pct}%)",
+      subway: "地铁图",
+      grid: "完成网格",
+      gantt: "甘特时间线",
+      status: "状态",
+      actor: "执行者",
+      apply: "申请加入蜂群",
+      epics: "史诗",
+      in_progress: "进行中",
+      ready: "就绪",
+      blocked: "已阻塞",
+      lean_sorrys: "Lean sorry",
+      experiments: "实验",
+      unassigned: "未分配",
+      status_lbl: "状态",
+      stage_lbl: "阶段",
+      actor_lbl: "执行者",
+      aria_subway: "EOS 地铁进度图"
+    },
+    "zh-TW": {
+      default_title: "EOS 社群蜂群進度",
+      loading: "正在載入公開進度...",
+      waiting: "正在等待 public-status.json...",
+      invalid_src: "無效的狀態來源 URL（僅允許相對路徑或 https:// URL）。",
+      load_error: "無法載入公開狀態: {err}",
+      progress_sub: "已完成 {done}/{total} 張卡片 ({pct}%)",
+      subway: "地鐵圖",
+      grid: "完成網格",
+      gantt: "甘特時間線",
+      status: "狀態",
+      actor: "執行者",
+      apply: "申請加入蜂群",
+      epics: "史詩",
+      in_progress: "進行中",
+      ready: "就緒",
+      blocked: "已阻塞",
+      lean_sorrys: "Lean sorry",
+      experiments: "實驗",
+      unassigned: "未指派",
+      status_lbl: "狀態",
+      stage_lbl: "階段",
+      actor_lbl: "執行者",
+      aria_subway: "EOS 地鐵進度圖"
+    },
+    ar: {
+      default_title: "تقدم سرب مجتمع EOS",
+      loading: "جارٍ تحميل التقدم العام...",
+      waiting: "في انتظار public-status.json...",
+      invalid_src: "عنوان مصدر غير صالح (يُسمح فقط بالمسارات النسبية أو روابط https:// فقط).",
+      load_error: "تعذر تحميل الحالة العامة: {err}",
+      progress_sub: "اكتمل {done}/{total} بطاقة ({pct}%)",
+      subway: "خريطة المترو",
+      grid: "شبكة الإنجاز",
+      gantt: "الجدول الزمني غانت",
+      status: "الحالة",
+      actor: "المنفذ",
+      apply: "التقدم للانضمام",
+      epics: "الملاحم",
+      in_progress: "قيد التنفيذ",
+      ready: "جاهز",
+      blocked: "محظور",
+      lean_sorrys: "Lean sorrys",
+      experiments: "التجارب",
+      unassigned: "غير معين",
+      status_lbl: "الحالة",
+      stage_lbl: "المرحلة",
+      actor_lbl: "المنفذ",
+      aria_subway: "خريطة مترو لتقدم EOS"
+    },
+    ko: {
+      default_title: "EOS 커뮤니티 스웜 진행 현황",
+      loading: "공개 진행 현황 불러오는 중...",
+      waiting: "public-status.json 대기 중...",
+      invalid_src: "잘못된 소스 URL입니다(상대 경로 또는 https:// URL만 허용).",
+      load_error: "공개 상태를 불러올 수 없습니다: {err}",
+      progress_sub: "{done}/{total} 카드 완료 ({pct}%)",
+      subway: "지하철 노선도",
+      grid: "완료 그리드",
+      gantt: "간트 타임라인",
+      status: "상태",
+      actor: "수행자",
+      apply: "스웜 참여 신청",
+      epics: "에픽",
+      in_progress: "진행 중",
+      ready: "준비됨",
+      blocked: "차단됨",
+      lean_sorrys: "Lean sorry",
+      experiments: "실험",
+      unassigned: "미할당",
+      status_lbl: "상태",
+      stage_lbl: "단계",
+      actor_lbl: "수행자",
+      aria_subway: "EOS 노선도 진행 맵"
+    },
+    hi: {
+      default_title: "EOS कम्युनिटी स्वार्म प्रगति",
+      loading: "सार्वजनिक प्रगति लोड हो रही है...",
+      waiting: "public-status.json की प्रतीक्षा...",
+      invalid_src: "अमान्य स्रोत URL (केवल सापेक्ष पथ या https:// अनुमत हैं)।",
+      load_error: "सार्वजनिक स्थिति लोड नहीं हो सकी: {err}",
+      progress_sub: "{done}/{total} कार्ड पूर्ण ({pct}%)",
+      subway: "सबवे मैप",
+      grid: "पूर्णता ग्रिड",
+      gantt: "गैंट टाइमलाइन",
+      status: "स्थिति",
+      actor: "कर्ता",
+      apply: "स्वार्म से जुड़ें",
+      epics: "एपिक्स",
+      in_progress: "प्रगति पर",
+      ready: "तैयार",
+      blocked: "अवरुद्ध",
+      lean_sorrys: "Lean sorrys",
+      experiments: "प्रयोग",
+      unassigned: "अनिर्दिष्ट",
+      status_lbl: "स्थिति",
+      stage_lbl: "चरण",
+      actor_lbl: "कर्ता",
+      aria_subway: "EOS सबवे प्रगति मानचित्र"
+    },
+    it: {
+      default_title: "Avanzamento Sciame Comunitario EOS",
+      loading: "Caricamento avanzamento pubblico...",
+      waiting: "In attesa di public-status.json...",
+      invalid_src: "URL sorgente non valido (sono consentiti solo percorsi relativi o URL https:// validi).",
+      load_error: "Impossibile caricare lo stato pubblico: {err}",
+      progress_sub: "{done}/{total} schede completate ({pct}%)",
+      subway: "Mappa Metro",
+      grid: "Griglia Completamento",
+      gantt: "Timeline Gantt",
+      status: "Stato",
+      actor: "Attore",
+      apply: "Candidati allo Sciame",
+      epics: "Epic",
+      in_progress: "In corso",
+      ready: "Pronte",
+      blocked: "Bloccate",
+      lean_sorrys: "Sorry Lean",
+      experiments: "Esperimenti",
+      unassigned: "non assegnato",
+      status_lbl: "stato",
+      stage_lbl: "fase",
+      actor_lbl: "attore",
+      aria_subway: "Mappa metro avanzamento EOS"
+    },
+    nl: {
+      default_title: "EOS Community Swarm-voortgang",
+      loading: "Openbare voortgang laden...",
+      waiting: "Wachten op public-status.json...",
+      invalid_src: "Ongeldige bron-URL (alleen relatieve paden of https:// toegestaan).",
+      load_error: "Kan openbare status niet laden: {err}",
+      progress_sub: "{done}/{total} kaarten voltooid ({pct}%)",
+      subway: "Metrokaart",
+      grid: "Voltooiingsraster",
+      gantt: "Gantt-tijdlijn",
+      status: "Status",
+      actor: "Actor",
+      apply: "Aanmelden voor Swarm",
+      epics: "Epics",
+      in_progress: "Bezig",
+      ready: "Gereed",
+      blocked: "Geblokkeerd",
+      lean_sorrys: "Lean sorrys",
+      experiments: "Experimenten",
+      unassigned: "niet toegewezen",
+      status_lbl: "status",
+      stage_lbl: "fase",
+      actor_lbl: "actor",
+      aria_subway: "EOS Metro-voortgangskaart"
+    },
+    he: {
+      default_title: "התקדמות נחיל הקהילה EOS",
+      loading: "טוען התקדמות ציבורית...",
+      waiting: "ממתין ל-public-status.json...",
+      invalid_src: "כתובת מקור לא חוקית (מותרים רק נתיבים יחסיים או כתובות https:// בלבד).",
+      load_error: "לא ניתן לטעון סטטוס ציבורי: {err}",
+      progress_sub: "{done}/{total} כרטיסים הושלמו ({pct}%)",
+      subway: "מפת מטרו",
+      grid: "רשת השלמה",
+      gantt: "ציר זמן גאנט",
+      status: "סטטוס",
+      actor: "מבצע",
+      apply: "הצטרפות לנחיל",
+      epics: "אפיקים",
+      in_progress: "בביצוע",
+      ready: "מוכן",
+      blocked: "חסום",
+      lean_sorrys: "Lean sorrys",
+      experiments: "ניסויים",
+      unassigned: "לא משויך",
+      status_lbl: "סטטוס",
+      stage_lbl: "שלב",
+      actor_lbl: "מבצע",
+      aria_subway: "מפת מטרו התקדמות EOS"
+    }
+  };
+
+  function normalizeWidgetLocale(raw) {
+    var s = String(raw == null ? "" : raw).trim().replace(/_/g, "-").toLowerCase();
+    if (!s) return "";
+    if (s.indexOf("zh") === 0) {
+      if (/(?:^|-)(?:tw|hk|mo|hant)(?:-|$)/.test(s)) return "zh-TW";
+      return "zh";
+    }
+    var base = s.split("-")[0];
+    if (base === "iw") base = "he";
+    else if (base === "in") base = "hi";
+    return VALID_LOCALES.indexOf(base) !== -1 ? base : "";
+  }
+
+  function normalizeLocale(raw) {
+    return normalizeWidgetLocale(raw) || "en";
+  }
+
+  function detectWidgetLocale() {
+    if (typeof navigator !== "undefined") {
+      var list = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language];
+      for (var i = 0; i < list.length; i += 1) {
+        var found = normalizeWidgetLocale(list[i]);
+        if (found) return found;
+      }
+    }
+    return "en";
+  }
+
+  function isRtlLocale(code) {
+    return Boolean(RTL_LOCALES[normalizeLocale(code)]);
+  }
+
+  function wt(locale, key, vars) {
+    var norm = normalizeLocale(locale);
+    var cat = WIDGET_I18N[norm] || WIDGET_I18N.en;
+    var raw = cat[key] != null ? cat[key] : (WIDGET_I18N.en[key] != null ? WIDGET_I18N.en[key] : key);
+    if (!vars || typeof vars !== "object") return String(raw);
+    return String(raw).replace(/\{([A-Za-z0-9_]+)\}/g, function (full, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) && vars[k] != null ? String(vars[k]) : full;
+    });
+  }
 
   var STATUS_PALETTE = {
     done: "#10b981",
@@ -247,11 +644,15 @@
     VALID_MODES: VALID_MODES,
     VALID_COLORS: VALID_COLORS,
     VALID_THEMES: VALID_THEMES,
+    VALID_LOCALES: VALID_LOCALES,
     validateApplyUrl: validateApplyUrl,
     validateStatusUrl: validateStatusUrl,
     normalizeMode: normalizeMode,
     normalizeColor: normalizeColor,
     normalizeTheme: normalizeTheme,
+    normalizeLocale: normalizeLocale,
+    isRtlLocale: isRtlLocale,
+    wt: wt,
     nodeFillColor: nodeFillColor,
     computeSubwayLayout: computeSubwayLayout,
     computeGanttLayout: computeGanttLayout
@@ -327,6 +728,7 @@
       "  }",
       "}",
       ".eos-shell { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-sizing: border-box; }",
+      ".eos-shell[dir='rtl'] .eos-svg { direction: ltr; }",
       ".eos-header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px; }",
       ".eos-title-wrap { display: flex; flex-direction: column; gap: 4px; }",
       ".eos-title { font-size: 16px; font-weight: 700; margin: 0; color: var(--text); }",
@@ -363,7 +765,7 @@
 
   class EosProgressMapElement extends HTMLElement {
     static get observedAttributes() {
-      return ["src", "mode", "color", "theme", "apply-url"];
+      return ["src", "mode", "color", "theme", "apply-url", "locale"];
     }
 
     constructor() {
@@ -371,15 +773,20 @@
       this._shadow = this.attachShadow({ mode: "open" });
       this._data = null;
       this._error = "";
+      this._errorKey = "";
+      this._errorVars = null;
       this._selectedNode = null;
       this._mode = "subway";
       this._color = "status";
+      this._locale = detectWidgetLocale();
       this._loadedSrc = "";
     }
 
     connectedCallback() {
       this._mode = normalizeMode(this.getAttribute("mode"));
       this._color = normalizeColor(this.getAttribute("color"));
+      var rawLoc = this.getAttribute("locale");
+      this._locale = rawLoc ? normalizeLocale(rawLoc) : detectWidgetLocale();
       this.render();
       this._loadIfNeeded();
     }
@@ -389,6 +796,8 @@
         this._mode = normalizeMode(newVal);
       } else if (name === "color") {
         this._color = normalizeColor(newVal);
+      } else if (name === "locale") {
+        this._locale = newVal ? normalizeLocale(newVal) : detectWidgetLocale();
       } else if (name === "src") {
         this._loadedSrc = "";
         if (this.isConnected) {
@@ -403,6 +812,8 @@
     setData(payload) {
       this._data = payload && typeof payload === "object" ? payload : null;
       this._error = "";
+      this._errorKey = "";
+      this._errorVars = null;
       this._selectedNode = null;
       this.render();
     }
@@ -414,7 +825,9 @@
       }
       var safeSrc = validateStatusUrl(rawSrc || "./public-status.json");
       if (!safeSrc) {
-        this._error = "Invalid status source URL (only relative paths or https:// URLs are allowed).";
+        this._errorKey = "invalid_src";
+        this._errorVars = null;
+        this._error = wt(this._locale, "invalid_src");
         this.render();
         return;
       }
@@ -436,10 +849,15 @@
         .then(function (jsonData) {
           self._data = jsonData;
           self._error = "";
+          self._errorKey = "";
+          self._errorVars = null;
           self.render();
         })
         .catch(function (err) {
-          self._error = "Unable to load public status: " + (err && err.message ? err.message : String(err));
+          var errMsg = err && err.message ? err.message : String(err);
+          self._errorKey = "load_error";
+          self._errorVars = { err: errMsg };
+          self._error = wt(self._locale, "load_error", self._errorVars);
           self.render();
         });
     }
@@ -450,7 +868,7 @@
         viewBox: "0 0 " + layout.width + " " + layout.height,
         class: "eos-svg",
         role: "img",
-        "aria-label": "EOS Subway Progress Map"
+        "aria-label": wt(this._locale, "aria_subway")
       });
 
       for (var l = 0; l < layout.lanes.length; l += 1) {
@@ -611,22 +1029,35 @@
       }
       shadow.appendChild(buildStylesheet());
 
+      var loc = this._locale || "en";
+      var rtl = isRtlLocale(loc);
+      this.setAttribute("dir", rtl ? "rtl" : "ltr");
       var shell = el("section", "eos-shell");
+      shell.setAttribute("dir", rtl ? "rtl" : "ltr");
+      shell.setAttribute("lang", loc);
       var header = el("div", "eos-header");
       var titleWrap = el("div", "eos-title-wrap");
       var proj = (this._data && this._data.project) || {};
       var vel = (this._data && this._data.velocity) || {};
-      titleWrap.appendChild(el("h2", "eos-title", proj.title || "EOS Community Swarm Progress"));
+      titleWrap.appendChild(el("h2", "eos-title", proj.title || wt(loc, "default_title")));
       var subText = this._data
-        ? (vel.done || 0) + "/" + (vel.total_cards || 0) + " cards done (" + Number(vel.completion_pct || 0).toFixed(1) + "%)"
-        : "Loading public progress...";
+        ? wt(loc, "progress_sub", {
+            done: vel.done || 0,
+            total: vel.total_cards || 0,
+            pct: Number(vel.completion_pct || 0).toFixed(1)
+          })
+        : wt(loc, "loading");
       titleWrap.appendChild(el("div", "eos-subtitle", subText));
       header.appendChild(titleWrap);
 
       var controls = el("div", "eos-controls");
       var modeGroup = el("div", "eos-btn-group");
       var self = this;
-      var modeLabels = { subway: "Subway Map", grid: "Completion Grid", gantt: "Gantt Timeline" };
+      var modeLabels = {
+        subway: wt(loc, "subway"),
+        grid: wt(loc, "grid"),
+        gantt: wt(loc, "gantt")
+      };
       for (var m = 0; m < VALID_MODES.length; m += 1) {
         (function (mKey) {
           var b = el("button", "eos-btn", modeLabels[mKey]);
@@ -642,7 +1073,10 @@
       controls.appendChild(modeGroup);
 
       var colorGroup = el("div", "eos-btn-group");
-      var colorLabels = { status: "Status", actor: "Actor" };
+      var colorLabels = {
+        status: wt(loc, "status"),
+        actor: wt(loc, "actor")
+      };
       for (var c = 0; c < VALID_COLORS.length; c += 1) {
         (function (cKey) {
           var b = el("button", "eos-btn", colorLabels[cKey]);
@@ -659,7 +1093,7 @@
 
       var validApply = validateApplyUrl(this.getAttribute("apply-url"));
       if (validApply) {
-        var cta = el("a", "eos-apply-cta", "Apply to Join Swarm");
+        var cta = el("a", "eos-apply-cta", wt(loc, "apply"));
         cta.href = validApply;
         cta.target = "_blank";
         cta.rel = "noopener noreferrer";
@@ -669,29 +1103,30 @@
       header.appendChild(controls);
       shell.appendChild(header);
 
-      if (this._error) {
-        shell.appendChild(el("div", "eos-error", this._error));
+      if (this._error || this._errorKey) {
+        var errTxt = this._errorKey ? wt(loc, this._errorKey, this._errorVars) : this._error;
+        shell.appendChild(el("div", "eos-error", errTxt));
         shadow.appendChild(shell);
         return;
       }
 
       if (!this._data) {
-        shell.appendChild(el("div", "eos-canvas-wrap", "Waiting for public-status.json..."));
+        shell.appendChild(el("div", "eos-canvas-wrap", wt(loc, "waiting")));
         shadow.appendChild(shell);
         return;
       }
 
       var badges = el("div", "eos-badges");
-      badges.appendChild(el("span", "eos-badge", "Epics: " + (vel.epics_done || 0) + "/" + (vel.epics_total || 0)));
-      badges.appendChild(el("span", "eos-badge", "In Progress: " + (vel.in_progress || 0)));
-      badges.appendChild(el("span", "eos-badge", "Ready: " + (vel.ready || 0)));
-      badges.appendChild(el("span", "eos-badge", "Blocked: " + (vel.blocked || 0)));
+      badges.appendChild(el("span", "eos-badge", wt(loc, "epics") + ": " + (vel.epics_done || 0) + "/" + (vel.epics_total || 0)));
+      badges.appendChild(el("span", "eos-badge", wt(loc, "in_progress") + ": " + (vel.in_progress || 0)));
+      badges.appendChild(el("span", "eos-badge", wt(loc, "ready") + ": " + (vel.ready || 0)));
+      badges.appendChild(el("span", "eos-badge", wt(loc, "blocked") + ": " + (vel.blocked || 0)));
       if (this._data.lean_sorry_burndown && this._data.lean_sorry_burndown.available) {
-        badges.appendChild(el("span", "eos-badge", "Lean sorrys: " + (this._data.lean_sorry_burndown.total_sorrys || 0)));
+        badges.appendChild(el("span", "eos-badge", wt(loc, "lean_sorrys") + ": " + (this._data.lean_sorry_burndown.total_sorrys || 0)));
       }
       if (this._data.experiment_leaderboard && this._data.experiment_leaderboard.available) {
         var entries = this._data.experiment_leaderboard.entries || [];
-        badges.appendChild(el("span", "eos-badge", "Experiments: " + entries.length));
+        badges.appendChild(el("span", "eos-badge", wt(loc, "experiments") + ": " + entries.length));
       }
       shell.appendChild(badges);
 
@@ -710,9 +1145,9 @@
         var summary = [
           sn.uid || (sn.epic_id + "/" + sn.id),
           sn.title || "",
-          "status=" + (sn.effective_status || sn.status || ""),
-          sn.stage ? "stage=" + sn.stage : "",
-          sn.actor ? "actor=" + sn.actor : "unassigned"
+          wt(loc, "status_lbl") + "=" + (sn.effective_status || sn.status || ""),
+          sn.stage ? wt(loc, "stage_lbl") + "=" + sn.stage : "",
+          sn.actor ? wt(loc, "actor_lbl") + "=" + sn.actor : wt(loc, "unassigned")
         ].filter(Boolean).join(" | ");
         shell.appendChild(el("div", "eos-inspector", summary));
       }
