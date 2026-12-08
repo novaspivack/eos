@@ -1699,6 +1699,7 @@ button.kpi-card:focus-visible {
 }
 
 .kanban-col-privacy-row {
+  order: 10;
   flex: 1 0 100%;
   display: flex;
   align-items: center;
