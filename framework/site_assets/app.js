@@ -2504,7 +2504,272 @@
         </div>
       </form>`;
     }
+    if (state.activeInspectorForm === "move_to_private" && !it.claimed && !it.private) {
+      return `<form class="inline-form" id="inspActionForm" data-form-action="move_to_private">
+        <strong>🔒 ${esc(t("privacy.move_modal_title", { card: it.id }))}</strong>
+        <div class="move-private-warning">${esc(t("privacy.move_warning"))}</div>
+        <div id="movePrivateStreamsStatus" style="font-size:12px;color:var(--text-secondary)">${esc(t("privacy.move_loading_streams"))}</div>
+        <label style="font-size:12px;font-weight:600">${esc(t("privacy.move_dest_label"))}
+          <select name="target_stream_id" id="movePrivateStreamSel" required disabled></select>
+        </label>
+        <label class="move-private-confirm-row">
+          <input type="checkbox" name="confirm" id="movePrivateConfirmChk" required>
+          <span>${esc(t("privacy.move_confirm_checkbox"))}</span>
+        </label>
+        <div style="display:flex;gap:8px">
+          <button type="submit" id="movePrivateSubmitBtn" class="btn btn-primary btn-sm" disabled>${esc(t("privacy.move_submit_btn"))}</button>
+          <button type="button" class="btn btn-sm" data-cancel-form>${esc(t("common.cancel"))}</button>
+        </div>
+      </form>`;
+    }
     return "";
+  }
+
+  function renderPrivacyBadgeHtml(isPrivate, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    if (isPrivate) {
+      const label = options.short ? t("privacy.badge_private_short") : t("privacy.badge_private");
+      return `<span class="pill pill-private" title="${esc(t("privacy.badge_private_title"))}">🔒 ${esc(label)}</span>`;
+    }
+    return `<span class="pill pill-tracked" title="${esc(t("privacy.badge_tracked_title"))}">${esc(t("privacy.badge_tracked"))}</span>`;
+  }
+
+  function shouldShowDirtyDiffPanel(it, liveness) {
+    if (!it || it.item_kind !== "card") return false;
+    if (it.status === "blocked" || it.effective_status === "blocked") return true;
+    if (it.claimed || it.status === "in_progress" || it.effective_status === "claimed") return true;
+    if (it.worktree) return true;
+    if (liveness && liveness.pres && liveness.pres.worktree) return true;
+    const presList = (SNAP && SNAP.board && Array.isArray(SNAP.board.presence)) ? SNAP.board.presence : [];
+    if (presList.some((p) => p && p.card === it.id && (!p.epic || p.epic === it.epic_id) && p.worktree)) return true;
+    if (typeof it.markdown === "string") {
+      if (/^worktree:\s*\S+/m.test(it.markdown)) return true;
+      if (/reclaimed stalled dirty card|claim_epoch/i.test(it.markdown) && it.status !== "done") return true;
+    }
+    return false;
+  }
+
+  function _makeDirtyDiffEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function renderDirtyDiffDom(hostEl, data, it, opts) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    const options = opts && typeof opts === "object" ? opts : {};
+    while (hostEl.firstChild) hostEl.removeChild(hostEl.firstChild);
+
+    if (!data || typeof data !== "object") {
+      hostEl.appendChild(_makeDirtyDiffEl("div", "dirty-diff-banner is-warn", t("inspector.dirty_diff_load_failed")));
+      return;
+    }
+
+    // Meta bar: source badge, worktree, branch, claim_epoch, refresh button
+    const metaBar = _makeDirtyDiffEl("div", "dirty-diff-meta-bar");
+    const chips = _makeDirtyDiffEl("div", "dirty-diff-meta-chips");
+    if (data.source === "live") {
+      chips.appendChild(_makeDirtyDiffEl("span", "pill pill-live", t("inspector.dirty_diff_source_live")));
+    } else if (data.source === "reclaim_snapshot") {
+      chips.appendChild(_makeDirtyDiffEl("span", "pill pill-deferred", t("inspector.dirty_diff_source_snapshot")));
+    }
+    if (data.worktree) {
+      const wtPill = _makeDirtyDiffEl("span", "pill pill-mono");
+      wtPill.setAttribute("dir", "ltr");
+      wtPill.textContent = `${t("inspector.dirty_diff_worktree_label")}: ${String(data.worktree)}`;
+      chips.appendChild(wtPill);
+    }
+    if (data.branch) {
+      const brPill = _makeDirtyDiffEl("span", "pill pill-mono");
+      brPill.setAttribute("dir", "ltr");
+      brPill.textContent = `${t("inspector.dirty_diff_branch_label")}: ${String(data.branch)}`;
+      chips.appendChild(brPill);
+    }
+    if (data.claim_epoch != null) {
+      chips.appendChild(
+        _makeDirtyDiffEl("span", "pill pill-mono", t("inspector.dirty_diff_epoch_label", { epoch: Number(data.claim_epoch || 0) }))
+      );
+    }
+    metaBar.appendChild(chips);
+    if (typeof options.onRefresh === "function") {
+      const refBtn = _makeDirtyDiffEl("button", "btn btn-sm", t("common.refresh"));
+      refBtn.type = "button";
+      refBtn.addEventListener("click", () => options.onRefresh());
+      metaBar.appendChild(refBtn);
+    }
+    hostEl.appendChild(metaBar);
+
+    if (!data.ok) {
+      let msg = t("inspector.dirty_diff_load_failed");
+      let cls = "dirty-diff-banner is-warn";
+      if (data.decision === "unavailable_remote") {
+        msg = t("inspector.dirty_diff_unavailable_remote");
+      } else if (data.decision === "unavailable_missing") {
+        msg = t("inspector.dirty_diff_unavailable_missing");
+      } else if (data.decision === "deny_outside_worktree_boundary") {
+        msg = t("inspector.dirty_diff_outside_boundary");
+        cls = "dirty-diff-banner is-danger";
+      } else if (data.decision === "deny_public_export") {
+        msg = t("inspector.dirty_diff_public_denied");
+        cls = "dirty-diff-banner is-danger";
+      }
+      hostEl.appendChild(_makeDirtyDiffEl("div", cls, msg));
+    } else if (Number(data.total_files || 0) === 0) {
+      hostEl.appendChild(_makeDirtyDiffEl("div", "dirty-diff-banner is-ok", t("inspector.dirty_diff_clean")));
+    } else {
+      const redCount = Number(data.redaction_count || 0);
+      if (redCount > 0) {
+        hostEl.appendChild(
+          _makeDirtyDiffEl("div", "dirty-diff-banner is-shield", `🛡 ${t("inspector.dirty_diff_redacted_notice", { count: redCount })}`)
+        );
+      }
+      if (data.truncated) {
+        hostEl.appendChild(
+          _makeDirtyDiffEl(
+            "div",
+            "dirty-diff-banner is-warn",
+            t("inspector.dirty_diff_truncated_notice", {
+              shown_files: Number(data.shown_files || 0),
+              total_files: Number(data.total_files || 0),
+              omitted_files: Number(data.omitted_files || 0),
+              shown_lines: Number(data.shown_lines || 0),
+              total_lines: Number(data.total_lines || 0),
+              omitted_lines: Number(data.omitted_lines || 0),
+            })
+          )
+        );
+      }
+
+      const filesList = Array.isArray(data.files) ? data.files : [];
+      if (filesList.length) {
+        const filesBox = _makeDirtyDiffEl("div", "dirty-diff-files");
+        filesBox.appendChild(
+          _makeDirtyDiffEl(
+            "strong",
+            "",
+            t("inspector.dirty_diff_files_heading", {
+              shown: Number(data.shown_files || filesList.length),
+              total: Number(data.total_files || filesList.length),
+            })
+          )
+        );
+        filesList.forEach((f) => {
+          const row = _makeDirtyDiffEl("div", "dirty-diff-file-row");
+          const left = _makeDirtyDiffEl("div", "dirty-diff-file-left");
+          left.appendChild(_makeDirtyDiffEl("span", "pill pill-mono", String(f.status || "M")));
+          const pathCode = _makeDirtyDiffEl("code", "dirty-diff-file-path", String(f.path || ""));
+          pathCode.setAttribute("dir", "ltr");
+          left.appendChild(pathCode);
+          row.appendChild(left);
+
+          const stats = _makeDirtyDiffEl("div", "dirty-diff-file-stats");
+          stats.appendChild(_makeDirtyDiffEl("span", "pill dirty-diff-stat-add", `+${Number(f.added || 0)}`));
+          stats.appendChild(_makeDirtyDiffEl("span", "pill dirty-diff-stat-del", `-${Number(f.removed || 0)}`));
+          if (f.sensitive) {
+            stats.appendChild(_makeDirtyDiffEl("span", "pill pill-private", `🛡 ${t("inspector.dirty_diff_sensitive_badge")}`));
+          } else if (f.binary) {
+            stats.appendChild(_makeDirtyDiffEl("span", "pill pill-moved", t("inspector.dirty_diff_binary_badge")));
+          }
+          row.appendChild(stats);
+          filesBox.appendChild(row);
+        });
+        hostEl.appendChild(filesBox);
+      }
+
+      const rawText = String(data.diff_text || "");
+      const diffLines = rawText
+        ? rawText.split("\n")
+        : filesList.flatMap((f) => Array.isArray(f.diff_lines) ? f.diff_lines : []);
+      if (diffLines.length) {
+        const codeEl = _makeDirtyDiffEl("div", "dirty-diff-code");
+        codeEl.setAttribute("dir", "ltr");
+        diffLines.forEach((line) => {
+          const lnStr = String(line);
+          let lineCls = "dirty-diff-line";
+          if (lnStr.includes("[SENSITIVE FILE") || lnStr.includes("[REDACTED_SECRET]")) {
+            lineCls += " is-redacted";
+          } else if (lnStr.startsWith("diff --git") || lnStr.startsWith("+++") || lnStr.startsWith("---")) {
+            lineCls += " is-file";
+          } else if (lnStr.startsWith("@@")) {
+            lineCls += " is-hunk";
+          } else if (lnStr.startsWith("+")) {
+            lineCls += " is-add";
+          } else if (lnStr.startsWith("-")) {
+            lineCls += " is-del";
+          }
+          codeEl.appendChild(_makeDirtyDiffEl("div", lineCls, lnStr));
+        });
+        hostEl.appendChild(codeEl);
+      }
+    }
+
+    const hints = Array.isArray(data.hint_commands) ? data.hint_commands : [];
+    if (hints.length) {
+      const hintsWrap = _makeDirtyDiffEl("div", "dirty-diff-hints");
+      hintsWrap.appendChild(_makeDirtyDiffEl("strong", "", t("inspector.dirty_diff_hints_heading")));
+      hints.forEach((cmd) => {
+        const cmdRow = _makeDirtyDiffEl("div", "dirty-diff-cmd-row");
+        const cmdCode = _makeDirtyDiffEl("code", "dirty-diff-cmd-code", String(cmd));
+        cmdCode.setAttribute("dir", "ltr");
+        const copyBtn = _makeDirtyDiffEl("button", "btn btn-sm", t("inspector.dirty_diff_copy_cmd"));
+        copyBtn.type = "button";
+        copyBtn.dataset.copyText = String(cmd);
+        cmdRow.appendChild(cmdCode);
+        cmdRow.appendChild(copyBtn);
+        hintsWrap.appendChild(cmdRow);
+      });
+      hostEl.appendChild(hintsWrap);
+    }
+
+    if (it && it.status === "blocked" && RUNTIME.writable && RUNTIME.action_api && !it.claimed) {
+      const unblockBar = _makeDirtyDiffEl("div", "dirty-diff-unblock-bar");
+      unblockBar.appendChild(_makeDirtyDiffEl("div", "", t("inspector.unblock_hint")));
+      const actionsRow = _makeDirtyDiffEl("div", "dirty-diff-unblock-actions");
+      const unblockBtn = _makeDirtyDiffEl("button", "btn btn-sm btn-primary", t("inspector.btn_unblock_todo"));
+      unblockBtn.type = "button";
+      unblockBtn.id = "dirtyDiffUnblockBtn";
+      const confirmBox = _makeDirtyDiffEl("div", "dirty-diff-unblock-actions");
+      confirmBox.hidden = true;
+      const confirmMsg = _makeDirtyDiffEl("span", "", t("inspector.unblock_confirm_prompt", { card: it.id }));
+      const confirmBtn = _makeDirtyDiffEl("button", "btn btn-sm btn-danger", t("inspector.unblock_confirm_btn"));
+      confirmBtn.type = "button";
+      confirmBtn.id = "dirtyDiffUnblockConfirmBtn";
+      const cancelBtn = _makeDirtyDiffEl("button", "btn btn-sm", t("common.cancel"));
+      cancelBtn.type = "button";
+
+      unblockBtn.addEventListener("click", () => {
+        unblockBtn.hidden = true;
+        confirmBox.hidden = false;
+      });
+      cancelBtn.addEventListener("click", () => {
+        confirmBox.hidden = true;
+        unblockBtn.hidden = false;
+      });
+      confirmBtn.addEventListener("click", async () => {
+        confirmBtn.disabled = true;
+        const ok = await executeControlAction("unblock_to_todo", {
+          epic_id: it.epic_id,
+          card_id: it.id,
+          confirm: true,
+          by: getLocalHandle(),
+        });
+        if (ok) {
+          showToast(t("inspector.unblock_success", { card: it.id }), "ok");
+          openItemInspector(it.uid);
+        } else {
+          confirmBtn.disabled = false;
+        }
+      });
+
+      confirmBox.appendChild(confirmMsg);
+      confirmBox.appendChild(confirmBtn);
+      confirmBox.appendChild(cancelBtn);
+      actionsRow.appendChild(unblockBtn);
+      actionsRow.appendChild(confirmBox);
+      unblockBar.appendChild(actionsRow);
+      hostEl.appendChild(unblockBar);
+    }
   }
 
   function openItemInspector(uid) {
@@ -2523,7 +2788,8 @@
     if (it.is_bug) badges.push(bugBadgesHtml(it));
     if (it.hold) badges.push(`<span class="pill pill-held">${esc(t("status.held"))}</span>`);
     if (it.epic_id) badges.push(`<span class="pill pill-mono">${esc(it.epic_id)}</span>`);
-    if (it.private) badges.push(`<span class="pill pill-private">${esc(t("common.private"))}</span>`);
+    if (it.item_kind === "card") badges.push(renderPrivacyBadgeHtml(Boolean(it.private), { short: false }));
+    else if (it.private) badges.push(renderPrivacyBadgeHtml(true, { short: false }));
     if (it.stale_evidence) badges.push(`<span class="pill pill-danger">${esc(t("inspector.stale_evidence"))}</span>`);
 
     function renderPathChip(rawPath) {
@@ -2727,6 +2993,7 @@
             ${it.awaiting ? `<button type="button" class="btn btn-sm" data-insp-form="answer">${esc(t("inspector.btn_answer_question"))}</button>` : ""}
             <button type="button" class="btn btn-sm" data-insp-form="follow_on">${esc(t("inspector.btn_add_follow_on"))}</button>
             <button type="button" class="btn btn-sm" data-insp-form="inbox">${esc(t("inspector.btn_queue_note"))}</button>
+            ${RUNTIME.card_move_private_api && !it.private ? `<button type="button" class="btn btn-sm" data-insp-form="move_to_private">🔒 ${esc(t("privacy.btn_move_to_private"))}</button>` : ""}
           `;
         }
       } else {
@@ -2830,8 +3097,96 @@
       ? `<div style="color:var(--text-secondary);font-size:13px">${esc(t("inspector.loading_markdown"))}</div>`
       : renderMarkdown(it.excerpt || "", it);
 
-    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
+    const showDirtyPanel = shouldShowDirtyDiffPanel(it, liveness);
+    const dirtyDiffPanelHtml = it.item_kind === "card"
+      ? `<div id="inspDirtyDiffHost" ${showDirtyPanel ? "" : "hidden"}>
+          <details class="dirty-diff-panel" id="inspDirtyDiffDetails">
+            <summary class="dirty-diff-summary">
+              <span class="dirty-diff-summary-left">
+                <span class="dirty-diff-summary-caret" aria-hidden="true">▸</span>
+                <span>🔍 ${esc(t("inspector.dirty_diff_title"))}</span>
+              </span>
+              <span class="pill">${esc(RUNTIME.dirty_diff_api ? t("inspector.dirty_diff_expand_hint") : t("audit.live_server_required"))}</span>
+            </summary>
+            <div class="dirty-diff-body" id="inspDirtyDiffBody">
+              ${
+                RUNTIME.dirty_diff_api
+                  ? `<div style="font-size:12px;color:var(--text-secondary)">${esc(t("inspector.dirty_diff_loading"))}</div>`
+                  : `<div class="dirty-diff-banner is-warn">${esc(t("inspector.dirty_diff_live_required"))}</div>`
+              }
+            </div>
+          </details>
+        </div>`
+      : "";
+
+    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}${dirtyDiffPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
+
+    let dirtyDiffLoaded = false;
+    async function loadDirtyDiff(forceReload) {
+      const diffBody = document.getElementById("inspDirtyDiffBody");
+      if (!diffBody || !RUNTIME.dirty_diff_api) return;
+      if (dirtyDiffLoaded && !forceReload) return;
+      diffBody.textContent = t("inspector.dirty_diff_loading");
+      try {
+        const url = `${RUNTIME.dirty_diff_api}?epic=${encodeURIComponent(it.epic_id)}&card=${encodeURIComponent(it.id)}`;
+        const res = await fetch(url, { cache: "no-store" });
+        const data = await res.json();
+        if (state.activeInspectorUid !== uid) return;
+        dirtyDiffLoaded = true;
+        renderDirtyDiffDom(diffBody, data, it, { onRefresh: () => loadDirtyDiff(true) });
+      } catch (err) {
+        if (state.activeInspectorUid !== uid) return;
+        renderDirtyDiffDom(diffBody, { ok: false, decision: "load_error" }, it, { onRefresh: () => loadDirtyDiff(true) });
+      }
+    }
+    const dirtyDetailsEl = document.getElementById("inspDirtyDiffDetails");
+    if (dirtyDetailsEl && RUNTIME.dirty_diff_api) {
+      dirtyDetailsEl.addEventListener("toggle", () => {
+        if (dirtyDetailsEl.open) loadDirtyDiff(false);
+      });
+    }
+
+    if (state.activeInspectorForm === "move_to_private" && RUNTIME.privacy_streams_api) {
+      const statusEl = document.getElementById("movePrivateStreamsStatus");
+      const selEl = document.getElementById("movePrivateStreamSel");
+      const submitEl = document.getElementById("movePrivateSubmitBtn");
+      fetch(RUNTIME.privacy_streams_api, { cache: "no-store" })
+        .then((res) => res.json().then((d) => ({ ok: res.ok, data: d })))
+        .then(({ ok, data }) => {
+          if (state.activeInspectorUid !== uid || !selEl) return;
+          const list = ok && data && Array.isArray(data.private_streams) ? data.private_streams : [];
+          while (selEl.firstChild) selEl.removeChild(selEl.firstChild);
+          let safeCount = 0;
+          list.forEach((ps) => {
+            const opt = document.createElement("option");
+            opt.value = String(ps.id || "");
+            const isSafe = Boolean(ps.safe_destination);
+            if (isSafe) safeCount += 1;
+            else opt.disabled = true;
+            const titleText = String(ps.title || ps.id || "");
+            const pathText = ps.path ? ` (${String(ps.path)})` : "";
+            const suffix = isSafe ? "" : ` ${t("privacy.move_unsafe_suffix")}`;
+            opt.textContent = `${titleText}${pathText}${suffix}`;
+            selEl.appendChild(opt);
+          });
+          if (safeCount > 0) {
+            const firstSafe = Array.from(selEl.options || []).find((o) => !o.disabled);
+            if (firstSafe) selEl.value = firstSafe.value;
+            selEl.disabled = false;
+            if (submitEl) submitEl.disabled = false;
+            if (statusEl) statusEl.textContent = "";
+          } else {
+            selEl.disabled = true;
+            if (submitEl) submitEl.disabled = true;
+            if (statusEl) statusEl.textContent = t("privacy.move_no_safe_streams");
+          }
+        })
+        .catch(() => {
+          if (state.activeInspectorUid !== uid || !statusEl) return;
+          statusEl.textContent = t("privacy.move_unreachable");
+        });
+    }
 
     if (!hasMd && RUNTIME.doc_api) {
       loadDocMarkdown({ uid: it.uid, path: it.path || it.rel_path }).then((docData) => {
@@ -2843,6 +3198,10 @@
         if (editScopeEl && !editScopeEl.dataset.dirty) {
           const parsedScope = extractScopeFromMarkdown(docData.markdown);
           if (parsedScope) editScopeEl.value = parsedScope;
+        }
+        const dirtyHost = document.getElementById("inspDirtyDiffHost");
+        if (dirtyHost && dirtyHost.hidden && shouldShowDirtyDiffPanel(it, liveness)) {
+          dirtyHost.hidden = false;
         }
       });
     }
@@ -3005,6 +3364,41 @@
             openItemInspector(uid);
           } catch (err) {
             showToast(t("inspector.comment_unreachable"), "error");
+          }
+          return;
+        }
+        if (act === "move_to_private") {
+          const confirmChk = document.getElementById("movePrivateConfirmChk");
+          if (confirmChk && !confirmChk.checked) {
+            showToast(t("privacy.move_confirm_required"), "warn");
+            return;
+          }
+          const targetStreamId = String(fd.get("target_stream_id") || "").trim();
+          if (!targetStreamId) return;
+          const endpoint = RUNTIME.card_move_private_api || "/api/card/move-to-private";
+          try {
+            const { res, data } = await apiPostJson(endpoint, {
+              epic_id: it.epic_id,
+              card_id: it.id,
+              target_stream_id: targetStreamId,
+              confirm: true,
+              by: getLocalHandle(),
+            });
+            if (!res.ok) {
+              showToast(data.message || data.error || t("privacy.move_failed"), "error");
+              return;
+            }
+            await _applyControlResponse(data, it.epic_id);
+            state.activeInspectorForm = null;
+            showToast(t("privacy.move_success", { card: it.id, stream: targetStreamId }), "ok");
+            const newUid = (data && data.result && data.result.uid) || "";
+            if (newUid && itemByUid(newUid)) {
+              openItemInspector(newUid);
+            } else if (inspectorDialog && inspectorDialog.open) {
+              inspectorDialog.close();
+            }
+          } catch (err) {
+            showToast(t("privacy.move_unreachable"), "error");
           }
           return;
         }
@@ -10412,7 +10806,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>
           <div class="k-card-meta">
             <span class="pill pill-mono">${esc(s.category)}</span>
-            ${s.private ? `<span class="pill pill-private">${esc(t("common.private"))}</span>` : ""}
+            ${renderPrivacyBadgeHtml(Boolean(s.private), { short: true })}
             ${s.source_missing ? `<span class="pill pill-danger">${esc(t("overview.missing_source"))}</span>` : ""}
           </div>
           ${s.description ? `<p class="stream-tile-desc">${esc(s.description)}</p>` : ""}
@@ -11130,6 +11524,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   return `<div class="kanban-col" data-kcol-key="${esc(col.key)}" data-kcol-virtual="${col.isVirtual ? "1" : "0"}"${widthAttr}>
             <div class="kanban-col-header" draggable="true" data-kcol-drag="${esc(col.key)}" style="--col-color:${esc(col.color)}" title="${esc(t("kanban.drag_col_title"))}">
               <span class="kanban-col-title">${esc(col.title)}</span>
+              ${state.kanbanMode === "stream" && col.stream ? renderPrivacyBadgeHtml(Boolean(col.stream.private), { short: true }) : ""}
               <span class="pill">${col.items.length}</span>
               <span class="toolbar-group k-col-hdr-actions">
                 <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="${esc(t("kanban.move_left_title"))}" aria-label="${esc(t("kanban.move_left_aria", { title: col.title }))}">←</button>
@@ -11589,7 +11984,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                       <span class="pill pill-mono">${esc(active.id)}</span>
                       <span class="pill ${pillClass(active.health)}">${esc(statusLabel(active.health))}</span>
                       <span class="pill">${esc(active.stream_title)}</span>
-                      ${active.private ? `<span class="pill pill-private">${esc(t("common.private"))}</span>` : ""}
+                      ${renderPrivacyBadgeHtml(Boolean(active.private), { short: true })}
                       ${active.last_checkpoint ? `<span class="pill">${esc(t("epics.checkpoint_prefix"))} ${esc(active.last_checkpoint)}</span>` : ""}
                       ${(() => {
                         const eTel = active.telemetry || (SNAP.telemetry && SNAP.telemetry.by_epic && SNAP.telemetry.by_epic[active.id]) || null;
@@ -15925,6 +16320,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       setLocale,
       openSettingsModal,
       updateHeader,
+      renderPrivacyBadgeHtml,
+      shouldShowDirtyDiffPanel,
+      renderDirtyDiffDom,
       __EOS_I18N_API__,
       __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {

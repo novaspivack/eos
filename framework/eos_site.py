@@ -333,6 +333,9 @@ def render_site_html(
         "card_edit_api": f"{prefix}/card/edit" if is_write else None,
         "card_comment_api": f"{prefix}/card/comment" if is_write else None,
         "card_reclaim_api": f"{prefix}/card/reclaim" if is_write else None,
+        "dirty_diff_api": f"{prefix}/card/dirty-diff" if is_live else None,
+        "privacy_streams_api": f"{prefix}/privacy/streams" if is_live else None,
+        "card_move_private_api": f"{prefix}/card/move-to-private" if is_write else None,
         "stream_create_api": f"{prefix}/stream/create" if is_write else None,
         "stream_delete_api": f"{prefix}/stream/delete" if is_write else None,
         "doc_api": f"{prefix}/doc" if is_live else None,
@@ -3374,6 +3377,98 @@ def create_live_server(
                     return
                 self._send_json(200, res, head_only=head_only)
                 return
+            if route_path == "/api/card/dirty-diff":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                epic_id = (qs.get("epic") or qs.get("epic_id") or [""])[0].strip()
+                card_id = (qs.get("card") or qs.get("card_id") or [""])[0].strip()
+                if not epic_id or not card_id:
+                    self._send_json(
+                        400,
+                        {"error": "missing_card_selector", "message": "Provide ?epic=<EPIC>&card=<ID>."},
+                        head_only=head_only,
+                    )
+                    return
+                if target_ctx.exclude_private:
+                    try:
+                        ep_obj = eos_control._resolve_epic_including_private(
+                            target_ctx.repo_root, epic_id, epic_mod
+                        )
+                        ep_res = ep_obj.root.resolve()
+                        scfg = eos_config.load_streams_config(
+                            base_config_path=target_ctx.config_path,
+                            extra_config_path=target_ctx.extra_streams_path,
+                            repo_root=target_ctx.repo_root,
+                        )
+                        all_priv_streams = list(scfg.get("streams") or []) + list(
+                            eos_control.eos_privacy.list_private_streams(target_ctx.repo_root)
+                        )
+                        for st_entry in all_priv_streams:
+                            if not isinstance(st_entry, dict) or not st_entry.get("private"):
+                                continue
+                            cand_paths: list[str] = []
+                            if st_entry.get("path"):
+                                cand_paths.append(str(st_entry["path"]))
+                            if st_entry.get("epic_dir"):
+                                cand_paths.append(str(st_entry["epic_dir"]))
+                            for raw_sp in cand_paths:
+                                raw_sp = raw_sp.strip()
+                                if not raw_sp:
+                                    continue
+                                priv_p = Path(raw_sp).expanduser()
+                                if not priv_p.is_absolute():
+                                    priv_p = target_ctx.repo_root / priv_p
+                                try:
+                                    priv_res = priv_p.resolve()
+                                except OSError:
+                                    continue
+                                if ep_res == priv_res or ep_res.is_relative_to(priv_res):
+                                    self._send_json(
+                                        403,
+                                        {"error": "forbidden_path", "message": "Access to private stream card diff refused."},
+                                        head_only=head_only,
+                                    )
+                                    return
+                    except eos_control.ControlError:
+                        pass
+                snap = target_ctx.get_snapshot(force=False, lite=True)
+                try:
+                    payload = eos_control.get_card_dirty_diff(
+                        target_ctx.repo_root,
+                        epic_id,
+                        card_id,
+                        epic_mod=epic_mod,
+                        snapshot=snap,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra}, head_only=head_only)
+                    return
+                self._send_json(200, payload, head_only=head_only)
+                return
+            if route_path == "/api/privacy/streams":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if target_ctx.exclude_private:
+                    self._send_json(
+                        200,
+                        {"ok": True, "private_streams": [], "count": 0, "exclude_private": True},
+                        head_only=head_only,
+                    )
+                    return
+                self._send_json(200, eos_control.list_private_streams(target_ctx.repo_root), head_only=head_only)
+                return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
                 self._send_json(
@@ -4337,6 +4432,51 @@ def create_live_server(
                 ctx.invalidate_cache()
                 fresh = ctx.get_snapshot(force=True, lite=True)
                 self._send_json(200, {"ok": True, "result": rec_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/card/move-to-private":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "move cards to a private stream")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "author"))
+                if body.get("confirm") is False:
+                    self._send_json(
+                        400,
+                        {
+                            "error": "confirmation_required",
+                            "message": "Explicit confirmation is required to physically move a card into a private stream.",
+                        },
+                    )
+                    return
+                epic_id = str(body.get("epic_id") or body.get("epic") or "").strip()
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                target_stream_id = str(body.get("target_stream_id") or body.get("stream_id") or "").strip()
+                snap = ctx.get_snapshot(force=True, lite=True)
+                try:
+                    move_res = eos_control.move_card_to_private(
+                        ctx.repo_root,
+                        epic_id,
+                        card_id,
+                        target_stream_id,
+                        by_handle=actor_handle,
+                        epic_mod=epic_mod,
+                        snapshot=snap,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except epic_mod.EosError as exc:
+                    self._send_json(400, {"error": "eos_error", "message": str(exc)})
+                    return
+                streams.clear_caches()
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True)
+                self._send_json(200, {"ok": True, "result": move_res, "snapshot": fresh})
                 return
 
             if route_path == "/api/card/edit":

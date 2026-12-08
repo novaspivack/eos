@@ -41,6 +41,14 @@ try:
     import eos_security
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_security
+try:
+    import eos_diff
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_diff
+try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
 from eos_version import EOS_VERSION
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -58,6 +66,7 @@ ALLOWED_ACTIONS = frozenset({
     "add_watchlist_row",
     "pause_board",
     "resume_board",
+    "unblock_to_todo",
 })
 
 _KNOWLEDGE_CACHE: str | None = None
@@ -1725,6 +1734,270 @@ def _escape_md_table_cell(text: str) -> str:
     return " ".join(str(text or "").strip().splitlines()).replace("|", "\\|")
 
 
+def _resolve_epic_including_private(
+    repo_root: Path,
+    epic_id: str,
+    epic_mod: Any,
+    *,
+    snapshot: dict[str, Any] | None = None,
+) -> Any:
+    """Resolve an epic from snapshot, disk, or ``.eos-local/eos_local_streams.yaml`` private streams."""
+    try:
+        return _resolve_epic(repo_root, epic_id, epic_mod, snapshot=snapshot)
+    except ControlError as exc:
+        if exc.code != "epic_not_found":
+            raise
+    if snapshot is not None:
+        try:
+            return _resolve_epic(repo_root, epic_id, epic_mod, snapshot=None)
+        except ControlError as exc:
+            if exc.code != "epic_not_found":
+                raise
+    wanted = str(epic_id or "").strip()
+    for st in eos_privacy._load_all_configured_streams(repo_root):
+        ep_dir = eos_privacy._resolve_stream_epic_dir(st, repo_root)
+        if ep_dir is not None and ep_dir.name == wanted and (ep_dir / "_eos").is_dir():
+            resolved = ep_dir.resolve()
+            if resolved.is_relative_to(repo_root):
+                return epic_mod.load_epic(resolved)
+    raise ControlError(f"Unknown epic {wanted!r} in repository", status=404, code="epic_not_found")
+
+
+def get_card_dirty_diff(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Collect a local-only, bounded, secret-redacted dirty worktree diff for a card."""
+    em = _ensure_epic_mod(epic_mod)
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid:
+        raise ControlError("card_id is required", status=400, code="missing_card_id")
+    if "/" in clean_cid or "\\" in clean_cid or ".." in clean_cid:
+        raise ControlError("Invalid card_id", status=400, code="invalid_card_id")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic_including_private(root, epic_id, em, snapshot=snapshot)
+    cards, _ = em.load_cards(ep)
+    card = cards.get(clean_cid)
+    if card is None:
+        raise ControlError(f"Card {clean_cid!r} not found in {ep.name}", status=404, code="card_not_found")
+
+    card_meta = dict(card.meta) if isinstance(card.meta, dict) else {}
+    if not str(card_meta.get("worktree") or "").strip() and (em.is_card_claimed(card) or card.status == "in_progress"):
+        try:
+            for prow in eos_board.list_presence(root, include_inactive=False):
+                if not isinstance(prow, dict):
+                    continue
+                p_card = str(prow.get("card") or "").strip()
+                p_epic = str(prow.get("epic") or "").strip()
+                if p_card == clean_cid and (not p_epic or p_epic == ep.name):
+                    p_wt = str(prow.get("worktree") or "").strip()
+                    if p_wt:
+                        card_meta["worktree"] = p_wt
+                        if not card_meta.get("branch") and prow.get("branch"):
+                            card_meta["branch"] = str(prow["branch"]).strip()
+                        break
+        except Exception:  # noqa: BLE001
+            pass
+
+    payload = eos_diff.collect_card_dirty_diff(
+        root,
+        epic_id=ep.name,
+        card_id=clean_cid,
+        card_meta=card_meta,
+        is_public_export=False,
+    )
+    payload["card_status"] = card.status
+    payload["claimed"] = bool(em.is_card_claimed(card))
+    payload["claimed_by"] = em.claimed_by(card) or ""
+    return payload
+
+
+def list_private_streams(repo_root: Path | str) -> dict[str, Any]:
+    """List configured ``private: true`` streams with verified gitignore status."""
+    root = Path(repo_root).expanduser().resolve()
+    items: list[dict[str, Any]] = []
+    for entry in eos_privacy.list_private_streams(root):
+        rec = dict(entry)
+        rec["gitignored"] = bool(rec.get("verified_gitignored", False))
+        items.append(rec)
+    return {
+        "ok": True,
+        "private_streams": items,
+        "count": len(items),
+    }
+
+
+def move_card_to_private(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    target_stream_id: str,
+    *,
+    by_handle: str | None = None,
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Physically move an unclaimed card into a verified gitignored ``private: true`` stream."""
+    em = _ensure_epic_mod(epic_mod)
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid:
+        raise ControlError("card_id is required", status=400, code="missing_card_id")
+    if "/" in clean_cid or "\\" in clean_cid or ".." in clean_cid:
+        raise ControlError("Invalid card_id", status=400, code="invalid_card_id")
+    clean_target = str(target_stream_id or "").strip()
+    if not clean_target:
+        raise ControlError("target_stream_id is required", status=400, code="missing_target_stream")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic_including_private(root, epic_id, em, snapshot=snapshot)
+    actor = _resolve_local_actor_handle(root, by_handle)
+
+    with em.epic_lock(ep):
+        cards, _ = em.load_cards(ep)
+        card = cards.get(clean_cid)
+        if card is None:
+            raise ControlError(f"Card {clean_cid!r} not found in {ep.name}", status=404, code="card_not_found")
+        if card.error:
+            raise ControlError(f"{clean_cid}.md: {card.error}", status=400, code="invalid_card")
+        if em.is_card_claimed(card):
+            holder = em.claimed_by(card) or "active worker"
+            raise ControlError(
+                f"Card {card.id} is currently claimed by {holder} and cannot be moved while locked.",
+                status=409,
+                code="card_claimed_by_agent",
+                extra={"card_id": card.id, "claimed_by": holder},
+            )
+        try:
+            move_res = eos_privacy.move_card_to_private_stream(
+                root,
+                card_path=card.path,
+                target_stream_id=clean_target,
+            )
+        except eos_privacy.PrivacyPolicyError as exc:
+            raise ControlError(
+                str(exc),
+                status=400,
+                code=exc.decision,
+                extra={"decision": exc.decision, **exc.details},
+            ) from exc
+
+    try:
+        import streams as _streams_mod  # noqa: PLC0415
+
+        _streams_mod.clear_caches()
+    except Exception:  # noqa: BLE001
+        pass
+
+    new_rel = str(move_res.get("new_path") or "")
+    rel_parts = Path(new_rel).parts
+    target_epic_id = rel_parts[-4] if len(rel_parts) >= 4 and rel_parts[-3] == "_eos" and rel_parts[-2] == "work" else ""
+    new_uid = f"{target_epic_id}/{move_res.get('card_id') or clean_cid}" if target_epic_id else ""
+
+    return {
+        "ok": True,
+        "action": "move_card_to_private",
+        "source_epic_id": ep.name,
+        "target_epic_id": target_epic_id,
+        "epic_id": target_epic_id or ep.name,
+        "uid": new_uid,
+        "by": actor,
+        **move_res,
+        "message": f"Physically moved {ep.name}/{clean_cid} into private gitignored stream {move_res.get('stream_id')}.",
+    }
+
+
+def unblock_card_to_todo(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    confirm: bool = False,
+    by_handle: str | None = None,
+    note: str = "",
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Move a ``blocked`` unclaimed card back to ``todo`` without deleting or resetting worktree edits."""
+    if not confirm:
+        raise ControlError(
+            "Explicit human confirmation (confirm=true) is required to unblock a card to todo.",
+            status=400,
+            code="confirmation_required",
+        )
+    em = _ensure_epic_mod(epic_mod)
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid:
+        raise ControlError("card_id is required", status=400, code="missing_card_id")
+    if "/" in clean_cid or "\\" in clean_cid or ".." in clean_cid:
+        raise ControlError("Invalid card_id", status=400, code="invalid_card_id")
+
+    root = Path(repo_root).expanduser().resolve()
+    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    actor = _resolve_local_actor_handle(root, by_handle)
+    clean_note = str(note or "").strip() or f"Unblocked -> todo after diff review [by {actor}; worktree edits preserved]"
+
+    with em.epic_lock(ep):
+        cards, _ = em.load_cards(ep)
+        card = cards.get(clean_cid)
+        if card is None:
+            raise ControlError(f"Card {clean_cid!r} not found in {ep.name}", status=404, code="card_not_found")
+        if card.error:
+            raise ControlError(f"{clean_cid}.md: {card.error}", status=400, code="invalid_card")
+        if em.is_card_claimed(card):
+            holder = em.claimed_by(card) or "active worker"
+            raise ControlError(
+                f"Card {card.id} is currently claimed by {holder} and cannot be unblocked while locked.",
+                status=409,
+                code="card_claimed_by_agent",
+                extra={"card_id": card.id, "claimed_by": holder},
+            )
+        if card.status != "blocked":
+            raise ControlError(
+                f"Card {card.id} has status {card.status!r}; only 'blocked' cards can be unblocked to 'todo'.",
+                status=400,
+                code="card_not_blocked",
+                extra={"card_id": card.id, "status": card.status},
+            )
+        path = em._set_status_unlocked(ep, clean_cid, "todo", clean_note)
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=f"Unblocked {clean_cid} -> todo by {actor} (worktree edits preserved).",
+            kind="status_change",
+            card_id=clean_cid,
+            author=actor,
+            coalesce_seconds=0.0,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"Unblocked {ep.name}/{clean_cid} -> todo by {actor}",
+        card_id=clean_cid,
+        by_handle=actor,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "unblock_to_todo",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "status": "todo",
+        "path": str(path),
+        "queue_rev": new_rev,
+        "inbox_entry": inbox_entry,
+        "by": actor,
+        "message": f"Moved {ep.name}/{clean_cid} from blocked -> todo (worktree edits preserved).",
+    }
+
+
 def execute_action(
     repo_root: Path | str,
     snapshot: dict[str, Any],
@@ -1998,6 +2271,18 @@ def execute_action(
                 "control": res["control"],
                 "message": f"Resumed swarms{(': ' + note) if note else ''} and broadcast update to @all.",
             }
+
+        if action_type == "unblock_to_todo":
+            return unblock_card_to_todo(
+                repo_root,
+                str(payload.get("epic_id") or payload.get("epic") or ""),
+                str(payload.get("card_id") or payload.get("card") or "").strip(),
+                confirm=bool(payload.get("confirm", False)),
+                by_handle=str(payload.get("by") or payload.get("by_handle") or "").strip() or None,
+                note=str(payload.get("note") or "").strip(),
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
 
     except epic_mod.CardClaimedError as exc:
         raise ControlError(

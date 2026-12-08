@@ -735,7 +735,8 @@ body.eos-popout .popout-active-banner {
 .pill-deferred, .pill-waiting_deps { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .pill-done, .pill-complete { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
 .pill-moved, .pill-dropped { background: var(--bg-subtle); color: var(--text-muted); }
-.pill-private { background: color-mix(in srgb, var(--purple) 15%, transparent); color: var(--purple); }
+.pill-private { background: color-mix(in srgb, var(--purple) 15%, transparent); color: var(--purple); border-color: color-mix(in srgb, var(--purple) 36%, transparent); }
+.pill-tracked { background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--text-secondary); border-color: var(--border); }
 .pill-live { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .pill-writable { background: color-mix(in srgb, var(--claimed) 18%, transparent); color: var(--claimed); border-color: color-mix(in srgb, var(--claimed) 45%, transparent); }
 .pill-claimed { background: color-mix(in srgb, var(--claimed) 18%, transparent); color: var(--claimed); border-color: color-mix(in srgb, var(--claimed) 50%, transparent); }
@@ -5431,5 +5432,334 @@ pre,
   [dir="rtl"] .pm-legend-hint {
     margin-right: 0;
   }
+}
+
+/* Privacy Move-to-Private & Dirty Worktree Diff Drawer */
+.move-private-warning {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--purple) 40%, var(--border));
+  border-left: 4px solid var(--purple);
+  background: color-mix(in srgb, var(--purple) 8%, var(--bg-surface));
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.move-private-confirm-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.dirty-diff-panel {
+  margin-bottom: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.dirty-diff-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--bg-subtle);
+  font-size: 13px;
+  font-weight: 700;
+  list-style: none;
+}
+
+.dirty-diff-summary::-webkit-details-marker {
+  display: none;
+}
+
+.dirty-diff-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dirty-diff-summary-caret {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--text-secondary);
+  transition: transform 0.14s ease;
+}
+
+.dirty-diff-panel[open] .dirty-diff-summary-caret {
+  transform: rotate(90deg);
+}
+
+.dirty-diff-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dirty-diff-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dirty-diff-meta-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dirty-diff-banner {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.dirty-diff-banner.is-warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-surface));
+}
+
+.dirty-diff-banner.is-danger {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-surface));
+}
+
+.dirty-diff-banner.is-ok {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  border-left-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 9%, var(--bg-surface));
+}
+
+.dirty-diff-banner.is-shield {
+  border-color: color-mix(in srgb, var(--purple) 45%, var(--border));
+  border-left-color: var(--purple);
+  background: color-mix(in srgb, var(--purple) 9%, var(--bg-surface));
+}
+
+.dirty-diff-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+}
+
+.dirty-diff-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.dirty-diff-file-row:last-child {
+  border-bottom: 0;
+}
+
+.dirty-diff-file-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dirty-diff-file-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
+.dirty-diff-file-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.dirty-diff-stat-add {
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+  font-family: var(--font-mono);
+}
+
+.dirty-diff-stat-del {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+  font-family: var(--font-mono);
+}
+
+.dirty-diff-code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.48;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas, var(--bg-subtle));
+  max-height: 360px;
+  overflow: auto;
+  padding: 6px 0;
+}
+
+.dirty-diff-line {
+  padding: 1px 10px;
+  white-space: pre;
+  color: var(--text-primary);
+}
+
+.dirty-diff-line.is-file {
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border);
+  margin-top: 2px;
+}
+
+.dirty-diff-line.is-hunk {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-weight: 600;
+}
+
+.dirty-diff-line.is-add {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 11%, transparent);
+}
+
+.dirty-diff-line.is-del {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+}
+
+.dirty-diff-line.is-redacted {
+  color: var(--purple);
+  background: color-mix(in srgb, var(--purple) 11%, transparent);
+  font-weight: 600;
+}
+
+.dirty-diff-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dirty-diff-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.dirty-diff-cmd-code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  overflow-x: auto;
+  flex: 1 1 auto;
+}
+
+.dirty-diff-unblock-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 42%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warn) 7%, var(--bg-surface));
+}
+
+.dirty-diff-unblock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+[dir="rtl"] .move-private-warning {
+  border-left: 1px solid color-mix(in srgb, var(--purple) 40%, var(--border));
+  border-right: 4px solid var(--purple);
+  text-align: right;
+}
+
+[dir="rtl"] .dirty-diff-panel {
+  text-align: right;
+}
+
+[dir="rtl"] .dirty-diff-panel[open] .dirty-diff-summary-caret {
+  transform: rotate(90deg);
+}
+
+[dir="rtl"] .dirty-diff-summary-caret {
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] .dirty-diff-banner {
+  border-left: 1px solid var(--border);
+  border-right: 4px solid var(--accent);
+}
+
+[dir="rtl"] .dirty-diff-banner.is-warn {
+  border-left-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-right-color: var(--warn);
+}
+
+[dir="rtl"] .dirty-diff-banner.is-danger {
+  border-left-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-right-color: var(--danger);
+}
+
+[dir="rtl"] .dirty-diff-banner.is-ok {
+  border-left-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  border-right-color: var(--ok);
+}
+
+[dir="rtl"] .dirty-diff-banner.is-shield {
+  border-left-color: color-mix(in srgb, var(--purple) 45%, var(--border));
+  border-right-color: var(--purple);
+}
+
+[dir="rtl"] .dirty-diff-code,
+[dir="rtl"] .dirty-diff-cmd-code,
+[dir="rtl"] .dirty-diff-file-path {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
 }
 
