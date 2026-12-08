@@ -8,9 +8,7 @@ _None._
 
 ## In progress
 
-- [S3-01](../work/S3-01.md) — Native-Quality Translations for European Locales (es, fr, de, pt, it, nl) · gate G3
-- [S3-02](../work/S3-02.md) — Native-Quality Translations for East & South Asian Locales (ja, zh, zh-TW, ko, hi) · gate G3
-- [S3-03](../work/S3-03.md) — Native-Quality Translations for RTL Locales (ar, he) · gate G3
+- [S4-01](../work/S4-01.md) — Automated i18n Parity/Security Tests, Live Chrome LTR+RTL Visual QA, Cold Verifier & EOS v1.1.0 Release · gate G4
 
 ## Blocked
 
@@ -28,19 +26,17 @@ All 1 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S3-01 (in_progress)
+All 3 cards on this gate are done or dropped.
 
 ### G4
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 3.
+Open cards on this gate: 1 of 1; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S3-01 (in_progress) → S4-01 (todo)
+Longest open chain (1 cards): S4-01 (in_progress)
 
 ### Longest open chain overall
 
-2 cards: S3-01 (in_progress) → S4-01 (todo)
+1 cards: S4-01 (in_progress)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,15 +46,7 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Native-Quality Translations for European Locales (es, fr, d…"]:::in_progress
-    S3_02["S3-02 · Native-Quality Translations for East & South Asian Locales…"]:::in_progress
-    S3_03["S3-03 · Native-Quality Translations for RTL Locales (ar, he)"]:::in_progress
-  end
   subgraph stage_S4 [S4]
-    S4_01["S4-01 · Automated i18n Parity/Security Tests, Live Chrome LTR+RTL V…"]:::todo
+    S4_01["S4-01 · Automated i18n Parity/Security Tests, Live Chrome LTR+RTL V…"]:::in_progress
   end
-  S3_01 --> S4_01
-  S3_02 --> S4_01
-  S3_03 --> S4_01
 ```

@@ -10,15 +10,15 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
 | S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
-| S3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S4 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **1** | **3** | **0** | **3** | **0** | **0** | **0** | **7** |
+| S3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S4 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **1** | **0** | **6** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING | 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING: 3 of 7 done | — | — | S1-01, S1-02, S2-01, S3-01, S3-02, S3-03, S4-01 |
+| 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING | 016_001_I18_DASHBOARD_I18N_AND_SWARM_MESSAGING: 6 of 7 done | — | — | S1-01, S1-02, S2-01, S3-01, S3-02, S3-03, S4-01 |
 
 ## Cards
 
@@ -39,12 +39,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Native-Quality Translations for European Locales (es, fr, de, pt, it, nl) | in_progress | — | i18n-eu | — | G3 | S2-01 |
-| [S3-02](../work/S3-02.md) | Native-Quality Translations for East & South Asian Locales (ja, zh, zh-TW, ko, hi) | in_progress | — | i18n-asia | — | G3 | S2-01 |
-| [S3-03](../work/S3-03.md) | Native-Quality Translations for RTL Locales (ar, he) | in_progress | — | i18n-rtl | — | G3 | S2-01 |
+| [S3-01](../work/S3-01.md) | Native-Quality Translations for European Locales (es, fr, de, pt, it, nl) | done | — | i18n-eu | — | G3 | S2-01 |
+| [S3-02](../work/S3-02.md) | Native-Quality Translations for East & South Asian Locales (ja, zh, zh-TW, ko, hi) | done | — | i18n-asia | — | G3 | S2-01 |
+| [S3-03](../work/S3-03.md) | Native-Quality Translations for RTL Locales (ar, he) | done | — | i18n-rtl | — | G3 | S2-01 |
 
 ### S4
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-01](../work/S4-01.md) | Automated i18n Parity/Security Tests, Live Chrome LTR+RTL Visual QA, Cold Verifier & EOS v1.1.0 Release | todo | — | qa-release | — | G4 | S1-01, S3-01, S3-02, S3-03 |
+| [S4-01](../work/S4-01.md) | Automated i18n Parity/Security Tests, Live Chrome LTR+RTL Visual QA, Cold Verifier & EOS v1.1.0 Release | in_progress | — | qa-release | — | G4 | S1-01, S3-01, S3-02, S3-03 |

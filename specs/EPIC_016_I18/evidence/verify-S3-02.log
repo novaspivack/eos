@@ -1,0 +1,17 @@
+EOS Verification Receipt (v1.0.11)
+Card: S3-02
+Epic: EPIC_016_I18
+Agent: w-s3-asia
+Git HEAD: 6f739d00f56e6b00758521cd4ea3a6d80ed24791
+Command: /opt/anaconda3/bin/python -c 'import json,re,pathlib; d=pathlib.Path('"'"'framework/site_assets/i18n'"'"'); en=json.loads((d/'"'"'en.json'"'"').read_text()); ph=lambda s:sorted(re.findall(r'"'"'\{[a-zA-Z0-9_]+\}'"'"',s)); bad=[c for c in ['"'"'ja'"'"','"'"'zh'"'"','"'"'zh-TW'"'"','"'"'ko'"'"','"'"'hi'"'"'] if not (lambda x: list(x.keys())==list(en.keys()) and all(isinstance(v,str) and v.strip() and ph(v)==ph(en[k]) for k,v in x.items()))(json.loads((d/f'"'"'{c}.json'"'"').read_text()))]; assert not bad, bad; print('"'"'PASS S3-02 (5 Asian locales x 1522 keys)'"'"')'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T04:06:33Z
+Finished (UTC): 2026-12-08T04:06:33Z
+Duration (s): 0.032
+
+--- STDOUT ---
+PASS S3-02 (5 Asian locales x 1522 keys)
+
+--- STDERR ---
+
