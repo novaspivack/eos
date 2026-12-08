@@ -137,6 +137,21 @@ def test_local_transcript_path_resolution_and_validation(tmp_path: Path) -> None
     assert epic_mod._local_transcript_path("sid-1", "antigravity") == agy_log
 
 
+def test_local_transcript_lookup_tolerates_permission_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    orig_is_dir = Path.is_dir
+
+    def _raising_is_dir(self: Path) -> bool:
+        if self.name in ("projects", "sessions"):
+            raise PermissionError("sandbox denied")
+        return orig_is_dir(self)
+
+    monkeypatch.setattr(Path, "is_dir", _raising_is_dir)
+    assert epic_mod._local_transcript_path("sid-perm", "") is None
+    assert epic_mod._local_transcript_age_seconds("sid-perm", "") is None
+
+
 def test_detect_separate_line_tool_use_and_result_retry_loop(tmp_path: Path) -> None:
     log_path = tmp_path / "claude_transcript.jsonl"
     lines: list[str] = []

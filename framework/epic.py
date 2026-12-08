@@ -5381,20 +5381,24 @@ def _local_transcript_candidates(
     if include_binary:
         candidates.append(home / ".gemini" / "antigravity" / "conversations" / f"{sid}.pb")
     claude_projects = home / ".claude" / "projects"
-    if claude_projects.is_dir():
-        try:
+    try:
+        if claude_projects.is_dir():
             for idx, proj in enumerate(claude_projects.iterdir()):
                 if idx >= 64:
                     break
                 if proj.is_dir():
                     candidates.append(proj / f"{sid}.jsonl")
                     candidates.append(proj / f"{sid}.ndjson")
+    except OSError:
+        pass
+    codex_dir = home / ".codex" / "sessions"
+    if (session_tool or "").strip().lower() in ("", "codex"):
+        try:
+            if codex_dir.is_dir():
+                candidates.append(codex_dir / f"{sid}.jsonl")
+                candidates.append(codex_dir / f"{sid}.ndjson")
         except OSError:
             pass
-    codex_dir = home / ".codex" / "sessions"
-    if codex_dir.is_dir() and (session_tool or "").strip().lower() in ("", "codex"):
-        candidates.append(codex_dir / f"{sid}.jsonl")
-        candidates.append(codex_dir / f"{sid}.ndjson")
     return candidates
 
 
