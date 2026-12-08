@@ -2,7 +2,7 @@
 
 ## 1.1.0 — 2026-12-07
 
-Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **14 languages (with full RTL support)**, adds **Multi-Monitor Pop-Out & Dock-Back Tabs** with live cross-window sync, introduces **Direct-to-Live-Swarm Messaging**, **Zero-Token Reactive Wakeup**, and the optional **Interactive Program Orchestrator**, and publishes the **Agent Terminal Permissions & Grok Bot Guide**:
+Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **14 languages (with full RTL support)**, adds **Multi-Monitor Pop-Out & Dock-Back Tabs** with live cross-window sync, introduces **Direct-to-Live-Swarm Messaging**, **Zero-Token Reactive Wakeup**, and the optional **Interactive Program Orchestrator**, and publishes the **Agent Terminal Permissions & Grok Bot Guide** plus the **Autonomous Bot Fleet & Company Ops Handbook**:
 
 ### Added
 - **14-Language Dashboard UI Localization & Full RTL Support (`framework/site_assets/i18n/`, `framework/eos_site.py`, `framework/site_assets/index.html`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`, `framework/site_assets/eos-widget.js`):**
@@ -21,7 +21,7 @@ Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **
 
 ### Changed
 - **Packaging & Installer Coverage (`scripts/install.py`, `scripts/install_global.py`):** Bundled `framework/site_assets/i18n/locales.json` and all 14 `<locale>.json` catalogs into consumer `eos/site_assets/i18n/` and read-only `~/.eos/trusted/site_assets/i18n/` with SHA-256 tracking in `EOS_MANIFEST.json` and `OFFICIAL_MANIFEST.json`.
-- **CI Concurrency Cancel-in-Progress (`.github/workflows/ci.yml`, `examples/ci/eos-validate.yml`):** Added top-level `concurrency` (`group: ${{ github.workflow }}-${{ github.ref }}`, `cancel-in-progress: true`) so superseded pushes cancel stale CI runs automatically.
+- **CI Concurrency Cancel-in-Progress & Quota Hygiene (`.github/workflows/ci.yml`, `examples/ci/eos-validate.yml`, `docs/INSTALLATION.md`):** Added top-level `concurrency` (`group: ${{ github.workflow }}-${{ github.ref }}`, `cancel-in-progress: true`) so superseded pushes cancel stale CI runs automatically, and surfaced the "Keep EOS CI Lightweight & Decoupled on Private Repos" `paths-ignore` guidance in `examples/ci/eos-validate.yml` and `docs/INSTALLATION.md`.
 
 ### Fixed
 - **Solo Team Members Deduplication (`framework/eos_board.py`, `framework/site_assets/app.js`):** Aligned the solo identity fallback chain (`identity.json` / settings -> `team.leader` -> normalized `_current_user()` -> `'owner'`) via `_resolve_effective_local_identity()` / `load_local_identity()`, and added `normalizeHostname()` + deduplicated `collectTeamMembers()` merging placeholder `'owner'` with local-host presence into a single `You · ★ Leader` entry (`1 person · solo`).
@@ -29,8 +29,9 @@ Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **
 
 ### Documentation
 - **New Handbook (`docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md`):** Added the 21st operational handbook detailing `--role program-lead` workflows, non-collision rules, `--to-epic`, `--wake-on-message`, bidirectional mirroring, dangling-file sweeps, multi-device rollups, and a copy-ready universal launch prompt.
+- **New Handbook (`docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md`):** Added the 22nd operational handbook covering running a company or multi-bot fleet (Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet) across code and non-code operations on a private Git-backed EOS repo ("GitHub as a serverless, versioned company database"), distributed `pull -> claim -> commit -> push + board sync`, external DB/SaaS integration patterns (`epic.py snapshot`, external MCP/API gateways, optional modules/`board.transport`), founder guardrails, and lightweight CI.
 - **New Permissions & Grok Bot Guide (`docs/AGENT_PERMISSIONS.md`):** Added defensive Allow/Deny terminal presets for Antigravity, Claude Code (`.claude/settings.json`), Codex CLI, Cursor / Grok Build, and Windsurf, an inline heredoc security warning, and Grok Bot local read-only CLI & stdio MCP (`--profile readonly`) setup.
-- **Cross-Doc Synchronization (`README.md`, `QUICKSTART.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `docs/handbooks/`, `docs/INSTALLATION.md`, `docs/FAQ.md`):** Updated version references to `v1.1.0`, handbook counts (`20 -> 21`), Dashboard Tour, Metaswarms/Orchestrator links, CLI Cheat Sheet, and FAQ entries.
+- **Cross-Doc Synchronization (`README.md`, `QUICKSTART.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `docs/handbooks/`, `docs/INSTALLATION.md`, `docs/FAQ.md`):** Updated version references to `v1.1.0`, handbook counts (`20 -> 22`), Dashboard Tour, Metaswarms/Orchestrator links, CLI Cheat Sheet, and FAQ entries.
 
 ### Verification
 - Verified `tests/test_i18n_v110.py` (14-locale 1,522-key parity, `{placeholder}` checks, HTTP `/api/i18n/` ETag/404 security, offline `site build` bundles, Node runtime i18n/pop-out/widget tests, installer & global manifest checks), `tests/test_direct_swarm_messaging_v110.py` (`--to-epic`, `--wake-on-message`, pop-out sync, solo dedup, multiline `claim_epoch`), `tests/test_readme_and_quickstart.py`, `tests/test_board_v062.py`, and `scripts/check_eos_invariants.py`.

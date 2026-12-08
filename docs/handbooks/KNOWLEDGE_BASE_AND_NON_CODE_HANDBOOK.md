@@ -23,7 +23,7 @@ Even though EOS grew up coordinating AI coding agents, **nothing in core EOS req
 
 You do not have to be a developer to run it. Initialize a folder once, open the zero-CDN **EOS Dashboard**, search everything instantly with **`⌘K` / `Ctrl+K`**, explore links visually in the **Knowledge Graph**, and ask questions across your archive using **Rolling Phased Chat** (`$0` offline or bring-your-own model).
 
-> **New to EOS?** Read the [Quick Start](../../QUICKSTART.md), [Vocabulary](../VOCABULARY.md), and [User Guide](../USER_GUIDE.md). Running scientific proofs or hypotheses? See the [Research and Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md). Managing partners or outreach? See the [CRM, Outreach, and Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md).
+> **New to EOS?** Read the [Quick Start](../../QUICKSTART.md), [Vocabulary](../VOCABULARY.md), and [User Guide](../USER_GUIDE.md). Running scientific proofs or hypotheses? See the [Research and Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md). Managing partners or outreach? See the [CRM, Outreach, and Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md). Coordinating a multi-bot company or non-code fleet across cloud tools? See the [Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md).
 
 Core EOS is pure **Python 3.10+ stdlib + `PyYAML`** operating on Git-versioned Markdown and YAML files. A non-code repository needs only:
 
@@ -382,6 +382,7 @@ python3 eos/epic.py site build --out .eos-site
 - **[EOS README](../../README.md)** · **[Quick Start](../../QUICKSTART.md)** · **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)** · **[Vocabulary](../VOCABULARY.md)**
 - **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — Tracking hypotheses, derivations, and SHA-256 bound claims with `--with-module theory`.
 - **[CRM, Outreach & Ops Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Managing partner/investor pipelines and gitignored private streams.
+- **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** — Coordinating Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet, and cloud bots on a private Git-backed company repo.
 - **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Collaborating across devices and teammates with zero central server.
 - **[Hybrid Registry Catalog Template](../../framework/eos_templates/HYBRID_REGISTRY_CATALOG.md)** · **[Security Model](../../SECURITY.md)**
 

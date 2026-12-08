@@ -205,7 +205,7 @@ Any Python or TypeScript MCP client that launches a local `stdio` transport work
 
 **Grok Bot** runs inside its own cloud computer rather than on your local workstation, so its `Command` custom connector fails with `spawn ... ENOENT` on local paths and `Remote HTTPS` does not apply to EOS's local `stdio` server.
 
-Instead, install the Grok Bot desktop app on your repository host, enable local execution (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or `~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly`. See the complete walkthrough in [Connecting Grok Bot to Your Live EOS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board).
+Instead, install the Grok Bot desktop app on your repository host, enable local execution (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or `~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly`. See the complete walkthrough in [Connecting Grok Bot to Your Live EOS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board). For multi-bot company operations across Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet, and external SaaS/database snapshots, see the [Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -349,6 +349,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ma
 - [Security Policy](../../SECURITY.md)
 - [EOS Global Safety Rule](../../instructions/EOS_GLOBAL_SAFETY_RULE.md)
 - [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
+- [Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
 - [Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)
 

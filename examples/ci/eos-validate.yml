@@ -5,6 +5,14 @@
 #
 # It validates every EOS epic in your repository on pull requests and pushes
 # to `main`, checks cross-epic evidence freshness, and audits rule hygiene.
+#
+# Keep EOS CI Lightweight & Decoupled on Private Repos:
+# - `concurrency` with `cancel-in-progress: true` is enabled below so rapid
+#   bot or swarm pushes automatically cancel superseded validation runs.
+# - On separate heavy application build/deploy workflows, add:
+#     paths-ignore: ['specs/**', 'docs/**', '**.md']
+#   so frequent EOS card, doc, and snapshot commits save private Actions
+#   minutes while keeping this ~15s EOS validation check green on every push.
 name: EOS Validation
 
 on:

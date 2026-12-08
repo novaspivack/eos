@@ -12,7 +12,8 @@ This guide covers installing **EOS (Epic Operating System)** into a new or exist
 6. [Install the Global Trusted CLI (External Repos & Multi-User Teams)](#install-the-global-trusted-cli-external-repos--multi-user-teams)
 7. [Upgrade Safely & Uninstall Policy](#upgrade-safely--uninstall-policy)
 8. [Optional Modules](#optional-modules)
-9. [Optional Worktree Examples](#optional-worktree-examples)
+9. [Optional Automated GitHub Actions CI](#optional-automated-github-actions-ci)
+10. [Optional Worktree Examples](#optional-worktree-examples)
 
 ---
 
@@ -191,6 +192,22 @@ python3 scripts/install.py --destination /path/to/project --upgrade --with-modul
 ```
 
 Passing `--with-module` copies the module's rules and tools into `eos/modules/<name>/`, appends `<name>` to the `modules:` list in `eos/eos_repo_config.yaml` (leaving every other line untouched), and prints the rule pointer for your agent instructions. Subsequent plain `--upgrade` runs refresh already-installed modules automatically.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Optional Automated GitHub Actions CI
+
+Copy EOS's drop-in validation workflow into your repository so pull requests and pushes to `main` verify epic schemas, append-only `DECISIONS.md` history, SHA-256 evidence freshness, and rule hygiene automatically:
+
+```sh
+mkdir -p .github/workflows
+cp /path/to/eos/examples/ci/eos-validate.yml .github/workflows/eos-validate.yml
+```
+
+> [!TIP]
+> **Keep EOS CI Lightweight & Decoupled on Private Repos:** [examples/ci/eos-validate.yml](../examples/ci/eos-validate.yml) enables `concurrency` (`cancel-in-progress: true`) so rapid swarm or bot pushes cancel superseded runs automatically. Keep this fast ~15-second EOS validation workflow running on every push, and add `paths-ignore: ['specs/**', 'docs/**', '**.md']` to separate heavy application build or deploy workflows so frequent EOS card and doc commits do not burn private GitHub Actions minutes ([EOS Best Practices Handbook](handbooks/EOS_BEST_PRACTICES_HANDBOOK.md#saving-private-repo-ci-minutes-during-high-velocity-swarms)).
 
 [↑ Back to Top](#table-of-contents)
 

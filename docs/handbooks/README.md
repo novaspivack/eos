@@ -5,7 +5,7 @@ Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating Sys
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 21 Handbooks by Domain](#all-21-handbooks-by-domain)
+2. [All 22 Handbooks by Domain](#all-22-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -148,7 +148,7 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 
 ---
 
-## All 21 Handbooks by Domain
+## All 22 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -179,6 +179,7 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 19. **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Use `--with-module lean` for 5–100+ agent Lean 4 formalization campaigns with frozen interface files, disjoint leaf DAGs, `#print axioms` auditing, dead-branch pruning, and Lakefile RCE scanning.
 20. **[CRM, Outreach & Ops Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Combine custom streams, `"card it"` workflows, `--with-module ops`, gitignored private streams, and hard PII-commit guards for outreach and operations.
 21. **[Knowledge Base & Non-Code Collaboration Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Run EOS on zero-code repositories for Deferred Ideas promotion, reading lists, watchlists, Knowledge Graph exploration, and Rolling Phased Chat.
+22. **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** — Run a company or multi-bot autonomous fleet (Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet) across code and non-code departments on a private Git-backed EOS repo with external DB/SaaS integration patterns and lightweight CI.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -209,6 +210,7 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 | Run a 5–100+ agent Lean 4 formalization swarm with soundness auditing | [LEAN_PROOF_SWARMS_HANDBOOK.md](LEAN_PROOF_SWARMS_HANDBOOK.md) |
 | Track CRM leads, outreach, partnerships, and follow-ups in Git | [CRM_OUTREACH_AND_OPS_HANDBOOK.md](CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
 | Maintain a Git-native knowledge base, notes, or Deferred Ideas library | [KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) |
+| Run a company or multi-bot autonomous fleet (Grok Bot, OpenClaw, Cowork, Dot, Duet) on a private EOS repo | [AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 
 ---
 
