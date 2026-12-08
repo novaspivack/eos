@@ -1598,6 +1598,28 @@ def _tool_resume(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
     return {"ok": True, **res}
 
 
+def _tool_promote_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_backlog as _eos_backlog
+
+    dry_run = bool(args.get("dry_run", False))
+    if not dry_run:
+        _check_new_card_pause_gate(server.repo_root, f"promote card {args['src_card_id']}")
+    res = _eos_backlog.promote_card(
+        server.repo_root,
+        src_card_id=args["src_card_id"],
+        from_epic=args["from_epic"],
+        to_epic=args["to_epic"],
+        new_id=args.get("new_id"),
+        stage=str(args.get("stage") or "S1"),
+        gate=args.get("gate"),
+        lane=args.get("lane"),
+        note=args.get("note"),
+        dry_run=dry_run,
+        epic_mod=epic_mod,
+    )
+    return {"ok": True, **res}
+
+
 def _tool_checkpoint(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, _ = _resolve_epic_and_card(server.repo_root, args.get("epic"))
     code, report_lines = epic_mod.run_checkpoint(ep)
@@ -2500,6 +2522,29 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_skeptic_audit,
+        ),
+        McpToolSpec(
+            name="eos_promote_card",
+            tier="cos_write",
+            description=(
+                "Atomically promote a deferred/todo card into another epic, setting promoted_from on the target card "
+                "and marking the source card moved with moved_to."
+            ),
+            input_schema=_schema(
+                {
+                    "src_card_id": {"type": "string", "description": "Source card ID to promote (e.g. IDE-16)."},
+                    "from_epic": {"type": "string", "description": "Source epic ID or repo-relative path."},
+                    "to_epic": {"type": "string", "description": "Destination epic ID or repo-relative path."},
+                    "new_id": {"type": "string", "description": "Optional target card ID (default: next sequential <stage>-NN)."},
+                    "stage": {"type": "string", "enum": list(epic_mod.STAGES), "description": "Target stage (default: S1)."},
+                    "gate": {"type": "string", "description": "Optional target gate (e.g. G1)."},
+                    "lane": {"type": "string", "description": "Optional target lane."},
+                    "note": {"type": "string", "description": "Optional History note."},
+                    "dry_run": {"type": "boolean", "description": "Preview planned changes without writing files (default: false)."},
+                },
+                required=["src_card_id", "from_epic", "to_epic"],
+            ),
+            handler=_tool_promote_card,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(

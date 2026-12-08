@@ -1070,6 +1070,27 @@ def run_doctor(
                 details={"expected_version": EOS_VERSION, "stale_plugins": stale_plugins},
             )
 
+    # 10. Cross-epic backlog & promotion reconciliation (DOC-12)
+    if check_epics:
+        try:
+            try:
+                import eos_backlog as _eos_backlog
+            except ImportError:  # pragma: no cover - package-relative fallback
+                from . import eos_backlog as _eos_backlog
+
+            for bf in _eos_backlog.doctor_backlog_findings(root, epic_mod=epic_mod):
+                _add(
+                    code=str(bf.get("code") or "DOC-12"),
+                    category=str(bf.get("category") or "backlog_reconciliation"),
+                    severity=str(bf.get("severity") or "warning"),
+                    path=str(bf.get("path") or "specs/"),
+                    summary=str(bf.get("summary") or ""),
+                    recommendation=str(bf.get("recommendation") or ""),
+                    details=bf.get("details") if isinstance(bf.get("details"), dict) else None,
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
     actionable_count = len(errors) + len(warnings)

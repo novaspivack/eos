@@ -117,7 +117,7 @@ REQUIRED_KEYS = (
 )
 OPTIONAL_KEYS = (
     "kind", "severity",
-    "stream", "moved_to", "created_by", "agent", "completed_by", "reviewer_model", "worktree", "branch", "owns_paths", "started",
+    "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model", "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
@@ -126,6 +126,7 @@ OPTIONAL_KEYS = (
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
 )
+KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
     "kind", "severity",
@@ -139,7 +140,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "lane", "gate", "status", "priority", "hold", "hold_reason",
-    "moved_to", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
+    "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
@@ -1987,6 +1988,10 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             errs.append(f"{name}: status moved needs 'moved_to: <EPIC_ID>/<card id>' (for example EPIC_901_DPF/S2-04)")
     elif meta.get("moved_to") not in (None, ""):
         errs.append(f"{name}: 'moved_to' is only for status moved (status is {meta.get('status')!r}); remove it or set status moved")
+    pf = meta.get("promoted_from")
+    if pf not in (None, ""):
+        if not isinstance(pf, str) or not eff_moved_re.match(pf):
+            errs.append(f"{name}: 'promoted_from' {pf!r} must be '<EPIC_ID>/<card id>' (for example EPIC_002_IDE/IDE-12)")
     if meta.get("awaiting") not in (None, ""):
         if not str(meta.get("question") or "").strip():
             errs.append(f"{name}: 'awaiting: {meta.get('awaiting')}' needs a 'question' line (the one question to put to them)")
@@ -2286,6 +2291,19 @@ def validate(
 
     _run_validate_plugins(epic, cards, rep)
     _run_module_validators(epic, cards, rep)
+
+    try:
+        import eos_backlog as _eos_backlog
+
+        promo_errs, promo_warns = _eos_backlog.validate_epic_promotion_links(
+            epic,
+            cards,
+            epic_mod=sys.modules[__name__],
+        )
+        rep.errors.extend(promo_errs)
+        rep.warnings.extend(promo_warns)
+    except Exception as exc:
+        rep.errors.append(f"backlog promotion validation failed: {exc}")
 
     try:
         repo_cfg = _effective_repo_config(epic.repo_root or epic.root)
@@ -9299,9 +9317,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sub.add_parser("checkpoint", parents=[common],
                    help="render, validate --strict, stamp STATE.md 'Last checkpoint' (only after both succeed), STATE.md freshness, stale in_progress cards, and cross-epic stale evidence scan (never deletes or applies anything)")
 
-    st_ev = sub.add_parser("stale", help="scan all epics across the repo for missing/modified evidence files and drifted claim bindings (or --backfill legacy SHA-256 hashes)")
+    st_ev = sub.add_parser("stale", help="scan all epics across the repo for missing/modified evidence files, drifted claim bindings, and cross-epic backlog promotion reconciliation (or --backfill legacy SHA-256 hashes)")
     st_ev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to the repo owning eos/epic.py or current directory)")
-    st_ev.add_argument("--strict", action="store_true", help="exit 1 if any stale evidence (missing or modified SHA-256) or drifted claim bindings exist")
+    st_ev.add_argument("--strict", action="store_true", help="exit 1 if any stale evidence, drifted claim bindings, or cross-epic backlog reconciliation errors exist")
+    st_ev.add_argument("--check-backlog", dest="check_backlog", action="store_true", help="print full cross-epic backlog promotion and shipped-overlap reconciliation details")
     st_ev.add_argument("--require-hashes", dest="require_hashes", action="store_true", help="treat legacy done cards lacking recorded evidence_hashes as stale under --strict")
     st_ev.add_argument("--backfill", action="store_true", help="compute and record missing evidence_hashes SHA-256 digests on existing done cards")
     st_ev.add_argument("--rehash", action="store_true", help="with --backfill, refresh recorded evidence_hashes even when hashes already exist")
@@ -9781,6 +9800,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ren.add_argument("new_id", help="target new card ID")
     ren.add_argument("--note", default="", help="optional History note")
     ren.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    pr = sub.add_parser("promote", help="atomically promote a deferred/todo card into another epic with bidirectional promoted_from <-> moved_to links")
+    pr.add_argument("src_card_id", help="source card ID (e.g. IDE-16)")
+    pr.add_argument("--from-epic", dest="from_epic", required=True, help="source epic ID or path")
+    pr.add_argument("--to-epic", dest="to_epic", required=True, help="destination epic ID or path")
+    pr.add_argument("--id", dest="new_id", default=None, help="optional destination card ID (default: next sequential <stage>-NN)")
+    pr.add_argument("--stage", default="S1", help="destination card stage (default: S1)")
+    pr.add_argument("--gate", default=None, help="optional destination card gate (e.g. G1)")
+    pr.add_argument("--lane", default=None, help="optional destination card lane")
+    pr.add_argument("--note", default=None, help="optional History note")
+    pr.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview planned changes without modifying files")
+    pr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    pr.add_argument("--repo", type=Path, default=None, help="repository root")
 
     tm = sub.add_parser("team", help="serverless team invites, join, and leader kick/revoke")
     tm_sub = tm.add_subparsers(dest="team_cmd", required=True)
@@ -10643,6 +10675,16 @@ def main(argv: list[str] | None = None) -> int:
                 warnings_out=unhashed_warnings,
                 epic_mod=sys.modules[__name__],
             )
+            import eos_backlog as _eos_backlog
+
+            backlog_report = _eos_backlog.audit_backlog_reconciliation(
+                repo_root,
+                strict=bool(args.strict),
+                include_shipped_overlap=True,
+                epic_mod=sys.modules[__name__],
+            )
+            backlog_errors = list(backlog_report.get("errors") or [])
+            backlog_warnings = list(backlog_report.get("warnings") or [])
             if args.as_json:
                 print(
                     json.dumps(
@@ -10651,6 +10693,9 @@ def main(argv: list[str] | None = None) -> int:
                             "items": stale_items,
                             "unhashed_count": len(unhashed_warnings),
                             "unhashed_warnings": unhashed_warnings,
+                            "backlog_error_count": len(backlog_errors),
+                            "backlog_warning_count": len(backlog_warnings),
+                            "backlog_reconciliation": backlog_report,
                         },
                         indent=2,
                     )
@@ -10670,7 +10715,30 @@ def main(argv: list[str] | None = None) -> int:
                         f"Run `python3 eos/epic.py stale --backfill` to pin hashes (or pass --require-hashes with --strict to enforce).",
                         file=sys.stderr,
                     )
-            return 1 if (args.strict and stale_items) else 0
+                if backlog_errors:
+                    print(f"BACKLOG RECONCILIATION ERRORS ({len(backlog_errors)}):")
+                    for berr in backlog_errors:
+                        print(f"  - [{berr.get('code')}] {berr.get('summary')}")
+                if backlog_warnings:
+                    if getattr(args, "check_backlog", False):
+                        print(f"BACKLOG RECONCILIATION WARNINGS ({len(backlog_warnings)}):")
+                        for bwarn in backlog_warnings:
+                            print(f"  - [{bwarn.get('code')}] {bwarn.get('summary')}")
+                            if bwarn.get("recommendation"):
+                                print(f"    Fix: {bwarn['recommendation']}")
+                    else:
+                        wl_warns = [w for w in backlog_warnings if w.get("code") == "error_stale_watchlist_reference"]
+                        ov_warns = [w for w in backlog_warnings if w.get("code") == "warn_shipped_backlog_overlap"]
+                        for wl_w in wl_warns:
+                            print(f"WARN: [{wl_w.get('code')}] {wl_w.get('summary')}", file=sys.stderr)
+                        if ov_warns:
+                            print(
+                                f"WARN: {len(ov_warns)} potential shipped-backlog overlap(s) detected (run `epic.py stale --check-backlog` for details).",
+                                file=sys.stderr,
+                            )
+                elif getattr(args, "check_backlog", False) and not backlog_errors:
+                    print("OK: 0 cross-epic backlog reconciliation errors or shipped-overlap warnings.")
+            return 1 if (args.strict and (stale_items or backlog_errors)) else 0
         if args.cmd == "board":
             import eos_board as _eos_board
 
@@ -11751,6 +11819,40 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"reset usage ledger -> {payload['ledger_path']}")
                 return 0
             return 2
+        if args.cmd == "promote":
+            import eos_backlog as _eos_backlog
+
+            explicit_repo = getattr(args, "repo", None) or getattr(args, "top_repo", None)
+            if explicit_repo is not None:
+                repo_root = _resolve_cli_repo_root(explicit_repo)
+            else:
+                from_cand = Path(args.from_epic).expanduser()
+                repo_root = (
+                    (find_repo_root(from_cand.resolve()) if from_cand.exists() else None)
+                    or _resolve_cli_repo_root(None)
+                )
+            res = _eos_backlog.promote_card(
+                repo_root,
+                src_card_id=args.src_card_id,
+                from_epic=args.from_epic,
+                to_epic=args.to_epic,
+                new_id=args.new_id,
+                stage=args.stage,
+                gate=args.gate,
+                lane=args.lane,
+                note=args.note,
+                dry_run=bool(args.dry_run),
+                epic_mod=sys.modules[__name__],
+            )
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                prefix = "DRY-RUN promote" if res.get("dry_run") else "promoted"
+                print(
+                    f"{prefix}: {res['src_uid']} -> {res['dest_uid']} "
+                    f"(promoted_from={res['promoted_from']}, moved_to={res['moved_to']}, path={res['dest_path']})"
+                )
+            return 0
         if args.cmd == "sandbox":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             try:

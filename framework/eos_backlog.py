@@ -1,0 +1,1212 @@
+"""Atomic cross-epic card promotion and backlog reconciliation for EOS.
+
+Pure Python 3.9+ stdlib + PyYAML (via ``eos_config``) + sibling EOS modules.
+Zero network imports, zero ``shell=True``, and NEVER nests ``epic_lock`` with
+``board_lock``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+from pathlib import Path
+from typing import Any
+
+try:
+    from _atomic import atomic_write_text
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_text
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+
+BACKLOG_PROMOTION_GATE_VERDICTS: tuple[str, ...] = (
+    "ok",
+    "error_unclosed_promoted_source",
+    "error_mismatched_promotion_link",
+    "error_stale_watchlist_reference",
+    "warn_shipped_backlog_overlap",
+)
+
+_PROMOTABLE_STATUSES: frozenset[str] = frozenset({"deferred", "todo"})
+
+_IDE_ID_RE = re.compile(r"\b(IDE-\d+(?:-[A-Za-z0-9]+)?)\b")
+_CARD_REF_IN_PROSE_RE = re.compile(r"\b(?:EPIC_\d+_[A-Z0-9]{3}/)?(IDE-\d+(?:-[A-Za-z0-9]+)?)\b")
+_WORD_RE = re.compile(r"[a-z0-9]{4,}")
+
+_GENERIC_TAGS: frozenset[str] = frozenset({
+    "idea",
+    "viral",
+    "next-release",
+    "eos",
+    "ux",
+    "cli",
+    "docs",
+    "testing",
+    "module",
+    "rules",
+    "dashboard",
+    "security",
+    "mcp",
+    "github",
+    "plugins",
+    "integration",
+    "integrations",
+    "worktree",
+    "verification",
+    "skeptic",
+    "governance",
+    "concurrency",
+    "coordination",
+    "onboarding",
+    "metaswarm",
+    "growth",
+    "community",
+    "ai",
+    "agent",
+    "agents",
+    "multi-agent",
+    "hygiene",
+})
+
+_TITLE_STOPWORDS: frozenset[str] = frozenset({
+    "with",
+    "from",
+    "into",
+    "that",
+    "this",
+    "your",
+    "only",
+    "over",
+    "under",
+    "across",
+    "first",
+    "class",
+    "local",
+    "cross",
+    "multi",
+    "agent",
+    "agents",
+    "optional",
+    "line",
+    "check",
+    "gate",
+    "audit",
+    "sync",
+    "auto",
+    "next",
+    "release",
+    "build",
+    "view",
+    "viewer",
+    "panel",
+    "system",
+    "engine",
+    "bridge",
+    "bridges",
+    "pack",
+    "tool",
+    "tools",
+    "command",
+    "commands",
+    "integration",
+    "integrations",
+    "feature",
+    "features",
+    "workflow",
+    "workflows",
+    "guard",
+    "guards",
+    "guardrails",
+    "epic",
+    "card",
+    "cards",
+    "mode",
+    "rule",
+    "rules",
+    "file",
+    "files",
+    "support",
+    "native",
+    "strict",
+    "strictly",
+    "live",
+    "zero",
+    "based",
+    "driven",
+})
+
+_NEGATED_CITE_CONTEXT_RE = re.compile(
+    r"(?:not\s+in\s+scope|out\s+of\s+scope|remains?\s+deferred|stay(?:s|ed)?\s+deferred|still\s+deferred|excluded)",
+    re.IGNORECASE,
+)
+
+
+def evaluate_backlog_promotion_gate(
+    src_is_open: bool,
+    has_moved_to: bool,
+    dest_has_promoted_from: bool,
+    dest_epic_complete: bool,
+    links_match: bool,
+    watchlist_stale: bool,
+) -> str:
+    """Pure finite decision gate for cross-epic backlog promotion & reconciliation.
+
+    Auto-exported to Lean 4 (``EOSFormal/BacklogPromotionGateMatrix.lean``).
+    Exact precedence:
+      1. ``dest_has_promoted_from and src_is_open`` -> ``"error_unclosed_promoted_source"``
+      2. ``(has_moved_to or dest_has_promoted_from) and (not links_match)`` -> ``"error_mismatched_promotion_link"``
+      3. ``watchlist_stale`` -> ``"error_stale_watchlist_reference"``
+      4. ``src_is_open and dest_epic_complete`` -> ``"warn_shipped_backlog_overlap"``
+      5. else -> ``"ok"``
+    """
+    for name, val in (
+        ("src_is_open", src_is_open),
+        ("has_moved_to", has_moved_to),
+        ("dest_has_promoted_from", dest_has_promoted_from),
+        ("dest_epic_complete", dest_epic_complete),
+        ("links_match", links_match),
+        ("watchlist_stale", watchlist_stale),
+    ):
+        if not isinstance(val, bool):
+            raise TypeError(f"{name} must be bool, got {type(val).__name__}")
+
+    if dest_has_promoted_from and src_is_open:
+        return "error_unclosed_promoted_source"
+    if (has_moved_to or dest_has_promoted_from) and (not links_match):
+        return "error_mismatched_promotion_link"
+    if watchlist_stale:
+        return "error_stale_watchlist_reference"
+    if src_is_open and dest_epic_complete:
+        return "warn_shipped_backlog_overlap"
+    return "ok"
+
+
+def _resolve_epic_mod(epic_mod: Any | None = None) -> Any:
+    if epic_mod is not None:
+        return epic_mod
+    try:
+        import epic as _epic_mod
+        return _epic_mod
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import epic as _epic_mod
+        return _epic_mod
+
+
+def _infer_repo_root(epic: Any, epic_mod: Any) -> Path | None:
+    if epic.repo_root is not None:
+        return epic.repo_root.resolve()
+    root_res = epic.root.resolve()
+    if root_res.parent.name == "specs":
+        return root_res.parent.parent.resolve()
+    if root_res.parent.name == "DEFERRED" and root_res.parent.parent.name == "specs":
+        return root_res.parent.parent.parent.resolve()
+    return epic_mod.find_repo_root(root_res)
+
+
+def _discover_all_epics(repo_root: Path, epic_mod: Any) -> list[Any]:
+    root = Path(repo_root).expanduser().resolve()
+    epics: list[Any] = []
+    seen: set[Path] = set()
+    if (root / "_eos" / "EPIC.md").is_file() and (root / "_eos" / "work").is_dir():
+        try:
+            ep = epic_mod.load_epic(root)
+            seen.add(ep.root.resolve())
+            epics.append(ep)
+        except Exception:
+            pass
+    for ep in epic_mod._iter_repo_epics_for_board(root):
+        res = ep.root.resolve()
+        if res not in seen:
+            seen.add(res)
+            epics.append(ep)
+    return sorted(epics, key=lambda e: (e.name, str(e.root)))
+
+
+def _resolve_epic_arg(repo_root: Path, epic_arg: str, epic_mod: Any) -> Any:
+    clean = str(epic_arg or "").strip()
+    if not clean or "\x00" in clean:
+        raise epic_mod.EosError(f"Invalid epic reference {epic_arg!r}")
+
+    cand = Path(clean).expanduser()
+    resolved_cand = cand.resolve() if cand.is_absolute() else (repo_root / cand).resolve()
+    if not resolved_cand.is_relative_to(repo_root):
+        raise epic_mod.PathContainmentError(
+            f"Epic reference {epic_arg!r} resolves outside repository root {repo_root}"
+        )
+
+    if (resolved_cand / "_eos" / "work").is_dir() or (
+        resolved_cand.name == "_eos" and (resolved_cand / "work").is_dir()
+    ):
+        return epic_mod.load_epic(resolved_cand)
+
+    norm = clean.rstrip("/")
+    for ep in _discover_all_epics(repo_root, epic_mod):
+        if (
+            ep.name == norm
+            or ep.root.name == norm
+            or ep.display(ep.root).rstrip("/") == norm
+        ):
+            return ep
+
+    folder = epic_mod.find_epic_folder(repo_root, norm)
+    if folder is not None and (folder / "_eos" / "work").is_dir():
+        return epic_mod.load_epic(folder)
+
+    raise epic_mod.EosError(f"Epic {epic_arg!r} not found under {repo_root}")
+
+
+def _extract_body_sections(body: str) -> dict[str, str]:
+    """Extract level-2 ``## <Section>`` text blocks from card Markdown body."""
+    sections: dict[str, str] = {}
+    current_key: str | None = None
+    buf: list[str] = []
+    for line in body.splitlines():
+        m = re.match(r"^##\s+(.+?)\s*#*\s*$", line)
+        if m:
+            if current_key is not None:
+                sections[current_key] = "\n".join(buf).strip()
+            current_key = m.group(1).strip().lower()
+            buf = []
+            continue
+        if current_key is not None:
+            buf.append(line)
+    if current_key is not None:
+        sections[current_key] = "\n".join(buf).strip()
+    return sections
+
+
+def _snapshot_epic_files(epic: Any, extra_paths: tuple[Path, ...] = ()) -> dict[Path, bytes | None]:
+    """Capture original file bytes (or ``None`` if absent) for atomic rollback."""
+    snap: dict[Path, bytes | None] = {}
+    targets: list[Path] = list(extra_paths)
+    state_path = epic.eos / "STATE.md"
+    targets.append(state_path)
+    if epic.generated.is_dir():
+        for p in sorted(epic.generated.glob("*.md")):
+            if p.is_file() and not p.is_symlink():
+                targets.append(p)
+    for fname in ("LEDGER.md", "DAG.md"):
+        targets.append(epic.generated / fname)
+    for p in targets:
+        res = p.resolve()
+        if res in snap:
+            continue
+        if res.is_file() and not res.is_symlink():
+            snap[res] = res.read_bytes()
+        elif not res.exists():
+            snap[res] = None
+    return snap
+
+
+def _restore_snapshot(snap: dict[Path, bytes | None], repo_root: Path, new_ep_dirs: tuple[Any, ...]) -> None:
+    """Restore files to pre-transaction snapshot and remove newly created artifacts."""
+    root_res = repo_root.resolve()
+    for ep in new_ep_dirs:
+        if ep.generated.is_dir():
+            for p in sorted(ep.generated.glob("*.md")):
+                res = p.resolve()
+                if res not in snap and res.is_relative_to(root_res) and res.is_file() and not res.is_symlink():
+                    try:
+                        res.unlink()
+                    except OSError:
+                        pass
+    for res, orig_bytes in snap.items():
+        if not res.is_relative_to(root_res):
+            continue
+        if orig_bytes is None:
+            if res.is_file() and not res.is_symlink():
+                try:
+                    res.unlink()
+                except OSError:
+                    pass
+        else:
+            res.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(res, orig_bytes.decode("utf-8"), encoding="utf-8")
+
+
+def _update_created_card_history(
+    dest_path: Path,
+    *,
+    src_uid: str,
+    note: str | None,
+) -> None:
+    text = dest_path.read_text(encoding="utf-8")
+    note_suffix = f" — {note.strip()}" if note and note.strip() else ""
+    replacement = f"created (todo); promoted from {src_uid}{note_suffix}."
+    updated, count = re.subn(
+        r"(?m)^(-\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+ET\s+—\s+)created\s*\(todo\)\.$",
+        rf"\g<1>{replacement}",
+        text,
+        count=1,
+    )
+    if count == 0:
+        updated = text.rstrip("\n") + f"\n- Promoted from {src_uid}{note_suffix}.\n"
+    atomic_write_text(dest_path, updated, encoding="utf-8")
+
+
+def promote_card(
+    repo_root: Path | str,
+    *,
+    src_card_id: str,
+    from_epic: str,
+    to_epic: str,
+    new_id: str | None = None,
+    stage: str = "S1",
+    gate: str | None = None,
+    lane: str | None = None,
+    note: str | None = None,
+    dry_run: bool = False,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Atomically promote a ``deferred``/``todo`` card into another epic.
+
+    Creates the destination ``todo`` card carrying ``promoted_from: "<SRC_EPIC>/<SRC_ID>"``,
+    marks the source card ``status: moved`` with ``moved_to: "<DEST_EPIC>/<NEW_ID>"``,
+    and re-renders both epics cleanly. Acquires epic locks in deterministic sorted
+    path order (never nesting ``epic_lock`` with ``board_lock``). Supports ``dry_run=True``
+    with zero filesystem mutations and rolls back cleanly on any failure.
+    """
+    em = _resolve_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+
+    clean_src_id = str(src_card_id or "").strip()
+    if not clean_src_id or "\x00" in clean_src_id or "/" in clean_src_id or "\\" in clean_src_id or ".." in clean_src_id:
+        raise em.EosError(f"Invalid source card ID {src_card_id!r}")
+
+    src_ep = _resolve_epic_arg(root, from_epic, em)
+    dest_ep = _resolve_epic_arg(root, to_epic, em)
+    if src_ep.root.resolve() == dest_ep.root.resolve() or src_ep.name == dest_ep.name:
+        raise em.EosError(
+            f"Cannot promote {clean_src_id} within the same epic {src_ep.name}; --to-epic must be a different epic"
+        )
+
+    eff_stages = em._effective_stages(root)
+    eff_cid_re = em._effective_card_id_re(root)
+    clean_stage = str(stage or "S1").strip().upper()
+    if not em._is_valid_stage(clean_stage, eff_stages):
+        raise em.EosError(f"Invalid target stage {stage!r}; expected one of {', '.join(eff_stages)}")
+
+    clean_new_id: str | None = None
+    if new_id is not None and str(new_id).strip():
+        clean_new_id = str(new_id).strip()
+        if "\x00" in clean_new_id or "/" in clean_new_id or "\\" in clean_new_id or ".." in clean_new_id:
+            raise em.EosError(f"Invalid target card ID {new_id!r}")
+        if em.D_ID_RE.match(clean_new_id) or not eff_cid_re.match(clean_new_id):
+            raise em.EosError(f"{clean_new_id!r} is not a valid EOS card ID")
+
+    def _prepare_and_validate() -> tuple[Any, Path, str, Path, dict[str, Any]]:
+        src_path = src_ep.work / f"{clean_src_id}.md"
+        if not src_path.is_file():
+            raise em.EosError(f"Source card {clean_src_id} not found at {src_ep.display(src_path)}")
+        src_card = em.parse_card(src_path)
+        if src_card.error:
+            raise em.EosError(f"{src_path.name}: {src_card.error}")
+        if src_card.status not in _PROMOTABLE_STATUSES:
+            raise em.EosError(
+                f"Card {src_ep.name}/{src_card.id} has status {src_card.status!r} and cannot be promoted "
+                f"(only {', '.join(sorted(_PROMOTABLE_STATUSES))} cards can be promoted)"
+            )
+        if em.is_card_claimed(src_card):
+            raise em.CardClaimedError(src_card.id, em.claimed_by(src_card) or "active worker")
+
+        dest_cards, dest_errs = em.load_cards(dest_ep)
+        if dest_errs:
+            raise em.EosError(f"Cannot load destination epic {dest_ep.name}: {'; '.join(dest_errs[:3])}")
+
+        target_id = clean_new_id or em._next_card_id_unlocked(
+            dest_ep,
+            clean_stage,
+            cards=dest_cards,
+            repo_root=root,
+        )
+        dest_path = dest_ep.work / f"{target_id}.md"
+        if dest_path.exists() or target_id in dest_cards:
+            raise em.EosError(f"Target card {dest_ep.name}/{target_id} already exists at {dest_ep.display(dest_path)}")
+
+        sections = _extract_body_sections(src_card.body)
+        raw_scope = sections.get("scope", "")
+        scope_val = "" if raw_scope == em.PLACEHOLDER_SCOPE else raw_scope
+        raw_acc = sections.get("acceptance", "")
+        acc_val = None if (not raw_acc or raw_acc == em.PLACEHOLDER_ACCEPTANCE) else raw_acc
+        raw_kf = sections.get("key facts", "")
+        src_uid = f"{src_ep.name}/{src_card.id}"
+        if raw_kf and raw_kf != em.PLACEHOLDER_KEY_FACTS:
+            kf_val = f"{raw_kf}\n- Promoted from `{src_uid}`."
+        else:
+            kf_val = f"- Promoted from `{src_uid}`."
+
+        eff_gate = gate if gate is not None else src_card.opt("gate")
+        eff_lane = lane if lane is not None else src_card.opt("lane")
+        eff_tags = list(dict.fromkeys(src_card.lst("tags")))
+
+        plan = {
+            "src_uid": src_uid,
+            "dest_uid": f"{dest_ep.name}/{target_id}",
+            "scope": scope_val,
+            "acceptance": acc_val,
+            "key_facts": kf_val,
+            "gate": eff_gate,
+            "lane": eff_lane,
+            "tags": eff_tags,
+            "kind": src_card.opt("kind"),
+            "severity": src_card.opt("severity"),
+            "external_refs": src_card.lst("external_refs") or None,
+            "related": src_card.lst("related") or None,
+            "created_by": src_card.opt("created_by"),
+        }
+        return src_card, src_path, target_id, dest_path, plan
+
+    if dry_run:
+        src_card, src_path, target_id, dest_path, plan = _prepare_and_validate()
+        lock_epics = sorted([src_ep, dest_ep], key=lambda e: str(e.root.resolve()))
+        return {
+            "dry_run": True,
+            "src_epic": src_ep.name,
+            "src_card_id": src_card.id,
+            "src_uid": plan["src_uid"],
+            "src_path": src_ep.display(src_path),
+            "dest_epic": dest_ep.name,
+            "dest_card_id": target_id,
+            "dest_uid": plan["dest_uid"],
+            "dest_path": dest_ep.display(dest_path),
+            "promoted_from": plan["src_uid"],
+            "moved_to": plan["dest_uid"],
+            "stage": clean_stage,
+            "gate": plan["gate"],
+            "lane": plan["lane"],
+            "tags": plan["tags"],
+            "title": src_card.title,
+            "lock_order": [str(e.root.resolve()) for e in lock_epics],
+        }
+
+    # Acquire locks strictly in deterministic sorted path order (never touching board_lock).
+    lock_epics = sorted([src_ep, dest_ep], key=lambda e: str(e.root.resolve()))
+    with contextlib.ExitStack() as lock_stack:
+        seen_lock_roots: set[Path] = set()
+        for ep_item in lock_epics:
+            ep_res = ep_item.root.resolve()
+            if ep_res not in seen_lock_roots:
+                seen_lock_roots.add(ep_res)
+                lock_stack.enter_context(em.epic_lock(ep_item))
+
+        src_card, src_path, target_id, dest_path, plan = _prepare_and_validate()
+
+        snap: dict[Path, bytes | None] = {}
+        snap.update(_snapshot_epic_files(src_ep, extra_paths=(src_path,)))
+        snap.update(_snapshot_epic_files(dest_ep, extra_paths=(dest_path,)))
+
+        try:
+            created_path = em.new_card(
+                dest_ep,
+                target_id,
+                src_card.title,
+                clean_stage,
+                lane=plan["lane"],
+                gate=plan["gate"],
+                scope=plan["scope"],
+                status="todo",
+                tags=plan["tags"],
+                kind=plan["kind"],
+                severity=plan["severity"],
+                related=plan["related"],
+                external_refs=plan["external_refs"],
+                created_by=plan["created_by"],
+                acceptance=plan["acceptance"],
+                key_facts=plan["key_facts"],
+                extra_meta={"promoted_from": plan["src_uid"]},
+                _locked=True,
+                auto_approve_dangerous=True,
+            )
+            _update_created_card_history(created_path, src_uid=plan["src_uid"], note=note)
+
+            hist_note = f"Promoted to {plan['dest_uid']}"
+            if note and note.strip():
+                hist_note = f"{hist_note} — {note.strip()}"
+            em._set_status_unlocked(
+                src_ep,
+                src_card.id,
+                "moved",
+                hist_note,
+                moved_to=plan["dest_uid"],
+            )
+
+            dest_render_lines = em.render_epic(dest_ep)
+            src_render_lines = em.render_epic(src_ep)
+        except BaseException:
+            _restore_snapshot(snap, root, (src_ep, dest_ep))
+            raise
+
+    return {
+        "dry_run": False,
+        "src_epic": src_ep.name,
+        "src_card_id": src_card.id,
+        "src_uid": plan["src_uid"],
+        "src_path": src_ep.display(src_path),
+        "dest_epic": dest_ep.name,
+        "dest_card_id": target_id,
+        "dest_uid": plan["dest_uid"],
+        "dest_path": dest_ep.display(dest_path),
+        "promoted_from": plan["src_uid"],
+        "moved_to": plan["dest_uid"],
+        "stage": clean_stage,
+        "gate": plan["gate"],
+        "lane": plan["lane"],
+        "tags": plan["tags"],
+        "title": src_card.title,
+        "lock_order": [str(e.root.resolve()) for e in lock_epics],
+        "rendered": {
+            "dest": dest_render_lines,
+            "src": src_render_lines,
+        },
+    }
+
+
+def _read_epic_status(epic: Any, epic_mod: Any) -> str:
+    epic_md = epic.eos / "EPIC.md"
+    if not epic_md.is_file():
+        return ""
+    try:
+        fm_text, _body, _n = epic_mod.split_front_matter(epic_md.read_text(encoding="utf-8", errors="replace"))
+        meta = eos_config.yaml_safe_load(fm_text or "") or {}
+        if isinstance(meta, dict):
+            return str(meta.get("status") or "").strip().lower()
+    except Exception:
+        return ""
+    return ""
+
+
+def _parse_watchlist_stale_refs(
+    repo_root: Path,
+    *,
+    cards_by_uid: dict[str, tuple[Any, Any]],
+    cards_by_id: dict[str, list[tuple[Any, Any]]],
+    epic_status_by_id: dict[str, str],
+    max_hops: int = 5,
+) -> list[dict[str, Any]]:
+    wl_path = repo_root / "specs" / "WATCHLIST.md"
+    if not wl_path.is_file() or wl_path.is_symlink():
+        return []
+    try:
+        lines = wl_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+
+    verdict_col: int | None = None
+    item_col = 0
+    findings: list[dict[str, Any]] = []
+
+    for lineno, raw in enumerate(lines, 1):
+        stripped = raw.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        if not cells:
+            continue
+        if all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells):
+            continue
+        lower_cells = [c.lower() for c in cells]
+        if verdict_col is None and "verdict" in lower_cells:
+            verdict_col = lower_cells.index("verdict")
+            if "item" in lower_cells:
+                item_col = lower_cells.index("item")
+            continue
+
+        eff_verdict_idx = verdict_col if verdict_col is not None else (3 if len(cells) >= 4 else -1)
+        if eff_verdict_idx < 0 or eff_verdict_idx >= len(cells):
+            continue
+        verdict_clean = re.sub(r"[`*_]+", "", cells[eff_verdict_idx]).strip().lower()
+        if verdict_clean != "watch":
+            continue
+
+        row_item = re.sub(r"[`*_]+", "", cells[item_col]).strip() if item_col < len(cells) else ""
+        ide_refs = sorted(set(_IDE_ID_RE.findall(raw)))
+        if not ide_refs:
+            continue
+
+        for ide_id in ide_refs:
+            candidates = list(cards_by_id.get(ide_id) or [])
+            # Prefer EPIC_002_IDE if multiple epics happen to hold an IDE-* card
+            candidates.sort(key=lambda pair: (pair[0].name != "EPIC_002_IDE", pair[0].name))
+            for src_ep, src_card in candidates:
+                if src_card.status != "moved":
+                    continue
+                cur_ep, cur_card = src_ep, src_card
+                hops = 0
+                while cur_card.status == "moved" and hops < max_hops:
+                    mt = cur_card.opt("moved_to")
+                    if not mt or mt not in cards_by_uid:
+                        cur_card = None
+                        break
+                    cur_ep, cur_card = cards_by_uid[mt]
+                    hops += 1
+                if cur_card is None:
+                    continue
+                dest_epic_status = epic_status_by_id.get(cur_ep.name, "")
+                if cur_card.status == "done" and dest_epic_status == "complete":
+                    dest_uid = f"{cur_ep.name}/{cur_card.id}"
+                    src_uid = f"{src_ep.name}/{src_card.id}"
+                    findings.append({
+                        "code": "error_stale_watchlist_reference",
+                        "verdict": "error_stale_watchlist_reference",
+                        "path": "specs/WATCHLIST.md",
+                        "line": lineno,
+                        "item": row_item,
+                        "ide_id": ide_id,
+                        "src_uid": src_uid,
+                        "dest_uid": dest_uid,
+                        "summary": (
+                            f"specs/WATCHLIST.md:{lineno} ({row_item or ide_id}) is still marked 'Watch' "
+                            f"while {src_uid} already moved to shipped {dest_uid} (done in complete {cur_ep.name})."
+                        ),
+                        "recommendation": (
+                            f"Update specs/WATCHLIST.md:{lineno} verdict from 'Watch' to 'Adopted' (or remove/archive) "
+                            f"citing {dest_uid}."
+                        ),
+                    })
+                    break
+    return findings
+
+
+def _significant_title_tokens(title: str) -> set[str]:
+    tokens = {tok for tok in _WORD_RE.findall(str(title or "").lower()) if tok not in _TITLE_STOPWORDS}
+    return tokens
+
+
+def _specific_tags(tags: list[str]) -> set[str]:
+    return {t.strip().lower() for t in tags if t and t.strip().lower() not in _GENERIC_TAGS}
+
+
+def _scan_shipped_backlog_overlap(
+    *,
+    epics: list[Any],
+    cards_by_epic: dict[str, dict[str, Any]],
+    epic_status_by_id: dict[str, str],
+    epic_mod: Any,
+) -> list[dict[str, Any]]:
+    """Deterministic, zero-network scan of open deferred cards against completed epics."""
+    deferred_epics = [
+        ep
+        for ep in epics
+        if "DEFERRED" in ep.root.parts
+        or any(
+            not c.error and c.status == "deferred"
+            for c in (cards_by_epic.get(ep.name) or {}).values()
+        )
+    ]
+    complete_epics = [ep for ep in epics if epic_status_by_id.get(ep.name) == "complete"]
+    if not deferred_epics or not complete_epics:
+        return []
+
+    open_deferred: list[tuple[Any, Any, set[str], set[str]]] = []
+    seen_deferred_uids: set[str] = set()
+    for dep_ep in deferred_epics:
+        for c in (cards_by_epic.get(dep_ep.name) or {}).values():
+            if c.error or c.status != "deferred":
+                continue
+            uid = f"{dep_ep.name}/{c.id}"
+            if uid in seen_deferred_uids:
+                continue
+            seen_deferred_uids.add(uid)
+            open_deferred.append((
+                dep_ep,
+                c,
+                _significant_title_tokens(c.title),
+                _specific_tags(c.lst("tags")),
+            ))
+
+    if not open_deferred:
+        return []
+
+    # Pre-index completed epic texts (EPIC.md + done cards) for explicit ID citation matching
+    complete_epic_prose: dict[str, str] = {}
+    complete_done_cards: list[tuple[Any, Any, set[str], set[str]]] = []
+    for cep in complete_epics:
+        parts: list[str] = []
+        epic_md = cep.eos / "EPIC.md"
+        if epic_md.is_file():
+            try:
+                parts.append(epic_md.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                pass
+        for cc in (cards_by_epic.get(cep.name) or {}).values():
+            if cc.error or cc.status != "done":
+                continue
+            parts.append(f"{cc.title}\n{cc.body}")
+            complete_done_cards.append((
+                cep,
+                cc,
+                _significant_title_tokens(cc.title),
+                _specific_tags(cc.lst("tags")),
+            ))
+        complete_epic_prose[cep.name] = "\n".join(parts)
+
+    findings: list[dict[str, Any]] = []
+    for dep_ep, d_card, d_tokens, d_tags in open_deferred:
+        d_uid = f"{dep_ep.name}/{d_card.id}"
+        id_pat = re.compile(rf"\b{re.escape(d_card.id)}\b")
+        matched_targets: list[str] = []
+        match_reasons: list[str] = []
+
+        # 1. Explicit citation check inside completed epics
+        for cep in complete_epics:
+            text = complete_epic_prose.get(cep.name, "")
+            for line in text.splitlines():
+                if not id_pat.search(line):
+                    continue
+                if _NEGATED_CITE_CONTEXT_RE.search(line):
+                    continue
+                matched_targets.append(cep.name)
+                match_reasons.append(f"{cep.name} explicitly cites {d_card.id}")
+                break
+
+        # 2. High-confidence deterministic tag + title-keyword overlap against done cards
+        for cep, c_card, c_tokens, c_tags in complete_done_cards:
+            c_uid = f"{cep.name}/{c_card.id}"
+            shared_tokens = d_tokens & c_tokens
+            shared_tags = d_tags & c_tags
+            union_tokens = d_tokens | c_tokens
+            jaccard = (len(shared_tokens) / len(union_tokens)) if union_tokens else 0.0
+            min_len = min(len(d_tokens), len(c_tokens))
+            overlap_ratio = (len(shared_tokens) / min_len) if min_len else 0.0
+
+            high_tag_and_title = len(shared_tags) >= 2 and len(shared_tokens) >= 2 and jaccard >= 0.25
+            high_title_only = len(shared_tokens) >= 4 and overlap_ratio >= 0.45
+            if high_tag_and_title or high_title_only:
+                matched_targets.append(c_uid)
+                detail_bits: list[str] = []
+                if shared_tags:
+                    detail_bits.append(f"tags={sorted(shared_tags)}")
+                if shared_tokens:
+                    detail_bits.append(f"keywords={sorted(shared_tokens)[:5]}")
+                match_reasons.append(f"{c_uid} ({'; '.join(detail_bits)})")
+
+        if matched_targets:
+            unique_targets = list(dict.fromkeys(matched_targets))
+            unique_reasons = list(dict.fromkeys(match_reasons))
+            first_target = unique_targets[0]
+            findings.append({
+                "code": "warn_shipped_backlog_overlap",
+                "verdict": "warn_shipped_backlog_overlap",
+                "path": dep_ep.display(d_card.path),
+                "uid": d_uid,
+                "card_id": d_card.id,
+                "title": d_card.title,
+                "matched_targets": unique_targets,
+                "reasons": unique_reasons,
+                "summary": (
+                    f"Open deferred card {d_uid} ({d_card.title!r}) overlaps shipped work in "
+                    f"{', '.join(unique_targets[:3])}: {'; '.join(unique_reasons[:2])}."
+                ),
+                "recommendation": (
+                    f"If already shipped, close {d_uid} via "
+                    f"`python3 {epic_mod.EPIC_TOOL} status {d_card.id} moved --moved-to {first_target} "
+                    f"--epic {dep_ep.display(dep_ep.root)} --note \"Already shipped\"` (or promote/drop)."
+                ),
+            })
+
+    return findings
+
+
+def validate_epic_promotion_links(
+    epic: Any,
+    cards: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    epic_mod: Any | None = None,
+) -> tuple[list[str], list[str]]:
+    """Validate ``promoted_from`` and bidirectional ``moved_to`` links for ``epic``."""
+    em = _resolve_epic_mod(epic_mod)
+    eff_root = repo_root if repo_root is not None else _infer_repo_root(epic, em)
+    if eff_root is None:
+        return [], []
+
+    eff_moved_re = em._effective_moved_to_re(eff_root)
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    all_epics = _discover_all_epics(eff_root, em)
+    epics_by_id = {ep.name: ep for ep in all_epics}
+    has_other_epics = any(ep.root.resolve() != epic.root.resolve() for ep in all_epics)
+
+    cards_cache: dict[str, dict[str, Any]] = {epic.name: cards}
+
+    def _load_epic_cards(epic_id: str) -> dict[str, Any] | None:
+        if epic_id in cards_cache:
+            return cards_cache[epic_id]
+        ep_obj = epics_by_id.get(epic_id)
+        if ep_obj is None:
+            folder = em.find_epic_folder(eff_root, epic_id)
+            if folder is not None and (folder / "_eos" / "work").is_dir():
+                try:
+                    ep_obj = em.load_epic(folder)
+                except Exception:
+                    ep_obj = None
+        if ep_obj is None:
+            return None
+        loaded, _ = em.load_cards(ep_obj)
+        cards_cache[epic_id] = loaded
+        return loaded
+
+    for c in cards.values():
+        if c.error:
+            continue
+        uid = f"{epic.name}/{c.id}"
+        pf = c.opt("promoted_from")
+        if pf:
+            m = eff_moved_re.match(pf)
+            if not m:
+                # Schema validator already reports malformed promoted_from
+                continue
+            src_epic_id, src_card_id = m.group(1), m.group(2)
+            if src_epic_id == epic.name:
+                errors.append(f"{c.id}: promoted_from {pf!r} points at this same epic; promotion must cross epics")
+                continue
+            src_cards = _load_epic_cards(src_epic_id)
+            if src_cards is None:
+                if has_other_epics or (eff_root / "specs").is_dir():
+                    errors.append(
+                        f"{c.id}: promoted_from {pf!r} points to missing epic {src_epic_id} (error_mismatched_promotion_link)"
+                    )
+                else:
+                    warnings.append(
+                        f"{c.id}: source epic {src_epic_id} for promoted_from {pf!r} not found"
+                    )
+                continue
+            src_card = src_cards.get(src_card_id)
+            if src_card is None or src_card.error:
+                errors.append(
+                    f"{c.id}: promoted_from {pf!r} points to missing/unreadable card {src_card_id} in {src_epic_id} "
+                    f"(error_mismatched_promotion_link)"
+                )
+                continue
+            if src_card.status in em.OPEN_STATUSES:
+                errors.append(
+                    f"{c.id}: promoted_from {pf!r} has unclosed source card {pf} (status={src_card.status!r}; "
+                    f"expected status: moved with moved_to: {uid}) (error_unclosed_promoted_source)"
+                )
+            elif src_card.status != "moved" or src_card.opt("moved_to") != uid:
+                errors.append(
+                    f"{c.id}: promoted_from {pf!r} disagrees with source card {pf} "
+                    f"(status={src_card.status!r}, moved_to={src_card.opt('moved_to')!r}; expected moved_to={uid!r}) "
+                    f"(error_mismatched_promotion_link)"
+                )
+
+        if c.status == "moved":
+            mt = c.opt("moved_to")
+            if mt and eff_moved_re.match(mt):
+                m_mt = eff_moved_re.match(mt)
+                assert m_mt is not None
+                dest_epic_id, dest_card_id = m_mt.group(1), m_mt.group(2)
+                if dest_epic_id != epic.name:
+                    dest_cards = _load_epic_cards(dest_epic_id)
+                    if dest_cards is not None and dest_card_id in dest_cards and not dest_cards[dest_card_id].error:
+                        dest_card = dest_cards[dest_card_id]
+                        dest_pf = dest_card.opt("promoted_from")
+                        if dest_pf and dest_pf != uid:
+                            errors.append(
+                                f"{c.id}: moved_to {mt!r} conflicts with target card promoted_from {dest_pf!r} "
+                                f"(expected {uid!r}) (error_mismatched_promotion_link)"
+                            )
+
+    return errors, warnings
+
+
+def audit_backlog_reconciliation(
+    repo_root: Path | str,
+    *,
+    strict: bool = False,
+    include_shipped_overlap: bool = True,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Run full cross-epic backlog promotion & reconciliation audit across ``repo_root``."""
+    em = _resolve_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+    eff_moved_re = em._effective_moved_to_re(root)
+
+    epics = _discover_all_epics(root, em)
+    epic_status_by_id: dict[str, str] = {}
+    cards_by_epic: dict[str, dict[str, Any]] = {}
+    cards_by_uid: dict[str, tuple[Any, Any]] = {}
+    cards_by_id: dict[str, list[tuple[Any, Any]]] = {}
+
+    for ep in epics:
+        epic_status_by_id[ep.name] = _read_epic_status(ep, em)
+        cards, _ = em.load_cards(ep)
+        cards_by_epic[ep.name] = cards
+        for c in cards.values():
+            if c.error:
+                continue
+            uid = f"{ep.name}/{c.id}"
+            cards_by_uid[uid] = (ep, c)
+            cards_by_id.setdefault(c.id, []).append((ep, c))
+
+    hard_errors: list[dict[str, Any]] = []
+
+    for ep in epics:
+        for c in (cards_by_epic.get(ep.name) or {}).values():
+            if c.error:
+                continue
+            uid = f"{ep.name}/{c.id}"
+            rel_path = ep.display(c.path)
+
+            # 1. Check promoted_from backlinks
+            pf = c.opt("promoted_from")
+            if pf:
+                m_pf = eff_moved_re.match(pf)
+                if not m_pf:
+                    hard_errors.append({
+                        "code": "error_mismatched_promotion_link",
+                        "verdict": "error_mismatched_promotion_link",
+                        "path": rel_path,
+                        "uid": uid,
+                        "promoted_from": pf,
+                        "summary": f"{uid}: invalid promoted_from {pf!r} (expected '<EPIC_ID>/<CARD_ID>').",
+                        "recommendation": f"Fix or remove promoted_from on {uid}.",
+                    })
+                else:
+                    src_epic_id, src_card_id = m_pf.group(1), m_pf.group(2)
+                    src_uid = f"{src_epic_id}/{src_card_id}"
+                    if src_epic_id == ep.name:
+                        hard_errors.append({
+                            "code": "error_mismatched_promotion_link",
+                            "verdict": "error_mismatched_promotion_link",
+                            "path": rel_path,
+                            "uid": uid,
+                            "src_uid": src_uid,
+                            "summary": f"{uid}: promoted_from {pf!r} points to the same epic.",
+                            "recommendation": f"Set promoted_from to a distinct source epic card.",
+                        })
+                    elif src_uid not in cards_by_uid:
+                        hard_errors.append({
+                            "code": "error_mismatched_promotion_link",
+                            "verdict": "error_mismatched_promotion_link",
+                            "path": rel_path,
+                            "uid": uid,
+                            "src_uid": src_uid,
+                            "summary": f"{uid}: promoted_from {pf!r} points to missing card {src_uid}.",
+                            "recommendation": f"Point promoted_from at an existing source card or remove the broken link.",
+                        })
+                    else:
+                        src_ep, src_card = cards_by_uid[src_uid]
+                        src_is_open = src_card.status in em.OPEN_STATUSES
+                        src_mt = src_card.opt("moved_to")
+                        dest_complete = epic_status_by_id.get(ep.name) == "complete"
+                        links_match = (src_card.status == "moved" and src_mt == uid)
+                        verdict = evaluate_backlog_promotion_gate(
+                            src_is_open=src_is_open,
+                            has_moved_to=bool(src_mt),
+                            dest_has_promoted_from=True,
+                            dest_epic_complete=dest_complete,
+                            links_match=links_match,
+                            watchlist_stale=False,
+                        )
+                        if verdict == "error_unclosed_promoted_source":
+                            hard_errors.append({
+                                "code": verdict,
+                                "verdict": verdict,
+                                "path": src_ep.display(src_card.path),
+                                "uid": src_uid,
+                                "src_uid": src_uid,
+                                "dest_uid": uid,
+                                "summary": (
+                                    f"{uid} has promoted_from {pf!r}, but source card {src_uid} is still "
+                                    f"status={src_card.status!r} instead of 'moved' -> {uid}."
+                                ),
+                                "recommendation": (
+                                    f"Close {src_uid} via `python3 {em.EPIC_TOOL} status {src_card.id} moved "
+                                    f"--moved-to {uid} --epic {src_ep.display(src_ep.root)} "
+                                    f"--note \"Promoted to {uid}\"`."
+                                ),
+                            })
+                        elif verdict == "error_mismatched_promotion_link":
+                            hard_errors.append({
+                                "code": verdict,
+                                "verdict": verdict,
+                                "path": rel_path,
+                                "uid": uid,
+                                "src_uid": src_uid,
+                                "dest_uid": uid,
+                                "summary": (
+                                    f"{uid} has promoted_from {pf!r}, but source card {src_uid} has "
+                                    f"status={src_card.status!r}, moved_to={src_mt!r} (expected moved_to={uid!r})."
+                                ),
+                                "recommendation": f"Reconcile moved_to on {src_uid} and promoted_from on {uid}.",
+                            })
+
+            # 2. Check moved_to forward links (tolerating pre-S1-04 destination cards without promoted_from)
+            mt = c.opt("moved_to")
+            if mt:
+                m_mt = eff_moved_re.match(mt)
+                if not m_mt:
+                    hard_errors.append({
+                        "code": "error_mismatched_promotion_link",
+                        "verdict": "error_mismatched_promotion_link",
+                        "path": rel_path,
+                        "uid": uid,
+                        "moved_to": mt,
+                        "summary": f"{uid}: invalid moved_to {mt!r} (expected '<EPIC_ID>/<CARD_ID>').",
+                        "recommendation": f"Fix moved_to on {uid}.",
+                    })
+                else:
+                    dest_epic_id, dest_card_id = m_mt.group(1), m_mt.group(2)
+                    dest_uid = f"{dest_epic_id}/{dest_card_id}"
+                    if dest_epic_id == ep.name:
+                        hard_errors.append({
+                            "code": "error_mismatched_promotion_link",
+                            "verdict": "error_mismatched_promotion_link",
+                            "path": rel_path,
+                            "uid": uid,
+                            "dest_uid": dest_uid,
+                            "summary": f"{uid}: moved_to {mt!r} points to the same epic.",
+                            "recommendation": f"Point moved_to at a distinct destination epic.",
+                        })
+                    elif dest_uid not in cards_by_uid:
+                        hard_errors.append({
+                            "code": "error_mismatched_promotion_link",
+                            "verdict": "error_mismatched_promotion_link",
+                            "path": rel_path,
+                            "uid": uid,
+                            "dest_uid": dest_uid,
+                            "summary": f"{uid}: moved_to {mt!r} points to missing card {dest_uid}.",
+                            "recommendation": f"Fix moved_to on {uid} to reference an existing target card.",
+                        })
+                    else:
+                        if c.status != "moved":
+                            hard_errors.append({
+                                "code": "error_mismatched_promotion_link",
+                                "verdict": "error_mismatched_promotion_link",
+                                "path": rel_path,
+                                "uid": uid,
+                                "dest_uid": dest_uid,
+                                "summary": f"{uid}: sets moved_to {mt!r} while status is {c.status!r} (expected 'moved').",
+                                "recommendation": f"Set status to 'moved' or remove moved_to on {uid}.",
+                            })
+                        _dest_ep, dest_card = cards_by_uid[dest_uid]
+                        dest_pf = dest_card.opt("promoted_from")
+                        if dest_pf and dest_pf != uid:
+                            hard_errors.append({
+                                "code": "error_mismatched_promotion_link",
+                                "verdict": "error_mismatched_promotion_link",
+                                "path": rel_path,
+                                "uid": uid,
+                                "src_uid": uid,
+                                "dest_uid": dest_uid,
+                                "summary": (
+                                    f"{uid} has moved_to {mt!r}, but target {dest_uid} has conflicting "
+                                    f"promoted_from {dest_pf!r} (expected {uid!r})."
+                                ),
+                                "recommendation": f"Align moved_to on {uid} and promoted_from on {dest_uid}.",
+                            })
+
+    stale_watchlist = _parse_watchlist_stale_refs(
+        root,
+        cards_by_uid=cards_by_uid,
+        cards_by_id=cards_by_id,
+        epic_status_by_id=epic_status_by_id,
+        max_hops=getattr(em, "MAX_MOVED_HOPS", 5),
+    )
+
+    shipped_overlap = (
+        _scan_shipped_backlog_overlap(
+            epics=epics,
+            cards_by_epic=cards_by_epic,
+            epic_status_by_id=epic_status_by_id,
+            epic_mod=em,
+        )
+        if include_shipped_overlap
+        else []
+    )
+
+    errors_out = list(hard_errors)
+    warnings_out = list(shipped_overlap)
+    if strict:
+        errors_out.extend(stale_watchlist)
+    else:
+        warnings_out.extend(stale_watchlist)
+
+    all_findings = [*hard_errors, *stale_watchlist, *shipped_overlap]
+    present_codes = {f["code"] for f in all_findings}
+    verdict = "ok"
+    for cand_verdict in (
+        "error_unclosed_promoted_source",
+        "error_mismatched_promotion_link",
+        "error_stale_watchlist_reference",
+        "warn_shipped_backlog_overlap",
+    ):
+        if cand_verdict in present_codes:
+            verdict = cand_verdict
+            break
+
+    return {
+        "ok": len(errors_out) == 0,
+        "verdict": verdict,
+        "strict": bool(strict),
+        "epics_scanned": len(epics),
+        "cards_scanned": len(cards_by_uid),
+        "errors": errors_out,
+        "warnings": warnings_out,
+        "hard_errors": hard_errors,
+        "stale_watchlist": stale_watchlist,
+        "shipped_overlap": shipped_overlap,
+        "findings": all_findings,
+    }
+
+
+def doctor_backlog_findings(
+    repo_root: Path | str,
+    *,
+    epic_mod: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Return ``DOC-12`` findings for ``framework/eos_doctor.py``."""
+    report = audit_backlog_reconciliation(
+        repo_root,
+        strict=False,
+        include_shipped_overlap=True,
+        epic_mod=epic_mod,
+    )
+    out: list[dict[str, Any]] = []
+    for err in report.get("hard_errors") or []:
+        out.append({
+            "code": "DOC-12",
+            "category": str(err.get("code") or "backlog_reconciliation"),
+            "severity": "error",
+            "path": str(err.get("path") or "specs/"),
+            "summary": str(err.get("summary") or ""),
+            "recommendation": str(err.get("recommendation") or ""),
+            "details": err,
+        })
+    for wl in report.get("stale_watchlist") or []:
+        out.append({
+            "code": "DOC-12",
+            "category": "error_stale_watchlist_reference",
+            "severity": "warning",
+            "path": str(wl.get("path") or "specs/WATCHLIST.md"),
+            "summary": str(wl.get("summary") or ""),
+            "recommendation": str(wl.get("recommendation") or ""),
+            "details": wl,
+        })
+    for ov in report.get("shipped_overlap") or []:
+        out.append({
+            "code": "DOC-12",
+            "category": "warn_shipped_backlog_overlap",
+            "severity": "warning",
+            "path": str(ov.get("path") or "specs/DEFERRED/"),
+            "summary": str(ov.get("summary") or ""),
+            "recommendation": str(ov.get("recommendation") or ""),
+            "details": ov,
+        })
+    return out
+
+
+__all__ = [
+    "BACKLOG_PROMOTION_GATE_VERDICTS",
+    "audit_backlog_reconciliation",
+    "doctor_backlog_findings",
+    "evaluate_backlog_promotion_gate",
+    "promote_card",
+    "validate_epic_promotion_links",
+]
