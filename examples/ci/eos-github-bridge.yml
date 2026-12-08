@@ -1,0 +1,295 @@
+# EOS GitHub Issues & PR Bridge Workflow (Copy-Pasteable Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/eos-github-bridge.yml
+#
+# Prerequisites:
+# - Enable `github_bridge` in `eos/eos_repo_config.yaml` (`modules: [github_bridge]`,
+#   installed via `python scripts/install.py --with-module github_bridge`).
+#
+# Behaviour:
+# - `issues` (`labeled`, `closed`):
+#   - On `labeled` (matching EOS trigger labels such as `eos`, `bug`, `tracked-by-eos`):
+#     imports or idempotently updates the EOS card via `eos/epic.py gh import-issue`,
+#     then commits and pushes using `github-actions[bot]`.
+#   - On `closed`: runs read-only `eos/epic.py gh sync-plan` and reports any EOS cards
+#     still open for the closed issue in the Actions job summary.
+# - `pull_request` (`opened`, `synchronize`, `reopened`):
+#   - Extracts referenced EOS card IDs from PR title/body/branch, runs
+#     `eos/epic.py gh format-pr-comment`, and creates or updates an idempotent PR
+#     comment keyed by `<!-- eos-pr-summary -->`.
+#
+# Security & Concurrency Invariants:
+# - Serialized `concurrency` (`cancel-in-progress: false`) prevents concurrent
+#   issue-import writes from dropping or colliding.
+# - Least-privilege `permissions`: `contents: write`, `pull-requests: write`, `issues: read`.
+# - Event payloads are passed strictly via `env:` (`toJson(...)`), never via
+#   inline `github.event.issue.title` or `github.event.issue.body`
+#   shell interpolation.
+name: EOS GitHub Bridge
+
+on:
+  issues:
+    types: [labeled, closed]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: eos-github-bridge-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+
+jobs:
+  issue-bridge:
+    name: Sync labeled/closed GitHub issue with EOS
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    env:
+      GH_EVENT_ACTION: ${{ github.event.action }}
+      GH_ISSUE_JSON: ${{ toJson(github.event.issue) }}
+      GH_LABEL_NAME: ${{ github.event.label.name }}
+      EOS_BRIDGE_LABELS: "eos,bug,tracked-by-eos"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade pyyaml
+
+      - name: Import labeled issue or compute sync-plan on close
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          eos_cli = next(
+              (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+              None,
+          )
+          if eos_cli is None:
+              print("ERROR: Could not locate eos/epic.py or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          epics = sorted(
+              p.parent.parent
+              for p in repo_root.rglob("_eos/EPIC.md")
+              if ".git" not in p.parts and "examples" not in p.parts
+          )
+          if not epics:
+              print("No EOS epics found; skipping.")
+              sys.exit(0)
+          epic_dir = epics[0]
+
+          action = os.environ.get("GH_EVENT_ACTION", "").strip().lower()
+          issue_raw = os.environ.get("GH_ISSUE_JSON", "{}")
+          issue_obj = json.loads(issue_raw)
+
+          if action == "labeled":
+              allowed_labels = {
+                  lbl.strip().lower()
+                  for lbl in os.environ.get("EOS_BRIDGE_LABELS", "eos,bug,tracked-by-eos").split(",")
+                  if lbl.strip()
+              }
+              added_label = os.environ.get("GH_LABEL_NAME", "").strip().lower()
+              issue_labels = {
+                  str(lbl.get("name", "") if isinstance(lbl, dict) else lbl).strip().lower()
+                  for lbl in (issue_obj.get("labels") or [])
+              }
+              if added_label not in allowed_labels and not (issue_labels & allowed_labels):
+                  print(f"Label {added_label!r} does not match EOS_BRIDGE_LABELS; skipping import.")
+                  sys.exit(0)
+
+              res = subprocess.run(
+                  [sys.executable, str(eos_cli), "gh", "import-issue", "--epic", str(epic_dir), "--stdin", "--json"],
+                  input=issue_raw,
+                  text=True,
+                  check=True,
+                  capture_output=True,
+              )
+              print(res.stdout)
+
+          elif action == "closed":
+              res = subprocess.run(
+                  [sys.executable, str(eos_cli), "gh", "sync-plan", "--epic", str(epic_dir), "--stdin", "--json"],
+                  input=json.dumps([issue_obj]),
+                  text=True,
+                  check=True,
+                  capture_output=True,
+              )
+              print(res.stdout)
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary_path:
+                  plan = json.loads(res.stdout)
+                  open_in_eos = plan.get("closed_in_gh_open_in_eos") or []
+                  lines = ["### EOS GitHub Bridge Sync Plan", ""]
+                  if open_in_eos:
+                      lines.append("Closed GitHub issue still has open EOS card(s):")
+                      for row in open_in_eos:
+                          lines.append(f"- `{row['card_id']}` (`{row['eos_status']}`) <- {row['html_url']}")
+                  else:
+                      lines.append("No open EOS cards remain for closed issue.")
+                  with open(summary_path, "a", encoding="utf-8") as fh:
+                      fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Commit and push imported EOS card
+        if: github.event.action == 'labeled'
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No EOS card changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- specs/ _eos/ || git add -A
+          git commit -m "eos(github-bridge): import linked GitHub issue"
+          git push
+
+  pr-summary:
+    name: Post or update EOS card verification summary on PR
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade pyyaml
+
+      - name: Format EOS PR verification summary and upsert comment
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import urllib.request
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          eos_cli = next(
+              (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+              None,
+          )
+          if eos_cli is None:
+              print("ERROR: Could not locate eos/epic.py or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          pr = json.loads(os.environ.get("GH_PR_JSON", "{}"))
+          pr_number = pr.get("number")
+          if not pr_number:
+              print("No PR number found; skipping.")
+              sys.exit(0)
+
+          search_blob = "\n".join([
+              str(pr.get("title") or ""),
+              str(pr.get("body") or ""),
+              str((pr.get("head") or {}).get("ref") or ""),
+          ])
+          referenced_ids = list(dict.fromkeys(re.findall(r"\b([A-Z][A-Z0-9]*-\d+)\b", search_blob)))
+          if not referenced_ids:
+              print("No EOS card IDs referenced in PR title, body, or branch; skipping comment.")
+              sys.exit(0)
+
+          epics = sorted(
+              p.parent.parent
+              for p in repo_root.rglob("_eos/EPIC.md")
+              if ".git" not in p.parts and "examples" not in p.parts
+          )
+          sections = []
+          marker = "<!-- eos-pr-summary -->"
+          for epic_dir in epics:
+              matched = [cid for cid in referenced_ids if (epic_dir / "_eos" / "work" / f"{cid}.md").is_file()]
+              if not matched:
+                  continue
+              res = subprocess.run(
+                  [
+                      sys.executable,
+                      str(eos_cli),
+                      "gh",
+                      "format-pr-comment",
+                      "--epic",
+                      str(epic_dir),
+                      "--cards",
+                      ",".join(matched),
+                  ],
+                  text=True,
+                  check=True,
+                  capture_output=True,
+              )
+              body_part = res.stdout.strip()
+              if body_part.startswith(marker):
+                  body_part = body_part[len(marker):].lstrip()
+              sections.append(body_part)
+
+          if not sections:
+              print("Referenced card IDs were not found in any epic; skipping comment.")
+              sys.exit(0)
+
+          comment_body = marker + "\n" + "\n\n---\n\n".join(sections) + "\n"
+          token = os.environ.get("GH_TOKEN", "").strip()
+          gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          if not token or not gh_repo:
+              print(comment_body)
+              sys.exit(0)
+
+          api_base = f"https://api.github.com/repos/{gh_repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "eos-github-bridge",
+          }
+          list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
+          existing_id = None
+          with urllib.request.urlopen(list_req, timeout=15) as resp:
+              comments = json.loads(resp.read().decode("utf-8"))
+              for c in comments:
+                  if marker in str(c.get("body") or ""):
+                      existing_id = c.get("id")
+                      break
+
+          payload_bytes = json.dumps({"body": comment_body}).encode("utf-8")
+          if existing_id is not None:
+              req = urllib.request.Request(
+                  f"{api_base}/issues/comments/{existing_id}",
+                  data=payload_bytes,
+                  headers={**headers, "Content-Type": "application/json"},
+                  method="PATCH",
+              )
+          else:
+              req = urllib.request.Request(
+                  f"{api_base}/issues/{pr_number}/comments",
+                  data=payload_bytes,
+                  headers={**headers, "Content-Type": "application/json"},
+                  method="POST",
+              )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print(f"Upserted EOS PR summary comment (HTTP {resp.status})")
+          PY

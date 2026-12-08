@@ -1,0 +1,258 @@
+# EOS Inbound Webhook Intake Workflow (Copy-Pasteable Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/eos-intake.yml
+#
+# Allows Zapier, IFTTT, Make, n8n, Stripe, Sentry, Typeform, or any HTTP client
+# to push work into your private or public EOS repository via GitHub
+# `repository_dispatch` (`event_type: eos-intake`) with ZERO open ports.
+#
+# Security & Concurrency Invariants:
+# - Serialized concurrency (`cancel-in-progress: false`) so concurrent intake
+#   dispatches never drop or race on `_eos/` updates.
+# - Least-privilege `permissions: { contents: write }`.
+# - `client_payload` is passed strictly via `env:` (`toJson(...)`), never via
+#   inline `github.event.client_payload.*` shell interpolation.
+# - All untrusted external text is sanitized and fenced inside
+#   `<untrusted_external_intake>...</untrusted_external_intake>`, and created
+#   cards carry `created_by: external-webhook` (never auto-approved in
+#   `multi_user` mode).
+name: EOS Inbound Intake
+
+on:
+  repository_dispatch:
+    types: [eos-intake]
+
+concurrency:
+  group: eos-intake-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  eos-intake:
+    name: Process inbound EOS intake dispatch
+    runs-on: ubuntu-latest
+    env:
+      EOS_INTAKE_PAYLOAD: ${{ toJson(github.event.client_payload) }}
+      EOS_INTAKE_ACTOR: ${{ github.actor }}
+      EOS_INTAKE_REF: ${{ github.ref_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade pyyaml
+
+      - name: Sanitize payload and apply EOS intake mode (card | inbox | snapshot)
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          eos_cli = next(
+              (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+              None,
+          )
+          if eos_cli is None:
+              print("ERROR: Could not locate eos/epic.py or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          sys.path.insert(0, str(eos_cli.parent))
+          import eos_security  # noqa: E402
+          import epic as epic_mod  # noqa: E402
+
+          def sanitize_intake(value: object) -> str:
+              text = eos_security.sanitize_untrusted_text("" if value is None else str(value))
+              text = re.sub(
+                  r"<\s*/\s*(untrusted_external_intake)\b",
+                  r"<\/\1",
+                  text,
+                  flags=re.IGNORECASE,
+              )
+              return text
+
+          def fence_intake(source: str, actor: str, title: str, body: str) -> str:
+              safe_source = " ".join(sanitize_intake(source).splitlines()).strip() or "webhook"
+              safe_actor = " ".join(sanitize_intake(actor).splitlines()).strip() or "github-dispatch"
+              safe_title = " ".join(sanitize_intake(title).splitlines()).strip()
+              safe_body = sanitize_intake(body).strip()
+              inner_parts = [f"Source: {safe_source}", f"Actor: {safe_actor}"]
+              if safe_title:
+                  inner_parts.append(f"Title: {safe_title}")
+              if safe_body:
+                  inner_parts.extend(["", safe_body])
+              inner = "\n".join(inner_parts)
+              return (
+                  f'<untrusted_external_intake source="{safe_source}" actor="{safe_actor}">\n'
+                  f"{inner}\n"
+                  "</untrusted_external_intake>"
+              )
+
+          def resolve_epic_dir(requested: object) -> Path:
+              if requested:
+                  raw = str(requested).strip()
+                  cand = (repo_root / raw).resolve()
+                  if not cand.is_relative_to(repo_root):
+                      raise ValueError(f"Requested epic path escapes repo root: {raw!r}")
+                  if not (cand / "_eos" / "EPIC.md").is_file():
+                      raise ValueError(f"Requested epic does not contain _eos/EPIC.md: {raw!r}")
+                  return cand
+              epics = sorted(
+                  p.parent.parent
+                  for p in repo_root.rglob("_eos/EPIC.md")
+                  if ".git" not in p.parts and "examples" not in p.parts
+              )
+              if not epics:
+                  raise ValueError("No EOS epic found in repository")
+              return epics[0].resolve()
+
+          raw_payload = os.environ.get("EOS_INTAKE_PAYLOAD", "{}")
+          payload = json.loads(raw_payload) if raw_payload.strip() else {}
+          if not isinstance(payload, dict):
+              print("ERROR: client_payload must be a JSON object", file=sys.stderr)
+              sys.exit(1)
+
+          mode = str(payload.get("mode") or "card").strip().lower()
+          if mode not in ("card", "inbox", "snapshot"):
+              print(f"ERROR: Unsupported intake mode {mode!r} (expected card, inbox, or snapshot)", file=sys.stderr)
+              sys.exit(1)
+
+          epic_dir = resolve_epic_dir(payload.get("epic"))
+          source = str(payload.get("source") or "external-webhook").strip()
+          actor = os.environ.get("EOS_INTAKE_ACTOR", "external-webhook")
+
+          if mode == "card":
+              ep = epic_mod.load_epic(epic_dir)
+              raw_title = str(payload.get("title") or "").strip()
+              if not raw_title:
+                  print("ERROR: mode='card' requires a non-empty 'title'", file=sys.stderr)
+                  sys.exit(1)
+              clean_title = " ".join(sanitize_intake(raw_title).splitlines()).strip()
+              raw_body = payload.get("body") or payload.get("summary") or payload.get("scope") or ""
+              req_stage = str(payload.get("stage") or "S1").strip().upper()
+              req_kind = str(payload.get("kind") or ("bug" if req_stage == "BUG" else "task")).strip().lower()
+              req_sev = str(payload.get("severity") or "").strip().upper() or None
+              raw_refs = payload.get("external_refs") or ([payload["external_ref"]] if payload.get("external_ref") else [])
+              ext_refs = [
+                  " ".join(sanitize_intake(r).splitlines()).strip()
+                  for r in (raw_refs if isinstance(raw_refs, list) else [raw_refs])
+                  if str(r or "").strip()
+              ]
+              raw_tags = payload.get("tags") or []
+              tags = ["external-intake"] + [
+                  " ".join(sanitize_intake(t).splitlines()).strip()
+                  for t in (raw_tags if isinstance(raw_tags, list) else [raw_tags])
+                  if str(t or "").strip()
+              ]
+              fenced_scope = fence_intake(source, actor, raw_title, str(raw_body))
+
+              with epic_mod.epic_lock(ep):
+                  cards, _ = epic_mod.load_cards(ep)
+                  card_id = epic_mod._next_card_id_unlocked(ep, req_stage, cards=cards)
+                  created = epic_mod.new_card(
+                      ep,
+                      card_id,
+                      clean_title,
+                      req_stage,
+                      status="todo",
+                      kind=req_kind,
+                      severity=req_sev,
+                      tags=list(dict.fromkeys(tags)),
+                      external_refs=ext_refs,
+                      created_by="external-webhook",
+                      scope=fenced_scope,
+                      _locked=True,
+                      auto_approve_dangerous=False,
+                  )
+              print(f"Created intake card {ep.name}/{card_id} at {created}")
+
+          elif mode == "inbox":
+              raw_msg = payload.get("message") or payload.get("body") or payload.get("title") or ""
+              if not str(raw_msg).strip():
+                  print("ERROR: mode='inbox' requires a non-empty 'message'", file=sys.stderr)
+                  sys.exit(1)
+              fenced_msg = " ".join(fence_intake(source, actor, str(payload.get("title") or ""), str(raw_msg)).splitlines())
+              kind = re.sub(r"[^a-z0-9_-]+", "_", str(payload.get("kind") or "note").strip().lower()) or "note"
+              cmd = [
+                  sys.executable,
+                  str(eos_cli),
+                  "inbox",
+                  "add",
+                  "--epic",
+                  str(epic_dir),
+                  "--message",
+                  fenced_msg,
+                  "--kind",
+                  kind,
+                  "--author",
+                  "external-webhook",
+                  "--shared",
+              ]
+              if payload.get("card"):
+                  cmd.extend(["--card", str(payload["card"]).strip()])
+              subprocess.run(cmd, check=True)
+
+          elif mode == "snapshot":
+              snap_name = str(payload.get("name") or "").strip()
+              if not snap_name:
+                  print("ERROR: mode='snapshot' requires a non-empty 'name'", file=sys.stderr)
+                  sys.exit(1)
+              snap_data = payload.get("data") if "data" in payload else payload
+              if isinstance(snap_data, (dict, list)):
+                  fmt = str(payload.get("format") or "json").strip().lower()
+                  content = json.dumps(snap_data, indent=2, sort_keys=True)
+              else:
+                  fmt = str(payload.get("format") or "text").strip().lower()
+                  content = sanitize_intake(snap_data)
+              with tempfile.NamedTemporaryFile("w", suffix=".tmp", encoding="utf-8", delete=False) as tf:
+                  tf.write(content)
+                  tmp_path = tf.name
+              try:
+                  cmd = [
+                      sys.executable,
+                      str(eos_cli),
+                      "snapshot",
+                      snap_name,
+                      "--epic",
+                      str(epic_dir),
+                      "--from-file",
+                      tmp_path,
+                      "--format",
+                      fmt,
+                      "--source",
+                      " ".join(sanitize_intake(source).splitlines()).strip(),
+                      "--json",
+                  ]
+                  if payload.get("card"):
+                      cmd.extend(["--card", str(payload["card"]).strip()])
+                  subprocess.run(cmd, check=True)
+              finally:
+                  Path(tmp_path).unlink(missing_ok=True)
+          PY
+
+      - name: Commit and push intake changes
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes produced by intake dispatch; skipping commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- specs/ _eos/ || git add -A
+          git commit -m "eos(intake): record inbound repository_dispatch payload"
+          git push
