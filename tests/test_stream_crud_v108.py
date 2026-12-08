@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -86,7 +87,8 @@ def _dispatch(
 def _make_repo(tmp_path: Path, *, auto_discover_only: bool = False, multi_user: bool = False) -> tuple[Path, Path]:
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / ".git").mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    (repo / ".gitignore").write_text(".eos-local/\neos/eos_local_streams.yaml\n", encoding="utf-8")
     (repo / "eos").mkdir()
 
     ep1_dir = repo / "specs" / "EPIC_001_ALP"

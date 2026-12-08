@@ -9,9 +9,9 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **4** | **0** | **0** | **0** | **8** |
+| **Total** | **2** | **0** | **0** | **6** | **0** | **0** | **0** | **8** |
 
 ## Spec coverage
 
@@ -32,8 +32,8 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Dashboard UI Privacy Controls (Private Badges + Safe Move-to-Private) & Collapsible Dirty Worktree Diff Drawer with 14-Language i18n | todo | — | dashboard-ui | — | G2 | S1-01, S1-02 |
-| [S2-02](../work/S2-02.md) | Formal Verification (3 New Zero-Sorry Lean 4 Modules), AST Security Ratchets & Seeded Chaos Fuzz Suite | todo | — | formal-verification | — | G2 | S1-01, S1-02, S1-03, S1-04 |
+| [S2-01](../work/S2-01.md) | Dashboard UI Privacy Controls (Private Badges + Safe Move-to-Private) & Collapsible Dirty Worktree Diff Drawer with 14-Language i18n | done | — | dashboard-ui | — | G2 | S1-01, S1-02 |
+| [S2-02](../work/S2-02.md) | Formal Verification (3 New Zero-Sorry Lean 4 Modules), AST Security Ratchets & Seeded Chaos Fuzz Suite | done | — | formal-verification | — | G2 | S1-01, S1-02, S1-03, S1-04 |
 
 ### S3
 

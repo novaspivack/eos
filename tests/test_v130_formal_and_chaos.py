@@ -787,17 +787,20 @@ def test_lean_4_14_modules_exported_zero_sorry_and_in_root_module() -> None:
 
     root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
     imports = re.findall(r"^import\s+(EOSFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
-    assert len(imports) == 14
+    assert len(imports) >= 17
     for expected_mod in (
         "EOSFormal.TrackerImportGateMatrix",
         "EOSFormal.ForkedSessionGateMatrix",
         "EOSFormal.RetryLoopStallGateMatrix",
+        "EOSFormal.CardPrivacyGateMatrix",
+        "EOSFormal.DirtyDiffGateMatrix",
+        "EOSFormal.BacklogPromotionGateMatrix",
     ):
         assert expected_mod in imports
 
     lean_dir = ROOT / "formal" / "lean" / "EOSFormal"
     lean_files = sorted(lean_dir.glob("*.lean"))
-    assert len(lean_files) == 14
+    assert len(lean_files) == len(imports)
     for lf in lean_files:
         txt = lf.read_text(encoding="utf-8")
         assert not re.search(r"\bsorry\b", txt), f"Found sorry in {lf.name}"

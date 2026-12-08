@@ -602,3 +602,10 @@ def test_install_privacy_hooks_works_in_linked_git_worktree(tmp_path: Path) -> N
     assert res["ok"] is True
     assert Path(res["hooks_dir"]).resolve() == (repo / ".git" / "hooks").resolve()
     assert (repo / ".git" / "hooks" / "pre-commit").is_file()
+
+
+def test_rewrite_card_visibility_and_stream_quotes_special_stream_ids() -> None:
+    sample = "---\nid: S1-99\ntitle: Demo\nupdated: '2026-12-08'\n---\n\n# Body\n"
+    rewritten = eos_privacy._rewrite_card_visibility_and_stream(sample, stream_id="crm: private #1")
+    assert "visibility: private" in rewritten
+    assert 'stream: "crm: private #1"' in rewritten
