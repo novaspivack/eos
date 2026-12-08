@@ -1969,7 +1969,7 @@ def list_completed_presence(
 
 
 def _normalize_epic_token(epic: str | Path | None) -> str:
-    """Normalize an epic ID or directory path (e.g. ``specs/EPIC_016_I18``) to its epic ID."""
+    """Normalize an epic ID or directory path (e.g. ``specs/EPIC_001_APP``) to its epic ID."""
     raw = str(epic or "").strip().replace("\\", "/")
     if not raw:
         return ""

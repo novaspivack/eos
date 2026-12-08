@@ -6,7 +6,7 @@ Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **
 
 ### Added
 - **14-Language Dashboard UI Localization & Full RTL Support (`framework/site_assets/i18n/`, `framework/eos_site.py`, `framework/site_assets/index.html`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`, `framework/site_assets/eos-widget.js`):**
-  - Added `locales.json` and 14 complete UTF-8 translation catalogs (`en`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, `zh-TW`, `ar` [RTL], `ko`, `hi`, `it`, `nl`, `he` [RTL]) containing **1,522 keys each** with 100% `{placeholder}` parity, genuine `zh` vs. `zh-TW` regional distinction, and zero external CDNs or BiDi Trojan Source characters.
+  - Added `locales.json` and 14 complete UTF-8 translation catalogs (`en`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, `zh-TW`, `ar` [RTL], `ko`, `hi`, `it`, `nl`, `he` [RTL]) containing **1,525 keys each** with 100% `{placeholder}` parity, genuine `zh` vs. `zh-TW` regional distinction, and zero external CDNs or BiDi Trojan Source characters.
   - Added strictly allowlisted `GET /api/i18n/<locale>.json` delivery with `ETag` / `304` caching and path-traversal rejection in `eos_site.py`, `window.__EOS_I18N_META__` / `window.__EOS_I18N_EN__` boot injection in `site serve`, and full inline `window.__EOS_I18N_BUNDLES__` embedding in offline single-file `site build`.
   - Wired an early `<head>` locale boot script (`localStorage("eos-ui-locale")` + browser fallback), an always-available Settings Language Switcher (`#settingsBtn` / `#settingsLanguageSelect`) across `--writable`, read-only `site serve`, AND offline `site build`, full `[dir="rtl"]` layout rules with LTR isolation for technical IDs/code/paths, and localized chrome + RTL support inside `<eos-progress-map>` (`eos-widget.js`).
 - **Multi-Monitor Pop-Out & Dock-Back Tabs (`framework/site_assets/index.html`, `framework/site_assets/app.js`, `framework/site_assets/styles.css`):**
@@ -34,7 +34,7 @@ Ships **EOS v1.1.0** — localizes the entire Dashboard and embed widget into **
 - **Cross-Doc Synchronization (`README.md`, `QUICKSTART.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `docs/handbooks/`, `docs/INSTALLATION.md`, `docs/FAQ.md`):** Updated version references to `v1.1.0`, handbook counts (`20 -> 22`), Dashboard Tour, Metaswarms/Orchestrator links, CLI Cheat Sheet, and FAQ entries.
 
 ### Verification
-- Verified `tests/test_i18n_v110.py` (14-locale 1,522-key parity, `{placeholder}` checks, HTTP `/api/i18n/` ETag/404 security, offline `site build` bundles, Node runtime i18n/pop-out/widget tests, installer & global manifest checks), `tests/test_direct_swarm_messaging_v110.py` (`--to-epic`, `--wake-on-message`, pop-out sync, solo dedup, multiline `claim_epoch`), `tests/test_readme_and_quickstart.py`, `tests/test_board_v062.py`, and `scripts/check_eos_invariants.py`.
+- Verified `tests/test_i18n_v110.py` (14-locale 1,525-key parity, `{placeholder}` checks, HTTP `/api/i18n/` ETag/404 security, offline `site build` bundles, Node runtime i18n/pop-out/widget tests, installer & global manifest checks), `tests/test_direct_swarm_messaging_v110.py` (`--to-epic`, `--wake-on-message`, pop-out sync, solo dedup, multiline `claim_epoch`), `tests/test_readme_and_quickstart.py`, `tests/test_board_v062.py`, and `scripts/check_eos_invariants.py`.
 
 ## 1.0.11 — 2026-12-07
 

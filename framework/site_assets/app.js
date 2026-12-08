@@ -1872,7 +1872,7 @@
     if (s.startsWith("module:") || s.startsWith("mod-")) {
       const mName = s.startsWith("module:") ? s.slice("module:".length).trim() : s.slice("mod-".length).trim();
       if (!mName || !/^[a-zA-Z0-9_-]+$/.test(mName)) return null;
-      if (enabledMods.length && !enabledMods.includes(mName)) return null;
+      if (!enabledMods.includes(mName)) return null;
       return `mod-${mName}`;
     }
     if (_STANDARD_POPOUT_TABS.has(s)) {

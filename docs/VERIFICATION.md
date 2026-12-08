@@ -1,5 +1,18 @@
 # Verification
 
+## v1.1.0 verification (14-Language Dashboard Localization + Full RTL, Multi-Monitor Pop-Out Tabs, Direct-to-Live-Swarm Messaging, `board watch --wake-on-message`, Program Orchestrator & Autonomous Bot Fleet Handbooks, Agent Permissions & Solo Dedup)
+
+Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Node.js v24.12.0, Headless Chrome Playwright `1440×900 @2x`):
+
+- **Full test suite:** `691 passed, 1 skipped` (the 1 skipped test is the explicitly disabled core worktree integration).
+  - Adds `11` dedicated tests in `tests/test_i18n_v110.py` covering 14-locale `locales.json` metadata (`ar`/`he` RTL, 12 LTR), 100% sorted key + `{placeholder}` parity across all 14 `<code >.json` catalogs (`1,525` keys each, 0 missing/extra/empty), 100% `index.html` `data-i18n*` + `app.js` `t(...)` key coverage, `>= 90%` translation coverage per non-`en` locale + `94.5%` `zh` vs `zh-TW` distinction, zero BiDi Trojan Source chars / CDN URLs / machine-local paths, live HTTP `/api/i18n/<locale>.json` `200`/`ETag`/`304`/`404` traversal/allowlist security, offline `site build` inline `window.__EOS_I18N_BUNDLES__` safe `<\/` escaping, Node runtime execution (`__EOS_I18N_API__`, `setLocale`, always-on Settings switcher with `settings_api: false`, `__EOS_POPOUT_API__` allowlist + loop-safe `BroadcastChannel` dedup, zero-`innerHTML` 14-locale `eos-widget.js`), and `scripts/install.py` + `scripts/install_global.py` manifest SHA-256 packaging.
+  - Adds `15` dedicated tests in `tests/test_direct_swarm_messaging_v110.py` covering `board post --to-epic` / `--allow-offline` / `--json` (coordinator preference, single/multi-agent routing, path normalization, sender exclusion, fail-closed offline guidance), pure-stdlib `os.stat()`-gated `board watch --wake-on-message` (exit `12` `NEW_BOARD_MESSAGE` sync & async, self/acked filtering, `0` timeout, pause transition), multiline YAML `owns_paths:` `claim_epoch` insertion fix, solo Team Members deduplication across `eos_board.py` + `app.js`, Pop-Out & `BroadcastChannel` sync, and rules/handbooks/`AGENT_PERMISSIONS.md` coverage.
+- **Live Headless Chrome `1440×900 @2x` Visual QA:** Verified `11` live captures + offline `file://` static build across `en`, `de`, `ja`, `ar` (RTL Light & Dark), and `he` (RTL Light & Dark) covering Overview, Progress Map, Settings Language Switcher (`14` options), Kanban, Epics & Specs, EOS Chat drawer, Board & Swarms (`1 person(s) · solo`), and Multi-Monitor Pop-Out window (`?popout=kanban#kanban`, `body.eos-popout` slim header + `↙ Dock Back`) with **`0` console errors, `0` page errors, and `0px` horizontal overflow**; final verified captures packaged in gitignored `internal/screenshots/EPIC_016_I18_i18n_v110_deck.html`.
+- **Static AST, Lean export sync, cold verifier & strict CLI checks:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `framework/epic.py check-rules --strict`, `framework/epic.py stale --strict`, `framework/epic.py doctor --no-global --strict` (after upgrading `~/.eos/trusted/` to `v1.1.0`), `framework/epic.py validate --strict --epic examples/EPIC_001_DEM`, and cold independent `@cold-verifier` audit (`0 P0`, `0 P1`, `0 P2`) all passed.
+- **Untested limits:** Same platform boundaries as `v1.0.0` (disabled core worktree checkpoint adapter `worktree.enabled: false`, single-writer coordinated Markdown checkpoints, local POSIX `flock` requirement).
+
+---
+
 ## v1.0.11 verification (Anti-Fake-`done` Hardening: Anti-Laundering `done -> done`, Master-Locked `--skip-skeptic`, `epic.py verify` Receipts & `skeptic.require_evidence_files`)
 
 Verified 2026-12-07 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML):

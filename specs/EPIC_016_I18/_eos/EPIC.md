@@ -1,19 +1,19 @@
 ---
 id: EPIC_016_I18
 title: "EOS v1.1.0 — 14-Language Dashboard Localization (i18n + RTL) & Direct-to-Live-Swarm Messaging"
-status: active
+status: complete
 scope: "Localize the entire EOS Dashboard UI into 14 major languages with an always-available Settings language switcher and full RTL support (Arabic/Hebrew), plus ship the Direct-to-Live-Swarm Messaging rule and --to-epic routing as EOS v1.1.0."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-07"
 ---
 
 # EOS v1.1.0 — 14-Language Dashboard Localization (i18n + RTL) & Direct-to-Live-Swarm Messaging — Charter
 
-<!-- Front matter above is the EOS front-matter contract: `epic.py validate` checks it. status: active | complete | superseded | investigation-record. Keep `tracked_by` pointing at `_eos/STATE.md` (or card ids) while the epic has open work, so the work-tracking map never reports it as a dropped ball. Execution progress lives in the cards, not in `open_items`. -->
+<!-- Front matter above is the EOS front-matter contract: `epic.py validate` checks it. status: complete | complete | superseded | investigation-record. Keep `tracked_by` pointing at `_eos/STATE.md` (or card ids) while the epic has open work, so the work-tracking map never reports it as a dropped ball. Execution progress lives in the cards, not in `open_items`. -->
 
 ## Goal and north star
 
