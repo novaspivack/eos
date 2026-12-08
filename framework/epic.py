@@ -7630,6 +7630,30 @@ def _format_active_banners(
     return banners
 
 
+def _get_unread_coordinator_directives(epic: Epic) -> list[dict[str, Any]]:
+    """Fail-open fetch of unread coordinator/active-epic directives from ``.eos-board/``."""
+    try:
+        import eos_board as _eos_board
+
+        board_root = epic.repo_root or epic.root
+        return _eos_board.unread_coordinator_directives(board_root, epic_id=epic.name)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _format_unread_directive_banner_lines(epic: Epic) -> list[str]:
+    """Fail-open formatted banner lines for unread coordinator/active-epic directives."""
+    directives = _get_unread_coordinator_directives(epic)
+    if not directives:
+        return []
+    try:
+        import eos_board as _eos_board
+
+        return _eos_board.format_unread_directive_banner(directives)
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def build_brief(epic: Epic, card_id: str) -> str:
     cards, _ = load_cards(epic)
     if card_id not in cards:
@@ -8951,8 +8975,9 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
         except Exception:
             pass
     banners = _format_active_banners(epic)
-    if banners:
-        lines = [*banners, *lines]
+    dir_banners = _format_unread_directive_banner_lines(epic)
+    if banners or dir_banners:
+        lines = [*banners, *dir_banners, *lines]
     return rc, lines
 
 
@@ -9538,6 +9563,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_watch.add_argument("--timeout", type=float, default=None, help="timeout in seconds (default: 30 in pause mode, 300 with --wake-on-message)")
     bd_watch.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
     bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore messages/prompts at or before this message ID")
+    bd_watch.add_argument("--epic", default=None, help="optional epic ID or path to also wake on epic-targeted directives")
     bd_watch.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_watch.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_pause = bd_sub.add_parser("pause", help="activate emergency Metaswarm pause (blocks new claims/reservations and warns active swarms)")
@@ -9556,6 +9582,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_ack = bd_sub.add_parser("ack", help="mark board messages read for an agent")
     bd_ack.add_argument("--agent", required=True, help="agent identifier whose read cursor advances")
     bd_ack.add_argument("--up-to", dest="up_to_id", help="optional message ID (default: latest message)")
+    bd_ack.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_ack.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_res = bd_sub.add_parser("reserve", help="atomically reserve the next epic number, card ID, or not-yet-created path")
     bd_res_sub = bd_res.add_subparsers(dest="reserve_cmd", required=True)
@@ -10855,6 +10882,7 @@ def main(argv: list[str] | None = None) -> int:
                         poll_interval=args.interval,
                         since_msg_id=args.since_msg_id,
                         wake_on_message=bool(args.wake_on_message),
+                        epic=getattr(args, "epic", None),
                     )
                     if args.as_json:
                         print(json.dumps(watch_payload, indent=2))
@@ -10924,8 +10952,11 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
                 if args.board_cmd == "ack":
-                    state = _eos_board.ack_messages(b_repo, agent=args.agent, up_to_id=args.up_to_id)
-                    print(f"acknowledged board messages for {args.agent} up to {state['last_read_id'] or state['last_read_ts']}")
+                    state = _eos_board.ack_messages(b_repo, agent=args.agent, up_to=args.up_to_id)
+                    if getattr(args, "as_json", False):
+                        print(json.dumps({"agent": args.agent, **state}, indent=2))
+                    else:
+                        print(f"acknowledged board messages for {args.agent} up to {state['last_read_id'] or state['last_read_ts']}")
                     return 0
                 if args.board_cmd == "reserve":
                     auto_tool, _auto_sid = detect_agent_session()
@@ -11955,6 +11986,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(bline)
             except Exception:  # noqa: BLE001
                 pass
+            for dline in _format_unread_directive_banner_lines(epic):
+                print(dline)
             return 0
         if args.cmd == "snapshot":
             if args.from_file is not None:
@@ -11990,13 +12023,25 @@ def main(argv: list[str] | None = None) -> int:
                 receipt_name=args.receipt_out,
                 agent=args.agent,
             )
+            unread_dirs = _get_unread_coordinator_directives(epic)
             if args.as_json:
+                if unread_dirs:
+                    vres = dict(vres)
+                    vres["unread_directives"] = unread_dirs
                 print(json.dumps(vres, indent=2))
             else:
                 print(
                     f"verify {vres['card_id']}: {vres['status']} (exit {vres['exit_code']}, {vres['duration_s']}s) -> "
                     f"{vres['receipt_path']} [{vres['sha256'][:19]}]"
                 )
+                if unread_dirs:
+                    try:
+                        import eos_board as _eos_board
+
+                        for dline in _eos_board.format_unread_directive_banner(unread_dirs):
+                            print(dline)
+                    except Exception:  # noqa: BLE001
+                        pass
             return 0 if vres["exit_code"] == 0 else int(vres["exit_code"])
         if args.cmd == "release":
             path = release_card(
@@ -12021,6 +12066,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(pline)
             except Exception:  # noqa: BLE001
                 pass
+            for dline in _format_unread_directive_banner_lines(epic):
+                print(dline)
             return 0
         if args.cmd == "status":
             for banner in _format_active_banners(epic):

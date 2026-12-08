@@ -53,11 +53,14 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
   python3 eos/epic.py board presence
   python3 eos/epic.py board post --to-epic <EPIC_ID> --priority high --kind directive --message "<update>"
   ```
-- **Check and acknowledge unread directives:**
-  ```sh
-  python3 eos/epic.py board read --for coordinator --unread
-  python3 eos/epic.py board ack --agent coordinator
-  ```
+- **Automatic live directive push, background watch & race-free acknowledgement:**
+  - The Antigravity EOS plugin automatically checks `.eos-board/` on every turn via its `PreInvocation` hook (`hooks.json`), and `claim`, `release`, `verify`, and `checkpoint` automatically surface unread coordinator/active-epic directives.
+  - For non-hook IDEs or long unattended `/swarm` runs, arm a background watcher and acknowledge handled directives strictly up to the last read message ID (`--up-to <MSG-ID>`) so newer directives are never swallowed:
+    ```sh
+    python3 eos/epic.py board read --for coordinator --unread
+    python3 eos/epic.py board watch --agent coordinator --epic <EPIC_ID> --wake-on-message
+    python3 eos/epic.py board ack --agent coordinator --up-to <MSG-ID>
+    ```
 
 ## 4. Pre-Push Last-Minute Directives Check & Strict Gates
 

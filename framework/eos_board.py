@@ -3325,26 +3325,74 @@ def resume_board(
 
 def ack_messages(
     repo_root: Path | str,
-    *,
     agent: str,
+    *,
+    up_to: str | None = None,
     up_to_id: str | None = None,
     user: str | None = None,
     uid: str | None = None,
 ) -> dict[str, str]:
-    """Advance ``agent``/user's read cursor (keyed by immutable ``uid`` when known) to ``up_to_id`` or latest."""
+    """Advance ``agent``/user's read cursor (keyed by immutable ``uid`` when known) to ``up_to`` or latest.
+
+    When ``up_to`` (or ``up_to_id``) is specified:
+    - Raises ``ValueError`` if that message ID does not exist in active messages.
+    - Advances the cursor strictly up to that message ID and never moves backwards if the
+      stored cursor is already at or past it.
+    """
     clean_agent = str(agent or "").strip()
     if not clean_agent:
         raise ValueError("--agent is required to acknowledge board messages")
+    eff_up_to: str | None = None
+    if up_to is not None and up_to_id is not None:
+        s_up_to = str(up_to).strip()
+        s_up_to_id = str(up_to_id).strip()
+        if s_up_to != s_up_to_id:
+            raise ValueError("Cannot specify conflicting up_to and up_to_id arguments")
+        eff_up_to = s_up_to
+    elif up_to is not None:
+        eff_up_to = str(up_to).strip()
+    elif up_to_id is not None:
+        eff_up_to = str(up_to_id).strip()
+
     root = resolve_primary_repo_root(repo_root)
     with board_lock(root) as bdir:
         messages = _load_messages_unlocked(bdir)
         target: dict[str, Any] | None = None
-        if up_to_id:
-            target = next((m for m in messages if m.get("id") == up_to_id), None)
+        target_idx: int | None = None
+        if eff_up_to is not None:
+            if not eff_up_to:
+                raise ValueError("Message ID for --up-to must not be empty")
+            found = next(((i, m) for i, m in enumerate(messages) if m.get("id") == eff_up_to), None)
+            if found is None:
+                raise ValueError(f"Message ID {eff_up_to!r} not found in board messages")
+            target_idx, target = found
         elif messages:
+            target_idx = len(messages) - 1
             target = messages[-1]
+
         cursors = _load_cursors_unlocked(bdir)
         cursor_key, _, _ = _resolve_cursor_identity(bdir, root, agent=clean_agent, user=user, uid=uid)
+        existing = cursors.get(cursor_key) or cursors.get(clean_agent) or {}
+        existing_id = str(existing.get("last_read_id") or "").strip() or None
+        existing_ts = str(existing.get("last_read_ts") or "").strip() or None
+        existing_idx = (
+            next((i for i, m in enumerate(messages) if m.get("id") == existing_id), None)
+            if existing_id
+            else None
+        )
+        if target is not None and (existing_id or existing_ts):
+            if _is_msg_before_cursor(
+                target,
+                target_idx if target_idx is not None else -1,
+                cursor_ts=existing_ts,
+                cursor_id=existing_id,
+                cursor_idx=existing_idx,
+            ):
+                return {
+                    "last_read_id": existing_id or "",
+                    "last_read_ts": existing_ts or _utc_iso(),
+                }
+
         state = {
             "last_read_id": str(target.get("id") or "") if target else "",
             "last_read_ts": str(target.get("ts") or _utc_iso()) if target else _utc_iso(),
@@ -4414,6 +4462,110 @@ def _format_banner_message_lines(
     return out
 
 
+def _message_targets_coordinator_or_epic(
+    msg: dict[str, Any],
+    *,
+    epic_id: str | None = None,
+    alias_tokens: set[str] | None = None,
+) -> bool:
+    raw_to = str(msg.get("to") or "@all").strip()
+    if _is_broadcast_target(raw_to):
+        return True
+    norm_to = raw_to.lstrip("@").strip().casefold()
+    if norm_to == "coordinator" or (alias_tokens and norm_to in alias_tokens):
+        return True
+    mentioned = {tok.casefold() for tok in re.findall(r"@([a-zA-Z0-9_.:-]+)", raw_to)}
+    if "coordinator" in mentioned or "all" in mentioned:
+        return True
+    if alias_tokens and (mentioned & {t.casefold() for t in alias_tokens}):
+        return True
+    norm_epic = _normalize_epic_token(epic_id) if epic_id else ""
+    if norm_epic:
+        norm_epic_cf = norm_epic.casefold()
+        epic_tokens = {norm_epic_cf, f"epic:{norm_epic_cf}"}
+        if norm_to in epic_tokens or (mentioned & epic_tokens):
+            return True
+        msg_epic = _normalize_epic_token(msg.get("epic"))
+        if msg_epic and msg_epic.casefold() == norm_epic_cf:
+            return True
+    return False
+
+
+def unread_coordinator_directives(
+    repo_root: Path | str,
+    *,
+    epic_id: str | None = None,
+    limit: int = 5,
+    local_handle: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return unread directives or high/critical messages for ``coordinator`` or active ``epic_id``."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    if not _messages_path(bdir).is_file():
+        return []
+    messages = _load_messages_unlocked(bdir)
+    if not messages:
+        return []
+    cursors = _load_cursors_unlocked(bdir)
+    cursor_key, resolved_uid, alias_tokens = _resolve_cursor_identity(bdir, root, agent="coordinator")
+    cur = cursors.get(cursor_key) or cursors.get("coordinator") or {}
+    cursor_ts = cur.get("last_read_ts")
+    cursor_id = cur.get("last_read_id")
+    cursor_idx = next((i for i, m in enumerate(messages) if m.get("id") == cursor_id), None) if cursor_id else None
+
+    _, team_cfg, eff_local, protected_paths = _resolve_read_security_ctx(root, local_handle=local_handle)
+    out: list[dict[str, Any]] = []
+    for idx, msg in enumerate(messages):
+        kind = str(msg.get("kind") or "note").strip().lower()
+        prio = str(msg.get("priority") or "normal").strip().lower()
+        if kind != "directive" and prio not in ("high", "critical"):
+            continue
+        if _is_own_message(msg, for_agent="coordinator", resolved_uid=resolved_uid, alias_tokens=alias_tokens):
+            continue
+        if not _message_targets_coordinator_or_epic(msg, epic_id=epic_id, alias_tokens=alias_tokens):
+            continue
+        if _is_msg_before_cursor(
+            msg, idx, cursor_ts=cursor_ts, cursor_id=cursor_id, cursor_idx=cursor_idx
+        ):
+            continue
+        out.append(
+            _enrich_message_for_read(
+                msg,
+                team_cfg=team_cfg,
+                local_handle=eff_local,
+                protected_paths=protected_paths,
+                fence=True,
+            )
+        )
+    lim = max(1, int(limit))
+    return out[-lim:]
+
+
+def format_unread_directive_banner(directives: list[dict[str, Any]]) -> list[str]:
+    """Format an impossible-to-miss banner for unread coordinator/active-epic directives."""
+    if not directives:
+        return []
+    lines: list[str] = [f"⚠ UNREAD COORDINATOR/EPIC DIRECTIVES ({len(directives)}):"]
+    last_id = ""
+    for d in directives:
+        mid = str(d.get("id") or "").strip()
+        if mid:
+            last_id = mid
+        prio = str(d.get("priority") or "normal").strip().upper()
+        kind = str(d.get("kind") or "note").strip().lower()
+        sender = str(d.get("from_agent") or "unknown").strip()
+        target = str(d.get("to") or "@all").strip()
+        epic_val = str(d.get("epic") or "").strip()
+        epic_tag = f" epic={epic_val}" if epic_val else ""
+        msg_body = str(d.get("message") or "").strip()
+        lines.append(f"  - [{mid} {prio} {kind}{epic_tag}] {sender} -> {target}: {msg_body}")
+        for w in d.get("security_warnings") or []:
+            lines.append(f"    ! SECURITY WARNING: {w}")
+    if last_id:
+        lines.append(f"  Acknowledge once handled: epic.py board ack --agent coordinator --up-to {last_id}")
+    return lines
+
+
 def format_peer_banner(
     summary: dict[str, Any],
     *,
@@ -4518,6 +4670,7 @@ def _wake_message_matches(
     clean_agent: str,
     resolved_uid: str | None,
     alias_tokens: set[str],
+    epic_id: str | None = None,
 ) -> bool:
     if _is_own_message(msg, for_agent=clean_agent, resolved_uid=resolved_uid, alias_tokens=alias_tokens):
         return False
@@ -4530,9 +4683,20 @@ def _wake_message_matches(
     norm_to = raw_to.lstrip("@").lower()
     if norm_to == "owner":
         return True
-    mentioned = {tok.lower() for tok in re.findall(r"@([a-zA-Z0-9_-]+)", raw_to)}
+    mentioned = {tok.lower() for tok in re.findall(r"@([a-zA-Z0-9_.:-]+)", raw_to)}
     target_tokens = {clean_agent.lstrip("@").lower(), "all", "owner"} | alias_tokens
-    return bool(mentioned & target_tokens)
+    if bool(mentioned & target_tokens):
+        return True
+    norm_epic = _normalize_epic_token(epic_id) if epic_id else ""
+    if norm_epic:
+        norm_epic_cf = norm_epic.casefold()
+        epic_tokens = {norm_epic_cf, f"epic:{norm_epic_cf}"}
+        if norm_to.casefold() in epic_tokens or bool({m.casefold() for m in mentioned} & epic_tokens):
+            return True
+        msg_epic = _normalize_epic_token(msg.get("epic"))
+        if msg_epic and msg_epic.casefold() == norm_epic_cf:
+            return True
+    return False
 
 
 def _find_unread_for_wake(
@@ -4543,6 +4707,7 @@ def _find_unread_for_wake(
     msgs: list[dict[str, Any]],
     cursors: dict[str, dict[str, str]],
     since_msg_id: str | None = None,
+    epic_id: str | None = None,
 ) -> list[dict[str, Any]]:
     cursor_key, resolved_uid, alias_tokens = _resolve_cursor_identity(bdir, root, agent=clean_agent)
     cur = cursors.get(cursor_key) or cursors.get(clean_agent) or {}
@@ -4561,7 +4726,11 @@ def _find_unread_for_wake(
         ):
             continue
         if not _wake_message_matches(
-            msg, clean_agent=clean_agent, resolved_uid=resolved_uid, alias_tokens=alias_tokens
+            msg,
+            clean_agent=clean_agent,
+            resolved_uid=resolved_uid,
+            alias_tokens=alias_tokens,
+            epic_id=epic_id,
         ):
             continue
         unread.append(
@@ -4584,6 +4753,7 @@ def _watch_board_wake_on_message(
     eff_timeout: float,
     eff_poll: float,
     since_msg_id: str | None = None,
+    epic_id: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
@@ -4621,6 +4791,7 @@ def _watch_board_wake_on_message(
         msgs=messages,
         cursors=cursors,
         since_msg_id=since_msg_id,
+        epic_id=epic_id,
     )
     if unread:
         return _wake_payload(unread, ctrl)
@@ -4660,6 +4831,7 @@ def _watch_board_wake_on_message(
                 msgs=messages,
                 cursors=cursors,
                 since_msg_id=since_msg_id,
+                epic_id=epic_id,
             )
             if unread:
                 return _wake_payload(unread, ctrl)
@@ -4708,6 +4880,7 @@ def watch_board(
     poll_interval: float = 2.0,
     since_msg_id: str | None = None,
     wake_on_message: bool = False,
+    epic: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Stat-gated reactive pause or unread-message watch loop (zero subprocesses inside polling loop).
 
@@ -4717,7 +4890,7 @@ def watch_board(
     - ``11`` (``STILL_PAUSED_TIMEOUT``): ``timeout_seconds`` elapsed while still paused.
 
     Exit codes (``wake_on_message=True``):
-    - ``12`` (``NEW_BOARD_MESSAGE``): one or more unread messages matching ``agent`` / ``@all`` / ``@owner`` exist.
+    - ``12`` (``NEW_BOARD_MESSAGE``): one or more unread messages matching ``agent`` / ``@all`` / ``@owner`` (or ``epic``) exist.
     - ``0`` (``TIMEOUT``): ``timeout_seconds`` elapsed with no matching unread messages.
     - ``11`` (``STILL_PAUSED_TIMEOUT``): ``control.paused`` transitioned from ``False`` to ``True`` mid-watch.
     """
@@ -4737,6 +4910,7 @@ def watch_board(
             eff_timeout=eff_timeout,
             eff_poll=eff_poll,
             since_msg_id=since_msg_id,
+            epic_id=epic,
         )
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
