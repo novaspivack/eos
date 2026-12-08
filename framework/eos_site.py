@@ -88,12 +88,32 @@ def _has_symlink_component(path: Path, *, stop_at: Path) -> bool:
     return False
 
 
-def _is_forbidden_doc_path(rel_parts: tuple[str, ...]) -> bool:
-    for part in rel_parts:
+def _is_forbidden_doc_path(rel_parts: tuple[str, ...], *, allow_private_stream_md: bool = False) -> bool:
+    if not rel_parts:
+        return True
+    for idx, part in enumerate(rel_parts):
         low = part.lower()
-        if part in _DOC_FORBIDDEN_DIRS:
+        if part == ".eos-local":
+            # Only allow reading Markdown docs inside local private streams (`.eos-local/streams/.../*.md`
+            # or `.eos-local/private/.../*.md`) when exclude_private is False; always forbid identity.json,
+            # webhooks.yaml, privacy_policy.yaml, reclaim-diffs/, etc.
+            if (
+                allow_private_stream_md
+                and idx == 0
+                and len(rel_parts) >= 3
+                and rel_parts[1] in ("streams", "private")
+                and rel_parts[-1].lower().endswith(".md")
+            ):
+                continue
             return True
-        if low == ".env" or low.startswith(".env.") or low == "eos_local_streams.yaml":
+        if part in _DOC_FORBIDDEN_DIRS or part == "reclaim-diffs":
+            return True
+        if (
+            low == ".env"
+            or low.startswith(".env.")
+            or low in ("eos_local_streams.yaml", "privacy_policy.yaml", "webhooks.yaml", "identity.json")
+            or low.endswith((".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"))
+        ):
             return True
     return False
 
@@ -3146,7 +3166,7 @@ def create_live_server(
                     rel_parts = resolved_doc.relative_to(ctx.repo_root).parts
                 except ValueError:
                     rel_parts = ()
-                if _is_forbidden_doc_path(rel_parts):
+                if _is_forbidden_doc_path(rel_parts, allow_private_stream_md=not ctx.exclude_private):
                     self._send_json(
                         403,
                         {"error": "forbidden_path", "message": "Access to internal or sensitive path refused."},
@@ -3163,23 +3183,28 @@ def create_live_server(
                         for st_entry in scfg.get("streams") or []:
                             if not isinstance(st_entry, dict) or not st_entry.get("private"):
                                 continue
-                            raw_sp = str(st_entry.get("path") or "").strip()
-                            if not raw_sp:
-                                continue
-                            priv_p = Path(raw_sp).expanduser()
-                            if not priv_p.is_absolute():
-                                priv_p = ctx.repo_root / priv_p
-                            try:
-                                priv_res = priv_p.resolve()
-                            except OSError:
-                                continue
-                            if resolved_doc == priv_res or resolved_doc.is_relative_to(priv_res):
-                                self._send_json(
-                                    403,
-                                    {"error": "forbidden_path", "message": "Access to private stream document refused."},
-                                    head_only=head_only,
-                                )
-                                return
+                            raw_paths: list[str] = []
+                            single_sp = str(st_entry.get("path") or "").strip()
+                            if single_sp:
+                                raw_paths.append(single_sp)
+                            multi_sp = st_entry.get("paths")
+                            if isinstance(multi_sp, list):
+                                raw_paths.extend(str(x).strip() for x in multi_sp if str(x or "").strip())
+                            for raw_sp in raw_paths:
+                                priv_p = Path(raw_sp).expanduser()
+                                if not priv_p.is_absolute():
+                                    priv_p = ctx.repo_root / priv_p
+                                try:
+                                    priv_res = priv_p.resolve()
+                                except OSError:
+                                    continue
+                                if resolved_doc == priv_res or resolved_doc.is_relative_to(priv_res):
+                                    self._send_json(
+                                        403,
+                                        {"error": "forbidden_path", "message": "Access to private stream document refused."},
+                                        head_only=head_only,
+                                    )
+                                    return
                     except Exception:
                         pass
                 if not resolved_doc.is_file():

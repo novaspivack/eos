@@ -1693,7 +1693,17 @@ button.kpi-card:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 8px;
+}
+
+.kanban-col-privacy-row {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .kanban-col-title {
@@ -5448,10 +5458,23 @@ pre,
 .move-private-confirm-row {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 10px;
   font-size: 12.5px;
+  line-height: 1.45;
   color: var(--text-primary);
+  text-align: start;
   cursor: pointer;
+}
+
+.move-private-confirm-row input[type="checkbox"] {
+  width: 16px;
+  min-width: 16px;
+  max-width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 2px 0 0 0;
+  padding: 0;
 }
 
 .dirty-diff-panel {
@@ -5460,13 +5483,17 @@ pre,
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .dirty-diff-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 10px;
   padding: 10px 14px;
   cursor: pointer;
   user-select: none;
@@ -5474,6 +5501,12 @@ pre,
   font-size: 13px;
   font-weight: 700;
   list-style: none;
+}
+
+.dirty-diff-summary .pill {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
 }
 
 .dirty-diff-summary::-webkit-details-marker {
@@ -5519,6 +5552,17 @@ pre,
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dirty-diff-wt-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .dirty-diff-banner {
@@ -5757,9 +5801,29 @@ pre,
 
 [dir="rtl"] .dirty-diff-code,
 [dir="rtl"] .dirty-diff-cmd-code,
-[dir="rtl"] .dirty-diff-file-path {
+[dir="rtl"] .dirty-diff-file-path,
+[dir="rtl"] .dirty-diff-wt-pill {
   direction: ltr;
   unicode-bidi: isolate;
   text-align: left;
+}
+
+@media (max-width: 560px) {
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+  .topbar,
+  .main-content,
+  .epics-layout,
+  .inspector-panel {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .dirty-diff-cmd-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 

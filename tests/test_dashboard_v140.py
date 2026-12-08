@@ -13,6 +13,7 @@ import site
 import subprocess
 import sys
 import threading
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -515,6 +516,28 @@ def test_privacy_streams_and_move_to_private_security_gates(tmp_path: Path) -> N
         card_txt = dest_card.read_text(encoding="utf-8")
         assert "visibility: private" in card_txt
         assert "stream: crm-private" in card_txt
+
+        # Verify GET /api/doc reads Markdown card inside .eos-local/streams/ when exclude_private=False,
+        # while still returning 403 for internal .eos-local secrets/snapshots!
+        rel_dest = dest_card.relative_to(repo).as_posix()
+        st_doc_ok, data_doc_ok = _dispatch(srv, "GET", f"/api/doc?path={urllib.parse.quote(rel_dest)}")
+        assert st_doc_ok == 200 and data_doc_ok["ok"] is True
+        assert "visibility: private" in data_doc_ok["markdown"]
+
+        (repo / ".eos-local" / "identity.json").write_text('{"uid":"u1"}\n', encoding="utf-8")
+        (repo / ".eos-local" / "reclaim-diffs").mkdir(parents=True, exist_ok=True)
+        (repo / ".eos-local" / "reclaim-diffs" / "snap.json").write_text('{"secret":"no"}\n', encoding="utf-8")
+        for forbidden_rel in (".eos-local/identity.json", ".eos-local/reclaim-diffs/snap.json", "eos/eos_local_streams.yaml"):
+            st_forb, data_forb = _dispatch(srv, "GET", f"/api/doc?path={urllib.parse.quote(forbidden_rel)}")
+            assert st_forb == 403 and data_forb["error"] == "forbidden_path"
+
+        # Verify exclude_private=True still denies private stream Markdown via /api/doc
+        srv_ex = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=False, exclude_private=True, epic_mod=epic_mod)
+        try:
+            st_doc_ex, data_doc_ex = _dispatch(srv_ex, "GET", f"/api/doc?path={urllib.parse.quote(rel_dest)}")
+            assert st_doc_ex == 403 and data_doc_ex["error"] == "forbidden_path"
+        finally:
+            srv_ex.server_close()
 
         # Refusal on in-place move (already in destination stream)
         st_inp, data_inp = _dispatch(

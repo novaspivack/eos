@@ -2575,8 +2575,9 @@
       chips.appendChild(_makeDirtyDiffEl("span", "pill pill-deferred", t("inspector.dirty_diff_source_snapshot")));
     }
     if (data.worktree) {
-      const wtPill = _makeDirtyDiffEl("span", "pill pill-mono");
+      const wtPill = _makeDirtyDiffEl("span", "pill pill-mono dirty-diff-wt-pill");
       wtPill.setAttribute("dir", "ltr");
+      wtPill.title = String(data.worktree);
       wtPill.textContent = `${t("inspector.dirty_diff_worktree_label")}: ${String(data.worktree)}`;
       chips.appendChild(wtPill);
     }
@@ -2786,7 +2787,7 @@
     ];
     if (it.priority != null) badges.push(`<span class="pill pill-prio">P${esc(it.priority)}</span>`);
     if (it.is_bug) badges.push(bugBadgesHtml(it));
-    if (it.hold) badges.push(`<span class="pill pill-held">${esc(t("status.held"))}</span>`);
+    if (it.hold && it.effective_status !== "held") badges.push(`<span class="pill pill-held">${esc(t("status.held"))}</span>`);
     if (it.epic_id) badges.push(`<span class="pill pill-mono">${esc(it.epic_id)}</span>`);
     if (it.item_kind === "card") badges.push(renderPrivacyBadgeHtml(Boolean(it.private), { short: false }));
     else if (it.private) badges.push(renderPrivacyBadgeHtml(true, { short: false }));
@@ -3390,7 +3391,9 @@
             }
             await _applyControlResponse(data, it.epic_id);
             state.activeInspectorForm = null;
-            showToast(t("privacy.move_success", { card: it.id, stream: targetStreamId }), "ok");
+            if (!(data && data.message)) {
+              showToast(t("privacy.move_success", { card: it.id, stream: targetStreamId }), "ok");
+            }
             const newUid = (data && data.result && data.result.uid) || "";
             if (newUid && itemByUid(newUid)) {
               openItemInspector(newUid);
@@ -11523,8 +11526,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   const widthAttr = savedWidth ? ` style="width:${Math.round(savedWidth)}px"` : "";
                   return `<div class="kanban-col" data-kcol-key="${esc(col.key)}" data-kcol-virtual="${col.isVirtual ? "1" : "0"}"${widthAttr}>
             <div class="kanban-col-header" draggable="true" data-kcol-drag="${esc(col.key)}" style="--col-color:${esc(col.color)}" title="${esc(t("kanban.drag_col_title"))}">
-              <span class="kanban-col-title">${esc(col.title)}</span>
-              ${state.kanbanMode === "stream" && col.stream ? renderPrivacyBadgeHtml(Boolean(col.stream.private), { short: true }) : ""}
+              <span class="kanban-col-title" title="${esc(col.title)}">${esc(col.title)}</span>
               <span class="pill">${col.items.length}</span>
               <span class="toolbar-group k-col-hdr-actions">
                 <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="${esc(t("kanban.move_left_title"))}" aria-label="${esc(t("kanban.move_left_aria", { title: col.title }))}">←</button>
@@ -11536,6 +11538,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 }
                 <button type="button" class="k-col-icon-btn" data-kcol-hide="${esc(col.key)}" title="${esc(t("kanban.hide_col_title", { title: col.title }))}" aria-label="${esc(t("kanban.hide_col_title", { title: col.title }))}">✕</button>
               </span>
+              ${state.kanbanMode === "stream" && col.stream ? `<div class="kanban-col-privacy-row">${renderPrivacyBadgeHtml(Boolean(col.stream.private), { short: true })}</div>` : ""}
             </div>
             <div class="kanban-col-body" data-virtual-col="${col.isVirtual ? "1" : "0"}">
               ${
