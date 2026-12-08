@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 8aa5f4613c70018b58023cef40fc2ba171003a3043798533074ad98e847e557d -->
+<!-- eos-i18n-source-sha256: 2b5beea0b4aa1522b9564a1e918bc0690c38a452576b559bf082217b08010ff8 -->
 
-# Início rápido do EOS (2 minutos — `v1.2.1`)
+# Início rápido do EOS (2 minutos — `v1.3.0`)
 
 🌐 **Idiomas:** [English](../../QUICKSTART.md) · [简体中文](QUICKSTART.zh-CN.md) · [日本語](QUICKSTART.ja.md) · [한국어](QUICKSTART.ko.md) · [Español](QUICKSTART.es.md) · **Português** · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
 
@@ -57,7 +57,7 @@ Toda instalação copia o **runtime completo do EOS** (`eos/`), regras de agente
 | :--- | :--- | :--- |
 | Instalação simples (`--destination <repo>`) | Runtime completo do EOS, regras, modelos, blueprints e Painel (sem cartões de exemplo) | Repositórios existentes ou equipes prontas para criar épicos reais |
 | Instalação inicial (`--with-starter`) | Runtime completo do EOS + um épico de integração de exemplo com 4 cartões (`specs/EPIC_000_EOS`) e `specs/EOS_HOME.md` inicial | Exploração pela primeira vez ou repositórios sandbox recém-criados |
-| Módulos de domínio (`--with-module <name>`) | Módulos opt-in repetíveis: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory` | Fluxos especializados de pesquisa, sincronização de GitHub Issues/PRs, provas, releases ou CRM |
+| Módulos de domínio (`--with-module <name>`) | Módulos opt-in repetíveis: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Fluxos especializados de pesquisa, sincronização de GitHub Issues/PRs, conjuntos de trabalho do Jira/Linear/Trello/Notion/CRM, provas, releases ou operações |
 | CLI Global Confiável (`scripts/install_global.py`) | `~/.eos/trusted/` somente leitura + lançador `~/.eos/bin/eos` | Modo Portfólio Multi-Repositório e verificação zero-trust de repositórios externos |
 | Pacote de Plugin de IDE (`scripts/install_plugin.py`) | Plugin do Antigravity (`~/.gemini/config/plugins/eos/`) ou snippets do Claude/Cursor/Codex (`--target all --upgrade` atualiza IDEs instaladas) | MCP em 1 comando (`cos`), skill de fluxo de trabalho do EOS sob demanda e regra-ponteiro enxuta |
 
@@ -273,9 +273,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | Perfil MCP | Quantidade de ferramentas | Capacidades e limites de segurança |
 | :--- | :--- | :--- |
-| **`readonly`** | `13` ferramentas | Status, fila pronta, leitura de cartões, busca, snapshot do quadro, checagens de confiança/uso, ticks de regras/sentinelas/orquestrador e `eos_ops_due` com PII ocultada. |
-| **`cos`** *(padrão)* | `26` ferramentas | Adiciona cartões/bugs/comentários, diretivas da Caixa do Proprietário, publicações no Quadro, Pausa/Retomada, sentinelas, adjudicação de conflitos, QA Skeptic e checkpoints. |
-| **`full`** | `28` ferramentas | Adiciona `eos_claim` e `eos_release`; escapes de segurança restritos a humanos nunca aparecem via MCP em nenhum perfil. |
+| **`readonly`** | `14` ferramentas | Status, fila pronta, leitura de cartões, busca, snapshot do quadro, checagens de confiança/uso, ticks de regras/sentinelas/orquestrador, status de webhook e `eos_ops_due` com PII ocultada. |
+| **`cos`** *(padrão)* | `27` ferramentas | Adiciona cartões/bugs/comentários, diretivas da Caixa do Proprietário, publicações no Quadro, Pausa/Retomada, sentinelas, adjudicação de conflitos, QA Skeptic e checkpoints. |
+| **`full`** | `29` ferramentas | Adiciona `eos_claim` e `eos_release`; escapes de segurança restritos a humanos nunca aparecem via MCP em nenhum perfil. |
 
 - **Alertas em tempo real:** Clique em **`🔔 Alerts`** no cabeçalho do Painel para notificações na área de trabalho do navegador em novas decisões, sentinelas, pausas e conclusões de 100% de épico. Combine relays de chat do OpenClaw (Telegram, WhatsApp, Slack, Discord) ou resumos agendados por e-mail com `cos_daily_briefing` e `eos_ops_due`.
 
@@ -298,7 +298,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md), explore os [22 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo o [Manual de Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
+**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md), explore os [26 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo o [Manual de Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) e o [Manual de Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
 
 [↑ Voltar ao topo](#índice)
 
@@ -450,6 +450,8 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
