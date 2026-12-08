@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 8aa5f4613c70018b58023cef40fc2ba171003a3043798533074ad98e847e557d -->
-# EOS 快速开始（2 分钟上手 — `v1.2.1`）
+<!-- eos-i18n-source-sha256: 2b5beea0b4aa1522b9564a1e918bc0690c38a452576b559bf082217b08010ff8 -->
+# EOS 快速开始（2 分钟上手 — `v1.3.0`）
 
 🌐 **语言:** [English](../../QUICKSTART.md) · **简体中文** · [日本語](QUICKSTART.ja.md) · [한국어](QUICKSTART.ko.md) · [Español](QUICKSTART.es.md) · [Português](QUICKSTART.pt-BR.md) · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
 
@@ -56,7 +56,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | :--- | :--- | :--- |
 | 标准安装（`--destination <repo>`） | 完整 EOS 运行时、规则、模板、蓝图与仪表盘（不含示例卡片） | 已有仓库或准备搭建真实 Epic 的团队 |
 | 入门安装（`--with-starter`） | 完整 EOS 运行时 + 包含 4 张卡片的新手示例 Epic（`specs/EPIC_000_EOS`）与起始 `specs/EOS_HOME.md` | 首次探索或全新的沙盒仓库 |
-| 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory` | 科研实验、GitHub Issues/PR 同步、形式化证明、发布或 CRM 工作流 |
+| 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM 工作集、形式化证明、发布或运维工作流 |
 | 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.eos/trusted/` + `~/.eos/bin/eos` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
 | IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`）、按需加载 EOS 工作流技能与精简指引规则 |
 
@@ -272,9 +272,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `13` 个工具 | 状态查看、就绪队列、卡片读取、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询，以及已脱敏 PII 的 `eos_ops_due`。 |
-| **`cos`** *(默认)* | `26` 个工具 | 在只读基础上增加卡片/缺陷/评论、负责人收件箱指令、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
-| **`full`** | `28` 个工具 | 增加 `eos_claim` 与 `eos_release`；任何配置文件中均绝不通过 MCP 暴露仅限人类的安全逃生通道。 |
+| **`readonly`** | `14` 个工具 | 状态查看、就绪队列、卡片读取、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态，以及已脱敏 PII 的 `eos_ops_due`。 |
+| **`cos`** *(默认)* | `27` 个工具 | 在只读基础上增加卡片/缺陷/评论、负责人收件箱指令、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `29` 个工具 | 增加 `eos_claim` 与 `eos_release`；任何配置文件中均绝不通过 MCP 暴露仅限人类的安全逃生通道。 |
 
 - **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `eos_ops_due` 配合使用。
 
@@ -297,7 +297,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [22 本操作手册](../../docs/handbooks/README.md)（包括[自主 Bot 舰队与公司运营手册](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
+**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [26 本操作手册](../../docs/handbooks/README.md)（包括[追踪器与 CRM 桥接手册](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)与[自主 Bot 舰队与公司运营手册](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
 
 [↑ 返回顶部](#目录)
 
@@ -449,6 +449,8 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP

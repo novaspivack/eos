@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 8aa5f4613c70018b58023cef40fc2ba171003a3043798533074ad98e847e557d -->
-# EOS 빠른 시작 (2분 — `v1.2.1`)
+<!-- eos-i18n-source-sha256: 2b5beea0b4aa1522b9564a1e918bc0690c38a452576b559bf082217b08010ff8 -->
+# EOS 빠른 시작 (2분 — `v1.3.0`)
 
 🌐 **언어:** [English](../../QUICKSTART.md) · [简体中文](QUICKSTART.zh-CN.md) · [日本語](QUICKSTART.ja.md) · **한국어** · [Español](QUICKSTART.es.md) · [Português](QUICKSTART.pt-BR.md) · [Deutsch](QUICKSTART.de.md) · [Français](QUICKSTART.fr.md)
 
@@ -56,7 +56,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | :--- | :--- | :--- |
 | 일반 설치 (`--destination <repo>`) | 전체 EOS 런타임, 규칙, 템플릿, 블루프린트 및 대시보드 (샘플 카드 없음) | 기존 저장소 또는 실제 에픽을 스캐폴딩할 준비가 된 팀 |
 | 스타터 설치 (`--with-starter`) | 전체 EOS 런타임 + 4개 카드 샘플 온보딩 에픽(`specs/EPIC_000_EOS`) 및 스타터 `specs/EOS_HOME.md` | 첫 탐색 또는 완전히 새로운 샌드박스 저장소 |
-| 도메인 모듈 (`--with-module <name>`) | 반복 지정 가능한 선택 모듈: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory` | 특화된 연구, GitHub Issues/PR 동기화, 증명, 릴리스 또는 CRM 워크플로 |
+| 도메인 모듈 (`--with-module <name>`) | 반복 지정 가능한 선택 모듈: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | 특화된 연구, GitHub Issues/PR 동기화, Jira/Linear/Trello/Notion/CRM 작업 세트, 증명, 릴리스 또는 운영 워크플로 |
 | 전역 신뢰 CLI (`scripts/install_global.py`) | 읽기 전용 `~/.eos/trusted/` + `~/.eos/bin/eos` 런처 | 멀티 저장소 포트폴리오 모드 및 외부 저장소 제로 트러스트 검증 |
 | IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/eos/`) 또는 Claude/Cursor/Codex 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos`), 온디맨드 EOS 워크플로 스킬 및 경량 포인터 규칙 |
 
@@ -272,9 +272,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 프로필 | 도구 수 | 역량 및 안전 경계 |
 | :--- | :--- | :--- |
-| **`readonly`** | `13`개 도구 | 상태, 준비 대기열, 카드 읽기, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱 및 PII가 마스킹된 `eos_ops_due`. |
-| **`cos`** *(기본값)* | `26`개 도구 | 카드/버그/코멘트, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
-| **`full`** | `28`개 도구 | `eos_claim` 및 `eos_release` 추가; 사람 전용 보안 예외는 어떤 프로필에서도 MCP로 노출되지 않습니다. |
+| **`readonly`** | `14`개 도구 | 상태, 준비 대기열, 카드 읽기, 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태 및 PII가 마스킹된 `eos_ops_due`. |
+| **`cos`** *(기본값)* | `27`개 도구 | 카드/버그/코멘트, 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
+| **`full`** | `29`개 도구 | `eos_claim` 및 `eos_release` 추가; 사람 전용 보안 예외는 어떤 프로필에서도 MCP로 노출되지 않습니다. |
 
 - **실시간 알림:** 대시보드 헤더에서 **`🔔 알림` (`🔔 Alerts`)**을 클릭하면 새 결정 사항, 센티널, 일시정지 및 100% 에픽 완료 시 브라우저 데스크톱 알림을 받을 수 있습니다. OpenClaw 채팅 릴레이(Telegram, WhatsApp, Slack, Discord) 또는 예약된 이메일 다이제스트를 `cos_daily_briefing` 및 `eos_ops_due`와 연동해 보세요.
 
@@ -297,7 +297,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**다음 단계:** [FAQ](../../docs/FAQ.md)를 살펴보거나, [22개 운영 핸드북](../../docs/handbooks/README.md)([자율 봇 플릿 및 기업 운영 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
+**다음 단계:** [FAQ](../../docs/FAQ.md)를 살펴보거나, [26개 운영 핸드북](../../docs/handbooks/README.md)([트래커 및 CRM 브리지 핸드북](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) 및 [자율 봇 플릿 및 기업 운영 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
 
 [↑ 맨 위로](#목차)
 
@@ -449,6 +449,8 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
 python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
