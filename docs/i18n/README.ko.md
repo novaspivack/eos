@@ -1,0 +1,797 @@
+<!-- eos-i18n-source: README.md -->
+<!-- eos-i18n-source-sha256: 60b434f4af3269b189dd3b118c14d8248074189c51eea880576b7cc6a36ffa9a -->
+# EOS — Epic Operating System
+
+[![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/novaspivack/eos)](https://github.com/novaspivack/eos/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](../../LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
+
+**AI 코딩 에이전트와 사람을 위한 Git 네이티브 운영체제.**  
+*데이터베이스나 벤더 종속 없이, 실질적인 기계적 안전장치를 통해 컨텍스트 부패(context rot), 에이전트 기억 상실, 멀티 에이전트 간 작업 덮어쓰기를 끝내세요.*  
+[빠른 시작](QUICKSTART.ko.md) · [**CLI 치트 시트**](#cli-치트-시트) · [**FAQ (40문 40답)**](../../docs/FAQ.md) · [**핸드북 (25개 가이드)**](../../docs/handbooks/README.md) · [에이전트 권한](../../docs/AGENT_PERMISSIONS.md) · [용어집](../../docs/VOCABULARY.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md)
+
+🌐 **언어:** [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Português](README.pt-BR.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+
+> [!NOTE]
+> 이 문서는 영문 [README.md](../../README.md)를 기준으로 번역된 한국어 안내서입니다. 원어민 및 한국어 사용자의 번역 개선 PR을 환영합니다.
+
+*EOS에 스타를 누르거나 포크하셨나요? 새 버전이 출시될 때 알림을 받으려면 **Watch -> Custom -> Releases**를 클릭하거나 [Releases Atom 피드](https://github.com/novaspivack/eos/releases.atom)를 구독하세요.*
+
+![EOS — Epic Operating System](../../docs/images/eos-cover.png)
+
+> [!NOTE]
+> **`v1.2.1` 및 `v1.2.0` 주요 새 기능**
+> - **다국어 프론트 도어 문서 및 멀티 IDE 플러그인 업데이터 ([`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)):** 상단 1줄 언어 바를 통해 `README.md`와 `QUICKSTART.md`를 **8개 언어**(영어 및 **简体中文, 日本語, 한국어, Español, Português, Deutsch, Français**)로 읽을 수 있으며(CI에서 자동 SHA-256 소스 동기화 검사 적용), Antigravity, Claude Code, Cursor, Codex 전반의 **멀티 IDE 플러그인 구버전 감지(`DOC-10`)**와 1-명령 업그레이드(`scripts/install_plugin.py --target all --upgrade` 또는 `scripts/install_global.py --upgrade --upgrade-plugins`)를 제공합니다.
+> - **범용 서명 아웃바운드 웹훅 및 포트 개방 없는 인바운드 수집 ([`v1.2.0`](../../CHANGELOG.md#120--2026-12-08)):** 로컬 전용 SSRF 강화 HTTPS 웹훅(`epic.py notify`)과 GitHub `repository_dispatch` 수집을 통해 노트북 포트를 열거나 서드파티 의존성을 추가하지 않고도 EOS를 **Zapier, IFTTT, n8n, Make, Slack, Discord, PagerDuty, Linear, Jira** 및 **양방향 모바일 승인 릴레이**에 연결합니다([웹훅 및 자동화 브리지 핸드북](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)).
+> - **공식 EOS Antigravity 플러그인 및 멀티 IDE 번들 ([`v1.2.0`](../../CHANGELOG.md#120--2026-12-08)):** 기존 설정을 덮어쓰지 않는 단 하나의 명령(`scripts/install_plugin.py`)으로 **Antigravity, Claude Code, Cursor (Grok Build), Codex**에 번들 MCP 서버, 온디맨드 워크플로 스킬, 경량 규칙을 설치합니다([IDE 플러그인 및 GitHub 브리지 핸드북](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+> - **GitHub Issues 및 PR 양방향 브리지 모듈 ([`v1.2.0`](../../CHANGELOG.md#120--2026-12-08)):** `--with-module github_bridge`로 활성화하면 레이블이 지정된 GitHub Issue를 EOS 카드와 멱등하게 동기화하고, SHA-256 근거 해시 및 `epic.py verify` 영수증에 기반한 PR 검증 요약 코멘트를 게시합니다([IDE 플러그인 및 GitHub 브리지 핸드북](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+> - **OpenResearch (`orx`) 및 과학 스웜 연동 + 신규 Lean 4 증명 모듈 2종 ([`v1.2.0`](../../CHANGELOG.md#120--2026-12-08)):** MCP 및 `epic.py snapshot` 근거 고정을 통해 EOS를 `alphaXiv/OpenResearch`와 연동합니다([OpenResearch 및 과학 스웜 핸드북](../../docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)). 이제 **11개 Lean 4 정형 증명 모듈(`86`개 `sorry` 없는 정리)**, `DOC-09` 웹훅 시크릿 검사, 기본 포트폴리오 저장소 폴더명 자동 표시를 지원합니다.
+>
+> **최근 주요 하이라이트:**
+> - **14개 언어 대시보드 현지화, RTL, 멀티 모니터 창 분리 탭, 실행 중인 스웜 직접 메시징 및 봇 플릿 핸드북 ([`v1.1.0`](../../CHANGELOG.md#110--2026-12-07)):** 대시보드와 임베드 위젯을 14개 언어(완전한 아랍어/히브리어 RTL 지원 포함)로 전환하고, 임의의 탭을 보조 모니터로 분리해 실시간 동기화하며, `board post --to-epic`과 토큰 소모 없는 `board watch --wake-on-message`로 실행 중인 스웜을 지휘하고 안전한 터미널 허용 목록을 구성하세요([에이전트 권한](../../docs/AGENT_PERMISSIONS.md) · [봇 플릿 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
+> - **위변조 방지 "Done" 강화, SHA-256 근거 고정 및 명령 실행 영수증 ([`v1.0.9`](../../CHANGELOG.md#109--2026-12-07)–[`v1.0.11`](../../CHANGELOG.md#1011--2026-12-07)):** `done` 시 자동 SHA-256 콘텐츠 고정, 해시 세탁 방지, 마스터 정책 `--skip-skeptic` 잠금, **`epic.py verify`** 영수증, **`epic.py snapshot`** 외부 입력 고정, `DOC-08` 미병합 워크트리 감지를 제공합니다.
+> - **현재 상태 중심 대시보드, 칸반 스트림, 멀티 저장소 포트폴리오, 카드별 예산 및 조합형 모듈 ([`v1.0.0`](../../CHANGELOG.md#100--2026-12-06)–[`v1.0.8`](../../CHANGELOG.md#108--2026-12-07)):** 실시간 `Recent Epic` 자동 추적, 사용자 지정 칸반 스트림, 플로팅 EOS 채팅, 1-프롬프트 **[GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)**, 6탭 UI, Subway/Grid/Gantt 진행도 맵, 6개 선택적 도메인 모듈, TLA+/Lean 4 정형 검증을 지원합니다.
+>
+> 전체 기술 세부 사항, CLI 플래그 및 릴리스 이력: **[CHANGELOG.md](../../CHANGELOG.md)** · **[최신 릴리스](https://github.com/novaspivack/eos/releases/latest)**
+
+---
+
+## 목차
+
+1. [왜 EOS가 필요한가](#왜-eos가-필요한가)
+2. [빠른 시작 (2분)](#빠른-시작-2분)
+3. [핵심 용어 및 운영 모델](#핵심-용어-및-운영-모델)
+4. [메타스웜, 멀티 IDE 및 멀티 유저 보안](#메타스웜-멀티-ide-및-멀티-유저-보안)
+5. [네이티브 MCP 서버, 마스터 오케스트레이터 및 알림 브리지](#네이티브-mcp-서버-마스터-오케스트레이터-및-알림-브리지)
+6. [대시보드 둘러보기 및 라이브 인터랙티브 쇼케이스](#대시보드-둘러보기-및-라이브-인터랙티브-쇼케이스)
+7. [정형 검증 및 엔지니어링 안전장치](#정형-검증-및-엔지니어링-안전장치)
+8. [에이전트 지침, 운영 규칙 및 대시보드 채팅](#에이전트-지침-운영-규칙-및-대시보드-채팅)
+9. [조합형 선택 모듈 및 순수 YAML 블루프린트](#조합형-선택-모듈-및-순수-yaml-블루프린트)
+10. [CLI 치트 시트](#cli-치트-시트)
+11. [문서 및 예제](#문서-및-예제)
+12. [운영 경계](#운영-경계)
+13. [EOS의 탄생 배경](#eos의-탄생-배경)
+14. [기여, 보안 및 멀티 에이전트 크레딧](#기여-보안-및-멀티-에이전트-크레딧)
+15. [라이선스](#라이선스)
+
+---
+
+## 왜 EOS가 필요한가
+
+AI 코딩 에이전트(**Antigravity, Claude Code, Codex, Grok Build (구 Cursor)** 또는 멀티 에이전트 스웜)로 실제 소프트웨어 프로젝트나 연구 프로젝트를 진행하다 보면 누구나 곧 같은 장벽에 부딪힙니다:
+
+- **컨텍스트 부패 및 세션 기억 상실:** 대화가 길어져 압축(compaction)되거나 초기화되면, 에이전트는 아키텍처 결정, 미해결 버그, 또는 어제 세웠던 제약 조건의 이유를 잊어버립니다.
+- **상태 불일치(Status drift):** 계획은 한 마크다운 파일에, 체크박스는 다른 파일에, 채팅 요약은 또 다른 곳에 흩어져 결국 무엇이 실제로 완료되었고 차단되었으며 다음에 무엇을 안전하게 작업할 수 있는지 아무도 모르게 됩니다.
+- **검증 없는 "완료(done)" 선언:** 이후 코드가 변경되었거나 테스트를 다시 실행하지 않았는데도 에이전트가 작업을 완료로 표시합니다.
+- **멀티 에이전트 및 사람 간 충돌:** 스웜 워커가 작업을 수정하는 도중에 사람이 우선순위를 바꾸거나 작업을 편집하거나, 병렬 에이전트들이 같은 파일을 덮어씁니다.
+- **고립된 채팅과 단절된 스웜:** 하나의 코딩 앱 안에서도 — 혹은 서로 다른 도구와 팀원의 머신 사이에서도 — 개별 채팅과 스웜이 서로 대화하거나, 파일 소유권을 협상하거나, 충돌 없이 깔끔하게 일시정지할 수 있는 기본 수단이 없습니다.
+- **무거운 외부 도구 비용:** 외부 PM 도구, 클라우드 데이터베이스, SaaS 동기화 데몬은 오프라인 워크플로를 깨뜨리고 프로젝트 상태를 Git 바깥에 가둡니다.
+
+**EOS는 저장소 내부의 순수 Git 버전 관리 마크다운 및 YAML 파일을 엄격하고 자가 검증(self-verifying)하는 신경계로 전환하여 이 문제를 해결합니다.**
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 빠른 시작 (2분)
+
+> 전체 단계별 안내가 필요하신가요? **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 또는 **[설치 가이드](../../docs/INSTALLATION.md)**를 참고하세요.
+
+### 요구 사항
+
+- **Git (필수):** EOS는 Git 저장소 전용으로 설계되었습니다. Git은 결정 사항에 대한 불변 감사 추적, 롤백 안전성, 로컬/비공개 상태의 `.gitignore` 격리, 기기 간 협업을 제공합니다.
+- macOS 또는 Linux 환경의 **Python 3.10+** 및 `PyYAML`.
+
+### 방법 A: 코딩 에이전트를 통한 자동 설정 (권장 — 1-프롬프트)
+
+저장소의 격리된 사본에서 진행하는 **위험 부담 없는 드라이런(Dry Run)**부터 **신규** 또는 **기존** 저장소의 전체 설정까지 원하는 수준을 선택하세요. Git 저장소에서 **아무** 코딩 에이전트(**Antigravity, Claude Code, Codex, Grok Build (구 Cursor), Windsurf, Gemini CLI**)를 열고 아래 한 줄을 붙여넣으세요:
+
+- **먼저 내 저장소에서 EOS를 시험해 보고 싶다면? (100% 되돌릴 수 있는 드라이런)** — 저장소를 격리된 형제 폴더(`../<repo>-eos-trial`)로 복제한 뒤, 해당 체험 사본 내부에 완전한 `eos/` 런타임과 저장소 로컬 에이전트 규칙을 연결하고 *여러분의 실제 코드베이스*에서 라이브 대시보드를 실행합니다. **원본 저장소, `main` 브랜치 또는 전역 IDE 파일은 절대 건드리지 않습니다**(전체 플레이북: **[DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**):
+
+```markdown
+Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
+```
+
+- **저장소에 바로 설치할 준비가 되셨나요? (신규/기존 저장소 또는 업그레이드)** — EOS 문서를 읽고, 규칙 충돌(`check-rules` / `doctor`)을 사전 점검하며, 파일을 수정하기 전에 사용자 승인을 요청하고, 추가되는 에이전트 규칙을 되돌릴 수 있는 `<!-- eos:start --> ... <!-- eos:end -->` 마커 안에 감싸며(깔끔한 단일 커밋 설치), 모든 항목을 검증하고 대시보드 명령을 출력한 뒤 5가지 대화형 다음 단계 메뉴로 마무리합니다(전체 플레이북: **[GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)**):
+
+```markdown
+Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
+```
+
+> 내 저장소를 전혀 건드리지 않고 EOS를 살펴만 보고 싶다면 아래 **[이 체크아웃에서 EOS 바로 체험하기 (데모 프로젝트)](#이-체크아웃에서-eos-바로-체험하기-데모-프로젝트)**로 이동하세요.
+
+### 방법 B: 수동 설정 (단계별 CLI)
+
+#### 1. 프로젝트에 EOS 설치하기
+
+모든 설치는 기존 `AGENTS.md`를 덮어쓰거나 EOS 자체의 예제 또는 로드맵을 복사하지 않고 **전체 EOS 런타임**(`eos/`, 에이전트 규칙, 카드 템플릿, 블루프린트, 로컬 대시보드)만 복사합니다:
+
+```sh
+# 일반 설치 — 전체 EOS 런타임, 샘플 카드 없음 (기존 저장소에 권장)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+
+# 스타터 설치 — 4개 카드로 구성된 온보딩 예제 에픽(specs/EPIC_000_EOS + specs/EOS_HOME.md) 추가
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+
+# 선택적 도메인 모듈 (반복 지정 가능: experiments, github_bridge, lean, ops, releases, theory)
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+
+# 선택적 전역 신뢰 CLI (~/.eos/bin/eos) 및 IDE 플러그인 번들 (antigravity | claude | cursor | codex)
+python3 /path/to/eos/scripts/install_global.py
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+```
+
+EOS의 로컬 생성 파일들을 `.gitignore`에 추가하세요(또는 `python3 eos/epic.py doctor --fix-gitignore` 실행):
+
+```gitignore
+.eos-site/
+.eos-chat/
+.eos-board/
+.eos-local/
+**/.eos.lock
+eos/eos_local_streams.yaml
+```
+
+#### 2. 핵심 Day-1 워크플로 (설치 후)
+
+저수준 카드 명령을 일일이 손으로 입력할 필요가 없습니다. `eos/EOS_AGENT_RULES.md`가 도구(`AGENTS.md`, `CLAUDE.md`, 또는 `.cursor/rules/eos.mdc`)에 연결되면 코딩 에이전트가 자동으로 `claim`, `release`, `comment`, `validate`를 실행합니다:
+
+1. **기존 저장소 도입 또는 에이전트와 함께 새 프로젝트 계획:**
+   - **기존 코드베이스:** 코딩 에이전트에 **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md)**를 붙여넣으면 기존 PRD, 로드맵 및 코드를 읽고 기존 문서 이름을 바꾸지 않은 채 진행 중인 작업을 EOS 에픽으로 정리합니다([기존 저장소 도입 핸드북](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
+   - **새 프로젝트:** 코딩 에이전트에게 무엇을 만들고 있는지 설명하고 첫 번째 에픽, 스펙 및 작업 카드를 작성하도록 하세요. 설계 리스크가 큰 경우 **크루시블(Crucible)**(병렬 전문가 보안/아키텍처/UX 검토) 또는 EOS 내장 `hardened-epic` 블루프린트를 호출하세요([모범 사례 및 크루시블 핸드북](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
+2. **라이브 대시보드 열기:** 로컬 쓰기 가능 대시보드(또는 `scripts/install_global.py` 실행 후 `~/.eos/bin/eos`를 통한 멀티 저장소 포트폴리오 모드)를 실행하여 서브웨이 맵(Subway Map)을 확인하고, 드래그로 칸반 대기열의 우선순위를 조정하며, 열린 결정 사항을 승인하세요:
+
+```sh
+# 단일 저장소 대시보드 (루프백 127.0.0.1 전용)
+python3 eos/epic.py site serve --writable --port 8765
+
+# 멀티 저장소 포트폴리오 대시보드 (scripts/install_global.py 필요)
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+```
+
+3. **코딩 에이전트 또는 병렬 에이전트 시작:** 코딩 에이전트에게 — 또는 병렬 멀티 에이전트 작업(Claude Code / Codex / Cursor 서브에이전트, Antigravity `/swarm`, 또는 멀티 IDE 메타스웜 등)을 시작해 — `specs/EOS_HOME.md`에서 준비된 작업을 가져와 실행하도록 지시하세요. EOS가 원자적 카드 잠금, 선언된 파일 범위, 추가 전용(append-only) 결정, 해시 결합 근거 및 엄격한 검증을 배후에서 자동으로 처리합니다.
+
+> 에이전트가 내부적으로 실행하는 정확한 CLI 명령을 확인하거나 일시정지/재개 제어, 보안 스캔, 모듈 명령 등 파워 유저 기능을 직접 실행하고 싶다면 **[CLI 치트 시트](#cli-치트-시트)**로 이동하세요.
+
+### 이 체크아웃에서 EOS 바로 체험하기 (데모 프로젝트)
+
+자신의 저장소를 건드리기 전에 먼저 시험해 보고 싶다면, EOS 체크아웃 내부에서 직접 테스트 스위트를 실행하고 16개 에픽으로 구성된 합성 **데모 프로젝트(Demo Project)**를 탐색해 보세요:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+
+# 데모 프로젝트 점검 또는 인터랙티브 대시보드 실행 (루프백 127.0.0.1 전용)
+python3 framework/epic.py stale --strict --repo examples/showcase-demo
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+```
+
+### 안전한 업그레이드
+
+EOS는 저장소 설정, 사용자 지정 푸터, `AGENTS.md`를 보존하고, 활성 할당(claim)이 있는 상태에서의 안전하지 않은 업그레이드를 차단하며, 읽기 전용 **업그레이드 후 닥터(Post-Upgrade Doctor)**를 자동으로 실행해 설정 이탈(drift)을 표시합니다([설치 가이드](../../docs/INSTALLATION.md)):
+
+```sh
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+```
+
+### 워크플로 선택하기 (7가지 빠른 시작 런북)
+
+바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[22개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
+
+1. **단독 코딩 (Solo Coding):** 영속적인 스펙, 원자적 카드, 해시 결합 근거, 실시간 로컬 대시보드와 함께 단일 코딩 에이전트를 실행합니다([사용자 가이드](../../docs/USER_GUIDE.md)).
+2. **로컬 멀티 IDE 스웜 (Local Multi-IDE Swarm):** Antigravity `/swarm`, Claude Code, Codex, Cursor를 파일 충돌 없이 동일한 저장소에서 동시에 실행합니다([로컬 메타스웜 핸드북](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+3. **커뮤니티 팀 스웜 및 공개 포털 (Community Team Swarm & Public Portal):** 제로 트러스트 검증, 샌드박스 실행, 임베드 가능한 공개 진행률 위젯을 통해 팀원이나 외부 기여자를 초대합니다([커뮤니티 스웜 포털 핸드북](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)).
+4. **Lean 4 증명 스웜 (Lean 4 Proof Swarm):** 잠긴 정의 파일과 서로 겹치지 않는 리프(leaf) 증명 파일, 자동 공리(axiom) 검사를 바탕으로 정리 증명을 수행하는 병렬 에이전트들을 조율합니다([Lean 4 증명 스웜 핸드북](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
+5. **AutoResearch / 평가 래칫 (AutoResearch / Eval Ratchet):** 잠긴 평가 스크립트와 추가 전용 리더보드를 사용해 자율 벤치마크 또는 최적화 루프를 실행합니다([실험 및 AutoResearch 핸드북](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
+6. **마스터 오케스트레이터 / 비서실장 (Master Orchestrator / Chief of Staff):** 상시 실행 비서 에이전트(OpenClaw, Claude Desktop, Antigravity, Cursor, VS Code)를 네이티브 MCP로 연결하여 여러 저장소를 모니터링, 분류(triage) 및 지휘합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [마스터 오케스트레이터 핸드북](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+7. **데모 프로젝트 및 충돌 실험실 (Demo Project & Collision Lab):** 번들로 제공되는 16-에픽 **데모 프로젝트**를 탐색하거나 30초 만에 생성되는 일회성 **충돌 실험실(Collision Lab)**에서 실시간 멀티 IDE 조율을 스트레스 테스트하세요([데모 및 충돌 실험실 핸드북](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)).
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 핵심 용어 및 운영 모델
+
+EOS는 사람과 에이전트 모두가 공유하는 간결한 어휘 체계를 사용합니다(전체 사전 및 프롬프트 문구집은 **[docs/VOCABULARY.md](../../docs/VOCABULARY.md)** 참고):
+
+- **에픽 (Epic):** 고유한 헌장, 의존성 그래프, 추가 전용(append-only) 결정 로그를 갖춘 응집력 있는 이니셔티브, 기능 웨이브 또는 연구 트랙입니다.
+- **스펙 (Spec):** 설계의 진실(*무엇을* 구축하거나 검증할 것인가)입니다. 스펙은 깔끔하게 유지되며 실시간 상태 체크박스를 중복으로 기록하지 않습니다.
+- **카드 (Card):** 상태, 의존성, 활성 에이전트 잠금, 선언된 파일 범위, 이력, 코멘트, 해시 결합 근거 등 실시간 상태에 대한 단일 진실 공급원(Single Source of Truth)입니다.
+- **스트림 (Stream):** 대시보드에 표시되는 이름 있는 카드 레인입니다. 엔지니어링 에픽, 버그, 보류 아이디어, 관심 목록, 연구 노트 또는 gitignore 처리된 비공개 CRM/운영 트랙 등이 될 수 있습니다.
+- **스웜 (Swarm):** 한 머신의 한 채팅 안에서 실행되는 코디네이터와 그 서브에이전트들입니다.
+- **메타스웜 (Metaswarm):** 여러 채팅, 코딩 도구, 팀원의 노트북 또는 클라우드 워커 컨테이너에 걸쳐 실행되면서 하나의 공유 EOS 상태를 통해 조율되는 스웜들의 스웜입니다.
+- **"카드화 (Card it)":** 아이디어, 버그, 결정 또는 후속 조치를 채팅 기록에 잃어버리지 않도록 영구 카드로 전환하는 것입니다.
+- **명명된 엄격성 실천법 (Named Rigor Practices):** 필요에 따라 구조화된 워크플로를 호출합니다 — **크루시블(Crucibles)**(병렬 전문가 검토), **Cold-Eye & Align** 감사, **교차 경계 버그 헌트(Cross-Seam Bug Hunts)**, **아키텍처 하드닝(Architectural Hardening)**([모범 사례 핸드북](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
+
+### EOS가 다른 이유
+
+| 역량 | 중요한 이유 | 자세히 보기 |
+| :--- | :--- | :--- |
+| **데이터베이스 없음, 종속 없음** | 순수 Python 3.10+ 표준 라이브러리 + `PyYAML`만 사용합니다. 모든 것이 코드 바로 옆의 일반 Git 파일에 저장됩니다. | [아키텍처](../../docs/ARCHITECTURE.md) |
+| **모델 비종속, API 비용 없음** | 핵심 EOS는 LLM을 호출하거나 API 키를 요구하지 않습니다. 기존 코딩 에이전트가 EOS 파일 위에서 직접 동작합니다. | [FAQ](../../docs/FAQ.md) |
+| **실시간 멀티 IDE 및 크로스 디바이스 메타스웜** | 별도 채팅, 서로 다른 AI 도구, 팀원들의 머신이 클라우드 백엔드 없이 원자적 잠금, 파일 범위, Git 동기화 보드를 통해 실시간으로 조율합니다. | [로컬 메타스웜](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) |
+| **제로 트러스트 보안 및 참여자 샌드박싱** | 내 단독 저장소에서는 마찰이 전혀 없습니다. 다른 사람의 저장소에 참여할 때는 EOS가 숨겨진 함정을 스캔하고, 컨테이너 샌드박싱을 강제하며, 일일 컴퓨팅/토큰 지출 상한을 제한합니다. | [보안 모델](../../SECURITY.md) |
+| **네이티브 MCP 서버 및 마스터 오케스트레이터** | Claude Desktop, OpenClaw, Antigravity, Cursor, Codex 또는 VS Code를 하나 이상의 저장소를 총괄하는 Chief of Staff로 연결합니다 — 최소 권한 도구 프로필과 사람 전용 안전장치 탈출 차단 포함. | [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) |
+| **할당된 카드 불변성 및 크래시 안전성** | 활발히 할당(claim)된 카드는 작업 도중 잠겨 사람이나 병렬 에이전트가 진행 중인 작업을 덮어쓰지 못하게 하며, 원자적 파일 쓰기와 단일 잠금 동시성 안전성으로 보호됩니다. | [사용자 가이드](../../docs/USER_GUIDE.md) |
+| **시각적 대시보드 및 실시간 진행도 맵** | 인터랙티브 서브웨이 맵, 완료 그리드, 간트 타임라인, 칸반 보드, 지식 그래프, 규칙 건전성, 멀티 저장소 포트폴리오 전환기를 갖춘 CDN 없는 단일 파일 로컬 대시보드입니다. | [대시보드 둘러보기](#대시보드-둘러보기-및-라이브-인터랙티브-쇼케이스) |
+| **정형 검증된 안전장치** | 핵심 동시성 및 보안 규칙이 TLA+, Lean 4, 고속 AST 래칫, 멀티 프로세스 카오스 시뮬레이션으로 기계 검증됩니다 — 추가 런타임 의존성 없음. | [정형 검증](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) |
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 메타스웜, 멀티 IDE 및 멀티 유저 보안
+
+EOS는 일반 Git 파일로 존재하기 때문에 **Antigravity, Claude Code, Codex, Grok Build (구 Cursor)**를 동일한 저장소에서 동시에 실행할 수 있습니다 — 하나의 앱 내 별도 채팅, 한 노트북의 서로 다른 IDE, 또는 팀원의 머신과 클라우드 워커 노드 전반에 걸쳐서 말입니다.
+
+```sh
+# 1. 에픽 번호 또는 아직 생성되지 않은 파일 경로를 원자적으로 예약
+python eos/epic.py board reserve epic --agent antigravity-1 --role coordinator --note "Next telemetry epic"
+python eos/epic.py board reserve path src/telemetry/ring_buffer.py --agent antigravity-1 --note "Ring buffer"
+
+# 2. 선언된 파일 범위와 함께 카드를 원자적으로 할당(claim)
+python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/a.py --branch feat/s1-01
+python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/b.py --branch feat/s1-02
+
+# 3. 스레드형 메시지로 채팅 또는 IDE 간 조율
+python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-01 --message "Freeze OTLP v2.1 payload?"
+python eos/epic.py board post --from claude-code-1 --to @antigravity-1 --kind answer --reply-to MSG-... --message "Yes — frozen on feat/s1-02."
+python eos/epic.py board read --for antigravity-1 --unread --kind answer
+
+# 4. main 브랜치를 건드리지 않고 노트북 간 현재 상태 및 메시지 동기화
+python eos/epic.py board sync
+
+# 5. 완료 시 깔끔하게 할당 해제(release)
+python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+```
+
+### 병렬 조율이 안전하게 유지되는 방식
+
+- **조용한 단독 모드, 즉각적인 멀티 에이전트 인식:** 단일 에이전트 실행은 완전히 조용히 동작하며, 두 개 이상의 세션이나 스웜이 활성화되는 즉시 EOS가 실시간 접속 상태, 예약 및 스레드형 메시지를 자동으로 노출합니다([로컬 메타스웜 핸드북](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+- **강력한 파일 범위 보호:** 에이전트가 카드를 할당(claim)할 때 소유할 파일을 선언하므로, 병합 충돌이 발생하기 전에 겹치는 할당 요청이 사전에 거부됩니다.
+- **대기열 규율 및 구버전 잠금 펜싱:** 에이전트는 더 높은 우선순위 작업이나 승인된 소유자 지시사항을 건너뛰어 작업할 수 없으며, 밀려난 세션이 새로운 할당을 실수로 덮어쓸 수 없습니다.
+- **비상 일시정지 및 크래시 복구:** **일시정지(Pause)**를 한 번 누르면 재개할 때까지 채팅과 노트북 전반의 모든 활성 스웜이 정지합니다. 작업 도중 노트북이 절전 모드로 들어가거나 에이전트가 종료되면 EOS가 4가지 생존 신호(liveness signal)를 통해 멈춘 잠금을 감지하고 안전하게 회수합니다([인시던트 및 복구 런북](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md)).
+- **실행 중인 스웜 직접 지휘 및 프로그램 오케스트레이터:** 중간 지시사항을 에픽의 활성 스웜으로 직접 라우팅(`epic.py board post --to-epic`)하고, LLM 토큰 소모 없이 새 메시지 수신 시 감독자를 깨우며(`epic.py board watch --wake-on-message`), 선택적 대화형 프로그램 오케스트레이터를 통해 채팅과 대시보드 간 업데이트를 미러링합니다([프로그램 오케스트레이터 핸드북](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)).
+- **안전한 터미널 허용 목록 및 Grok Bot 접근:** Antigravity, Claude Code, Codex CLI, Cursor / Grok Build, Windsurf용으로 검증된 Allow/Deny 터미널 프리셋을 구성하거나 Grok Bot을 라이브 EOS 보드에 읽기 전용으로 연결하는 방법을 [에이전트 권한 가이드](../../docs/AGENT_PERMISSIONS.md)에서 확인하세요.
+- **30초 만에 체험해 보기:** [examples/collision-lab/README.md](../../examples/collision-lab/README.md)에서 일회성 멀티 IDE 스트레스 테스트 저장소를 즉시 띄워 보세요.
+
+### 멀티 유저 팀 및 로컬 주권
+
+- **내 머신의 제어권은 항상 나에게 있습니다:** 로컬 정책, 승인, 하드웨어 한도는 Git 바깥의 본인 디스크에 저장됩니다. 원격 팀원이나 동료 에이전트는 사용자의 로컬 안전 규칙을 절대 재정의할 수 없습니다([보안 모델](../../SECURITY.md)).
+- **프롬프트 인젝션 방어벽 및 명시적 카드 동의:** 동료가 작성한 카드와 메시지는 숨겨진 터미널/유니코드 트릭을 제거하고 신뢰할 수 없는 데이터로 명확히 격리(fence)되며, 멀티 유저 모드에서는 실행 전 로컬 승인을 필요로 합니다.
+- **사용자 제어 하드웨어 및 예산 상한:** 모든 기여자는 공유 메타스웜에 제공할 CPU, RAM, 디스크, GPU 또는 일일 토큰/달러 예산을 대시보드나 CLI에서 직접 결정합니다([멀티 유저 관리 핸드북](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)).
+- **서버리스 팀 거버넌스:** 중앙 서버 없이 역할, 10분 일회용 초대 링크, SSH 서명 사용자별 Git ref, 검토 대기열 및 멤버 권한 회수를 관리합니다.
+
+### 제로 트러스트 공급망 및 참여자 샌드박싱
+
+단독 저장소와 본인 저장소의 팀 리더는 추가 마찰 없이 실행됩니다. 외부 또는 공유 메타스웜에 참여할 때는 EOS가 호스트 머신, 시크릿 및 토큰 예산을 자동으로 보호합니다:
+
+```sh
+# 1. 공식 novaspivack/eos에서 저장소 외부 전역 신뢰 CLI를 한 번 설치
+python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+
+# 2. AI IDE로 열거나 메타스웜에 참여하기 전에 모든 외부 저장소를 먼저 검증
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# 3. 리더 초대를 통해 참여(보수적 상한 + 컨테이너 샌드박스 설정)하고 내부에서 안전하게 작업
+~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
+~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+
+# 4. 최근 24시간 기여 사용량 및 예산 확인
+~/.eos/bin/eos usage show --repo /path/to/external-repo
+```
+
+- **신뢰할 수 없는 저장소의 코드는 절대 실행하지 마세요:** 읽기 전용 전역 설치본의 `~/.eos/bin/eos`를 실행하면 저장소를 열기 전에 EOS가 매니페스트 해시를 검증하고 Git 훅, IDE 태스크, DevContainer, MCP 설정 및 규칙 파일에 숨겨진 함정이 없는지 스캔합니다([보안 모델](../../SECURITY.md)).
+- **참여자에게 기본 적용되는 컨테이너 샌드박싱:** 사람이 명시적으로 옵트아웃하지 않는 한, 협업자 작업은 강화되고 리소스가 제한된 Docker/DevContainer 샌드박스(Cursor Cloud Agents, Codex Cloud, GitHub Codespaces 및 클라우드 GPU 포드 자동 감지 지원) 내부에서 실행됩니다([클라우드 워커 및 샌드박스 핸드북](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [샌드박스 예제](../../examples/zero-trust-sandbox/README.md)).
+- **내장된 무임승차 방지 및 카드별 예산:** 카드별 예산과 함께 동시 에이전트 수, 카드 수, 토큰 및 달러 지출에 대한 최근 24시간 롤링 상한을 강제하여 공유 스웜이 예기치 않게 계정을 소진하지 않도록 합니다.
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 네이티브 MCP 서버, 마스터 오케스트레이터 및 알림 브리지
+
+EOS는 선택적 **메타스웜 마스터 오케스트레이터(Metaswarm Master Orchestrator)**와 결합된 **의존성 없는 Model Context Protocol (MCP) 서버**(`eos mcp serve`)를 기본 제공합니다. **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed** 또는 커스텀 프레임워크(**LangGraph**, **CrewAI**, **PydanticAI**) 등 MCP를 지원하는 모든 어시스턴트나 에이전트 허브를 Node나 서드파티 SDK 없이 하나 이상의 저장소를 총괄하는 **Chief of Staff (CoS)**로 연결할 수 있습니다.
+
+- **실시간 데스크톱, 웹훅 및 모바일 알림:** 대시보드 헤더에서 **`🔔 알림` (`🔔 Alerts`)**을 켜 브라우저 데스크톱 알림을 받거나, Zapier/IFTTT/n8n/Make/Slack/Discord/PagerDuty용 로컬 전용 서명 아웃바운드 웹훅(`epic.py notify`)을 구성하거나, OpenClaw의 Telegram/WhatsApp/Slack/Discord 릴레이를 EOS MCP와 연동해 양방향 모바일 승인을 사용하세요([웹훅 및 자동화 브리지 핸드북](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
+
+### 지원되는 MCP 클라이언트 및 오케스트레이터
+
+| 분류 | 호환 클라이언트 및 허브 | 설정 프리셋 / 대상 |
+| :--- | :--- | :--- |
+| **상시 실행 Chief of Staff 허브** | **OpenClaw** *(Telegram, WhatsApp, Slack, Discord 또는 웹 UI를 통해 24/7 EOS 지휘)* | `--client openclaw` → `~/.openclaw/openclaw.json` (`mcp.servers`) |
+| **데스크톱 비서 어시스턴트** | **Claude Desktop / Claude Cowork**, **Antigravity** *(운영 채팅 + `/schedule`)* | `--client claude` 또는 `--client antigravity` (`mcpServers`) |
+| **에이전트형 코딩 IDE 및 CLI** | **Claude Code**, **Grok Build (Cursor)**, **Windsurf**, **Cline**, **Zed**, **VS Code / GitHub Copilot**, **OpenAI Codex** | `--client claude\|cursor\|windsurf\|vscode` (VS Code는 `servers`; Codex는 `~/.codex/config.toml`의 `[mcp_servers.eos]`) |
+| **커스텀 에이전트 프레임워크** | **LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs**, 사내 오케스트레이터 | `--client generic` (표준 로컬 `stdio` JSON-RPC 2.0) |
+
+> [!TIP]
+> **멀티 저장소 Chief of Staff 제어 평면:** 동일한 클라이언트에 여러 개의 이름 있는 MCP 항목(예: `eos-app`, `eos-api`, `eos-research`)을 등록하면 하나의 비서 어시스턴트가 단일 채팅에서 전체 포트폴리오의 상태를 추적하고 버그를 등록하며 스웜을 조율할 수 있습니다.
+
+### Chief of Staff 및 마스터 오케스트레이터가 할 수 있는 일
+
+- **즉각적인 상황 파악:** 단일 호출로 여러 저장소의 실시간 에픽 진행률, 차단 요소, 활성 세션, 신뢰 상태 및 지출을 조회합니다.
+- **어떤 채팅에서든 "카드화(Card it)":** 원시 YAML을 만지지 않고 버그, 후속 조치, 아이디어 또는 새 작업 카드를 등록합니다.
+- **안전한 스웜 지휘:** 잠금을 훼손하지 않고 소유자 수신함 지시사항을 전달하고, 활성 코디네이터에게 메시지를 보내며, 전체 메타스웜을 일시정지/재개합니다.
+- **외부 루프 마스터 오케스트레이터:** 계층적 정책 상한, 항상 인간 소유자에게 종결되는 재귀적 에스컬레이션 트리, 자동 충돌 조정, 회의론자 QA(Skeptic QA) 감사를 위해 선택 적용(`solo`)하거나 자동 실행(`multi_user`)할 수 있습니다([메타스웜 마스터 오케스트레이터 핸드북](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+
+### 1-명령 클라이언트 설정
+
+```sh
+# 표준 mcpServers JSON (Claude Desktop, Antigravity, Claude Code, Cursor, Windsurf, generic)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+
+# OpenClaw (~/.openclaw/openclaw.json -> transport: "stdio"를 포함한 mcp.servers)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+
+# VS Code / GitHub Copilot (사용자 mcp.json -> type: "stdio"를 포함한 servers)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+```
+
+생성된 블록을 사용자 수준 MCP 클라이언트 설정에 붙여넣으세요:
+
+```json
+{
+  "mcpServers": {
+    "eos": {
+      "command": "~/.eos/bin/eos",
+      "args": ["--repo", "/path/to/repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
+    }
+  }
+}
+```
+
+### 최소 권한 프로필 및 안전 경계
+
+모든 MCP 도구 호출은 Lean 4로 검증된 프로필 게이트를 통과합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)):
+
+| 프로필 | 허용된 도구 계층 | 의도된 역할 |
+| :--- | :--- | :--- |
+| **`readonly`** | `read` (`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due`, `eos_notify_status`) | 상태 대시보드, 아침 브리핑, 웹훅 상태, 규칙/센티널/오케스트레이터 워치독 및 읽기 전용 감사 |
+| **`cos`** *(기본값)* | `read` + `cos_write` (`eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`) | Chief of Staff 오케스트레이션 — 작업 카드화, 수신함 지시, 보드 메시지, 일시정지/재개, 센티널, 충돌 조정 및 회의론자 QA |
+| **`full`** | `read` + `cos_write` + `execution_claim` (`eos_claim`, `eos_release`) | 인가된 워크스페이스 내 실행 에이전트 (모든 안전 및 할당량 게이트는 그대로 강제됨) |
+
+- **사용자 직접 등록 전용:** 항상 `~/.eos/bin/eos`를 가리키도록 개인 클라이언트 설정에 EOS MCP를 등록하세요. 신뢰할 수 없는 저장소의 `.mcp.json`을 자동으로 실행하지 마세요.
+- **사람 전용 보안 예외는 계속 차단됨:** 샌드박스 옵트아웃, 할당량 재정의, 위험 카드 승인 및 팀 추방 기능은 MCP를 통해 절대 노출되지 않으며, 모든 프롬프트 인젝션 방어벽과 할당 게이트는 엄격하게 유지됩니다.
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 대시보드 둘러보기 및 라이브 인터랙티브 쇼케이스
+
+*아래의 모든 스크린샷은 번들로 제공되는 합성 **데모 프로젝트(Demo Project)**(`examples/showcase-demo/` — 16개 에픽, 152개 카드, 38개 결정 사항, 947개 엣지에 걸친 353개 지식 그래프 노드)에서 촬영되었습니다. `examples/` 내 어떠한 파일도 여러분의 저장소로 복사되지 않습니다.*
+
+- **14개 언어 현지화 및 완전한 RTL:** 쓰기 가능, 읽기 전용 및 오프라인 정적 빌드 전반의 **설정(Settings)**에서 대시보드를 영어, 스페인어, 프랑스어, 독일어, 포르투갈어, 일본어, 중국어 간체/번체, 아랍어(RTL), 한국어, 힌디어, 이탈리아어, 네덜란드어, 히브리어(RTL)로 전환할 수 있습니다(현지화된 `<eos-progress-map>` 공개 임베드 위젯 포함).
+- **멀티 모니터 창 분리 및 다시 도킹 탭:** **모두 접기(Collapse All)** 옆의 **`↗ 창 분리` (`↗ Pop Out`)**를 클릭해 활성 탭(**모듈** 포함)을 별도의 슬림 창으로 띄우고, **`↙ 다시 도킹` (`↙ Dock Back`)** 및 테마, 언어, 카드/보드 업데이트에 대한 실시간 창 간 동기화를 활용하세요.
+
+단 한 줄의 명령으로 로컬에서 전체 인터랙티브 쇼케이스를 실행해 보세요(**[데모 프로젝트 및 충돌 실험실 핸드북](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)** 참고):
+
+```sh
+python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
+```
+
+*(인간 제어 평면, 드래그 우선순위 칸반, 실시간 카드 액션을 체험하려면 `--writable`을 추가하세요.)*
+
+### 개요 및 3모드 실시간 진행도 맵
+![EOS 대시보드 개요 — 다크 모드](../../docs/images/dashboard-overview.png)
+
+<details>
+<summary>라이트 모드 개요, 완료 그리드, 간트 타임라인, 1-클릭 임베드 대화상자 및 독립형 임베드 미리보기</summary>
+
+![EOS 대시보드 개요 — 라이트 모드](../../docs/images/dashboard-overview-light.png)
+![EOS 대시보드 진행도 맵 — 완료 그리드](../../docs/images/dashboard-progress-grid.png)
+![EOS 대시보드 진행도 맵 — 간트 타임라인](../../docs/images/dashboard-progress-gantt.png)
+![EOS 대시보드 1-클릭 임베드 대화상자](../../docs/images/dashboard-embed-dialog.png)
+![EOS 독립형 임베드 위젯](../../docs/images/dashboard-embed-standalone.png)
+
+</details>
+
+### 멀티 저장소 포트폴리오 전환기 및 동적 `모듈 ▾` (`Modules ▾`) 메뉴
+<details>
+<summary>멀티 저장소 포트폴리오 서랍 및 모듈 드롭다운 미리보기</summary>
+
+![EOS 대시보드 멀티 저장소 포트폴리오](../../docs/images/dashboard-portfolio.png)
+![EOS 대시보드 모듈 드롭다운](../../docs/images/dashboard-modules-dropdown.png)
+
+</details>
+
+### 칸반 보드 및 범용 카드 액션
+![EOS 대시보드 칸반](../../docs/images/dashboard-kanban.png)
+
+<details>
+<summary>범용 카드 상세 서랍 미리보기 (@agent 메시지, 보드에서 논의, 코멘트 및 강제 해제)</summary>
+
+![EOS 대시보드 카드 상세 서랍](../../docs/images/dashboard-card-actions.png)
+
+</details>
+
+### 에픽 및 스펙 리더
+![EOS 대시보드 에픽 및 스펙](../../docs/images/dashboard-epics.png)
+
+### 그래프 — 의존성 DAG
+![EOS 대시보드 의존성 그래프 — 최신 에픽](../../docs/images/dashboard-dag-latest.png)
+
+![EOS 대시보드 의존성 그래프 — 전체 에픽 클러스터 아틀라스](../../docs/images/dashboard-dag.png)
+
+### 그래프 — 지식 그래프 및 통합 검색 (353개 노드 · 947개 엣지)
+![EOS 대시보드 지식 그래프](../../docs/images/dashboard-knowledge.png)
+
+### 감사 및 규칙 — 결정 사항, 근거 감사 및 4계층 규칙 건전성
+![EOS 대시보드 결정 사항 및 감사 — 다크 모드](../../docs/images/dashboard-audit.png)
+
+<details>
+<summary>라이트 모드의 결정 사항 및 감사 미리보기</summary>
+
+![EOS 대시보드 결정 사항 및 감사 — 라이트 모드](../../docs/images/dashboard-audit-light.png)
+
+</details>
+
+### 연대기 타임라인
+![EOS 대시보드 연대기 타임라인](../../docs/images/dashboard-chronology.png)
+
+### 보드 및 스웜 — 실시간 접속 상태, 센티널, 마스터 오케스트레이터 및 수신함
+![EOS 대시보드 보드 및 스웜](../../docs/images/dashboard-board.png)
+
+### 인간 수신함 및 메시지 리더 트레이
+![EOS 대시보드 인간 수신함 리더 트레이](../../docs/images/dashboard-inbox-tray.png)
+
+### 팀 거버넌스, 공급망 신뢰 및 하드웨어/예산 상한
+**신원 및 팀 거버넌스(Identity & Team Governance)**에서 팀 리더는 10분 일회용 초대 링크를 발급하고, 참여자를 승인하며, 메시징 및 멈춤 회수 정책을 관리하고, 실시간 공급망 신뢰 상태를 점검할 수 있습니다. 또한 모든 협업자는 단 한 번의 클릭으로 자신의 로컬 CPU, RAM, GPU 및 일일/카드별 토큰·달러 예산을 제한할 수 있습니다([멀티 유저 관리 핸드북](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)).
+
+![EOS 대시보드 신원 및 팀 거버넌스](../../docs/images/dashboard-governance.png)
+
+<details>
+<summary>로컬 기기 용량 한도 및 기여 할당량 미리보기</summary>
+
+![EOS 대시보드 로컬 기기 용량](../../docs/images/dashboard-device-capacity.png)
+
+</details>
+
+### 설정 및 대시보드 채팅 모델
+EOS의 내장 `$0` 오프라인 로컬 모드를 사용하거나, 원시 API 키 대신 환경 변수 이름을 사용하여 Ollama, LM Studio(1-클릭 모델 감지 지원), OpenRouter, OpenAI, Anthropic 또는 Gemini를 연결하세요([사용자 가이드](../../docs/USER_GUIDE.md)).
+
+![EOS 대시보드 설정 및 모델 구성](../../docs/images/dashboard-settings.png)
+
+<details>
+<summary>제로 CDN 내보내기 메뉴 미리보기 (PNG 스크린샷, JSON, Markdown 및 PDF)</summary>
+
+![EOS 대시보드 내보내기 메뉴](../../docs/images/dashboard-export-menu.png)
+
+</details>
+
+<details>
+<summary>별도 안내 없는 실제 2-스웜 메타스웜 협상 사례 보기 (두 개의 Antigravity /swarm 채팅이 실시간으로 협업)</summary>
+
+어느 프롬프트에도 메시지 보드에 대한 언급 없이 두 개의 독립된 Antigravity `/swarm` 세션(`S4-01`과 `S4-02`)을 실행하자, 양측 모두 `AGENTS.md`를 통해 서로를 발견하고, 파일 범위를 잠갔으며, 5개의 스레드형 메시지를 주고받으며 공유 계약을 협상한 뒤 107/107 통합 테스트를 통과하고 순차적 커밋을 깔끔하게 완료했습니다:
+
+![EOS 보드에서의 실시간 2-스웜 메타스웜 협상](../../docs/images/metaswarm-live-negotiation.jpg)
+
+</details>
+
+### 즉시 실행 `⌘K` / `Ctrl+K` 명령 팔레트
+![EOS 대시보드 명령 팔레트](../../docs/images/dashboard-cmd-palette.png)
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 정형 검증 및 엔지니어링 안전장치
+
+**소비자 저장소에 설치된 `eos/` 사본은 엄격하게 무의존성(Python 3.10+ 표준 라이브러리 + `PyYAML`만 사용)을 유지합니다.** EOS 소스 저장소 내부에서는 모든 핵심 잠금, 동시성 프로토콜 및 보안 게이트가 CI의 4개 계층에서 기계적으로 검증됩니다([.github/workflows/formal.yml](../../.github/workflows/formal.yml) · [정형 검증 핸드북](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)):
+
+- **TLA+ 동시성 모델 (`formal/tla/`):** 4개의 철저한 TLC 모델이 교착 상태 없는 잠금, 할당 불변성, 일시정지/재개 인과적 지배성, 초대 철회, 교차 저장소 CSRF 격리를 검증하며, 각 모델은 검증기가 실제 버그를 잡아냄을 증명하는 의도적 결함 `_Buggy` 반례와 쌍을 이룹니다.
+- **Lean 4 결정 행렬 증명 (`formal/lean/`):** 라이브 Python 보안 및 권한 부여 테이블이 **86개의 공개 기계 검증 `decide` 정리**(`0 sorry`, `0 axiom`, Mathlib 없음)를 포함한 11개 Lean 4 모듈로 직접 자동 내보내기되며, 모든 PR에서 불일치(drift) 여부를 검사합니다.
+- **고속 정적 AST 및 보안 래칫 (`scripts/check_eos_invariants.py`):** 1초 미만의 검사를 통해 무의존성 순수성, 모듈 격리, 모든 HTTP `POST` 라우트의 CSRF/Host/읽기 전용 가드, SSRF 안전 웹훅 오프너, 오프라인 `github_bridge` 순수성, 제로 CDN/XSS 에셋 위생, PII/시크릿 커밋 차단을 강제합니다.
+- **카오스 퍼징 및 6-프로세스 메타스웜 시뮬레이터:** 결정론적 트레이스 퍼저, 웹훅 SSRF/HMAC 및 브리지 프롬프트 펜싱 퍼저, 브라우저 XSS/리듀서 퍼징, 6-프로세스 실시간 OS 경합 시뮬레이터(`623`회 동시 연산, 위반 `0`건), 50-에픽 / 1,500-카드 규모 벤치마크를 실행합니다.
+
+<details>
+<summary>상세 정형 증명 및 벤치마크 목록 보기 (TLA+ 상태 수, 11개 Lean 4 모듈 전체 및 규모 벤치마크 결과)</summary>
+
+| 계층 | 범위 및 증명 산출물 | 검증 결과 |
+| :--- | :--- | :--- |
+| **TLA+ / TLC 동시성 모델** | [`formal/tla/`](../../formal/tla/) + [`scripts/run_tlc.py`](../../scripts/run_tlc.py) (`EOSClaimReorder.tla`, `EOSControlSync.tla`, `EOSCommunityApplicationFlow.tla`, `EOSPortfolioCsrfIsolation.tla`) | **`EOSClaimReorder_Fixed.cfg`:** `11,448`개 상태 **PASS** (`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`); `_Buggy`는 `22`개 상태에서 `NoNestedLockDeadlock` 위반을 포착.<br>**`EOSControlSync_Fixed.cfg`:** `2,922,408`개 상태 **PASS** (`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`); `_Buggy`는 `1,824`개 상태에서 `PauseBeatsConcurrentResume` 위반을 포착.<br>**`EOSCommunityApplicationFlow_Fixed.cfg`:** `401`개 상태 **PASS**; `_Buggy`는 `192`개 상태에서 `RevokedNeverReplaysInvite` 위반을 포착.<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`:** `270`개 상태 **PASS**; `_Buggy`는 `39`개 상태에서 `NoCrossRepoCsrfMutation` 위반을 포착. |
+| **Lean 4 유한 결정 행렬 증명** | [`formal/lean/`](../../formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py) (`11`개 모듈, `lake build` `26`개 작업) | 라이브 Python 테이블에서 자동 내보내기(`0` 불일치)된 **86 public machine-checked `decide` theorems** (`0 sorry`, `0 axiom`, Mathlib 없음): `GovernanceMatrix.lean` (`10`), `ControlLattice.lean` (`14`), `ZeroTrustClaimMatrix.lean` (`9`, `384` 상태), `McpProfileMatrix.lean` (`6`, `12` 상태), `CommunityMembershipMatrix.lean` (`7`, `288` 상태), `PublicExportFilterMatrix.lean` (`8`, `216` 상태), `PortfolioHttpGateMatrix.lean` (`5`, `144` 상태), `LeanProofAuditMatrix.lean` (`5`, `48` 상태), `OrchestratorAuthorityMatrix.lean` (`10`개 공개 + `9`개 브리지 보조정리, `1,296` 상태), `WebhookSsrfMatrix.lean` (`6`, `140` 상태), `SkepticDoneGateMatrix.lean` (`6`, `32` 상태). |
+| **정적 AST 및 위생 래칫** | [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) | `<1s` 내 검사로 stdlib+PyYAML 순수성, 엄격한 모듈 격리, `spec_from_file_location` 허용 목록, 위험 API 금지, `epic_lock`+`board_lock` 중첩 금지, 필수 HTTP `POST` 보안 게이트, SSRF 안전 웹훅 오프너 래칫, 오프라인 `github_bridge` 래칫, 추적되는 `webhooks.yaml` 차단, 제로 CDN/XSS 위젯 위생, `ops` PII 가드, TLA+/Lean 동기화를 강제합니다. |
+| **카오스 퍼징 및 6-프로세스 시뮬레이션** | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py) + [`tests/test_v120_formal_and_fuzz.py`](../../tests/test_v120_formal_and_fuzz.py) + [`examples/collision-lab/metaswarm_sim.py`](../../examples/collision-lab/metaswarm_sim.py) | `256`-연산 결정론적 트레이스 퍼저 + `1,670+` 웹훅 SSRF/HMAC 및 GitHub 브리지 프롬프트 펜싱 카오스 시험 + Node UI XSS/리듀서 퍼저 (`120`개 XSS 페이로드) + **6 OS 워커 프로세스** (`623`회 연산, 위반 `0`건) + **50-에픽 / 1,500-카드 `--scale-bench`** (`claim p95 19.6ms`, `warm snapshot p95 25.8ms`, `board poll p95 0.36ms`). |
+
+</details>
+
+로컬에서 검증 스위트를 실행할 수 있습니다([docs/VERIFICATION.md](../../docs/VERIFICATION.md) 참고):
+
+```sh
+python3 scripts/check_eos_invariants.py
+python3 scripts/export_eos_tables_to_lean.py --check
+python3 scripts/run_tlc.py --jar /path/to/tla2tools.jar --workers auto
+python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
+python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
+python3 -m pytest -q tests/test_formal_tla.py tests/test_formal_lean.py tests/test_chaos_and_sim.py
+```
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 에이전트 지침, 운영 규칙 및 대시보드 채팅
+
+Python CLI만 설치하는 것으로는 충분하지 않습니다. EOS는 **사람과 코딩 에이전트 간의 공유 계약**입니다. 에이전트의 지침에 명확한 규칙이 로드되어 있지 않으면, 에이전트는 다시 채팅 메모리에 의존하거나 체크포인트를 건너뛰거나 편집 충돌을 일으키게 됩니다.
+
+EOS는 [`instructions/`](../../instructions/) 아래에 저장소에 종속되지 않는 깔끔한 4가지 지침 파일을 제공합니다:
+
+| 파일 | 역할 | 사용 방법 |
+| :--- | :--- | :--- |
+| **[`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md)** | **필수** 핵심 EOS 계약 | 모든 EOS 저장소에 연결합니다. 컨텍스트 재복원(rehydration), 카드, 체크포인트, 원자적 잠금, 소유자 수신함 규율을 정의합니다. |
+| **[`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** | **선택** 엔지니어링 플레이북 | 컨텍스트 비용 0으로 수동 설치됩니다. 스펙 우선 설계, 크루시블, 정형 검증, 린(lean) 규칙 계층화를 다룹니다. |
+| **[`instructions/AGENTS.example.md`](../../instructions/AGENTS.example.md)** | 스타터 저장소 규칙 템플릿 | 사용 중인 `AGENTS.md`, `CLAUDE.md` 또는 `.cursor/rules/eos.mdc`에 병합하세요. |
+| **[`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md)** | 기존 저장소 온보딩 프롬프트 | 코딩 에이전트에 붙여넣어 기존 문서를 옮기지 않고 깔끔하게 EOS를 도입하세요. |
+
+### 규칙 우선순위 및 충돌 린터 (`epic.py check-rules`)
+
+EOS는 기존의 `AGENTS.md`, `CLAUDE.md` 또는 개인 IDE 규칙을 절대 덮어쓰지 않습니다. 명확한 **4계층 우선순위 스택**(`Local Host Safety` → `EOS Mechanical Invariants` → `Shared Repo Contract` → `Personal User Rules`)을 사용하며, 충돌하는 규칙, 지나치게 큰 상시 적용 파일 또는 중복 스펙 이름이 설정 이탈(drift)을 일으키기 전에 잡아내는 읽기 전용 린터를 제공합니다([규칙 및 충돌 린터 핸드북](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md)):
+
+```sh
+# 저장소 규칙 및 에픽/스펙 명명 감사 (CI용 --strict, 개인 IDE 규칙 검사용 --include-global 추가 가능)
+python3 eos/epic.py check-rules
+~/.eos/bin/eos check-rules --repo /path/to/repo --include-global --strict
+```
+
+### 대시보드 채팅 및 롤링 메모리
+
+- **별도 설정 없이 `$0` 오프라인 작동:** 로컬 모드는 API 키 없이 라이브 EOS 상태에서 바로 질문에 답하고 `[승인 및 적용]`(`[Approve & Apply]`) 제안을 작성합니다.
+- **자체 모델 연결:** 선택적으로 **설정(Settings)**에서 환경 변수 이름(Git에 원시 API 키를 저장하지 않음)을 사용해 Ollama, LM Studio, OpenRouter, OpenAI, Anthropic 또는 Gemini를 연결할 수 있습니다.
+- **롤링 단계별 이력:** 긴 대화는 완료된 단계를 간결한 로컬 핸드오프 요약으로 봉인하여 빠르고 검색 가능하게 유지합니다([사용자 가이드](../../docs/USER_GUIDE.md)).
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 조합형 선택 모듈 및 순수 YAML 블루프린트
+
+EOS는 일반 소프트웨어 프로젝트에서 선택적 모듈을 켜지 않아도 즉시 동작합니다. 특화된 워크플로가 필요할 때는 6개의 무의존성 선택 모듈 중 원하는 것을 장착하세요(모두 **기본값 비활성화**이며 SHA-256으로 검증됩니다):
+
+- **`theory`** — 이론 연구 저장소 전반의 가설, 증명, 반증 및 구버전 전제를 추적합니다([연구 및 이론 핸드북](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)).
+- **`lean`** — 잠긴 정의, 서로소인 리프 증명 파일, 자동 공리 감사를 바탕으로 5~100개 이상의 Lean 4 정리 증명 에이전트를 조율합니다([Lean 4 증명 스웜 핸드북](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
+- **`experiments`** — 잠긴 평가 스크립트, greedy/beam 전략, 추가 전용 리더보드를 사용해 Karpathy 스타일 AutoResearch 최적화 루프를 실행합니다([실험 및 AutoResearch 핸드북](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
+- **`releases`** — 릴리스 트레인, 자동 변경 이력(changelog), 심각도 게이트, 비난 없는 포스트모템을 관리합니다([릴리스 및 포스트모템 핸드북](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)).
+- **`ops`** — Git에 PII가 커밋되는 것을 강력히 차단하는 가드와 함께 구조화된 CRM 및 아웃리치 후속 조치 주기를 운영합니다([CRM, 아웃리치 및 운영 핸드북](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
+- **`github_bridge`** — 레이블이 지정된 GitHub Issue를 EOS 카드와 멱등하게 동기화하고, SHA-256 근거 해시 및 `epic.py verify` 영수증에 기반한 PR 검증 요약 코멘트를 게시합니다([IDE 플러그인 및 GitHub 브리지 핸드북](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+
+EOS는 또한 **10개의 재사용 가능한 카드 템플릿**과 **5개의 다중 카드 루프 블루프린트**(CLI 및 대시보드 **`+ 빠른 추가` (`+ Quick Add`)** 메뉴에서 사용 가능) 및 선택적 무-CDN **UI 하이라이트 덱** 빌더를 기본 제공합니다([템플릿, 블루프린트 및 덱 핸드북](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [modules/README.md](../../modules/README.md)).
+
+```sh
+# 선택적 모듈과 함께 설치 또는 업그레이드
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory --with-module lean
+python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
+
+# 다중 카드 루프 블루프린트 적용 또는 theory 관계 조회
+python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss
+REL="python eos/modules/theory/relations.py"
+$REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1"
+$REL contested
+```
+
+[↑ 맨 위로](#목차)
+
+---
+
+## CLI 치트 시트
+
+`eos/EOS_AGENT_RULES.md`에 연결되면 코딩 에이전트가 아래의 카드 수명 주기 명령 대부분을 자동으로 실행합니다. 대시보드를 실행하거나, 작업을 직접 점검·지휘하거나, 건전성/보안 검사를 실행하거나, 메타스웜을 관리하거나, 자동화 스크립트를 작성할 때 이 레퍼런스를 활용하세요.
+
+### 대시보드, 멀티 저장소 포트폴리오 및 공개 내보내기
+
+```sh
+# 읽기 전용 또는 쓰기 가능 로컬 대시보드 실행 (엄격히 루프백 127.0.0.1 전용)
+python3 eos/epic.py site serve --port 8765
+python3 eos/epic.py site serve --writable --port 8765
+
+# 하나의 멀티 저장소 포트폴리오 전환기에서 여러 저장소 제공
+~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+
+# 단일 파일 정적 HTML 스냅샷 또는 허용 목록 전용 공개 진행률 포털 + 임베드 위젯 빌드
+python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py site export-public --out ./public-status --with-embed
+```
+
+### 에픽 및 카드 수명 주기 (에이전트가 자동 실행하는 명령)
+
+```sh
+# 새 에픽 부트스트랩 또는 지금 즉시 수행 가능한 작업 점검
+python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 eos/epic.py ready --epic specs/EPIC_001_APP
+python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+
+# 작업 카드, 일급 버그 생성 또는 오프라인 중복 ID 번호 재지정
+python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+
+# 선언된 파일 소유권과 함께 원자적 할당, 코멘트, 해제 및 체크포인트
+python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+### 템플릿, 블루프린트 및 소유자 수신함
+
+```sh
+# 내장 카드 템플릿 탐색 및 적용 (crucible, formal-verify, cold-eye-align, visual-qa, ...)
+python3 eos/epic.py template list
+python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+
+# 원자적 다중 카드 루프 블루프린트 탐색 및 적용 (hardened-epic, autoresearch, lean-proof-campaign, ...)
+python3 eos/epic.py blueprint list
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+
+# _eos/OWNER_INBOX.md에서 사람 지시사항 대기열 조회 또는 수신 확인
+python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
+python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+```
+
+### 메타스웜 보드, 예약, 일시정지 / 재개 및 크래시 복구
+
+```sh
+# 실시간 접속 상태 확인, 보드 스레드 읽기/검색, IDE 간 또는 에픽 직접 메시지 게시
+python3 eos/epic.py board status
+python3 eos/epic.py board presence
+python3 eos/epic.py board read --limit 20
+python3 eos/epic.py board search "schema"
+python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+
+# 아직 생성되지 않은 에픽 번호, 카드 ID 또는 파일 경로의 원자적 예약
+python3 eos/epic.py board reserve epic --agent antigravity-coord
+python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 eos/epic.py board reservations
+python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+
+# 비상 일시정지 / 재개, 반응형 일시정지 대기, 비파괴 보드 보관 및 Git 동기화
+python3 eos/epic.py board pause --message "Hold for schema review"
+python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
+python3 eos/epic.py board resume --message "Schema approved"
+python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
+python3 eos/epic.py board sync
+
+# 멈춘 잠금 점검(읽기 전용) vs. 크래시된 잠금 일괄 회수 (clean -> todo, dirty -> blocked)
+python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 eos/epic.py sentinel check wave-1
+```
+
+### 건전성 검사, 검증, 규칙 린팅 및 업그레이드
+
+```sh
+# 업그레이드 후 닥터 (기본값 읽기 전용; --fix-gitignore / --clean-junk / --ack 선택 적용)
+python3 eos/epic.py doctor
+python3 eos/epic.py doctor --fix-gitignore --clean-junk
+python3 eos/epic.py doctor --ack
+
+# 엄격한 에픽 검증, 명령 영수증, SHA-256 근거 신선도, 백필, 외부 스냅샷 및 규칙 린터
+python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --backfill
+python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 eos/epic.py check-rules --strict
+
+# 저장소에 설치, 안전하게 업그레이드 또는 전역 신뢰 CLI (~/.eos/trusted/) 갱신
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/eos/scripts/install_global.py --upgrade
+```
+
+### 제로 트러스트 보안, 기기 예산, 샌드박스 및 팀 거버넌스
+
+```sh
+# AI IDE로 열기 전에 읽기 전용 전역 신뢰 CLI로 모든 외부 저장소 사전 검증
+~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+
+# 신뢰 정책, 기기 하드웨어 프로필, 최근 24시간 / 카드별 예산 및 Docker 샌드박스 점검
+~/.eos/bin/eos trust status --repo /path/to/external-repo
+~/.eos/bin/eos device detect
+~/.eos/bin/eos usage show --repo /path/to/your-repo
+~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+
+# 멀티 유저 초대, 기여자 신청 및 멤버 관리
+python3 eos/epic.py team invite --github bob --handle bob --role member
+python3 eos/epic.py team applications
+python3 eos/epic.py team kick bob --reason "Rotating access"
+```
+
+### 네이티브 MCP 서버, 마스터 오케스트레이터 및 선택 모듈
+
+```sh
+# Claude, Antigravity, Cursor, OpenClaw 또는 VS Code용 최소 권한 MCP 설정 출력 또는 stdio 서버 실행
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
+
+# 마스터 오케스트레이터 외부 루프 (상태, 정책 상한, 워치독 틱, 충돌 조정, 회의론자 QA)
+python3 eos/epic.py orchestrator status
+python3 eos/epic.py orchestrator policy
+python3 eos/epic.py orchestrator tick --json
+python3 eos/epic.py orchestrator skeptic --solo --json
+
+# 선택적 모듈 (--with-module로 활성화한 경우), 서명된 웹훅, IDE 플러그인 및 UI 하이라이트 덱
+python3 eos/epic.py notify status
+python3 eos/epic.py notify test --dry-run
+python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
+python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
+python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 eos/epic.py ops due --days 14
+python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+```
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 문서 및 예제
+
+- **[docs/FAQ.md](../../docs/FAQ.md)** — 충돌, 메타스웜, 현지화, 오케스트레이션, 권한, 크래시, 보안, MCP, 예산, 비용 및 라이선스를 다루는 자주 묻는 질문
+- **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **25개의 단계별 운영 핸드북:**
+  - *조율 및 스웜:* [로컬 메타스웜](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [프로그램 오케스트레이터](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [멀티 유저 관리](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [마스터 오케스트레이터](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [클라우드 워커 및 샌드박스](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [커뮤니티 스웜 포털](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
+  - *생태계 브리지 및 플러그인:* [웹훅 및 자동화 브리지](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE 플러그인 및 GitHub 브리지](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) · [OpenResearch 및 과학 스웜](../../docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)
+  - *엔지니어링 및 품질:* [모범 사례 및 크루시블](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [정형 검증](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [인시던트 및 복구](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [기존 저장소 도입](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [규칙 및 충돌 린터](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [데모 프로젝트 및 충돌 실험실](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
+  - *템플릿, 모듈 및 도메인:* [템플릿, 블루프린트 및 덱](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [커스텀 모듈 개발](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [릴리스 및 포스트모템](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [연구 및 이론](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [실험 및 AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 증명 스웜](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM, 아웃리치 및 운영](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [지식 베이스 및 비코드 저장소](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
+- **핵심 레퍼런스 문서:** [QUICKSTART.ko.md](QUICKSTART.ko.md) · [에이전트 권한 및 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [드라이런 프롬프트](../../instructions/DRY_RUN_PROMPT.md) · [시작 프롬프트](../../instructions/GET_STARTED_PROMPT.md) · [용어집](../../docs/VOCABULARY.md) · [설치](../../docs/INSTALLATION.md) · [사용자 가이드](../../docs/USER_GUIDE.md) · [아키텍처](../../docs/ARCHITECTURE.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [문서 스타일 가이드](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md) (`v0.1.0` → `v1.2.1`)
+- **예제 및 플레이그라운드:** [데모 프로젝트](../../examples/showcase-demo/README.md) · [충돌 실험실](../../examples/collision-lab/README.md) · [제로 트러스트 샌드박스](../../examples/zero-trust-sandbox/README.md) · [GitHub Actions CI 템플릿](../../examples/ci/README.md) · [통합 레시피](../../examples/integrations/mobile-approval-relay.md) · [워크트리](../../examples/worktrees/README.md) · [모듈](../../modules/README.md) · [정형 검증 CI 워크플로](../../.github/workflows/formal.yml)
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 운영 경계
+
+EOS는 로컬 Git 네이티브 워크플로, 근거 및 조율 도구이지 호스팅된 멀티 테넌트 SaaS나 분산 작업 스케줄러가 아닙니다. 개별 상태 쓰기는 POSIX 파일 잠금 하에서 크래시 원자성(crash-atomic)을 보장하며, 다중 파일 체크포인트는 조율된 단일 작성자(single-writer) 업데이트로 유지됩니다. 로컬 대시보드는 엄격히 루프백(`127.0.0.1` / `localhost` / `::1`)에만 바인딩되며, CSRF로 보호되는 인간 제어 평면을 위해 `--writable`을 전달하지 않는 한 기본적으로 읽기 전용으로 실행됩니다([아키텍처](../../docs/ARCHITECTURE.md) · [보안 모델](../../SECURITY.md)).
+
+[↑ 맨 위로](#목차)
+
+---
+
+## EOS의 탄생 배경
+
+EOS는 화이트보드 위에서 설계된 것이 아닙니다. 엔터프라이즈 애플리케이션, 컨슈머 앱, 개인 연구 프로젝트에 걸쳐 **Cursor, Claude Code, Codex**, **Antigravity**를 사용해 약 1년간 **약 1,500만 줄의 코드**를 작성하는 고강도 실전 에이전트 코딩 과정에서 탄생했습니다. 그 과정에서 저는 AI 코딩 에이전트를 쓰는 팀들이 마주하는 모든 벽 — 컨텍스트 부패, 잊혀진 결정, 유효성이 지난 "완료" 주장, 세션 간 맥락 소실, 병렬 에이전트 간의 작업 충돌 — 에 정면으로 부딪혔습니다.
+
+저는 긴 에이전트 세션 동안 스펙 기반 개발을 규율 있게 유지하기 위해 먼저 EOS 카드 시스템을 만들었고, 이후 그 패턴들을 이 독립형 EOS 저장소로 정형화했습니다. 핵심 저장소가 자리 잡자, 저는 **EOS를 사용해 EOS 자체를 구축하고 개선하기** 시작했습니다. 바로 그 도그푸딩(dogfooding) 루프에서 EOS의 Git 기반 메타스웜 역량이 태어났습니다. Antigravity 내부의 개별 채팅에서 실행되는 별도 스웜들(및 Claude Code, Codex, Cursor의 교차 IDE 세션들)을 동일한 코드베이스에서 실시간 잠금, 추가 전용 결정, 해시 결합 근거, 자동화된 검토 게이트를 공유하는 조율된 팀으로 바꾸어 놓은 것입니다.
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 기여, 보안 및 멀티 에이전트 크레딧
+
+아이디어, 기능 요청 또는 버그 리포트가 있으신가요? [GitHub Discussions](https://github.com/novaspivack/eos/discussions)에 참여하거나 [GitHub Issues](https://github.com/novaspivack/eos/issues)에 리포트를 등록해 주세요. 커뮤니티 PR은 언제나 환영합니다 — **[CONTRIBUTING.md](../../CONTRIBUTING.md)** 및 **[SECURITY.md](../../SECURITY.md)**를 참고하세요.
+
+### 멀티 에이전트 출처 (Multi-Agent Provenance)
+
+EOS는 **Nova Spivack**이 창시하고 유지보수하며, 멀티 에이전트 및 교차 IDE 워크플로 전반에서 EOS 자체를 이용해 활발히 **도그푸딩**되고 있습니다. Nova Spivack의 아키텍처 설계, 디자인 및 검토와 함께, EOS는 여러 AI 코딩 에이전트 및 IDE와의 협업으로 구축되었습니다:
+
+1. **Antigravity** — EOS `v0.1` → `v1.2.1` 전반의 주 빌더 및 멀티 에이전트 메타스웜 오케스트레이터 (코어 엔진, 대시보드 및 실시간 진행도 맵, 14개 언어 UI 및 RTL, 8개 언어 프론트 도어 문서, 창 분리 탭, 보안 강화, 대기열 동기화, 정형 검증, 참여자 샌드박싱, 카드별 예산, 업그레이드 후 닥터, 조합형 모듈, 커뮤니티 포털, 프로그램 및 마스터 오케스트레이터, 서명된 웹훅, IDE 플러그인, GitHub 브리지, 네이티브 MCP 서버).
+2. **Claude Code** — 교차 IDE 공동 개발, 선택적 이론 및 추론(Theory & Reasoning) 모듈 기여, 멀티 세션 테스트.
+3. **Codex** — 교차 IDE 조율 테스트, CLI 개선 및 코드 리뷰.
+4. **Grok Build (formerly Cursor)** — 교차 IDE 조율 테스트, 워크스페이스 통합 및 UI 반복 개선.
+
+[↑ 맨 위로](#목차)
+
+---
+
+## 라이선스
+
+EOS는 **이중 라이선스**(`Copyright (c) 2026 Nova Spivack`)로 제공됩니다: 오픈소스 라이선스는 **[GNU Affero General Public License v3.0 (AGPL-3.0)](../../LICENSE)**이며, 비-AGPL, OEM 또는 엔터프라이즈 조건이 필요한 조직을 위해 **상용 라이선스(Commercial Licenses)**를 제공합니다.
+
+- **개인 및 상업 프로젝트에서 무료 사용:** 개인, 연구자, 스타트업, 기업 모두 개인 또는 상업 저장소 내부에 개발/워크플로 도구로서 EOS를 자유롭게 설치하고 사용할 수 있습니다. 저장소를 관리하기 위해 `eos/epic.py`를 실행한다고 해서 여러분의 애플리케이션 코드가 AGPL이 되지는 **않습니다**.
+- **비공개 포크 및 호스팅 SaaS에 대한 카피레프트 보호:** 오픈소스 라이선스 하에서 EOS의 수정 버전을 배포하거나 수정된 네트워크/SaaS 버전의 EOS를 운영하는 경우, 수정 사항의 전체 소스 코드를 AGPL-3.0으로 공개해야 합니다.
+- **상용 라이선스:** 별도의 상용 라이선스(비-AGPL 엔터프라이즈 조건, OEM 임베딩, 독점 파생물 또는 호스팅 상용 서비스용)는 Nova Spivack에게 문의하여 발급받을 수 있습니다.
+- **외부 기여 (`CLA.md`):** 외부 풀 리퀘스트를 제출하려면 이해하기 쉬운 영문 **[기여자 라이선스 계약 (`CLA.md`)](../../CLA.md)**에 동의해야 합니다(기여분 저작권은 기여자가 보유하되, AGPL-3.0 및 상용 이중 라이선스 조건 모두에 따른 저작권 및 특허권을 부여합니다). 자세한 내용은 **[CONTRIBUTING.md](../../CONTRIBUTING.md)**를 참고하세요.
+
+[↑ 맨 위로](#목차)
