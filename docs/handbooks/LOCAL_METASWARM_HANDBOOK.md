@@ -12,7 +12,7 @@ Run multiple AI coding sessions in parallel on the same repository and epic — 
 6. [Steering Running Swarms Without Breaking Locks](#steering-running-swarms-without-breaking-locks)
 7. [Avoiding Main Branch Commit Collisions](#avoiding-main-branch-commit-collisions)
 8. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
-9. [Tool-Agnostic Launch Prompts & Executive Chain Watcher](#tool-agnostic-launch-prompts--executive-chain-watcher)
+9. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
 10. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
 
 ---
@@ -285,15 +285,40 @@ python3 eos/epic.py inbox ack OI-20261206-121000-001 --epic specs/EPIC_001_APP \
   --by ag-auth --note "Added v1 header fallback"
 ```
 
-### 2. Direct Board Message (`Message @<agent>`)
+### 2. Direct Live-Swarm Messaging (`--to-epic` & `Message @<agent>`)
 
-Click **`💬 Message @<agent>`** in the Dashboard card inspector — or post from the CLI — to send an in-thread course correction without altering the card file:
+Never ask a human to copy-paste an update, approval, or ops finding into an already-running swarm chat when you can deliver it straight to that swarm's message board. Always inspect live sessions with `epic.py board presence` first, then route directly by epic with `--to-epic` (or click **`💬 Message @<agent>`** in the Dashboard card inspector).
+
+When `--to-epic <EPIC_ID>` is passed, EOS inspects active sessions in `.eos-board/presence.json` (normalizing paths like `specs/EPIC_001_APP` to `EPIC_001_APP` and excluding the sender):
+
+| Active Presence on `<EPIC_ID>` | Resolved `to` Target | Behavior |
+| :--- | :--- | :--- |
+| **1 active coordinator** (`role=coordinator` or `coordinator` in handle) | `@<coordinator>` | Routes directly to the coordinator and records `resolved_recipients`. |
+| **1 active non-coordinator agent** | `@<agent>` | Routes directly to that live agent handle. |
+| **Multiple active non-coordinator agents** | `@all` (`epic=<EPIC_ID>`) | Scopes broadcast to the epic and lists all live handles in `resolved_recipients`. |
+| **No live session active** | *(fails closed, exit `1`)* | Returns actionable offline guidance (`epic.py inbox add` or fresh-session prompt). Pass `--allow-offline` to intentionally queue with `to=@all`. |
 
 ```sh
-# Send a high-priority owner directive directly to the active coordinator
-python3 eos/epic.py board post --from owner --sender-type human_owner --to @ag-auth \
-  --kind directive --priority high --card S1-01 --message "Add rate-limit unit test before releasing."
+# 1. Inspect active sessions before drafting a message or prompt
+python3 eos/epic.py board presence
+
+# 2. Route an authorized directive straight to a running epic swarm (with JSON receipt)
+python3 eos/epic.py board post --from owner --sender-type human_owner \
+  --to-epic EPIC_001_APP --kind directive --priority high \
+  --message "Add rate-limit unit test before releasing." --json
+
+# 3. Intentionally queue on the board even if the target epic is currently offline
+python3 eos/epic.py board post --from owner --sender-type human_owner \
+  --to-epic EPIC_001_APP --allow-offline --kind directive --priority high \
+  --message "Pick up rate-limit coverage on next startup."
 ```
+
+Follow this delivery contract when coordinating across sessions:
+
+- **Authorized updates:** Post directly via `epic.py board post --to-epic <EPIC_ID>` and report the posted `MSG-...` ID and resolved live recipient(s).
+- **Updates needing human approval:** Ask clearly under `## Decisions for you` and state explicitly that once approved you will post directly to the running swarm's EOS message board with no copy-pasting needed.
+- **When copy-paste prompts still apply:** Only generate copy-paste prompts when launching a **brand-new** session, when `board presence` shows no live session on that epic, or when a hard boundary prevents direct delivery (explaining why).
+- **Coordinator read loop:** Running swarm coordinators check unread board messages (`epic.py board read --for <you> --unread`) between waves alongside automatic `📣 OWNER PRIORITY DIRECTIVES` banners.
 
 ### 3. Queue a Follow-On Card (`depends_on`)
 
@@ -425,7 +450,7 @@ python3 eos/epic.py sentinel clear series-a-complete
 
 ---
 
-## Tool-Agnostic Launch Prompts & Executive Chain Watcher
+## Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher
 
 When planning, epics, and cards are locked, giving each fresh session a clean, tool-agnostic launch prompt — and pairing multi-wave overnight chains with a read-only watcher — keeps multi-chat execution predictable across any IDE or CLI.
 
@@ -453,6 +478,32 @@ Do **not** suggest an extra watcher automation for a single standalone swarm cha
 - **Wire via native IDE/CLI scheduler:** Use whatever recurring scheduler the user's environment supports — Antigravity Automations / `/schedule`, Claude scheduled tasks, OpenClaw cron, GitHub Actions `schedule:`, or local `cron`/`launchd` — and offer domain-specific automations when relevant (such as Master Orchestrator `orchestrator tick` watchdogs, community PR stewards, or morning `ops due` / `cos_daily_briefing` digests).
 - **Persist in `_eos/AUTOMATIONS.md`:** Record every active automation's name/ID, cadence, source session, cursor, and auto-stop rule in `<EPIC_DIR>/_eos/AUTOMATIONS.md` (using [`framework/eos_templates/AUTOMATIONS.md`](../../framework/eos_templates/AUTOMATIONS.md)) so handoffs never leak or duplicate timers.
 
+### 3. Proactive Multi-Swarm Program Orchestrator (`--role program-lead`)
+
+When two or more concurrent or Sentinel-chained swarms run on the same program, a dedicated **Program Orchestrator** (`--role program-lead`) gives you one calm supervisory point of contact. It watches gates, Sentinels, CI runs, and cross-swarm dependencies — and steers live swarms directly via `--to-epic` — without touching repository files.
+
+- **When to offer it:** Whenever an agent creates, launches, or detects **`>= 2` concurrent or Sentinel-chained swarms** on the same program or epic chain, and `.eos-board/presence.json` does **not** already list an active `--role program-lead` session.
+- **Zero overhead for single swarms:** Do **not** offer a Program Orchestrator when running a single standalone swarm.
+
+When the trigger applies, proactively present these three options under `## Decisions for you`:
+
+| Option | Behavior |
+| :--- | :--- |
+| **1. Stay in this chat as Program Orchestrator** | Register `--role program-lead` right away, start a calm `15–20 min` recurring check, obey strict non-collision (never edit, commit, or push repo files while execution swarms hold cards), monitor stalls/gates/CI/Sentinels, and steer swarms via `epic.py board post --to-epic <EPIC_ID>`. |
+| **2. Open a fresh Program Orchestrator chat** | Output a self-contained, ready-to-paste `--role program-lead` launch prompt tailored to the active/chained epics, specs, Sentinels, and strict non-collision contract. |
+| **3. Skip orchestrator** | Let the swarms run standalone with no orchestrator session. |
+
+```sh
+# Register a Program Orchestrator session (strictly read-only on repo files)
+python3 eos/epic.py board heartbeat --agent program-lead --role program-lead \
+  --note "Supervising multi-epic wave; read-only + board steering"
+
+# Steer a running epic swarm directly without editing code or cards
+python3 eos/epic.py board post --from program-lead --role program-lead \
+  --to-epic EPIC_001_APP --kind directive --priority high \
+  --message "Hold merge until EPIC_002_API lands its schema migration."
+```
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -467,7 +518,7 @@ Do **not** suggest an extra watcher automation for a single standalone swarm cha
 - [ ] Every claimed card declares bounded `--owns-paths` (and uses a separate `git worktree` + `--branch` whenever running concurrent builds, tests, or commits).
 - [ ] Workers inside a single IDE swarm stay on their native IDE board and never write `_eos/**` or `eos/**`.
 - [ ] `eos/epic.py checkpoint` runs once on `main` after merging feature branches.
-- [ ] Multi-wave Sentinel chains have clean launch prompts (plus a 1-chat override) and any approved Read-Only Executive Chain Watcher recorded in `_eos/AUTOMATIONS.md`.
+- [ ] Multi-wave Sentinel chains have clean launch prompts (plus a 1-chat override), a Program Orchestrator (`--role program-lead`) choice when `>= 2` swarms run together, and any approved Read-Only Executive Chain Watcher recorded in `_eos/AUTOMATIONS.md`.
 - [ ] Optional Master Orchestrator: `orchestrator.enabled` defaults to **`false`** in `solo` mode (zero overhead). Add `orchestrator: {enabled: true}` in `eos/eos_repo_config.yaml` for multi-worktree or overnight watchdogs bounded monotonically by `~/.eos/master_policy.yaml` — see the [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md).
 
 ### Honest Operational Boundaries

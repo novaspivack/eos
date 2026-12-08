@@ -8769,9 +8769,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_hb.add_argument("--owns-paths", nargs="*", default=[], help="optional active path scopes")
     bd_hb.add_argument("--note", default="", help="optional short status note")
     bd_hb.add_argument("--repo", type=Path, default=None, help="repository root")
-    bd_post = bd_sub.add_parser("post", help="post a cross-session coordination message to another IDE/session or @all")
+    bd_post = bd_sub.add_parser("post", help="post a cross-session coordination message to another IDE/session, live epic swarm, or @all")
     bd_post.add_argument("--from", dest="from_agent", required=True, help="sender agent/coordinator identifier")
-    bd_post.add_argument("--to", default="@all", help="recipient (@all or @<agent-id>)")
+    bd_post.add_argument("--to", default=None, help="recipient (@all or @<agent-id>; defaults to @all unless --to-epic is passed)")
+    bd_post.add_argument("--to-epic", dest="to_epic", default=None, help="route automatically to live active session(s) on <EPIC_ID>")
+    bd_post.add_argument("--allow-offline", dest="allow_offline", action="store_true", help="with --to-epic, queue on board (to=@all) when no live session is active on that epic")
     bd_post.add_argument("--message", required=True, help="message text")
     bd_post.add_argument(
         "--kind",
@@ -8787,6 +8789,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_post.add_argument("--card", help="optional card ID")
     bd_post.add_argument("--paths", nargs="*", default=[], help="optional related file paths")
     bd_post.add_argument("--done", action="store_true", help="keep/mark sender presence as released (ideal for final handoff messages)")
+    bd_post.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_post.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_read = bd_sub.add_parser("read", help="read cross-session board messages (shows below-the-fold & archive counts)")
     bd_read.add_argument("--for", dest="for_agent", help="filter messages targeting this agent (or @all)")
@@ -9853,11 +9856,16 @@ def main(argv: list[str] | None = None) -> int:
                         print(_eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=int(ctrl_hb.get("pause_epoch") or 0)))
                     return 0
                 if args.board_cmd == "post":
+                    if args.to is not None and args.to_epic is not None:
+                        raise ValueError("Cannot specify both --to and --to-epic; use --to-epic to route automatically or --to with --epic.")
                     auto_tool, auto_sid = detect_agent_session()
                     entry = _eos_board.post_message(
                         b_repo,
                         from_agent=args.from_agent,
-                        to=args.to,
+                        to=args.to if args.to is not None else "@all",
+                        to_epic=args.to_epic,
+                        allow_offline=bool(args.allow_offline),
+                        presence_ttl_seconds=ttl,
                         message=args.message,
                         kind=args.kind,
                         reply_to=args.reply_to,
@@ -9873,11 +9881,29 @@ def main(argv: list[str] | None = None) -> int:
                         priority=args.priority,
                         transport=transport,
                     )
-                    thread_txt = f" thread={entry['thread_id']}" if entry.get("reply_to") else ""
-                    print(f"posted {entry['id']} ({entry['kind']}; {entry['from_agent']} -> {entry['to']}{thread_txt})")
                     ctrl_post = _eos_board.get_control_state(b_repo)
-                    if ctrl_post.get("paused"):
-                        print(_eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=int(ctrl_post.get("pause_epoch") or 0)))
+                    if args.as_json:
+                        payload = dict(entry)
+                        payload.setdefault("resolved_recipients", [])
+                        payload.setdefault("offline_fallback", False)
+                        if ctrl_post.get("paused"):
+                            payload["pause_reminder"] = _eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(
+                                epoch=int(ctrl_post.get("pause_epoch") or 0)
+                            )
+                        print(json.dumps(payload, indent=2))
+                    else:
+                        thread_txt = f" thread={entry['thread_id']}" if entry.get("reply_to") else ""
+                        epic_txt = f" epic={entry['epic']}" if entry.get("epic") else ""
+                        recips = entry.get("resolved_recipients") or []
+                        if entry.get("offline_fallback"):
+                            recip_txt = " [offline-fallback -> @all]"
+                        elif recips:
+                            recip_txt = f" [live recipients: {', '.join('@' + r for r in recips)}]"
+                        else:
+                            recip_txt = ""
+                        print(f"posted {entry['id']} ({entry['kind']}; {entry['from_agent']} -> {entry['to']}{epic_txt}{thread_txt}){recip_txt}")
+                        if ctrl_post.get("paused"):
+                            print(_eos_board.PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=int(ctrl_post.get("pause_epoch") or 0)))
                     return 0
                 if args.board_cmd == "read":
                     ctrl = _eos_board.get_control_state(b_repo)

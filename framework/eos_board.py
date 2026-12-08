@@ -152,6 +152,10 @@ class InviteError(RuntimeError):
     """Raised when creating, validating, or redeeming a Metaswarm invite fails."""
 
 
+class NoActiveEpicSessionError(ValueError):
+    """Raised when ``board post --to-epic`` finds no live session on the target epic."""
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -1963,6 +1967,123 @@ def list_completed_presence(
     return out[: max(1, limit)]
 
 
+def _normalize_epic_token(epic: str | Path | None) -> str:
+    """Normalize an epic ID or directory path (e.g. ``specs/EPIC_016_I18``) to its epic ID."""
+    raw = str(epic or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    raw = raw.rstrip("/")
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if not parts:
+        return ""
+    if parts[-1] == "_eos" and len(parts) >= 2:
+        return parts[-2]
+    return parts[-1]
+
+
+def _is_coordinator_session(rec: dict[str, Any]) -> bool:
+    role = str(rec.get("role") or "").strip().lower()
+    agent = str(rec.get("agent") or "").strip().lower()
+    return role == "coordinator" or "coordinator" in agent
+
+
+def _resolve_epic_recipients_unlocked(
+    bdir: Path,
+    epic: str,
+    *,
+    exclude_agent: str | None = None,
+    ttl_seconds: int = DEFAULT_PRESENCE_TTL_SECONDS,
+) -> dict[str, Any]:
+    """Resolve live active presence recipients for ``epic`` from ``.eos-board/presence.json``."""
+    norm_epic = _normalize_epic_token(epic)
+    if not norm_epic:
+        raise ValueError("--to-epic must not be empty")
+    now = _utc_now()
+    cutoff = now - timedelta(seconds=max(1, ttl_seconds))
+    excl = str(exclude_agent or "").strip().lstrip("@").casefold()
+    sessions = _load_presence_unlocked(bdir)
+
+    matched: list[dict[str, Any]] = []
+    for rec in sessions.values():
+        seen = _parse_iso(rec.get("last_seen"))
+        if seen is None or seen < cutoff:
+            continue
+        if rec.get("status") not in ("active", "paused"):
+            continue
+        rec_epic = _normalize_epic_token(rec.get("epic"))
+        if not rec_epic or rec_epic.casefold() != norm_epic.casefold():
+            continue
+        agent_handle = str(rec.get("agent") or "").strip()
+        if not agent_handle:
+            continue
+        if excl and agent_handle.lstrip("@").casefold() == excl:
+            continue
+        matched.append(rec)
+
+    matched.sort(key=lambda r: str(r.get("last_seen") or ""), reverse=True)
+
+    handles: list[str] = []
+    seen_handles: set[str] = set()
+    coord_handles: list[str] = []
+    for rec in matched:
+        handle = str(rec.get("agent") or "").strip()
+        key = handle.casefold()
+        if key not in seen_handles:
+            seen_handles.add(key)
+            handles.append(handle)
+        if _is_coordinator_session(rec) and not any(c.casefold() == key for c in coord_handles):
+            coord_handles.append(handle)
+
+    if len(coord_handles) == 1:
+        target_to = f"@{coord_handles[0]}"
+        resolved = [coord_handles[0]]
+        mode = "coordinator"
+    elif len(coord_handles) > 1:
+        target_to = "@all"
+        resolved = list(handles)
+        mode = "multi_coordinator"
+    elif len(handles) == 1:
+        target_to = f"@{handles[0]}"
+        resolved = [handles[0]]
+        mode = "single_agent"
+    elif len(handles) > 1:
+        target_to = "@all"
+        resolved = list(handles)
+        mode = "multi_agent"
+    else:
+        target_to = "@all"
+        resolved = []
+        mode = "offline"
+
+    return {
+        "epic": norm_epic,
+        "to": target_to,
+        "resolved_recipients": resolved,
+        "coordinators": coord_handles,
+        "active_handles": handles,
+        "mode": mode,
+        "online": bool(handles),
+    }
+
+
+def resolve_epic_recipients(
+    repo_root: Path | str,
+    epic: str,
+    *,
+    exclude_agent: str | None = None,
+    ttl_seconds: int = DEFAULT_PRESENCE_TTL_SECONDS,
+) -> dict[str, Any]:
+    """Return resolved live board recipient target for ``epic``."""
+    root = resolve_primary_repo_root(repo_root)
+    with board_lock(root) as bdir:
+        return _resolve_epic_recipients_unlocked(
+            bdir,
+            epic,
+            exclude_agent=exclude_agent,
+            ttl_seconds=ttl_seconds,
+        )
+
+
 def _resolve_actor_identity_for_write(
     root: Path,
     bdir: Path,
@@ -2125,6 +2246,9 @@ def post_message(
     from_agent: str,
     message: str,
     to: str = "@all",
+    to_epic: str | None = None,
+    allow_offline: bool = False,
+    presence_ttl_seconds: int = DEFAULT_PRESENCE_TTL_SECONDS,
     kind: str = "note",
     reply_to: str | None = None,
     thread_id: str | None = None,
@@ -2162,6 +2286,17 @@ def post_message(
         raise ValueError(f"--kind must be one of {', '.join(VALID_MESSAGE_KINDS)}")
     norm_role = _normalize_role(role)
     clean_to = str(to or "@all").strip() or "@all"
+    clean_to_epic: str | None = None
+    if to_epic is not None:
+        clean_to_epic = _normalize_epic_token(to_epic)
+        if not clean_to_epic:
+            raise ValueError("--to-epic must not be empty")
+        if clean_to.lower() != "@all":
+            raise ValueError("Cannot specify both --to and --to-epic; omit --to when routing with --to-epic.")
+        if epic is not None and str(epic).strip():
+            norm_explicit_epic = _normalize_epic_token(epic)
+            if norm_explicit_epic.casefold() != clean_to_epic.casefold():
+                raise ValueError(f"--epic ({epic!r}) conflicts with --to-epic ({to_epic!r}).")
     clean_reply = (reply_to or "").strip() or None
     clean_thread = (thread_id or "").strip() or None
 
@@ -2208,6 +2343,33 @@ def post_message(
         ctrl = _load_control_unlocked(bdir)
         is_paused = bool(ctrl.get("paused"))
         cur_pause_epoch = int(ctrl.get("pause_epoch") or 0)
+
+        eff_epic = clean_to_epic if clean_to_epic else epic
+        presence_epic = epic if not clean_to_epic else (clean_to_epic if (epic is not None and str(epic).strip()) else None)
+        resolved_recipients: list[str] | None = None
+        offline_fallback = False
+        if clean_to_epic:
+            resolution = _resolve_epic_recipients_unlocked(
+                bdir,
+                clean_to_epic,
+                exclude_agent=clean_from,
+                ttl_seconds=presence_ttl_seconds,
+            )
+            if not resolution["online"]:
+                if not allow_offline:
+                    raise NoActiveEpicSessionError(
+                        f"No live session is active on epic {clean_to_epic} in .eos-board/presence.json. "
+                        f"Recommended offline options: queue a directive via "
+                        f"`epic.py inbox add --epic specs/{clean_to_epic} --kind directive --message \"...\"`, "
+                        f"start a fresh-session prompt for {clean_to_epic}, or pass `--allow-offline` to queue on the board with to=@all."
+                    )
+                clean_to = "@all"
+                resolved_recipients = []
+                offline_fallback = True
+            else:
+                clean_to = str(resolution["to"])
+                resolved_recipients = list(resolution["resolved_recipients"])
+                offline_fallback = False
 
         if eff_priority is None:
             eff_priority = "high" if norm_kind in ("directive", "escalation") else "normal"
@@ -2256,7 +2418,7 @@ def post_message(
             "from_user": eff_user,
             "from_host": eff_host,
             "to": clean_to,
-            "epic": epic,
+            "epic": eff_epic,
             "card": card,
             "paths": [str(p).strip() for p in (paths or []) if str(p).strip()],
             "kind": norm_kind,
@@ -2269,6 +2431,9 @@ def post_message(
             "requires_checkin": eff_requires_checkin,
             "approval_state": eff_approval,
         }
+        if resolved_recipients is not None:
+            entry["resolved_recipients"] = resolved_recipients
+            entry["offline_fallback"] = offline_fallback
         if queue_rev is not None and str(queue_rev).strip():
             entry["queue_rev"] = str(queue_rev).strip()
         if needs_human is not None:
@@ -2358,7 +2523,7 @@ def post_message(
                 eff_user=eff_user,
                 eff_uid=eff_uid,
                 eff_host=eff_host,
-                epic=epic,
+                epic=presence_epic,
                 card=card if eff_status in ("active", "paused") else None,
                 owns_paths=(paths if paths else None) if eff_status in ("active", "paused") else [],
                 note=clean_msg[:180] if eff_status == "released" else None,
