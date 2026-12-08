@@ -47,6 +47,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_device
 
 try:
+    import eos_diff
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_diff
+
+try:
     import eos_security
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_security
@@ -2087,6 +2092,69 @@ def _tool_notify_status(server: "EosMcpServer", _args: dict[str, Any]) -> dict[s
     }
 
 
+def _tool_get_card_dirty_diff(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    path = ep.work / f"{card_id}.md"
+    if not path.is_file():
+        raise epic_mod.EosError(f"Card {card_id!r} not found at {ep.display(path)}")
+    card = epic_mod.parse_card(path)
+    if card.error:
+        raise epic_mod.EosError(f"{path.name}: {card.error}")
+
+    card_meta = dict(card.meta)
+    holder = epic_mod.claimed_by(card)
+    if holder and "host" not in card_meta and "remote" not in card_meta:
+        try:
+            for p in eos_board.list_presence(server.repo_root, include_inactive=True):
+                if isinstance(p, dict) and str(p.get("agent") or "") == holder and p.get("host"):
+                    card_meta["host"] = str(p["host"])
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+
+    payload = eos_diff.collect_card_dirty_diff(
+        server.repo_root,
+        epic_id=ep.name,
+        card_id=card.id,
+        card_meta=card_meta,
+    )
+
+    author = str(card.opt("agent") or card.opt("created_by") or "worktree")
+    raw_diff_text = str(payload.get("diff_text") or "")
+    fenced_diff_text = (
+        eos_security.fence_untrusted(
+            raw_diff_text,
+            kind="diff",
+            author=author,
+            trust_tier="unverified_peer",
+        )
+        if raw_diff_text
+        else ""
+    )
+
+    fenced_files: list[dict[str, Any]] = []
+    for f_item in payload.get("files") or []:
+        f_row = dict(f_item)
+        raw_lines = f_row.get("diff_lines") or []
+        if raw_lines:
+            fenced_hunk = eos_security.fence_untrusted(
+                "\n".join(str(ln) for ln in raw_lines),
+                kind="diff",
+                author=author,
+                trust_tier="unverified_peer",
+            )
+            f_row["diff_lines"] = fenced_hunk.splitlines()
+        fenced_files.append(f_row)
+
+    out = dict(payload)
+    out["diff_text"] = fenced_diff_text
+    out["files"] = fenced_files
+    out["fenced"] = True
+    out["peer_cannot_authorize_execution"] = True
+    return out
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
         # ---- Tier: read (14 tools) ----
@@ -2270,6 +2338,22 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             description="Inspect configured local webhook targets (URLs redacted), enabled state, and recent delivery counts without network calls.",
             input_schema=_schema({}),
             handler=_tool_notify_status,
+        ),
+        McpToolSpec(
+            name="eos_get_card_dirty_diff",
+            tier="read",
+            description=(
+                "Inspect bounded, secret-redacted uncommitted dirty worktree diff for a card "
+                "(or local reclaim snapshot if worktree was removed), wrapped in <untrusted_diff> fencing."
+            ),
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Card ID (e.g. S1-02) or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                },
+                required=["card_id"],
+            ),
+            handler=_tool_get_card_dirty_diff,
         ),
         # ---- Tier: cos_write (13 tools) ----
         McpToolSpec(

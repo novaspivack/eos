@@ -6225,6 +6225,9 @@ def reclaim_card(
     boosted_prio: int | None = None
     liveness: dict[str, Any] = {}
     hist_note = ""
+    card_wt: str | None = None
+    card_branch: str | None = None
+    card_meta_copy: dict[str, Any] = {}
 
     with epic_lock(target_epic):
         all_cards, _ = load_cards(target_epic)
@@ -6237,6 +6240,9 @@ def reclaim_card(
             raise EosError(f"Card {card_id} is not claimed (status={card.status})")
 
         holder = claimed_by(card)
+        card_wt = card.opt("worktree")
+        card_branch = card.opt("branch")
+        card_meta_copy = dict(card.meta)
         card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
         if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
             card_sid = ""
@@ -6292,6 +6298,37 @@ def reclaim_card(
             claim_epoch=new_epoch,
             priority=boosted_prio,
         )
+
+    reclaim_snapshot_info: dict[str, Any] | None = None
+    reclaim_diff_payload: dict[str, Any] | None = None
+    if liveness.get("dirty") or liveness.get("status") == "stalled_dirty":
+        try:
+            import eos_diff as _eos_diff
+
+            eff_wt = card_wt or str(board_root)
+            diff_meta = {
+                **card_meta_copy,
+                "worktree": eff_wt,
+                "branch": card_branch,
+                "claim_epoch": new_epoch,
+                "remote": bool(liveness.get("remote")),
+            }
+            reclaim_diff_payload = _eos_diff.collect_card_dirty_diff(
+                board_root,
+                epic_id=target_epic.name,
+                card_id=card_id,
+                card_meta=diff_meta,
+            )
+            if reclaim_diff_payload.get("ok") and int(reclaim_diff_payload.get("total_files") or 0) > 0:
+                reclaim_snapshot_info = _eos_diff.save_reclaim_diff_snapshot(
+                    board_root,
+                    epic_id=target_epic.name,
+                    card_id=card_id,
+                    claim_epoch=new_epoch,
+                    diff_payload=reclaim_diff_payload,
+                )
+        except Exception:  # noqa: BLE001
+            reclaim_snapshot_info = None
 
     queue_rev = compute_queue_rev(target_epic, repo_root=board_root)
     try:
@@ -6365,6 +6402,12 @@ def reclaim_card(
         "boosted": boosted_prio is not None,
         "queue_rev": queue_rev,
         "liveness": liveness,
+        "reclaim_snapshot_path": reclaim_snapshot_info["rel_path"] if reclaim_snapshot_info else None,
+        "dirty_file_count": (
+            int(reclaim_diff_payload.get("total_files") or 0)
+            if reclaim_diff_payload is not None
+            else len(liveness.get("dirty_files") or [])
+        ),
         "reason": clean_reason,
         "by": actor,
     }
@@ -9229,6 +9272,78 @@ def _emit_webhook_best_effort(
         pass
 
 
+def _resolve_epic_and_card_for_diff(
+    repo_root: Path,
+    card_ref: str,
+    epic_arg: str | None = None,
+) -> tuple[Epic, Card]:
+    """Resolve ``card_ref`` (``CARD_ID`` or ``EPIC_ID/CARD_ID``) and optional ``epic_arg``."""
+    raw = str(card_ref or "").strip()
+    if not raw or "\x00" in raw or "\\" in raw or ".." in raw:
+        raise EosError(f"Invalid card ID {card_ref!r}")
+    epic_hint = ""
+    card_id = raw
+    if "/" in raw:
+        epic_hint, card_id = raw.split("/", 1)
+        epic_hint = epic_hint.strip()
+        card_id = card_id.strip()
+    if not card_id or "/" in card_id or not CARD_ID_RE.match(card_id) or D_ID_RE.match(card_id):
+        raise EosError(f"Invalid card ID {card_ref!r}")
+
+    eff_epic = str(epic_arg or "").strip() or epic_hint or None
+    discovered: list[Epic] = []
+    seen_roots: set[Path] = set()
+    if (repo_root / "_eos" / "work").is_dir():
+        try:
+            root_ep = load_epic(repo_root)
+            seen_roots.add(root_ep.root.resolve())
+            discovered.append(root_ep)
+        except EosError:
+            pass
+    for ep in _iter_repo_epics_for_board(repo_root):
+        res_ep = ep.root.resolve()
+        if res_ep not in seen_roots:
+            seen_roots.add(res_ep)
+            discovered.append(ep)
+
+    target_epics: list[Epic] = []
+    if eff_epic is not None:
+        if "\x00" in eff_epic:
+            raise EosError("epic argument contains null byte")
+        cand = Path(eff_epic).expanduser()
+        resolved_cand = cand.resolve() if cand.is_absolute() else (repo_root / cand).resolve()
+        if not resolved_cand.is_relative_to(repo_root.resolve()):
+            raise EosError(f"Epic path {eff_epic!r} resolves outside repository root {repo_root}")
+        if (resolved_cand / "_eos").is_dir() or (resolved_cand.name == "_eos" and resolved_cand.is_dir()):
+            target_epics = [load_epic(resolved_cand)]
+        else:
+            norm = eff_epic.rstrip("/")
+            target_epics = [
+                ep
+                for ep in discovered
+                if ep.name == norm or ep.root.name == norm or ep.display(ep.root).rstrip("/") == norm
+            ]
+            if not target_epics:
+                raise EosError(f"Epic {eff_epic!r} not found under {repo_root}")
+    else:
+        target_epics = discovered
+
+    matches: list[tuple[Epic, Card]] = []
+    for ep in target_epics:
+        cpath = ep.work / f"{card_id}.md"
+        if cpath.is_file():
+            card = parse_card(cpath)
+            if card.error:
+                raise EosError(f"{cpath.name}: {card.error}")
+            matches.append((ep, card))
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        ep_names = ", ".join(ep.name for ep, _c in matches[:8])
+        raise EosError(f"Multiple epics contain card {card_id!r}; specify --epic ({ep_names})")
+    raise EosError(f"Card {card_id!r} not found under {repo_root}")
+
+
 def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
     script_dir = Path(__file__).resolve().parent
     script_repo = find_repo_root(script_dir)
@@ -9792,8 +9907,15 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rec.add_argument("--boost-priority", dest="boost_priority", action="store_true", default=None, help="boost reclaimed blocking/todo card to top of queue")
     rec.add_argument("--check-stalls", dest="check_stalls", action="store_true", help="inspect 4-signal liveness of claimed cards without modifying them")
     rec.add_argument("--sweep", action="store_true", help="auto-reclaim all stalled/long-locked cards in this epic")
+    rec.add_argument("--diff", dest="show_diff", action="store_true", help="print bounded, secret-redacted dirty worktree diff after reclaiming")
     rec.add_argument("--session-id", help="override auto-detected conversation/session ID")
     rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    df = sub.add_parser("diff", help="inspect bounded, secret-redacted dirty worktree diff for a card")
+    df.add_argument("id", help="card ID (e.g. S1-02) or EPIC_ID/CARD_ID")
+    df.add_argument("--epic", default=None, help="optional epic ID or folder containing _eos/")
+    df.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    df.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     ren = sub.add_parser("renumber", parents=[common], help="rename a card ID and update depends_on, related, and OWNER_INBOX references")
     ren.add_argument("old_id", help="existing card ID")
@@ -11903,6 +12025,45 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, FileNotFoundError, NotADirectoryError, OSError) as exc:
                 raise EosError(str(exc)) from exc
             return 2
+        if args.cmd == "diff":
+            import eos_diff as _eos_diff
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if getattr(args, "epic", None) and getattr(args, "repo", None) is None:
+                cand_ep = Path(str(args.epic)).expanduser()
+                if cand_ep.exists():
+                    found_ep_root = find_repo_root(cand_ep.resolve())
+                    if found_ep_root is not None:
+                        repo_root = found_ep_root
+            ep_diff, card_diff = _resolve_epic_and_card_for_diff(
+                repo_root,
+                args.id,
+                epic_arg=getattr(args, "epic", None),
+            )
+            diff_repo = ep_diff.repo_root or repo_root
+            diff_meta = dict(card_diff.meta)
+            holder = claimed_by(card_diff)
+            if holder and "host" not in diff_meta and "remote" not in diff_meta:
+                try:
+                    import eos_board as _eos_board
+
+                    for p in _eos_board.list_presence(diff_repo, include_inactive=True):
+                        if isinstance(p, dict) and str(p.get("agent") or "") == holder and p.get("host"):
+                            diff_meta["host"] = str(p["host"])
+                            break
+                except Exception:  # noqa: BLE001
+                    pass
+            payload = _eos_diff.collect_card_dirty_diff(
+                diff_repo,
+                epic_id=ep_diff.name,
+                card_id=card_diff.id,
+                card_meta=diff_meta,
+            )
+            if args.as_json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(_eos_diff.format_dirty_diff_text(payload))
+            return 0
         epic = load_epic(args.epic)
         if args.cmd == "validate":
             rep = validate(epic, args.decisions_base, strict=args.strict)
@@ -12410,11 +12571,33 @@ def main(argv: list[str] | None = None) -> int:
                 boost_priority=args.boost_priority,
                 session_id=args.session_id,
             )
+            diff_payload: dict[str, Any] | None = None
+            if getattr(args, "show_diff", False):
+                import eos_diff as _eos_diff
+
+                diff_repo = epic.repo_root or epic.root
+                reclaimed_card = parse_card(epic.work / f"{args.id}.md")
+                diff_meta = dict(reclaimed_card.meta)
+                if not diff_meta.get("worktree") and res.get("liveness", {}).get("dirty"):
+                    diff_meta["worktree"] = str(diff_repo)
+                if res.get("liveness", {}).get("remote"):
+                    diff_meta["remote"] = True
+                diff_payload = _eos_diff.collect_card_dirty_diff(
+                    diff_repo,
+                    epic_id=epic.name,
+                    card_id=args.id,
+                    card_meta=diff_meta,
+                )
+                if args.as_json:
+                    res["dirty_diff"] = diff_payload
             if args.as_json:
                 print(json.dumps(res, indent=2))
             else:
                 bstr = f" (priority={res['priority']})" if res.get("boosted") else ""
                 print(f"reclaimed {res['card_id']} -> {res['new_status']} (claim_epoch={res['claim_epoch']}{bstr})")
+                if diff_payload is not None:
+                    print("")
+                    print(_eos_diff.format_dirty_diff_text(diff_payload))
             return 0
         if args.cmd == "renumber":
             res = renumber_card(epic, args.old_id, args.new_id, note=args.note)
