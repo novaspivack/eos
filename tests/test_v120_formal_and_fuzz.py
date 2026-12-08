@@ -279,8 +279,11 @@ def test_local_eos_chat_assistant_knows_v120_features_and_retrieves_knowledge(tm
     install_mod.install(repo)
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
+    from eos_version import EOS_VERSION
+
     res_ver = eos_control.handle_chat_message(repo, snap, "What's new in this EOS version?", writable=False)
-    assert "1.2.0" in res_ver["reply"]
+    assert EOS_VERSION in res_ver["reply"]
+    assert "8-language front-door docs" in res_ver["reply"]
     assert "notify" in res_ver["reply"].lower()
     assert "github_bridge" in res_ver["reply"]
     assert "11 Lean 4" in res_ver["reply"]

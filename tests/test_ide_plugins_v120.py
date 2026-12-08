@@ -21,6 +21,7 @@ if str(FRAMEWORK_DIR) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK_DIR))
 
 import eos_rules_lint  # noqa: E402
+from eos_version import EOS_VERSION  # noqa: E402
 
 _LOCAL_PATH_RE = re.compile(r"(?:/" + r"Users/[A-Za-z0-9._-]+/|/" + r"home/[A-Za-z0-9._-]+/)")
 
@@ -44,7 +45,7 @@ def test_plugin_manifest_and_mcp_config_are_valid():
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["name"] == "eos"
-    assert manifest["version"] == "1.2.0"
+    assert manifest["version"] == EOS_VERSION
     assert manifest["author"] == "Nova Spivack"
     assert manifest["license"] == "AGPL-3.0"
     assert manifest["repository"] == "https://github.com/novaspivack/eos"
@@ -227,7 +228,7 @@ def test_install_plugin_lifecycle_all_targets(
     inst_data = json.loads(inst.stdout)
     assert inst_data["ok"] is True
     assert inst_data["status"] == "installed"
-    assert inst_data["version"] == "1.2.0"
+    assert inst_data["version"] == EOS_VERSION
     assert inst_data["global_cli_installed"] is False
     assert "install_global.py" in inst_data["global_cli_hint"]
     assert user_file.read_text(encoding="utf-8") == preserved_content
@@ -279,7 +280,7 @@ def test_install_plugin_human_output_and_stdlib_only_python3(tmp_path: Path):
         use_python3=True,
     )
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "Installed EOS v1.2.0" in res.stdout
+    assert f"Installed EOS v{EOS_VERSION}" in res.stdout
     assert "scripts/install_global.py" in res.stdout
     assert (prefix / "plugins" / "eos" / "plugin.json").is_file()
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.1 — 2026-12-08
+
+Ships **EOS v1.2.1** — **Multi-Language Front-Door Docs**, bringing EOS's `README.md` and `QUICKSTART.md` to **8 languages** (canonical English plus **7 top global developer languages**) with zero clutter for English readers and automated SHA-256 source-sync enforcement in CI:
+
+### Added
+- **7-Language Front-Door Localization (`docs/i18n/`, `README.md`, `QUICKSTART.md`):**
+  - Published complete, technically faithful translations of `README.md` and `QUICKSTART.md` in **简体中文 (`zh-CN`)**, **日本語 (`ja`)**, **한국어 (`ko`)**, **Español (`es`)**, **Português (`pt-BR`)**, **Deutsch (`de`)**, and **Français (`fr`)** (`14` localized Markdown files under `docs/i18n/`).
+  - Added an unobtrusive 1-line `🌐 Languages` switcher near the top of canonical `README.md`, `QUICKSTART.md`, and every localized page, plus a localized pointer back to canonical English welcoming native-speaker PR improvements.
+  - Preserved 100% verbatim runnable CLI commands, flags, YAML keys, file paths, Lean/TLA+ identifiers, and 1-prompt setup strings while keeping English `README.md`, `QUICKSTART.md`, and all 25 handbooks in `docs/handbooks/` as the single canonical source of truth.
+- **Multi-IDE Plugin Staleness Detection (`DOC-10`) & 1-Command Plugin Upgrades (`scripts/install_plugin.py`, `scripts/install_global.py`, `framework/eos_doctor.py`):**
+  - Stamped lightweight `.eos-plugin.json` version metadata for `claude`, `cursor`, and `codex` installs alongside Antigravity's `plugin.json`, and added `scripts/install_plugin.py --target all --upgrade` to refresh only already-installed IDE plugin targets without creating unused IDE directories.
+  - Added **`DOC-10 (stale_ide_plugin)`** in `framework/eos_doctor.py` and expanded `scripts/install_global.py` auditing to detect outdated EOS plugin wrappers across **all 4 IDEs** (Antigravity, Claude Code, Cursor, Codex), plus opt-in `scripts/install_global.py --upgrade --upgrade-plugins` to upgrade `~/.eos/trusted/` and every installed IDE plugin in one command.
+- **Automated Zero-Drift Front-Door i18n Ratchets (`scripts/check_eos_invariants.py`, `tests/test_readme_and_quickstart.py`):**
+  - Every `docs/i18n/*.md` file carries a machine-checked `<!-- eos-i18n-source: README.md|QUICKSTART.md -->` and `<!-- eos-i18n-source-sha256: <sha256> -->` header matching the exact SHA-256 of canonical English `README.md` or `QUICKSTART.md`.
+  - Added `check_i18n_frontdoor_sync()` in `scripts/check_eos_invariants.py` and `test_i18n_frontdoor_translations_sync_links_anchors_and_cli()` in `tests/test_readme_and_quickstart.py` verifying all 14 files exist, match canonical SHA-256 digests, resolve every relative link and `#anchor`, parse every fenced CLI command via `epic.build_parser()`, and contain zero unclosed code fences, BiDi Trojan Source chars, machine-local paths, or internal epic/card IDs.
+
+### Changed
+- **Version, Assistant Knowledge & Release Checklist Sync (`framework/eos_version.py`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `framework/eos_control.py`, `plugins/antigravity-eos/plugin.json`, `AGENTS.md`, `docs/VERIFICATION.md`):**
+  - Synchronized `EOS_VERSION` to `1.2.1` across the runtime, local `$0` EOS Chat Assistant, Antigravity plugin manifest, `AGENTS.md` Checklist B (adding `docs/i18n/` sync enforcement on every future release), and `docs/VERIFICATION.md`.
+
+### Verification
+- Verified `tests/test_readme_and_quickstart.py` (including all 14 `docs/i18n/` files), `scripts/check_eos_invariants.py` (`check_i18n_frontdoor_sync`), `scripts/export_eos_tables_to_lean.py --check`, `lake --dir formal/lean build` (11 Lean 4 modules / 86 theorems, `0 sorry`), `epic.py check-rules --strict`, `epic.py stale --strict`, `epic.py doctor --strict`, and full `pytest -q`.
+
 ## 1.2.0 — 2026-12-08
 
 Ships **EOS v1.2.0** — **Universal Ecosystem Bridges**, connecting EOS cleanly to Zapier, IFTTT, n8n, Make, Slack, Discord, Telegram/WhatsApp mobile approval relays, Antigravity/Claude Code/Cursor/Codex IDE bundles, GitHub Issues & PRs, Linear/Jira, and OpenResearch (`orx`) scientific swarms while preserving 100% zero-dependency purity (`Python 3.10+` stdlib + `PyYAML`), offline-first operation, and zero-trust security — plus **2 new zero-`sorry` Lean 4 formal proof modules** (bringing EOS to **11 Lean 4 modules / 86 public `decide` theorems**):

@@ -4,8 +4,9 @@ title: "Multi-Language Front-Door Docs (README + QUICKSTART in Top Global Develo
 stage: IDE
 lane: null
 gate: null
-status: deferred
-owner: null
+status: moved
+moved_to: "EPIC_018_DOC/S1-01"
+owner: coordinator
 depends_on: []
 decisions: []
 spec: []
@@ -51,7 +52,8 @@ Expand EOS's international developer reach cleanly via the **80/20 front-door lo
 ## History
 
 - 2026-12-08 02:09 ET — created (deferred) per owner request during EOS `v1.2.0` release wrap-up.
+- 2026-12-08 07:23 ET — promoted into `specs/EPIC_018_DOC` (`EOS v1.2.1` Multi-Language Front-Door Docs release) per owner authorization.
 
 ## Remaining
 
-- Deferred until maintainer schedules front-door doc localization wave.
+None.

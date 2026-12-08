@@ -64,8 +64,9 @@ Whenever an epic finishes inside the EOS repository itself, complete EVERY item 
 **Checklist B — Pre-Release & Publish Checklist (Before Every `vX.Y.Z` GitHub Release):**
 1. **Sync All Version Surfaces (`vX.Y.Z`):**
    - `framework/eos_version.py` (`EOS_VERSION`), `framework/EOS_ASSISTANT_KNOWLEDGE.md` (`**EOS Version:**` & safeguards range), `plugins/antigravity-eos/plugin.json` (`version`), `CHANGELOG.md` (full technical details under `## X.Y.Z — YYYY-MM-DD`), `README.md` (concise plain-English What's New linking to `CHANGELOG.md#<anchor>` + updated counts/CLI Cheat Sheet), `QUICKSTART.md`, and `specs/EOS_HOME.md`.
-2. **Docs, Handbooks & Runbooks Pass (`docs/DOCS_STYLE_GUIDE.md`):**
+2. **Docs, Handbooks, Front-Door i18n & Runbooks Pass (`docs/DOCS_STYLE_GUIDE.md`):**
    - Author new operational handbooks and `examples/integrations/` recipes whenever major new workflows ship.
+   - Refresh all 7 front-door translations under `docs/i18n/` (`README.<lang>.md` and `QUICKSTART.<lang>.md` for `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) whenever canonical `README.md` or `QUICKSTART.md` changes, keeping `<!-- eos-i18n-source-sha256: <sha256> -->` strictly synchronized (enforced by `scripts/check_eos_invariants.py` and `tests/test_readme_and_quickstart.py`).
    - Update `docs/handbooks/README.md` (handbook count + index + Quick Reference Map), `docs/FAQ.md`, `docs/INSTALLATION.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `modules/README.md`, and `tests/test_readme_and_quickstart.py` (every fenced CLI command, relative link, and `#anchor` verified).
 3. **Rules, Doctor & Global Hygiene Check:**
    - Confirm shipped rules (`instructions/EOS_AGENT_RULES.md`, `GET_STARTED_PROMPT.md`, `plugins/antigravity-eos/rules/AGENTS.md`) and `framework/eos_doctor.py` are 100% consistent with every shipped feature.

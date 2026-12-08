@@ -4,9 +4,9 @@ Short project handoff for humans and AI agents working on the `novaspivack/eos` 
 
 ## Active Roadmap
 
-- **All roadmap epics complete (`17/17`).** Ready for next roadmap planning or community-driven enhancements (see `specs/DEFERRED/EPIC_002_IDE/` for parked horizon ideas `IDE-04`..`IDE-09`).
+- **Active Epic:** **`specs/EPIC_018_DOC`** ([018_000_DOC_MASTER_ORCHESTRATION.md](EPIC_018_DOC/018_000_DOC_MASTER_ORCHESTRATION.md)) — *EOS `v1.2.1`: Multi-Language Front-Door Docs (`README.md` + `QUICKSTART.md` in 7 Top Global Developer Languages `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr` with Automated SHA-256 Sync & CI Verification)* — promoted from `IDE-09`.
 
-**Next authorized action:** None pending — `EOS v1.2.0` (`EPIC_017_ECO`, 6/6 done) verified and shipped.
+**Next authorized action:** Execute `EPIC_018_DOC` parallel translation waves (`S1-01..S1-04`, `S2-01..S2-03`), wire SHA-256/link/CLI CI ratchets (`S3-01`), pass cold `@verifier` + Checklists A & B, and ship `v1.2.1`.
 
 **Shipped Baseline:** **EOS `v1.2.0`** (`17/17` roadmap epics complete, formally verified with **11 Lean 4 modules / 86 public `decide` theorems**, **4 TLA+ models / 8 Fixed+Buggy configs**, AST ratchets + `1,670+` v1.2.0 chaos-fuzzing trials, Universal Signed Outbound Webhooks & zero-port `repository_dispatch` Intake, Official Antigravity & Multi-IDE Plugin Bundle, `6` optional domain modules including `github_bridge`, 14-language Dashboard UI + RTL + Multi-Monitor Pop-Out Tabs, Direct-to-Live-Swarm Messaging, **25 handbooks**, `40` FAQs, `CLA.md` dual-licensing, and `790` passing pytest tests).
 

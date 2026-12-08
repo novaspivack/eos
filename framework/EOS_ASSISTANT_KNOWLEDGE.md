@@ -1,6 +1,6 @@
 # EOS Assistant Knowledge Base
 
-- **EOS Version:** `1.2.0`
+- **EOS Version:** `1.2.1`
 - **Maintainer Rule:** Whenever any EOS feature, CLI command, Dashboard control, or coordination safeguard is added or changed, update this file and keep `EOS Version` synchronized with `framework/eos_version.py` and `CHANGELOG.md`.
 
 ## What EOS Is
@@ -30,7 +30,7 @@
   - `.eos-local/last_seen_eos_version.json` (`0600`) — per-machine EOS version watermark driving the universal `⬆️ EOS POST-UPGRADE CHECK` banner (`epic.py doctor [--fix-gitignore] [--clean-junk] [--ack]`).
   - `.eos-local/webhooks.yaml` (or `~/.eos/webhooks.yaml`, mode `0600`) & `.eos-local/webhook_log.jsonl` (`0600`) — strictly local-only (never Git-tracked) outbound webhook configuration and redacted delivery log (`epic.py notify status | test | send`).
   - `~/.eos/trusted/`, `~/.eos/trusted/modules/`, & `~/.eos/bin/eos` — out-of-repo Global Trusted CLI (`scripts/install_global.py`), `OFFICIAL_MANIFEST.json` (`0444`), and non-overridable global agent rule (`eos-global-safety.md`).
-  - `plugins/antigravity-eos/` & `scripts/install_plugin.py` — official Antigravity plugin bundle (`~/.gemini/config/plugins/eos/`) and non-clobbering multi-IDE installer for Antigravity, Claude Code, Cursor, and Codex.
+  - `plugins/antigravity-eos/` & `scripts/install_plugin.py` — official Antigravity plugin bundle (`~/.gemini/config/plugins/eos/`) and non-clobbering multi-IDE installer for Antigravity, Claude Code, Cursor, and Codex (`--target all --upgrade` refreshes installed IDEs; `DOC-10` in `epic.py doctor` and `scripts/install_global.py --upgrade --upgrade-plugins` keep all 4 IDEs in sync).
   - `~/.eos/master_policy.yaml` — optional Master Orchestrator policy ceiling (`EOS_MASTER_POLICY_PATH` override).
 - **Archived Board History (non-destructive rolling archive — nothing is silently dropped):**
   - `.eos-board/archive/index.json` — top-level manifest of every archived board chunk (`id`, `epic`, `file`, `created_at`, `archived_by`, `reason`, `count`, `first_ts`, `last_ts`, `agents`, `preview`) plus `archive_watermark_ts`.
@@ -39,9 +39,10 @@
   - `.eos-chat/sessions/index.json` & `.eos-chat/sessions/phase-NNN.jsonl` — rolling phased chat history (flock-protected via `.eos-chat/.chat.lock`).
   - `.eos-chat/settings.json` (per-repo) or `~/.eos/settings.json` (global) — Dashboard Assistant model/provider config (never stores raw API keys).
   - `eos/EOS_MANIFEST.json` — shipped file SHA-256 manifest for fork-safe `--upgrade` drift detection.
+- **Front-door multi-language docs (`docs/i18n/`):** Canonical English `README.md` and `QUICKSTART.md` plus 7 top global developer languages (`zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with automated `<!-- eos-i18n-source-sha256: ... -->` drift detection in `scripts/check_eos_invariants.py` and `tests/test_readme_and_quickstart.py`.
 - **Operating rules & knowledge:** `eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `eos/EOS_ASSISTANT_KNOWLEDGE.md` (this file).
 
-## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.2.0`)
+## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.2.1`)
 1. **Atomic Card Claiming, Pre-Dispatch Claiming, Precedence Gate & `claim_epoch` (`epic.py claim` / `release`):**
    - Uses POSIX `flock` + compare-and-swap writes on the primary checkout (`git rev-parse --git-common-dir`) so concurrent IDEs or worktrees cannot double-claim cards.
    - **Pre-Dispatch Claim Rule for Swarm Coordinators:** `/swarm` coordinators (and multi-subagent orchestrators) run `epic.py claim <ID>` on the primary checkout *before* dispatching isolated worker branches/worktrees (and `release --status done` on merge) so live locks, `.eos-board/presence.json`, and Dashboard Subway Map trains reflect active work in real time.
