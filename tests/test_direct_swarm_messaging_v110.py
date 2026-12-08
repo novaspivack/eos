@@ -918,6 +918,10 @@ def test_program_orchestrator_ux_rules_and_wake_on_message_docs() -> None:
     agent_rules = (ROOT / "instructions" / "EOS_AGENT_RULES.md").read_text(encoding="utf-8")
     handbook = (ROOT / "docs" / "handbooks" / "LOCAL_METASWARM_HANDBOOK.md").read_text(encoding="utf-8")
 
+    example_txt = (ROOT / "instructions" / "AGENTS.example.md").read_text(encoding="utf-8")
+    assert "Pre-Push & Pre-Release Last-Minute Directives Check" in agent_rules
+    assert "Pre-Push Last-Minute Directives Check" in example_txt
+
     for doc_name, txt in (
         ("instructions/EOS_AGENT_RULES.md", agent_rules),
         ("docs/handbooks/LOCAL_METASWARM_HANDBOOK.md", handbook),

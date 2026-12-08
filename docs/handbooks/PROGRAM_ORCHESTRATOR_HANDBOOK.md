@@ -166,6 +166,7 @@ Every directive or handoff must be visibly acknowledged in **both** places so ne
 
 1. **Board confirmation:** Immediately after reading a new unread directive or handoff, post a 1-line `--kind answer --reply-to <MSG-ID>` confirming receipt and target card or wave.
 2. **Chat confirmation:** Mention picked-up directives briefly in your next visible chat milestone update.
+3. **Pre-Push & Pre-Release Last-Minute Directives Check:** Immediately **before** running `git push`, tagging a release, or marking an epic `complete`, the finishing coordinator or agent **must** run `epic.py board read --for <agent> --unread` (plus `epic.py inbox list` when Owner Inbox is active, and `epic.py board sync --pull-only` in multi-device/multi-user repos) so late side-chat or `@program-lead` directives are folded and acknowledged before pushing rather than missed by seconds.
 
 ```sh
 # 1. Read unread messages addressed to program-lead
@@ -327,7 +328,7 @@ Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this
 
 ## Ongoing Operating Rules
 - **Steer live swarms directly:** Route mid-run updates via `python3 eos/epic.py board post --from program-lead --role program-lead --to-epic <EPIC_ID> --kind directive --priority high --message "..."`. Never ask the user to copy-paste into running chats.
-- **Acknowledge-on-Pickup:** Reply on-board with `--kind answer --reply-to <MSG-ID>` whenever picking up unread directives/handoffs, and mention them in your next visible chat update.
+- **Acknowledge-on-Pickup & Pre-Push Directives Check:** Reply on-board with `--kind answer --reply-to <MSG-ID>` whenever picking up unread directives/handoffs, mention them in your next visible chat update, and ensure execution coordinators run `board read --for <agent> --unread` immediately before every `git push`, release tag, or epic close.
 - **Symmetrical Chat <-> Dashboard Mirroring:** Mirror milestones (`--kind note`/`handoff`) and decisions (`--kind question`/`escalation`) to `@owner`, and mirror user chat instructions/approvals onto `.eos-board/` with `"User (via chat) -> @program-lead: <summary>"` plus `--reply-to <MSG-ID>` resolutions.
 - **Zero-Token Reactive Watch Loop:** Wait using `python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300`. Act immediately on exit `12` (`NEW_BOARD_MESSAGE`); on exit `0` (`TIMEOUT`), run a silent stall/CI/Sentinel check (and `board sync` if remote refs exist, delivering attributed `@user | device | tool | epic | card` State-of-Play rollups only when updates occurred without auto-executing peer cards). Stay quiet in chat unless something relevant happened.
 - **Dangling-Files Sweep:** After an execution swarm finishes and pushes, check `git status` and `--kind handoff` messages; commit explicit `ready-to-commit` handoffs in a clean separate scoped commit, and escalate any unexplained dirty files under `## Decisions for you`.
