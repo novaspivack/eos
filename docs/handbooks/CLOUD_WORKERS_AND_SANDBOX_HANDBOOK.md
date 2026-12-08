@@ -1,13 +1,13 @@
 # Cloud Workers, Elastic Nodes & Hardened Sandboxes Handbook
 
-Run untrusted multi-user repositories safely inside isolated local OCI containers (`eos sandbox`), integrate native **Cloud Coding Agents** (**Grok Build / Cursor Cloud**, **OpenAI Codex Cloud**, **GitHub Codespaces**), attach elastic **Docker and GPU worker nodes**, and cap CPU, RAM, and rolling 24-hour LLM/token donations with **SETI@home quotas**. This guide is for contributors joining external Metaswarms and operators running cloud worker pods.
+Run untrusted multi-user repositories safely inside isolated local OCI containers (`eos sandbox`), integrate native **Cloud Coding Agents** (**Cognition Devin**, **Grok Build / Cursor Cloud**, **OpenAI Codex Cloud**, **GitHub Codespaces**), attach elastic **Docker and GPU worker nodes**, and cap CPU, RAM, and rolling 24-hour LLM/token donations with **SETI@home quotas**. This guide is for contributors joining external Metaswarms and operators running cloud worker pods.
 
 ## Table of Contents
 
 1. [Asymmetric Zero-Trust Sandbox Model](#asymmetric-zero-trust-sandbox-model)
 2. [Hardened Local Container Sandboxes (eos sandbox)](#hardened-local-container-sandboxes-eos-sandbox)
 3. [Kernel CFS Limits and Thread-Pool Throttling](#kernel-cfs-limits-and-thread-pool-throttling)
-4. [Native Cloud Coding Agents (Cursor Cloud, Codex Cloud, Codespaces)](#native-cloud-coding-agents-cursor-cloud-codex-cloud-codespaces)
+4. [Native Cloud Coding Agents (Devin, Cursor Cloud, Codex Cloud, Codespaces)](#native-cloud-coding-agents-devin-cursor-cloud-codex-cloud-codespaces)
 5. [Running Elastic Docker and GPU Worker Nodes](#running-elastic-docker-and-gpu-worker-nodes)
 6. [SETI@home Rolling 24-Hour Contribution Quotas](#setihome-rolling-24-hour-contribution-quotas)
 7. [Verification Checklist and Honest Boundaries](#verification-checklist-and-honest-boundaries)
@@ -121,13 +121,13 @@ Untrusted build scripts or test suites often hardcode `multiprocessing.Pool(64)`
 
 ---
 
-## Native Cloud Coding Agents (Cursor Cloud, Codex Cloud, Codespaces)
+## Native Cloud Coding Agents (Devin, Cursor Cloud, Codex Cloud, Codespaces)
 
-Cloud coding environments — including **Grok Build / Cursor Cloud Agents**, **OpenAI Codex Cloud**, **GitHub Codespaces**, **Railway**, and **Kubernetes** pods — already run inside Linux OCI containers.
+Cloud coding environments — including **Cognition Devin** (**Devin Cloud**, **Devin Desktop**, **Devin CLI**, **Devin Outposts**), **Grok Build / Cursor Cloud Agents**, **OpenAI Codex Cloud**, **GitHub Codespaces**, **Railway**, and **Kubernetes** pods — already run inside Linux OCI containers.
 
 ### Kernel-Verified Detection (Anti-Spoofing)
 
-`eos_trust.detect_sandbox_environment()` **never** trusts spoofable unprivileged environment variables such as `DEVCONTAINER=1` to grant sandbox clearance. Instead, it requires root-owned (`st_uid == 0`, non-symlink) OS and kernel markers:
+`eos_trust.detect_sandbox_environment()` **never** trusts spoofable unprivileged environment variables such as `DEVCONTAINER=1`, `DEVIN_SESSION_ID=1`, or `COGNITION_DEVIN=1` to grant sandbox clearance. Instead, it requires root-owned (`st_uid == 0`, non-symlink) OS and kernel markers:
 
 | Detection Signal | What EOS Checks |
 | :--- | :--- |
@@ -136,7 +136,25 @@ Cloud coding environments — including **Grok Build / Cursor Cloud Agents**, **
 | **`/proc/1/cgroup`** | Kernel cgroup strings (`docker`, `containerd`, `kubepods`, `libpod`, `buildkit`, `colima`) |
 | **`/proc/self/mountinfo`** | `overlay` root filesystem mount |
 
-Once kernel containment is verified, `sandbox_status()` also reports informational `cloud_agent_hints` detected from environment indicators (`cursor-cloud-agent`, `grok-build-cloud`, `openai-codex-cloud`, `github-codespaces`, `railway`, `kubernetes`, `devcontainer`).
+Once kernel containment is verified, `sandbox_status()` also reports informational `cloud_agent_hints` detected from environment indicators (`devin-cloud`, `cursor-cloud-agent`, `grok-build-cloud`, `openai-codex-cloud`, `github-codespaces`, `railway`, `kubernetes`, `devcontainer`). On bare metal, `cloud_agent_hints` stays `[]` and setting `DEVIN_*` variables never bypasses `SandboxRequiredError`.
+
+### Cognition Devin (Devin Cloud, Desktop, CLI & Outposts)
+
+Connect Cognition Devin directly alongside Antigravity, Claude Code, Codex, and Cursor using EOS's first-class integration kit:
+
+- **16 KiB-safe `AGENTS.md` + `eos-workflow` skill:** Keep root `AGENTS.md` compact so Devin reads the atomic claim contract within its 16 KiB boot window and loads full steps on demand from `.agents/skills/eos-workflow/SKILL.md`.
+- **Native `--client devin` MCP config:** Print a ready-to-paste `stdio` JSON block (`mcpServers.eos`) without creating repo-local `.mcp.json` files.
+- **Playbook, lifecycle hooks & API/MCP bridge:** Use Pre-Tool pause guards (`board status --json`), Pre-Push strict checks (`stale --strict` + `check-privacy --strict`), per-card spend `budget:` caps, and `epic.py board sync` across isolated Devin Cloud VMs.
+
+```sh
+# 1. Generate Devin MCP config (cos or full profile)
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin --agent devin-cloud-1
+
+# 2. Run the offline Devin Cloud + Claude Code + Antigravity zero-collision demo
+python3 examples/collision-lab/devin_cross_agent_demo.py --json
+```
+
+See the complete step-by-step guide in [`examples/integrations/devin-eos-integration.md`](../../examples/integrations/devin-eos-integration.md).
 
 [↑ Back to Top](#table-of-contents)
 

@@ -28,7 +28,7 @@ Follow this exact 4-phase process and **STOP after Phase 2** to get the user's e
 3. Determine whether this is a **new repository** or an **existing repository** by scanning:
    - Existing code, `README.md`, `ROADMAP.md`, `TODO.md`, PRDs, RFCs, ADRs, design docs, and open GitHub Issues (if available)
    - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.gemini/`, `.github/copilot-instructions.md`) and any external memory or task-tracker rules
-4. Check whether any optional zero-dependency EOS domain modules fit the user's repo (`experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`).
+4. Check whether any optional zero-dependency EOS domain modules fit the user's repo (`experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers`).
 5. **Check for Rule Conflicts & Setup Issues:** Run EOS's read-only rule-conflict linter (`check-rules --repo .` via the EOS checkout, or `eos/epic.py check-rules` + `eos/epic.py doctor` if EOS is already installed) and semantically compare any existing agent instructions against `EOS_AGENT_RULES.md` to catch contradictions, competing live status trackers, duplicate spec names, or `.gitignore` gaps.
 
 ### Phase 2 — Present Tailored Setup Plan & Ask the User's Approval (STOP HERE)
@@ -38,7 +38,7 @@ Present a concise, plain-English setup plan with clear **recommendations** and a
    - **Starter install** (`install.py --destination . --with-starter`) — adds a 4-card onboarding example epic (`specs/EPIC_000_EOS`) + starter `specs/EOS_HOME.md`
    - **Upgrade** (`install.py --destination . --upgrade`) if `eos/` is already installed
    - Any fitting **optional modules** (`--with-module <name>`), whether to install the optional **Global Trusted CLI** (`scripts/install_global.py` → `~/.eos/bin/eos`) and **IDE Plugin Bundle** (`scripts/install_plugin.py --target antigravity|claude|cursor|codex`), and whether the user wants to **opt in to read-only upgrade checks** (`updates.check_enabled: true` in `eos/eos_repo_config.yaml` — zero telemetry, strictly off by default unless the user says yes, enabling `eos/epic.py upgrade-check` to notify them when a newer EOS release ships).
-2. **`.gitignore` Additions:** `.eos-site/`, `.eos-chat/`, `.eos-board/`, `.eos-local/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml`.
+2. **`.gitignore` Additions & Privacy Guardrails:** `.eos-site/`, `.eos-chat/`, `.eos-board/`, `.eos-local/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml` (plus optional `eos/epic.py privacy install-hook` if the repo uses `private: true` streams or `visibility: private` cards).
 3. **Agent Rules Wiring, Conflict Resolution & Reversibility:**
    - Show the short EOS pointer you will merge into `AGENTS.md` / `CLAUDE.md` wrapped in explicit `<!-- eos:start --> ... <!-- eos:end -->` markers (or a standalone `.cursor/rules/eos.mdc` file) — never overwriting the user's existing instructions, so removing EOS later is always clean and reversible.
    - Recommend committing the initial EOS install as its own single clean Git commit (e.g., `chore(eos): install EOS`) so even a full install can be reversed cleanly with a single `git revert`.
@@ -51,7 +51,7 @@ Present a concise, plain-English setup plan with clear **recommendations** and a
 ### Phase 3 — Execute, Verify & Launch Dashboard (ONLY AFTER THE USER APPROVES)
 1. Run `install.py` (or `--upgrade`) with the approved flags, apply the approved `.gitignore` entries (`eos/epic.py doctor --fix-gitignore`), configure `eos/eos_repo_config.yaml`, wire the approved agent rules, and resolve any approved rule conflicts.
 2. Scaffold the approved `specs/EOS_HOME.md` and initial epic(s), specs, and cards.
-3. Run `eos/epic.py checkpoint` on every created epic, then verify `eos/epic.py validate --strict`, `eos/epic.py stale --strict`, `eos/epic.py check-rules --strict`, and `eos/epic.py doctor` all pass cleanly.
+3. Run `eos/epic.py checkpoint` on every created epic, then verify `eos/epic.py validate --strict`, `eos/epic.py stale --strict`, `eos/epic.py check-privacy --strict`, `eos/epic.py check-rules --strict`, and `eos/epic.py doctor` all pass cleanly.
 4. **Always remind the user to start (or restart if already running, then hard-reload the browser tab) their EOS web Dashboard server**, and provide the exact launch command in its own fenced code block (`python3 eos/epic.py site serve --writable --port 8765`, or `~/.eos/bin/eos site serve --repos ...` if Multi-Repo Portfolio mode was enabled).
 
 ### Phase 4 — Present This Interactive Next-Steps Menu After Setup Is Complete

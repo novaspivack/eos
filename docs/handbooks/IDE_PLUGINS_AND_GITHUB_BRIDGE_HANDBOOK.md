@@ -150,7 +150,7 @@ In addition to the local `install_plugin.py` installer, EOS ships ready-to-insta
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 14 tools / `cos` 27 tools / `full` 29 tools) |
+| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 15 tools / `cos` 29 tools / `full` 31 tools) |
 
 ```sh
 # Claude Code marketplace registration (inside Claude Code)

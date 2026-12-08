@@ -37,7 +37,7 @@ python framework/epic.py release S1-01 --agent <your-tool-id> --status done --no
 - **Dirty-tree & concurrent-writer stop rule:** Before editing code, inspect `git status` and active claimed cards (`epic.py ready`). If you see unexpected uncommitted changes by another session in files you are about to modify, **STOP and ask the owner** rather than silently overwriting them.
 - **File-scope guards & dynamic mid-flight path claims (`--owns-paths`):** Declaring `owns_paths:` on a card hard-refuses overlapping path claims on a shared working tree by default. If you discover additional files to edit mid-flight (for example during bug fixing or integration), expand your active claim atomically before editing them (`epic.py claim <YOUR_CARD> --agent <you> --owns-paths <new_file>`)—if another active card already owns that path, wait until it releases or isolate into a `git worktree` + branch (`--worktree` / `--branch`). `epic.py claim` and `release` automatically resolve the primary checkout via `git rev-parse --git-common-dir` so locks stay visible across every worktree.
 - **Queue Precedence Gate & Chat-Prompt Conflict Rule (`QueuePrecedenceError`, exit `2`):** `epic.py claim` enforces Owner Inbox queue directives (`inbox ack`) and locally-eligible priority order; use `--ack-precedence "<reason>"` only for justified audited exceptions. Open-ended queue prompts pivot cleanly to the new top card after `inbox ack`; pinned-scope prompts conflicting with a Kanban drag MUST escalate (`epic.py board post --kind escalation --to @owner`) and ask the owner before claiming.
-- **Crash/Stall Recovery (`claim_epoch` & `epic.py reclaim`):** `release` is fail-closed—never silently steal or force-release another live agent's card. Use `epic.py reclaim --check-stalls` / `reclaim <ID>` (`stalled_dirty` -> `blocked` protection); if a stale session wakes after reclaim, `StaleClaimEpochError` warns it to inspect/rebase rather than overwrite.
+- **Crash/Stall Recovery (`claim_epoch`, `epic.py reclaim` & `epic.py diff`):** `release` is fail-closed—never silently steal or force-release another live agent's card. Use `epic.py reclaim --check-stalls` / `reclaim <ID> [--diff]` (`stalled_dirty` -> `blocked` protection) and `epic.py diff <ID>` to inspect bounded, secret-redacted dirty worktree diffs stored locally in `.eos-local/reclaim-diffs/`; if a stale session wakes after reclaim, `StaleClaimEpochError` warns it to inspect/rebase rather than overwrite.
 - **Cross-Swarm Coordinator Protocol & Tool-Agnostic `/swarm` Handling:** Only standalone sessions and swarm/orchestrator coordinators (such as Antigravity `/swarm` coordinators or Claude Code / Codex / Cursor multi-subagent orchestrators) use `framework/epic.py board` (intra-swarm workers continue using **only** their native IDE swarm/subagent channel). If a user prefixes a prompt with `/swarm` in a tool that has no built-in `/swarm` command (Claude Code, Codex, Cursor, Windsurf, Cline, Gemini CLI), treat it as a directive to start the task as coordinator — delegating independent work to subagents if supported, or executing sequentially if not.
   - If `epic.py ready` or `epic.py board presence` shows another active session or swarm on the repo, introduce your session and scope via `epic.py board post --from <you> --to @all --role coordinator --message "..."` (and reserve new epic numbers, card IDs, or future file paths via `epic.py board reserve epic|card|path`).
   - Coordinate shared interfaces, handoffs, and cross-swarm blockers using typed threaded messages (`--kind question|answer|proposal|handoff|debug|warning|directive|checkin|escalation` + `--reply-to <MSG-ID>`); pass `--done` on final completion handoffs so presence stays `released`.
@@ -98,18 +98,22 @@ ideas or `EPIC_<EEE>_NOT` for durable notes):
   searchable YAML `tags: [...]`, a concrete revisit trigger (or topic), and optional
   links to detailed specs/notes.
 - **Same-turn promotion sync:** When a deferred idea becomes approved work in an
-  active spec or epic, mark the backlog card `status: moved` with
-  `moved_to: "<TARGET_EPIC>/<TARGET_CARD>"` (never delete it), update its
-  `Promoted / Target` pointer in the master catalog, and run `epic.py checkpoint`
-  on the registry epic. If analyzed and rejected, mark `status: dropped` with
+  active spec or epic, run `python framework/epic.py promote <ID> --from-epic <IDE_EPIC> --to-epic <TARGET_EPIC>`
+  (atomically creating the target card with `promoted_from:` and marking the
+  backlog card `status: moved` with `moved_to: "<TARGET_EPIC>/<TARGET_CARD>"` —
+  never delete it), update its `Promoted / Target` pointer in the master catalog,
+  and run `epic.py checkpoint` on the registry epic (run `epic.py stale --check-backlog`
+  at epic close). If analyzed and rejected, mark `status: dropped` with
   rationale and note `Dropped (D-YYYYMMDD-NN)` in the catalog.
-- **Lightweight CRM, Watchlists & Chat Handoffs (`CRM` / `WCH` / `IDE` / `NOT`):**
+- **Lightweight CRM, Watchlists & Privacy Guardrails (`CRM` / `WCH` / `IDE` / `NOT`):**
   Use standing ledger stages (`CRM`, `WCH`, `IDE`, `NOT`) with optional `related`,
   `entity_type`, `contact`, `org`, `account`, `pipeline_stage`, `last_touch`,
   `next_due`, and `external_refs` fields, and query active follow-ups via
   `epic.py ledger --epic <PATH>`. Keep founder-confidential CRM records inside a
-  gitignored folder (e.g. `internal/founder-private/CRM/EPIC_001_CRM/`) and record
-  all active chat timers/schedules in `_eos/AUTOMATIONS.md` so fresh chats can
+  gitignored `private: true` stream (e.g. `internal/founder-private/CRM/EPIC_001_CRM/`),
+  verify zero leaks with `epic.py check-privacy --strict` (or `privacy install-hook`),
+  move misfiled cards cleanly via `epic.py privacy move <CARD> --to-stream <private-stream>`,
+  and record all active chat timers/schedules in `_eos/AUTOMATIONS.md` so fresh chats can
   cancel old timers and re-register them without loss or duplication.
 
 ## Authority and disclosure

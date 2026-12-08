@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.3.1`)
+# EOS Quick Start (2 Minutes — `v1.3.2`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -255,6 +255,7 @@ Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Cod
 ```sh
 # 1. Generate user-level MCP config (never commit a repo-local .mcp.json)
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 
@@ -271,9 +272,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP Profile | Tool Count | Capabilities & Safety Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `14` tools | Status, ready queue, card reads, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, and PII-redacted `eos_ops_due`. |
-| **`cos`** *(default)* | `27` tools | Adds cards/bugs/comments, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
-| **`full`** | `29` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
+| **`readonly`** | `15` tools | Status, ready queue, card reads, dirty worktree diffs (`eos_get_card_dirty_diff`), search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, and PII-redacted `eos_ops_due`. |
+| **`cos`** *(default)* | `29` tools | Adds cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
+| **`full`** | `31` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
 
 - **Real-time alerts:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on new decisions, sentinels, pauses, and 100% epic completions. Pair OpenClaw chat relays (Telegram, WhatsApp, Slack, Discord) or scheduled email digests with `cos_daily_briefing` and `eos_ops_due`.
 
@@ -334,10 +335,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# Atomically claim with declared file ownership, comment, release, and checkpoint
+# Atomically claim with declared file ownership, comment, release, promote backlog items, and checkpoint
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
@@ -383,8 +385,9 @@ python3 eos/epic.py board resume --message "Schema approved"
 python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
 python3 eos/epic.py board sync
 
-# Inspect stalled locks (read-only) vs. sweep/reclaim crashed locks (clean -> todo, dirty -> blocked)
+# Inspect stalled locks (read-only), view bounded dirty worktree diffs, or sweep/reclaim crashed locks
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
 python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
 python3 eos/epic.py sentinel check wave-1
@@ -398,11 +401,13 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, command receipts, SHA-256 evidence freshness, backfill, external snapshots & rule linter
+# Strict epic validation, receipts, evidence freshness, backlog reconciliation, privacy checks & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
-python3 eos/epic.py stale --strict
+python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
+python3 eos/epic.py check-privacy --strict
+python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
@@ -434,8 +439,9 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### Native MCP Server, Master Orchestrator & Optional Modules
 
 ```sh
-# Print least-privilege MCP config for Claude, Antigravity, Cursor, OpenClaw, or VS Code, or serve stdio
+# Print least-privilege MCP config for Claude, Antigravity, Cursor, Devin, OpenClaw, or VS Code, or serve stdio
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # Master Orchestrator outer loop (status, policy ceiling, watchdog tick, adjudication, Skeptic QA)

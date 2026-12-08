@@ -20,7 +20,7 @@ eos --version
 ## Included Components & Optional Local MCP Server
 
 - **Workflow Skill (`skills/eos-workflow/SKILL.md`):** On-demand guide for EOS state rehydration, atomic work-card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
-- **Optional Local Stdio MCP Server:** Claude Code users who want the 27 Chief of Staff MCP tools (`readonly` 14, `cos` 27, `full` 29) can register the local stdio server in one command (or install via `/plugin marketplace add novaspivack/eos`):
+- **Optional Local Stdio MCP Server:** Claude Code users who want the 29 Chief of Staff MCP tools (`readonly` 15, `cos` 29, `full` 31) can register the local stdio server in one command (or install via `/plugin marketplace add novaspivack/eos`):
 
 ```bash
 claude mcp add eos -- eos mcp serve --profile cos

@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.3.2 — 2026-12-08
+
+Ships **EOS v1.3.2** — **Privacy Leak-Prevention Guardrails**, **Reclaimed Dirty Worktree Diff Viewer**, **First-Class Cognition Devin Integration**, **Atomic Card Promotion & Backlog Reconciliation**, **Dashboard UI Controls (14-Language i18n/RTL)**, and **3 New Zero-`sorry` Lean 4 Proof Modules** (bringing EOS to **17 Lean 4 modules / 131 public machine-checked `decide` theorems**, **31 Chief of Staff MCP tools**, and **12 Doctor checks `DOC-01`..`DOC-12`**):
+
+### Added
+- **Privacy Leak-Prevention Guardrails (`framework/eos_privacy.py`, `framework/epic.py`, `framework/eos_doctor.py`):**
+  - Added pure stdlib + `PyYAML` zero-network privacy policy engine with declarative `privacy:` config (`force_private_categories`, `force_private_streams`, `force_private_tags`, `default_private_stream`) merged with gitignored `.eos-local/privacy_policy.yaml` (`0600`) and formalizable `evaluate_card_privacy_gate()` (`PrivacyPolicyError`).
+  - Added CLI commands `epic.py check-privacy [--repo] [--strict] [--json]`, `epic.py privacy install-hook [--pre-commit] [--pre-push]`, and `epic.py privacy move <CARD> --to-stream <private-stream>`.
+  - Added `DOC-11` in `framework/eos_doctor.py` flagging un-gitignored `private: true` streams and tracked or staged `visibility: private` cards.
+- **Reclaimed Dirty Worktree Diff Viewer (`framework/eos_diff.py`, `framework/epic.py`, `framework/eos_mcp.py`, `framework/eos_site.py`):**
+  - Added bounded (`25` files / `200` lines / `24 KB`), secret-redacted (`[SENSITIVE FILE — CONTENT REDACTED]`, `[REDACTED_SECRET]`) dirty worktree diff capture stored strictly in gitignored `.eos-local/reclaim-diffs/` (`0600`) via `epic.py diff <CARD>` and `epic.py reclaim --diff`.
+  - Added read-tier MCP tool `eos_get_card_dirty_diff` (`readonly` `14` -> `15`, `cos` `27` -> `29`, `full` `29` -> `31` total tools) and local-only Dashboard endpoint `GET /api/card/dirty-diff` (strictly omitted from `site build` and `site export-public`).
+- **First-Class Cognition Devin Integration (`framework/eos_sandbox.py`, `framework/eos_mcp.py`, `examples/integrations/devin-eos-integration.md`, `examples/collision-lab/devin_cross_agent_demo.py`):**
+  - Added informational `"devin-cloud"` `cloud_agent_hints` detection for `DEVIN_SESSION_ID`, `DEVIN_WORKSPACE`, `DEVIN_ENV`, and `COGNITION_DEVIN` in `framework/eos_sandbox.py` while keeping `eos_trust.detect_sandbox_environment()` strictly locked to root-owned OS/kernel containment markers (`0` env-var spoofing).
+  - Added `--client devin` preset to `epic.py mcp config`, copy-ready 16 KiB-safe `AGENTS.md`, Devin Playbook, Pre-Tool/Pre-Push lifecycle hooks, and Devin API/MCP bridge guide in `examples/integrations/devin-eos-integration.md`, plus an offline Devin Cloud + Claude Code + Antigravity zero-collision demo in `examples/collision-lab/devin_cross_agent_demo.py`.
+- **Atomic Cross-Epic Card Promotion & Backlog Reconciliation (`framework/eos_backlog.py`, `framework/epic.py`, `framework/eos_mcp.py`, `framework/eos_doctor.py`):**
+  - Added `epic.py promote <SRC_CARD> --from-epic <SRC> --to-epic <DEST> [--id] [--stage] [--gate] [--lane] [--note] [--dry-run] [--json]` and CoS-tier MCP tool `eos_promote_card`, atomically creating the active card with `promoted_from:` backlinks and closing the source backlog card (`status: moved`, `moved_to:`).
+  - Added `epic.py stale --check-backlog` (and strict enforcement under `stale --strict`) plus `DOC-12` in `framework/eos_doctor.py` to detect unclosed promoted source cards, mismatched promotion backlinks, stale watchlist references, and shipped-backlog overlaps.
+- **Dashboard Privacy & Dirty-Diff UI Controls (`framework/eos_site.py`, `framework/eos_control.py`, `framework/site_assets/`):**
+  - Added **Private** / **Tracked** visibility badges, **Privacy Risk Alert** banner, safe **Move to Private Stream** modal (`GET /api/privacy/streams`, `POST /api/card/move-to-private` with CSRF + writable gates), and a collapsible **Dirty Worktree Diff** drawer inside the Card Inspector (`GET /api/card/dirty-diff`), localized across all 14 UI languages including Arabic/Hebrew RTL and mobile layouts.
+- **3 New Zero-`sorry` Lean 4 Proof Modules, AST Ratchets & Seeded Chaos Fuzzing (`formal/lean/`, `scripts/`, `tests/test_v140_chaos_fuzz.py`):**
+  - Auto-exported `CardPrivacyGateMatrix.lean` (`8` theorems, `32` states), `DirtyDiffGateMatrix.lean` (`8` theorems, `32` states), and `BacklogPromotionGateMatrix.lean` (`8` theorems, `64` states), bringing EOS to **17 Lean 4 modules / 131 public machine-checked `decide` theorems** (`140` total theorems, `0 sorry`, `0 axiom`).
+  - Added static AST ratchets in `scripts/check_eos_invariants.py` (`check_v140_zero_network_modules`, `check_v140_diff_leakage_ratchets`, `check_v140_devin_anti_spoof_ratchet`) and deterministic seeded chaos fuzzing in `tests/test_v140_chaos_fuzz.py`.
+
+### Changed
+- **Version, Packaging, Assistant Knowledge & Docs Sync (`framework/eos_version.py`, `pyproject.toml`, `server.json`, `plugins/`, `instructions/`, `docs/`):**
+  - Synchronized version `1.3.2` across `framework/eos_version.py`, `eos_pkg/__init__.py`, `pyproject.toml`, `server.json` (`readonly` 15 / `cos` 29 / `full` 31), `plugins/antigravity-eos/`, `plugins/agent-plugin/`, `plugins/claude-eos/`, `plugins/hermes-eos/`, `.claude-plugin/`, `.cursor-plugin/`, and `examples/integrations/hermes-plugin-catalog-eos.yaml`.
+  - Updated `framework/EOS_ASSISTANT_KNOWLEDGE.md`, built-in `$0` EOS Chat Assistant (`framework/eos_control.py`), agent rules/skills (`instructions/`, `.agents/skills/eos-workflow/SKILL.md`), `README.md`, `QUICKSTART.md`, `SECURITY.md`, `docs/FAQ.md`, `docs/ARCHITECTURE.md`, and operational handbooks (`CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md`, `CHIEF_OF_STAFF_MCP_HANDBOOK.md`, `IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md`).
+
 ## 1.3.1 — 2026-12-08
 
 Ships **EOS v1.3.1** — **Official PyPI Package (`epic-operating-system`) & Multi-Marketplace Compliance Polish** (preparing live submissions across **PyPI**, the **Official MCP Registry**, **Google Antigravity Marketplace**, **Nous Research Hermes Agent Catalog**, **Cursor Marketplace**, **Claude Official Directory**, and **Codex / `skills.sh`**):

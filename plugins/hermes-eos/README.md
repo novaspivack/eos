@@ -15,9 +15,9 @@ python3 /path/to/eos/scripts/install_global.py
 
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
-| **`readonly`** | 14 | Read-only portfolio, epic, card, board, and doctor inspection |
-| **`cos`** *(default)* | 27 | Chief of Staff triage, card creation/updates, board steering, and verification |
-| **`full`** | 29 | Full local operator surface (human-only security escapes remain excluded) |
+| **`readonly`** | 15 | Read-only portfolio, epic, card, board, and doctor inspection |
+| **`cos`** *(default)* | 29 | Chief of Staff triage, card creation/updates, board steering, and verification |
+| **`full`** | 31 | Full local operator surface (human-only security escapes remain excluded) |
 
 ## Python Entrypoint
 

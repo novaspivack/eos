@@ -1,4 +1,4 @@
-"""Regression tests for EOS Assistant Knowledge parity and local $0 EOS Chat Assistant v1.3.0 capabilities."""
+"""Regression tests for EOS Assistant Knowledge parity and local $0 EOS Chat Assistant capabilities."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _git(repo: Path, *args: str) -> None:
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
     """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.3.x capabilities."""
-    assert EOS_VERSION == "1.3.1"
+    assert EOS_VERSION == "1.3.2"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -36,10 +36,22 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "14 Lean 4 modules with 107 public machine-checked `decide` theorems",
+        "17 Lean 4 modules with 131 public machine-checked `decide` theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
+        "CardPrivacyGateMatrix.lean",
+        "DirtyDiffGateMatrix.lean",
+        "BacklogPromotionGateMatrix.lean",
+        "framework/eos_privacy.py",
+        "framework/eos_diff.py",
+        "framework/eos_backlog.py",
+        "examples/integrations/devin-eos-integration.md",
+        "examples/collision-lab/devin_cross_agent_demo.py",
+        "DOC-01`..`DOC-12",
+        "eos_get_card_dirty_diff",
+        "eos_promote_card",
+        "--client devin",
         "check_dashboard_i18n_parity()",
         "26` step-by-step operational handbooks",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
@@ -58,17 +70,24 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.3.1?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.3.2?", writable=False)
     for needle in (
         EOS_VERSION,
+        "check-privacy",
+        "eos_get_card_dirty_diff",
+        "devin-cloud",
+        "eos_promote_card",
+        "epic.py promote",
+        "DOC-01`..`DOC-12",
+        "`15` readonly / `29` cos / `31` full",
+        "17 Lean 4",
+        "131",
         "epic-operating-system",
         "plugins/agent-plugin/",
         "modules/trackers/",
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "14 Lean 4",
-        "107",
         "26 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
@@ -103,3 +122,43 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     )
     assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_retry["reply"]
     assert "retry_loop_threshold" in res_retry["reply"]
+
+    # 5. Privacy Leak-Prevention Guardrails
+    res_priv = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do check-privacy, privacy move, and private streams prevent leaks?",
+        writable=False,
+    )
+    assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_priv["reply"]
+    assert "privacy" in res_priv["reply"].lower()
+
+    # 6. Reclaimed Dirty Worktree Diff Viewer
+    res_diff = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do epic.py diff and eos_get_card_dirty_diff show reclaimed dirty worktree diffs?",
+        writable=False,
+    )
+    assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_diff["reply"]
+    assert "diff" in res_diff["reply"].lower()
+
+    # 7. Cognition Devin Integration
+    res_devin = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do Cognition Devin, devin-cloud hints, and --client devin work with EOS?",
+        writable=False,
+    )
+    assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_devin["reply"]
+    assert "devin" in res_devin["reply"].lower()
+
+    # 8. Atomic Card Promotion & Backlog Reconciliation
+    res_promote = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do epic.py promote and stale --check-backlog handle backlog promotion?",
+        writable=False,
+    )
+    assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_promote["reply"]
+    assert "promote" in res_promote["reply"].lower()

@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 43 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce tracker sync, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 46 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce tracker sync, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -55,6 +55,9 @@ Practical, code-grounded answers to the 43 most common questions about **EOS (Ep
   41. [How do I sync Jira, Linear, Trello, Notion, or Salesforce/HubSpot CRM items without bloating Git or leaking PII?](#41-how-do-i-sync-jira-linear-trello-notion-or-salesforcehubspot-crm-items-without-bloating-git-or-leaking-pii)
   42. [What happens if I fork a conversation (`/fork` in Antigravity or CLI `/fork`) while a card is claimed?](#42-what-happens-if-i-fork-a-conversation-fork-in-antigravity-or-cli-fork-while-a-card-is-claimed)
   43. [How does EOS catch an agent stuck in a failing tool or command retry loop?](#43-how-does-eos-catch-an-agent-stuck-in-a-failing-tool-or-command-retry-loop)
+  44. [How does EOS prevent private cards or local CRM streams from leaking into Git?](#44-how-does-eos-prevent-private-cards-or-local-crm-streams-from-leaking-into-git)
+  45. [How do I inspect uncommitted work left behind when a card is reclaimed (`epic.py diff`)?](#45-how-do-i-inspect-uncommitted-work-left-behind-when-a-card-is-reclaimed-epicpy-diff)
+  46. [How does EOS integrate with Cognition Devin and keep promoted backlog cards in sync?](#46-how-does-eos-integrate-with-cognition-devin-and-keep-promoted-backlog-cards-in-sync)
 
 ---
 
@@ -243,7 +246,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (107 public zero-sorry, zero-axiom theorems across 14 modules)
+# 3. Lean 4 formal proof sync & build (131 public zero-sorry, zero-axiom theorems across 17 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -267,7 +270,7 @@ Recorded results and untested limits live in [Verification Report](VERIFICATION.
 
 A **Chief of Staff (CoS) agent** is a persistent executive-orchestrator agent sitting *above* your coding sessions — delivering morning briefings, triaging ideas and bugs ("card it"), dropping Owner Inbox directives, and steering priorities across tools rather than editing low-level code itself.
 
-EOS ships a **zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0 compatible with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, and custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**). Pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or daily email digests (`cos_daily_briefing`, `eos_ops_due`) with the Dashboard's **`🔔 Alerts`** desktop notification toggle for instant alerts on decisions, sentinels, pauses, and 100% epic completions.
+EOS ships a **zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0 compatible with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Cognition Devin** (`--client devin`), **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, and custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**). Pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or daily email digests (`cos_daily_briefing`, `eos_ops_due`) with the Dashboard's **`🔔 Alerts`** desktop notification toggle for instant alerts on decisions, sentinels, pauses, and 100% epic completions.
 
 ```sh
 # OpenClaw (~/.openclaw/openclaw.json -> mcp.servers)
@@ -313,9 +316,9 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `14` tools | Status, ready queue, card/brief reads, search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, and PII-redacted `eos_ops_due`. Zero writes. |
-| **`cos`** *(default)* | `27` tools | Adds creating cards/bugs/comments, Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
-| **`full`** | `29` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
+| **`readonly`** | `15` tools | Status, ready queue, card/brief reads, bounded dirty diffs (`eos_get_card_dirty_diff`), search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, and PII-redacted `eos_ops_due`. Zero writes. |
+| **`cos`** *(default)* | `29` tools | Adds creating cards/bugs/comments, atomic card promotion (`eos_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
+| **`full`** | `31` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
 
 **Human-only security escapes are never exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
 
@@ -548,7 +551,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 
 ### 30. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
 
-**Yes.** EOS detects native Cloud Agents (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker or GPU worker containers automatically via root-owned container markers — satisfying the multi-user joiner sandbox requirement while enforcing `verify-repo`, `DangerousCardError`, and local quotas. See [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md), the [Cloud Workers & Sandbox Handbook](handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md), and the [Autonomous Bot Fleet & Company Ops Handbook](handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) for distributed multi-bot sync (`pull -> claim -> commit -> push + board sync`) and external DB/SaaS patterns.
+**Yes.** EOS detects native Cloud Agents (**Cognition Devin** `devin-cloud`, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker or GPU worker containers automatically via root-owned container markers — satisfying the multi-user joiner sandbox requirement while enforcing `verify-repo`, `DangerousCardError`, and local quotas. See [examples/integrations/devin-eos-integration.md](../examples/integrations/devin-eos-integration.md), [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md), the [Cloud Workers & Sandbox Handbook](handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md), and the [Autonomous Bot Fleet & Company Ops Handbook](handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) for distributed multi-bot sync (`pull -> claim -> commit -> push + board sync`) and external DB/SaaS patterns.
 
 ---
 
@@ -737,6 +740,50 @@ In addition to presence heartbeats, claim age, and `owner_pid`, `assess_card_liv
 - **Early stall detection even while `pid_alive` is `True`:** If the agent hits `reclaim.retry_loop_threshold` (default `5`; set `0` to disable) consecutive identical failing tool or command calls, EOS overrides `transcript_fresh` and flags the card as stalled before daily token or cost caps burn out.
 - **Zero false positives on recovery:** Any successful tool/command result or distinct error signature immediately resets the consecutive failure streak to zero.
 - **Safe recovery:** `epic.py reclaim --sweep` transitions clean retry-looping claims to `todo` and moves dirty working-tree claims to `blocked` so uncommitted edits are never lost.
+
+---
+
+### 44. How does EOS prevent private cards or local CRM streams from leaking into Git?
+
+EOS enforces fail-closed privacy guardrails in `framework/eos_privacy.py` (formally verified in `CardPrivacyGateMatrix.lean`):
+
+- **Policy-driven routing:** Configure `privacy:` rules (`force_private_categories`, `force_private_streams`, `force_private_tags`) in `eos/eos_repo_config.yaml` or gitignored `.eos-local/privacy_policy.yaml` (`0600`) so private work routes into gitignored `private: true` streams automatically.
+- **Pre-push checks & Git hooks:** Run `epic.py check-privacy --strict` (also surfaced as `DOC-11` in `epic.py doctor`) or install non-destructive Git hooks via `epic.py privacy install-hook --pre-commit --pre-push` to block staged or tracked `visibility: private` cards before they reach a remote.
+- **One-step remediation:** Move an accidentally tracked private card into a verified gitignored private stream via `epic.py privacy move <CARD> --to-stream <private-stream>` or the Dashboard **Move to Private Stream** modal (**Private** / **Tracked** badges and **Privacy Risk Alert** banner).
+
+```sh
+# Audit private streams and install idempotent pre-commit / pre-push privacy hooks
+python3 eos/epic.py check-privacy --strict
+python3 eos/epic.py privacy install-hook --pre-commit --pre-push
+```
+
+---
+
+### 45. How do I inspect uncommitted work left behind when a card is reclaimed (`epic.py diff`)?
+
+When an agent crashes or stalls with dirty uncommitted files, `epic.py reclaim` preserves those edits by moving the card to `blocked` and optionally captures a bounded, secret-redacted snapshot under gitignored `.eos-local/reclaim-diffs/` (`0600`):
+
+- **Local-only inspection:** Run `epic.py diff <CARD>` (or `epic.py reclaim --diff`), call MCP `eos_get_card_dirty_diff` (`readonly` tier), or open the collapsible **Dirty Worktree Diff** drawer inside the Dashboard Card Inspector (`GET /api/card/dirty-diff`).
+- **Hard redaction & isolation:** Sensitive files (`.env*`, private keys, keystores) are replaced with `[SENSITIVE FILE — CONTENT REDACTED]`, inline token patterns are masked to `[REDACTED_SECRET]`, and AST ratchets guarantee raw diff hunks never enter Git-tracked card files, `site build`, or `site export-public`.
+
+```sh
+# Reclaim with local dirty-diff capture or inspect an existing card's dirty worktree diff
+python3 eos/epic.py reclaim S1-01 --epic specs/EPIC_001_APP --diff
+python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
+```
+
+---
+
+### 46. How does EOS integrate with Cognition Devin and keep promoted backlog cards in sync?
+
+- **First-class Cognition Devin (`--client devin`):** Generate Devin MCP config with `eos mcp config --client devin --profile cos`, copy the 16 KiB-safe `AGENTS.md` snippet, Devin Playbook, and Pre-Tool/Pre-Push hooks from [`examples/integrations/devin-eos-integration.md`](../examples/integrations/devin-eos-integration.md), and run the offline multi-agent demo (`examples/collision-lab/devin_cross_agent_demo.py`). Inside verified containers, `eos sandbox status` reports `"devin-cloud"` in `cloud_agent_hints` without allowing environment-variable spoofing on bare metal.
+- **Atomic card promotion & reconciliation:** Promote deferred ideas into active epics with `epic.py promote <SRC_CARD> --from-epic <SRC> --to-epic <DEST>` (or MCP `eos_promote_card`), which writes `promoted_from:` backlinks and atomically marks the source card `status: moved` (`moved_to:`), verified across epics by `epic.py stale --check-backlog` and Doctor `DOC-12`.
+
+```sh
+# Atomically promote a deferred idea and verify cross-epic backlog reconciliation
+python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 eos/epic.py stale --strict --check-backlog
+```
 
 [↑ Back to Top](#table-of-contents)
 

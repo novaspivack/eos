@@ -1,6 +1,6 @@
 # Chief of Staff & MCP Integration Handbook
 
-Connect an executive **Chief of Staff (CoS)** agent or multi-repo orchestrator directly to your EOS repositories over the **Model Context Protocol (MCP)** — with zero Node.js, Docker, or external SDK dependencies. This guide is for solo developers, Team Leaders, and operators connecting OpenClaw, Claude Desktop/Cowork, Antigravity, VS Code, Cursor, Codex, or custom agent frameworks.
+Connect an executive **Chief of Staff (CoS)** agent or multi-repo orchestrator directly to your EOS repositories over the **Model Context Protocol (MCP)** — with zero Node.js, Docker, or external SDK dependencies. This guide is for solo developers, Team Leaders, and operators connecting OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin, VS Code, Cursor, Codex, or custom agent frameworks.
 
 ## Table of Contents
 
@@ -69,6 +69,7 @@ Choose the `--client` preset that matches your assistant or IDE:
 | `claude` | `mcpServers` | Claude Desktop, Claude Cowork, Claude Code |
 | `antigravity` | `mcpServers` | Antigravity |
 | `cursor` | `mcpServers` | Grok Build / Cursor |
+| `devin` | `mcpServers` (`"type": "stdio"`) | Cognition Devin (Devin Cloud, Desktop, CLI, Outposts) |
 | `windsurf` | `mcpServers` | Windsurf |
 | `openclaw` | `mcp.servers` (`"transport": "stdio"`, `"disabled": false`) | OpenClaw |
 | `vscode` | `servers` (`"type": "stdio"`) | VS Code / GitHub Copilot |
@@ -207,6 +208,16 @@ Any Python or TypeScript MCP client that launches a local `stdio` transport work
 
 Instead, install the Grok Bot desktop app on your repository host, enable local execution (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or `~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly`. See the complete walkthrough in [Connecting Grok Bot to Your Live EOS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board). For multi-bot company operations across Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet, and external SaaS/database snapshots, see the [Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md).
 
+### 9. Cognition Devin (Devin Desktop, CLI, Outposts & Devin Cloud)
+
+Use `--client devin` to generate a ready-to-paste `stdio` JSON block (`mcpServers.eos` with `"type": "stdio"`) for Devin Desktop, Devin CLI (`~/.config/devin/mcp.json`), Devin Outposts, or Devin Cloud VM setup scripts — never committing a repo-local `.mcp.json`:
+
+```sh
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin --agent devin-cos
+```
+
+See the full Playbook, 16 KiB-safe `AGENTS.md` snippet, Pre-Tool/Pre-Push hooks, and Devin API/MCP external dispatch patterns in [`examples/integrations/devin-eos-integration.md`](../../examples/integrations/devin-eos-integration.md).
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -249,9 +260,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `13` tools | Executive briefings, portfolio status monitors, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, and external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | `26` tools | Chief of Staff orchestration — carding work, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | `28` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`readonly`** | `read` | `15` tools | Executive briefings, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | `29` tools | Chief of Staff orchestration — carding work, atomic card promotion, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | `31` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -270,6 +281,8 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_sentinel_check` | `read` | Yes | Yes | Yes | `slug`, `require_ci`, `verify_head` |
 | `eos_orchestrator_tick` | `read` | Yes | Yes | Yes | `epic`, `include_policy`, `ci_failures`, `tamper_alerts`, `max_stall_minutes`, `protected_path_edits` (always read-only) |
 | `eos_ops_due` | `read` | Yes | Yes | Yes | `days`, `include_closed`, `exclude_private` (CRM/outreach due radar; PII-masked in `readonly`) |
+| `eos_notify_status` | `read` | Yes | Yes | Yes | `{}` (redacted local webhook target & delivery status; zero network calls) |
+| `eos_get_card_dirty_diff` | `read` | Yes | Yes | Yes | `card_id` *(required)*, `epic` (bounded, secret-redacted local dirty worktree diff) |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -283,6 +296,7 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_sentinel_set` | `cos_write` | No | Yes | Yes | `slug`, `status` *(required)*, `head_sha`, `ci_verified_green`, `high_water_marks` |
 | `eos_adjudicate_conflict` | `cos_write` | No | Yes | Yes | `epic`, `card_a`, `card_b`, `candidates`, `apply` |
 | `eos_skeptic_audit` | `cos_write` | No | Yes | Yes | `epic`, `apply`, `reopen_on_defect`, `open_bugs` |
+| `eos_promote_card` | `cos_write` | No | Yes | Yes | `src_card_id`, `from_epic`, `to_epic` *(required)*; `new_id`, `stage`, `gate`, `lane`, `note`, `dry_run` |
 | `eos_claim` | `execution_claim` | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
 | `eos_release` | `execution_claim` | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
 

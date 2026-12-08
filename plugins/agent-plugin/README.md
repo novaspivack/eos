@@ -3,7 +3,7 @@
 Configuration-only **Agent Plugins v1.0.0** package for **[EOS (Epic Operating System)](https://github.com/novaspivack/eos)** — compatible with **Nous Research Hermes Agent** and any Agent Plugins v1.0.0 harness.
 
 Provides:
-- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `eos` CLI (`eos mcp serve --profile cos` — 27 Chief of Staff tools; `readonly` 14 tools and `full` 29 tools are also supported).
+- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `eos` CLI (`eos mcp serve --profile cos` — 29 Chief of Staff tools; `readonly` 15 tools and `full` 31 tools are also supported).
 - **Workflow Skill (`skills/eos-workflow/SKILL.md`):** On-demand execution protocol for EOS state rehydration, atomic work-card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
 
 ## Prerequisites
@@ -25,9 +25,9 @@ eos --version
 
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
-| **`readonly`** | 14 | Read-only portfolio, epic, card, board, and doctor inspection |
-| **`cos`** *(default)* | 27 | Chief of Staff triage, card creation/updates, board steering, and verification |
-| **`full`** | 29 | Full local operator surface (human-only security escapes remain excluded) |
+| **`readonly`** | 15 | Read-only portfolio, epic, card, board, and doctor inspection |
+| **`cos`** *(default)* | 29 | Chief of Staff triage, card creation/updates, board steering, and verification |
+| **`full`** | 31 | Full local operator surface (human-only security escapes remain excluded) |
 
 ## Disclosure (Hermes Catalog Rule 13)
 

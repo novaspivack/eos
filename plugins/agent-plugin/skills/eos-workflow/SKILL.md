@@ -34,9 +34,11 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
   ```sh
   python3 eos/epic.py verify <CARD_ID> --epic <EPIC_DIR> -- pytest -q
   ```
-- **Release and checkpoint on completion:** Never mark a card `done` while commits remain unmerged in a worktree branch. Merge, verify tests, then release and checkpoint:
+- **Release, promote, and checkpoint on completion:** Never mark a card `done` while commits remain unmerged in a worktree branch. Merge, verify tests, then release and checkpoint (and use `epic.py promote` for atomic backlog-to-epic promotions with `promoted_from:` backlinks; inspect blocked dirty worktree diffs locally via `epic.py diff <CARD_ID>`):
   ```sh
   python3 eos/epic.py release <CARD_ID> --agent <agent-id> --status done --note "Verified" --epic <EPIC_DIR>
+  python3 eos/epic.py promote <SRC_CARD> --from-epic <IDE_EPIC> --to-epic <EPIC_DIR>
+  python3 eos/epic.py diff <CARD_ID> --epic <EPIC_DIR>
   python3 eos/epic.py checkpoint --epic <EPIC_DIR>
   ```
 - **Conversation Forking Discipline (`Antigravity v2.39.0` / CLI `/fork` — *"Fork in Current Folder"* & *"Fork in New Git Worktree"*):**
@@ -67,9 +69,10 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
 Immediately before every `git push`, release tag, or epic close:
 
 1. Check for late directives (`board read --for coordinator --unread`, plus `board sync --pull-only` in multi-user repos) and reply to any open directive (`--kind answer --reply-to <MSG-ID>`).
-2. Run strict verification gates (exit `0` required):
+2. Run strict verification, backlog reconciliation, and privacy gates (exit `0` required):
    ```sh
-   python3 eos/epic.py stale --strict
+   python3 eos/epic.py stale --strict --check-backlog
+   python3 eos/epic.py check-privacy --strict
    python3 eos/epic.py validate --strict --epic <EPIC_DIR>
    python3 eos/epic.py check-rules --strict
    ```
