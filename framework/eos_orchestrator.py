@@ -2230,6 +2230,40 @@ def orchestrator_tick(
                         }
                     )
 
+    # Emit outbound webhooks OUTSIDE all epic_lock / board_lock contexts (apply=True only so read-only ticks stay side-effect-free).
+    if apply:
+        epic_hint = epics[0].name if len(epics) == 1 else (str(epic) if epic else None)
+        if cb_reasons:
+            epic_mod._emit_webhook_best_effort(
+                root,
+                "circuit_breaker_tripped",
+                epic=epic_hint,
+                actor=by,
+                summary=f"Circuit breaker tripped: {'; '.join(cb_reasons)}",
+                metadata={"reasons": list(cb_reasons)},
+            )
+        if escalations:
+            first_esc = escalations[0]
+            esc_epic = first_esc.get("epic") if len(escalations) == 1 else epic_hint
+            esc_card = first_esc.get("card_id") if len(escalations) == 1 else None
+            esc_summary = (
+                str(first_esc.get("reason") or first_esc.get("action") or "Escalation requires human decision")
+                if len(escalations) == 1
+                else f"{len(escalations)} escalation(s) require human decision: {first_esc.get('reason') or first_esc.get('action')}"
+            )
+            epic_mod._emit_webhook_best_effort(
+                root,
+                "needs_human_decision",
+                epic=esc_epic,
+                card=esc_card,
+                actor=by,
+                summary=esc_summary,
+                metadata={
+                    "count": len(escalations),
+                    "actions": [str(e.get("action") or "") for e in escalations],
+                },
+            )
+
     return {
         "ok": True,
         "enabled": True,

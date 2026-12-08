@@ -62,6 +62,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_orchestrator
 
 try:
+    import eos_webhooks
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_webhooks
+
+try:
     from eos_version import EOS_VERSION
 except ImportError:  # pragma: no cover - package-relative fallback
     from .eos_version import EOS_VERSION
@@ -1336,7 +1341,7 @@ def _tool_sentinel_set(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
         ci_runs = {str(k): str(v) for k, v in ci_runs_raw.items()}
     hwm_raw = args.get("high_water_marks")
     hwm: dict[str, Any] = dict(hwm_raw) if isinstance(hwm_raw, dict) else {}
-    return _eos_sentinel.set_sentinel(
+    res = _eos_sentinel.set_sentinel(
         server.repo_root,
         str(args["slug"]),
         status=str(args["status"]),
@@ -1352,6 +1357,22 @@ def _tool_sentinel_set(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
         notes=str(args.get("notes") or ""),
         broadcast=bool(args.get("broadcast", False)),
     )
+    sent = res.get("sentinel") or {}
+    if str(sent.get("status") or "").upper() == "READY":
+        epic_mod._emit_webhook_best_effort(
+            server.repo_root,
+            "sentinel_ready",
+            actor=by_agent,
+            summary=f"Sentinel {sent.get('slug')} is READY"
+            + (f": {sent.get('notes')}" if sent.get("notes") else ""),
+            metadata={
+                "slug": sent.get("slug"),
+                "head_sha": sent.get("head_sha"),
+                "ci_verified_green": bool(sent.get("ci_verified_green")),
+                "completed_epics": list(sent.get("completed_epics") or []),
+            },
+        )
+    return res
 
 
 def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -1494,6 +1515,15 @@ def _tool_inbox_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         shared=bool(args.get("shared", False)),
         scope=args.get("scope"),
     )
+    epic_mod._emit_webhook_best_effort(
+        server.repo_root,
+        "needs_human_decision",
+        epic=ep.name,
+        card=card_id,
+        actor=entry.get("author") or server.agent,
+        summary=args["message"],
+        metadata={"inbox_id": entry.get("id"), "kind": entry.get("kind")},
+    )
     return {"ok": True, "epic": ep.name, "entry": entry}
 
 
@@ -1540,6 +1570,13 @@ def _tool_board_post(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
 def _tool_pause(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     by = _resolve_local_control_actor(server.repo_root, args.get("by"))
     res = eos_board.pause_board(server.repo_root, message=args["message"], by=by)
+    epic_mod._emit_webhook_best_effort(
+        server.repo_root,
+        "paused",
+        actor=by,
+        summary=args["message"],
+        metadata={"pause_epoch": (res.get("control") or {}).get("pause_epoch")},
+    )
     return {"ok": True, **res}
 
 
@@ -1549,6 +1586,13 @@ def _tool_resume(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
         server.repo_root,
         message=str(args.get("message") or ""),
         by=by,
+    )
+    epic_mod._emit_webhook_best_effort(
+        server.repo_root,
+        "resumed",
+        actor=by,
+        summary=str(args.get("message") or "") or "Metaswarm resumed",
+        metadata={"pause_epoch": (res.get("control") or {}).get("pause_epoch")},
     )
     return {"ok": True, **res}
 
@@ -1606,6 +1650,19 @@ def _tool_usage_record(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
                     budget_eval,
                     actor=actor_name or server.agent,
                 )
+            epic_mod._emit_webhook_best_effort(
+                server.repo_root,
+                "budget_exceeded",
+                epic=(target_ep or ep2).name if (target_ep or ep2) else None,
+                card=resolved_cid or raw_card,
+                actor=actor_name or server.agent,
+                summary="; ".join(str(r) for r in (budget_eval.get("exceeded_reasons") or []))
+                or f"Per-card budget exceeded for {resolved_cid or raw_card}",
+                metadata={
+                    "reasons": list(budget_eval.get("exceeded_reasons") or []),
+                    "on_exceed": str(budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
+                },
+            )
             raise eos_device.CardBudgetExceededError(
                 resolved_cid or raw_card,
                 list(budget_eval.get("exceeded_reasons") or []),
@@ -1998,9 +2055,18 @@ def _tool_skeptic_audit(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
     return _fence_orchestrator_result(res, sec_ctx)
 
 
+def _tool_notify_status(server: "EosMcpServer", _args: dict[str, Any]) -> dict[str, Any]:
+    status = eos_webhooks.webhooks_status(server.repo_root)
+    return {
+        "ok": "error" not in status,
+        "repo_root": str(server.repo_root),
+        **status,
+    }
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (13 tools) ----
+        # ---- Tier: read (14 tools) ----
         McpToolSpec(
             name="eos_overview",
             tier="read",
@@ -2174,6 +2240,13 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_ops_due,
+        ),
+        McpToolSpec(
+            name="eos_notify_status",
+            tier="read",
+            description="Inspect configured local webhook targets (URLs redacted), enabled state, and recent delivery counts without network calls.",
+            input_schema=_schema({}),
+            handler=_tool_notify_status,
         ),
         # ---- Tier: cos_write (13 tools) ----
         McpToolSpec(

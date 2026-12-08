@@ -61,6 +61,7 @@ MODULE_POINTERS = {
     "experiments": "Benchmark & AutoResearch experiment ratchets follow `eos/modules/experiments/EXPERIMENTS_RULES.md` (EOS optional module `experiments`).",
     "releases": "Release engineering & incident postmortems follow `eos/modules/releases/RELEASES_RULES.md` (EOS optional module `releases`).",
     "ops": "Structured CRM & outreach operations follow `eos/modules/ops/OPS_RULES.md` (EOS optional module `ops`).",
+    "github_bridge": "GitHub Issues & PR Bridge workflows follow `eos/modules/github_bridge/GITHUB_BRIDGE_RULES.md` (EOS optional module `github_bridge`).",
 }
 
 PRESERVED_ON_UPGRADE = frozenset({

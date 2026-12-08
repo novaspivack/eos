@@ -24,7 +24,7 @@ Runs in <1s using only the Python standard library. Enforces:
    ``instructions/EOS_AGENT_RULES.md`` stay free of optional theory-module terminology, and
    ``instructions/**/*.md`` peer templates forbid unsafe ``file://`` / ``file:`` links.
 9. Public repository secret & local-path hygiene (D-20261205-03): ``specs/``, ``docs/``,
-   ``framework/``, ``modules/``, ``scripts/``, ``README.md``, and ``QUICKSTART.md`` contain zero real API
+   ``framework/``, ``modules/``, ``plugins/``, ``scripts/``, ``README.md``, and ``QUICKSTART.md`` contain zero real API
    tokens, private keys, or local home-directory paths.
 10. Formal verification sync (when ``formal/`` exists): every ``formal/tla/*.tla`` has a
    ``Models:`` header pointing to an existing repo file, and ``scripts/export_eos_tables_to_lean.py
@@ -910,6 +910,7 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
         REPO_ROOT / "docs",
         REPO_ROOT / "framework",
         REPO_ROOT / "modules",
+        REPO_ROOT / "plugins",
         REPO_ROOT / "scripts",
         REPO_ROOT / "README.md",
         REPO_ROOT / "QUICKSTART.md",

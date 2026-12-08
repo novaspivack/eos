@@ -405,7 +405,7 @@ def load_streams_config(
 
 #: Optional modules EOS knows about. A module is active only when the repo config lists it under ``modules:``
 #: (for example ``modules: [theory]``); otherwise nothing from it is imported and core behaviour is unchanged.
-KNOWN_MODULES: tuple[str, ...] = ("theory", "lean", "experiments", "releases", "ops")
+KNOWN_MODULES: tuple[str, ...] = ("theory", "lean", "experiments", "releases", "ops", "github_bridge")
 
 
 def _is_trusted_runtime() -> bool:

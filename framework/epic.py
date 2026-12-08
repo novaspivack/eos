@@ -4439,6 +4439,7 @@ def claim_card(
             board_root, allow_detect=False
         )
 
+    budget_exceeded_err: eos_device.CardBudgetExceededError | None = None
     updated_path: Path | None = None
     for _attempt in range(5):
         need_profile_reload = False
@@ -4790,7 +4791,7 @@ def claim_card(
                             "exceeded_overridden" if override_quota else "exceeded",
                         )
                         if b_decision == "deny_quota_exceeded":
-                            raise eos_device.CardBudgetExceededError(
+                            budget_exceeded_err = eos_device.CardBudgetExceededError(
                                 card_id,
                                 budget_reasons,
                                 budget=budget_eval.get("limits"),
@@ -4799,6 +4800,7 @@ def claim_card(
                                 ratios=budget_eval.get("ratios"),
                                 profile=device_profile,
                             )
+                            break
                         effective_note = (
                             f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                         )
@@ -4951,6 +4953,20 @@ def claim_card(
             device_profile = eos_device.load_effective_device_profile(
                 board_root, allow_detect=False
             )
+    if budget_exceeded_err is not None:
+        _emit_webhook_best_effort(
+            board_root,
+            "budget_exceeded",
+            epic=target_epic.name,
+            card=card_id,
+            actor=local_handle or clean_agent,
+            summary=str(budget_exceeded_err),
+            metadata={
+                "reasons": list(getattr(budget_exceeded_err, "reasons", ()) or ()),
+                "on_exceed": str(getattr(budget_exceeded_err, "on_exceed", "pause_and_escalate")),
+            },
+        )
+        raise budget_exceeded_err
     assert updated_path is not None
 
     # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
@@ -8488,6 +8504,36 @@ def escalate_card_budget_breach(
         return None
 
 
+def _emit_webhook_best_effort(
+    repo_root: Path | str | None,
+    event: str,
+    *,
+    epic: str | None = None,
+    card: str | None = None,
+    actor: str | None = None,
+    summary: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    """Best-effort, fail-safe webhook dispatch that never breaks or slows core EOS commands."""
+    if repo_root is None:
+        return
+    try:
+        import eos_webhooks as _eos_webhooks
+
+        _eos_webhooks.dispatch_event(
+            repo_root,
+            event,
+            epic=epic,
+            card=card,
+            actor=actor,
+            summary=summary,
+            metadata=metadata,
+            raise_on_error=False,
+        )
+    except Exception:
+        pass
+
+
 def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
     script_dir = Path(__file__).resolve().parent
     script_repo = find_repo_root(script_dir)
@@ -9306,6 +9352,31 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     orch_sk.add_argument("--solo", action="store_true", help="run Skeptic QA in solo mode even when orchestrator.enabled is false")
     orch_sk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    import eos_webhooks as _eos_webhooks
+
+    nt = sub.add_parser("notify", help="inspect and dispatch local-only outbound signed webhooks (.eos-local/webhooks.yaml)")
+    nt_sub = nt.add_subparsers(dest="notify_cmd", required=True)
+
+    nt_st = nt_sub.add_parser("status", help="display configured webhook targets (URLs redacted), enabled state, and delivery counts")
+    nt_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    nt_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    nt_tst = nt_sub.add_parser("test", help="dispatch (or dry-run preview) a custom test webhook payload")
+    nt_tst.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    nt_tst.add_argument("--target", dest="target_id", default=None, help="optional target ID to dispatch to")
+    nt_tst.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview formatted payload(s) without sending HTTP requests")
+    nt_tst.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    nt_snd = nt_sub.add_parser("send", help="dispatch an outbound webhook event payload")
+    nt_snd.add_argument("--event", required=True, choices=list(_eos_webhooks.SUPPORTED_EVENTS), help="EOS webhook event name")
+    nt_snd.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    nt_snd.add_argument("--epic", default=None, help="optional epic ID or path")
+    nt_snd.add_argument("--card", default=None, help="optional card ID")
+    nt_snd.add_argument("--message", default="", help="event summary message")
+    nt_snd.add_argument("--target", dest="target_id", default=None, help="optional target ID to dispatch to")
+    nt_snd.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview formatted payload(s) without sending HTTP requests")
+    nt_snd.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -9353,6 +9424,107 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
             return 0
+        if args.cmd == "notify":
+            import eos_webhooks as _eos_webhooks
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.notify_cmd == "status":
+                st = _eos_webhooks.webhooks_status(repo_root)
+                if args.as_json:
+                    print(json.dumps(st, indent=2))
+                else:
+                    print(
+                        f"EOS Webhooks ({repo_root}): enabled={st['enabled']} "
+                        f"source={st['source']} targets={len(st['targets'])}"
+                    )
+                    for tgt in st["targets"]:
+                        ev_s = ",".join(tgt["events"])
+                        sec_s = (
+                            "signed"
+                            if tgt["secret_env_set"]
+                            else ("secret_env_unset" if tgt["has_secret_env"] else "unsigned")
+                        )
+                        print(
+                            f"  - {tgt['id']} [{tgt['format']}] enabled={tgt['enabled']} "
+                            f"{tgt['redacted_url']} events=[{ev_s}] ({sec_s})"
+                        )
+                    deliv = st["deliveries"]
+                    print(
+                        f"  deliveries: total={deliv['total']} ok={deliv['ok']} error={deliv['error']} "
+                        f"dry_run={deliv['dry_run']} last={deliv['last_delivery_at'] or 'none'}"
+                    )
+                    if st.get("error"):
+                        print(f"  config_error: {st['error']}", file=sys.stderr)
+                return 1 if st.get("error") else 0
+
+            def _notify_actor(rroot: Path) -> str | None:
+                try:
+                    n_cfg = _effective_repo_config(rroot)
+                    return str(eos_config.resolve_local_identity(rroot, n_cfg).get("handle") or "").strip() or None
+                except Exception:
+                    return None
+
+            def _print_dispatch_result(res: dict[str, Any]) -> None:
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                    return
+                if not res.get("enabled"):
+                    print(f"webhooks disabled (source={res.get('source', 'none')}); 0 dispatched")
+                elif res.get("error"):
+                    print(f"ERROR: {res['error']}", file=sys.stderr)
+                elif not res.get("results"):
+                    print(f"event={res['event']}: no matching enabled targets; 0 dispatched")
+                else:
+                    prefix = "[dry-run] " if res.get("dry_run") else ""
+                    print(f"{prefix}event={res['event']} dispatched={res['dispatched']} ok={res['ok']}")
+                    for item in res["results"]:
+                        code_s = f" http={item['http_status']}" if item.get("http_status") is not None else ""
+                        err_s = f" err={item['error']}" if item.get("error") else ""
+                        print(
+                            f"  - {item['target_id']} [{item['format']}] {item['status']}{code_s} "
+                            f"{item['redacted_url']}{err_s}"
+                        )
+
+            if args.notify_cmd == "test":
+                res = _eos_webhooks.dispatch_event(
+                    repo_root,
+                    "custom",
+                    actor=_notify_actor(repo_root),
+                    summary="EOS webhook test notification",
+                    metadata={"test": True},
+                    target_id=args.target_id,
+                    dry_run=bool(args.dry_run),
+                    raise_on_error=False,
+                )
+                _print_dispatch_result(res)
+                return 0 if res.get("ok") else 1
+
+            if args.notify_cmd == "send":
+                epic_val = str(args.epic).strip() if args.epic else None
+                if epic_val:
+                    cand_ep = Path(epic_val).expanduser()
+                    if cand_ep.is_dir():
+                        try:
+                            ep_obj = load_epic(cand_ep)
+                            epic_val = ep_obj.name
+                            if getattr(args, "repo", None) is None and ep_obj.repo_root is not None:
+                                repo_root = ep_obj.repo_root
+                        except EosError:
+                            pass
+                res = _eos_webhooks.dispatch_event(
+                    repo_root,
+                    args.event,
+                    epic=epic_val,
+                    card=args.card,
+                    actor=_notify_actor(repo_root),
+                    summary=args.message,
+                    target_id=args.target_id,
+                    dry_run=bool(args.dry_run),
+                    raise_on_error=False,
+                )
+                _print_dispatch_result(res)
+                return 0 if res.get("ok") else 1
+            return 2
         if args.cmd == "sentinel":
             import eos_sentinel as _eos_sentinel
 
@@ -9376,10 +9548,24 @@ def main(argv: list[str] | None = None) -> int:
                     notes=args.notes,
                     broadcast=bool(args.broadcast),
                 )
+                s = res["sentinel"]
+                if str(s.get("status") or "").upper() == "READY":
+                    _emit_webhook_best_effort(
+                        repo_root,
+                        "sentinel_ready",
+                        actor=s.get("by_agent") or args.by_agent,
+                        summary=f"Sentinel {s.get('slug')} is READY"
+                        + (f": {s.get('notes')}" if s.get("notes") else ""),
+                        metadata={
+                            "slug": s.get("slug"),
+                            "head_sha": s.get("head_sha"),
+                            "ci_verified_green": bool(s.get("ci_verified_green")),
+                            "completed_epics": list(s.get("completed_epics") or []),
+                        },
+                    )
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
-                    s = res["sentinel"]
                     print(f"sentinel {s['slug']}: {s['status']} (ci_green={s['ci_verified_green']}, head={s['head_sha'][:12] or 'none'}) -> {res['path']}")
                 return 0
             if args.sentinel_cmd == "check":
@@ -10033,6 +10219,13 @@ def main(argv: list[str] | None = None) -> int:
                     return int(watch_rc)
                 if args.board_cmd == "pause":
                     res = _eos_board.pause_board(b_repo, message=args.message, by=args.by, transport=transport)
+                    _emit_webhook_best_effort(
+                        b_repo,
+                        "paused",
+                        actor=args.by,
+                        summary=args.message,
+                        metadata={"pause_epoch": (res.get("control") or {}).get("pause_epoch")},
+                    )
                     if args.as_json:
                         print(json.dumps(res, indent=2))
                     else:
@@ -10041,6 +10234,13 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 if args.board_cmd == "resume":
                     res = _eos_board.resume_board(b_repo, message=args.message, by=args.by, transport=transport)
+                    _emit_webhook_best_effort(
+                        b_repo,
+                        "resumed",
+                        actor=args.by,
+                        summary=args.message or "Metaswarm resumed",
+                        metadata={"pause_epoch": (res.get("control") or {}).get("pause_epoch")},
+                    )
                     if args.as_json:
                         print(json.dumps(res, indent=2))
                     else:
@@ -10808,6 +11008,19 @@ def main(argv: list[str] | None = None) -> int:
                                 card_budget_eval,
                                 actor=actor_name,
                             )
+                        _emit_webhook_best_effort(
+                            repo_root,
+                            "budget_exceeded",
+                            epic=(target_ep or _ep2).name if (target_ep or _ep2) else None,
+                            card=resolved_cid or raw_card_ref,
+                            actor=actor_name or None,
+                            summary="; ".join(str(r) for r in (card_budget_eval.get("exceeded_reasons") or []))
+                            or f"Per-card budget exceeded for {resolved_cid or raw_card_ref}",
+                            metadata={
+                                "reasons": list(card_budget_eval.get("exceeded_reasons") or []),
+                                "on_exceed": str(card_budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
+                            },
+                        )
                         raise eos_device.CardBudgetExceededError(
                             resolved_cid or raw_card_ref,
                             list(card_budget_eval.get("exceeded_reasons") or []),
@@ -11315,6 +11528,15 @@ def main(argv: list[str] | None = None) -> int:
                     local_owner_inbox_path(repo_root)
                     if entry.get("source") == "local"
                     else owner_inbox_path(epic)
+                )
+                _emit_webhook_best_effort(
+                    repo_root,
+                    "needs_human_decision",
+                    epic=epic.name,
+                    card=args.card,
+                    actor=entry.get("author") or args.author,
+                    summary=args.message,
+                    metadata={"inbox_id": entry.get("id"), "kind": entry.get("kind")},
                 )
                 print(f"queued {entry['id']} in {epic.display(dest_path)}")
                 return 0
