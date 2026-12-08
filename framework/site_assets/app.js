@@ -292,6 +292,9 @@
         localStorage.setItem("eos-ui-locale", norm);
       } catch (_err) {}
     }
+    if (options.persist !== false && options.broadcast !== false && typeof broadcastSyncEvent === "function") {
+      broadcastSyncEvent("locale-change", { locale: norm });
+    }
     _applyDocumentLocaleAttrs(meta);
     if (_HAS_DOCUMENT) {
       const repoName = (SNAP && SNAP.meta && SNAP.meta.repo_name) || t("topbar.brand_title");
@@ -300,6 +303,7 @@
         applyStaticI18n();
         if (typeof updateHeader === "function") updateHeader();
         if (typeof renderActiveTab === "function") renderActiveTab();
+        if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
         if (state && state.chatOpen && typeof renderChat === "function") renderChat();
         const inspDlg = document.getElementById("inspectorDialog");
         if (inspDlg && inspDlg.open) {
@@ -411,6 +415,9 @@
     boardSearchHits: null,
     graphsMode: "dag", // "dag" | "knowledge"
     activeModule: null,
+    isPopout: false,
+    popoutTabId: null,
+    _dockBackSent: false,
     rulesCheckReport: null,
     rulesCheckLoading: false,
     rulesCheckError: "",
@@ -947,6 +954,9 @@
       data = {};
     }
     checkResponseBootAndCsrf(res, data);
+    if (res && res.ok) {
+      broadcastSyncEvent("data-mutated", { url: String(url || "") });
+    }
     return { res, data };
   }
 
@@ -1775,39 +1785,482 @@
   }
 
   // --- Theme toggle ---
-  function applyTheme(mode, persist) {
-    const meta = document.querySelector('meta[name="color-scheme"]');
-    if (mode === "light" || mode === "dark") {
-      meta.content = mode;
+  function applyTheme(mode, persist, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const normMode = mode === "light" || mode === "dark" ? mode : "system";
+    const meta = _HAS_DOCUMENT ? document.querySelector('meta[name="color-scheme"]') : null;
+    if (normMode === "light" || normMode === "dark") {
+      if (meta) meta.content = normMode;
       if (persist) {
-        try { localStorage.setItem("eos-color-scheme", mode); } catch (e) {}
+        try { localStorage.setItem("eos-color-scheme", normMode); } catch (e) {}
       }
     } else {
-      meta.content = "light dark";
+      if (meta) meta.content = "light dark";
       if (persist) {
         try { localStorage.removeItem("eos-color-scheme"); } catch (e) {}
       }
     }
-    document.querySelectorAll("[data-theme]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.dataset.theme === mode));
-    });
+    if (persist && options.broadcast !== false) {
+      broadcastSyncEvent("theme-change", { theme: normMode });
+    }
+    if (_HAS_DOCUMENT) {
+      document.querySelectorAll("[data-theme]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.theme === normMode));
+      });
+    }
   }
 
   function initTheme() {
     let saved = "system";
     try {
-      const v = localStorage.getItem("eos-color-scheme");
+      const v = localStorage.getItem("eos-color-scheme") || localStorage.getItem("eos-theme");
       if (v === "light" || v === "dark") saved = v;
     } catch (e) {}
-    applyTheme(saved, false);
+    applyTheme(saved, false, { broadcast: false });
     document.querySelectorAll("[data-theme]").forEach((btn) => {
       btn.addEventListener("click", () => applyTheme(btn.dataset.theme, true));
     });
     window.addEventListener("storage", (ev) => {
-      if (ev.key === "eos-color-scheme") {
-        applyTheme(ev.newValue === "light" || ev.newValue === "dark" ? ev.newValue : "system", false);
+      if (ev.key === "eos-color-scheme" || ev.key === "eos-theme") {
+        applyTheme(ev.newValue === "light" || ev.newValue === "dark" ? ev.newValue : "system", false, { broadcast: false });
       }
     });
+  }
+
+  // --- Multi-Monitor Pop-Out & Cross-Window Live Sync ---
+  const SYNC_CHANNEL_NAME = "eos-dashboard-sync";
+  const SYNC_STORAGE_KEY = "eos-dashboard-sync-event";
+  const _SYNC_WINDOW_ID = `win-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`;
+  const _STANDARD_POPOUT_TABS = new Set(["overview", "kanban", "epics", "graphs", "audit", "chronology", "board"]);
+  let _syncSeq = 0;
+  const _seenSyncIds = new Set();
+  let _syncChannel = null;
+  let _popoutReconcileTimer = null;
+  const _poppedOutWindows = Object.create(null);
+  const _poppedOutTabs = new Set();
+
+  function _rememberSeenSyncId(id) {
+    if (!id) return false;
+    if (_seenSyncIds.has(id)) return false;
+    _seenSyncIds.add(id);
+    if (_seenSyncIds.size > 64) {
+      const first = _seenSyncIds.values().next().value;
+      if (first !== undefined) _seenSyncIds.delete(first);
+    }
+    return true;
+  }
+
+  function getPopoutScopeRepoKey() {
+    return getActiveRepoId() || "repo";
+  }
+
+  function getActivePopoutTabId() {
+    if (state.tab === "module" && state.activeModule) {
+      return `mod-${state.activeModule}`;
+    }
+    return state.tab || "overview";
+  }
+
+  function resolvePopoutTabId(raw) {
+    const s = String(raw == null ? "" : raw).trim();
+    if (!s) return null;
+    const enabledMods = getEnabledModules();
+    if (s === "dag" || s === "knowledge") return "graphs";
+    if (s === "reasoning") {
+      return (enabledMods.includes("theory") || SNAP.reasoning) ? "mod-theory" : null;
+    }
+    if (s.startsWith("module:") || s.startsWith("mod-")) {
+      const mName = s.startsWith("module:") ? s.slice("module:".length).trim() : s.slice("mod-".length).trim();
+      if (!mName || !/^[a-zA-Z0-9_-]+$/.test(mName)) return null;
+      if (enabledMods.length && !enabledMods.includes(mName)) return null;
+      return `mod-${mName}`;
+    }
+    if (_STANDARD_POPOUT_TABS.has(s)) {
+      return s;
+    }
+    return null;
+  }
+
+  function getPopoutTabLabel(tabId) {
+    const norm = resolvePopoutTabId(tabId) || String(tabId || "overview");
+    if (norm.startsWith("mod-")) {
+      return formatModuleLabel(norm.slice(4));
+    }
+    const labelKeys = {
+      overview: "tabs.overview",
+      kanban: "tabs.kanban",
+      epics: "tabs.epics",
+      graphs: "tabs.graphs",
+      audit: "tabs.audit",
+      chronology: "tabs.chronology",
+      board: "tabs.board",
+    };
+    return t(labelKeys[norm] || "tabs.overview");
+  }
+
+  function buildPopoutUrl(tabId, baseHref) {
+    const targetTab = resolvePopoutTabId(tabId) || getActivePopoutTabId();
+    const fallbackHref = (_HAS_WINDOW && window.location && window.location.href) ? window.location.href : "http://127.0.0.1/";
+    let url;
+    try {
+      url = new URL(baseHref || fallbackHref);
+    } catch (_err) {
+      url = new URL("http://127.0.0.1/");
+    }
+    url.searchParams.set("popout", targetTab);
+    const repoSlug = getActiveRepoId();
+    if (isMultiRepoMode() && repoSlug) {
+      url.searchParams.set("repo", repoSlug);
+    } else {
+      url.searchParams.delete("repo");
+    }
+    url.hash = `#${targetTab}`;
+    return url.toString();
+  }
+
+  function _ensureSyncChannel() {
+    if (_syncChannel || typeof BroadcastChannel !== "function") return _syncChannel;
+    try {
+      _syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      if (!_HAS_WINDOW && typeof _syncChannel.unref === "function") {
+        _syncChannel.unref();
+      }
+      _syncChannel.addEventListener("message", (ev) => {
+        if (ev && ev.data) handleSyncMessage(ev.data);
+      });
+    } catch (_err) {
+      _syncChannel = null;
+    }
+    return _syncChannel;
+  }
+
+  function closeSyncChannel() {
+    if (_syncChannel) {
+      try { _syncChannel.close(); } catch (_err) {}
+      _syncChannel = null;
+    }
+  }
+
+  function broadcastSyncEvent(type, payload) {
+    if (!type) return null;
+    const msg = {
+      id: `${_SYNC_WINDOW_ID}:${++_syncSeq}`,
+      sender: _SYNC_WINDOW_ID,
+      type: String(type),
+      repo: getPopoutScopeRepoKey(),
+      payload: payload && typeof payload === "object" ? payload : {},
+      ts: Date.now(),
+    };
+    _rememberSeenSyncId(msg.id);
+    const ch = _ensureSyncChannel();
+    if (ch) {
+      try {
+        ch.postMessage(msg);
+      } catch (_err) {}
+    }
+    try {
+      if (typeof localStorage !== "undefined" && localStorage) {
+        localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(msg));
+      }
+    } catch (_err) {}
+    return msg;
+  }
+
+  const scheduleCrossWindowRefresh = debounce(() => {
+    if (typeof refreshSnapshot === "function") {
+      void refreshSnapshot(true);
+    }
+  }, 120);
+
+  function _reconcilePopoutHandles() {
+    let changed = false;
+    Object.keys(_poppedOutWindows).forEach((k) => {
+      const win = _poppedOutWindows[k];
+      let isClosed = false;
+      try {
+        isClosed = Boolean(!win || win.closed);
+      } catch (_err) {
+        isClosed = false;
+      }
+      if (isClosed) {
+        delete _poppedOutWindows[k];
+        if (_poppedOutTabs.delete(k)) changed = true;
+      }
+    });
+    if (!Object.keys(_poppedOutWindows).length && _popoutReconcileTimer) {
+      clearInterval(_popoutReconcileTimer);
+      _popoutReconcileTimer = null;
+    }
+    return changed;
+  }
+
+  function _ensurePopoutReconcileTimer() {
+    if (_popoutReconcileTimer || !_HAS_WINDOW) return;
+    _popoutReconcileTimer = setInterval(() => {
+      if (_reconcilePopoutHandles()) {
+        syncPopoutIndicators();
+      }
+    }, 1500);
+  }
+
+  function syncPopoutIndicators() {
+    _reconcilePopoutHandles();
+    if (!_HAS_DOCUMENT) return;
+    if (state.isPopout) {
+      const repoEl = document.getElementById("popoutRepoName");
+      const tabEl = document.getElementById("popoutTabTitle");
+      const arWrap = document.getElementById("popoutAutoRefreshWrap");
+      const arChk = document.getElementById("popoutAutoRefreshChk");
+      const liveBadge = document.getElementById("popoutLiveBadge");
+      const activePopId = state.popoutTabId || getActivePopoutTabId();
+      if (repoEl) {
+        repoEl.textContent = (SNAP && SNAP.meta && (SNAP.meta.repo_name || SNAP.meta.repo_id)) || t("topbar.brand_title");
+      }
+      if (tabEl) {
+        tabEl.textContent = getPopoutTabLabel(activePopId);
+      }
+      if (arWrap) arWrap.hidden = !LIVE_API;
+      if (arChk) arChk.checked = Boolean(state.autoRefresh);
+      if (liveBadge) liveBadge.hidden = !LIVE_API;
+      const banner = document.getElementById("popoutActiveBanner");
+      if (banner) {
+        banner.hidden = true;
+        banner.innerHTML = "";
+      }
+      return;
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      const tid = btn.dataset.tab || "";
+      btn.classList.toggle("is-popped-out", Boolean(tid && _poppedOutTabs.has(tid)));
+    });
+    const modBtn = document.getElementById("modulesMenuBtn");
+    if (modBtn) {
+      const anyModPopped = Array.from(_poppedOutTabs).some((tid) => tid.startsWith("mod-"));
+      modBtn.classList.toggle("is-popped-out", anyModPopped);
+    }
+
+    const banner = document.getElementById("popoutActiveBanner");
+    if (!banner) return;
+    const activePopId = getActivePopoutTabId();
+    if (!_poppedOutTabs.has(activePopId)) {
+      banner.hidden = true;
+      banner.innerHTML = "";
+      return;
+    }
+    const tabLabel = getPopoutTabLabel(activePopId);
+    banner.hidden = false;
+    banner.innerHTML = `
+      <div class="popout-banner-msg">
+        <span aria-hidden="true">↗</span>
+        <span>${esc(t("popout.in_another_window", { tab: tabLabel }))}</span>
+      </div>
+      <div class="popout-banner-actions">
+        <button type="button" id="popoutFocusBtn" class="btn btn-sm" title="${esc(t("popout.focus_window_title"))}">${esc(t("popout.focus_window"))}</button>
+        <button type="button" id="popoutBannerDockBtn" class="btn btn-sm btn-primary" title="${esc(t("popout.dock_back_title"))}">
+          <span class="popout-arrow-dock" aria-hidden="true">↙</span>
+          <span>${esc(t("popout.dock_back"))}</span>
+        </button>
+      </div>
+    `;
+    const focusBtn = document.getElementById("popoutFocusBtn");
+    if (focusBtn) {
+      focusBtn.addEventListener("click", () => focusPoppedOutTab(activePopId));
+    }
+    const dockBtn = document.getElementById("popoutBannerDockBtn");
+    if (dockBtn) {
+      dockBtn.addEventListener("click", () => dockBack(activePopId));
+    }
+  }
+
+  function handleSyncMessage(rawMsg) {
+    let msg = rawMsg;
+    if (typeof msg === "string") {
+      try {
+        msg = JSON.parse(msg);
+      } catch (_err) {
+        return false;
+      }
+    }
+    if (!msg || typeof msg !== "object" || !msg.type) return false;
+    if (msg.sender && msg.sender === _SYNC_WINDOW_ID) return false;
+    if (msg.id && !_rememberSeenSyncId(msg.id)) return false;
+
+    const payload = msg.payload && typeof msg.payload === "object" ? msg.payload : {};
+    const type = String(msg.type);
+    if (type === "theme-change") {
+      applyTheme(payload.theme, false, { broadcast: false });
+      return true;
+    }
+    if (type === "locale-change") {
+      if (payload.locale) {
+        void setLocale(payload.locale, { persist: false, broadcast: false, silent: true });
+      }
+      return true;
+    }
+
+    const myRepo = getPopoutScopeRepoKey();
+    if (msg.repo && myRepo && msg.repo !== myRepo) {
+      return false;
+    }
+
+    if (type === "data-mutated") {
+      scheduleCrossWindowRefresh();
+      return true;
+    }
+    if (type === "popout-opened") {
+      const tid = resolvePopoutTabId(payload.tabId);
+      if (!state.isPopout && tid) {
+        _poppedOutTabs.add(tid);
+        syncPopoutIndicators();
+      }
+      return true;
+    }
+    if (type === "popout-closed") {
+      const tid = resolvePopoutTabId(payload.tabId);
+      if (!state.isPopout && tid) {
+        delete _poppedOutWindows[tid];
+        _poppedOutTabs.delete(tid);
+        syncPopoutIndicators();
+      }
+      return true;
+    }
+    if (type === "dock-back") {
+      const tid = resolvePopoutTabId(payload.tabId);
+      if (state.isPopout) {
+        if (tid && tid === state.popoutTabId && payload.source === "main") {
+          state._dockBackSent = true;
+          if (_HAS_WINDOW && typeof window.close === "function") {
+            try { window.close(); } catch (_err) {}
+          }
+        }
+        return true;
+      }
+      if (tid) {
+        delete _poppedOutWindows[tid];
+        _poppedOutTabs.delete(tid);
+        if (payload.focusTab && _HAS_DOCUMENT && typeof setTab === "function") {
+          setTab(tid);
+          if (_HAS_WINDOW && typeof window.focus === "function") {
+            try { window.focus(); } catch (_err) {}
+          }
+        }
+        syncPopoutIndicators();
+      }
+      return true;
+    }
+    if (type === "popout-focus") {
+      const tid = resolvePopoutTabId(payload.tabId);
+      if (state.isPopout && tid && tid === state.popoutTabId && _HAS_WINDOW && typeof window.focus === "function") {
+        try { window.focus(); } catch (_err) {}
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function popOutTab(tabId) {
+    const targetTab = resolvePopoutTabId(tabId) || getActivePopoutTabId();
+    const popoutUrl = buildPopoutUrl(targetTab);
+    const repoKey = String(getPopoutScopeRepoKey() || "repo").replace(/[^a-zA-Z0-9_-]+/g, "_");
+    const winName = `eos-popout-${repoKey}-${targetTab}`;
+    let win = null;
+    try {
+      win = _HAS_WINDOW && typeof window.open === "function"
+        ? window.open(popoutUrl, winName, "popup=yes,width=1280,height=840")
+        : null;
+    } catch (_err) {
+      win = null;
+    }
+    if (!win) {
+      showToast(t("toast.popup_blocked"), "warn");
+      return null;
+    }
+    _poppedOutWindows[targetTab] = win;
+    _poppedOutTabs.add(targetTab);
+    _ensurePopoutReconcileTimer();
+    broadcastSyncEvent("popout-opened", { tabId: targetTab });
+    syncPopoutIndicators();
+    try {
+      if (typeof win.focus === "function") win.focus();
+    } catch (_err) {}
+    return win;
+  }
+
+  function focusPoppedOutTab(tabId) {
+    const targetTab = resolvePopoutTabId(tabId) || getActivePopoutTabId();
+    const win = _poppedOutWindows[targetTab];
+    if (win) {
+      let isClosed = false;
+      try { isClosed = Boolean(win.closed); } catch (_err) { isClosed = false; }
+      if (isClosed) {
+        delete _poppedOutWindows[targetTab];
+        _poppedOutTabs.delete(targetTab);
+        syncPopoutIndicators();
+        return false;
+      }
+      try {
+        if (typeof win.focus === "function") win.focus();
+      } catch (_err) {}
+    }
+    broadcastSyncEvent("popout-focus", { tabId: targetTab });
+    return true;
+  }
+
+  function dockBack(tabId) {
+    if (state.isPopout) {
+      const targetTab = state.popoutTabId || resolvePopoutTabId(tabId) || getActivePopoutTabId();
+      state._dockBackSent = true;
+      broadcastSyncEvent("dock-back", { tabId: targetTab, focusTab: true, source: "popout" });
+      if (_HAS_WINDOW && typeof window.close === "function") {
+        try { window.close(); } catch (_err) {}
+      }
+      return true;
+    }
+    const targetTab = resolvePopoutTabId(tabId) || getActivePopoutTabId();
+    const win = _poppedOutWindows[targetTab];
+    delete _poppedOutWindows[targetTab];
+    _poppedOutTabs.delete(targetTab);
+    broadcastSyncEvent("dock-back", { tabId: targetTab, focusTab: false, source: "main" });
+    if (win) {
+      try {
+        if (!win.closed && typeof win.close === "function") win.close();
+      } catch (_err) {}
+    }
+    syncPopoutIndicators();
+    return true;
+  }
+
+  function isTabPoppedOut(tabId) {
+    const norm = resolvePopoutTabId(tabId);
+    return Boolean(norm && _poppedOutTabs.has(norm));
+  }
+
+  function getPoppedOutTabs() {
+    _reconcilePopoutHandles();
+    return Array.from(_poppedOutTabs);
+  }
+
+  const __EOS_POPOUT_API__ = {
+    SYNC_CHANNEL_NAME,
+    SYNC_STORAGE_KEY,
+    buildPopoutUrl,
+    resolvePopoutTabId,
+    getActivePopoutTabId,
+    getPopoutTabLabel,
+    popOutTab,
+    dockBack,
+    focusPoppedOutTab,
+    isTabPoppedOut,
+    getPoppedOutTabs,
+    broadcastSyncEvent,
+    handleSyncMessage,
+    closeSyncChannel,
+    syncPopoutIndicators,
+    getPoppedOutWindows: () => _poppedOutWindows,
+  };
+  if (_HAS_WINDOW) {
+    window.__EOS_POPOUT_API__ = __EOS_POPOUT_API__;
   }
 
   // --- Native Dialog Inspector with Safari fallback ---
@@ -3805,6 +4258,7 @@
     syncPortfolioHeader();
     syncAlertsToggleButton();
     syncBoardTab();
+    if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
   }
 
   function hasBoardTab() {
@@ -3837,8 +4291,8 @@
       } else {
         rawTab = "overview";
       }
-    } else if (rawTab.startsWith("module:")) {
-      const mName = rawTab.slice("module:".length).trim();
+    } else if (rawTab.startsWith("module:") || rawTab.startsWith("mod-")) {
+      const mName = (rawTab.startsWith("module:") ? rawTab.slice("module:".length) : rawTab.slice("mod-".length)).trim();
       if (enabledMods.includes(mName)) {
         state.activeModule = mName;
         rawTab = "module";
@@ -3883,6 +4337,7 @@
       history.replaceState(null, "", targetHash);
     }
     renderActiveTab();
+    if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
     if (prevTab !== rawTab && _HAS_WINDOW && typeof window.scrollTo === "function") {
       try {
         window.scrollTo(0, 0);
@@ -7196,6 +7651,12 @@
     }
   }
 
+  function normalizeHostname(host) {
+    const s = String(host == null ? "" : host).trim().toLowerCase();
+    if (!s || s === "—" || s === "-") return "";
+    return s.replace(/\.local\.?$/i, "").replace(/\.$/, "");
+  }
+
   function collectTeamMembers(b, ident) {
     const teamCfg = (b && b.team_config) || {};
     const devProf = (b && b.device_profile) || {};
@@ -7204,6 +7665,7 @@
     const presList = Array.isArray(b && b.presence) ? b.presence : [];
     const completedList = Array.isArray(b && b.recently_completed) ? b.recently_completed : [];
     const leaderHandle = String(teamCfg.leader || "").trim().toLowerCase();
+    const safeIdent = ident && typeof ident === "object" ? ident : { handle: "owner", display_name: "Owner", role: "leader", uid: "owner" };
 
     const byHandle = new Map();
     const upsert = (rec) => {
@@ -7237,10 +7699,10 @@
     };
 
     upsert({
-      handle: ident.handle,
-      display_name: ident.display_name,
-      role: ident.role,
-      uid: ident.uid,
+      handle: safeIdent.handle || "owner",
+      display_name: safeIdent.display_name || safeIdent.handle || "Owner",
+      role: safeIdent.role || "leader",
+      uid: safeIdent.uid || safeIdent.handle || "owner",
       host: devProf.hostname || "localhost",
       last_seen: "local",
       online: true,
@@ -7281,7 +7743,46 @@
       }
     });
 
-    const selfKey = String(ident.handle || "").trim().toLowerCase();
+    const isSoloMode = String(teamCfg.mode || "solo").trim().toLowerCase() !== "multi_user";
+    let selfKey = String(safeIdent.handle || "owner").trim().toLowerCase();
+    if (isSoloMode && teamMembers.length === 0 && byHandle.size > 1 && byHandle.has("owner")) {
+      const ownerRec = byHandle.get("owner");
+      const ownerNormHost = normalizeHostname((devProf && devProf.hostname) || (ownerRec && ownerRec.host));
+      const hostsMatch = (candidateHost) => {
+        const ch = normalizeHostname(candidateHost);
+        if (!ownerNormHost || ownerNormHost === "localhost" || !ch || ch === "localhost") return true;
+        return ch === ownerNormHost;
+      };
+      const mergeMemberInto = (target, src) => {
+        if (!target || !src) return;
+        (src.active_agents || []).forEach((ag) => {
+          if (ag && !target.active_agents.includes(ag)) target.active_agents.push(ag);
+        });
+        target.online = Boolean(target.online || src.online);
+        if ((!target.host || target.host === "—") && src.host && src.host !== "—") target.host = src.host;
+        if ((!target.last_seen || target.last_seen === "—") && src.last_seen && src.last_seen !== "—") target.last_seen = src.last_seen;
+        if (src.role === "leader") target.role = "leader";
+      };
+      if (selfKey !== "owner" && byHandle.has(selfKey)) {
+        const selfRec = byHandle.get(selfKey);
+        if (hostsMatch(ownerRec.host)) {
+          mergeMemberInto(selfRec, ownerRec);
+          byHandle.delete("owner");
+        }
+      } else if (selfKey === "owner") {
+        const candidates = Array.from(byHandle.entries()).filter(
+          ([k, rec]) => k !== "owner" && hostsMatch(rec.host)
+        );
+        if (candidates.length === 1) {
+          const [targetKey, targetRec] = candidates[0];
+          mergeMemberInto(targetRec, ownerRec);
+          targetRec.role = "leader";
+          byHandle.delete("owner");
+          selfKey = targetKey;
+        }
+      }
+    }
+
     return Array.from(byHandle.values())
       .map((m) => ({
         ...m,
@@ -14204,6 +14705,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             return;
           }
           state.chatSettings = data.settings;
+          broadcastSyncEvent("data-mutated", { url: RUNTIME.settings_api });
           showToast(t("settings.saved_toast", { provider: data.settings.provider_label, model: data.settings.model }), "success");
           inspectorDialog.close();
           if (state.chatOpen) {
@@ -14844,6 +15346,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     } catch (e) {}
     const topChk = document.getElementById("autoRefreshChk");
     if (topChk) topChk.checked = state.autoRefresh;
+    const popChk = document.getElementById("popoutAutoRefreshChk");
+    if (popChk) popChk.checked = state.autoRefresh;
     if (state.tab === "board") renderBoard();
   }
 
@@ -15192,6 +15696,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       arChkInit.checked = Boolean(state.autoRefresh);
       arChkInit.addEventListener("change", () => setAutoRefresh(arChkInit.checked));
     }
+    const popArChkInit = document.getElementById("popoutAutoRefreshChk");
+    if (popArChkInit) {
+      popArChkInit.checked = Boolean(state.autoRefresh);
+      popArChkInit.addEventListener("change", () => setAutoRefresh(popArChkInit.checked));
+    }
+    const popoutTabBtn = document.getElementById("popoutTabBtn");
+    if (popoutTabBtn) {
+      popoutTabBtn.addEventListener("click", () => popOutTab(getActivePopoutTabId()));
+    }
+    const dockBackBtn = document.getElementById("dockBackBtn");
+    if (dockBackBtn) {
+      dockBackBtn.addEventListener("click", () => dockBack(state.popoutTabId || getActivePopoutTabId()));
+    }
     document.getElementById("quickAddBtn").addEventListener("click", () => openQuickAddModal());
     const alertsToggleBtn = document.getElementById("alertsToggleBtn");
     if (alertsToggleBtn) alertsToggleBtn.addEventListener("click", () => toggleDesktopAlerts());
@@ -15258,13 +15775,51 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       });
     }
 
+    _ensureSyncChannel();
+    if (_HAS_WINDOW) {
+      window.addEventListener("storage", (ev) => {
+        if (!ev) return;
+        if (ev.key === SYNC_STORAGE_KEY && ev.newValue) {
+          handleSyncMessage(ev.newValue);
+        } else if (ev.key === "eos-ui-locale" && ev.newValue) {
+          void setLocale(ev.newValue, { persist: false, broadcast: false, silent: true });
+        }
+      });
+    }
+
+    let popoutTabParam = null;
+    try {
+      const qs = new URLSearchParams(window.location.search || "");
+      popoutTabParam = resolvePopoutTabId(qs.get("popout"));
+    } catch (_err) {}
+
     syncQueueRevsFromSnapshot(SNAP);
     if (isDesktopAlertsActive()) seedCurrentDesktopAlertEvents(SNAP);
     updateHeader();
     const hashTab = (window.location.hash || "").replace(/^#/, "");
-    setTab(hashTab || "overview", false);
+    if (popoutTabParam) {
+      state.isPopout = true;
+      state.popoutTabId = popoutTabParam;
+      if (_HAS_DOCUMENT && document.body) {
+        document.body.classList.add("eos-popout");
+      }
+      setTab(popoutTabParam, false);
+      syncPopoutIndicators();
+      broadcastSyncEvent("popout-opened", { tabId: popoutTabParam });
+      if (_HAS_WINDOW) {
+        const notifyPopoutClosed = () => {
+          if (!state._dockBackSent) {
+            broadcastSyncEvent("popout-closed", { tabId: popoutTabParam });
+          }
+        };
+        window.addEventListener("beforeunload", notifyPopoutClosed);
+        window.addEventListener("pagehide", notifyPopoutClosed);
+      }
+    } else {
+      setTab(hashTab || "overview", false);
+    }
     if (bootLocale && bootLocale !== _currentLocale) {
-      void setLocale(bootLocale, { persist: false });
+      void setLocale(bootLocale, { persist: false, broadcast: false });
     }
     window.addEventListener("hashchange", () => {
       const h = (window.location.hash || "").replace(/^#/, "");
@@ -15317,6 +15872,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       findPriorityTies,
       getLocalIdentity,
       getLocalHandle,
+      normalizeHostname,
+      collectTeamMembers,
       rebuildSnapIndex,
       itemByUid,
       decisionByUid,
@@ -15365,6 +15922,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       openSettingsModal,
       updateHeader,
       __EOS_I18N_API__,
+      __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {
         SNAP = nextSnap || SNAP;
         return rebuildSnapIndex(SNAP);

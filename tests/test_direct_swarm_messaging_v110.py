@@ -983,3 +983,255 @@ def test_program_orchestrator_ux_rules_and_wake_on_message_docs() -> None:
         m = re.match(r"^(?:python3?\s+(?:\S*/)?epic\.py|~/.eos/bin/eos)\s+(.*)$", cmd_line)
         if m:
             parser.parse_args(shlex.split(m.group(1)))
+
+
+def test_solo_local_identity_and_presence_handle_alignment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import shutil
+
+    repo, _ = _setup_repo(tmp_path, "solo_align")
+    _git(repo, "config", "user.name", "Alice Dev")
+    eos_board.clear_caches()
+
+    # 1. Default solo fallback derives consistent handle from git/OS user
+    ident_git = eos_board.load_local_identity(repo)
+    assert ident_git["handle"] == "alice-dev"
+    assert ident_git["source"] == "git_or_os_user"
+    rec_git = eos_board.record_presence(repo, agent="agent-1", role="standalone")
+    assert rec_git["user"] == "alice-dev"
+    snap = eos_board.collect_board_snapshot(repo)
+    assert snap["local_identity"]["handle"] == "alice-dev"
+    assert [p["user"] for p in snap["presence"]] == ["alice-dev"]
+
+    # 2. team.leader takes precedence over git/OS user in solo mode
+    (repo / "eos" / "eos_repo_config.yaml").write_text(
+        "team:\n  mode: solo\n  leader: lead-bob\n",
+        encoding="utf-8",
+    )
+    eos_board.clear_caches()
+    ident_leader = eos_board.load_local_identity(repo)
+    assert ident_leader["handle"] == "lead-bob"
+    assert ident_leader["source"] == "team.leader"
+    rec_leader = eos_board.record_presence(repo, agent="agent-2", role="worker")
+    assert rec_leader["user"] == "lead-bob"
+
+    # 3. Explicit .eos-local/identity.json overrides team.leader and git/OS user
+    local_dir = repo / ".eos-local"
+    local_dir.mkdir(exist_ok=True)
+    (local_dir / "identity.json").write_text(
+        json.dumps({"uid": "u-alice", "handle": "alice", "display_name": "Alice", "role": "leader"}),
+        encoding="utf-8",
+    )
+    eos_board.clear_caches()
+    ident_local = eos_board.load_local_identity(repo)
+    assert ident_local["handle"] == "alice"
+    assert ident_local["source"] == ".eos-local/identity.json"
+    rec_local = eos_board.record_presence(repo, agent="agent-3", role="coordinator")
+    assert rec_local["user"] == "alice"
+
+    # 4. Empty git/OS user falls back cleanly to "owner" for both local identity and presence
+    repo_empty = tmp_path / "solo_empty_fallback"
+    repo_empty.mkdir()
+    _git(repo_empty, "init", "-b", "main")
+    _git(repo_empty, "config", "user.email", "empty@example.com")
+    _git(repo_empty, "config", "user.name", "Owner")
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "install.py"), "--destination", str(repo_empty)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    monkeypatch.setattr(eos_board, "_current_user", lambda _root: "unknown")
+    eos_board.clear_caches()
+    ident_owner = eos_board.load_local_identity(repo_empty)
+    assert ident_owner["handle"] == "owner"
+    rec_owner = eos_board.record_presence(repo_empty, agent="agent-4", role="standalone")
+    assert rec_owner["user"] == "owner"
+    assert shutil.which("node") is not None
+
+
+def test_solo_team_members_dedup_and_popout_sync_and_i18n_parity() -> None:
+    import shutil
+
+    node_bin = shutil.which("node")
+    assert node_bin is not None, "node is required to test app.js exports"
+
+    assets = ROOT / "framework" / "site_assets"
+    app_js = assets / "app.js"
+    index_html = (assets / "index.html").read_text(encoding="utf-8")
+    styles_css = (assets / "styles.css").read_text(encoding="utf-8")
+    en_json_path = assets / "i18n" / "en.json"
+    en_data = json.loads(en_json_path.read_text(encoding="utf-8"))
+
+    # 1. en.json key sorting, required pop-out keys, zero missing keys across index.html + app.js
+    en_keys = list(en_data.keys())
+    assert en_keys == sorted(en_keys), "en.json keys must remain sorted"
+    for required_key in (
+        "tabs.pop_out",
+        "tabs.pop_out_title",
+        "popout.dock_back",
+        "popout.dock_back_title",
+        "popout.focus_window",
+        "popout.focus_window_title",
+        "popout.in_another_window",
+        "popout.live_badge",
+        "toast.popup_blocked",
+    ):
+        assert required_key in en_data and en_data[required_key].strip()
+
+    app_src = app_js.read_text(encoding="utf-8")
+    used_keys = set(re.findall(r'data-i18n(?:-title|-placeholder|-aria-label)?="([a-z0-9_.]+)"', index_html))
+    used_keys.update(re.findall(r'\bt\(\s*"([a-z0-9_.]+)"', app_src))
+    for k in re.findall(
+        r'"((?:tabs|modules|popout|toast|board|trust|common|palette|portfolio|progress_map|audit|chat|dag|epics|export|graphs|inspector|kanban|kg|overview|settings|time|topbar)\.[a-z0-9_.]+)"',
+        app_src,
+    ):
+        used_keys.add(k)
+    missing = sorted(used_keys - set(en_keys))
+    assert missing == [], f"Missing en.json keys: {missing}"
+    orphans = sorted(set(en_keys) - used_keys - {"status.todo", "status.in_progress", "status.complete", "status.deferred"})
+    assert orphans == [], f"Orphan en.json keys: {orphans}"
+
+    # 2. Static HTML & RTL CSS markers for pop-out chrome and Gate G1 RTL fixes
+    for marker in ('id="popoutTabBtn"', 'id="popoutHeaderBar"', 'id="dockBackBtn"', 'id="popoutActiveBanner"'):
+        assert marker in index_html, f"Missing {marker} in index.html"
+    for css_marker in (
+        "body.eos-popout",
+        ".tab-btn.is-popped-out",
+        "[dir=\"rtl\"] .chronology-events",
+        "[dir=\"rtl\"] .attention-item.is-unread",
+        "[dir=\"rtl\"] .attention-item.is-escalation",
+        "[dir=\"rtl\"] .popout-arrow-dock",
+    ):
+        assert css_marker in styles_css, f"Missing {css_marker} in styles.css"
+
+    # 3. Node verification: solo Team Members dedup + Pop-Out URL/Sync API
+    node_script = f"""
+const assert = require("assert");
+const app = require({json.dumps(str(app_js))});
+
+// Hostname normalization
+assert.strictEqual(app.normalizeHostname("dev-laptop.local"), "dev-laptop");
+assert.strictEqual(app.normalizeHostname("Dev-Laptop.LOCAL."), "dev-laptop");
+
+// Solo dedup: placeholder owner @ dev-laptop.local + presence alice @ dev-laptop -> 1 card
+const deduped = app.collectTeamMembers(
+  {{
+    team_config: {{ mode: "solo" }},
+    device_profile: {{ hostname: "dev-laptop.local" }},
+    presence: [
+      {{ user: "alice", host: "dev-laptop", agent: "agent-1", is_active: true }},
+      {{ user: "alice", host: "dev-laptop", agent: "agent-2", is_active: true }},
+    ],
+  }},
+  {{ uid: "owner", handle: "owner", display_name: "Owner", role: "leader", source: "solo_fallback" }}
+);
+assert.strictEqual(deduped.length, 1, "Expected 1 merged solo human card");
+assert.strictEqual(deduped[0].handle, "alice");
+assert.strictEqual(deduped[0].role, "leader");
+assert.strictEqual(deduped[0].is_self, true);
+assert.strictEqual(deduped[0].online, true);
+assert.deepStrictEqual(deduped[0].active_agents.slice().sort(), ["agent-1", "agent-2"]);
+
+// Reverse solo dedup: ident alice + legacy owner presence on same normalized host -> 1 card
+const dedupedRev = app.collectTeamMembers(
+  {{
+    team_config: {{ mode: "solo" }},
+    device_profile: {{ hostname: "dev-laptop.local" }},
+    presence: [
+      {{ user: "owner", host: "dev-laptop", agent: "legacy-agent", is_active: true }},
+      {{ user: "alice", host: "dev-laptop", agent: "new-agent", is_active: true }},
+    ],
+  }},
+  {{ uid: "alice", handle: "alice", display_name: "Alice", role: "leader", source: ".eos-local/identity.json" }}
+);
+assert.strictEqual(dedupedRev.length, 1);
+assert.strictEqual(dedupedRev[0].handle, "alice");
+assert.deepStrictEqual(dedupedRev[0].active_agents.slice().sort(), ["legacy-agent", "new-agent"]);
+
+// Multi-user mode never merges distinct handles
+const multi = app.collectTeamMembers(
+  {{
+    team_config: {{
+      mode: "multi_user",
+      leader: "alice",
+      members: [
+        {{ uid: "u-alice", handle: "alice", role: "leader" }},
+        {{ uid: "u-bob", handle: "bob", role: "member" }},
+      ],
+    }},
+    device_profile: {{ hostname: "dev-laptop.local" }},
+    presence: [{{ user: "bob", host: "dev-laptop", agent: "b1", is_active: true }}],
+  }},
+  {{ uid: "u-alice", handle: "alice", display_name: "Alice", role: "leader", source: ".eos-local/identity.json" }}
+);
+assert.strictEqual(multi.length, 2);
+
+// Pop-out URL construction & tab validation
+app.setTestSnapshot({{
+  meta: {{ repo_id: "demo-repo", repo_name: "Demo Repo", enabled_modules: ["lean", "experiments"] }},
+  epics: [],
+  items: [],
+  decisions: [],
+  board: {{ local_identity: {{ handle: "alice", role: "leader" }} }},
+}});
+const pop = app.__EOS_POPOUT_API__;
+assert.strictEqual(pop.SYNC_CHANNEL_NAME, "eos-dashboard-sync");
+assert.strictEqual(pop.resolvePopoutTabId("kanban"), "kanban");
+assert.strictEqual(pop.resolvePopoutTabId("mod-lean"), "mod-lean");
+assert.strictEqual(pop.resolvePopoutTabId("module:experiments"), "mod-experiments");
+assert.strictEqual(pop.resolvePopoutTabId("mod-unknown"), null);
+assert.strictEqual(pop.resolvePopoutTabId("javascript:alert(1)"), null);
+
+// Single-repo omits repo query param
+assert.strictEqual(
+  pop.buildPopoutUrl("kanban", "http://127.0.0.1:8765/#overview"),
+  "http://127.0.0.1:8765/?popout=kanban#kanban"
+);
+assert.strictEqual(
+  pop.buildPopoutUrl("mod-lean", "http://127.0.0.1:8765/?repo=stale#overview"),
+  "http://127.0.0.1:8765/?popout=mod-lean#mod-lean"
+);
+
+// Cross-window sync lifecycle + loop safety + repo scoping
+const selfBroadcast = pop.broadcastSyncEvent("popout-opened", {{ tabId: "kanban" }});
+assert.strictEqual(pop.handleSyncMessage(selfBroadcast), false, "Must ignore own sender ID");
+assert.strictEqual(pop.isTabPoppedOut("kanban"), false);
+
+// Different repo ignored
+assert.strictEqual(
+  pop.handleSyncMessage({{ id: "ext:1", sender: "other-win", type: "popout-opened", repo: "other-repo", payload: {{ tabId: "kanban" }} }}),
+  false
+);
+assert.strictEqual(pop.isTabPoppedOut("kanban"), false);
+
+// Matching repo tracked, duplicate event ID ignored, dock-back clears
+assert.strictEqual(
+  pop.handleSyncMessage({{ id: "ext:2", sender: "other-win", type: "popout-opened", repo: "demo-repo", payload: {{ tabId: "kanban" }} }}),
+  true
+);
+assert.strictEqual(pop.isTabPoppedOut("kanban"), true);
+assert.deepStrictEqual(pop.getPoppedOutTabs(), ["kanban"]);
+assert.strictEqual(
+  pop.handleSyncMessage({{ id: "ext:2", sender: "other-win", type: "popout-opened", repo: "demo-repo", payload: {{ tabId: "kanban" }} }}),
+  false,
+  "Duplicate sync message id must be deduplicated"
+);
+assert.strictEqual(
+  pop.handleSyncMessage({{ id: "ext:3", sender: "other-win", type: "dock-back", repo: "demo-repo", payload: {{ tabId: "kanban", focusTab: true }} }}),
+  true
+);
+assert.strictEqual(pop.isTabPoppedOut("kanban"), false);
+assert.deepStrictEqual(pop.getPoppedOutTabs(), []);
+
+// Theme-change sync is safe in headless Node and does not throw
+assert.strictEqual(
+  pop.handleSyncMessage({{ id: "ext:4", sender: "other-win", type: "theme-change", repo: "other-repo", payload: {{ theme: "dark" }} }}),
+  true
+);
+pop.closeSyncChannel();
+"""
+    proc = subprocess.run([node_bin, "-e", node_script], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr

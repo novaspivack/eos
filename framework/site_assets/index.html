@@ -80,6 +80,27 @@
 </head>
 <body>
   <header class="topbar">
+    <div id="popoutHeaderBar" class="popout-header-bar" hidden>
+      <div class="popout-header-left">
+        <div class="brand-mark" aria-hidden="true">EOS</div>
+        <div class="popout-header-titles">
+          <span class="popout-repo-name" id="popoutRepoName" data-i18n="topbar.brand_title">EOS Dashboard</span>
+          <span class="popout-sep" aria-hidden="true">·</span>
+          <strong class="popout-tab-title" id="popoutTabTitle">Overview</strong>
+        </div>
+      </div>
+      <div class="popout-header-actions">
+        <label id="popoutAutoRefreshWrap" class="auto-refresh-toggle" data-i18n-title="topbar.auto_refresh_title" title="Automatically update live EOS state and Board &amp; Presence without full-page reloads" hidden>
+          <input id="popoutAutoRefreshChk" type="checkbox" checked>
+          <span data-i18n="topbar.auto_refresh">Auto-Refresh</span>
+        </label>
+        <span id="popoutLiveBadge" class="pill pill-live" data-i18n="popout.live_badge" hidden>Live</span>
+        <button id="dockBackBtn" type="button" class="btn btn-sm btn-primary popout-dock-btn" data-i18n-title="popout.dock_back_title" title="Return this tab to the main dashboard window">
+          <span class="popout-arrow-dock" aria-hidden="true">↙</span>
+          <span data-i18n="popout.dock_back">Dock Back</span>
+        </button>
+      </div>
+    </div>
     <div class="topbar-inner">
       <div class="topbar-row">
         <div class="brand">
@@ -151,6 +172,7 @@
           </button>
         </nav>
         <button id="tabCollapseAllBtn" type="button" class="btn btn-sm btn-quiet tab-collapse-all-btn" data-i18n="tabs.collapse_all" data-i18n-title="tabs.collapse_all_title" title="Collapse or expand all sections on the current tab" hidden>▾ Collapse All</button>
+        <button id="popoutTabBtn" type="button" class="btn btn-sm btn-quiet tab-popout-btn" data-i18n="tabs.pop_out" data-i18n-title="tabs.pop_out_title" title="Pop out the active tab into its own window for multi-monitor layouts">↗ Pop Out</button>
       </div>
     </div>
   </header>
@@ -163,6 +185,7 @@
       <button type="button" id="serverReloadBtn" class="btn btn-primary btn-sm" data-i18n="toast.reload_dashboard">Reload Dashboard</button>
     </div>
     <div id="globalTrustAlertBanner" hidden></div>
+    <div id="popoutActiveBanner" class="popout-active-banner" role="status" hidden></div>
     <section id="panel-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tab-overview"></section>
     <section id="panel-kanban" class="tab-panel" role="tabpanel" aria-labelledby="tab-kanban"></section>
     <section id="panel-epics" class="tab-panel" role="tabpanel" aria-labelledby="tab-epics"></section>

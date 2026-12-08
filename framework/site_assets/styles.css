@@ -501,12 +501,136 @@ button, input, select {
   gap: 4px;
 }
 
-.tab-collapse-all-btn {
+.tab-collapse-all-btn,
+.tab-popout-btn {
   flex: 0 0 auto;
   margin-bottom: 4px;
   white-space: nowrap;
   font-size: 11.5px;
   padding: 4px 9px;
+}
+
+.tab-btn.is-popped-out::after,
+.modules-menu-btn.is-popped-out::after {
+  content: "↗";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.popout-header-bar {
+  display: none;
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 10px 24px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.popout-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.popout-header-left .brand-mark {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+
+.popout-header-titles {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.popout-repo-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.popout-sep {
+  color: var(--text-muted);
+}
+
+.popout-tab-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.popout-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.popout-arrow-dock {
+  display: inline-block;
+  line-height: 1;
+}
+
+body.eos-popout .topbar-inner {
+  display: none;
+}
+
+body.eos-popout .popout-header-bar {
+  display: flex;
+}
+
+body.eos-popout .popout-active-banner {
+  display: none !important;
+}
+
+.popout-active-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-surface));
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.popout-active-banner[hidden] {
+  display: none;
+}
+
+.popout-banner-msg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.popout-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
 }
 
 .tab-btn {
@@ -5243,6 +5367,48 @@ pre,
 [dir="rtl"] .sm-color-custom-wrap {
   margin-left: 0;
   margin-right: auto;
+}
+
+[dir="rtl"] .chronology-events {
+  padding-left: 0;
+  padding-right: 22px;
+}
+
+[dir="rtl"] .chronology-events::before {
+  left: auto;
+  right: 6px;
+}
+
+[dir="rtl"] .chronology-dot {
+  left: auto;
+  right: -21px;
+}
+
+[dir="rtl"] .attention-item.is-unread {
+  border-left: 1px solid var(--border);
+  border-right: 3.5px solid var(--warn);
+}
+
+[dir="rtl"] .attention-item.is-escalation {
+  border-left: 1px solid var(--border);
+  border-right: 3.5px solid var(--danger);
+}
+
+[dir="rtl"] .popout-header-actions,
+[dir="rtl"] .popout-banner-actions {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+[dir="rtl"] .popout-arrow-dock,
+[dir="rtl"] .tab-btn.is-popped-out::after,
+[dir="rtl"] .modules-menu-btn.is-popped-out::after {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] .tab-popout-btn {
+  direction: rtl;
 }
 
 @media (max-width: 720px) {

@@ -2097,8 +2097,14 @@ def _resolve_actor_identity_for_write(
     cfg = _load_repo_cfg(root)
     team_cfg = eos_config.load_team_config(cfg)
     if team_cfg["mode"] != "multi_user":
-        eff_user = (user or "").strip() or _current_user(root)
-        eff_uid = (uid or "").strip()
+        clean_explicit_user = (user or "").strip()
+        if clean_explicit_user:
+            eff_user = clean_explicit_user
+            eff_uid = (uid or "").strip()
+        else:
+            ident = _resolve_effective_local_identity(root, bdir, cfg)
+            eff_user = str(ident.get("handle") or "").strip() or "owner"
+            eff_uid = (uid or "").strip() or str(ident.get("uid") or "").strip()
         if not eff_uid:
             reg = _load_user_registry_unlocked(bdir)
             rec = _find_registry_user(reg, handle=eff_user) or (
@@ -3998,7 +4004,7 @@ def reserve_paths(
         if team_cfg["mode"] == "multi_user":
             eff_user_hint = str(eos_config.resolve_local_identity(root, cfg).get("handle") or "").strip()
         else:
-            eff_user_hint = _current_user(root)
+            eff_user_hint = str(_resolve_effective_local_identity(root, board_dir(root), cfg).get("handle") or "").strip() or "owner"
     if not _is_leader(root, user=eff_user_hint, agent=clean_agent):
         for raw_p, norm_p in zip(paths, norm_paths):
             if _is_wildcard_all_path(raw_p) or _is_wildcard_all_path(norm_p):
@@ -4951,6 +4957,15 @@ def _load_seed_board(seed_file: Path) -> dict[str, Any] | None:
     }
 
 
+def _normalize_solo_handle(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text or text.lower() == "unknown":
+        return ""
+    if text.lower() == "owner":
+        return "owner"
+    return eos_config._sanitize_handle_fallback(text)
+
+
 def _resolve_effective_local_identity(
     root: Path,
     bdir: Path,
@@ -4958,7 +4973,30 @@ def _resolve_effective_local_identity(
 ) -> dict[str, Any]:
     """Resolve local identity and overlay any renamed active handle from ``users.json``."""
     eff_cfg = cfg if cfg is not None else _load_repo_cfg(root)
+    team_cfg = eos_config.load_team_config(eff_cfg)
     ident = eos_config.resolve_local_identity(root, eff_cfg)
+    if team_cfg.get("mode") != "multi_user" and ident.get("source") == "solo_fallback":
+        leader_raw = str(team_cfg.get("leader") or "").strip()
+        leader_handle = _normalize_solo_handle(leader_raw)
+        if leader_handle:
+            ident = {
+                "uid": leader_handle,
+                "handle": leader_handle,
+                "display_name": leader_raw,
+                "role": "leader",
+                "source": "team.leader",
+            }
+        else:
+            user_raw = str(_current_user(root) or "").strip()
+            user_handle = _normalize_solo_handle(user_raw)
+            if user_handle:
+                ident = {
+                    "uid": user_handle,
+                    "handle": user_handle,
+                    "display_name": user_raw,
+                    "role": "leader",
+                    "source": "git_or_os_user",
+                }
     reg = _load_user_registry_unlocked(bdir)
     reg_rec = _find_registry_user(
         reg,
@@ -4973,6 +5011,16 @@ def _resolve_effective_local_identity(
             if reg_rec.get("display_name"):
                 ident["display_name"] = str(reg_rec["display_name"])
     return ident
+
+
+def load_local_identity(
+    repo_root: Path | str,
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return the effective local identity for ``repo_root`` (with aligned solo fallback)."""
+    root = resolve_primary_repo_root(repo_root)
+    bdir = board_dir(root)
+    return _resolve_effective_local_identity(root, bdir, cfg)
 
 
 def _path_lstat_sig(path: Path) -> tuple[int, int, int, int] | None:
@@ -6435,8 +6483,9 @@ def _sync_per_user_refs(
         member = eos_config.find_team_member(team_cfg, uid=local_uid, handle=local_handle) if team_cfg.get("members") else None
         local_aliases = list((member or {}).get("aliases") or [])
     else:
-        local_handle = _current_user(root)
-        local_uid = ""
+        ident = _resolve_effective_local_identity(root, board_dir(root), cfg)
+        local_handle = str(ident.get("handle") or "").strip() or "owner"
+        local_uid = str(ident.get("uid") or "").strip()
         local_role = "leader"
         local_aliases = []
 
