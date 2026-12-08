@@ -1,0 +1,250 @@
+{
+  "name": "EOS <-> Linear & Jira Two-Way Bridge",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "linear-or-jira-inbound",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-inbound-tracker-webhook",
+      "name": "1a. Linear/Jira Issue Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize Linear or Jira webhook payload into EOS repository_dispatch client_payload.\n// Set N8N env vars: EOS_TARGET_EPIC (optional, e.g. specs/EPIC_001_APP).\nconst body = $input.first().json.body || $input.first().json;\n\n// Detect Linear vs Jira payload shape\nconst isLinear = Boolean(body.type && body.data && (body.url || body.data.url));\nconst isJira = Boolean(body.issue && body.issue.fields);\n\nif (!isLinear && !isJira) {\n  return [];\n}\n\nlet title = '';\nlet description = '';\nlet issueUrl = '';\nlet source = 'tracker-webhook';\nlet stage = 'S1';\nlet severity = '';\nlet tags = [];\n\nif (isLinear) {\n  const d = body.data || {};\n  const labels = Array.isArray(d.labels) ? d.labels.map(l => String(l.name || l).toLowerCase()) : [];\n  title = `[Linear ${d.identifier || ''}] ${d.title || 'Untitled'}`.trim();\n  description = String(d.description || '');\n  issueUrl = String(body.url || d.url || '');\n  source = 'linear';\n  stage = labels.includes('bug') ? 'BUG' : 'S1';\n  if (Number(d.priority) === 1) severity = 'P0';\n  else if (Number(d.priority) === 2) severity = 'P1';\n  tags = ['linear', ...labels].slice(0, 6);\n} else if (isJira) {\n  const issue = body.issue || {};\n  const fields = issue.fields || {};\n  const issueType = String((fields.issuetype || {}).name || '').toLowerCase();\n  const prio = String((fields.priority || {}).name || '').toLowerCase();\n  const baseBrowse = String(issue.self || '').split('/rest/api/')[0];\n  title = `[Jira ${issue.key || ''}] ${fields.summary || 'Untitled'}`.trim();\n  description = typeof fields.description === 'string' ? fields.description : JSON.stringify(fields.description || '');\n  issueUrl = baseBrowse && issue.key ? `${baseBrowse}/browse/${issue.key}` : String(issue.self || '');\n  source = 'jira';\n  stage = issueType.includes('bug') ? 'BUG' : 'S1';\n  if (prio.includes('highest') || prio.includes('blocker')) severity = 'P0';\n  else if (prio.includes('high')) severity = 'P1';\n  tags = ['jira', ...(Array.isArray(fields.labels) ? fields.labels : [])].slice(0, 6);\n}\n\nconst clientPayload = {\n  mode: 'card',\n  source,\n  title,\n  body: description,\n  stage,\n  tags,\n  external_refs: issueUrl ? [issueUrl] : []\n};\n\nif (severity) clientPayload.severity = severity;\nif ($env.EOS_TARGET_EPIC) clientPayload.epic = $env.EOS_TARGET_EPIC;\n\nreturn [{\n  json: {\n    event_type: 'eos-intake',\n    client_payload: clientPayload\n  }\n}];\n"
+      },
+      "id": "node-normalize-to-eos",
+      "name": "1b. Map Tracker Payload to eos-intake",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{{$env.GITHUB_OWNER}}/{{$env.GITHUB_REPO}}/dispatches",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.GITHUB_DISPATCH_TOKEN}}"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "node-github-dispatch",
+      "name": "1c. Trigger GitHub repository_dispatch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 220]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eos-outbound-events",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "node-eos-outbound-webhook",
+      "name": "2a. EOS Outbound Webhook Receiver",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 480]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify X-EOS-Signature-256 HMAC-SHA256 over exact UTF-8 request bytes.\n// Set N8N env var: EOS_WEBHOOK_SECRET_RELAY\nconst crypto = require('crypto');\nconst item = $input.first();\nconst headers = {};\nfor (const [k, v] of Object.entries(item.json.headers || {})) {\n  headers[k.toLowerCase()] = v;\n}\n\nconst secret = $env.EOS_WEBHOOK_SECRET_RELAY || '';\nconst rawBody = item.binary && item.binary.data\n  ? Buffer.from(item.binary.data.data, 'base64')\n  : Buffer.from(JSON.stringify(item.json.body || {}), 'utf8');\n\nif (secret) {\n  const sigHeader = String(headers['x-eos-signature-256'] || '');\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\n  const a = Buffer.from(sigHeader, 'utf8');\n  const b = Buffer.from(expected, 'utf8');\n  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n    throw new Error('Invalid X-EOS-Signature-256 header');\n  }\n}\n\nconst payload = typeof item.json.body === 'object' && item.json.body !== null\n  ? item.json.body\n  : JSON.parse(rawBody.toString('utf8'));\n\nconst meta = payload.metadata || {};\nconst issueId = meta.linear_issue_id || meta.jira_issue_key || '';\nif (!issueId) {\n  return [];\n}\n\nreturn [{\n  json: {\n    event: payload.event,\n    repo_id: payload.repo_id,\n    epic: payload.epic,\n    card: payload.card,\n    actor: payload.actor,\n    summary: payload.summary,\n    timestamp: payload.timestamp,\n    tracker_target: meta.linear_issue_id ? 'linear' : 'jira',\n    tracker_issue_id: issueId,\n    comment_body: `[EOS] ${payload.event} (${payload.epic || 'repo'}/${payload.card || '-'}): ${payload.summary}`\n  }\n}];\n"
+      },
+      "id": "node-verify-hmac",
+      "name": "2b. Verify X-EOS-Signature-256 & Format Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 480]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{ $json.tracker_target }}",
+                    "operation": "equals",
+                    "value2": "linear"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "linear"
+            },
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{ $json.tracker_target }}",
+                    "operation": "equals",
+                    "value2": "jira"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "jira"
+            }
+          ]
+        }
+      },
+      "id": "node-route-tracker",
+      "name": "2c. Route to Linear or Jira",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [740, 480]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linear.app/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.LINEAR_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'mutation($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success } }', variables: { issueId: $json.tracker_issue_id, body: $json.comment_body } }) }}"
+      },
+      "id": "node-post-linear-comment",
+      "name": "2d. Post Comment to Linear Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.JIRA_BASE_URL }}/rest/api/3/issue/{{ $json.tracker_issue_id }}/comment",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Basic {{ $env.JIRA_BASIC_AUTH_B64 }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: $json.comment_body }] }] } }) }}"
+      },
+      "id": "node-post-jira-comment",
+      "name": "2e. Post Comment to Jira Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 560]
+    }
+  ],
+  "connections": {
+    "1a. Linear/Jira Issue Webhook": {
+      "main": [
+        [
+          {
+            "node": "1b. Map Tracker Payload to eos-intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1b. Map Tracker Payload to eos-intake": {
+      "main": [
+        [
+          {
+            "node": "1c. Trigger GitHub repository_dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2a. EOS Outbound Webhook Receiver": {
+      "main": [
+        [
+          {
+            "node": "2b. Verify X-EOS-Signature-256 & Format Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2b. Verify X-EOS-Signature-256 & Format Update": {
+      "main": [
+        [
+          {
+            "node": "2c. Route to Linear or Jira",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2c. Route to Linear or Jira": {
+      "main": [
+        [
+          {
+            "node": "2d. Post Comment to Linear Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "2e. Post Comment to Jira Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
