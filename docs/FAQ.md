@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 32 most common questions about **EOS (Epic Operating System)** — covering collisions, crash recovery, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 36 most common questions about **EOS (Epic Operating System)** — covering collisions, crash recovery, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -42,6 +42,11 @@ Practical, code-grounded answers to the 32 most common questions about **EOS (Ep
   30. [Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?](#30-does-eos-work-with-cloud-agents-cursor-cloud-codex-cloud-codespaces-and-cloud-gpudocker-nodes)
   31. [How can I publish a public Metaswarm status page or embeddable progress widget without exposing my local Dashboard?](#31-how-can-i-publish-a-public-metaswarm-status-page-or-embeddable-progress-widget-without-exposing-my-local-dashboard)
   32. [Does using EOS in my private or commercial repository make my software AGPL-3.0?](#32-does-using-eos-in-my-private-or-commercial-repository-make-my-software-agpl-30)
+- **[Dashboard Localization, Pop-Outs & Live Multi-Swarm Steering](#dashboard-localization-pop-outs--live-multi-swarm-steering)**
+  33. [Does the EOS Dashboard support multiple languages and right-to-left (RTL) layouts — including offline static builds?](#33-does-the-eos-dashboard-support-multiple-languages-and-right-to-left-rtl-layouts--including-offline-static-builds)
+  34. [Can I pop out Dashboard tabs onto a second monitor and keep everything synced live?](#34-can-i-pop-out-dashboard-tabs-onto-a-second-monitor-and-keep-everything-synced-live)
+  35. [How do `board post --to-epic`, `board watch --wake-on-message`, and `--role program-lead` coordinate live swarms without burning tokens?](#35-how-do-board-post---to-epic-board-watch---wake-on-message-and---role-program-lead-coordinate-live-swarms-without-burning-tokens)
+  36. [How do I eliminate terminal permission-prompt fatigue — and how do I connect Grok Bot to my live EOS board?](#36-how-do-i-eliminate-terminal-permission-prompt-fatigue--and-how-do-i-connect-grok-bot-to-my-live-eos-board)
 
 ---
 
@@ -566,4 +571,67 @@ python3 eos/epic.py site export-public --out .eos-public --with-embed
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 20 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Dashboard Localization, Pop-Outs & Live Multi-Swarm Steering
+
+### 33. Does the EOS Dashboard support multiple languages and right-to-left (RTL) layouts — including offline static builds?
+
+**Yes — 14 languages with full RTL layout support across live and offline static Dashboards.**
+
+The EOS Dashboard localizes every UI label, status chip, navigation tab, and modal across **14 languages**: English (`en`), Spanish (`es`), French (`fr`), German (`de`), Portuguese (`pt`), Japanese (`ja`), Simplified Chinese (`zh`), Traditional Chinese (`zh-TW`), Arabic (`ar`), Korean (`ko`), Hindi (`hi`), Italian (`it`), Dutch (`nl`), and Hebrew (`he`).
+
+- **Always-available Settings Language Switcher:** Click the **Settings** control in the Dashboard header to switch languages anytime across writable `site serve --writable`, read-only `site serve`, and offline single-file `site build` exports. Your selection persists in `localStorage` and boots cleanly before first paint.
+- **Full RTL support (`ar` / `he`):** Selecting Arabic or Hebrew switches document direction to `dir="rtl"` and mirrors layout geometry, sidebars, drawers, and controls cleanly.
+
+```sh
+# Generate an offline static Dashboard with all 14 language bundles included
+python3 eos/epic.py site build --out .eos-site --exclude-private
+```
+
+---
+
+### 34. Can I pop out Dashboard tabs onto a second monitor and keep everything synced live?
+
+**Yes — any major Dashboard tab (including optional Modules) pops out into its own window with live cross-window sync.**
+
+Click **`↗ Pop Out`** beside **`Collapse All`** to open the active tab in a streamlined secondary window tailored for multi-monitor setups, and click **`↙ Dock Back`** whenever you want to return to the main view.
+
+- **Instant state synchronization:** Changes to **theme**, **14-language locale**, **card edits/moves**, and **Cross-Session Board posts** propagate live across all open Dashboard windows on the same origin via `BroadcastChannel` (with a `localStorage` event fallback).
+
+---
+
+### 35. How do `board post --to-epic`, `board watch --wake-on-message`, and `--role program-lead` coordinate live swarms without burning tokens?
+
+EOS pairs targeted cross-swarm routing with zero-token file watching and an optional interactive supervisory mode:
+
+- **Direct-to-Live-Swarm Messaging (`board post --to-epic`):** Route a directive straight to whichever coordinator or session currently holds cards on `<EPIC_ID>` without looking up individual agent handles first (add `--allow-offline` to queue to `@all` if no session is active yet).
+- **Zero-Token Reactive Wakeup (`board watch --wake-on-message`):** Polls `.eos-board/` via pure-stdlib `os.stat()` using **zero LLM tokens**, exiting immediately with exit code `12` (`NEW_BOARD_MESSAGE`) when matching unread messages arrive (or `0` after `--timeout`, default `300s`).
+- **Optional Interactive Program Orchestrator (`--role program-lead`):** When running `>= 2` concurrent or Sentinel-chained swarms, you can optionally run a supervisory `--role program-lead` chat that stays read-only on source files while steering swarms and mirroring updates between chat and the Dashboard ([Program Orchestrator Handbook](handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)).
+
+```sh
+# 1. Route a high-priority directive directly to the active swarm on an epic
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Pause merge until schema migration lands"
+
+# 2. Wait silently (0 LLM tokens) until an unread message wakes the session (exit 12)
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+```
+
+---
+
+### 36. How do I eliminate terminal permission-prompt fatigue — and how do I connect Grok Bot to my live EOS board?
+
+Both setups are documented step by step in [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md):
+
+- **Stop terminal prompt fatigue safely:** Configure the **Defensive Allow + Defensive Deny** starter pack for **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf**. Safe `eos/epic.py`, `~/.eos/bin/eos`, and everyday `git` prefixes run smoothly while destructive `rm`/`git` flags, inline script heredocs (`python3 - <<'PY'`), and EOS human-only security escapes remain blocked or prompt-gated.
+- **Connect Grok Bot to your live EOS board:** Because Grok Bot runs on its own cloud computer (meaning cloud `Command` custom connectors fail with `spawn ... ENOENT` and `Remote HTTPS` does not apply to EOS's local `stdio` server), install the Grok Bot desktop app on your machine (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or local stdio MCP (`--profile readonly`) — or point it at public GitHub raw files and the Releases API when no local checkout is needed ([Connecting Grok Bot to Your Live EOS Board](AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board)).
+
+```sh
+# Local read-only Board CLI and stdio MCP server for Grok Bot desktop execution
+~/.eos/bin/eos --repo /path/to/repo board read
+~/.eos/bin/eos --repo /path/to/repo mcp serve --profile readonly
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 21 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

@@ -9,7 +9,8 @@ Configure safe terminal command allowlists and strict deny rules so **EOS (Epic 
 3. [Battle-Tested Defensive Allow & Defensive Deny Starter Pack](#battle-tested-defensive-allow--defensive-deny-starter-pack)
 4. [Security Warning: Inline Script Heredocs](#security-warning-inline-script-heredocs)
 5. [Tool-Specific Setup Guides](#tool-specific-setup-guides)
-6. [Verifying Commands Against EOS](#verifying-commands-against-eos)
+6. [Connecting Grok Bot to Your Live EOS Board](#connecting-grok-bot-to-your-live-eos-board)
+7. [Verifying Commands Against EOS](#verifying-commands-against-eos)
 
 ---
 
@@ -194,6 +195,70 @@ In **Windsurf**, open **Settings → Cascade → Terminal Command Auto-Execution
 1. Populate **Auto-Execution Allow List** with the **Defensive Allow** prefixes (`python3 eos/epic.py`, `python eos/epic.py`, `~/.eos/bin/eos`, `<env>/bin/python eos/epic.py`, safe `git` commands, and test runners).
 2. Populate **Auto-Execution Deny List** with every **Defensive Deny** pattern (`rm -r`, `rm -rf`, `curl | sh`, `wget | sh`, destructive `git` operations, force/delete pushes, and EOS human-only escape flags/subcommands).
 3. Keep Cascade's terminal confirmation enabled for commands outside the allowlist, including inline script heredocs.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Connecting Grok Bot to Your Live EOS Board
+
+Unlike local IDE agents, **Grok Bot** runs inside its own cloud computer by default, so it cannot inspect your workstation's local files, `_eos/` cards, or `.eos-board/` state out of the box. Choose **Option A** for live read-only access to a local EOS repository, or **Option B** when working strictly from public GitHub URLs.
+
+### Option A — Recommended (Read-Only Local Access)
+
+Pair the Grok Bot desktop app with a scoped read-only **Auto-review Allow** rule on your workstation:
+
+1. **Enable local execution:** Install the Grok Bot desktop app on the machine holding your EOS repository, and verify local execution is enabled under **Settings → Computer**.
+2. **Add a read-only Auto-review Allow rule:** Ask Grok Bot to create an Auto-review Allow rule (reviewable under **Settings → General → Auto-review rules**) allowing read-only EOS commands on `<path-to-repo>` (`board read`, `board presence`, `board status`, `ready`, and reading repository files) while still requiring explicit approval for any write, card claim, or status mutation.
+3. **Query live local state via Board CLI or stdio MCP:** Once approved, Grok Bot can read your live repository state through either verified local method below.
+
+#### (a) Board CLI (Read-Only Inspection)
+
+Run EOS's read-only board and queue commands via the Global Trusted CLI against `<path-to-repo>`:
+
+```sh
+# Inspect live Cross-Session Board messages, active sessions, and pause state
+~/.eos/bin/eos --repo <path-to-repo> board read
+~/.eos/bin/eos --repo <path-to-repo> board presence
+~/.eos/bin/eos --repo <path-to-repo> board status
+
+# Inspect ready cards without mutating locks
+~/.eos/bin/eos --repo <path-to-repo> ready --epic <EPIC_DIR>
+```
+
+#### (b) Built-In EOS MCP Server Over `stdio` (`--profile readonly`)
+
+Start EOS's zero-dependency `stdio` MCP server locally on your machine with `--profile readonly` while keeping writes and card claims approval-gated:
+
+```sh
+# Start the local read-only MCP stdio server on your workstation
+~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly
+```
+
+The `--profile readonly` server exposes all 13 read-only EOS tools (zero writes):
+
+| Tool Category | Exposed Read-Only Tools (`readonly` Profile) |
+| :--- | :--- |
+| **Epics, Cards & Search** | `eos_overview`, `eos_ready`, `eos_card_read`, `eos_search` |
+| **Board & Orchestrator** | `eos_board_snapshot`, `eos_sentinel_check`, `eos_orchestrator_tick` |
+| **Security, Trust & Quotas** | `eos_verify_repo`, `eos_trust_status`, `eos_usage_show` |
+| **Validation, Rules & Ops** | `eos_validate`, `eos_check_rules`, `eos_ops_due` |
+
+*(See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md#choosing-a-profile-readonly-vs-cos-vs-full) for parameter details and security guarantees.)*
+
+### Option B — Public GitHub Sources Only (No Local Access)
+
+When local execution is unavailable or you are inspecting a public repository without a local checkout, instruct Grok Bot to read the repository's live GitHub raw files and release metadata:
+
+- **Live GitHub raw files:** `specs/EOS_HOME.md`, `CHANGELOG.md`, and `eos/EOS_ASSISTANT_KNOWLEDGE.md` (or `framework/EOS_ASSISTANT_KNOWLEDGE.md` inside EOS itself).
+- **Latest release metadata:** The repository's GitHub Releases latest API endpoint (`https://api.github.com/repos/<owner>/<repo>/releases/latest`).
+
+### Note on Custom Connectors (Common Pitfalls)
+
+> **Important:** Do **not** configure Grok Bot's **Custom Connectors** to launch a local EOS MCP server:
+>
+> 1. **`Command` connectors run in the cloud, not on your machine:** Grok Bot's `Command` custom connector executes inside Grok Bot's cloud computer. Pointing it at a local `~/.eos/bin/eos mcp serve` path fails with `spawn ... ENOENT` (file not found).
+> 2. **`Remote HTTPS` does not apply:** `eos mcp serve` speaks local `stdio` JSON-RPC 2.0 only and does not expose an HTTPS endpoint. Use **Option A** above instead.
 
 [↑ Back to Top](#table-of-contents)
 

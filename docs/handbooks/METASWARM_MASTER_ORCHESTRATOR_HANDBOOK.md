@@ -2,6 +2,8 @@
 
 Configure EOS's outer-loop **Metaswarm Master Orchestrator** (`framework/eos_orchestrator.py`) to supervise multi-session, multi-worktree, and multi-user Metaswarms across any coding tool or MCP client — with monotonic safety ceilings, deterministic worktree conflict adjudication, and Skeptic QA. This guide is for coordinators, Team Leaders, and Chief of Staff operators running complex or unattended multi-agent programs.
 
+> **Automated Policy/Tick/Skeptic Engine vs. Interactive Program Orchestrator:** This handbook covers the automated `epic.py orchestrator` control plane (monotonic `~/.eos/master_policy.yaml` ceilings, `tick` watchdogs, conflict adjudication, and Skeptic QA). If you want an interactive human-facing supervisory chat session (`--role program-lead`) to steer multiple concurrent or Sentinel-chained swarms, mirror chat and Dashboard updates, and run zero-token `board watch --wake-on-message` loops, see the [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md).
+
 ## Table of Contents
 
 1. [Why an Outer-Loop Master Orchestrator?](#why-an-outer-loop-master-orchestrator)
@@ -240,7 +242,7 @@ python3 eos/epic.py orchestrator tick --apply --json
 - **MCP Tool (`eos_orchestrator_tick`):** In the `read` tier (safe for `readonly`, `cos`, and `full` profiles; always read-only), returns the Watchdog Action Plan JSON with `<untrusted_peer_content>` fencing in `multi_user` mode.
 - **MCP Prompt (`cos_metaswarm_watchdog`):** Bundles the live Watchdog Action Plan and board control state for an executive Chief of Staff check-in.
 - **Dashboard (`Board & Swarms`):** Inspect the collapsible **Metaswarm Master Orchestrator** card (`GET /api/orchestrator`: effective policy ceiling, circuit-breaker status, recent adjudications/skeptic checks, and pending `escalate_and_wait` items), and turn on **`🔔 Alerts`** in the header for instant desktop notifications on `PAUSED` or `BLOCKED` Sentinel trips.
-- **Executive Chain Watcher:** When chaining 2–3+ Sentinel-linked chats, pair them with an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`). See the [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts--executive-chain-watcher).
+- **Executive Chain Watcher:** When chaining 2–3+ Sentinel-linked chats, pair them with an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`). See the [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -329,6 +331,7 @@ During `orchestrator tick --apply`, the orchestrator automatically trips `circui
 ### Further Reading
 
 - [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)
+- [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)
 - [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
 - [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)

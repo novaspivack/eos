@@ -263,6 +263,23 @@ python3 eos/epic.py ready --epic <EPIC_DIR>
 python3 eos/epic.py inbox ack <ENTRY_ID> --epic <EPIC_DIR>
 ```
 
+### Saving Private-Repo CI Minutes During High-Velocity Swarms
+
+Parallel swarms can push dozens of commits per hour. On private repositories with metered GitHub Actions minutes, five small workflow habits keep CI fast without weakening EOS checks:
+
+- **Cancel superseded runs automatically:** Add a workflow `concurrency` group (now built into [examples/ci/eos-validate.yml](../../examples/ci/eos-validate.yml)) so rapid pushes cancel stale in-flight runs immediately:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+- **Skip heavy app pipelines on doc/spec-only commits:** Add `paths-ignore` for `specs/` and `docs/`-only commits on expensive application build, Docker, and end-to-end test workflows while keeping the fast ~15-second `eos-validate` workflow running on every commit.
+- **Gate staging deploys on CI pass:** Trigger staging or preview deployments only after primary CI succeeds (`workflow_run` or `needs:`) rather than deploying on every raw branch push.
+- **Stay on `ubuntu-latest` for EOS validation:** Linux runners consume a `1×` minute multiplier versus `10×` on macOS runners, making pure-Python `validate --strict` and `stale --strict` checks ten times cheaper.
+- **Batch pushes per Wave or Gate:** Let local swarm workers commit on feature branches/worktrees and push once per verified Wave or Gate boundary on private repos instead of pushing every micro-edit.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -357,7 +374,7 @@ python3 eos/epic.py sentinel set <slug> --status READY --ci-green --hwm <COMMIT_
 python3 eos/epic.py sentinel check <slug> --require-ci --verify-head
 ```
 
-When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-Only Executive Chain Watcher** (~10-minute cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`; skip for single standalone swarms). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels) and [Tool-Agnostic Launch Prompts & Executive Chain Watcher](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts--executive-chain-watcher).
+When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-Only Executive Chain Watcher** (~10-minute cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`; skip for single standalone swarms). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels) and [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher).
 
 [↑ Back to Top](#table-of-contents)
 

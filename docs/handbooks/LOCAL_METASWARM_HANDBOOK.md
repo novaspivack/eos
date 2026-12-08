@@ -498,7 +498,7 @@ Do **not** suggest an extra watcher automation for a single standalone swarm cha
 
 ### 3. Proactive Multi-Swarm Program Orchestrator (`--role program-lead`)
 
-When two or more concurrent or Sentinel-chained swarms run on the same program, an **explicitly optional** **Program Orchestrator** (`--role program-lead`) gives you one calm supervisory point of contact. You can start it upfront or mid-run at any time — it watches gates, Sentinels, CI runs, dangling-file handoffs, and cross-swarm dependencies, and steers live swarms directly via `--to-epic`, without editing repository code while execution swarms hold cards.
+When two or more concurrent or Sentinel-chained swarms run on the same program, an **explicitly optional** **Program Orchestrator** (`--role program-lead`) gives you one calm supervisory point of contact. You can start it upfront or mid-run at any time — it watches gates, Sentinels, CI runs, dangling-file handoffs, and cross-swarm dependencies, and steers live swarms directly via `--to-epic`, without editing repository code while execution swarms hold cards. See the dedicated [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md) for the complete launch template and operating contract, and [Agent Terminal Permissions](../AGENT_PERMISSIONS.md) for safe allowlist rules.
 
 - **Explicitly optional (zero overhead for single swarms):** Do **not** offer a Program Orchestrator when running 1 standalone swarm, and always let users skip it on multi-swarm runs if they prefer swarms to coordinate peer-to-peer.
 - **When to offer it:** Whenever an agent creates, launches, or detects **`>= 2` concurrent or Sentinel-chained swarms** on the same program or epic chain, and `.eos-board/presence.json` does **not** already list an active `--role program-lead` session.
@@ -609,7 +609,9 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 - [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
 - [30-Second Collision Lab](../../examples/collision-lab/README.md)
 - [Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)
+- [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)
 - [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
 - [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
+- [Agent Terminal Permissions](../AGENT_PERMISSIONS.md)
 
 [↑ Back to Top](#table-of-contents)

@@ -201,6 +201,12 @@ Any Python or TypeScript MCP client that launches a local `stdio` transport work
 - **Protocol versions:** Negotiates `2025-03-26` (default) and `2024-11-05`.
 - **Stdout guarantee:** All internal stdout is captured and redirected to `stderr` (`[eos-mcp] ...`) so `stdout` emits strictly valid JSON-RPC 2.0 frames.
 
+### 8. Grok Bot (Cloud Computer + Local Desktop App)
+
+**Grok Bot** runs inside its own cloud computer rather than on your local workstation, so its `Command` custom connector fails with `spawn ... ENOENT` on local paths and `Remote HTTPS` does not apply to EOS's local `stdio` server.
+
+Instead, install the Grok Bot desktop app on your repository host, enable local execution (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or `~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly`. See the complete walkthrough in [Connecting Grok Bot to Your Live EOS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board).
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -339,6 +345,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ma
 - [EOS User Guide](../USER_GUIDE.md)
 - [EOS FAQ](../FAQ.md)
 - [EOS Vocabulary](../VOCABULARY.md)
+- [Agent Terminal Permissions & Grok Bot Setup](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board)
 - [Security Policy](../../SECURITY.md)
 - [EOS Global Safety Rule](../../instructions/EOS_GLOBAL_SAFETY_RULE.md)
 - [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)

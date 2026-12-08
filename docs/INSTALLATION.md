@@ -110,6 +110,12 @@ EOS only stays accurate when your AI coding agents follow its operating contract
 | **Claude Code** | `<project>/CLAUDE.md` |
 | **Grok Build (formerly Cursor)** | `<project>/.cursor/rules/eos.mdc` (`alwaysApply: true`) |
 
+### Configure Terminal Allowlists (Recommended)
+
+Once your agent rules are wired, configure a safe **Allow + Deny** terminal preset in your coding tool so `eos/epic.py`, `~/.eos/bin/eos`, and routine `git` checks run smoothly without constant approval popups — while keeping destructive `rm`/`git` flags, inline script heredocs, and EOS human-only security escapes blocked.
+
+> **Ready-to-paste presets:** See [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md) for copy-ready configurations across **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf** — plus instructions for [connecting Grok Bot to your live EOS board](AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-eos-board).
+
 [↑ Back to Top](#table-of-contents)
 
 ---
