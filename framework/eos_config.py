@@ -2128,6 +2128,16 @@ def _resolve_master_policy_for_clamp(master_policy: dict[str, Any] | None) -> di
     if master_policy is not None:
         return dict(master_policy) if isinstance(master_policy, dict) else {}
     raw_mp = _raw_master_policy_path()
+    # Reject symlinked leaf OR symlinked EOS_GLOBAL_HOME / ~/.eos parent directory.
+    check_dirs: list[Path] = [raw_mp.parent]
+    global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if global_home:
+        check_dirs.append(Path(global_home).expanduser())
+    else:
+        check_dirs.append(Path.home() / ".eos")
+    for cand in check_dirs:
+        if os.path.islink(str(cand)) or cand.is_symlink():
+            raise EosConfigError(f"Refusing symlinked Master Policy directory at {cand}")
     if os.path.islink(str(raw_mp)) or raw_mp.is_symlink():
         raise EosConfigError(f"Refusing symlinked Master Policy at {raw_mp}")
     return load_master_policy()

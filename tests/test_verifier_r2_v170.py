@@ -676,3 +676,108 @@ def test_r2_p2_6_site_snapshot_respects_master_policy_and_doctor_skips_remote_ho
     orphan_findings = [f for f in findings_local if f.get("category") == "orphaned_autopilot_pid"]
     assert len(orphan_findings) == 1
     assert any(o["agent"] == "autopilot-worker-local-dead" for o in summary_local["orphaned_autopilot_pids"])
+
+
+def test_r3_p1_autopilot_budget_clamps_thresholds_and_caps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R3 P1 #1: evaluate_budget_state clamps amber/orange/red thresholds & max_daily_cost_usd."""
+    repo, _ = _create_repo(tmp_path, "r3_budget_repo")
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+
+    # Tighter master_policy thresholds (red_pct=0.50) clamp repo defaults (0.95)
+    mp = {"budget_pacing": {"amber_pct": 0.30, "orange_pct": 0.40, "red_pct": 0.50}}
+    rc = {"budget_pacing": {"daily_cap_usd": 100.0, "amber_pct": None}}
+    state = autopilot.evaluate_budget_state(
+        repo, spent_usd=60.0, master_policy=mp, repo_config=rc, is_new_launch=True
+    )
+    assert state["spend_band"] == "red"
+    assert state["action"] == "hard_halt"
+    assert state["allows_launch"] is False
+
+    # Top-level master_policy max_daily_cost_usd clamps higher repo daily_cap_usd
+    mp_cap = {"max_daily_cost_usd": 10.0}
+    state_cap = autopilot.evaluate_budget_state(
+        repo, spent_usd=12.0, master_policy=mp_cap, repo_config={"budget_pacing": {"daily_cap_usd": 100.0}}
+    )
+    assert state_cap["cap_usd"] == 10.0
+    assert state_cap["spend_band"] == "red"
+    assert state_cap["action"] == "hard_halt"
+
+
+def test_r3_p1_p2_symlinked_global_home_fails_closed_across_config_and_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R3 P1 #2 & P2 #3: symlinked EOS_GLOBAL_HOME raises EosConfigError & never crashes site_snapshot."""
+    repo, _ = _create_repo(tmp_path, "r3_symlink_home_repo")
+    real_dir = tmp_path / "real_global_eos"
+    real_dir.mkdir()
+    (real_dir / "master_policy.yaml").write_text("autopilot:\n  enabled: true\n", encoding="utf-8")
+    link_dir = tmp_path / "symlink_global_eos"
+    link_dir.symlink_to(real_dir)
+
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(link_dir))
+    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+
+    repo_cfg = {"modules": {"enabled": ["autopilot"]}, "autopilot": {"enabled": True}}
+    with pytest.raises(eos_config.EosConfigError):
+        eos_config.load_autopilot_config(repo_cfg)
+    with pytest.raises(eos_config.EosConfigError):
+        eos_config.load_budget_pacing_config(repo_cfg)
+    with pytest.raises(eos_config.EosConfigError):
+        eos_config.load_reflex_config(repo_cfg)
+
+    # site_snapshot must NOT crash with AutopilotRunnerValidationError on symlinked EOS_GLOBAL_HOME
+    snap = autopilot.site_snapshot(repo, exclude_private=False)
+    assert snap["enabled"] is False
+    assert snap["budget"]["spend_band"] == "red"
+    assert snap["budget"]["action"] == "hard_halt"
+    assert sorted(snap["runners"]) == sorted(autopilot.runners.BUILTIN_RUNNER_NAMES)
+
+
+def test_r4_p1_autopilot_budget_honors_explicit_and_device_caps_above_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R4 P1: evaluate_budget_state must NOT clamp explicit/device caps > $20 down to default $20."""
+    repo, _ = _create_repo(tmp_path, "r4_budget_default_repo")
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.delenv("EOS_MASTER_POLICY_PATH", raising=False)
+
+    # 1. Explicit budget_cap_usd=50.0 with empty rc/mp matches eos_device.get_current_budget_band
+    ap_explicit = autopilot.evaluate_budget_state(
+        repo,
+        budget_cap_usd=50.0,
+        spent_usd=25.0,
+        master_policy={},
+        repo_config={},
+    )
+    dev_explicit = eos_device.get_current_budget_band(repo, cap_usd=50.0, spent_usd=25.0)
+    assert ap_explicit["cap_usd"] == 50.0
+    assert ap_explicit["cap_usd"] == dev_explicit["cap_usd"]
+    assert ap_explicit["spend_band"] == "green"
+    assert ap_explicit["spend_band"] == dev_explicit["spend_band"]
+
+    # 2. Local device profile max_daily_cost_usd=50.0 with empty rc/mp matches eos_device
+    eos_device.save_local_device_overrides(repo, {"max_daily_cost_usd": 50.0})
+    ap_device = autopilot.evaluate_budget_state(
+        repo,
+        spent_usd=25.0,
+        master_policy={},
+        repo_config={},
+    )
+    dev_device = eos_device.get_current_budget_band(repo, spent_usd=25.0)
+    assert ap_device["cap_usd"] == 50.0
+    assert ap_device["cap_usd"] == dev_device["cap_usd"]
+    assert ap_device["spend_band"] == "green"
+    assert ap_device["spend_band"] == dev_device["spend_band"]
+
+    # 3. With no caps configured anywhere, fallback remains DEFAULT_BUDGET_CAP_USD (20.0)
+    eos_device.save_local_device_overrides(repo, {})
+    ap_default = autopilot.evaluate_budget_state(
+        repo,
+        spent_usd=1.0,
+        master_policy={},
+        repo_config={},
+    )
+    assert ap_default["cap_usd"] == autopilot.DEFAULT_BUDGET_CAP_USD

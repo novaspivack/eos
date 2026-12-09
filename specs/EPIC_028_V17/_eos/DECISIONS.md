@@ -53,3 +53,29 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** Project Owner approval (`2026-12-09 11:57 ET`).
+
+## D-20261209-05 — Standing Upstream Generalization & Productization Rule (EOS Repo Maintenance)
+
+- **date/time (ET):** 2026-12-09 12:16
+- **by:** Project Owner
+- **decision:** Adopt as a permanent standing rule in `AGENTS.md` (EOS repository maintenance): any local development practice, rule, helper, verification check, or methodology developed or refined while building EOS that would benefit external teams MUST be evaluated for abstraction and inclusion in EOS itself (rules, Doctor checks, CLI/MCP/Dashboard, or handbooks) — and whenever worthwhile, durably carded into the current or next release rather than left as a local-only habit.
+- **verbatim:** `As a standing rule, any development practice that we develop here locally that we think would benefit others should be evaluated for inclusion in the EOS repo itself that others would get. That includes rules or helpers or other processes or methodologies. Anything that we find useful that we think we could abstract, generalize, and share through EOS should be evaluated and then carded, if so, and added to the release or a release.`
+- **rationale:** Turns our own real-world dogfooding of EOS into a continuous product-quality flywheel for every EOS user.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner standing rule directive (`2026-12-09 12:15 ET`).
+
+## D-20261209-06 — Human-Readable Epic, Spec & Release Summaries in Chat & Terminal (EOS Rule Shipped in v1.7.0)
+
+- **date/time (ET):** 2026-12-09 12:28
+- **by:** Project Owner
+- **decision:** Ship as a universal EOS communication rule in `v1.7.0` (`instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `eos-workflow` skills): whenever referencing, listing, or summarizing any epic, spec, or release in chat or terminal, always include (1) a crisp 1-sentence catchphrase explaining what it is about, (2) plain-English bullet points of what it does, and (3) a drill-down footer with the epic/card ID, clickable local Dashboard/file link, and copyable CLI inspect command.
+- **verbatim:** `whenever we make an epic or a release, we need two things: 1. For epics, we need a single sentence, kind of a catchphrase... 2. When you list epics, a human-readable description of what the epic does with bullet points. The same thing for releases is useful... include the epic number, a link to the card that they can click on, on the dashboard, or a terminal command as well, in the footers. This can be a rule that ships in the 1.7 release as well...`
+- **rationale:** Eliminates opaque bare epic/card IDs in chat and terminal so humans get instant clarity plus 1-click drill-down to full detail.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner standing rule directive (`2026-12-09 12:27 ET`).

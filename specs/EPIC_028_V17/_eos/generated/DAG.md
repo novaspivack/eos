@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane docs-and-manifests
-
-#### Stream (no stream)
-
-- [S3-02](../work/S3-02.md) — v1.7.0 Manifests (13 Files), 33rd Handbook, EOS_ASSISTANT_KNOWLEDGE.md, Canonical Docs, 14 docs/i18n/ Sync & Count-Lock Tests · gate G3
+_None._
 
 ## In progress
 
@@ -30,25 +26,12 @@ All 3 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 3; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S3-02 (todo) → S3-03 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-2 cards: S3-02 (todo) → S3-03 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S3 [S3]
-    S3_02["S3-02 · v1.7.0 Manifests (13 Files), 33rd Handbook, EOS_ASSISTANT_K…"]:::todo
-    S3_03["S3-03 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
-  end
-  S3_02 --> S3_03
-```
+_No open cards._

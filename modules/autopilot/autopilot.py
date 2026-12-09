@@ -156,16 +156,17 @@ def is_board_paused(repo_root: Path | str) -> bool:
 def _extract_cap_from_mapping(mapping: Mapping[str, Any] | None) -> float | None:
     if not isinstance(mapping, Mapping):
         return None
-    for key in ("max_daily_cap_usd", "daily_cap_usd"):
+    found_vals: list[float] = []
+    for key in ("max_daily_cap_usd", "daily_cap_usd", "max_daily_cost_usd"):
         raw = mapping.get(key)
         if raw is not None and not isinstance(raw, bool):
             try:
                 val = float(raw)
                 if math.isfinite(val) and val > 0.0:
-                    return val
+                    found_vals.append(val)
             except (TypeError, ValueError):
                 pass
-    return None
+    return min(found_vals) if found_vals else None
 
 
 def evaluate_budget_state(
@@ -191,22 +192,34 @@ def evaluate_budget_state(
             raise AutopilotDispatchError(f"Invalid budget_cap_usd: {budget_cap_usd!r}")
         caps.append(val)
 
+    mp_ap = eos_autopilot_kernel._extract_master_autopilot_section(mp)
+    dev_quotas: dict[str, Any] | None = None
+    try:
+        dev_profile = eos_device.load_effective_device_profile(root)
+        if isinstance(dev_profile, dict):
+            dev_quotas = dev_profile.get("quotas") if isinstance(dev_profile.get("quotas"), dict) else dev_profile
+    except Exception:  # noqa: BLE001
+        dev_quotas = None
+
     for src in (
         rc.get("budget_pacing") if isinstance(rc, dict) else None,
         rc.get("autopilot") if isinstance(rc, dict) else None,
-        eos_autopilot_kernel._extract_master_autopilot_section(mp),
+        mp if isinstance(mp, dict) else None,
+        mp_ap,
+        mp_ap.get("budget_pacing") if isinstance(mp_ap, dict) else None,
         mp.get("budget_pacing") if isinstance(mp, dict) else None,
+        dev_quotas,
     ):
         found = _extract_cap_from_mapping(src)
         if found is not None:
             caps.append(found)
 
+    bp_clamped = eos_config.load_budget_pacing_config(rc, master_policy=mp)
     eff_cap = min(caps) if caps else DEFAULT_BUDGET_CAP_USD
 
-    bp_cfg = rc.get("budget_pacing") if isinstance(rc, dict) and isinstance(rc.get("budget_pacing"), dict) else {}
-    amber_pct = float(bp_cfg.get("amber_pct", 0.60))
-    orange_pct = float(bp_cfg.get("orange_pct", 0.80))
-    red_pct = float(bp_cfg.get("red_pct", 0.95))
+    amber_pct = float(bp_clamped["amber_pct"])
+    orange_pct = float(bp_clamped["orange_pct"])
+    red_pct = float(bp_clamped["red_pct"])
 
     eff_spent = 0.0
     if spent_usd is not None and not isinstance(spent_usd, bool):
@@ -1167,6 +1180,10 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
         budget = evaluate_budget_state(root, repo_config=rc, is_new_launch=False, kill_switch_active=ks_active)
     except eos_autopilot_kernel.AutopilotPolicyError:
         budget = eos_device.get_current_budget_band(root, repo_config=rc, is_new_launch=False)
+    try:
+        runner_names = [r["name"] for r in runners.list_runners(root)]
+    except (runners.AutopilotRunnerValidationError, eos_autopilot_kernel.AutopilotPolicyError):
+        runner_names = sorted(runners.BUILTIN_RUNNER_NAMES)
     return {
         "enabled": _is_module_enabled(root, repo_config=rc),
         "exclude_private": False,
@@ -1174,7 +1191,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
         "board_paused": is_board_paused(root),
         "budget": budget,
         "results_ledger": summary,
-        "runners": [r["name"] for r in runners.list_runners(root)],
+        "runners": runner_names,
     }
 
 

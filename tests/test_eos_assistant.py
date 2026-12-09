@@ -161,12 +161,12 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos://finops",
         "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-16",
-        "`20` readonly / `36` cos / `38` full",
-        "31 Lean 4",
-        "214",
-        "238",
-        "5 TLA+",
+        "DOC-01`..`DOC-17",
+        "`23` readonly / `40` cos / `42` full",
+        "36 Lean 4",
+        "258",
+        "285",
+        "6 TLA+",
         "14` `--client` presets",
         "8` `eos://` resources",
         "eos_recall_related",
@@ -176,7 +176,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "32 operational handbooks",
+        "33 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 
