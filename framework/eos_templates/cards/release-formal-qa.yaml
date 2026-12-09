@@ -1,0 +1,27 @@
+name: release-formal-qa
+title: "Formal Release QA & HEAD-Pinned Gate: {{release_tag}}"
+description: "Verify HEAD-pinned formal QA receipts, clean tree, zero open P0/P1/SEV0/SEV1 blockers, and rel gate-check."
+stage: REL
+kind: task
+tags: [release, formal-qa, verification]
+required_modules: [releases]
+vars:
+  release_tag: "v1.0.0"
+  previous_tag: "v0.9.0"
+  rollback_plan: "Revert release tag {{release_tag}} to {{previous_tag}} and redeploy last verified release artifact."
+extra_meta:
+  release_tag: "{{release_tag}}"
+  previous_tag: "{{previous_tag}}"
+  rollback_plan: "{{rollback_plan}}"
+  release_gates:
+    - "tests-and-invariants-green"
+    - "head-pinned-formal-qa-receipt"
+    - "rollback-plan-verified"
+scope: |
+  Execute HEAD-pinned Formal Release QA for {{release_tag}} (since {{previous_tag}}):
+  1. Confirm clean git working tree, zero open P0/P1 bugs or SEV0/SEV1 incidents, and verified `rollback_plan`.
+  2. Verify every required `epic.py verify` receipt and cross-model `@verifier` audit matches final `HEAD` (zero post-verification drift).
+  3. Run `epic.py rel gate-check` and `epic.py validate --strict` before tagging or publishing.
+acceptance: |
+  `epic.py rel gate-check` returns READY with clean tree, HEAD-pinned verification receipts, verified rollback_plan, and zero unresolved release blockers.
+key_facts: "Template: release-formal-qa ({{release_tag}} since {{previous_tag}})"

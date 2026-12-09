@@ -1,0 +1,37 @@
+name: eval-driven-feature
+title: "Eval-Driven AI & Quality Feature Loop"
+description: "Baseline Golden Eval -> Feature Implementation -> Eval Regression Gate -> Cold-Eye/Align -> Human Gate."
+vars:
+  feature: "AI Feature"
+  eval_suite: "Golden Eval Suite"
+  baseline_ref: "main"
+cards:
+  - key: baseline_eval
+    stage: S1
+    title: "Lock Frozen Golden Eval & Baseline ({{eval_suite}})"
+    tags: [eval, baseline]
+    scope: "Lock frozen {{eval_suite}} inputs/rubric (checksum-pinned) and record baseline quality, p95 latency, and cost metrics from {{baseline_ref}}."
+    acceptance: "Baseline eval metrics and frozen suite checksum pinned cleanly before feature edits."
+  - key: implement
+    stage: S1
+    title: "Implement Eval-Backed Feature: {{feature}}"
+    depends_on: [baseline_eval]
+    tags: [build, eval]
+    scope: "Implement {{feature}} cleanly with deterministic unit/integration coverage and zero silent fallbacks."
+    acceptance: "Feature implementation complete and all unit/integration tests pass."
+  - key: eval_gate
+    template: eval-regression-gate
+    stage: S2
+    title: "Golden Eval Regression Gate: {{eval_suite}}"
+    depends_on: [implement]
+  - key: cold_eye
+    template: cold-eye-align
+    stage: S2
+    title: "Cold-Eye & Align Audit: {{feature}}"
+    depends_on: [eval_gate]
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Approve Eval-Verified Feature: {{feature}}"
+    depends_on: [cold_eye]
+    question: "Approve {{feature}} after passing {{eval_suite}} regression gate and Cold-Eye/Align?"

@@ -38,3 +38,7 @@ Read live Markdown state before acting (never rely on chat memory):
 
 - **If no goal was supplied:** Summarize active epics (`X/Y` done), top ready cards, pending Inbox/decisions, unread `.eos-board/` directives, and active worktrees.
 - **If a goal was supplied:** Claim the matching card (`epic.py claim` with `--owns-paths`) before editing, implement cleanly, run `epic.py verify <ID> --epic <EPIC_DIR> -- <cmd>`, release (`epic.py release`), and checkpoint (`epic.py checkpoint`).
+
+## 4. Companion Slash Commands
+
+Use `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-design`, `/eos-audit`, and `/eos-harden` for focused EOS workflows.

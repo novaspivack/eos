@@ -1,0 +1,17 @@
+name: design-multi-critic
+title: "Role-Matched Cold Multi-Critic Design Review: {{feature}}"
+description: "Run >=2 independent role-matched cold critics (e.g., Principal Designer/Architect + First-Time Clueless User) and synthesize tensions."
+stage: S1
+kind: spike
+tags: [design, critics, review]
+vars:
+  feature: "Target Feature"
+scope: |
+  Run >=2 independent read-only cold critics on {{feature}} before locking implementation:
+  1. Critic A (Principal UI/UX Designer or Principal Systems Architect): evaluate hierarchy, progressive disclosure, coupling, state ownership, and edge cases.
+  2. Critic B (First-Time Clueless User / Operator): walk the surface cold to catch jargon, hidden defaults, dead ends, and confusing error recovery.
+  3. Optional Critic C (Security/Domain Critic) when trust boundaries or billing/data invariants are touched.
+  4. Synthesize tensions into a concrete, minimal design resolution and record decisions in DECISIONS.md.
+acceptance: |
+  At least 2 independent cold critic perspectives synthesized, P0/P1 usability and architecture flaws resolved, and minimal design contract locked.
+key_facts: "Template: design-multi-critic (>=2 cold critics)"

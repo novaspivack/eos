@@ -1,0 +1,39 @@
+name: incident-postmortem-loop
+title: "SRE Ops Round & Blameless Postmortem Loop"
+description: "Read-Only SRE Ops Round -> Quarantine INC-*/BUG-* -> Fix + Regression Test -> Blameless Postmortem & Preventive Ratchet -> Human Gate."
+vars:
+  environment: "staging/prod"
+  incident_title: "Operational Anomaly"
+cards:
+  - key: ops_round
+    template: sre-ops-round
+    stage: S2
+    title: "Read-Only SRE & Ops Health Round: {{environment}}"
+  - key: quarantine_triage
+    stage: S2
+    title: "Quarantine Net-New Defects & Pin Scrubbed Snapshots: {{incident_title}}"
+    depends_on: [ops_round]
+    tags: [sre, quarantine, triage]
+    scope: "Triage net-new anomalies from {{environment}}, pin secret-scrubbed log/trace snapshots, and file quarantined `INC-*`/`BUG-*` cards with commit correlation."
+    acceptance: "All net-new incidents/bugs quarantined with scrubbed snapshots and clear reproduction criteria."
+  - key: fix_and_test
+    stage: BUG
+    kind: bug
+    title: "Fix Root Cause & Add Regression Test: {{incident_title}}"
+    depends_on: [quarantine_triage]
+    tags: [incident, fix, regression-test]
+    scope: "Write failing reproduction test for {{incident_title}}, fix root cause cleanly, sweep sibling modules, and verify via `epic.py verify`."
+    acceptance: "Root cause fixed, sibling surfaces swept, and regression tests pass 100%."
+  - key: postmortem
+    stage: S3
+    title: "Blameless Postmortem & Preventive Ratchet: {{incident_title}}"
+    depends_on: [fix_and_test]
+    tags: [postmortem, preventive]
+    scope: "Author blameless postmortem linking root cause, timeline, and concrete preventive action items / AST or CI ratchets (`epic.py rel postmortem` when `releases` enabled)."
+    acceptance: "Blameless postmortem documented with linked root-cause evidence and concrete preventive ratchets."
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Approve Incident Closure & Preventive Controls: {{incident_title}}"
+    depends_on: [postmortem]
+    question: "Approve incident resolution, postmortem, and preventive controls for {{incident_title}}?"

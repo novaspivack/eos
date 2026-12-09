@@ -1,0 +1,17 @@
+name: eval-regression-gate
+title: "Golden Eval Regression Gate: {{eval_suite}}"
+description: "Run frozen golden eval set comparing candidate vs baseline across quality score, latency, and cost bounds (fail-closed)."
+stage: S2
+kind: task
+tags: [eval, regression-gate, qa]
+vars:
+  eval_suite: "Golden Eval Suite"
+  baseline_ref: "main"
+scope: |
+  Execute the frozen {{eval_suite}} regression gate against baseline `{{baseline_ref}}`:
+  1. Verify the golden eval dataset and grading rubric are frozen (checksum-pinned, never tuned against candidate outputs).
+  2. Measure candidate vs. baseline across quality/accuracy score, p95 latency, and token/compute cost bounds.
+  3. Fail closed if any metric violates the declared regression tolerance; pin deterministic eval results as evidence.
+acceptance: |
+  Candidate passes {{eval_suite}} within declared quality, latency, and cost bounds against {{baseline_ref}} with reproducible receipt recorded via `epic.py verify`.
+key_facts: "Template: eval-regression-gate (baseline={{baseline_ref}})"

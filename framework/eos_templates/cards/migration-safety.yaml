@@ -1,0 +1,16 @@
+name: migration-safety
+title: "Expand-Contract Migration Safety Gate: {{migration_name}}"
+description: "Verify additive expand phase, lock-timeout/non-blocking indexes, backfill parity, N-1 rolling compatibility, and tested rollback."
+stage: S2
+kind: task
+tags: [migration, database, safety]
+vars:
+  migration_name: "Schema Migration"
+scope: |
+  Verify expand-contract migration safety for {{migration_name}}:
+  1. Expand Phase: ensure all new columns/tables/endpoints are strictly additive/nullable with safe defaults and non-blocking/concurrent index creation + explicit `lock_timeout`.
+  2. Backfill & Parity: run idempotent batched backfill and verify read/write parity between old and new shapes before switching reads.
+  3. Rolling Compatibility & Rollback: confirm N-1 and N+1 application versions run cleanly during rollout and test rollback path before scheduling contract drop.
+acceptance: |
+  Migration {{migration_name}} passes expand-contract safety checklist, parity checks, lock-timeout guards, N-1 compatibility, and tested rollback verification.
+key_facts: "Template: migration-safety (expand -> backfill/parity -> rollback-verified -> contract)"

@@ -1,0 +1,43 @@
+name: verified-release
+title: "HEAD-Pinned Verified Release Loop"
+description: "Changelog & Docs Sync -> Security Sweep -> Optional Visual QA -> Cold-Eye/Align -> Formal Release QA (REL-*) -> Human Sign-Off."
+required_modules: [releases]
+vars:
+  release_tag: "v1.0.0"
+  previous_tag: "v0.9.0"
+  has_ui: "false"
+  rollback_plan: "Revert release tag {{release_tag}} to {{previous_tag}} and redeploy last verified release artifact."
+cards:
+  - key: changelog_sync
+    stage: S1
+    title: "Draft Changelog & Sync Versioned Docs ({{release_tag}})"
+    tags: [release, changelog, docs]
+    scope: "Run `epic.py rel draft --tag {{release_tag}} --since {{previous_tag}}`, synchronize version manifests, CHANGELOG, README, and assistant knowledge."
+    acceptance: "Changelog draft and living documentation match final release scope with zero version drift."
+  - key: security_sweep
+    template: security-audit-sweep
+    stage: S2
+    title: "Pre-Release Security & Supply-Chain Sweep: {{release_tag}}"
+    depends_on: [changelog_sync]
+  - key: visual_qa
+    template: visual-qa
+    stage: S2
+    when: "has_ui=true"
+    title: "Pre-Release Live Visual QA: {{release_tag}}"
+    depends_on: [changelog_sync]
+  - key: cold_eye
+    template: cold-eye-align
+    stage: S2
+    title: "Cold-Eye & Spec Align Audit: {{release_tag}}"
+    depends_on: [security_sweep, visual_qa]
+  - key: formal_release_qa
+    template: release-formal-qa
+    stage: REL
+    title: "HEAD-Pinned Formal Release Gate: {{release_tag}}"
+    depends_on: [cold_eye]
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Final Release Sign-Off: {{release_tag}}"
+    depends_on: [formal_release_qa]
+    question: "Approve {{release_tag}} for tagging and publication after passing HEAD-pinned formal QA and `rel gate-check`?"

@@ -1,0 +1,17 @@
+name: design-brief
+title: "Design Brief & Anti-Bloat Triage: {{feature}}"
+description: "Classify design mode (visual_ui, product_workflow, system_api_data, redesign_audit), check <30 LOC anti-bloat gate, and lock non-goals."
+stage: S1
+kind: task
+tags: [design, brief, architecture]
+vars:
+  feature: "Target Feature"
+  mode: "product_workflow"
+scope: |
+  Author a crisp design brief for {{feature}} (mode={{mode}}):
+  1. Anti-Bloat Triage Gate: confirm scope genuinely warrants multi-critic design review (trivial <30 LOC tweaks skip heavy ceremony).
+  2. Classify primary mode (`visual_ui`, `product_workflow`, `system_api_data`, or `redesign_audit`) and target user persona.
+  3. State explicit problem, constraints, progressive-disclosure plan, non-goals, backwards-compatibility invariants, and testable acceptance criteria.
+acceptance: |
+  Design brief recorded with explicit mode, non-goals, constraints, and testable acceptance criteria (no unvetted bloat).
+key_facts: "Template: design-brief (mode={{mode}})"

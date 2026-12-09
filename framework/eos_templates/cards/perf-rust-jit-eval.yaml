@@ -1,0 +1,16 @@
+name: perf-rust-jit-eval
+title: "Tier 2 Native Rust/JIT Evaluation & Approval Gate: {{target}}"
+description: "Evaluate Rust/PyO3/Cython/JIT compilation strictly when ast_purity == pure_cpu AND self_cpu >= 10% after Tier 0/1 and explicit owner approval."
+stage: S2
+kind: spike
+tags: [performance, rust, jit, ffi]
+vars:
+  target: "Pure-CPU Hot Kernel"
+scope: |
+  Evaluate Tier 2 native/JIT acceleration for {{target}} ONLY after Tier 0 profiling and Tier 1 algorithmic wins are complete:
+  1. Verify Hard Eligibility Gate: confirm `ast_purity == pure_cpu` AND measured `self_cpu >= 10%` post-Tier-1 (reject if I/O-bound, lock-bound, or FFI marshaling would erase gains).
+  2. Obtain explicit Project Owner approval before introducing any new compiled toolchain, native dependency, or JIT runtime.
+  3. Prototype minimal boundary-clean kernel (e.g., Rust/PyO3, Cython, or JIT), benchmark end-to-end with FFI overhead included, and verify memory safety + cross-platform packaging.
+acceptance: |
+  Eligibility gate (`ast_purity == pure_cpu` AND `self_cpu >= 10%`) verified from real profiler data, FFI end-to-end benchmark and rollback fallback documented, and explicit owner approval recorded in DECISIONS.md before landing native deps.
+key_facts: "Template: perf-rust-jit-eval (requires ast_purity == pure_cpu, self_cpu >= 10%, and explicit owner approval)"
