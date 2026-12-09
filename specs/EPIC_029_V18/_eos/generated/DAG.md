@@ -4,39 +4,12 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane doctor-doc18
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Doctor DOC-18 Stale Git Lockfiles, Workspace Friction & O(1) Preflight · gate G1
-
-### Lane factory-compiler
-
-#### Stream (no stream)
-
-- [S1-05](../work/S1-05.md) — Declarative Single-File eos_factory.yaml Compiler (export|plan|apply + lifecycle_packs Presets) · gate G1
-
-### Lane intake-core
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Intake Core (eos_intake.py), Quarantine/Email Gates, Fenced Board Notice Formatter & Dual Email-to-Inbox Bridge · gate G1
-
-### Lane methodology-packs
-
-#### Stream (no stream)
-
-- [S1-06](../work/S1-06.md) — 10 New YAML Templates (10->20), 8 Loop Blueprints (5->13), /eos-design (13th Slash Cmd), Opt-In CI/Automation Recipes & Google Workspace Gemini Guide · gate G1
-
-### Lane proof-confidence
-
-#### Stream (no stream)
-
-- [S1-04](../work/S1-04.md) — PR Proof 1-Line Merge Confidence & Public check_receipt_head_freshness Helper · gate G1
+_None._
 
 ## In progress
 
-_None._
+- [S2-03](../work/S2-03.md) — Dashboard #1 Inbox 1-Click Triage UI, Attention Topbar Rename, ready --score & Confidence Badges, $0 Assistant & 14-Language RTL i18n · gate G2
+- [S3-01](../work/S3-01.md) — Unified epic.py CLI Wiring (intake, board watch --watch-inbox, ready --score, factory, doctor --fix-stale-locks, O(1) Preflight) · gate G2
 
 ## Blocked
 
@@ -46,25 +19,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 5 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 4.
+Open cards on this gate: 2 of 5; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-01 (todo) → S2-01 (todo) → S2-03 (todo)
+Longest open chain (1 cards): S2-03 (in_progress)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 10.
+Open cards on this gate: 3 of 3; open cards upstream of them: 2.
 
-Longest open chain (6 cards): S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (4 cards): S3-01 (in_progress) → S3-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### Longest open chain overall
 
-6 cards: S1-01 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo) → S3-04 (todo)
+4 cards: S3-01 (in_progress) → S3-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -74,42 +45,16 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Intake Core (eos_intake.py), Quarantine/Email Gates, Fenced…"]:::todo
-    S1_02["S1-02 · Doctor DOC-18 Stale Git Lockfiles, Workspace Friction & O(1…"]:::todo
-    S1_04["S1-04 · PR Proof 1-Line Merge Confidence & Public check_receipt_hea…"]:::todo
-    S1_05["S1-05 · Declarative Single-File eos_factory.yaml Compiler (export|p…"]:::todo
-    S1_06["S1-06 · 10 New YAML Templates (10->20), 8 Loop Blueprints (5->13),…"]:::todo
-  end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · #1 Inbox Stream, Push-on-Intake Board Notify + $0 60s --wat…"]:::todo
-    S2_02["S2-02 · Config Validators (INB/inbox/release_playbook), Blind Write…"]:::todo
-    S2_03["S2-03 · Dashboard #1 Inbox 1-Click Triage UI, Attention Topbar Rena…"]:::todo
-    S2_04["S2-04 · Generalized Consumer Release Playbook (init-playbook & HEAD…"]:::todo
+    S2_03["S2-03 · Dashboard #1 Inbox 1-Click Triage UI, Attention Topbar Rena…"]:::in_progress
   end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Unified epic.py CLI Wiring (intake, board watch --watch-inb…"]:::todo
+    S3_01["S3-01 · Unified epic.py CLI Wiring (intake, board watch --watch-inb…"]:::in_progress
     S3_02["S3-02 · 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfile…"]:::todo
     S3_03["S3-03 · v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full…"]:::todo
     S3_04["S3-04 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
   end
-  S1_01 --> S2_01
-  S1_01 --> S2_02
-  S1_05 --> S2_02
-  S1_01 --> S2_03
-  S1_04 --> S2_03
-  S2_01 --> S2_03
-  S1_04 --> S2_04
-  S1_02 --> S3_01
-  S1_05 --> S3_01
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S2_04 --> S3_01
-  S2_01 --> S3_02
-  S2_02 --> S3_02
-  S2_04 --> S3_02
   S3_01 --> S3_02
-  S1_06 --> S3_03
   S2_03 --> S3_03
   S3_02 --> S3_03
   S3_03 --> S3_04
