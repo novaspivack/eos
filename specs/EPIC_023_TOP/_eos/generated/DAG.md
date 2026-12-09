@@ -4,17 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane dashboard-ui
+### Lane docs-packaging
 
 #### Stream (no stream)
 
-- [S2-01](../work/S2-01.md) — Dashboard FinOps Leaderboard Tab, Local Chat Intents, 14-Language RTL i18n & Visual QA · gate G2
-
-### Lane formal-assurance
-
-#### Stream (no stream)
-
-- [S2-02](../work/S2-02.md) — Lean 4 Formal Gate Proofs, AST/ANSI/Privacy Ratchets & Chaos Fuzz Suite · gate G2
+- [S3-01](../work/S3-01.md) — Handbooks, Viral Side-Pane & Benchmark Guides, Assistant Knowledge & Installer Packaging Sync · gate G3
 
 ## In progress
 
@@ -32,19 +26,17 @@ All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-01 (todo)
+All 2 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 2.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (2 cards): S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-3 cards: S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+2 cards: S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -54,15 +46,9 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Dashboard FinOps Leaderboard Tab, Local Chat Intents, 14-La…"]:::todo
-    S2_02["S2-02 · Lean 4 Formal Gate Proofs, AST/ANSI/Privacy Ratchets & Chao…"]:::todo
-  end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Handbooks, Viral Side-Pane & Benchmark Guides, Assistant Kn…"]:::todo
     S3_02["S3-02 · 8-Language docs/i18n Sync, Cold @verifier Audit & Full Veri…"]:::todo
   end
-  S2_01 --> S3_01
-  S2_02 --> S3_01
   S3_01 --> S3_02
 ```

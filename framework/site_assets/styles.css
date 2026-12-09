@@ -6012,3 +6012,297 @@ dialog.replay-dialog {
   }
 }
 
+/* --- Worktree Health & IDE Interop (EPIC_024_WKT) --- */
+.wt-health-panel {
+  margin-block-end: 16px;
+}
+
+.wt-health-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.wt-health-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+  padding-inline: 14px;
+  cursor: pointer;
+  list-style: none;
+  background: var(--bg-subtle);
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.wt-health-summary::-webkit-details-marker {
+  display: none;
+}
+
+.wt-health-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wt-summary-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wt-actions-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wt-path-code,
+.wt-branch-code,
+.wt-sha-code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.wt-gc-confirm-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-inline-start: 4px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-surface));
+  font-size: 12.5px;
+}
+
+/* --- Attempts & Negative Memory + Rewind Modal (EPIC_024_WKT) --- */
+.attempt-card {
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--warn);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.attempt-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.attempt-lesson {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.attempt-files-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.attempt-file-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  direction: ltr;
+  unicode-bidi: isolate;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+dialog.rewind-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: 90vh;
+}
+
+.rewind-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rewind-form label.rewind-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.rewind-form textarea,
+.rewind-form select {
+  width: 100%;
+  padding-block: 7px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.rewind-keep-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* --- Empirical Multi-Agent FinOps Leaderboard (EPIC_023_TOP) --- */
+.finops-header-card {
+  margin-block-end: 16px;
+}
+
+.finops-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block-end: 14px;
+}
+
+.finops-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-block-end: 16px;
+}
+
+.finops-advisory-banner {
+  padding-block: 9px;
+  padding-inline: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-inline-start: 4px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-surface));
+  font-size: 12.5px;
+  margin-block-end: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.finops-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.finops-model-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.finops-model-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.finops-cli-snippet {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.finops-share-preview {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  max-width: 100%;
+}
+
+[dir="rtl"] .wt-health-summary,
+[dir="rtl"] .wt-health-body,
+[dir="rtl"] .attempt-card,
+[dir="rtl"] .finops-advisory-banner {
+  text-align: right;
+}
+
+@media (max-width: 560px) {
+  .wt-toolbar,
+  .finops-toolbar,
+  .wt-gc-confirm-box {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wt-path-code,
+  .wt-branch-code {
+    max-width: 180px;
+  }
+  .finops-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+

@@ -422,6 +422,18 @@
     rulesCheckLoading: false,
     rulesCheckError: "",
     rulesCheckRepo: null,
+    worktreesData: null,
+    worktreesLoading: false,
+    worktreesError: "",
+    worktreesRepo: null,
+    worktreesGcResult: null,
+    worktreesGcConfirmOpen: false,
+    finopsData: null,
+    finopsLoading: false,
+    finopsError: "",
+    finopsRepo: null,
+    finopsEpicFilter: "all",
+    finopsShareCardMarkdown: "",
     templatesCatalog: null,
     templatesLoading: false,
     boardApplicationsData: null,
@@ -1831,7 +1843,7 @@
   const SYNC_CHANNEL_NAME = "eos-dashboard-sync";
   const SYNC_STORAGE_KEY = "eos-dashboard-sync-event";
   const _SYNC_WINDOW_ID = `win-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`;
-  const _STANDARD_POPOUT_TABS = new Set(["overview", "kanban", "epics", "graphs", "audit", "chronology", "board"]);
+  const _STANDARD_POPOUT_TABS = new Set(["overview", "kanban", "epics", "graphs", "audit", "chronology", "finops", "board"]);
   let _syncSeq = 0;
   const _seenSyncIds = new Set();
   let _syncChannel = null;
@@ -1893,6 +1905,7 @@
       graphs: "tabs.graphs",
       audit: "tabs.audit",
       chronology: "tabs.chronology",
+      finops: "tabs.finops",
       board: "tabs.board",
     };
     return t(labelKeys[norm] || "tabs.overview");
@@ -3022,6 +3035,7 @@
       ${it.epic_id ? `<button type="button" class="btn btn-sm" data-jump-epic="${esc(it.epic_id)}">${esc(t("inspector.btn_open_epic"))}</button>` : ""}
       ${it.item_kind === "card" ? `<button type="button" class="btn btn-sm" data-jump-dag="${esc(it.epic_id)}">${esc(t("inspector.btn_view_dag"))}</button>` : ""}
       ${RUNTIME.writable && it.item_kind === "card" && it.epic_id ? `<button type="button" class="btn btn-sm" data-report-bug-for="${esc(it.uid)}">${esc(t("inspector.btn_report_bug"))}</button>` : ""}
+      ${RUNTIME.writable && RUNTIME.card_rewind_api && it.item_kind === "card" && (it.claimed || it.status === "in_progress" || it.status === "blocked") ? `<button type="button" class="btn btn-danger btn-sm" id="inspRewindBtn">⏪ ${esc(t("rewind.btn_rewind_card"))}</button>` : ""}
       <button type="button" class="btn btn-sm" data-copy-path="${esc(it.path)}">${esc(t("inspector.btn_copy_path"))}</button>
     </div>`;
 
@@ -3127,8 +3141,23 @@
         </div>`
       : "";
 
+    const attemptsPanelHtml = it.item_kind === "card"
+      ? `<div id="inspAttemptsHost">
+          <details class="dirty-diff-panel attempts-panel" id="inspAttemptsDetails">
+            <summary class="dirty-diff-summary">
+              <span class="dirty-diff-summary-left">
+                <span class="dirty-diff-summary-caret" aria-hidden="true">▸</span>
+                <span>⏪ ${esc(t("rewind.attempts_panel_title"))}</span>
+              </span>
+              <span class="pill">${esc(RUNTIME.card_attempts_api ? t("rewind.expand_hint") : t("audit.live_server_required"))}</span>
+            </summary>
+            <div class="dirty-diff-body" id="inspAttemptsBody"></div>
+          </details>
+        </div>`
+      : "";
+
     const proofPanelHtml = it.item_kind === "card" ? renderProofReadinessCardPanelHtml(it, SNAP) : "";
-    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}${proofPanelHtml}${dirtyDiffPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
+    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}${proofPanelHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
 
     let dirtyDiffLoaded = false;
@@ -3153,6 +3182,53 @@
     if (dirtyDetailsEl && RUNTIME.dirty_diff_api) {
       dirtyDetailsEl.addEventListener("toggle", () => {
         if (dirtyDetailsEl.open) loadDirtyDiff(false);
+      });
+    }
+
+    let attemptsLoaded = false;
+    async function loadCardAttempts(forceReload) {
+      const attBody = document.getElementById("inspAttemptsBody");
+      if (!attBody) return;
+      if (!RUNTIME.card_attempts_api) {
+        renderCardAttemptsDom(attBody, null, it, { liveRequired: true });
+        return;
+      }
+      if (attemptsLoaded && !forceReload) return;
+      attBody.textContent = t("rewind.loading");
+      try {
+        const url = `${RUNTIME.card_attempts_api}?epic=${encodeURIComponent(it.epic_id)}&card=${encodeURIComponent(it.id)}`;
+        const res = await fetch(url, { cache: "no-store" });
+        const data = await res.json();
+        if (state.activeInspectorUid !== uid) return;
+        attemptsLoaded = true;
+        renderCardAttemptsDom(attBody, res.ok ? data : { ok: false }, it, {
+          onRefresh: () => loadCardAttempts(true),
+        });
+      } catch (err) {
+        if (state.activeInspectorUid !== uid) return;
+        renderCardAttemptsDom(attBody, { ok: false }, it, {
+          onRefresh: () => loadCardAttempts(true),
+        });
+      }
+    }
+    const attemptsDetailsEl = document.getElementById("inspAttemptsDetails");
+    if (attemptsDetailsEl) {
+      if (!RUNTIME.card_attempts_api) {
+        const attBodyInit = document.getElementById("inspAttemptsBody");
+        if (attBodyInit) renderCardAttemptsDom(attBodyInit, null, it, { liveRequired: true });
+      }
+      attemptsDetailsEl.addEventListener("toggle", () => {
+        if (attemptsDetailsEl.open) loadCardAttempts(false);
+      });
+    }
+    const rewindBtn = document.getElementById("inspRewindBtn");
+    if (rewindBtn) {
+      rewindBtn.addEventListener("click", () => {
+        openRewindCardModal(it, async () => {
+          state.activeInspectorForm = null;
+          await loadCardAttempts(true);
+          openItemInspector(uid);
+        });
       });
     }
 
@@ -4450,6 +4526,12 @@
     state.progressMapEpic = null;
     state.dagEpic = null;
     state.selectedEpicId = null;
+    state.worktreesData = null;
+    state.worktreesRepo = null;
+    state.worktreesGcResult = null;
+    state.finopsData = null;
+    state.finopsRepo = null;
+    state.finopsShareCardMarkdown = "";
   }
 
   function navigateToRepo(slug) {
@@ -4665,6 +4747,7 @@
     syncPortfolioHeader();
     syncAlertsToggleButton();
     syncBoardTab();
+    syncFinopsTab();
     if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
   }
 
@@ -4708,7 +4791,7 @@
       }
     }
 
-    const valid = ["overview", "kanban", "epics", "graphs", "audit", "chronology"];
+    const valid = ["overview", "kanban", "epics", "graphs", "audit", "chronology", "finops"];
     if (enabledMods.length > 0) valid.push("module");
     if (hasBoardTab()) valid.push("board");
     if (!valid.includes(rawTab)) rawTab = "overview";
@@ -4892,6 +4975,7 @@
     else if (state.tab === "graphs") renderGraphs();
     else if (state.tab === "audit") renderAudit();
     else if (state.tab === "chronology") renderChronology();
+    else if (state.tab === "finops") renderFinops();
     else if (state.tab === "module") renderModulePanel(state.activeModule);
     else if (state.tab === "board" && hasBoardTab()) renderBoard();
     applyCollapsiblePanes(document.getElementById(`panel-${state.tab}`));
@@ -8119,6 +8203,50 @@
     }
   }
 
+  function hasFinopsTab() {
+    return Boolean(RUNTIME.finops_leaderboard_api);
+  }
+
+  function syncFinopsTab() {
+    if (!_HAS_DOCUMENT) return;
+    const existing = document.getElementById("tab-finops");
+    if (!hasFinopsTab()) {
+      if (existing) existing.remove();
+      const panel = document.getElementById("panel-finops");
+      if (panel) panel.remove();
+      return;
+    }
+    if (!existing) {
+      const anchor = document.getElementById("tab-board") || document.getElementById("tab-chronology") || document.getElementById("tab-audit");
+      if (anchor && typeof anchor.insertAdjacentElement === "function") {
+        const btn = document.createElement("button");
+        btn.className = "tab-btn";
+        btn.setAttribute("role", "tab");
+        btn.id = "tab-finops";
+        btn.setAttribute("aria-selected", String(state.tab === "finops"));
+        btn.setAttribute("aria-controls", "panel-finops");
+        btn.dataset.tab = "finops";
+        const span = document.createElement("span");
+        span.setAttribute("data-i18n", "tabs.finops");
+        span.textContent = t("tabs.finops");
+        btn.appendChild(span);
+        btn.addEventListener("click", () => setTab("finops"));
+        anchor.insertAdjacentElement("afterend", btn);
+      }
+    }
+    if (!document.getElementById("panel-finops")) {
+      const panelAnchor = document.getElementById("panel-board") || document.getElementById("panel-chronology") || document.getElementById("panel-audit");
+      if (panelAnchor && typeof panelAnchor.insertAdjacentElement === "function") {
+        const panel = document.createElement("section");
+        panel.id = "panel-finops";
+        panel.className = state.tab === "finops" ? "tab-panel active" : "tab-panel";
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", "tab-finops");
+        panelAnchor.insertAdjacentElement("afterend", panel);
+      }
+    }
+  }
+
   function formatRelativeAge(seconds) {
     if (typeof seconds !== "number" || !Number.isFinite(seconds)) return t("time.just_now");
     if (seconds < 60) return t("time.seconds_ago", { count: Math.max(0, Math.round(seconds)) });
@@ -10549,6 +10677,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
 
       ${completedSectionHtml}
+      <div id="boardWorktreeHost" class="wt-health-panel"></div>
 
       <div class="board-section-grid">
         <div class="panel">
@@ -10684,6 +10813,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ackAllBtn.addEventListener("click", async () => {
         await markHumanAttentionRead([], { all: true });
       });
+    }
+    const boardWtHost = el.querySelector("#boardWorktreeHost");
+    if (boardWtHost) {
+      mountWorktreeHealthSection(boardWtHost, { defaultOpen: false });
     }
 
     el.querySelectorAll("[data-ack-human-id]").forEach((btn) => {
@@ -11196,6 +11329,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${overviewSentinelPillHtml}
       ${postUpgradePillHtml}
       <section id="overviewProgressMapHost"></section>
+      <section id="overviewWorktreeHost" class="wt-health-panel"></section>
 
       ${
         openBugs.length
@@ -11475,6 +11609,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           setTab,
         });
       } catch (e) {}
+    }
+    const overviewWtHost = document.getElementById("overviewWorktreeHost");
+    if (overviewWtHost) {
+      mountWorktreeHealthSection(overviewWtHost, { defaultOpen: false });
     }
     applyCollapsiblePanes(el);
   }
@@ -14749,6 +14887,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         unread_human_count: b.unread_human_count || 0,
         moderation_queue: b.moderation_queue || [],
       };
+    } else if (tab === "finops") {
+      activeFilters = { ...activeFilters, epic: state.finopsEpicFilter || "all" };
+      const lb = state.finopsData || {};
+      data = {
+        summary: lb.summary || {},
+        rows: lb.rows || [],
+        by_stage: lb.by_stage || [],
+        pricing_status: lb.pricing_status || {},
+      };
     } else if (tab === "reasoning") {
       data = s.reasoning || {};
     } else {
@@ -14794,6 +14941,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     } else if (p.tab === "audit") {
       lines.push(`## ${t("audit.decisions")} (${(d.decisions || []).length})`, "");
       (d.decisions || []).forEach((dec) => lines.push(`- \`${dec.id}\` (${dec.epic_id}) — **${dec.title}**: ${dec.summary || ""}`));
+    } else if (p.tab === "finops") {
+      lines.push(`## ${t("finops.title")}`, "");
+      const rows = Array.isArray(d.rows) ? d.rows : [];
+      rows.forEach((r) => {
+        lines.push(`- \`${r.tool}/${r.model}\`: ${r.verified_cards || 0} ${t("finops.col_verified_cards")}, ${formatFinopsUsd(r.cost_per_verified_card_usd)}/card`);
+      });
     } else {
       lines.push("```json", JSON.stringify(d, null, 2), "```");
     }
@@ -16815,6 +16968,913 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
+  // --- Worktree Health & IDE Interop + Attempts/Rewind + FinOps Leaderboard (EPIC_024_WKT & EPIC_023_TOP) ---
+  function _makeSafeEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function formatWorktreeProviderLabel(provider) {
+    const p = String(provider || "manual").toLowerCase();
+    if (p === "antigravity") return t("worktree.provider_antigravity");
+    if (p === "claude-code" || p === "claude") return t("worktree.provider_claude_code");
+    if (p === "cursor") return t("worktree.provider_cursor");
+    if (p === "devin") return t("worktree.provider_devin");
+    if (p === "eos") return t("worktree.provider_eos");
+    return t("worktree.provider_manual");
+  }
+
+  function formatWorktreeMergeStatus(status) {
+    const s = String(status || "").toLowerCase();
+    if (s === "primary") return { label: t("worktree.status_primary"), cls: "pill-mono" };
+    if (s === "clean_merged") return { label: t("worktree.status_clean_merged"), cls: "pill-ready" };
+    if (s === "dirty") return { label: t("worktree.status_dirty"), cls: "pill-danger" };
+    if (s === "prunable") return { label: t("worktree.status_prunable"), cls: "pill-deferred" };
+    return { label: t("worktree.status_unmerged"), cls: "pill-held" };
+  }
+
+  async function fetchWorktreesData(force) {
+    if (!RUNTIME.worktrees_api) return null;
+    const activeRepo = getActiveRepoId();
+    if (!force && state.worktreesData && state.worktreesRepo === activeRepo) {
+      return state.worktreesData;
+    }
+    if (state.worktreesLoading) return null;
+    state.worktreesLoading = true;
+    state.worktreesError = "";
+    try {
+      const res = await fetch(RUNTIME.worktrees_api, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data || data.ok === false) {
+        state.worktreesError = (data && data.message) || t("worktree.load_failed");
+        return null;
+      }
+      state.worktreesData = data;
+      state.worktreesRepo = activeRepo;
+      return data;
+    } catch (_err) {
+      state.worktreesError = t("worktree.load_failed");
+      return null;
+    } finally {
+      state.worktreesLoading = false;
+      const oHost = _HAS_DOCUMENT ? document.getElementById("overviewWorktreeHost") : null;
+      if (oHost && state.tab === "overview") mountWorktreeHealthSection(oHost, { defaultOpen: false, skipFetch: true });
+      const bHost = _HAS_DOCUMENT ? document.getElementById("boardWorktreeHost") : null;
+      if (bHost && state.tab === "board") mountWorktreeHealthSection(bHost, { defaultOpen: true, skipFetch: true });
+    }
+  }
+
+  async function runWorktreesGc(confirm) {
+    if (!RUNTIME.worktrees_gc_api) return null;
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.worktrees_gc_api, { confirm: Boolean(confirm) });
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && data.message) || t("worktree.gc_failed"), "error");
+        return null;
+      }
+      state.worktreesGcResult = data;
+      state.worktreesGcConfirmOpen = false;
+      const eligCount = Array.isArray(data.eligible) ? data.eligible.length : 0;
+      const remCount = Array.isArray(data.removed) ? data.removed.length : 0;
+      const skipCount = Array.isArray(data.skipped) ? data.skipped.length : 0;
+      if (data.dry_run) {
+        showToast(t("worktree.gc_dry_result", { eligible: eligCount, skipped: skipCount }), "info");
+      } else {
+        showToast(t("worktree.gc_done_result", { removed: remCount, skipped: skipCount }), "ok");
+        state.worktreesData = null;
+        await fetchWorktreesData(true);
+      }
+      const oHost = _HAS_DOCUMENT ? document.getElementById("overviewWorktreeHost") : null;
+      if (oHost && state.tab === "overview") mountWorktreeHealthSection(oHost, { defaultOpen: true, skipFetch: true });
+      const bHost = _HAS_DOCUMENT ? document.getElementById("boardWorktreeHost") : null;
+      if (bHost && state.tab === "board") mountWorktreeHealthSection(bHost, { defaultOpen: true, skipFetch: true });
+      return data;
+    } catch (_err) {
+      showToast(t("worktree.gc_failed"), "error");
+      return null;
+    }
+  }
+
+  function renderWorktreeHealthDom(hostEl, data, opts) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    const options = opts && typeof opts === "object" ? opts : {};
+    while (hostEl.firstChild) hostEl.removeChild(hostEl.firstChild);
+
+    const details = _makeSafeEl("details", "wt-health-details");
+    const wtSummaryObj = (data && data.summary) || {};
+    const hasAlert = Number(wtSummaryObj.dirty || 0) > 0 || Number(wtSummaryObj.split_brain || 0) > 0 || Number(wtSummaryObj.unmerged || 0) > 0;
+    if (options.defaultOpen || hasAlert || Boolean(options.gcResult) || Boolean(options.gcConfirmOpen)) {
+      details.open = true;
+    }
+
+    const summaryEl = _makeSafeEl("summary", "wt-health-summary");
+    const leftSummary = _makeSafeEl("span", "dirty-diff-summary-left");
+    leftSummary.appendChild(_makeSafeEl("span", "dirty-diff-summary-caret", "▸"));
+    leftSummary.appendChild(_makeSafeEl("span", "", `🌿 ${t("worktree.panel_title")}`));
+    summaryEl.appendChild(leftSummary);
+
+    const chipsWrap = _makeSafeEl("div", "wt-summary-chips");
+    if (!RUNTIME.worktrees_api && !data) {
+      chipsWrap.appendChild(_makeSafeEl("span", "pill", t("audit.live_server_required")));
+    } else if (data && data.summary) {
+      const s = data.summary;
+      chipsWrap.appendChild(_makeSafeEl("span", "pill", t("worktree.summary_total", { count: Number(s.total || 0) })));
+      chipsWrap.appendChild(_makeSafeEl("span", "pill", t("worktree.summary_linked", { count: Number(s.linked || 0) })));
+      if (Number(s.dirty || 0) > 0) {
+        chipsWrap.appendChild(_makeSafeEl("span", "pill pill-danger", t("worktree.summary_dirty", { count: Number(s.dirty) })));
+      }
+      if (Number(s.unmerged || 0) > 0) {
+        chipsWrap.appendChild(_makeSafeEl("span", "pill pill-held", t("worktree.summary_unmerged", { count: Number(s.unmerged) })));
+      }
+      if (Number(s.split_brain || 0) > 0) {
+        chipsWrap.appendChild(_makeSafeEl("span", "pill pill-danger", t("worktree.summary_split_brain", { count: Number(s.split_brain) })));
+      }
+      if (Number(s.gc_eligible || 0) > 0) {
+        chipsWrap.appendChild(_makeSafeEl("span", "pill pill-ready", t("worktree.summary_gc_eligible", { count: Number(s.gc_eligible) })));
+      }
+    } else if (options.loading) {
+      chipsWrap.appendChild(_makeSafeEl("span", "pill", t("worktree.loading")));
+    }
+    summaryEl.appendChild(chipsWrap);
+    details.appendChild(summaryEl);
+
+    const bodyEl = _makeSafeEl("div", "wt-health-body");
+    if (!RUNTIME.worktrees_api && !data) {
+      bodyEl.appendChild(_makeSafeEl("div", "dirty-diff-banner is-warn", t("worktree.live_required")));
+      details.appendChild(bodyEl);
+      hostEl.appendChild(details);
+      return;
+    }
+
+    if (options.loading && !data) {
+      bodyEl.appendChild(_makeSafeEl("div", "replay-preview-loading", t("worktree.loading")));
+      details.appendChild(bodyEl);
+      hostEl.appendChild(details);
+      return;
+    }
+
+    if (options.error && !data) {
+      bodyEl.appendChild(_makeSafeEl("div", "dirty-diff-banner is-danger", String(options.error)));
+      details.appendChild(bodyEl);
+      hostEl.appendChild(details);
+      return;
+    }
+
+    const wts = (data && Array.isArray(data.worktrees)) ? data.worktrees : [];
+    const gcEligibleCount = Number(wtSummaryObj.gc_eligible || 0);
+
+    const toolbar = _makeSafeEl("div", "wt-toolbar");
+    const actionBar = _makeSafeEl("div", "wt-actions-bar");
+    if (typeof options.onRefresh === "function") {
+      const refBtn = _makeSafeEl("button", "btn btn-sm", `↻ ${t("common.refresh")}`);
+      refBtn.type = "button";
+      refBtn.addEventListener("click", () => options.onRefresh());
+      actionBar.appendChild(refBtn);
+    }
+    if (RUNTIME.writable && RUNTIME.worktrees_gc_api && typeof options.onDryRunGc === "function") {
+      const dryBtn = _makeSafeEl("button", "btn btn-sm", t("worktree.gc_dry_run_btn"));
+      dryBtn.type = "button";
+      dryBtn.id = "wtGcDryRunBtn";
+      dryBtn.addEventListener("click", () => options.onDryRunGc());
+      actionBar.appendChild(dryBtn);
+      if (gcEligibleCount > 0 && typeof options.onRequestConfirmGc === "function") {
+        const cleanBtn = _makeSafeEl("button", "btn btn-sm btn-danger", t("worktree.gc_confirm_btn", { count: gcEligibleCount }));
+        cleanBtn.type = "button";
+        cleanBtn.id = "wtGcConfirmBtn";
+        cleanBtn.addEventListener("click", () => options.onRequestConfirmGc());
+        actionBar.appendChild(cleanBtn);
+      }
+    }
+    toolbar.appendChild(actionBar);
+    bodyEl.appendChild(toolbar);
+
+    if (options.gcConfirmOpen && gcEligibleCount > 0 && RUNTIME.writable && RUNTIME.worktrees_gc_api) {
+      const confirmBox = _makeSafeEl("div", "wt-gc-confirm-box");
+      confirmBox.appendChild(_makeSafeEl("span", "", t("worktree.gc_confirm_prompt", { count: gcEligibleCount })));
+      const btns = _makeSafeEl("div", "wt-actions-bar");
+      const applyBtn = _makeSafeEl("button", "btn btn-sm btn-danger", t("worktree.gc_confirm_apply"));
+      applyBtn.type = "button";
+      applyBtn.addEventListener("click", () => { if (typeof options.onConfirmGc === "function") options.onConfirmGc(); });
+      const cancelBtn = _makeSafeEl("button", "btn btn-sm", t("common.cancel"));
+      cancelBtn.type = "button";
+      cancelBtn.addEventListener("click", () => { if (typeof options.onCancelConfirmGc === "function") options.onCancelConfirmGc(); });
+      btns.appendChild(applyBtn);
+      btns.appendChild(cancelBtn);
+      confirmBox.appendChild(btns);
+      bodyEl.appendChild(confirmBox);
+    }
+
+    if (options.gcResult) {
+      const gcr = options.gcResult;
+      const eligN = Array.isArray(gcr.eligible) ? gcr.eligible.length : 0;
+      const remN = Array.isArray(gcr.removed) ? gcr.removed.length : 0;
+      const skipN = Array.isArray(gcr.skipped) ? gcr.skipped.length : 0;
+      const msg = gcr.dry_run
+        ? t("worktree.gc_dry_result", { eligible: eligN, skipped: skipN })
+        : t("worktree.gc_done_result", { removed: remN, skipped: skipN });
+      bodyEl.appendChild(_makeSafeEl("div", gcr.dry_run ? "dirty-diff-banner is-ok" : "dirty-diff-banner is-ok", msg));
+    }
+
+    if (!wts.length) {
+      bodyEl.appendChild(_makeSafeEl("div", "empty-state", t("worktree.empty")));
+    } else {
+      const tableWrap = _makeSafeEl("div", "board-table-wrap");
+      const table = _makeSafeEl("table", "data-table");
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      [
+        t("worktree.col_provider"),
+        t("worktree.col_path"),
+        t("worktree.col_branch"),
+        t("worktree.col_merge"),
+        t("worktree.col_warnings"),
+        t("worktree.col_card"),
+      ].forEach((colLabel) => {
+        headRow.appendChild(_makeSafeEl("th", "", colLabel));
+      });
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      wts.forEach((wt) => {
+        const tr = document.createElement("tr");
+
+        const tdProv = document.createElement("td");
+        tdProv.appendChild(_makeSafeEl("span", "pill pill-mono", formatWorktreeProviderLabel(wt.provider)));
+        tr.appendChild(tdProv);
+
+        const tdPath = document.createElement("td");
+        const pathCode = _makeSafeEl("code", "wt-path-code", String(wt.display_path || wt.path || ""));
+        pathCode.setAttribute("dir", "ltr");
+        pathCode.title = String(wt.path || wt.display_path || "");
+        tdPath.appendChild(pathCode);
+        tr.appendChild(tdPath);
+
+        const tdBranch = document.createElement("td");
+        if (wt.detached) {
+          tdBranch.appendChild(_makeSafeEl("span", "pill pill-held", t("worktree.detached_head")));
+        } else {
+          const brCode = _makeSafeEl("code", "wt-branch-code", String(wt.branch || "HEAD"));
+          brCode.setAttribute("dir", "ltr");
+          brCode.title = String(wt.branch || "");
+          tdBranch.appendChild(brCode);
+        }
+        if (wt.head_short) {
+          tdBranch.appendChild(document.createTextNode(" "));
+          const shaCode = _makeSafeEl("code", "wt-sha-code", String(wt.head_short));
+          shaCode.setAttribute("dir", "ltr");
+          tdBranch.appendChild(shaCode);
+        }
+        tr.appendChild(tdBranch);
+
+        const tdMerge = document.createElement("td");
+        const mInfo = formatWorktreeMergeStatus(wt.merge_status);
+        tdMerge.appendChild(_makeSafeEl("span", `pill ${mInfo.cls}`, mInfo.label));
+        tr.appendChild(tdMerge);
+
+        const tdWarn = document.createElement("td");
+        const warnWrap = _makeSafeEl("div", "wt-summary-chips");
+        if (wt.split_brain_eos_diff) {
+          warnWrap.appendChild(_makeSafeEl("span", "pill pill-danger", `⚠ ${t("worktree.split_brain_badge")}`));
+        }
+        if (Number(wt.dirty_files || 0) > 0) {
+          warnWrap.appendChild(_makeSafeEl("span", "pill pill-danger", t("worktree.dirty_files_badge", { count: Number(wt.dirty_files) })));
+        }
+        if (Number(wt.ahead_commits || 0) > 0) {
+          warnWrap.appendChild(_makeSafeEl("span", "pill pill-held", t("worktree.ahead_badge", { count: Number(wt.ahead_commits) })));
+        }
+        if (wt.locked) {
+          warnWrap.appendChild(_makeSafeEl("span", "pill pill-mono", t("worktree.locked_badge")));
+        }
+        if (!warnWrap.firstChild) {
+          warnWrap.appendChild(_makeSafeEl("span", "", "—"));
+        }
+        tdWarn.appendChild(warnWrap);
+        tr.appendChild(tdWarn);
+
+        const tdCard = document.createElement("td");
+        const bc = wt.bound_card;
+        if (bc && bc.uid) {
+          const cBtn = _makeSafeEl("button", "btn btn-sm", String(bc.id || bc.uid));
+          cBtn.type = "button";
+          cBtn.title = String(bc.title || bc.uid);
+          cBtn.addEventListener("click", () => openItemInspector(bc.uid));
+          tdCard.appendChild(cBtn);
+        } else {
+          tdCard.appendChild(_makeSafeEl("span", "", "—"));
+        }
+        tr.appendChild(tdCard);
+
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      bodyEl.appendChild(tableWrap);
+    }
+
+    details.appendChild(bodyEl);
+    hostEl.appendChild(details);
+  }
+
+  function mountWorktreeHealthSection(hostEl, opts) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    const options = opts && typeof opts === "object" ? opts : {};
+    const activeRepo = getActiveRepoId();
+    if (RUNTIME.worktrees_api && !options.skipFetch && state.worktreesRepo !== activeRepo && !state.worktreesLoading && !state.worktreesError) {
+      fetchWorktreesData(false);
+    }
+    renderWorktreeHealthDom(hostEl, state.worktreesData, {
+      defaultOpen: Boolean(options.defaultOpen),
+      loading: state.worktreesLoading,
+      error: state.worktreesError,
+      gcResult: state.worktreesGcResult,
+      gcConfirmOpen: state.worktreesGcConfirmOpen,
+      onRefresh: () => fetchWorktreesData(true),
+      onDryRunGc: () => runWorktreesGc(false),
+      onRequestConfirmGc: () => {
+        state.worktreesGcConfirmOpen = true;
+        mountWorktreeHealthSection(hostEl, { ...options, skipFetch: true });
+      },
+      onCancelConfirmGc: () => {
+        state.worktreesGcConfirmOpen = false;
+        mountWorktreeHealthSection(hostEl, { ...options, skipFetch: true });
+      },
+      onConfirmGc: () => runWorktreesGc(true),
+    });
+  }
+
+  function formatAttemptCategoryLabel(cat) {
+    const c = String(cat || "manual_rewind").toLowerCase();
+    if (c === "verify_fail") return t("rewind.cat_verify_fail");
+    if (c === "retry_loop") return t("rewind.cat_retry_loop");
+    if (c === "stalled_dirty") return t("rewind.cat_stalled_dirty");
+    return t("rewind.cat_manual_rewind");
+  }
+
+  function renderCardAttemptsDom(hostEl, data, it, opts) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    const options = opts && typeof opts === "object" ? opts : {};
+    while (hostEl.firstChild) hostEl.removeChild(hostEl.firstChild);
+
+    if (options.liveRequired) {
+      hostEl.appendChild(_makeSafeEl("div", "dirty-diff-banner is-warn", t("rewind.live_required")));
+      return;
+    }
+    if (!data || data.ok === false) {
+      hostEl.appendChild(_makeSafeEl("div", "dirty-diff-banner is-danger", t("rewind.load_failed")));
+      return;
+    }
+
+    const attempts = Array.isArray(data.attempts) ? data.attempts : [];
+    if (typeof options.onRefresh === "function") {
+      const topRow = _makeSafeEl("div", "dirty-diff-meta-bar");
+      topRow.appendChild(_makeSafeEl("span", "pill pill-mono", `${attempts.length}`));
+      const refBtn = _makeSafeEl("button", "btn btn-sm", t("common.refresh"));
+      refBtn.type = "button";
+      refBtn.addEventListener("click", () => options.onRefresh());
+      topRow.appendChild(refBtn);
+      hostEl.appendChild(topRow);
+    }
+
+    if (!attempts.length) {
+      hostEl.appendChild(_makeSafeEl("div", "dirty-diff-banner is-ok", t("rewind.no_attempts")));
+      return;
+    }
+
+    attempts.forEach((att) => {
+      const card = _makeSafeEl("div", "attempt-card");
+      const head = _makeSafeEl("div", "attempt-card-head");
+      const left = _makeSafeEl("div", "wt-summary-chips");
+      left.appendChild(_makeSafeEl("span", "pill pill-mono", t("rewind.epoch_badge", { epoch: Number(att.claim_epoch || 0) })));
+      left.appendChild(_makeSafeEl("span", "pill pill-held", formatAttemptCategoryLabel(att.failure_category)));
+      if (att.retry_loop_detected) {
+        left.appendChild(_makeSafeEl("span", "pill pill-danger", t("rewind.retry_loop_badge")));
+      }
+      if (att.branch) {
+        const br = _makeSafeEl("code", "wt-branch-code", String(att.branch));
+        br.setAttribute("dir", "ltr");
+        left.appendChild(br);
+      }
+      head.appendChild(left);
+      if (att.ts) {
+        head.appendChild(_makeSafeEl("span", "", String(att.ts)));
+      }
+      card.appendChild(head);
+
+      const dsLine = att.diffstat && att.diffstat.one_line ? String(att.diffstat.one_line) : "";
+      if (dsLine) {
+        const dsCode = _makeSafeEl("code", "wt-sha-code", dsLine);
+        dsCode.setAttribute("dir", "ltr");
+        card.appendChild(dsCode);
+      }
+
+      const lesson = String(att.reason || att.negative_memory || "").trim();
+      if (lesson) {
+        const lessonEl = _makeSafeEl("div", "attempt-lesson");
+        lessonEl.appendChild(_makeSafeEl("strong", "", `${t("rewind.lesson_label")} `));
+        lessonEl.appendChild(document.createTextNode(lesson));
+        card.appendChild(lessonEl);
+      }
+
+      const files = Array.isArray(att.files_touched) ? att.files_touched : [];
+      if (files.length) {
+        const filesRow = _makeSafeEl("div", "attempt-files-list");
+        files.forEach((f) => {
+          const chip = _makeSafeEl("span", "attempt-file-chip", String(f));
+          chip.setAttribute("dir", "ltr");
+          filesRow.appendChild(chip);
+        });
+        card.appendChild(filesRow);
+      }
+
+      hostEl.appendChild(card);
+    });
+  }
+
+  function openRewindCardModal(it, onSuccess) {
+    if (!_HAS_DOCUMENT || !it) return;
+    let dlg = document.getElementById("rewindCardDialog");
+    if (!dlg) {
+      dlg = _makeSafeEl("dialog", "inspector-dialog rewind-dialog");
+      dlg.id = "rewindCardDialog";
+      dlg.setAttribute("closedby", "any");
+      dlg.setAttribute("aria-labelledby", "rewindDialogTitle");
+      document.body.appendChild(dlg);
+      if (typeof dlg.showModal !== "function") {
+        dlg.addEventListener("click", (ev) => {
+          if (ev.target === dlg) dlg.removeAttribute("open");
+        });
+      }
+    }
+    while (dlg.firstChild) dlg.removeChild(dlg.firstChild);
+
+    const hdr = _makeSafeEl("div", "inspector-header");
+    const hdrLeft = document.createElement("div");
+    const titleEl = _makeSafeEl("h1", "inspector-title", t("rewind.modal_title", { card: it.id || it.uid || "" }));
+    titleEl.id = "rewindDialogTitle";
+    hdrLeft.appendChild(titleEl);
+    hdr.appendChild(hdrLeft);
+    const closeBtn = _makeSafeEl("button", "btn btn-sm", t("common.close"));
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", () => {
+      if (typeof dlg.close === "function") dlg.close();
+      else dlg.removeAttribute("open");
+    });
+    hdr.appendChild(closeBtn);
+    dlg.appendChild(hdr);
+
+    const body = _makeSafeEl("div", "inspector-body");
+    body.appendChild(_makeSafeEl("div", "dirty-diff-banner is-warn", t("rewind.modal_warning")));
+
+    const form = _makeSafeEl("form", "rewind-form");
+    const reasonField = _makeSafeEl("label", "rewind-field");
+    reasonField.appendChild(_makeSafeEl("span", "", t("rewind.reason_label")));
+    const reasonInput = document.createElement("textarea");
+    reasonInput.name = "reason";
+    reasonInput.rows = 3;
+    reasonInput.required = true;
+    reasonInput.placeholder = t("rewind.reason_placeholder");
+    reasonField.appendChild(reasonInput);
+    form.appendChild(reasonField);
+
+    const catField = _makeSafeEl("label", "rewind-field");
+    catField.appendChild(_makeSafeEl("span", "", t("rewind.category_label")));
+    const catSel = document.createElement("select");
+    catSel.name = "failure_category";
+    [
+      ["manual_rewind", t("rewind.cat_manual_rewind")],
+      ["verify_fail", t("rewind.cat_verify_fail")],
+      ["retry_loop", t("rewind.cat_retry_loop")],
+      ["stalled_dirty", t("rewind.cat_stalled_dirty")],
+    ].forEach(([val, lbl]) => {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      catSel.appendChild(opt);
+    });
+    catField.appendChild(catSel);
+    form.appendChild(catField);
+
+    const keepLabel = _makeSafeEl("label", "rewind-keep-toggle");
+    const keepChk = document.createElement("input");
+    keepChk.type = "checkbox";
+    keepChk.name = "keep_worktree";
+    keepLabel.appendChild(keepChk);
+    keepLabel.appendChild(_makeSafeEl("span", "", t("rewind.keep_worktree_label")));
+    form.appendChild(keepLabel);
+
+    const actionsRow = _makeSafeEl("div", "replay-actions-bar");
+    const submitBtn = _makeSafeEl("button", "btn btn-danger", t("rewind.confirm_btn"));
+    submitBtn.type = "submit";
+    const cancelBtn = _makeSafeEl("button", "btn", t("common.cancel"));
+    cancelBtn.type = "button";
+    cancelBtn.addEventListener("click", () => {
+      if (typeof dlg.close === "function") dlg.close();
+      else dlg.removeAttribute("open");
+    });
+    actionsRow.appendChild(submitBtn);
+    actionsRow.appendChild(cancelBtn);
+    form.appendChild(actionsRow);
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (!RUNTIME.card_rewind_api) return;
+      submitBtn.disabled = true;
+      try {
+        const { res, data } = await apiPostJson(RUNTIME.card_rewind_api, {
+          epic: it.epic_id,
+          card_id: it.id,
+          reason: String(reasonInput.value || "").trim() || "manual rewind",
+          failure_category: String(catSel.value || "manual_rewind"),
+          keep_worktree: Boolean(keepChk.checked),
+          expected_claim_epoch: it.claim_epoch != null ? it.claim_epoch : null,
+        });
+        if (!res.ok || !data || data.ok === false) {
+          showToast((data && data.message) || t("rewind.failed_toast"), "error");
+          submitBtn.disabled = false;
+          return;
+        }
+        if (typeof dlg.close === "function") dlg.close();
+        else dlg.removeAttribute("open");
+        showToast(t("rewind.success_toast", { card: it.id, epoch: Number(data.new_epoch || 0) }), "ok");
+        await _applyControlResponse(data, it.epic_id);
+        if (typeof onSuccess === "function") await onSuccess(data);
+      } catch (_err) {
+        showToast(t("rewind.failed_toast"), "error");
+        submitBtn.disabled = false;
+      }
+    });
+
+    body.appendChild(form);
+    dlg.appendChild(body);
+    if (typeof dlg.showModal === "function") {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "");
+    }
+  }
+
+  function formatFinopsUsd(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    const num = Number(val);
+    return num >= 1 ? `$${num.toFixed(2)}` : `$${num.toFixed(4)}`;
+  }
+
+  function formatFinopsRate(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    return `${Math.round(Number(val) * 100)}%`;
+  }
+
+  function formatFinopsDuration(secs) {
+    if (secs === null || secs === undefined || Number.isNaN(Number(secs))) return "—";
+    const s = Math.max(0, Number(secs));
+    if (s < 60) return `${Math.round(s)}s`;
+    if (s < 3600) return `${(s / 60).toFixed(1)}m`;
+    return `${(s / 3600).toFixed(1)}h`;
+  }
+
+  function formatFinopsSourceBadge(source) {
+    const src = String(source || "unattributed").toLowerCase();
+    if (src === "explicit") return { label: t("finops.source_explicit"), cls: "pill-ready" };
+    if (src === "user_pricing_table") return { label: t("finops.source_user_table"), cls: "pill-live" };
+    if (src === "estimated_fallback") return { label: t("finops.source_fallback"), cls: "pill-held" };
+    return { label: t("finops.source_unattributed"), cls: "pill-mono" };
+  }
+
+  async function fetchFinopsLeaderboard(force) {
+    if (!RUNTIME.finops_leaderboard_api) return null;
+    const activeRepo = getActiveRepoId();
+    const epicFilter = state.finopsEpicFilter && state.finopsEpicFilter !== "all" ? state.finopsEpicFilter : "";
+    const cacheKey = `${activeRepo}|${epicFilter}`;
+    if (!force && state.finopsData && state.finopsRepo === cacheKey) {
+      return state.finopsData;
+    }
+    if (state.finopsLoading) return null;
+    state.finopsLoading = true;
+    state.finopsError = "";
+    try {
+      const sep = RUNTIME.finops_leaderboard_api.includes("?") ? "&" : "?";
+      const url = epicFilter
+        ? `${RUNTIME.finops_leaderboard_api}${sep}epic=${encodeURIComponent(epicFilter)}`
+        : RUNTIME.finops_leaderboard_api;
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data || data.ok === false) {
+        state.finopsError = (data && data.message) || t("finops.load_failed");
+        return null;
+      }
+      state.finopsData = data;
+      state.finopsRepo = cacheKey;
+      return data;
+    } catch (_err) {
+      state.finopsError = t("finops.load_failed");
+      return null;
+    } finally {
+      state.finopsLoading = false;
+      if (state.tab === "finops") renderFinops({ skipFetch: true });
+    }
+  }
+
+  async function copyFinopsShareCard() {
+    if (!RUNTIME.finops_leaderboard_api) return;
+    try {
+      const sep = RUNTIME.finops_leaderboard_api.includes("?") ? "&" : "?";
+      const epicFilter = state.finopsEpicFilter && state.finopsEpicFilter !== "all" ? state.finopsEpicFilter : "";
+      let url = `${RUNTIME.finops_leaderboard_api}${sep}share_card=1&anonymize=1`;
+      if (epicFilter) url += `&epic=${encodeURIComponent(epicFilter)}`;
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json();
+      const md = res.ok && data && typeof data.share_card_markdown === "string" ? data.share_card_markdown : "";
+      if (!md) {
+        showToast(t("finops.share_failed"), "error");
+        return;
+      }
+      state.finopsShareCardMarkdown = md;
+      if (_HAS_DOCUMENT && navigator && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(md);
+        } catch (_e) {}
+      }
+      showToast(t("finops.share_copied"), "ok");
+      if (state.tab === "finops") renderFinops({ skipFetch: true });
+    } catch (_err) {
+      showToast(t("finops.share_failed"), "error");
+    }
+  }
+
+  function renderFinopsLeaderboardDom(hostEl, data, opts) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    const options = opts && typeof opts === "object" ? opts : {};
+    while (hostEl.firstChild) hostEl.removeChild(hostEl.firstChild);
+
+    const headerPanel = _makeSafeEl("div", "panel finops-header-card");
+    const titleEl = _makeSafeEl("h2", "section-heading");
+    titleEl.appendChild(_makeSafeEl("span", "", `📊 ${t("finops.title")}`));
+    headerPanel.appendChild(titleEl);
+    const subEl = _makeSafeEl("p", "replay-modal-desc", t("finops.subtitle"));
+    headerPanel.appendChild(subEl);
+
+    if (!RUNTIME.finops_leaderboard_api && !data) {
+      headerPanel.appendChild(_makeSafeEl("div", "dirty-diff-banner is-warn", t("finops.live_required")));
+      const cliBox = _makeSafeEl("pre", "finops-cli-snippet", "python3 eos/epic.py usage leaderboard --share-card");
+      cliBox.setAttribute("dir", "ltr");
+      headerPanel.appendChild(cliBox);
+      hostEl.appendChild(headerPanel);
+      return;
+    }
+
+    const toolbar = _makeSafeEl("div", "finops-toolbar");
+    const leftGroup = _makeSafeEl("div", "toolbar-group");
+    const epicSel = document.createElement("select");
+    epicSel.id = "finopsEpicSelect";
+    epicSel.setAttribute("aria-label", t("finops.filter_epic_aria"));
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = t("finops.all_epics");
+    epicSel.appendChild(allOpt);
+    const epicsList = Array.isArray(SNAP && SNAP.epics) ? SNAP.epics : [];
+    epicsList.forEach((ep) => {
+      if (!ep || !ep.id) return;
+      const opt = document.createElement("option");
+      opt.value = String(ep.id);
+      opt.textContent = ep.title ? `${ep.id} — ${ep.title}` : String(ep.id);
+      epicSel.appendChild(opt);
+    });
+    epicSel.value = options.epicFilter || "all";
+    epicSel.addEventListener("change", () => {
+      if (typeof options.onEpicChange === "function") options.onEpicChange(epicSel.value);
+    });
+    leftGroup.appendChild(epicSel);
+    toolbar.appendChild(leftGroup);
+
+    const rightGroup = _makeSafeEl("div", "toolbar-group");
+    if (typeof options.onRefresh === "function") {
+      const refBtn = _makeSafeEl("button", "btn btn-sm", `↻ ${t("common.refresh")}`);
+      refBtn.type = "button";
+      refBtn.addEventListener("click", () => options.onRefresh());
+      rightGroup.appendChild(refBtn);
+    }
+    if (RUNTIME.finops_leaderboard_api && typeof options.onCopyShare === "function") {
+      const shareBtn = _makeSafeEl("button", "btn btn-sm btn-primary", t("finops.copy_share_btn"));
+      shareBtn.type = "button";
+      shareBtn.id = "finopsCopyShareCardBtn";
+      shareBtn.addEventListener("click", () => options.onCopyShare());
+      rightGroup.appendChild(shareBtn);
+    }
+    toolbar.appendChild(rightGroup);
+    headerPanel.appendChild(toolbar);
+    hostEl.appendChild(headerPanel);
+
+    if (options.loading && !data) {
+      hostEl.appendChild(_makeSafeEl("div", "panel replay-preview-loading", t("finops.loading")));
+      return;
+    }
+    if (options.error && !data) {
+      hostEl.appendChild(_makeSafeEl("div", "dirty-diff-banner is-danger", String(options.error)));
+      return;
+    }
+
+    const lb = data || {};
+    const pStatus = lb.pricing_status || {};
+    if (pStatus.uses_fallback || pStatus.is_stale) {
+      const adv = _makeSafeEl("div", "finops-advisory-banner");
+      if (pStatus.uses_fallback) {
+        adv.appendChild(
+          _makeSafeEl(
+            "div",
+            "",
+            t("finops.pricing_advisory_fallback", { date: String(pStatus.effective_date || "2026-12-08") })
+          )
+        );
+      }
+      if (pStatus.is_stale) {
+        adv.appendChild(
+          _makeSafeEl(
+            "div",
+            "",
+            t("finops.pricing_advisory_stale", {
+              days: Number(pStatus.stale_after_days || 90),
+              date: String(pStatus.effective_date || ""),
+            })
+          )
+        );
+      }
+      hostEl.appendChild(adv);
+    }
+
+    const sum = lb.summary || {};
+    const kpiGrid = _makeSafeEl("div", "finops-kpi-grid");
+    [
+      { label: t("finops.kpi_verified_cards"), val: String(Number(sum.total_verified_cards || 0)) },
+      { label: t("finops.kpi_verified_cost"), val: formatFinopsUsd(sum.verified_cost_usd || 0) },
+      { label: t("finops.kpi_rework_cost"), val: formatFinopsUsd(sum.rework_cost_usd || 0) },
+      { label: t("finops.kpi_unattributed_cost"), val: formatFinopsUsd(sum.unattributed_cost_usd || 0) },
+      { label: t("finops.kpi_first_pass"), val: formatFinopsRate(sum.first_pass_verify_rate) },
+      { label: t("finops.kpi_retry_loop"), val: formatFinopsRate(sum.retry_loop_rate) },
+      { label: t("finops.kpi_median_cycle"), val: formatFinopsDuration(sum.median_cycle_seconds) },
+    ].forEach((k) => {
+      const card = _makeSafeEl("div", "kpi-card");
+      card.appendChild(_makeSafeEl("div", "kpi-label", k.label));
+      card.appendChild(_makeSafeEl("div", "kpi-value", k.val));
+      kpiGrid.appendChild(card);
+    });
+    hostEl.appendChild(kpiGrid);
+
+    const rows = Array.isArray(lb.rows) ? lb.rows : [];
+    const mainPanel = _makeSafeEl("div", "panel");
+    if (!rows.length) {
+      const emptyBox = _makeSafeEl("div", "finops-empty-card");
+      emptyBox.appendChild(_makeSafeEl("h3", "section-heading", t("finops.empty_title")));
+      emptyBox.appendChild(_makeSafeEl("p", "replay-modal-desc", t("finops.empty_body")));
+      const cliEx = _makeSafeEl(
+        "pre",
+        "finops-cli-snippet",
+        "python3 eos/epic.py usage record --tool claude --model claude-sonnet-4-5 --tokens 12000 --cost-usd 0.08 --card EPIC_001/S1-01\npython3 eos/epic.py usage ingest --tool all"
+      );
+      cliEx.setAttribute("dir", "ltr");
+      emptyBox.appendChild(cliEx);
+      mainPanel.appendChild(emptyBox);
+    } else {
+      const wrap = _makeSafeEl("div", "finops-table-wrap");
+      const table = _makeSafeEl("table", "data-table");
+      const thead = document.createElement("thead");
+      const htr = document.createElement("tr");
+      [
+        t("finops.col_model_tool"),
+        t("finops.col_verified_cards"),
+        t("finops.col_cost_per_card"),
+        t("finops.col_cost_breakdown"),
+        t("finops.col_first_pass"),
+        t("finops.col_retry_loop"),
+        t("finops.col_median_cycle"),
+        t("finops.col_source"),
+      ].forEach((lbl) => htr.appendChild(_makeSafeEl("th", "", lbl)));
+      thead.appendChild(htr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      rows.forEach((r) => {
+        const tr = document.createElement("tr");
+
+        const tdModel = document.createElement("td");
+        const modelCell = _makeSafeEl("div", "finops-model-cell");
+        const modelName = _makeSafeEl("span", "finops-model-name", `${String(r.tool || "")} / ${String(r.model || "")}`);
+        modelName.setAttribute("dir", "ltr");
+        modelCell.appendChild(modelName);
+        if (r.model_family) {
+          modelCell.appendChild(_makeSafeEl("span", "list-row-meta", String(r.model_family)));
+        }
+        tdModel.appendChild(modelCell);
+        tr.appendChild(tdModel);
+
+        const tdVer = document.createElement("td");
+        tdVer.appendChild(document.createTextNode(String(Number(r.verified_cards || 0))));
+        if (r.sample_size_warning) {
+          tdVer.appendChild(document.createTextNode(" "));
+          tdVer.appendChild(_makeSafeEl("span", "pill pill-held", t("finops.low_sample_badge", { count: Number(r.verified_cards || 0) })));
+        }
+        tr.appendChild(tdVer);
+
+        const tdCpvc = document.createElement("td");
+        tdCpvc.appendChild(_makeSafeEl("strong", "", formatFinopsUsd(r.cost_per_verified_card_usd)));
+        tr.appendChild(tdCpvc);
+
+        const tdBreak = document.createElement("td");
+        tdBreak.textContent = `${formatFinopsUsd(r.verified_cost_usd)} / ${formatFinopsUsd(r.rework_cost_usd)} / ${formatFinopsUsd(r.unattributed_cost_usd)}`;
+        tr.appendChild(tdBreak);
+
+        tr.appendChild(_makeSafeEl("td", "", formatFinopsRate(r.first_pass_verify_rate)));
+        tr.appendChild(_makeSafeEl("td", "", formatFinopsRate(r.retry_loop_rate)));
+        tr.appendChild(_makeSafeEl("td", "", formatFinopsDuration(r.median_cycle_seconds)));
+
+        const tdSrc = document.createElement("td");
+        const primarySrc = (r.cost_source_summary && r.cost_source_summary.primary) || "unattributed";
+        const srcInfo = formatFinopsSourceBadge(primarySrc);
+        tdSrc.appendChild(_makeSafeEl("span", `pill ${srcInfo.cls}`, srcInfo.label));
+        tr.appendChild(tdSrc);
+
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      mainPanel.appendChild(wrap);
+    }
+    hostEl.appendChild(mainPanel);
+
+    const stages = Array.isArray(lb.by_stage) ? lb.by_stage : [];
+    if (stages.length) {
+      const stagePanel = _makeSafeEl("div", "panel");
+      stagePanel.style.marginBlockStart = "16px";
+      stagePanel.appendChild(_makeSafeEl("h3", "section-heading", t("finops.stage_heading")));
+      const sWrap = _makeSafeEl("div", "finops-table-wrap");
+      const sTable = _makeSafeEl("table", "data-table");
+      const sHead = document.createElement("thead");
+      const sHtr = document.createElement("tr");
+      [
+        t("finops.col_stage"),
+        t("finops.col_verified_cards"),
+        t("finops.kpi_verified_cost"),
+        t("finops.kpi_rework_cost"),
+        t("finops.col_first_pass"),
+        t("finops.col_median_cycle"),
+      ].forEach((lbl) => sHtr.appendChild(_makeSafeEl("th", "", lbl)));
+      sHead.appendChild(sHtr);
+      sTable.appendChild(sHead);
+      const sBody = document.createElement("tbody");
+      stages.forEach((st) => {
+        const str = document.createElement("tr");
+        str.appendChild(_makeSafeEl("td", "", String(st.stage || "")));
+        str.appendChild(_makeSafeEl("td", "", String(Number(st.verified_cards || 0))));
+        str.appendChild(_makeSafeEl("td", "", formatFinopsUsd(st.verified_cost_usd || 0)));
+        str.appendChild(_makeSafeEl("td", "", formatFinopsUsd(st.rework_cost_usd || 0)));
+        str.appendChild(_makeSafeEl("td", "", formatFinopsRate(st.first_pass_verify_rate)));
+        str.appendChild(_makeSafeEl("td", "", formatFinopsDuration(st.median_cycle_seconds)));
+        sBody.appendChild(str);
+      });
+      sTable.appendChild(sBody);
+      sWrap.appendChild(sTable);
+      stagePanel.appendChild(sWrap);
+      hostEl.appendChild(stagePanel);
+    }
+
+    if (options.shareCardMarkdown) {
+      const sharePanel = _makeSafeEl("div", "panel");
+      sharePanel.style.marginBlockStart = "16px";
+      sharePanel.appendChild(_makeSafeEl("h3", "section-heading", t("finops.share_preview_title")));
+      const pre = _makeSafeEl("pre", "finops-share-preview", String(options.shareCardMarkdown));
+      pre.setAttribute("dir", "ltr");
+      sharePanel.appendChild(pre);
+      hostEl.appendChild(sharePanel);
+    }
+  }
+
+  function renderFinops(opts) {
+    const el = _HAS_DOCUMENT ? document.getElementById("panel-finops") : null;
+    if (!el) return;
+    const options = opts && typeof opts === "object" ? opts : {};
+    const activeRepo = getActiveRepoId();
+    const epicFilter = state.finopsEpicFilter && state.finopsEpicFilter !== "all" ? state.finopsEpicFilter : "";
+    const cacheKey = `${activeRepo}|${epicFilter}`;
+    if (RUNTIME.finops_leaderboard_api && !options.skipFetch && state.finopsRepo !== cacheKey && !state.finopsLoading && !state.finopsError) {
+      fetchFinopsLeaderboard(false);
+    }
+    renderFinopsLeaderboardDom(el, state.finopsData, {
+      loading: state.finopsLoading,
+      error: state.finopsError,
+      epicFilter: state.finopsEpicFilter || "all",
+      shareCardMarkdown: state.finopsShareCardMarkdown,
+      onEpicChange: (nextEpic) => {
+        state.finopsEpicFilter = nextEpic || "all";
+        state.finopsRepo = null;
+        fetchFinopsLeaderboard(true);
+      },
+      onRefresh: () => fetchFinopsLeaderboard(true),
+      onCopyShare: () => copyFinopsShareCard(),
+    });
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       resolveTrustTier,
@@ -16902,6 +17962,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderGithubBridgeModuleBody,
       buildReplayDownloadUrl,
       openReplayModal,
+      formatWorktreeProviderLabel,
+      formatWorktreeMergeStatus,
+      renderWorktreeHealthDom,
+      renderCardAttemptsDom,
+      openRewindCardModal,
+      formatFinopsUsd,
+      formatFinopsRate,
+      formatFinopsDuration,
+      renderFinopsLeaderboardDom,
+      renderFinops,
       __EOS_I18N_API__,
       __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {

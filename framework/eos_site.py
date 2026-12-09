@@ -44,6 +44,18 @@ import eos_privacy
 import eos_proof
 import eos_replay
 try:
+    import eos_finops
+except ImportError:  # pragma: no cover
+    eos_finops = None  # type: ignore[assignment]
+try:
+    import eos_rewind
+except ImportError:  # pragma: no cover
+    eos_rewind = None  # type: ignore[assignment]
+try:
+    import eos_worktree
+except ImportError:  # pragma: no cover
+    eos_worktree = None  # type: ignore[assignment]
+try:
     import eos_blueprints
 except ImportError:  # pragma: no cover
     eos_blueprints = None  # type: ignore[assignment]
@@ -537,7 +549,12 @@ def render_site_html(
         "card_edit_api": f"{prefix}/card/edit" if is_write else None,
         "card_comment_api": f"{prefix}/card/comment" if is_write else None,
         "card_reclaim_api": f"{prefix}/card/reclaim" if is_write else None,
+        "card_attempts_api": f"{prefix}/card/attempts" if is_live else None,
+        "card_rewind_api": f"{prefix}/card/rewind" if is_write else None,
         "dirty_diff_api": f"{prefix}/card/dirty-diff" if is_live else None,
+        "worktrees_api": f"{prefix}/worktrees" if is_live else None,
+        "worktrees_gc_api": f"{prefix}/worktrees/gc" if is_write else None,
+        "finops_leaderboard_api": f"{prefix}/finops/leaderboard" if is_live else None,
         "privacy_streams_api": f"{prefix}/privacy/streams" if is_live else None,
         "card_move_private_api": f"{prefix}/card/move-to-private" if is_write else None,
         "replay_download_api": f"{prefix}/replay/download" if is_live else None,
@@ -2443,6 +2460,30 @@ class _RepoContext:
                 except Exception:
                     pass
             enriched["usage_24h"] = usage_24h
+        if "finops_summary" not in enriched and eos_finops is not None:
+            try:
+                lb = eos_finops.compute_finops_leaderboard(
+                    self.repo_root,
+                    include_private=not self.exclude_private,
+                )
+                lb_sum = lb.get("summary") if isinstance(lb, dict) else {}
+                p_st = lb.get("pricing_status") if isinstance(lb, dict) else {}
+                enriched["finops_summary"] = {
+                    "total_verified_cards": int((lb_sum or {}).get("total_verified_cards") or 0),
+                    "verified_cost_usd": float((lb_sum or {}).get("verified_cost_usd") or 0.0),
+                    "rework_cost_usd": float((lb_sum or {}).get("rework_cost_usd") or 0.0),
+                    "unattributed_cost_usd": float((lb_sum or {}).get("unattributed_cost_usd") or 0.0),
+                    "total_cost_usd": float((lb_sum or {}).get("total_cost_usd") or 0.0),
+                    "total_tokens": int((lb_sum or {}).get("total_tokens") or 0),
+                    "first_pass_verify_rate": (lb_sum or {}).get("first_pass_verify_rate"),
+                    "retry_loop_rate": (lb_sum or {}).get("retry_loop_rate"),
+                    "median_cycle_seconds": (lb_sum or {}).get("median_cycle_seconds"),
+                    "pricing_cost_source": str((p_st or {}).get("cost_source") or "estimated_fallback"),
+                    "pricing_is_stale": bool((p_st or {}).get("is_stale", False)),
+                    "row_count": len(lb.get("rows") or []) if isinstance(lb, dict) else 0,
+                }
+            except Exception:  # noqa: BLE001
+                pass
         return enriched
 
     def collect_enriched_board(self) -> dict[str, Any]:
@@ -2869,6 +2910,427 @@ def create_live_server(
             templates_out.append(item)
         blueprints_out = eos_blueprints.list_blueprints(repo_root=ctx.repo_root)
         return {"ok": True, "templates": templates_out, "blueprints": blueprints_out}
+
+    def _card_access_forbidden_reason(
+        target_ctx: _RepoContext,
+        epic_id: str,
+        card_id: str,
+    ) -> str | None:
+        if not target_ctx.exclude_private:
+            return None
+        try:
+            ep_obj = eos_control._resolve_epic_including_private(
+                target_ctx.repo_root, epic_id, epic_mod
+            )
+            ep_res = ep_obj.root.resolve()
+            if eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep_res) or eos_control._is_private_epic_dir(target_ctx.repo_root, ep_res):
+                return "Access to private stream card refused."
+            scfg = eos_config.load_streams_config(
+                base_config_path=target_ctx.config_path,
+                extra_config_path=target_ctx.extra_streams_path,
+                repo_root=target_ctx.repo_root,
+            )
+            all_priv_streams = list(scfg.get("streams") or []) + list(
+                eos_privacy.list_private_streams(target_ctx.repo_root)
+            )
+            for st_entry in all_priv_streams:
+                if not isinstance(st_entry, dict) or not st_entry.get("private"):
+                    continue
+                cand_paths: list[str] = []
+                if st_entry.get("path"):
+                    cand_paths.append(str(st_entry["path"]))
+                if isinstance(st_entry.get("paths"), list):
+                    cand_paths.extend(str(x) for x in st_entry["paths"] if str(x or "").strip())
+                if st_entry.get("epic_dir"):
+                    cand_paths.append(str(st_entry["epic_dir"]))
+                for raw_sp in cand_paths:
+                    raw_sp = raw_sp.strip()
+                    if not raw_sp:
+                        continue
+                    priv_p = Path(raw_sp).expanduser()
+                    if not priv_p.is_absolute():
+                        priv_p = target_ctx.repo_root / priv_p
+                    try:
+                        priv_res = priv_p.resolve()
+                    except OSError:
+                        continue
+                    if ep_res == priv_res or ep_res.is_relative_to(priv_res):
+                        return "Access to private stream card refused."
+            if "/" not in card_id and "\\" not in card_id and ".." not in card_id:
+                card_file = (ep_obj.work / f"{card_id}.md").resolve()
+                if card_file.is_relative_to(ep_obj.work.resolve()) and _is_private_visibility_card_file(card_file):
+                    return "Access to private card refused."
+        except eos_control.ControlError:
+            pass
+        return None
+
+    def _collect_worktree_bindings(
+        target_ctx: _RepoContext,
+    ) -> dict[str, Any]:
+        pub_snap = target_ctx.get_snapshot(force=False, lite=True)
+        pub_items = [it for it in (pub_snap.get("items") or []) if isinstance(it, dict) and it.get("item_kind") == "card"]
+        public_cards_by_uid: dict[str, dict[str, Any]] = {}
+        public_cards_by_id: dict[str, list[dict[str, Any]]] = {}
+        cards_by_wt: dict[str, dict[str, Any]] = {}
+        cards_by_branch: dict[str, dict[str, Any]] = {}
+        all_card_statuses: dict[str, str] = {}
+        all_card_worktrees: dict[str, str] = {}
+        private_wt_paths: set[str] = set()
+        private_branches: set[str] = set()
+        private_card_ids: set[str] = set()
+
+        def _scan_items(items_list: list[dict[str, Any]], *, is_public: bool) -> None:
+            for it in items_list:
+                uid = str(it.get("uid") or "").strip()
+                cid = str(it.get("id") or "").strip()
+                eid = str(it.get("epic_id") or "").strip()
+                status = str(it.get("status") or "").strip().lower()
+                if uid:
+                    all_card_statuses[uid] = status
+                if cid and cid not in all_card_statuses:
+                    all_card_statuses[cid] = status
+                wt_raw = ""
+                br_raw = ""
+                p_str = str(it.get("path") or "").strip()
+                if p_str:
+                    p_obj = Path(p_str)
+                    if p_obj.is_file():
+                        try:
+                            c_obj = epic_mod.parse_card(p_obj)
+                            wt_raw = str(c_obj.opt("worktree") or "").strip()
+                            br_raw = str(c_obj.opt("branch") or "").strip()
+                        except Exception:  # noqa: BLE001
+                            pass
+                if wt_raw:
+                    try:
+                        wt_norm = str(Path(wt_raw).expanduser().resolve())
+                    except OSError:
+                        wt_norm = wt_raw
+                    if uid:
+                        all_card_worktrees[uid] = wt_norm
+                else:
+                    wt_norm = ""
+                if not is_public:
+                    if wt_norm:
+                        private_wt_paths.add(wt_norm)
+                    if br_raw:
+                        private_branches.add(br_raw)
+                    if cid:
+                        private_card_ids.add(cid)
+                    if uid:
+                        private_card_ids.add(uid)
+                if is_public:
+                    info = {
+                        "uid": uid,
+                        "epic_id": eid,
+                        "id": cid,
+                        "title": str(it.get("title") or cid),
+                        "status": status,
+                        "claimed": bool(it.get("claimed", False)),
+                        "claimed_by": str(it.get("claimed_by") or ""),
+                    }
+                    if uid:
+                        public_cards_by_uid[uid] = info
+                    if cid:
+                        public_cards_by_id.setdefault(cid, []).append(info)
+                    if wt_norm and wt_norm not in cards_by_wt:
+                        cards_by_wt[wt_norm] = info
+                    if br_raw and br_raw not in cards_by_branch:
+                        cards_by_branch[br_raw] = info
+
+        _scan_items(pub_items, is_public=True)
+        if target_ctx.exclude_private:
+            try:
+                full_snap = streams.collect_repo_snapshot(
+                    target_ctx.repo_root,
+                    config_path=target_ctx.config_path,
+                    extra_streams_path=target_ctx.extra_streams_path,
+                    exclude_private=False,
+                    epic_mod=epic_mod,
+                    lite=True,
+                )
+                priv_items = [
+                    it for it in (full_snap.get("items") or [])
+                    if isinstance(it, dict) and it.get("item_kind") == "card" and str(it.get("uid") or "") not in public_cards_by_uid
+                ]
+                _scan_items(priv_items, is_public=False)
+            except Exception:  # noqa: BLE001
+                pass
+
+        active_presence_wts: list[str] = []
+        try:
+            for prow in eos_board.list_presence(target_ctx.repo_root, include_inactive=False):
+                if not isinstance(prow, dict):
+                    continue
+                p_wt = str(prow.get("worktree") or "").strip()
+                if p_wt:
+                    active_presence_wts.append(p_wt)
+                p_ep = str(prow.get("epic") or "").strip()
+                p_cid = str(prow.get("card") or "").strip()
+                if p_wt and p_cid:
+                    p_uid = f"{p_ep}/{p_cid}" if p_ep else p_cid
+                    if p_uid in public_cards_by_uid:
+                        try:
+                            norm_pwt = str(Path(p_wt).expanduser().resolve())
+                        except OSError:
+                            norm_pwt = p_wt
+                        cards_by_wt.setdefault(norm_pwt, public_cards_by_uid[p_uid])
+        except Exception:  # noqa: BLE001
+            pass
+
+        return {
+            "public_cards_by_uid": public_cards_by_uid,
+            "public_cards_by_id": public_cards_by_id,
+            "cards_by_wt": cards_by_wt,
+            "cards_by_branch": cards_by_branch,
+            "all_card_statuses": all_card_statuses,
+            "all_card_worktrees": all_card_worktrees,
+            "active_presence_wts": active_presence_wts,
+            "private_wt_paths": private_wt_paths,
+            "private_branches": private_branches,
+            "private_card_ids": private_card_ids,
+        }
+
+    def _sanitize_attempt_record(rec: dict[str, Any]) -> dict[str, Any]:
+        def _clean_str(val: Any, limit: int | None = None) -> str:
+            txt = str(val or "").strip()
+            if not txt:
+                return ""
+            if eos_rewind is not None:
+                txt = eos_rewind.strip_host_paths(txt)
+                txt, _ = eos_rewind.redact_secret_text(txt)
+            txt = re.sub(r"\.eos-local/[^\s)'\"]+", "[local-archive]", txt)
+            if limit is not None and len(txt) > limit:
+                txt = txt[: limit - 1] + "…"
+            return txt
+
+        raw_ds = rec.get("diffstat") if isinstance(rec.get("diffstat"), dict) else {}
+        diffstat = {
+            "files_changed": int(raw_ds.get("files_changed") or 0),
+            "insertions": int(raw_ds.get("insertions") or 0),
+            "deletions": int(raw_ds.get("deletions") or 0),
+            "untracked_files": int(raw_ds.get("untracked_files") or 0),
+            "one_line": _clean_str(raw_ds.get("one_line") or "", limit=120),
+        }
+        files_out: list[str] = []
+        raw_files = rec.get("files_touched") if isinstance(rec.get("files_touched"), list) else []
+        for f_item in raw_files[:10]:
+            f_str = _clean_str(f_item, limit=180)
+            if f_str and ".eos-local" not in f_str and "[local-archive]" not in f_str:
+                files_out.append(f_str)
+        rli = rec.get("retry_loop_info") if isinstance(rec.get("retry_loop_info"), dict) else {}
+        return {
+            "claim_epoch": int(rec.get("claim_epoch") or 0),
+            "ts": str(rec.get("ts") or rec.get("archived_at") or ""),
+            "branch": _clean_str(rec.get("branch") or "", limit=160),
+            "base_ref": _clean_str(rec.get("base_ref") or rec.get("pre_claim_ref") or "", limit=120),
+            "failure_category": str(rec.get("failure_category") or "manual_rewind"),
+            "reason": _clean_str(rec.get("reason") or "", limit=280),
+            "diffstat": diffstat,
+            "files_touched": files_out,
+            "negative_memory": _clean_str(rec.get("negative_memory") or "", limit=600),
+            "retry_loop_detected": bool(rli.get("detected", False) or rli.get("retry_loop_detected", False)),
+        }
+
+    def _validate_safe_git_ref(ref_val: str | None) -> str | None:
+        if ref_val is None:
+            return None
+        s = str(ref_val).strip()
+        if not s:
+            return None
+        if s.startswith("-") or ".." in s or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in s):
+            raise ValueError("Invalid target_branch reference")
+        return s
+
+    def _collect_worktrees_payload(
+        target_ctx: _RepoContext,
+        *,
+        target_branch: str | None = None,
+    ) -> dict[str, Any]:
+        if eos_worktree is None:
+            return {
+                "ok": True,
+                "worktrees": [],
+                "summary": {"total": 0, "linked": 0, "dirty": 0, "unmerged": 0, "split_brain": 0, "gc_eligible": 0},
+                "target_branch": target_branch or "",
+                "writable": target_ctx.writable,
+            }
+        bindings = _collect_worktree_bindings(target_ctx)
+        raw_wts = eos_worktree.discover_worktrees(target_ctx.repo_root, target_branch=target_branch)
+        gc_preview = eos_worktree.gc_worktrees(
+            target_ctx.repo_root,
+            card_statuses=bindings["all_card_statuses"],
+            active_presence_worktrees=bindings["active_presence_wts"],
+            target_branch=target_branch,
+            confirm=False,
+            card_worktrees=bindings["all_card_worktrees"],
+        )
+        eligible_paths = {str(e.get("path") or "") for e in (gc_preview.get("eligible") or []) if isinstance(e, dict)}
+        skip_reasons = {
+            str(s.get("path") or ""): str(s.get("reason") or "")
+            for s in (gc_preview.get("skipped") or [])
+            if isinstance(s, dict)
+        }
+
+        out_wts: list[dict[str, Any]] = []
+        linked_cnt = 0
+        dirty_cnt = 0
+        unmerged_cnt = 0
+        split_brain_cnt = 0
+        gc_eligible_cnt = 0
+        eff_target_branch = target_branch or ""
+
+        for wt in raw_wts:
+            if not isinstance(wt, dict):
+                continue
+            wt_path = str(wt.get("path") or "")
+            is_primary = bool(wt.get("is_primary"))
+            is_linked = bool(wt.get("is_linked"))
+            is_bare = bool(wt.get("bare"))
+            is_dirty = bool(wt.get("is_dirty"))
+            is_prunable = bool(wt.get("prunable"))
+            split_brain = bool(wt.get("split_brain_eos_diff"))
+            if wt.get("target_branch") and not eff_target_branch:
+                eff_target_branch = str(wt["target_branch"])
+
+            if is_primary or is_bare:
+                merge_res = {"merged": True, "method": "primary" if is_primary else "bare"}
+                merge_status = "primary" if is_primary else "bare"
+            elif is_prunable and not wt.get("exists"):
+                merge_res = {"merged": True, "method": "prunable"}
+                merge_status = "prunable"
+            else:
+                merge_res = eos_worktree.verify_branch_merged(
+                    target_ctx.repo_root,
+                    wt_path,
+                    branch=wt.get("branch"),
+                    head_sha=wt.get("head_sha"),
+                    target_branch=target_branch,
+                )
+                if is_dirty:
+                    merge_status = "dirty"
+                elif merge_res.get("merged"):
+                    merge_status = "clean_merged"
+                else:
+                    merge_status = "unmerged"
+
+            if is_linked:
+                linked_cnt += 1
+                if is_dirty:
+                    dirty_cnt += 1
+                elif not merge_res.get("merged"):
+                    unmerged_cnt += 1
+                if split_brain:
+                    split_brain_cnt += 1
+
+            gc_ok = wt_path in eligible_paths
+            if gc_ok:
+                gc_eligible_cnt += 1
+
+            bound_card = bindings["cards_by_wt"].get(wt_path)
+            if bound_card is None and wt.get("branch"):
+                br_str = str(wt["branch"])
+                bound_card = bindings["cards_by_branch"].get(br_str)
+                if bound_card is None and "/" in br_str:
+                    parts = [p for p in br_str.split("/") if p]
+                    if len(parts) >= 2:
+                        cand_uid = f"{parts[-2]}/{parts[-1]}"
+                        bound_card = bindings["public_cards_by_uid"].get(cand_uid)
+                    if bound_card is None:
+                        cands = bindings["public_cards_by_id"].get(parts[-1]) or []
+                        if len(cands) == 1:
+                            bound_card = cands[0]
+
+            try:
+                wt_p = Path(wt_path)
+                display_path = (
+                    "."
+                    if wt_p == target_ctx.repo_root
+                    else (
+                        str(wt_p.relative_to(target_ctx.repo_root))
+                        if wt_p.is_relative_to(target_ctx.repo_root)
+                        else wt_p.name
+                    )
+                )
+            except Exception:  # noqa: BLE001
+                display_path = Path(wt_path).name or wt_path
+
+            head_sha = str(wt.get("head_sha") or "")
+            raw_branch = str(wt.get("branch") or "")
+            is_private_wt = bool(
+                target_ctx.exclude_private
+                and (
+                    wt_path in bindings["private_wt_paths"]
+                    or (raw_branch and raw_branch in bindings["private_branches"])
+                    or any(
+                        priv_cid and (priv_cid in raw_branch or priv_cid in display_path)
+                        for priv_cid in bindings["private_card_ids"]
+                    )
+                )
+            )
+            dirty_eos_out = (
+                []
+                if target_ctx.exclude_private
+                else [str(x) for x in (wt.get("dirty_eos_files") or [])[:15]]
+            )
+            skip_reason_out = "" if gc_ok else skip_reasons.get(wt_path, "")
+            if is_private_wt:
+                wt_path_out = "[private-worktree]"
+                display_path_out = "[private-worktree]"
+                branch_out = "[private-branch]"
+                bound_card_out = None
+                lock_reason_out = ""
+                if skip_reason_out:
+                    skip_reason_out = skip_reason_out.split(":", 1)[0]
+            else:
+                wt_path_out = wt_path
+                display_path_out = display_path
+                branch_out = raw_branch
+                bound_card_out = bound_card
+                lock_reason_out = str(wt.get("lock_reason") or "")
+            out_wts.append({
+                "path": wt_path_out,
+                "display_path": display_path_out,
+                "exists": bool(wt.get("exists", True)),
+                "is_primary": is_primary,
+                "is_linked": is_linked,
+                "provider": str(wt.get("provider") or "manual"),
+                "branch": branch_out,
+                "head_sha": head_sha,
+                "head_short": head_sha[:10] if head_sha else "",
+                "detached": bool(wt.get("detached", False)),
+                "locked": bool(wt.get("locked", False)),
+                "lock_reason": lock_reason_out,
+                "prunable": is_prunable,
+                "dirty_files": int(wt.get("dirty_files") or 0),
+                "is_dirty": is_dirty,
+                "ahead_commits": int(wt.get("ahead_commits") or 0),
+                "target_branch": str(wt.get("target_branch") or eff_target_branch),
+                "split_brain_eos_diff": split_brain,
+                "dirty_eos_files": dirty_eos_out,
+                "active_git_op": wt.get("active_git_op"),
+                "merge_status": merge_status,
+                "merge_method": str(merge_res.get("method") or ""),
+                "merged": bool(merge_res.get("merged", False)),
+                "gc_eligible": gc_ok,
+                "gc_skip_reason": skip_reason_out,
+                "bound_card": bound_card_out,
+            })
+
+        return {
+            "ok": True,
+            "worktrees": out_wts,
+            "summary": {
+                "total": len(out_wts),
+                "linked": linked_cnt,
+                "dirty": dirty_cnt,
+                "unmerged": unmerged_cnt,
+                "split_brain": split_brain_cnt,
+                "gc_eligible": gc_eligible_cnt,
+            },
+            "target_branch": eff_target_branch,
+            "writable": target_ctx.writable,
+        }
 
     class _Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # pragma: no cover
@@ -3642,66 +4104,14 @@ def create_live_server(
                         head_only=head_only,
                     )
                     return
-                if target_ctx.exclude_private:
-                    try:
-                        ep_obj = eos_control._resolve_epic_including_private(
-                            target_ctx.repo_root, epic_id, epic_mod
-                        )
-                        ep_res = ep_obj.root.resolve()
-                        if eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep_res) or eos_control._is_private_epic_dir(target_ctx.repo_root, ep_res):
-                            self._send_json(
-                                403,
-                                {"error": "forbidden_path", "message": "Access to private stream card diff refused."},
-                                head_only=head_only,
-                            )
-                            return
-                        scfg = eos_config.load_streams_config(
-                            base_config_path=target_ctx.config_path,
-                            extra_config_path=target_ctx.extra_streams_path,
-                            repo_root=target_ctx.repo_root,
-                        )
-                        all_priv_streams = list(scfg.get("streams") or []) + list(
-                            eos_privacy.list_private_streams(target_ctx.repo_root)
-                        )
-                        for st_entry in all_priv_streams:
-                            if not isinstance(st_entry, dict) or not st_entry.get("private"):
-                                continue
-                            cand_paths: list[str] = []
-                            if st_entry.get("path"):
-                                cand_paths.append(str(st_entry["path"]))
-                            if isinstance(st_entry.get("paths"), list):
-                                cand_paths.extend(str(x) for x in st_entry["paths"] if str(x or "").strip())
-                            if st_entry.get("epic_dir"):
-                                cand_paths.append(str(st_entry["epic_dir"]))
-                            for raw_sp in cand_paths:
-                                raw_sp = raw_sp.strip()
-                                if not raw_sp:
-                                    continue
-                                priv_p = Path(raw_sp).expanduser()
-                                if not priv_p.is_absolute():
-                                    priv_p = target_ctx.repo_root / priv_p
-                                try:
-                                    priv_res = priv_p.resolve()
-                                except OSError:
-                                    continue
-                                if ep_res == priv_res or ep_res.is_relative_to(priv_res):
-                                    self._send_json(
-                                        403,
-                                        {"error": "forbidden_path", "message": "Access to private stream card diff refused."},
-                                        head_only=head_only,
-                                    )
-                                    return
-                        if "/" not in card_id and "\\" not in card_id and ".." not in card_id:
-                            card_file = (ep_obj.work / f"{card_id}.md").resolve()
-                            if card_file.is_relative_to(ep_obj.work.resolve()) and _is_private_visibility_card_file(card_file):
-                                self._send_json(
-                                    403,
-                                    {"error": "forbidden_path", "message": "Access to private card diff refused."},
-                                    head_only=head_only,
-                                )
-                                return
-                    except eos_control.ControlError:
-                        pass
+                priv_reason = _card_access_forbidden_reason(target_ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(
+                        403,
+                        {"error": "forbidden_path", "message": priv_reason},
+                        head_only=head_only,
+                    )
+                    return
                 snap = target_ctx.get_snapshot(force=False, lite=True)
                 try:
                     payload = eos_control.get_card_dirty_diff(
@@ -3779,6 +4189,131 @@ def create_live_server(
                     head_only=head_only,
                     content_disposition=disp,
                 )
+                return
+            if route_path == "/api/worktrees":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                try:
+                    t_branch = _validate_safe_git_ref((qs.get("target_branch") or [""])[0])
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_target_branch", "message": str(exc)}, head_only=head_only)
+                    return
+                payload = _collect_worktrees_payload(target_ctx, target_branch=t_branch)
+                self._send_json(200, payload, head_only=head_only)
+                return
+            if route_path == "/api/card/attempts":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                epic_id = (qs.get("epic") or qs.get("epic_id") or [""])[0].strip()
+                card_id = (qs.get("card") or qs.get("card_id") or [""])[0].strip()
+                if not epic_id or not card_id:
+                    self._send_json(
+                        400,
+                        {"error": "missing_card_selector", "message": "Provide ?epic=<EPIC>&card=<ID>."},
+                        head_only=head_only,
+                    )
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in epic_id for ch in ("/", "\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_card_selector", "message": "Invalid epic or card selector."}, head_only=head_only)
+                    return
+                priv_reason = _card_access_forbidden_reason(target_ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason}, head_only=head_only)
+                    return
+                if eos_rewind is None:
+                    self._send_json(503, {"error": "rewind_module_unavailable"}, head_only=head_only)
+                    return
+                try:
+                    ep_obj = (
+                        eos_control._resolve_epic(target_ctx.repo_root, epic_id, epic_mod)
+                        if target_ctx.exclude_private
+                        else eos_control._resolve_epic_including_private(target_ctx.repo_root, epic_id, epic_mod)
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra}, head_only=head_only)
+                    return
+                raw_attempts = eos_rewind.load_card_attempts(
+                    target_ctx.repo_root,
+                    ep_obj.name,
+                    card_id,
+                    include_patch=False,
+                )
+                sanitized_attempts = [_sanitize_attempt_record(rec) for rec in raw_attempts if isinstance(rec, dict)]
+                has_pre_ref = False
+                if eos_worktree is not None and eos_worktree.resolve_git_common_dir(target_ctx.repo_root) is not None:
+                    has_pre_ref = bool(eos_rewind.resolve_pre_claim_ref(target_ctx.repo_root, ep_obj.name, card_id))
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "epic_id": ep_obj.name,
+                        "card_id": card_id,
+                        "attempts": sanitized_attempts,
+                        "count": len(sanitized_attempts),
+                        "has_pre_claim_ref": has_pre_ref,
+                    },
+                    head_only=head_only,
+                )
+                return
+            if route_path == "/api/finops/leaderboard":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if eos_finops is None:
+                    self._send_json(503, {"error": "finops_module_unavailable"}, head_only=head_only)
+                    return
+                epic_param = (qs.get("epic") or qs.get("epic_id") or [""])[0].strip() or None
+                card_param = (qs.get("card") or qs.get("card_id") or [""])[0].strip() or None
+                want_share = (qs.get("share_card") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+                anonymize = (qs.get("anonymize") or ["1"])[0].strip().lower() not in ("0", "false", "no")
+                lb = eos_finops.compute_finops_leaderboard(
+                    target_ctx.repo_root,
+                    epic_filter=epic_param,
+                    card_filter=card_param,
+                    include_private=not target_ctx.exclude_private,
+                )
+                p_status = dict(lb.get("pricing_status") or {})
+                p_status.pop("pricing_path", None)
+                warnings_out = [
+                    eos_rewind.strip_host_paths(str(w)) if eos_rewind is not None else str(w)
+                    for w in (lb.get("pricing_warnings") or [])
+                ]
+                payload_out: dict[str, Any] = {
+                    "ok": True,
+                    "version": lb.get("version", 1),
+                    "generated_at": lb.get("generated_at", ""),
+                    "filters": lb.get("filters") or {},
+                    "rows": lb.get("rows") or [],
+                    "by_stage": lb.get("by_stage") or [],
+                    "summary": lb.get("summary") or {},
+                    "pricing_status": p_status,
+                    "pricing_warnings": warnings_out,
+                }
+                if want_share:
+                    payload_out["share_card_markdown"] = eos_finops.format_share_card(
+                        lb,
+                        repo_root=target_ctx.repo_root,
+                        anonymize=anonymize,
+                        include_repo_name=False,
+                    )
+                self._send_json(200, payload_out, head_only=head_only)
                 return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
@@ -5103,6 +5638,194 @@ def create_live_server(
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
                     return
                 self._send_json(200, res)
+                return
+
+            if route_path == "/api/card/rewind":
+                qs_post = urllib.parse.parse_qs(parsed.query)
+                req_repo = (qs_post.get("repo") or [""])[0].strip()
+                if req_repo and not parsed.path.startswith("/api/repos/"):
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
+                        return
+                    ctx = found_ctx
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "rewind cards")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                if body.get("allow_primary_reset"):
+                    self._send_json(
+                        400,
+                        {"error": "forbidden_parameter", "message": "allow_primary_reset is not permitted over HTTP."},
+                    )
+                    return
+                epic_id = str(body.get("epic") or body.get("epic_id") or "").strip()
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                if not epic_id or not card_id:
+                    self._send_json(400, {"error": "missing_card_selector", "message": "epic and card_id are required."})
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in epic_id for ch in ("/", "\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_card_selector", "message": "Invalid epic or card selector."})
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                if eos_rewind is None:
+                    self._send_json(503, {"error": "rewind_module_unavailable"})
+                    return
+                reason = str(body.get("reason") or "").strip() or "manual rewind via Dashboard"
+                failure_category = str(body.get("failure_category") or "manual_rewind").strip()
+                valid_cats = getattr(eos_rewind, "VALID_FAILURE_CATEGORIES", ("verify_fail", "retry_loop", "stalled_dirty", "manual_rewind"))
+                if failure_category not in valid_cats:
+                    self._send_json(
+                        400,
+                        {"error": "invalid_failure_category", "message": f"failure_category must be one of {list(valid_cats)}."},
+                    )
+                    return
+                keep_worktree = bool(body.get("keep_worktree", False))
+                raw_epoch = body.get("expected_claim_epoch")
+                expected_claim_epoch: int | None = None
+                if raw_epoch is not None and str(raw_epoch).strip() != "":
+                    try:
+                        expected_claim_epoch = int(raw_epoch)
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"error": "invalid_claim_epoch", "message": "expected_claim_epoch must be an integer."})
+                        return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+                try:
+                    ep_obj = (
+                        eos_control._resolve_epic(ctx.repo_root, epic_id, epic_mod)
+                        if ctx.exclude_private
+                        else eos_control._resolve_epic_including_private(ctx.repo_root, epic_id, epic_mod)
+                    )
+                    rewind_fn = getattr(epic_mod, "rewind_card", None)
+                    if not callable(rewind_fn):
+                        self._send_json(503, {"error": "rewind_unavailable", "message": "epic.rewind_card is unavailable."})
+                        return
+                    rw_res = rewind_fn(
+                        ep_obj,
+                        card_id,
+                        reason=reason,
+                        failure_category=failure_category,
+                        keep_worktree=keep_worktree,
+                        allow_primary_reset=False,
+                        actor=actor_handle,
+                        expected_claim_epoch=expected_claim_epoch,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except epic_mod.StaleClaimEpochError as exc:
+                    self._send_json(409, {"error": "stale_claim_epoch", "message": str(exc)})
+                    return
+                except (epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "rewind_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                diffstat_clean = eos_rewind.strip_host_paths(str(rw_res.get("diffstat") or ""))
+                diffstat_clean, _ = eos_rewind.redact_secret_text(diffstat_clean)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "epic_id": ep_obj.name,
+                        "card_id": card_id,
+                        "decision": str(rw_res.get("decision") or ""),
+                        "old_status": rw_res.get("previous_status"),
+                        "new_status": rw_res.get("new_status"),
+                        "old_epoch": rw_res.get("rewound_from_epoch"),
+                        "new_epoch": rw_res.get("claim_epoch"),
+                        "reset_performed": bool(rw_res.get("reset", False)),
+                        "diffstat": diffstat_clean,
+                        "receipt_invalidated": bool(rw_res.get("verify_receipt_invalidated", False)),
+                        "snapshot": fresh,
+                    },
+                )
+                return
+
+            if route_path == "/api/worktrees/gc":
+                qs_post = urllib.parse.parse_qs(parsed.query)
+                req_repo = (qs_post.get("repo") or [""])[0].strip()
+                if req_repo and not parsed.path.startswith("/api/repos/"):
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
+                        return
+                    ctx = found_ctx
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "garbage-collect worktrees")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                if eos_worktree is None:
+                    self._send_json(503, {"error": "worktree_module_unavailable"})
+                    return
+                confirm = body.get("confirm") is True
+                try:
+                    t_branch = _validate_safe_git_ref(body.get("target_branch"))
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_target_branch", "message": str(exc)})
+                    return
+                bindings = _collect_worktree_bindings(ctx)
+                gc_res = eos_worktree.gc_worktrees(
+                    ctx.repo_root,
+                    card_statuses=bindings["all_card_statuses"],
+                    active_presence_worktrees=bindings["active_presence_wts"],
+                    target_branch=t_branch,
+                    confirm=confirm,
+                    card_worktrees=bindings["all_card_worktrees"],
+                )
+                pub_uids = set(bindings["public_cards_by_uid"].keys()) | set(bindings["public_cards_by_id"].keys())
+
+                def _sanitize_gc_entries(entries: list[Any]) -> list[dict[str, Any]]:
+                    out_list: list[dict[str, Any]] = []
+                    for item in entries:
+                        if not isinstance(item, dict):
+                            continue
+                        rec = dict(item)
+                        if ctx.exclude_private:
+                            rec_path = str(rec.get("path") or "")
+                            rec_branch = str(rec.get("branch") or "")
+                            rec_bc = str(rec.get("bound_card") or "")
+                            is_priv_rec = (
+                                rec_path in bindings["private_wt_paths"]
+                                or (rec_branch and rec_branch in bindings["private_branches"])
+                                or (rec_bc and rec_bc not in pub_uids)
+                            )
+                            if is_priv_rec:
+                                rec["path"] = "[private-worktree]"
+                                if "branch" in rec:
+                                    rec["branch"] = "[private-branch]"
+                                if "bound_card" in rec:
+                                    rec["bound_card"] = None
+                                if rec.get("reason"):
+                                    rec["reason"] = str(rec["reason"]).split(":", 1)[0]
+                        out_list.append(rec)
+                    return out_list
+
+                if confirm and gc_res.get("removed"):
+                    ctx.invalidate_cache()
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "dry_run": not confirm,
+                        "confirm": confirm,
+                        "target_branch": t_branch,
+                        "eligible": _sanitize_gc_entries(gc_res.get("eligible") or []),
+                        "removed": _sanitize_gc_entries(gc_res.get("removed") or []),
+                        "skipped": _sanitize_gc_entries(gc_res.get("skipped") or []),
+                    },
+                )
                 return
 
             self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})

@@ -50,6 +50,18 @@ try:
     import eos_privacy
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
+try:
+    import eos_finops
+except ImportError:  # pragma: no cover
+    eos_finops = None  # type: ignore[assignment]
+try:
+    import eos_rewind
+except ImportError:  # pragma: no cover
+    eos_rewind = None  # type: ignore[assignment]
+try:
+    import eos_worktree
+except ImportError:  # pragma: no cover
+    eos_worktree = None  # type: ignore[assignment]
 from eos_version import EOS_VERSION
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -2540,6 +2552,7 @@ def _local_grounded_chat(
     *,
     writable: bool,
     board_hits: list[dict[str, Any]] | None = None,
+    repo_root: Path | str | None = None,
 ) -> dict[str, Any]:
     """Deterministic $0 grounded EOS assistant that answers questions and drafts safe action proposals."""
     msg = message.strip()
@@ -2918,11 +2931,111 @@ def _local_grounded_chat(
                 "- `eos://usage` — rolling 24h & per-card token/cost usage summary\n"
                 "- `eos://decisions` — sanitized append-only `DECISIONS.md` ledger entries\n"
                 "- `eos://proof-packets` — sanitized PR Proof readiness & verification receipts\n"
-                "- `eos://active-scope` — claimed cards, `owns_paths`, and active path reservations"
+                "- `eos://active-scope` — claimed cards, `owns_paths`, and active path reservations\n"
+                "- `eos://finops` — sanitized empirical FinOps cost-per-verified-card leaderboard"
             ),
             "proposals": [],
             "writable": writable,
         }
+
+    if any(k in low for k in (
+        "finops", "leaderboard", "cost per verified", "which model", "rework cost",
+        "eos top", "terminal control room", "usage ingest", "usage leaderboard",
+        "cheapest model", "lowest rework",
+    )):
+        lines = [f"**EOS v{EOS_VERSION} `eos top` Control Room & Empirical FinOps Leaderboard (`framework/eos_top.py`, `framework/eos_finops.py`):**"]
+        if repo_root is not None and eos_finops is not None:
+            try:
+                inc_priv = not bool((snapshot.get("meta") or {}).get("exclude_private"))
+                lb = eos_finops.compute_finops_leaderboard(repo_root, include_private=inc_priv)
+                lb_sum = lb.get("summary") or {}
+                rows = lb.get("rows") or []
+                p_st = lb.get("pricing_status") or {}
+                lines.append(
+                    f"- **Live Repo Summary:** **{lb_sum.get('total_verified_cards', 0)}** verified card(s) · "
+                    f"Verified `${float(lb_sum.get('verified_cost_usd') or 0.0):.4f}` · "
+                    f"Rework `${float(lb_sum.get('rework_cost_usd') or 0.0):.4f}` · "
+                    f"Unattributed `${float(lb_sum.get('unattributed_cost_usd') or 0.0):.4f}` · "
+                    f"Pricing source: `{p_st.get('cost_source', 'estimated_fallback')}`"
+                    + (" *(stale)*" if p_st.get("is_stale") else "")
+                )
+                if rows:
+                    for r in rows[:5]:
+                        cpvc = r.get("cost_per_verified_card_usd")
+                        cpvc_s = f"${float(cpvc):.4f}" if cpvc is not None else "n/a"
+                        fp = r.get("first_pass_verify_rate")
+                        fp_s = f"{round(float(fp) * 100)}%" if fp is not None else "n/a"
+                        lines.append(
+                            f"  - `{r.get('tool')}/{r.get('model')}`: **{r.get('verified_cards', 0)}** verified · "
+                            f"**{cpvc_s}/card** · rework `${float(r.get('rework_cost_usd') or 0.0):.4f}` · "
+                            f"1st-pass verify `{fp_s}` (`{r.get('cost_source_summary', {}).get('primary', 'estimated_fallback')}`)"
+                        )
+                else:
+                    lines.append("- **No FinOps rows yet:** Record usage via `epic.py usage record --tool claude --model claude-sonnet-4-5 --tokens 12000 --cost-usd 0.08 --card <EPIC>/<CARD>` or import local logs via `epic.py usage ingest --tool all`.")
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            lines.append("- Run `epic.py usage record` or `epic.py usage ingest --tool all` to track Verified-Done vs. Rework vs. Unattributed cost per model/tool.")
+        lines.append("- **Terminal Control Room (`eos top`):** Run `python3 eos/epic.py top` (`--once --json`, `--status-line`, `stat()`-gated zero-token TUI with `[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` Message, `[l]` Leaderboard, `[q]` Quit).")
+        lines.append("- **Dashboard & MCP:** Open the **FinOps** tab (or click **Copy Anonymized Share Card**), run `epic.py usage leaderboard --share-card`, or query MCP `eos_finops_leaderboard` / `eos://finops`.")
+        return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+
+    if any(k in low for k in ("rewind", "negative memory", "rollback card", "prior attempt")):
+        lines = [
+            f"**EOS v{EOS_VERSION} `eos rewind` & Negative Memory (`framework/eos_rewind.py`):**",
+            "- **Archive-Before-Reset:** `epic.py rewind <CARD_ID> --reason \"...\"` archives dirty patches and verify log tails to `.eos-local/attempts/<EPIC>/<CARD>/epoch_<N>.{json,patch}` (`0600`) BEFORE resetting the linked worktree to its `refs/eos/pre-claim/...` checkpoint ref (preserving pre-existing untracked files).",
+            "- **Receipt Invalidation & Rework Ledger:** Clears stale `evidence_hashes`, stamps `rewound_at_epoch`, and logs `attempt_outcome=\"rework_rewind\"` for accurate FinOps rework tracking.",
+            "- **Secret-Safe Negative Memory:** Appends a host-path-stripped, secret-redacted `## Prior Attempt Summary (Do Not Repeat)` entry for public cards (or strictly local `.eos-local/attempts/` injection for `visibility: private` cards).",
+        ]
+        if repo_root is not None and eos_rewind is not None and mentioned_card and not mentioned_card.get("private"):
+            try:
+                atts = eos_rewind.load_card_attempts(repo_root, mentioned_card["epic_id"], mentioned_card["id"], include_patch=False)
+                lines.append(f"- **Card `{mentioned_card['uid']}`:** **{len(atts)}** archived attempt(s) found locally.")
+            except Exception:  # noqa: BLE001
+                pass
+        lines.append("- **Dashboard:** Inspect **Attempts & Negative Memory** inside any Card Inspector (and trigger **Rewind Card** when `--writable`).")
+        return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
+
+    if any(k in low for k in ("signed commit", "verify-commit", "require_signed_commits")):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Opt-In Signed Commit Verification (`framework/eos_worktree.py`, `framework/eos_proof.py`):**\n"
+                "- **Default Zero Friction:** `security.require_signed_commits` and `pr_proof.require_signed_commits` default to `false`.\n"
+                "- **When Enabled (`true`):** Uses pure-stdlib `git verify-commit --raw` (GPG, SSH, and X.509 signatures) to fail closed on unsigned or invalid commits in:\n"
+                "  - `epic.py release <ID> --status done` (verifies the worktree branch/HEAD commit)\n"
+                "  - `epic.py validate --strict` (verifies commits touching `DECISIONS.md`, `EPIC.md`, and `eos_repo_config.yaml`)\n"
+                "  - `epic.py check-pr --strict --require-signed-commits` / `eos_check_pr_proof` (verifies PR commit ranges)"
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if (
+        not any(k in low for k in ("dirty diff", "dirty worktree diff", "eos_get_card_dirty_diff", "epic.py diff"))
+        and any(k in low for k in ("worktree", "split brain", "split-brain"))
+    ):
+        lines = [f"**EOS v{EOS_VERSION} Native Git Worktrees & IDE Interop (`framework/eos_worktree.py`):**"]
+        if repo_root is not None and eos_worktree is not None:
+            try:
+                wts = eos_worktree.discover_worktrees(repo_root)
+                linked = [w for w in wts if w.get("is_linked")]
+                dirty_n = sum(1 for w in linked if w.get("is_dirty"))
+                sb_n = sum(1 for w in linked if w.get("split_brain_eos_diff"))
+                provs = sorted({str(w.get("provider") or "manual") for w in linked})
+                lines.append(
+                    f"- **Live Repo Worktrees:** **{len(wts)}** total · **{len(linked)}** linked · "
+                    f"**{dirty_n}** dirty · **{sb_n}** split-brain `_eos/` alert(s)"
+                    + (f" · providers: {', '.join(f'`{p}`' for p in provs)}" if provs else "")
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        lines.extend([
+            "- **Auto-Discovery & `--git-common-dir` Routing:** Discovers sibling and external IDE worktrees (**Antigravity**, **Claude Code**, **Cursor**, **Devin**, **EOS**) via `git worktree list --porcelain -z` and routes `_eos/` state writes onto the primary checkout to prevent `split_brain_eos_diff`.",
+            "- **Lifecycle Commands:** `epic.py claim <ID> --worktree`, `epic.py worktree list|spawn|bind|check|gc` (`--dry-run` default, `--confirm` removes clean merged trees only without `--force`), and squash-merge-safe `release --status done`.",
+            "- **Dashboard & Doctor:** Inspect the **Worktree Health & IDE Interop** panel (with `Dry-Run GC Preview`) or run `epic.py doctor` (`DOC-08`) / MCP `eos_list_worktrees`.",
+        ])
+        return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
 
     _knowledge_topics = (
         "metaswarm", "file lock", "owns_paths", "reservation", "board archive", "how does eos",
@@ -3960,7 +4073,7 @@ def handle_chat_message(
         result = llm_res
         result["fallback_reason"] = ""
     else:
-        result = _local_grounded_chat(snapshot, clean, writable=writable, board_hits=board_hits)
+        result = _local_grounded_chat(snapshot, clean, writable=writable, board_hits=board_hits, repo_root=repo_root)
         result["fallback_reason"] = fallback_reason
         if archive_hits and "Found **" not in result["reply"] and not result["proposals"]:
             # Surface matching past-phase context in local mode too!
