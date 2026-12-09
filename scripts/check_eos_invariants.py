@@ -3231,6 +3231,136 @@ def check_v180_release_and_factory_ratchet(
             )
 
 
+def check_v180_verifier_r1_core_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """AST ratchets for v1.8.0 Round-1 core security & gate fixes."""
+    # 1. framework/epic.py::_dry_run_sync_email_inbox must require hmac_envelope & bind verified json.loads payload
+    epic_path = repo_root / "framework" / "epic.py"
+    if epic_path.is_file():
+        tree = _parsed_ast(epic_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        dry_fn = fn_map.get("_dry_run_sync_email_inbox")
+        if dry_fn is None:
+            errors.append("v1.8.0 verifier-r1 ratchet violation: missing _dry_run_sync_email_inbox() in framework/epic.py")
+        else:
+            if not (_has_call_name(dry_fn, "verify_cloudflare_hmac_envelope") and _has_call_name(dry_fn, "loads")):
+                errors.append(
+                    "v1.8.0 verifier-r1 ratchet violation: _dry_run_sync_email_inbox() must verify HMAC envelope "
+                    "and parse verified payload via json.loads()"
+                )
+            if not (_has_str_const(dry_fn, "email_cloudflare") and _has_str_const(dry_fn, "hmac_secret_env")):
+                errors.append(
+                    "v1.8.0 verifier-r1 ratchet violation: _dry_run_sync_email_inbox() must require hmac_envelope "
+                    "for email_cloudflare when hmac_secret_env is configured"
+                )
+
+    # 2. framework/eos_proof.py & modules/releases/releases.py strict_head=True + master_policy propagation
+    proof_path = repo_root / "framework" / "eos_proof.py"
+    if proof_path.is_file():
+        tree = _parsed_ast(proof_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        fresh_fn = fn_map.get("check_receipt_head_freshness")
+        if fresh_fn is None:
+            errors.append("v1.8.0 verifier-r1 ratchet violation: missing check_receipt_head_freshness() in framework/eos_proof.py")
+        else:
+            kw_names = {a.arg for a in fresh_fn.args.kwonlyargs + fresh_fn.args.args}
+            if "strict_head" not in kw_names or not _has_call_name(fresh_fn, "_check_strict_non_eos_head_drift"):
+                errors.append(
+                    "v1.8.0 verifier-r1 ratchet violation: check_receipt_head_freshness() must support "
+                    "strict_head and invoke _check_strict_non_eos_head_drift()"
+                )
+
+    rel_path = repo_root / "modules" / "releases" / "releases.py"
+    if rel_path.is_file():
+        tree = _parsed_ast(rel_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        gate_fn = fn_map.get("run_release_gate_check")
+        if gate_fn is None:
+            errors.append("v1.8.0 verifier-r1 ratchet violation: missing run_release_gate_check() in modules/releases/releases.py")
+        else:
+            strict_kw_ok = False
+            for sub in ast.walk(gate_fn):
+                if isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "check_receipt_head_freshness":
+                    for kw in sub.keywords:
+                        if kw.arg == "strict_head" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                            strict_kw_ok = True
+            if not strict_kw_ok:
+                errors.append(
+                    "v1.8.0 verifier-r1 ratchet violation: run_release_gate_check() must pass strict_head=True "
+                    "to check_receipt_head_freshness()"
+                )
+        pb_fn = fn_map.get("load_release_playbook_config")
+        if pb_fn is None or not _has_call_name(pb_fn, "_resolve_master_policy_for_clamp"):
+            errors.append(
+                "v1.8.0 verifier-r1 ratchet violation: load_release_playbook_config() must load master_policy "
+                "via _resolve_master_policy_for_clamp() without swallowing errors"
+            )
+
+    # 3. framework/eos_factory.py monotonic release_playbook & protected_paths clamping
+    fac_path = repo_root / "framework" / "eos_factory.py"
+    if fac_path.is_file():
+        tree = _parsed_ast(fac_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        comp_fn = fn_map.get("_compile_factory_to_repo_config")
+        mp_fn = fn_map.get("_check_within_master_policy")
+        if comp_fn is None or not (
+            _has_call_name(comp_fn, "_clamp_release_playbook_with_master_policy")
+            and _has_call_name(comp_fn, "_extract_master_protected_paths")
+        ):
+            errors.append(
+                "v1.8.0 verifier-r1 ratchet violation: _compile_factory_to_repo_config() must clamp "
+                "release_playbook and union master_policy protected_paths"
+            )
+        if mp_fn is None or not _has_call_name(mp_fn, "_extract_master_protected_paths"):
+            errors.append(
+                "v1.8.0 verifier-r1 ratchet violation: _check_within_master_policy() must enforce "
+                "master_policy protected_paths across both top-level and security.protected_paths"
+            )
+
+    # 4. framework/eos_doctor.py DOC-18 FileNotFoundError race guard around os.unlink
+    doc_path = repo_root / "framework" / "eos_doctor.py"
+    if doc_path.is_file():
+        tree = _parsed_ast(doc_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        scan_fn = fn_map.get("_scan_workspace_friction_doc18")
+        if scan_fn is not None:
+            has_fnf = any(
+                isinstance(sub, ast.ExceptHandler)
+                and sub.type is not None
+                and any(isinstance(n, ast.Name) and n.id == "FileNotFoundError" for n in ast.walk(sub.type))
+                for sub in ast.walk(scan_fn)
+            )
+            if not has_fnf:
+                errors.append(
+                    "v1.8.0 verifier-r1 ratchet violation: _scan_workspace_friction_doc18() must handle "
+                    "FileNotFoundError race around os.unlink()"
+                )
+
+    # 5. framework/eos_board.py watch_board(..., watch_inbox=True) auto-enables wake mode
+    board_path = repo_root / "framework" / "eos_board.py"
+    if board_path.is_file():
+        tree = _parsed_ast(board_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        wb_fn = fn_map.get("watch_board")
+        if wb_fn is not None:
+            combines_flags = any(
+                isinstance(sub, ast.BoolOp)
+                and isinstance(sub.op, ast.Or)
+                and {"wake_on_message", "watch_inbox"}.issubset(
+                    {n.id for n in ast.walk(sub) if isinstance(n, ast.Name)}
+                )
+                for sub in ast.walk(wb_fn)
+            )
+            if not combines_flags:
+                errors.append(
+                    "v1.8.0 verifier-r1 ratchet violation: watch_board() must auto-enable wake mode when watch_inbox=True"
+                )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -3260,6 +3390,7 @@ def main() -> int:
     check_v180_intake_bridge_and_board_notice_ratchet(errors, ast_cache=ast_cache)
     check_v180_doc18_lock_ratchet(errors, ast_cache=ast_cache)
     check_v180_release_and_factory_ratchet(errors, ast_cache=ast_cache)
+    check_v180_verifier_r1_core_ratchets(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

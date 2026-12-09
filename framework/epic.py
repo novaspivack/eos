@@ -2421,6 +2421,7 @@ def _dry_run_sync_email_inbox(
     from_mbox: Path | None = None,
     stdin_text: str | None = None,
     config_path: Path | None = None,
+    now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Read-only dry-run preview of ``eos_intake.sync_email_inbox`` (zero disk mutations)."""
     import email
@@ -2497,6 +2498,42 @@ def _dry_run_sync_email_inbox(
             "source_channel": "email_gmail",
         }
 
+    def _normalize_dry_run_json_item(item: dict[str, Any]) -> dict[str, Any]:
+        s_raw = str(item.get("sender") or item.get("from") or "").strip()
+        _d, s_addr = email.utils.parseaddr(s_raw)
+        recips: list[str] = []
+        for key in ("recipient", "recipients", "to", "delivered_to"):
+            val = item.get(key)
+            if isinstance(val, str) and val.strip():
+                for _dn, addr in email.utils.getaddresses([val]):
+                    if addr:
+                        recips.append(addr.strip().lower())
+            elif isinstance(val, (list, tuple)):
+                for entry in val:
+                    for _dn, addr in email.utils.getaddresses([str(entry)]):
+                        if addr:
+                            recips.append(addr.strip().lower())
+        if "authentication_results" in item:
+            a_ok, a_ver = eos_intake.verify_email_auth(item.get("authentication_results"))
+        elif isinstance(item.get("auth"), dict):
+            a_ok, a_ver = eos_intake.verify_email_auth(item.get("auth"))
+        else:
+            a_ok, a_ver = False, {"dkim": "none", "spf": "none", "dmarc": "none"}
+        return {
+            "sender": (s_addr or s_raw).strip().lower(),
+            "recipients": recips,
+            "subject": str(item.get("subject") or item.get("title") or "").strip(),
+            "message_id": str(item.get("message_id") or item.get("nonce") or "").strip(),
+            "auth_passed": a_ok,
+            "auth": a_ver,
+            "body": str(item.get("body") or item.get("text") or ""),
+            "html_body": str(item.get("html_body") or item.get("html") or ""),
+            "suggested_stream": item.get("suggested_stream"),
+            "account_profile": str(item.get("account_profile") or "").strip(),
+            "source_channel": str(item.get("source_channel") or "email_cloudflare").strip().lower(),
+            "hmac_envelope": item.get("hmac_envelope"),
+        }
+
     def _recs_from_json(raw_txt: str) -> list[dict[str, Any]]:
         loaded = json.loads(raw_txt)
         if isinstance(loaded, dict):
@@ -2509,40 +2546,7 @@ def _dry_run_sync_email_inbox(
         for idx, item in enumerate(items):
             if not isinstance(item, dict):
                 raise eos_intake.IntakeValidationError(f"JSON email record[{idx}] must be an object")
-            s_raw = str(item.get("sender") or item.get("from") or "").strip()
-            _d, s_addr = email.utils.parseaddr(s_raw)
-            recips: list[str] = []
-            for key in ("recipient", "recipients", "to", "delivered_to"):
-                val = item.get(key)
-                if isinstance(val, str) and val.strip():
-                    for _dn, addr in email.utils.getaddresses([val]):
-                        if addr:
-                            recips.append(addr.strip().lower())
-                elif isinstance(val, (list, tuple)):
-                    for entry in val:
-                        for _dn, addr in email.utils.getaddresses([str(entry)]):
-                            if addr:
-                                recips.append(addr.strip().lower())
-            if "authentication_results" in item:
-                a_ok, a_ver = eos_intake.verify_email_auth(item.get("authentication_results"))
-            elif isinstance(item.get("auth"), dict):
-                a_ok, a_ver = eos_intake.verify_email_auth(item.get("auth"))
-            else:
-                a_ok, a_ver = False, {"dkim": "none", "spf": "none", "dmarc": "none"}
-            out.append({
-                "sender": (s_addr or s_raw).strip().lower(),
-                "recipients": recips,
-                "subject": str(item.get("subject") or item.get("title") or "").strip(),
-                "message_id": str(item.get("message_id") or item.get("nonce") or "").strip(),
-                "auth_passed": a_ok,
-                "auth": a_ver,
-                "body": str(item.get("body") or item.get("text") or ""),
-                "html_body": str(item.get("html_body") or item.get("html") or ""),
-                "suggested_stream": item.get("suggested_stream"),
-                "account_profile": str(item.get("account_profile") or "").strip(),
-                "source_channel": str(item.get("source_channel") or "email_cloudflare").strip().lower(),
-                "hmac_envelope": item.get("hmac_envelope"),
-            })
+            out.append(_normalize_dry_run_json_item(item))
         return out
 
     records: list[dict[str, Any]] = []
@@ -2623,7 +2627,48 @@ def _dry_run_sync_email_inbox(
 
     would_ingest: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
+    sec_env = str(cfg.get("hmac_secret_env") or "").strip()
     for idx, rec in enumerate(records):
+        src_channel = str(rec.get("source_channel") or "email_gmail").strip().lower()
+        env_chk = rec.get("hmac_envelope")
+        auth_ok = bool(rec.get("auth_passed", False))
+        nonce_key: str | None = None
+
+        if sec_env and src_channel == "email_cloudflare" and not isinstance(env_chk, dict):
+            auth_ok = False
+        elif env_chk is not None and not isinstance(env_chk, dict):
+            auth_ok = False
+        elif isinstance(env_chk, dict):
+            secret = os.environ.get(sec_env, "") if sec_env else ""
+            payload_raw = env_chk.get("payload")
+            if not isinstance(payload_raw, str):
+                auth_ok = False
+            else:
+                ok_hmac, _ = eos_intake.verify_cloudflare_hmac_envelope(
+                    payload_raw.encode("utf-8"),
+                    signature_header=str(env_chk.get("signature") or ""),
+                    timestamp_header=env_chk.get("timestamp") or 0,
+                    nonce=str(env_chk.get("nonce") or ""),
+                    secret=secret,
+                    replay_window_seconds=int(cfg["replay_window_seconds"]),
+                    now_ts=now_ts,
+                )
+                if not ok_hmac:
+                    auth_ok = False
+                else:
+                    try:
+                        signed_obj = json.loads(payload_raw)
+                    except (ValueError, TypeError):
+                        signed_obj = None
+                    if not isinstance(signed_obj, dict):
+                        auth_ok = False
+                    else:
+                        # Bind strictly to verified signed JSON payload; never inspect unsigned outer fields.
+                        rec = _normalize_dry_run_json_item(signed_obj)
+                        auth_ok = bool(rec.get("auth_passed", False))
+                        if env_chk.get("nonce"):
+                            nonce_key = f"nonce:{hashlib.sha256(str(env_chk['nonce']).encode('utf-8')).hexdigest()}"
+
         sender = str(rec.get("sender") or "")
         subject = str(rec.get("subject") or "(no subject)")
         raw_body = str(rec.get("body") or "")
@@ -2635,24 +2680,8 @@ def _dry_run_sync_email_inbox(
         else:
             fp_src = f"{sender}\x00{subject}\x00{raw_body[:512]}".encode("utf-8")
             dedup_key = f"fp:{hashlib.sha256(fp_src).hexdigest()}"
-        auth_ok = bool(rec.get("auth_passed", False))
-        env_chk = rec.get("hmac_envelope")
-        if isinstance(env_chk, dict):
-            sec_env = str(cfg.get("hmac_secret_env") or "").strip()
-            secret = os.environ.get(sec_env, "") if sec_env else ""
-            ok_hmac, _ = eos_intake.verify_cloudflare_hmac_envelope(
-                str(env_chk.get("payload") or "").encode("utf-8"),
-                signature_header=str(env_chk.get("signature") or ""),
-                timestamp_header=env_chk.get("timestamp") or 0,
-                nonce=str(env_chk.get("nonce") or ""),
-                secret=secret,
-                replay_window_seconds=int(cfg["replay_window_seconds"]),
-            )
-            auth_ok = auth_ok and ok_hmac
-            if env_chk.get("nonce"):
-                n_key = f"nonce:{hashlib.sha256(str(env_chk['nonce']).encode('utf-8')).hexdigest()}"
-                if n_key in dedup_set:
-                    dedup_key = n_key
+        if nonce_key and nonce_key in dedup_set:
+            dedup_key = nonce_key
 
         _sd, parsed_s = email.utils.parseaddr(sender)
         norm_s = (parsed_s or sender).strip().lower()
@@ -2696,6 +2725,8 @@ def _dry_run_sync_email_inbox(
             })
         else:
             dedup_set.add(dedup_key)
+            if nonce_key:
+                dedup_set.add(nonce_key)
             would_ingest.append({
                 "index": idx,
                 "sender": sender,
@@ -12005,7 +12036,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause or unread-message loop (exits 0=RESUMED/TIMEOUT, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT, 12=NEW_BOARD_MESSAGE, 13=NEW_INBOX_DROP)")
     bd_watch.add_argument("--agent", required=True, help="agent identifier watching the board")
     bd_watch.add_argument("--wake-on-message", action="store_true", help="exit immediately with code 12 (NEW_BOARD_MESSAGE) when unread messages for --agent/@all/@owner exist or arrive, or 0 on timeout")
-    bd_watch.add_argument("--watch-inbox", dest="watch_inbox", action="store_true", help="with --wake-on-message, also watch triage_inbox via O(1) stat() polling and exit 13 (NEW_INBOX_DROP) on new drops")
+    bd_watch.add_argument("--watch-inbox", dest="watch_inbox", action="store_true", help="also watch triage_inbox via O(1) stat() polling and exit 13 (NEW_INBOX_DROP) on new drops (auto-enables --wake-on-message)")
     bd_watch.add_argument("--inbox-poll-seconds", dest="inbox_poll_seconds", type=float, default=60.0, help="fallback stat() poll interval in seconds for --watch-inbox (default: 60.0, floor: 5.0)")
     bd_watch.add_argument("--timeout", type=float, default=None, help="timeout in seconds (default: 30 in pause mode, 300 with --wake-on-message)")
     bd_watch.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
@@ -14034,10 +14065,11 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
                 if args.board_cmd == "watch":
+                    eff_wake = bool(args.wake_on_message or getattr(args, "watch_inbox", False))
                     eff_timeout = (
                         float(args.timeout)
                         if args.timeout is not None
-                        else (300.0 if args.wake_on_message else 30.0)
+                        else (300.0 if eff_wake else 30.0)
                     )
                     watch_rc, watch_payload = _eos_board.watch_board(
                         b_repo,
@@ -14045,14 +14077,14 @@ def main(argv: list[str] | None = None) -> int:
                         timeout_seconds=eff_timeout,
                         poll_interval=args.interval,
                         since_msg_id=args.since_msg_id,
-                        wake_on_message=bool(args.wake_on_message),
+                        wake_on_message=eff_wake,
                         epic=getattr(args, "epic", None),
                         watch_inbox=bool(getattr(args, "watch_inbox", False)),
                         inbox_poll_interval=float(getattr(args, "inbox_poll_seconds", 60.0)),
                     )
                     if args.as_json:
                         print(json.dumps(watch_payload, indent=2))
-                    elif args.wake_on_message:
+                    elif eff_wake:
                         if int(watch_rc) == _eos_board.EXIT_NEW_BOARD_MESSAGE:
                             msgs = watch_payload.get("messages") or []
                             print(f"NEW_BOARD_MESSAGE ({len(msgs)} unread for {args.agent}):")

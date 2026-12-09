@@ -24,7 +24,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -1382,12 +1382,99 @@ def _check_git_head_drift(
     return True, drifted, f"{len(drifted)} file(s) changed after verify ({safe_rec[:12]}..{safe_head})"
 
 
+def _is_eos_internal_state_path(norm_path: str) -> bool:
+    """Return True for ``_eos/`` epic metadata or ephemeral ``.eos-*`` runtime state dirs."""
+    if not norm_path:
+        return True
+    if "/_eos/" in f"/{norm_path}" or norm_path.startswith("_eos/"):
+        return True
+    return norm_path.startswith((".eos-board/", ".eos-local/", ".eos-site/", ".eos-chat/"))
+
+
+def _check_strict_non_eos_head_drift(
+    root: Path,
+    rec_head: Any,
+    current_head: str,
+    receipt_relpaths: Sequence[str],
+) -> tuple[bool, str | None]:
+    """Fail closed when any non-``_eos/`` file changed between ``rec_head`` and ``current_head``."""
+    head_sha = str(rec_head or "").strip()
+    if not head_sha or head_sha.lower() == "unknown":
+        return True, "missing receipt Git HEAD"
+    try:
+        safe_rec = _validate_git_ref(head_sha, label="receipt Git HEAD")
+        safe_head = _validate_git_ref(current_head, label="head")
+    except ProofDiffError as exc:
+        return True, str(exc)
+
+    rec_rev = _run_git(root, ["rev-parse", "--verify", "--quiet", f"{safe_rec}^{{commit}}"], timeout=10.0)
+    if rec_rev.returncode != 0:
+        return True, f"unable to resolve Git HEAD {safe_rec[:12]}"
+    rec_sha = rec_rev.stdout.decode("utf-8", errors="replace").strip()
+    if not rec_sha or rec_sha == current_head:
+        return False, None
+
+    dp = _run_git(
+        root,
+        ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{rec_sha}..{current_head}"],
+        timeout=10.0,
+    )
+    if dp.returncode != 0:
+        return True, f"failed diffing {safe_rec[:12]}..{safe_head[:12]}"
+
+    receipt_set = set(receipt_relpaths)
+    non_eos_drifted: list[str] = []
+    for chunk in dp.stdout.split(b"\x00"):
+        if not chunk:
+            continue
+        np = eos_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+        if _is_eos_internal_state_path(np):
+            continue
+        if np in receipt_set and not np.startswith("-") and not _CTRL_OR_BIDI_RE.search(np) and ".." not in PurePosixPath(np).parts:
+            rc_proc = _run_git(
+                root,
+                ["log", "-n", "1", "--format=%H", current_head, "--", np],
+                timeout=10.0,
+            )
+            receipt_commit = rc_proc.stdout.decode("utf-8", errors="replace").strip() if rc_proc.returncode == 0 else ""
+            if receipt_commit:
+                parent_proc = _run_git(
+                    root,
+                    ["rev-parse", "--verify", "--quiet", f"{receipt_commit}^1"],
+                    timeout=10.0,
+                )
+                parent_sha = parent_proc.stdout.decode("utf-8", errors="replace").strip() if parent_proc.returncode == 0 else ""
+                if parent_sha and parent_sha == rec_sha:
+                    if receipt_commit == current_head:
+                        continue
+                    after_proc = _run_git(
+                        root,
+                        ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{receipt_commit}..{current_head}"],
+                        timeout=10.0,
+                    )
+                    if after_proc.returncode == 0:
+                        after_paths = [
+                            eos_board.normalize_owned_path(c.decode("utf-8", errors="replace"))
+                            for c in after_proc.stdout.split(b"\x00")
+                            if c
+                        ]
+                        if all(_is_eos_internal_state_path(p) for p in after_paths):
+                            continue
+        non_eos_drifted.append(np)
+
+    if non_eos_drifted:
+        preview = ", ".join(non_eos_drifted[:3])
+        return True, f"{len(non_eos_drifted)} non-_eos/ file(s) changed after verify ({safe_rec[:12]}..{safe_head[:12]}): {preview}"
+    return False, None
+
+
 def check_receipt_head_freshness(
     repo_root: Path | str,
     card_path: Path | str,
     *,
     require_cross_model: bool = False,
     master_policy: Mapping[str, Any] | None = None,
+    strict_head: bool = False,
 ) -> dict[str, Any]:
     """Check clean tree, valid SHA-256 verify receipt, Git HEAD freshness, and cross-model sign-off.
 
@@ -1648,6 +1735,16 @@ def check_receipt_head_freshness(
                 if not committed_sha or committed_sha != str(r.get("owned_files_sha256")).strip():
                     drifted = True
                     drift_reason = f"owned files SHA-256 mismatch at HEAD {current_head[:12]}"
+            if strict_head and not drifted:
+                strict_drifted, strict_reason = _check_strict_non_eos_head_drift(
+                    root,
+                    rec_head,
+                    current_head,
+                    receipt_relpaths,
+                )
+                if strict_drifted:
+                    drifted = True
+                    drift_reason = strict_reason
             if drifted:
                 any_drifted = True
                 reasons.append(drift_reason or f"receipt {r['ref']} Git HEAD drift detected")

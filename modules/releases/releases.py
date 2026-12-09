@@ -61,6 +61,16 @@ RELEASE_FORMAL_QA_GATE_DECISIONS: tuple[str, ...] = (
 
 RELEASE_PLAYBOOK_PROFILES: tuple[str, ...] = ("minimal", "standard", "high_assurance")
 RELEASE_FORMAL_QA_TIERS: tuple[str, ...] = ("none", "standard", "high_assurance")
+_RELEASE_PLAYBOOK_PROFILE_RANK: dict[str, int] = {
+    "minimal": 0,
+    "standard": 1,
+    "high_assurance": 2,
+}
+_RELEASE_FORMAL_QA_TIER_RANK: dict[str, int] = {
+    "none": 0,
+    "standard": 1,
+    "high_assurance": 2,
+}
 
 _BLOCKING_BUG_SEV = frozenset({"P0", "P1"})
 _BLOCKING_INC_SEV = frozenset({"SEV0", "SEV1"})
@@ -267,13 +277,9 @@ def load_release_playbook_config(
     sk_cfg = eos_config.load_skeptic_config(cfg_map)
     proof_cfg = eos_proof.load_pr_proof_config(cfg_map, repo_root=root)
 
-    if master_policy is not None:
-        mp_raw: dict[str, Any] = dict(master_policy)
-    else:
-        try:
-            mp_raw = eos_config.load_master_policy()
-        except Exception:
-            mp_raw = {}
+    mp_raw: dict[str, Any] = eos_config._resolve_master_policy_for_clamp(
+        dict(master_policy) if master_policy is not None else None
+    )
 
     mp_sk = mp_raw.get("skeptic") if isinstance(mp_raw.get("skeptic"), Mapping) else {}
     mp_rp = mp_raw.get("release_playbook") if isinstance(mp_raw.get("release_playbook"), Mapping) else {}
@@ -284,7 +290,7 @@ def load_release_playbook_config(
         try:
             pol = eos_orchestrator.effective_policy(
                 root,
-                master_policy=dict(mp_raw) if master_policy is not None else None,
+                master_policy=dict(mp_raw),
                 project_cfg=cfg_map,
             )
             if isinstance(pol, Mapping):
@@ -295,6 +301,46 @@ def load_release_playbook_config(
             pass
 
     master_locked_fields: list[str] = []
+    mp_prof_raw = mp_rp.get("profile")
+    if mp_prof_raw is not None and str(mp_prof_raw).strip():
+        mp_prof = _normalize_playbook_profile(str(mp_prof_raw))
+        if _RELEASE_PLAYBOOK_PROFILE_RANK[mp_prof] > _RELEASE_PLAYBOOK_PROFILE_RANK[out["profile"]]:
+            out["profile"] = mp_prof
+            master_locked_fields.append("release_playbook.profile")
+        if mp_prof == "high_assurance":
+            out["require_clean_tree"] = True
+            out["require_head_pinned_receipts"] = True
+            out["formal_qa"]["enabled"] = True
+            out["formal_qa"]["tier"] = "high_assurance"
+            out["formal_qa"]["require_cross_model_verifier"] = True
+            out["visual_qa"]["enabled"] = True
+            master_locked_fields.extend(
+                [
+                    "release_playbook.require_clean_tree",
+                    "release_playbook.require_head_pinned_receipts",
+                    "release_playbook.formal_qa.enabled",
+                    "release_playbook.formal_qa.tier",
+                    "release_playbook.formal_qa.require_cross_model_verifier",
+                    "release_playbook.visual_qa.enabled",
+                ]
+            )
+        elif mp_prof == "standard":
+            out["require_clean_tree"] = True
+            out["require_head_pinned_receipts"] = True
+            out["formal_qa"]["enabled"] = True
+            if _RELEASE_FORMAL_QA_TIER_RANK.get(out["formal_qa"]["tier"], -1) < _RELEASE_FORMAL_QA_TIER_RANK["standard"]:
+                out["formal_qa"]["tier"] = "standard"
+            master_locked_fields.extend(
+                [
+                    "release_playbook.require_clean_tree",
+                    "release_playbook.require_head_pinned_receipts",
+                    "release_playbook.formal_qa.enabled",
+                ]
+            )
+        else:
+            out["require_clean_tree"] = True
+            out["require_head_pinned_receipts"] = True
+
     if _coerce_bool(mp_rp.get("require_clean_tree"), False):
         out["require_clean_tree"] = True
         master_locked_fields.append("release_playbook.require_clean_tree")
@@ -304,6 +350,24 @@ def load_release_playbook_config(
     if _coerce_bool(mp_rp_fqa.get("enabled"), False):
         out["formal_qa"]["enabled"] = True
         master_locked_fields.append("release_playbook.formal_qa.enabled")
+    if mp_rp_fqa.get("tier") is not None and str(mp_rp_fqa.get("tier")).strip():
+        mp_tier = str(mp_rp_fqa["tier"]).strip().lower().replace("-", "_")
+        if mp_tier not in RELEASE_FORMAL_QA_TIERS:
+            raise epic_mod.EosError(
+                f"Unsupported master_policy release_playbook.formal_qa.tier {mp_rp_fqa['tier']!r}; expected one of {', '.join(RELEASE_FORMAL_QA_TIERS)}"
+            )
+        if _RELEASE_FORMAL_QA_TIER_RANK[mp_tier] > _RELEASE_FORMAL_QA_TIER_RANK.get(out["formal_qa"]["tier"], -1):
+            out["formal_qa"]["tier"] = mp_tier
+            master_locked_fields.append("release_playbook.formal_qa.tier")
+    if "commands" in mp_rp_fqa and mp_rp_fqa["commands"] is not None:
+        for mp_cmd in _str_list(mp_rp_fqa.get("commands"), field_name="formal_qa.commands"):
+            if mp_cmd not in out["formal_qa"]["commands"]:
+                out["formal_qa"]["commands"].append(mp_cmd)
+    for sub_k in ("visual_qa", "i18n_sync"):
+        mp_sub = mp_rp.get(sub_k)
+        if isinstance(mp_sub, Mapping) and _coerce_bool(mp_sub.get("enabled"), False):
+            out[sub_k]["enabled"] = True
+            master_locked_fields.append(f"release_playbook.{sub_k}.enabled")
 
     cm_from_master = bool(
         eff_pol_cm_locked
@@ -318,7 +382,7 @@ def load_release_playbook_config(
         out["formal_qa"]["require_cross_model_verifier"] = True
 
     out["configured"] = configured
-    out["master_locked_fields"] = master_locked_fields
+    out["master_locked_fields"] = list(dict.fromkeys(master_locked_fields))
     return out
 
 
@@ -706,6 +770,7 @@ def run_release_gate_check(
             root,
             rel_card.path,
             require_cross_model=eff_require_cm,
+            strict_head=True,
         )
         tree_clean = bool(freshness.get("tree_clean")) if pb["require_clean_tree"] else True
         receipt_sha_valid = bool(freshness.get("receipt_sha_valid")) if pb["require_head_pinned_receipts"] else True
