@@ -191,7 +191,7 @@ def _write_bridge_cfg(repo: Path) -> Path:
         yaml.safe_dump(
             {
                 "account_profile": "personal",
-                "expected_recipient_alias": "nova+eos-inbox@novaspivack.com",
+                "expected_recipient_alias": "owner+eos-inbox@example.com",
                 "sender_allowlist": ["trusted@example.com"],
                 "require_dkim_and_spf_or_dmarc": True,
                 "max_body_bytes": 32768,
@@ -517,7 +517,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     json_payload = [
         {
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox@novaspivack.com",
+            "recipient": "owner+eos-inbox@example.com",
             "subject": "Good JSON email",
             "message_id": "<msg-json-1@example.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass; dmarc=pass",
@@ -526,7 +526,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
         },
         {
             "sender": "evil@attacker.com",
-            "recipient": "nova+eos-inbox@novaspivack.com",
+            "recipient": "owner+eos-inbox@example.com",
             "subject": "Spoofed sender",
             "message_id": "<msg-json-2@attacker.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass",
@@ -577,7 +577,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     # 3. --from-eml
     eml = email.message.EmailMessage()
     eml["From"] = "trusted@example.com"
-    eml["To"] = "nova+eos-inbox@novaspivack.com"
+    eml["To"] = "owner+eos-inbox@example.com"
     eml["Subject"] = "Good EML email"
     eml["Message-ID"] = "<msg-eml-1@example.com>"
     eml["Authentication-Results"] = "mx.google.com; dkim=pass; spf=pass"
@@ -604,7 +604,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     mb = mailbox.mbox(str(mbox_file))
     m_msg = email.message.EmailMessage()
     m_msg["From"] = "trusted@example.com"
-    m_msg["To"] = "nova+eos-inbox@novaspivack.com"
+    m_msg["To"] = "owner+eos-inbox@example.com"
     m_msg["Subject"] = "Good MBOX email"
     m_msg["Message-ID"] = "<msg-mbox-1@example.com>"
     m_msg["Authentication-Results"] = "mx.google.com; dkim=pass; dmarc=pass"
@@ -631,7 +631,7 @@ def test_cli_intake_sync_email_dry_run_and_all_sources(tmp_path: Path) -> None:
     stdin_msg = json.dumps(
         {
             "sender": "trusted@example.com",
-            "recipient": "nova+eos-inbox@novaspivack.com",
+            "recipient": "owner+eos-inbox@example.com",
             "subject": "Good STDIN email",
             "message_id": "<msg-stdin-1@example.com>",
             "authentication_results": "mx.google.com; dkim=pass; spf=pass",
