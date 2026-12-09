@@ -439,8 +439,16 @@ def check_lock_ordering(
     repo_root: pathlib.Path = REPO_ROOT,
     ast_cache: dict[pathlib.Path, ast.Module] | None = None,
 ) -> None:
-    """Forbid nested epic_lock() and board_lock() context managers in either order across framework/ and modules/."""
+    """Forbid nested cross-lock acquisition across epic_lock, board_lock, recall_index_lock, ingest_state_lock, and otlp_lock."""
     scan_dirs = [repo_root / "framework", repo_root / "modules"]
+    lock_aliases = {
+        "epic_lock": "epic_lock",
+        "board_lock": "board_lock",
+        "recall_index_lock": "recall_index_lock",
+        "ingest_state_lock": "ingest_state_lock",
+        "_ingest_state_lock": "ingest_state_lock",
+        "otlp_lock": "otlp_lock",
+    }
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
         expr = withitem.context_expr
@@ -448,9 +456,7 @@ def check_lock_ordering(
             return None
         func = expr.func
         name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else "")
-        if name in ("epic_lock", "board_lock"):
-            return name
-        return None
+        return lock_aliases.get(name)
 
     for base_dir in scan_dirs:
         if not base_dir.is_dir():
@@ -1326,8 +1332,10 @@ _V140_OFFLINE_MODULES: tuple[str, ...] = (
     "framework/eos_worktree.py",
     "framework/eos_rewind.py",
     "framework/eos_finops.py",
-    "framework/eos_finops_parsers.py",
     "framework/eos_top.py",
+    "framework/eos_triggers.py",
+    "framework/eos_bakeoff.py",
+    "framework/eos_sim.py",
 )
 _V140_BANNED_NET_ROOTS: frozenset[str] = frozenset({
     "urllib",
@@ -1942,6 +1950,10 @@ _V150_STDLIB_ONLY_MODULES: tuple[str, ...] = (
     "framework/eos_finops.py",
     "framework/eos_finops_parsers.py",
     "framework/eos_top.py",
+    "framework/eos_recall.py",
+    "framework/eos_triggers.py",
+    "framework/eos_bakeoff.py",
+    "framework/eos_sim.py",
 )
 _V150_BANNED_TUI_ROOTS: frozenset[str] = frozenset({
     "textual",
@@ -1950,22 +1962,145 @@ _V150_BANNED_TUI_ROOTS: frozenset[str] = frozenset({
     "blessed",
     "windows_curses",
 })
+_V160_BANNED_THIRD_PARTY_ROOTS: frozenset[str] = frozenset({
+    "numpy",
+    "chromadb",
+    "faiss",
+    "requests",
+    "httpx",
+    "opentelemetry",
+    "aiohttp",
+    "urllib3",
+})
+_V160_LOOPBACK_ONLY_NET_ALLOWLIST: dict[str, tuple[frozenset[str], dict[str, frozenset[str]]]] = {
+    "framework/eos_finops_parsers.py": (
+        frozenset({"http.server", "socket", "socketserver", "urllib.parse"}),
+        {"http": frozenset({"server"}), "urllib": frozenset({"parse"})},
+    ),
+    "framework/eos_recall.py": (
+        frozenset({"http.client", "socket", "urllib.parse"}),
+        {"http": frozenset({"client"}), "urllib": frozenset({"parse"})},
+    ),
+}
 _V150_NEVER_TRACKED_FINOPS_FILES: frozenset[str] = frozenset({
     "usage_ledger.json",
     "finops_rollup.json",
     "pricing.json",
     "ingest_state.json",
+    "recall_index.sqlite",
+    "recall_index.sqlite-wal",
+    "recall_index.sqlite-shm",
+    "recall_index.sqlite-journal",
+    "otlp_ingest.jsonl",
+    "otlp_receiver.token",
+    "verify_receipts.jsonl",
 })
 _V150_STATIC_EXPORT_FORBIDDEN_STRINGS: tuple[str, ...] = (
     "usage_ledger.json",
     "finops_rollup.json",
     "ingest_state.json",
+    "recall_index.sqlite",
+    "otlp_ingest.jsonl",
+    "otlp_receiver.token",
+    "verify_receipts.jsonl",
     ".eos-local/attempts",
     "/api/finops/",
     "/api/worktrees",
     "/api/card/attempts",
     "/api/card/rewind",
 )
+_V160_RECALL_FORBIDDEN_HELPERS: frozenset[str] = frozenset({
+    "query_recall",
+    "build_or_refresh_recall_index",
+    "recall_index_path",
+    "open_recall_db",
+})
+
+
+def _is_allowed_loopback_import(rel: str, mod_name: str, imported_names: list[str] | None = None) -> bool:
+    rule = _V160_LOOPBACK_ONLY_NET_ALLOWLIST.get(rel)
+    if rule is None:
+        return False
+    allowed_exact, allowed_parent_children = rule
+    if mod_name in allowed_exact:
+        return True
+    if imported_names is not None and mod_name in allowed_parent_children:
+        allowed_children = allowed_parent_children[mod_name]
+        return bool(imported_names) and all(name in allowed_children for name in imported_names)
+    return False
+
+
+def _check_v160_loopback_gate_guards(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Verify loopback-only stdlib network modules enforce their formal loopback/SSRF gates."""
+    parsers_path = repo_root / "framework" / "eos_finops_parsers.py"
+    if parsers_path.is_file():
+        tree = _parsed_ast(parsers_path, ast_cache)
+        has_gate_def = any(
+            isinstance(n, ast.FunctionDef) and n.name == "evaluate_otlp_receiver_gate"
+            for n in tree.body
+        )
+        srv_cls = next(
+            (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "OtlpLoopbackServer"),
+            None,
+        )
+        init_calls_gate = False
+        init_checks_loopback = False
+        if srv_cls is not None:
+            init_fn = next(
+                (m for m in srv_cls.body if isinstance(m, ast.FunctionDef) and m.name == "__init__"),
+                None,
+            )
+            if init_fn is not None:
+                init_calls_gate = any(
+                    isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "evaluate_otlp_receiver_gate"
+                    for sub in ast.walk(init_fn)
+                )
+                init_checks_loopback = any(
+                    (isinstance(sub, ast.Name) and sub.id == "bind_is_loopback")
+                    or (isinstance(sub, ast.Attribute) and sub.attr == "LOOPBACK_HOSTS")
+                    for sub in ast.walk(init_fn)
+                )
+        if not (has_gate_def and init_calls_gate and init_checks_loopback):
+            errors.append(
+                "v1.6.0 loopback-gate ratchet violation: framework/eos_finops_parsers.py "
+                "must define and enforce evaluate_otlp_receiver_gate() + LOOPBACK_HOSTS in OtlpLoopbackServer.__init__()"
+            )
+
+    recall_path = repo_root / "framework" / "eos_recall.py"
+    if recall_path.is_file():
+        tree = _parsed_ast(recall_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        has_gate_def = "evaluate_recall_embedding_endpoint_gate" in fn_map
+        val_fn = fn_map.get("_validate_embedding_endpoint")
+        req_fn = fn_map.get("_request_loopback_embeddings")
+        val_calls_gate = False
+        val_checks_loopback = False
+        if val_fn is not None:
+            val_calls_gate = any(
+                isinstance(sub, ast.Call)
+                and _ast_call_target_name(sub.func) == "evaluate_recall_embedding_endpoint_gate"
+                for sub in ast.walk(val_fn)
+            )
+            val_checks_loopback = any(
+                isinstance(sub, ast.Name) and sub.id == "resolves_loopback_only"
+                for sub in ast.walk(val_fn)
+            )
+        req_blocks_redirects = False
+        if req_fn is not None:
+            req_blocks_redirects = any(
+                isinstance(sub, ast.Attribute) and sub.attr == "status"
+                for sub in ast.walk(req_fn)
+            )
+        if not (has_gate_def and val_calls_gate and val_checks_loopback and req_blocks_redirects):
+            errors.append(
+                "v1.6.0 loopback-gate ratchet violation: framework/eos_recall.py "
+                "must enforce evaluate_recall_embedding_endpoint_gate(), resolves_loopback_only, and redirect blocking"
+            )
 
 
 def check_v150_worktree_rewind_top_finops_ratchets(
@@ -1975,8 +2110,8 @@ def check_v150_worktree_rewind_top_finops_ratchets(
     ast_cache: dict[pathlib.Path, ast.Module] | None = None,
     tracked_files: list[str] | None = None,
 ) -> None:
-    """Enforce v1.5.0 stdlib/offline/safety/ANSI/FinOps ratchets across worktree, rewind, top, and finops."""
-    # 1. Zero banned TUI frameworks, zero network imports, and zero shell=True in v1.5.0 core modules
+    """Enforce v1.5.0+ stdlib/offline/loopback-gate/safety/ANSI/FinOps/Recall ratchets."""
+    # 1. Zero banned TUI/third-party frameworks, zero unallowlisted network imports, and zero shell=True
     for rel in _V150_STDLIB_ONLY_MODULES:
         py_file = repo_root / rel
         if not py_file.is_file():
@@ -1988,18 +2123,25 @@ def check_v150_worktree_rewind_top_finops_ratchets(
                     top = alias.name.split(".", 1)[0]
                     if top in _V150_BANNED_TUI_ROOTS:
                         errors.append(f"v1.5.0 TUI ratchet violation: {rel}:{node.lineno} imports {alias.name!r}")
-                    if top in _V140_BANNED_NET_ROOTS:
+                    if top in _V160_BANNED_THIRD_PARTY_ROOTS:
+                        errors.append(f"v1.6.0 stdlib-only ratchet violation: {rel}:{node.lineno} imports {alias.name!r}")
+                    if top in _V140_BANNED_NET_ROOTS and not _is_allowed_loopback_import(rel, alias.name):
                         errors.append(f"v1.5.0 offline ratchet violation: {rel}:{node.lineno} imports {alias.name!r}")
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 top = node.module.split(".", 1)[0]
+                imported_names = [a.name for a in node.names]
                 if top in _V150_BANNED_TUI_ROOTS:
                     errors.append(f"v1.5.0 TUI ratchet violation: {rel}:{node.lineno} imports {node.module!r}")
-                if top in _V140_BANNED_NET_ROOTS:
+                if top in _V160_BANNED_THIRD_PARTY_ROOTS:
+                    errors.append(f"v1.6.0 stdlib-only ratchet violation: {rel}:{node.lineno} imports {node.module!r}")
+                if top in _V140_BANNED_NET_ROOTS and not _is_allowed_loopback_import(rel, node.module, imported_names):
                     errors.append(f"v1.5.0 offline ratchet violation: {rel}:{node.lineno} imports {node.module!r}")
             elif isinstance(node, ast.Call):
                 for kw in node.keywords:
                     if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
                         errors.append(f"v1.5.0 subprocess shell=True violation in {rel}:{node.lineno}")
+
+    _check_v160_loopback_gate_guards(errors, repo_root=repo_root, ast_cache=ast_cache)
 
     # 2. framework/eos_rewind.py: never `git clean`, never `git reset --hard` outside gated `reset_worktree_to_pre_claim()`,
     #    and negative-memory formatters never serialize raw `diff_text` / `diff_lines`.
@@ -2115,7 +2257,8 @@ def check_v150_worktree_rewind_top_finops_ratchets(
         ):
             errors.append(f"FinOps privacy ratchet violation: Git-tracked local FinOps file {norm!r}")
 
-    # 6. framework/eos_site.py static export functions must never embed local FinOps/worktree/rewind paths
+    # 6. framework/eos_site.py static export functions and framework/eos_replay.py must never read recall_index.sqlite
+    #    or embed local FinOps/worktree/rewind/recall paths
     site_path = repo_root / "framework" / "eos_site.py"
     if site_path.is_file():
         site_tree = _parsed_ast(site_path, ast_cache)
@@ -2130,13 +2273,66 @@ def check_v150_worktree_rewind_top_finops_ratchets(
             if not is_static_export_fn:
                 continue
             for sub in ast.walk(fn):
-                if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                if isinstance(sub, ast.Import):
+                    for alias in sub.names:
+                        if alias.name == "eos_recall" or alias.name.endswith(".eos_recall"):
+                            errors.append(
+                                f"v1.6.0 static export privacy ratchet violation: framework/eos_site.py:{sub.lineno} "
+                                f"imports {alias.name!r} inside static export function {fn.name}()"
+                            )
+                elif isinstance(sub, ast.ImportFrom) and sub.module and (
+                    sub.module == "eos_recall" or sub.module.endswith(".eos_recall")
+                ):
+                    errors.append(
+                        f"v1.6.0 static export privacy ratchet violation: framework/eos_site.py:{sub.lineno} "
+                        f"imports {sub.module!r} inside static export function {fn.name}()"
+                    )
+                elif isinstance(sub, ast.Call):
+                    cname = _ast_call_target_name(sub.func)
+                    if cname in _V160_RECALL_FORBIDDEN_HELPERS:
+                        errors.append(
+                            f"v1.6.0 static export privacy ratchet violation: framework/eos_site.py:{sub.lineno} "
+                            f"calls {cname}() inside static export function {fn.name}()"
+                        )
+                elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                     for bad_tok in _V150_STATIC_EXPORT_FORBIDDEN_STRINGS:
                         if bad_tok in sub.value:
                             errors.append(
                                 f"v1.5.0 static export privacy ratchet violation: framework/eos_site.py:{sub.lineno} "
                                 f"embeds {bad_tok!r} inside static export function {fn.name}()"
                             )
+
+    replay_path = repo_root / "framework" / "eos_replay.py"
+    if replay_path.is_file():
+        replay_tree = _parsed_ast(replay_path, ast_cache)
+        for sub in ast.walk(replay_tree):
+            if isinstance(sub, ast.Import):
+                for alias in sub.names:
+                    if alias.name == "eos_recall" or alias.name.endswith(".eos_recall"):
+                        errors.append(
+                            f"v1.6.0 replay privacy ratchet violation: framework/eos_replay.py:{sub.lineno} "
+                            f"imports {alias.name!r}"
+                        )
+            elif isinstance(sub, ast.ImportFrom) and sub.module and (
+                sub.module == "eos_recall" or sub.module.endswith(".eos_recall")
+            ):
+                errors.append(
+                    f"v1.6.0 replay privacy ratchet violation: framework/eos_replay.py:{sub.lineno} "
+                    f"imports {sub.module!r}"
+                )
+            elif isinstance(sub, ast.Call):
+                cname = _ast_call_target_name(sub.func)
+                if cname in _V160_RECALL_FORBIDDEN_HELPERS:
+                    errors.append(
+                        f"v1.6.0 replay privacy ratchet violation: framework/eos_replay.py:{sub.lineno} "
+                        f"calls {cname}()"
+                    )
+            elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                if "recall_index.sqlite" in sub.value:
+                    errors.append(
+                        f"v1.6.0 replay privacy ratchet violation: framework/eos_replay.py:{sub.lineno} "
+                        f"references 'recall_index.sqlite'"
+                    )
 
 
 _SELF_ACTION_USES_RE = re.compile(r"^novaspivack/eos(?:/[^\s@]+)?@([^\s#]+)$")
@@ -2256,6 +2452,135 @@ def check_self_referenced_action_tags(
             )
 
 
+_THIRD_PARTY_SHA_USES_RE = re.compile(r"^[^@\s]+@[0-9a-fA-F]{40}$")
+_PIPE_TO_SHELL_RE = re.compile(
+    r"\b(?:curl|wget)\b[^\n|]*(?:\|\s*(?:sudo|env\b[^\n|]*)*\s*(?:ba|da|z|k)?sh\b|\|\s*python[0-9.]*\b)"
+)
+_DOWNLOAD_CMD_RE = re.compile(r"\b(?:curl|wget)\b")
+_SHA256_VERIFY_RE = re.compile(r"\b(?:sha256sum\s+-c|shasum\s+-a\s+256\s+-c)\b")
+_REMOTE_EXEC_OR_EXTRACT_RE = re.compile(r"\b(?:tar\s+-[A-Za-z]*x|unzip\b|(?:ba|da|z|k)?sh\s+|java\s+-jar\b)")
+
+
+def _iter_ci_supply_chain_uses_files(repo_root: pathlib.Path) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    gh_wf = repo_root / ".github" / "workflows"
+    if gh_wf.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(gh_wf.glob(ext)))
+    actions_dir = repo_root / "actions"
+    if actions_dir.is_dir():
+        for name in ("action.yml", "action.yaml"):
+            files.extend(sorted(actions_dir.rglob(name)))
+    ex_ci = repo_root / "examples" / "ci"
+    if ex_ci.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(ex_ci.glob(ext)))
+    return files
+
+
+def _iter_ci_supply_chain_run_files(repo_root: pathlib.Path) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    gh_wf = repo_root / ".github" / "workflows"
+    if gh_wf.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(gh_wf.glob(ext)))
+    actions_dir = repo_root / "actions"
+    if actions_dir.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(actions_dir.rglob(ext)))
+    return files
+
+
+def check_ci_supply_chain_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Enforce 40-char SHA pinning on third-party uses: and sha256sum -c verification on remote downloads."""
+    import yaml
+
+    def _collect_uses(node: object, loc: str, out: list[tuple[str, str]]) -> None:
+        if isinstance(node, dict):
+            uses = node.get("uses")
+            if isinstance(uses, str) and uses.strip():
+                out.append((f"{loc}.uses" if loc else "uses", uses.strip()))
+            for k, v in node.items():
+                if k == "uses":
+                    continue
+                _collect_uses(v, f"{loc}.{k}" if loc else str(k), out)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _collect_uses(item, f"{loc}[{idx}]", out)
+
+    def _collect_runs(node: object, loc: str, out: list[tuple[str, str]]) -> None:
+        if isinstance(node, dict):
+            run_val = node.get("run")
+            if isinstance(run_val, str) and run_val.strip():
+                out.append((f"{loc}.run" if loc else "run", run_val))
+            for k, v in node.items():
+                if k == "run":
+                    continue
+                _collect_runs(v, f"{loc}.{k}" if loc else str(k), out)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _collect_runs(item, f"{loc}[{idx}]", out)
+
+    for wf_path in _iter_ci_supply_chain_uses_files(repo_root):
+        rel = _rel(wf_path, repo_root) if wf_path.is_relative_to(repo_root) else str(wf_path)
+        raw_text = wf_path.read_text(encoding="utf-8", errors="replace")
+        try:
+            doc = yaml.safe_load(raw_text)
+        except Exception as exc:
+            errors.append(f"CI supply-chain YAML parse error in {rel}: {exc}")
+            continue
+        if not isinstance(doc, dict):
+            continue
+        uses_list: list[tuple[str, str]] = []
+        _collect_uses(doc, "", uses_list)
+        for loc, uses_val in uses_list:
+            if uses_val.startswith("novaspivack/eos/") or uses_val.startswith("./"):
+                continue
+            if not _THIRD_PARTY_SHA_USES_RE.fullmatch(uses_val):
+                errors.append(
+                    f"CI supply-chain ratchet violation: {rel} ({loc}) uses unpinned third-party action "
+                    f"{uses_val!r} (must pin to a 40-char hex commit SHA)"
+                )
+
+    for wf_path in _iter_ci_supply_chain_run_files(repo_root):
+        rel = _rel(wf_path, repo_root) if wf_path.is_relative_to(repo_root) else str(wf_path)
+        raw_text = wf_path.read_text(encoding="utf-8", errors="replace")
+        try:
+            doc = yaml.safe_load(raw_text)
+        except Exception:
+            continue
+        if not isinstance(doc, dict):
+            continue
+        runs_list: list[tuple[str, str]] = []
+        _collect_runs(doc, "", runs_list)
+        for loc, script in runs_list:
+            if _PIPE_TO_SHELL_RE.search(script):
+                errors.append(
+                    f"CI supply-chain ratchet violation: {rel} ({loc}) pipes remote download directly to shell/interpreter"
+                )
+                continue
+            dl_m = _DOWNLOAD_CMD_RE.search(script)
+            if not dl_m:
+                continue
+            chk_m = _SHA256_VERIFY_RE.search(script, dl_m.end())
+            if not chk_m:
+                errors.append(
+                    f"CI supply-chain ratchet violation: {rel} ({loc}) downloads remote artifact via curl/wget "
+                    "without `sha256sum -c` verification"
+                )
+                continue
+            exec_m = _REMOTE_EXEC_OR_EXTRACT_RE.search(script, dl_m.end())
+            if exec_m and exec_m.start() < chk_m.start():
+                errors.append(
+                    f"CI supply-chain ratchet violation: {rel} ({loc}) executes/extracts downloaded artifact "
+                    "before `sha256sum -c` verification"
+                )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -2275,6 +2600,7 @@ def main() -> int:
     check_cloud_anti_spoof_ratchet(errors, ast_cache=ast_cache)
     check_shipped_workflow_security_ratchet(errors)
     check_self_referenced_action_tags(errors)
+    check_ci_supply_chain_ratchet(errors)
     check_replay_asset_security_ratchet(errors, ast_cache=ast_cache)
     check_mcp_resource_privacy_ratchet(errors, ast_cache=ast_cache)
     check_v140_core_proof_trust_ratchets(errors, ast_cache=ast_cache)

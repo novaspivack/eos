@@ -24,3 +24,8 @@ import EOSFormal.WorktreeReleaseGateMatrix
 import EOSFormal.RewindGateMatrix
 import EOSFormal.TopControlGateMatrix
 import EOSFormal.FinopsAttributionGateMatrix
+import EOSFormal.RecallPrivacyBridgeMatrix
+import EOSFormal.RecallEmbeddingSsrfMatrix
+import EOSFormal.WakeOnTriggerGateMatrix
+import EOSFormal.BakeoffDispatchGateMatrix
+import EOSFormal.OtlpReceiverGateMatrix
