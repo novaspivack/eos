@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: c36bce0a1fb4d1872bf85766a62b20f3eb5d08616f0d2f62092ef704c3155778 -->
-# EOS 快速开始（2 分钟上手 — `v1.6.0`）
+<!-- eos-i18n-source-sha256: 1d81d91427040310aef0105efe358c637089f13df9142d1bf2ad00f8f25259cc -->
+# EOS 快速开始（2 分钟上手 — `v1.7.0`）
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -60,7 +60,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | 标准安装（`--destination <repo>`） | 完整 EOS 运行时、规则、模板、蓝图与仪表盘（不含示例卡片） | 已有仓库或准备搭建真实 Epic 的团队 |
 | 10 秒 `eos init`（`uvx epic-operating-system init`） | 安全的只读仓库 X-Ray（可选开启 `--scan-todos`）、跨 12 种客户端的可逆 `<!-- eos:start -->` 标记、`--trial`、`--uninstall` | 通过 PyPI / `uvx` 最快实现零配置上手 |
 | 入门安装（`--with-starter`） | 完整 EOS 运行时 + 包含 4 张卡片的新手示例 Epic（`specs/EPIC_000_EOS`）与起始 `specs/EOS_HOME.md` | 首次探索或全新的沙盒仓库 |
-| 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM/Sentry/CI 工作集、形式化证明、发布或运维工作流 |
+| 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`autopilot`、`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM/Sentry/CI 工作集、形式化证明、发布或运维工作流 |
 | 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.eos/trusted/` + `~/.eos/bin/eos` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
 | PyPI CLI 安装包（`pip install epic-operating-system`） | PATH 上的独立 `eos` 与 `eos-mcp` 命令，配备零信任导入隔离 | 即用型 CLI、MCP 服务器（`uvx` / `eos-mcp`）以及 Hermes / MCP Registry 客户端 |
 | IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`）、按需加载 EOS 工作流技能与精简指引规则 |
@@ -282,9 +282,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `20` 个工具 | 状态查看、混合记忆召回（`eos_recall_related`）、就绪队列、卡片读取、PR 证明门控（`eos_check_pr_proof`）、关联工作树检查（`eos_list_worktrees`、`eos_worktree_status`）、FinOps 排行榜（`eos_finops_leaderboard`）、脏工作树 Diff（`eos_get_card_dirty_diff`）、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `eos_ops_due`，以及 `8` 个经隐私过滤的 `eos://` 资源。 |
-| **`cos`** *(默认)* | `36` 个工具 | 在只读基础上增加卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、非破坏性工作树垃圾回收（`eos_worktree_gc`）、重置前归档回溯（`eos_rewind_card`）、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
-| **`full`** | `38` 个工具 | 增加 `eos_claim` 与 `eos_release`；所有工具均声明 `effect_class` 与 `outcome_state`，任何配置文件中均绝不通过 MCP 暴露仅限人类的安全逃生通道。 |
+| **`readonly`** | `23` 个工具 | 状态查看、混合记忆召回（`eos_recall_related`）、就绪队列、卡片读取、PR 证明门控（`eos_check_pr_proof`）、关联工作树检查（`eos_list_worktrees`、`eos_worktree_status`）、FinOps 排行榜（`eos_finops_leaderboard`）、脏工作树 Diff（`eos_get_card_dirty_diff`）、Autopilot/反应树/技能只读状态（`eos_autopilot_status`、`eos_reflex_status`、`eos_skills_status`）、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `eos_ops_due`，以及 `8` 个经隐私过滤的 `eos://` 资源。 |
+| **`cos`** *(默认)* | `40` 个工具 | 在只读基础上增加卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、非破坏性工作树垃圾回收（`eos_worktree_gc`）、重置前归档回溯（`eos_rewind_card`）、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `42` 个工具 | 增加 `eos_claim`、`eos_release` 与紧急 `eos_kill_switch_trigger` 急停开关；所有工具均声明 `effect_class` 与 `outcome_state`，任何配置文件中均绝不通过 MCP 暴露未授权越权破坏通道。 |
 
 - **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `eos_ops_due` 配合使用。
 
@@ -308,7 +308,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [32 本操作手册](../../docs/handbooks/README.md)（包括[召回、触发器与对比评测（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)与[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
+**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [33 本操作手册](../../docs/handbooks/README.md)（包括[Autopilot、反应树、技能与 ACP（`v1.7.0`）](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[召回、触发器与对比评测（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)与[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
 
 [↑ 返回顶部](#目录)
 
@@ -478,7 +478,14 @@ python3 eos/epic.py orchestrator policy
 python3 eos/epic.py orchestrator tick --json
 python3 eos/epic.py orchestrator skeptic --solo --json
 
-# 可选模块（通过 --with-module 启用）、签名 Webhook、IDE 插件与 UI 亮点展示板
+# 可选模块（通过 --with-module 启用）、Autopilot/Reflex/Skills/ACP、签名 Webhook、IDE 插件与 UI 亮点展示板
+python3 eos/epic.py autopilot status --json
+python3 eos/epic.py autopilot budget --json
+python3 eos/epic.py reflex eval --dry-run --json
+python3 eos/epic.py skills list --json
+python3 eos/epic.py kill-switch status --json
+python3 eos/epic.py acp serve --mode readonly --exclude-private
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01

@@ -25,18 +25,21 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.6.0 capabilities."""
-    assert EOS_VERSION == "1.6.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.7.0 capabilities."""
+    assert EOS_VERSION == "1.7.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
         "epic-operating-system",
         "plugins/agent-plugin/",
         "modules/trackers/",
+        "modules/autopilot/",
         "epic.py sync",
+        "epic.py dispatch",
+        "epic.py acp serve",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "31 Lean 4 modules with 238 public theorems (`214` public machine-checked `decide` theorems",
+        "36 Lean 4 modules with 285 public theorems (`258` public machine-checked `decide` theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
@@ -57,7 +60,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "WakeOnTriggerGateMatrix.lean",
         "BakeoffDispatchGateMatrix.lean",
         "OtlpReceiverGateMatrix.lean",
+        "AutopilotCapabilityGateMatrix.lean",
+        "BudgetPacingBandGateMatrix.lean",
+        "ReflexDispatchGateMatrix.lean",
+        "AdmittedSkillPromotionGateMatrix.lean",
+        "AutopilotDispatchGateMatrix.lean",
         "EOSWorktreeRewind.tla",
+        "EOSAutopilotKillSwitch.tla",
         "framework/eos_privacy.py",
         "framework/eos_diff.py",
         "framework/eos_backlog.py",
@@ -70,10 +79,15 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "framework/eos_finops.py",
         "framework/eos_finops_parsers.py",
         "framework/eos_top.py",
+        "framework/eos_autopilot_kernel.py",
+        "framework/eos_reflex.py",
+        "framework/eos_skills.py",
+        "framework/eos_acp.py",
         "modules/trackers/observability.py",
         "examples/integrations/devin-eos-integration.md",
+        "examples/integrations/superplane-verified-by-eos.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-16",
+        "DOC-01`..`DOC-17",
         "eos_get_card_dirty_diff",
         "eos_promote_card",
         "eos_check_pr_proof",
@@ -81,6 +95,10 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "eos_worktree_status",
         "eos_finops_leaderboard",
         "eos_recall_related",
+        "eos_autopilot_status",
+        "eos_reflex_status",
+        "eos_skills_status",
+        "eos_kill_switch_trigger",
         "eos_worktree_gc",
         "eos_rewind_card",
         "eos://proof-packets",
@@ -92,11 +110,12 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client zed",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "32` step-by-step operational handbooks",
+        "33` step-by-step operational handbooks",
         "WORKTREE_AND_REWIND_HANDBOOK.md",
         "TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md",
         "POWER_WORKFLOWS_HANDBOOK.md",
         "RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md",
+        "AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
         "PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md",
         "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md",
@@ -119,9 +138,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.6.0?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.7.0?", writable=False)
     for needle in (
         EOS_VERSION,
+        "Autopilot & Safety Kernel",
+        "ResultsLedger",
         "Security Audit & Cross-Seam Privacy Hardening",
         "Universal `Verified by EOS` Badges",
         "GITHUB_STEP_SUMMARY",

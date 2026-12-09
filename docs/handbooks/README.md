@@ -5,7 +5,7 @@ Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating Sys
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 32 Handbooks by Domain](#all-32-handbooks-by-domain)
+2. [All 33 Handbooks by Domain](#all-33-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -151,7 +151,7 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-## All 32 Handbooks by Domain
+## All 33 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -160,7 +160,7 @@ python3 framework/epic.py sim-lab --json
 3. **[Terminal Control Room (`eos top`) & Empirical FinOps Handbook](TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)** — Supervise live fleets in the pure-stdlib `eos top` TUI (`--once --json`, `--status-line`, `[p]`/`[r]`/`[d]`/`[m]`/`[l]`, `--portfolio`), ingest Claude Code / Codex / OpenCode / OTLP telemetry (`eos usage ingest`, `otlp-listen`), record Devin `--acus`, override pricing, audit `DOC-15`, and compare models on cost per verified card.
 4. **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end recipes combining 10-second `eos init`, parallel worktrees & Antigravity 2.39 `/fork`, `eos rewind` Negative Memory, 5-line `Verified by EOS` GitHub PR gates, `eos top` + FinOps Leaderboard, and zero-CDN `eos replay` build movies.
 5. **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Sync your own second device via hidden Git sibling refs, administer teams (invites, joins, kicks), moderate peer traffic, enforce Pause/Resume, and recover stalled claims.
-6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`14` `--client` presets), VS Code/Copilot, Cursor, Codex, or custom MCP agents to one or many EOS repos using least-privilege profiles (`20`/`36`/`38` tools, including `eos_recall_related` plus typed `effect_class` & `outcome_state`) and `8` privacy-filtered `eos://` resources.
+6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`14` `--client` presets), VS Code/Copilot, Cursor, Codex, or custom MCP agents to one or many EOS repos using least-privilege profiles (`23`/`40`/`42` tools, including `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, and `eos_kill_switch_trigger`, plus typed `effect_class` & `outcome_state`) and `8` privacy-filtered `eos://` resources.
 7. **[Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)** — Run Cognition Devin (`devin-cloud`), OpenHands (`openhands-cloud`), Cursor Cloud, Codex Cloud, GitHub Codespaces, and elastic Docker/GPU worker nodes inside hardened OCI sandboxes with kernel CFS throttling and SETI@home quotas.
 8. **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Configure the tool-agnostic outer-loop control plane, monotonic policy ceilings, recursive escalation trees terminating at the Root Human, worktree conflict adjudication, and Skeptic QA (including opt-in Cross-Model `Writer != Auditor` verification).
 9. **[Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)** — Run an optional interactive `--role program-lead` supervisory session across `>= 2` concurrent or Sentinel-chained swarms (defaulting to keeping the planning chat on as strictly read-only `--role program-lead` when delivering 2+ Sentinel-chained `/swarm` prompts) with strict non-collision, `--to-epic` steering, zero-token `board watch --wake-on-message`, and bidirectional Chat <-> Dashboard mirroring.
@@ -199,6 +199,7 @@ python3 framework/epic.py sim-lab --json
 30. **[PR Proof Packets & Trust Handbook](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)** — Beginner-friendly walkthrough for `Verified by EOS` PR Proof Packets, `Owned Files SHA-256` integrity, the 1-commit workflow (no false `HEAD` drift), 5-line `@v1` GitHub Action, optional signed commits, safe two-stage `workflow_run` fork-PR comments, `DOC-13` hygiene, and build-time Lean 4 proofs (with zero Lean install required by users).
 31. **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Beginner-friendly guide to mechanical `Writer != Auditor` verification across model families, zero-friction solo defaults vs. 1-line team opt-in and `~/.eos/master_policy.yaml` `locked_true` enforcement, allowlists & pairings, PR Proof Packet integration, and pairing with `/eos-crucible`, `/eos-audit`, `/eos-harden`, and Zero-Mock Stranger E2E verification.
 32. **[Hybrid Recall, `wake_on:` Triggers, Role-Stack Bake-Offs & Sim-Lab Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — Search past shipped work & standing decisions with dual-table FTS5 `eos recall`, wire read-only `wake_on:` triggers (`DOC-16`), benchmark role stacks with `eos bakeoff` (`1200x630` SVG Scorecards), enforce Holdout Scenarios & Typed Personas (`can_edit_code: false`), collaborate in live `#epic` Factory Rooms, run `eos top --portfolio` + OTLP/OpenCode/Devin FinOps, and verify workflows with `$0` `eos sim-lab`.
+33. **[Autopilot Safety Kernel, Reactive Reflexes, Admitted Skills & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)** — Configure Layer-1 monotonic capability profiles (`basic`/`engineer`), Green/Amber/Orange/Red budget pacing, symmetric Positive+Negative `ResultsLedger`, out-of-process stdio JSON-RPC SPI plugins, `$0` reactive reflexes (`eos reflex`), SHA-256-pinned admitted skills (`eos skills`), native ACP (`eos acp serve`), opt-in `modules/autopilot/` (`eos dispatch`), and the `<= 5s` Global Kill-Switch (`eos kill-switch` + `DOC-17`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -240,6 +241,7 @@ python3 framework/epic.py sim-lab --json
 | Set up `Verified by EOS` PR Proof Packets, `Owned Files SHA-256`, signed commits, or safe fork-PR CI | [PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) |
 | Enforce `Writer != Auditor` cross-model verification, pairings, or `~/.eos/master_policy.yaml` locks | [CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) |
 | Run `eos recall`, `wake_on:` triggers, `eos bakeoff` scorecards, Holdouts, Typed Personas, `#epic` Rooms, or `$0` `sim-lab` | [RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) |
+| Run opt-in `eos dispatch`, budget pacing, `<= 5s` kill-switch, `$0` reflexes, `eos skills`, or `eos acp serve` | [AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) |
 
 ---
 

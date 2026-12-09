@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "epic-operating-system"
-version = "1.6.0"
+version = "1.7.0"
 description = "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
 readme = "README.md"
 license = "AGPL-3.0-only"

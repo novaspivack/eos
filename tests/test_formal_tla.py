@@ -72,6 +72,23 @@ EXPECTED_MODELS: dict[str, dict[str, object]] = {
             "NoNestedLockDeadlock",
         ],
     },
+    "EOSAutopilotKillSwitch": {
+        "models": [
+            "framework/eos_autopilot_kernel.py",
+            "framework/eos_reflex.py",
+            "framework/eos_board.py",
+            "modules/autopilot/watchdog.py",
+            "modules/autopilot/autopilot.py",
+        ],
+        "flag": "AllowBuggyRace",
+        "invariants": [
+            "InvNoPostHaltDispatch",
+            "InvNoOrphanPgidAfterKill",
+            "InvDirtyWorkArchivedBeforeReset",
+            "InvReflexHopBounded",
+            "InvNoNestedLocks",
+        ],
+    },
 }
 
 
@@ -162,6 +179,8 @@ def test_run_tlc_discover_and_list() -> None:
         "EOSPortfolioCsrfIsolation_Fixed.cfg": "pass",
         "EOSWorktreeRewind_Buggy.cfg": "fail",
         "EOSWorktreeRewind_Fixed.cfg": "pass",
+        "EOSAutopilotKillSwitch_Buggy.cfg": "fail",
+        "EOSAutopilotKillSwitch_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -174,7 +193,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 10
+    assert len(payload["configs"]) == 12
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

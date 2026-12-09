@@ -268,9 +268,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `20` tools | Executive briefings, hybrid recall (`eos_recall_related`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | `36` tools | Chief of Staff orchestration — carding work, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | `38` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`readonly`** | `read` | `23` tools | Executive briefings, hybrid recall (`eos_recall_related`), Autopilot/Reflex/Skills inspection (`eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | `40` tools | Chief of Staff orchestration — carding work, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`eos_kill_switch_trigger`), and checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | `42` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -296,6 +296,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_worktree_status` | `read` | Yes | Yes | Yes | `card_id`, `epic`, `target_branch`, `worktree` (cleanliness & squash-merge gate status) |
 | `eos_finops_leaderboard` | `read` | Yes | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
 | `eos_recall_related` | `read` | Yes | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
+| `eos_autopilot_status` | `read` | Yes | Yes | Yes | `profile`, `exclude_private`, `limit`, `include_inactive` (clamped profile, Green/Amber/Orange/Red budget band, kill-switch, agents, `ResultsLedger`) |
+| `eos_reflex_status` | `read` | Yes | Yes | Yes | `epic`, `exclude_private`, `include_events` (`$0` reflex rules, bounded state, dry-run wakeup recommendations) |
+| `eos_skills_status` | `read` | Yes | Yes | Yes | `exclude_private`, `limit` (`<untrusted_skill_observation>`-fenced observations + SHA-256-verified admitted skills) |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -312,6 +315,7 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_promote_card` | `cos_write` | No | Yes | Yes | `src_card_id`, `from_epic`, `to_epic` *(required)*; `new_id`, `stage`, `gate`, `lane`, `note`, `dry_run` |
 | `eos_worktree_gc` | `cos_write` | No | Yes | Yes | `confirm`, `target_branch` (`--dry-run` default; removes clean, merged, unlocked, inactive trees only when `confirm: true`) |
 | `eos_rewind_card` | `cos_write` | No | Yes | Yes | `card_id` *(required)*; `epic`, `reason`, `failure_category`, `keep_worktree`, `expected_claim_epoch`, `verify_log_path` |
+| `eos_kill_switch_trigger` | `cos_write` | No | Yes | Yes | `reason` *(required)*; `actor`, `grace_seconds`, `terminate_processes` (`effect_class: "irreversible"`, `<= 5s` global kill-switch + board pause) |
 | `eos_claim` | `execution_claim` | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
 | `eos_release` | `execution_claim` | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
 

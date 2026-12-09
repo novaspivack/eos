@@ -56,6 +56,10 @@ review, artifact revision and external release as separate states.
 Do not weaken acceptance criteria to make a test pass. Preserve assumptions, rejected
 approaches, unresolved gaps and source versions. Never refresh an evidence hash merely
 to silence a stale-source warning: inspect the change and record renewed review.
+Any code, workflow, config, policy, or UI change added after `epic.py verify`, a
+Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS invalidates prior audit receipts
+and MUST be re-verified and re-audited against the final `HEAD` before closing or
+releasing.
 Before closing a major milestone, CLI/workflow change, or release, run real consumer-path
 (Zero-Mock Stranger E2E) subprocess/API/UI checks with realistic user configs rather than
 relying solely on mocked fixtures, and verify cited external action/package refs resolve.
@@ -86,6 +90,8 @@ python framework/epic.py site build --out .eos-site
 # or live read-only loopback viewer:
 python framework/epic.py site serve --port 8765
 ```
+
+- **Human-Readable Epic, Spec & Release Summaries in Chat & Terminal:** Whenever referencing, listing, or reporting on an epic, spec, or release in chat or terminal, **always** pair the ID with: (1) a crisp 1-sentence plain-English catchphrase explaining what it is about so humans never have to decode bare IDs; (2) plain-English bullet points summarizing what it does; and (3) a compact drill-down footer with the epic/card ID, a clickable local Dashboard link (e.g., `http://127.0.0.1:8765/#epic=<EPIC_ID>`) / file link, and a copyable CLI inspection command (`python3 eos/epic.py status --epic specs/<EPIC_ID>`).
 
 ## Hybrid registry epics (deferred ideas and notes)
 

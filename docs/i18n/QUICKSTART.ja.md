@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: c36bce0a1fb4d1872bf85766a62b20f3eb5d08616f0d2f62092ef704c3155778 -->
+<!-- eos-i18n-source-sha256: 1d81d91427040310aef0105efe358c637089f13df9142d1bf2ad00f8f25259cc -->
 
-# EOS クイックスタート（2分で完了 — `v1.6.0`）
+# EOS クイックスタート（2分で完了 — `v1.7.0`）
 
 > [!TIP]
 > **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -61,7 +61,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | プレーンインストール（`--destination <repo>`） | 完全な EOS ランタイム、ルール、テンプレート、ブループリント、ダッシュボード（サンプルカードなし） | 既存リポジトリ、または実際のエピックをすぐ作成するチーム |
 | 10 秒 `eos init`（`uvx epic-operating-system init`） | 安全な読み取り専用リポジトリ X-Ray（`--scan-todos` オプトイン）、12 クライアント対応の可逆 `<!-- eos:start -->` マーカー、`--trial`、`--uninstall` | PyPI / `uvx` からの最速ゼロ設定オンボーディング |
 | スターターインストール（`--with-starter`） | 完全な EOS ランタイム + 4 枚のサンプル導入エピック（`specs/EPIC_000_EOS`）およびスターター `specs/EOS_HOME.md` | 初回の探索や新規のサンドボックスリポジトリ |
-| ドメインモジュール（`--with-module <name>`） | 複数指定可能なオプトインモジュール：`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 研究、GitHub Issues/PR 同期、Jira/Linear/Trello/Notion/CRM/Sentry/CI ワーキングセット、証明、リリース、運用などの特化ワークフロー |
+| ドメインモジュール（`--with-module <name>`） | 複数指定可能なオプトインモジュール：`autopilot`、`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 研究、GitHub Issues/PR 同期、Jira/Linear/Trello/Notion/CRM/Sentry/CI ワーキングセット、証明、リリース、運用などの特化ワークフロー |
 | グローバルトラスト CLI（`scripts/install_global.py`） | 読み取り専用 `~/.eos/trusted/` + `~/.eos/bin/eos` ランチャー | マルチリポジトリ・ポートフォリオモードおよび外部リポジトリのゼロトラスト検証 |
 | PyPI CLI パッケージ（`pip install epic-operating-system`） | ゼロトラスト・インポート分離を備えた `PATH` 上のスタンドアロン `eos` および `eos-mcp` コマンド | 即座に使える CLI、MCP サーバー（`uvx` / `eos-mcp`）、Hermes / MCP レジストリクライアント |
 | IDE プラグインバンドル（`scripts/install_plugin.py`） | Antigravity プラグイン（`~/.gemini/config/plugins/eos/`）または Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp スニペット（`--target all --upgrade` で導入済み IDE を一括更新） | 1 コマンド MCP（`cos`）、オンデマンド EOS ワークフロースキル＆軽量ポインタルール |
@@ -283,9 +283,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP プロファイル | ツール数 | 機能と安全境界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `20` ツール | ステータス、ハイブリッドメモリ検索（`eos_recall_related`）、着手可能キュー、カード読み取り、PR 証明ゲート（`eos_check_pr_proof`）、リンクされた worktree 検査（`eos_list_worktrees`、`eos_worktree_status`）、FinOps リーダーボード（`eos_finops_leaderboard`）、ダーティ worktree 差分（`eos_get_card_dirty_diff`）、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`、および `8` つのプライバシーフィルタ済み `eos://` リソース。 |
-| **`cos`** *（デフォルト）* | `36` ツール | カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、非破壊的な worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
-| **`full`** | `38` ツール | `eos_claim` と `eos_release` を追加。全ツールが `effect_class` と `outcome_state` を宣言し、人間専用の安全回避操作はいかなるプロファイルでも MCP 上に一切出現しません。 |
+| **`readonly`** | `23` ツール | ステータス、ハイブリッドメモリ検索（`eos_recall_related`）、着手可能キュー、カード読み取り、PR 証明ゲート（`eos_check_pr_proof`）、リンクされた worktree 検査（`eos_list_worktrees`、`eos_worktree_status`）、FinOps リーダーボード（`eos_finops_leaderboard`）、ダーティ worktree 差分（`eos_get_card_dirty_diff`）、Autopilot／反応ツリー／スキル読み取り専用確認（`eos_autopilot_status`、`eos_reflex_status`、`eos_skills_status`）、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`、および `8` つのプライバシーフィルタ済み `eos://` リソース。 |
+| **`cos`** *（デフォルト）* | `40` ツール | カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、非破壊的な worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、ゲート承認（`eos_gate_approve`）、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
+| **`full`** | `42` ツール | `eos_claim`、`eos_release`、緊急キルスイッチ `eos_kill_switch_trigger` を追加。全ツールが `effect_class` と `outcome_state` を宣言し、人間専用の安全回避操作はいかなるプロファイルでも MCP 上に一切出現しません。 |
 
 - **リアルタイムアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** をクリックすると、新規判断依頼、センチネル、一時停止、100% エピック完了時にブラウザデスクトップ通知を受け取れます。OpenClaw のチャットリレー（Telegram、WhatsApp、Slack、Discord）や定期メールダイジェストと `cos_daily_briefing`・`eos_ops_due` を組み合わせることもできます。
 
@@ -309,7 +309,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**次のステップ：** [FAQ](../../docs/FAQ.md) に目を通すか、[32 の運用ハンドブック](../../docs/handbooks/README.md)（[リコール・トリガー & ベイクオフ（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
+**次のステップ：** [FAQ](../../docs/FAQ.md) に目を通すか、[33 の運用ハンドブック](../../docs/handbooks/README.md)（[Autopilot、反応ツリー、スキル & ACP（`v1.7.0`）](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[リコール・トリガー & ベイクオフ（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
 
 [↑ 目次へ戻る](#目次)
 
@@ -479,7 +479,14 @@ python3 eos/epic.py orchestrator policy
 python3 eos/epic.py orchestrator tick --json
 python3 eos/epic.py orchestrator skeptic --solo --json
 
-# オプションモジュール（--with-module で有効化時）、署名付き Webhook、IDE プラグイン & UI ハイライトデッキ
+# オプションモジュール（--with-module で有効化時）、Autopilot/Reflex/Skills/ACP、署名付き Webhook、IDE プラグイン & UI ハイライトデッキ
+python3 eos/epic.py autopilot status --json
+python3 eos/epic.py autopilot budget --json
+python3 eos/epic.py reflex eval --dry-run --json
+python3 eos/epic.py skills list --json
+python3 eos/epic.py kill-switch status --json
+python3 eos/epic.py acp serve --mode readonly --exclude-private
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01

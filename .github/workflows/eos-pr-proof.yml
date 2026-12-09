@@ -1,0 +1,13 @@
+# Verified by EOS — Self-Dogfooding PR Proof Gate Workflow
+name: Verified by EOS
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+jobs:
+  eos-proof:
+    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1

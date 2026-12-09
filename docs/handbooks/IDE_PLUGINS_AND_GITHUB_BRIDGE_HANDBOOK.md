@@ -178,7 +178,7 @@ In addition to the local `install_plugin.py` installer, EOS ships ready-to-insta
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 20 tools / `cos` 36 tools / `full` 38 tools, `8` `eos://` resources) |
+| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 23 tools / `cos` 40 tools / `full` 42 tools, `8` `eos://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 

@@ -44,6 +44,7 @@ Run bug hunting and independent verification **before** final visual QA & showca
    - Constant/count/copy drift across code, tests, docs, and localization catalogs
 2. **Cold Independent Cross-Model `@verifier` Audit:** Dispatch a fresh, read-only verifier agent auditing the complete `origin/main..HEAD` diff.
 3. **Zero Unresolved Findings:** Fix every `P0`, `P1`, and `P2` defect found by either pass, add regression tests, and re-verify until **`0 P0, 0 P1, 0 P2`** (`VERDICT: PASS`).
+4. **Post-Verification Drift Invalidation (Mandatory Invariant):** Any code, workflow, config, policy, or UI change added *after* `epic.py verify`, a Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS **invalidates** prior audit receipts. Whenever late features or fixes land after an audit, re-run verification (`epic.py verify` + test suites) and a fresh Cold Cross-Model `@verifier` + Cross-Seam audit covering the post-audit delta against the final `HEAD` before proceeding to release.
 
 ---
 
@@ -57,7 +58,7 @@ Whenever a release adds or modifies Dashboard UI, styles, templates, localizatio
    - Desktop `1440×900` RTL (`ar` or `he`, confirming `<html dir="rtl">`, zero untranslated strings, and LTR-isolated code/diff/path blocks)
    - Mobile `390×844` (confirming zero page-level horizontal overflow: `scrollWidth <= innerWidth`)
    - Interactive flows: verify `0` uncaught JS console errors, `0` unexpected `4xx`/`5xx` API responses, and zero raw secrets in the rendered DOM.
-3. **Inspect every screenshot directly:** Open and visually inspect every captured PNG via `read_file` — never rely solely on text summaries or unit tests. Fix every visual, layout, truncation, contrast, RTL, or functional defect and re-verify until spotless.
+3. **Inspect every screenshot directly:** Open and visually inspect every captured PNG via `read_file` — never rely solely on text summaries or unit tests. Fix every visual, layout, truncation, contrast, RTL, or functional defect and re-verify until spotless. *(If any code/UI/config change is applied during visual QA remediation, re-run verification and a fresh Cold `@verifier` delta check before Gate 5.)*
 4. **Preserve final clean captures:** Save ONLY the final post-fix PNGs and a self-contained offline HTML showcase deck (`epic.py showcase build`) under gitignored `internal/screenshots/` (verifying `git ls-files internal/screenshots/` is empty) and update `internal/screenshots/README.md`.
 
 ---
@@ -93,7 +94,8 @@ All documentation, version manifests, and translations **MUST** be updated and c
    - `docs/handbooks/` (`CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md`, `CHIEF_OF_STAFF_MCP_HANDBOOK.md`, `IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md`, `docs/handbooks/README.md`, and any new domain handbooks)
    - `docs/FAQ.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `modules/README.md`
    - `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `instructions/GET_STARTED_PROMPT.md`, and bundled `eos-workflow/SKILL.md` copies
-   - `framework/EOS_ASSISTANT_KNOWLEDGE.md` and `framework/eos_control.py`'s built-in `$0` local EOS Chat Assistant (+ `tests/test_eos_assistant.py`)
+   - `framework/EOS_ASSISTANT_KNOWLEDGE.md` and `framework/eos_control.py`'s built-in `$0` local EOS Chat Assistant (+ `tests/test_eos_assistant.py`).
+     - **Mandatory Full-File Assistant Knowledge & `$0` Chat Assistant Freshness Audit:** Do **NOT** merely append a new release section — audit *every* section of `framework/EOS_ASSISTANT_KNOWLEDGE.md` (File & Directory Map, `KNOWN_MODULES`, Dashboard `Modules ▾` dropdown, MCP tool list & profile counts, `DOC-01..DOC-N`, Lean 4 / TLA+ / Sim-Lab / Handbook / FAQ / i18n counts, and `framework/eos_control.py` `$0` Chat Assistant replies) so zero legacy numbers or stale module lists survive mid-file.
    - `specs/EOS_HOME.md`
 3. **Sync all 7 front-door translations (`docs/i18n/`):**
    - Refresh all 14 files (`README.<lang>.md` and `QUICKSTART.<lang>.md` for `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with exact canonical `<!-- eos-i18n-source-sha256: <sha256> -->` parity, zero broken anchors/links, zero BiDi characters, zero leaked internal IDs, and 100% parseable CLI fences.
@@ -123,7 +125,7 @@ Immediately before pushing:
    ```sh
    python3 framework/epic.py board read --for coordinator --unread
    ```
-2. Verify `git status`, `git ls-files` (zero secrets, zero local home paths, zero `internal/screenshots/` files), and `git log origin/main..HEAD --oneline` (confirming no unintended commits from concurrent sessions are swept in).
+2. Verify `git status`, `git ls-files` (zero secrets, zero local home paths, zero `internal/screenshots/` files), and `git log origin/main..HEAD --oneline` (confirming no unintended commits from concurrent sessions are swept in), and confirm no code, workflow, config, policy, or UI changes landed *after* the latest `epic.py verify`, Cross-Seam Bug Hunt, and Cold `@verifier` PASS receipt against final `HEAD` (otherwise re-verify and re-audit first).
 
 ---
 

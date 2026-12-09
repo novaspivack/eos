@@ -77,6 +77,7 @@ Immediately before every `git push`, release tag, or epic close:
    python3 eos/epic.py validate --strict --epic <EPIC_DIR>
    python3 eos/epic.py check-rules --strict
    ```
+3. **Post-Verification Drift Invalidation:** Any code, workflow, config, policy, or UI change added *after* `epic.py verify`, a Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS invalidates prior audit receipts — re-run verification and a fresh Cold `@verifier` + Cross-Seam delta audit against final `HEAD` before closing or releasing.
 
 ## 5. Optional Interactive Program Orchestrator (`--role program-lead`)
 
@@ -96,3 +97,10 @@ Immediately before every `git push`, release tag, or epic close:
   ```
 - **Isolating local diagnostics:** Pass `--no-global` on `epic.py doctor --no-global --strict` when validating a local repo checkout without reading global `~/.eos` state.
 - **Human-only security escapes:** Never automatically pass sandbox opt-outs, quota overrides, protected-path overrides, remote-card auto-accepts, or Skeptic skips; those flags are strictly human terminal actions and are denied over EOS MCP (`readonly` / `cos` / `full`).
+
+## 7. Human-Readable Epic, Spec & Release Summaries in Chat & Terminal
+
+Whenever referencing, listing, or reporting on an epic, spec, or release in chat or terminal, **always** pair the ID with:
+1. A crisp **1-sentence catchphrase** explaining what it is about so humans never have to decode bare IDs.
+2. **Plain-English bullet points** summarizing what it does.
+3. A compact **drill-down footer** containing the epic/card ID, a clickable local Dashboard link (e.g., `http://127.0.0.1:8765/#epic=<EPIC_ID>`) or file link, and a copyable CLI inspection command (`python3 eos/epic.py status --epic specs/<EPIC_ID>`).

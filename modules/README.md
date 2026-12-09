@@ -25,8 +25,20 @@ A plain EOS install or upgrade never copies optional modules, and default agent 
 | **`ops`** | Your repo runs founder/team CRM, outreach cadences, Chief of Staff overdue radar, or strict PII-commit guards. | Repositories with no outreach or CRM workflows | [OPS_RULES.md](ops/OPS_RULES.md) · [Handbook](../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
 | **`github_bridge`** | Your repo syncs labeled GitHub Issues into EOS cards and posts PR verification receipt summaries. | Repositories not using GitHub Issues or PR summaries | [GITHUB_BRIDGE_RULES.md](github_bridge/GITHUB_BRIDGE_RULES.md) · [Handbook](../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | **`trackers`** | Your repo syncs filtered active working sets from Jira, Linear, Trello, Notion, Salesforce/HubSpot CRM, or custom JSON and exports verification receipts. | Repositories without external issue trackers/CRMs, or full database mirroring | [TRACKERS_RULES.md](trackers/TRACKERS_RULES.md) · [Handbook](../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) |
+| **`autopilot`** | Your repo enables local, bounded `eos dispatch` Autopilot execution over ready cards in isolated sibling Git worktrees with `<= 5s` watchdog termination and budget pacing. | Repositories using only interactive IDE chats or manual card execution | [AUTOPILOT_RULES.md](autopilot/AUTOPILOT_RULES.md) · [Handbook](../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) |
 
-All seven official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, and `trackers`) ship in `modules/` and stay dormant until enabled with `--with-module`.
+All eight official `KNOWN_MODULES` (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, `trackers`, and `autopilot`) ship in `modules/` and stay dormant until enabled with `--with-module`.
+
+### `autopilot` — Opt-In Local Dispatcher, Declarative Runners & `<= 5s` Watchdog
+
+- **Opt-in & dormant by default:** Enables `epic.py dispatch` without changing core EOS behavior when disabled (`framework/` never imports `modules/autopilot/`).
+- **Layer-1 clamped execution:** Every dispatch passes `evaluate_autopilot_dispatch_gate()`, monotonic `basic`/`engineer` capability clamping from `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, isolated `eos_worktree` lifecycles, scrubbed `FORBIDDEN_CREDENTIAL_ENVS` (`validate_runner_argv` blocking `git push`/`--no-verify`/`rm -rf`), `<= 5s` `os.killpg` watchdog cleanup, `eos rewind` archive-before-reset on failures, and symmetric `ResultsLedger` logging.
+
+```sh
+# Preview dispatch gates and run one bounded engineer-profile pass
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer --runner mock --json
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -120,6 +132,17 @@ python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
 python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --limit 25
 python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --limit 25
 python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --json
+```
+
+### `autopilot` — Opt-In Local Dispatcher, Declarative Runners & `<= 5s` Watchdog
+
+- **Opt-in & dormant by default:** Enables `epic.py dispatch` without changing core EOS behavior when disabled (`framework/` never imports `modules/autopilot/`).
+- **Layer-1 clamped execution:** Every dispatch passes `evaluate_autopilot_dispatch_gate()`, monotonic `basic`/`engineer` capability clamping from `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, isolated `eos_worktree` lifecycles, scrubbed `FORBIDDEN_CREDENTIAL_ENVS` (`validate_runner_argv` blocking `git push`/`--no-verify`/`rm -rf`), `<= 5s` `os.killpg` watchdog cleanup, `eos rewind` archive-before-reset on failures, and symmetric `ResultsLedger` logging.
+
+```sh
+# Preview dispatch gates and run one bounded engineer-profile pass
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer --runner mock --json
 ```
 
 [↑ Back to Top](#table-of-contents)
