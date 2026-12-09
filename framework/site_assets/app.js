@@ -6884,10 +6884,12 @@
         const anchor = t === 0 ? "start" : (t === tickCount ? "end" : "middle");
         const lx = t === 0 ? tx + 6 : (t === tickCount ? tx - 6 : tx);
         parts.push(`<line x1="${tx.toFixed(1)}" y1="${HEADER_H}" x2="${tx.toFixed(1)}" y2="${HEADER_H + bodyHeight}" stroke="var(--border)" stroke-width="1" stroke-dasharray="2 3" />`);
-        parts.push(`<text x="${lx.toFixed(1)}" y="29" text-anchor="${anchor}" fill="var(--text-secondary)" font-size="10.5" font-family="var(--font-mono)">${esc(lbl)}</text>`);
+        parts.push(`<text x="${lx.toFixed(1)}" y="31" text-anchor="${anchor}" fill="var(--text-secondary)" font-size="10.5" font-family="var(--font-mono)">${esc(lbl)}</text>`);
       }
 
       const barRectByUid = new Map();
+      const barParts = [];
+      const edgeParts = [];
       scheduled.forEach((row, idx) => {
         const ry = curY + idx * ROW_H;
         const n = row.node;
@@ -6926,42 +6928,46 @@
         const displayAgent = resolveNodeDisplayAgent(n);
         const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${displayAgent ? " · " + displayAgent : ""}`;
         const actorAttr = displayAgent ? ` data-actor="${esc(displayAgent)}"` : "";
-        parts.push(`<g class="pm-node pm-gantt-item" data-pm-uid="${esc(n.uid)}"${actorAttr} tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        barParts.push(`<g class="pm-node pm-gantt-item" data-pm-uid="${esc(n.uid)}"${actorAttr} tabindex="0" role="button" aria-label="${esc(tipText)}">`);
         if (row.isActive && row.isLiveAgent) {
-          parts.push(`<rect class="pm-gantt-inflight" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" stroke="var(--claimed)" stroke-width="1.6" />`);
-          parts.push(`<circle class="pm-live-halo" cx="${(clampedBx + clampedBw).toFixed(1)}" cy="${(by + BAR_H / 2).toFixed(1)}" r="5" fill="${col}" stroke="#ffffff" stroke-width="1.5" />`);
+          barParts.push(`<rect class="pm-gantt-inflight" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" stroke="var(--claimed)" stroke-width="1.6" />`);
+          barParts.push(`<circle class="pm-live-halo" cx="${(clampedBx + clampedBw).toFixed(1)}" cy="${(by + BAR_H / 2).toFixed(1)}" r="5" fill="${col}" stroke="#ffffff" stroke-width="1.5" />`);
         } else if (row.bucket === "held") {
           const heldFill = colorMode === "actor" ? col : "var(--warn)";
-          parts.push(`<rect class="pm-gantt-held" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${heldFill}" fill-opacity="0.72" stroke="var(--warn)" stroke-width="1.4" stroke-dasharray="4 2" />`);
+          barParts.push(`<rect class="pm-gantt-held" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${heldFill}" fill-opacity="0.72" stroke="var(--warn)" stroke-width="1.4" stroke-dasharray="4 2" />`);
         } else if (row.bucket === "todo" || row.bucket === "ready") {
-          parts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" fill-opacity="0.24" stroke="${col}" stroke-width="1.4" stroke-dasharray="${row.bucket === "todo" ? "3 2" : "none"}" />`);
+          barParts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" fill-opacity="0.24" stroke="${col}" stroke-width="1.4" stroke-dasharray="${row.bucket === "todo" ? "3 2" : "none"}" />`);
         } else {
-          parts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" />`);
+          barParts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" />`);
         }
         const rawBarLabel = (colorMode === "actor" && displayAgent) ? `${n.id} · ${displayAgent}` : n.id;
         const maxChars = clampedBw >= 42 ? Math.max(3, Math.floor((clampedBw - 8) / 6.0)) : 0;
         if (clampedBw >= 42 && (colorMode !== "actor" || !displayAgent || rawBarLabel.length <= maxChars)) {
           const barTxtColor = (row.bucket === "todo" || row.bucket === "ready") ? "var(--text-primary)" : "#ffffff";
           const idTag = rawBarLabel.length > maxChars ? rawBarLabel.slice(0, Math.max(3, maxChars - 1)) + "…" : rawBarLabel;
-          parts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
+          barParts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
         } else if (colorMode === "actor" && displayAgent) {
           const extLabel = clampedBw >= 42 ? `· ${displayAgent}` : rawBarLabel;
-          const extPx = extLabel.length * 5.8 + 8;
+          const extPx = extLabel.length * 6.0 + 10;
           if (clampedBw >= 42) {
             const barTxtColor = (row.bucket === "todo" || row.bucket === "ready") ? "var(--text-primary)" : "#ffffff";
             const idTag = n.id.length > maxChars ? n.id.slice(0, Math.max(3, maxChars - 1)) + "…" : n.id;
-            parts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
+            barParts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
           }
           if (clampedBx + clampedBw + extPx <= TRACK_X + TRACK_W) {
-            parts.push(`<text x="${(clampedBx + clampedBw + 6).toFixed(1)}" y="${by + 12.5}" fill="var(--text-secondary)" font-size="10" font-weight="600" font-family="var(--font-mono)">${esc(extLabel)}</text>`);
+            const pillX = clampedBx + clampedBw + 4;
+            barParts.push(`<rect x="${pillX.toFixed(1)}" y="${(by + 1).toFixed(1)}" width="${extPx.toFixed(1)}" height="${(BAR_H - 2).toFixed(1)}" rx="3" fill="var(--bg-surface)" fill-opacity="0.92" />`);
+            barParts.push(`<text x="${(pillX + 4).toFixed(1)}" y="${by + 12.5}" fill="var(--text-secondary)" font-size="10" font-weight="600" font-family="var(--font-mono)">${esc(extLabel)}</text>`);
           } else if (clampedBx - extPx >= TRACK_X) {
-            parts.push(`<text x="${(clampedBx - 6).toFixed(1)}" y="${by + 12.5}" text-anchor="end" fill="var(--text-secondary)" font-size="10" font-weight="600" font-family="var(--font-mono)">${esc(extLabel)}</text>`);
+            const pillX = clampedBx - extPx - 4;
+            barParts.push(`<rect x="${pillX.toFixed(1)}" y="${(by + 1).toFixed(1)}" width="${extPx.toFixed(1)}" height="${(BAR_H - 2).toFixed(1)}" rx="3" fill="var(--bg-surface)" fill-opacity="0.92" />`);
+            barParts.push(`<text x="${(clampedBx - 8).toFixed(1)}" y="${by + 12.5}" text-anchor="end" fill="var(--text-secondary)" font-size="10" font-weight="600" font-family="var(--font-mono)">${esc(extLabel)}</text>`);
           }
         }
-        parts.push(`</g>`);
+        barParts.push(`</g>`);
       });
 
-      // Orthogonal depends_on connectors between scheduled bars
+      // Orthogonal depends_on connectors drawn underneath bars and agent label pills
       (Array.isArray(edges) ? edges : []).forEach((e) => {
         if (e.rel && e.rel !== "depends_on") return;
         const pRect = barRectByUid.get(e.to); // prerequisite
@@ -6982,16 +6988,17 @@
           const midY = sy < ey ? sy + ROW_H / 2 : sy - ROW_H / 2;
           pathD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${(sx + stub).toFixed(1)} ${sy.toFixed(1)} L ${(sx + stub).toFixed(1)} ${midY.toFixed(1)} L ${(ex - stub).toFixed(1)} ${midY.toFixed(1)} L ${(ex - stub).toFixed(1)} ${ey.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`;
         }
-        parts.push(`<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="1.3" stroke-opacity="0.72"${isCrit ? ' stroke-dasharray="4 3"' : ""} />`);
-        parts.push(`<polygon points="${ex.toFixed(1)},${ey.toFixed(1)} ${(ex - 5).toFixed(1)},${(ey - 3).toFixed(1)} ${(ex - 5).toFixed(1)},${(ey + 3).toFixed(1)}" fill="${stroke}" opacity="0.82" />`);
+        edgeParts.push(`<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="1.3" stroke-opacity="0.72"${isCrit ? ' stroke-dasharray="4 3"' : ""} />`);
+        edgeParts.push(`<polygon points="${ex.toFixed(1)},${ey.toFixed(1)} ${(ex - 5).toFixed(1)},${(ey - 3).toFixed(1)} ${(ex - 5).toFixed(1)},${(ey + 3).toFixed(1)}" fill="${stroke}" opacity="0.82" />`);
       });
+      parts.push(...edgeParts, ...barParts);
 
       // Labeled vertical Now hairline
       if (includeNow && nowMs >= domainMin && nowMs <= domainMax) {
         const nowX = timeToX(nowMs);
-        parts.push(`<line class="pm-gantt-now-line" data-gantt-now="true" data-now-x="${nowX.toFixed(1)}" x1="${nowX.toFixed(1)}" y1="8" x2="${nowX.toFixed(1)}" y2="${HEADER_H + bodyHeight}" stroke="var(--claimed)" stroke-width="1.6" stroke-dasharray="4 3" />`);
-        parts.push(`<rect class="pm-gantt-now-badge" data-gantt-now-badge="true" x="${(nowX - 18).toFixed(1)}" y="4" width="36" height="16" rx="8" fill="var(--claimed)" />`);
-        parts.push(`<text x="${nowX.toFixed(1)}" y="15" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="800">${esc(t("progress_map.now_label"))}</text>`);
+        parts.push(`<line class="pm-gantt-now-line" data-gantt-now="true" data-now-x="${nowX.toFixed(1)}" x1="${nowX.toFixed(1)}" y1="16" x2="${nowX.toFixed(1)}" y2="${HEADER_H + bodyHeight}" stroke="var(--claimed)" stroke-width="1.6" stroke-dasharray="4 3" />`);
+        parts.push(`<rect class="pm-gantt-now-badge" data-gantt-now-badge="true" x="${(nowX - 18).toFixed(1)}" y="1" width="36" height="15" rx="7.5" fill="var(--claimed)" />`);
+        parts.push(`<text x="${nowX.toFixed(1)}" y="11.5" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="800">${esc(t("progress_map.now_label"))}</text>`);
       }
 
       curY += bodyHeight + 12;
