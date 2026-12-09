@@ -53,7 +53,7 @@ Present a concise, plain-English setup plan with clear **recommendations** and a
 ### Phase 3 — Execute, Verify & Launch Dashboard (ONLY AFTER THE USER APPROVES)
 1. Run `install.py` (or `--upgrade`) with the approved flags, apply the approved `.gitignore` entries (`eos/epic.py doctor --fix-gitignore`), configure `eos/eos_repo_config.yaml`, wire the approved agent rules, and resolve any approved rule conflicts.
 2. Scaffold the approved `specs/EOS_HOME.md` and initial epic(s), specs, and cards.
-3. Run `eos/epic.py checkpoint` on every created epic, then verify `eos/epic.py validate --strict`, `eos/epic.py stale --strict`, `eos/epic.py check-privacy --strict`, `eos/epic.py check-rules --strict`, and `eos/epic.py doctor` all pass cleanly.
+3. Run `eos/epic.py checkpoint` on every created epic, then verify `eos/epic.py validate --strict`, `eos/epic.py stale --strict`, `eos/epic.py check-privacy --strict`, `eos/epic.py check-rules --strict`, and `eos/epic.py doctor` all pass cleanly (and run real consumer-path Zero-Mock Stranger E2E verification before closing major milestones or releases). Also remind the user about `eos worktree` (isolated parallel branches), `eos rewind` (archive-before-reset rollback), and `eos top` (live terminal control room).
 4. **Always remind the user to start (or restart if already running, then hard-reload the browser tab) their EOS web Dashboard server**, and provide the exact launch command in its own fenced code block (`python3 eos/epic.py site serve --writable --port 8765`, or `~/.eos/bin/eos site serve --repos ...` if Multi-Repo Portfolio mode was enabled).
 
 ### Phase 4 — Present This Interactive Next-Steps Menu After Setup Is Complete

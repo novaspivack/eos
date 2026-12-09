@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 PLUGIN_NAME = "eos"
-PLUGIN_VERSION = "1.4.0"
+PLUGIN_VERSION = "1.5.0"
 DEFAULT_COMMAND = "~/.eos/bin/eos"
 VALID_PROFILES: tuple[str, ...] = ("readonly", "cos", "full")
 

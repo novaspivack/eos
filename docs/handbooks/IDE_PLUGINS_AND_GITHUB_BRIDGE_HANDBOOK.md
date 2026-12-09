@@ -303,9 +303,9 @@ git push origin main
 ## 9. Related Documentation
 
 - **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete 32-tool MCP matrix, profiles (`readonly`/`cos`/`full`), `7` `eos://` resources, and CoS prompts.
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete 37-tool MCP matrix, profiles (`readonly`/`cos`/`full`), `8` `eos://` resources, and CoS prompts.
 - **[Installation & Upgrade Guide](../INSTALLATION.md)** — Global Trusted CLI setup, `.gitignore` rules, and CI validation templates.
 - **[Agent Terminal Permissions](../AGENT_PERMISSIONS.md)** — Defensive Allow/Deny presets for Antigravity, Claude Code, Codex, Grok Build, and Grok Bot.
-- **[GitHub Actions CI Templates](../../examples/ci/README.md)** — Overview of `eos-validate.yml`, `eos-intake.yml`, and `eos-github-bridge.yml`.
+- **[GitHub Actions CI Templates](../../examples/ci/README.md)** — Overview of `eos-validate.yml`, `eos-pr-proof.yml`, `eos-pr-proof-fork-comment.yml`, `eos-ci-bug-intake.yml`, `eos-intake.yml`, and `eos-github-bridge.yml` (with automated `.github/workflows/release.yml` maintaining the floating `@v1` tag for the 5-line PR Proof workflow).
 
 [↑ Back to Top](#table-of-contents)

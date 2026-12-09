@@ -56,6 +56,9 @@ review, artifact revision and external release as separate states.
 Do not weaken acceptance criteria to make a test pass. Preserve assumptions, rejected
 approaches, unresolved gaps and source versions. Never refresh an evidence hash merely
 to silence a stale-source warning: inspect the change and record renewed review.
+Before closing a major milestone, CLI/workflow change, or release, run real consumer-path
+(Zero-Mock Stranger E2E) subprocess/API/UI checks with realistic user configs rather than
+relying solely on mocked fixtures, and verify cited external action/package refs resolve.
 Source-owned findings remain in their originating project; downstream consumers record
 review receipts and receiving duties rather than rewriting upstream conclusions.
 
@@ -133,11 +136,11 @@ Use the normal primary checkout for serial solo work, and do **not** nest manual
 - **Place outside the repo on a unique branch:** Always create worktrees in a sibling directory outside the repo root (never inside the repo working tree) and never check out `main` or an already-active branch in two worktrees.
 - **Work strictly inside the worktree path & expect untracked deps:** Run all edits, tests, and commits against the worktree's exact path (`git -C <worktree>`), remembering that `git worktree add` only checks out tracked files (not gitignored `.env`, `.venv`, or `node_modules`).
 - **Keep one control checkout for `_eos/` & zero unmerged checkpoints:** `epic.py claim` / `release` resolve the primary checkout automatically via `git-common-dir`; never edit `_eos/` or run `epic.py checkpoint` inside worker worktrees. Never mark a card `done` while its commits sit unmerged in a worktree branch — merge from the primary checkout, confirm `git merge-base --is-ancestor <branch> main`, verify tests, then release with `--clear-worktree` and checkpoint once on `main`. Audit `git worktree list` and `git branch --no-merged main` (and `epic.py doctor` `DOC-08`) at wave boundaries so no unmerged checkpoints lie around.
-- **Safe handoff & cleanup:** Record agent, absolute worktree path, branch and reviewed commit on the owning card. Stop the worker before inspecting a handoff, verify `git status` is clean and commits are merged before any user-authorized `git worktree remove`, and preserve ignored/untracked files or failed creations for review. Never infer permission to delete, reset, merge or push from a successful check.
+- **Safe handoff, rewind & cleanup:** Record agent, absolute worktree path, branch and reviewed commit on the owning card. Stop the worker before inspecting a handoff, verify `git status` is clean and commits are merged before cleanup (`epic.py worktree check` / `epic.py worktree gc --dry-run` -> `--confirm`), and use `epic.py rewind` for archive-before-reset rollback + Negative Memory (never blind `git clean -fd`). Monitor active fleets via `epic.py top`. Never infer permission to delete, reset, merge or push from a successful check.
 - **Conversation Forking Discipline (`Antigravity v2.39.0` / CLI `/fork` — *"Fork in Current Folder"* & *"Fork in New Git Worktree"*):**
-  1. Immediately inspect `epic.py board presence`, `git status`, and `git worktree list` before editing code or `_eos/`.
+  1. Immediately inspect `epic.py board presence`, `epic.py worktree list`, `git status`, and `git worktree list` before editing code or `_eos/`.
   2. Never assume inherited ownership of cards claimed before the fork; never `release` or edit a card still owned by the parent conversation (`ForkedSessionError`, exit `2`, blocks colliding `session_id` re-claims/releases unless `epic.py reclaim` recovers a genuinely dead parent).
   3. Always adopt a fresh `--agent` handle (e.g., `<tool>-fork-<short>`) and never launch a duplicate `/swarm` against an epic that already has an active coordinator on `.eos-board/presence.json`.
-  4. When using *"Fork in New Git Worktree"*, follow §8.4 Git Worktree Discipline (`--worktree`/`--branch`, keep `_eos/` checkpoints on primary checkout, merge & verify ancestry before `done`, and check `DOC-08`).
+  4. When using *"Fork in New Git Worktree"*, follow §8.4 Git Worktree Discipline (`claim --worktree`, `epic.py worktree` / `rewind` / `top`, keep `_eos/` checkpoints on primary checkout, merge & verify ancestry before `done`, and check `DOC-08`).
 
-The standalone example (`examples/worktrees/README.md`) does not enable the core worktree checkpoint adapter. Keep `worktree.enabled` and `validate.worktree_check` false until a complete adapter has been implemented and tested. `--clear-agent` retains branch/path metadata; `--clear-worktree` is a metadata change after a separately verified disposition.
+Use `epic.py worktree` (`list|spawn|bind|check|gc`) and `epic.py rewind` for native worktree & pre-claim rollback workflows (`examples/worktrees/README.md` retains legacy preview helpers). `--clear-agent` retains branch/path metadata; `--clear-worktree` clears metadata after verified merge/gc.

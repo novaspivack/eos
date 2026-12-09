@@ -1,5 +1,5 @@
 name: eos
-version: "1.4.0"
+version: "1.5.0"
 requires_hermes: ">=0.21.6"
 description: "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
 author: Nova Spivack
@@ -18,11 +18,11 @@ mcp_servers:
       - cos
 profiles:
   readonly:
-    tools: 16
-    description: "Read-only portfolio, epic, board, and doctor inspection."
+    tools: 19
+    description: "Read-only portfolio, epic, board, worktree, FinOps, and doctor inspection."
   cos:
-    tools: 30
-    description: "Chief of Staff triage, carding, board steering, and verification."
+    tools: 35
+    description: "Chief of Staff triage, carding, board steering, rewind, worktree GC, and verification."
   full:
-    tools: 32
+    tools: 37
     description: "Full local operator surface; human-only security escapes excluded."

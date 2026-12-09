@@ -667,9 +667,9 @@ def test_marketplace_manifests_across_ecosystems():
     assert pkg["version"] == EOS_VERSION
     assert pkg["runtimeHint"] == "uvx"
     assert pkg["transport"]["type"] == "stdio"
-    assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 16
-    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 30
-    assert pkg["metadata"]["profiles"]["full"]["tools"] == 32
+    assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 19
+    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 35
+    assert pkg["metadata"]["profiles"]["full"]["tools"] == 37
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "<!-- mcp-name: io.github.novaspivack/eos -->" in readme_text

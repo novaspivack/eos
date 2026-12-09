@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.4.0`)
+# EOS Quick Start (2 Minutes — `v1.5.0`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -277,9 +277,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP Profile | Tool Count | Capabilities & Safety Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `16` tools | Status, ready queue, card reads, PR Proof Gate (`eos_check_pr_proof`), dirty worktree diffs (`eos_get_card_dirty_diff`), search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `eos_ops_due`, and `7` privacy-filtered `eos://` resources. |
-| **`cos`** *(default)* | `30` tools | Adds cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
-| **`full`** | `32` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
+| **`readonly`** | `19` tools | Status, ready queue, card reads, PR Proof Gate (`eos_check_pr_proof`), linked worktree inspection (`eos_list_worktrees`, `eos_worktree_status`), FinOps leaderboard (`eos_finops_leaderboard`), dirty worktree diffs (`eos_get_card_dirty_diff`), search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `eos_ops_due`, and `8` privacy-filtered `eos://` resources. |
+| **`cos`** *(default)* | `35` tools | Adds cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), non-destructive worktree GC (`eos_worktree_gc`), archive-before-reset rewind (`eos_rewind_card`), Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
+| **`full`** | `37` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
 
 - **Real-time alerts:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on new decisions, sentinels, pauses, and 100% epic completions. Pair OpenClaw chat relays (Telegram, WhatsApp, Slack, Discord) or scheduled email digests with `cos_daily_briefing` and `eos_ops_due`.
 
@@ -302,7 +302,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [26 Operational Handbooks](docs/handbooks/README.md) (including the [Tracker & CRM Bridge Handbook](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) and [Autonomous Bot Fleet & Company Ops Handbook](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
+**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [29 Operational Handbooks](docs/handbooks/README.md) (including [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -341,8 +341,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# Atomically claim with declared file ownership, comment, release, promote backlog items, and checkpoint
+# Atomically claim with declared file ownership (optionally spawning a sibling worktree), comment, rewind, release, promote backlog items, and checkpoint
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 eos/epic.py worktree list
+python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
@@ -431,11 +434,14 @@ python3 /path/to/eos/scripts/install_global.py --upgrade
 # Verify any external repo from your read-only Global Trusted CLI BEFORE opening it in an AI IDE
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
 
-# Inspect trust policy, device hardware profile, rolling 24h / per-card budgets, and Docker sandbox
+# Inspect trust policy, device hardware profile, live Terminal Control Room, FinOps leaderboard & ingestion, and Docker sandbox
 ~/.eos/bin/eos trust status --repo /path/to/external-repo
 ~/.eos/bin/eos device detect
+python3 eos/epic.py top --once --json
 ~/.eos/bin/eos usage show --repo /path/to/your-repo
 ~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
+python3 eos/epic.py usage leaderboard --share-card
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 
 # Multi-user invites, contributor applications, and member management

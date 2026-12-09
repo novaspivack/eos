@@ -1,9 +1,8 @@
-# Optional worktree examples
+# Optional worktree examples (Legacy Preview Helper)
 
-These examples support isolated agent tasks and explicit handoffs. They are new,
-generic implementations informed by EOS's existing worktree metadata, lifecycle
-checks and synthetic tests. The source installations retained those interfaces but
-did not contain the helper implementations. No project-specific script was copied.
+> **Migration note (`v1.5.0`):** EOS now ships first-class native Git worktree lifecycle management (`epic.py claim --worktree`, `epic.py worktree list|spawn|bind|check|gc`) and archive-before-reset time-travel rollback (`epic.py rewind`) in `framework/eos_worktree.py` and `framework/eos_rewind.py`. See the **[Worktree & `eos rewind` Handbook](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)** for full production usage; the standalone script below remains preserved as a lightweight preview/inspect example.
+
+These examples support isolated agent tasks and explicit handoffs. They are generic preview helpers informed by EOS's worktree metadata and synthetic tests.
 
 Use Python 3.10+ and Git 2.36+ on a trusted local macOS/Linux filesystem. The example
 uses Git's stable, NUL-delimited machine-readable output. Validation in this release

@@ -183,6 +183,7 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "EOSPortfolioCsrfIsolation.tla",
         "270",
         "NoCrossRepoCsrfMutation",
+        "EOSWorktreeRewind.tla",
         "GovernanceMatrix.lean",
         "ControlLattice.lean",
         "ZeroTrustClaimMatrix.lean",
@@ -205,12 +206,18 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "InitSafetyGateMatrix.lean",
         "ReplayExportFilterMatrix.lean",
         "McpResourcePrivacyMatrix.lean",
-        "174 public machine-checked `decide` theorems",
+        "WorktreeReleaseGateMatrix.lean",
+        "RewindGateMatrix.lean",
+        "TopControlGateMatrix.lean",
+        "FinopsAttributionGateMatrix.lean",
+        "200 public machine-checked `decide` theorems",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
         "tests/test_chaos_and_sim.py",
         "tests/test_v140_chaos_fuzz.py",
+        "tests/test_worktree_rewind_chaos.py",
+        "tests/test_top_finops_chaos.py",
         "examples/collision-lab/metaswarm_sim.py",
         "623",
         "docs/VERIFICATION.md",
@@ -409,7 +416,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # README readonly MCP profile table must enumerate every read-tier tool (16 total, including eos_ops_due, eos_notify_status, eos_get_card_dirty_diff & eos_check_pr_proof)
+    # README readonly MCP profile table must enumerate every read-tier tool (19 total, including eos_list_worktrees, eos_worktree_status & eos_finops_leaderboard)
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     readonly_row = next(
         (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
@@ -417,7 +424,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "README.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 16
+    assert len(read_tools) == 19
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
 

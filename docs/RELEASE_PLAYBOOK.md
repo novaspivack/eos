@@ -62,6 +62,18 @@ Whenever a release adds or modifies Dashboard UI, styles, templates, localizatio
 
 ---
 
+## Gate 3B — Zero-Mock Stranger Real-CLI E2E Smoke Test
+
+Before shipping any new CLI surface, onboarding flow, or release, verify the literal first-time-user ("stranger") workflow end-to-end via real subprocess invocations (zero mocked unit fixtures or pre-populated internal state):
+
+```sh
+python3 -m pytest -q tests/test_stranger_cli_e2e.py
+```
+
+Confirm that fresh-repo setup, card lifecycle (`claim` / `verify` / `release` / `rewind`), worktree interop, `eos top --once --json`, `usage`, `check-pr --strict`, and external action/package ref resolution all pass cleanly against realistic user configs.
+
+---
+
 ## Gate 4 — Complete Pre-Push Documentation, Assistant Knowledge & i18n Sync
 
 All documentation, version manifests, and translations **MUST** be updated and committed **BEFORE** pushing:
@@ -121,22 +133,20 @@ Immediately before pushing:
    git push origin main
    ```
 2. **Wait until ALL GitHub Actions CI workflows pass green** on the pushed SHA (`ci.yml`, `formal.yml`, etc. via `github-mcp-server` `actions_list` / `actions_get`).
-3. **Create & push immutable annotated tag `vX.Y.Z` on the green SHA:**
+3. **Create & push immutable annotated tag `vX.Y.Z` on the green SHA (triggers automated `.github/workflows/release.yml`):**
    ```sh
    git tag -a vX.Y.Z <green_sha> -m "EOS vX.Y.Z"
    git push origin vX.Y.Z
    ```
-4. **Publish the GitHub Release `vX.Y.Z` (marked Latest):**
-   - Plain-English highlights (no internal epic/card IDs), link to `CHANGELOG.md#<anchor>`, and the standard **Sync Your Fork & Upgrade** fenced block:
+4. **Verify automated GitHub Release, floating `v1` tag, & Discussion `#5` (`release.yml`):**
+   - Confirm `.github/workflows/release.yml` completes green, creates/updates the `vX.Y.Z` GitHub Release (marked Latest, plain-English highlights + `CHANGELOG.md#<anchor>` + `Sync Your Fork & Upgrade` block), updates the floating major `v1` tag, and posts/pins Discussion `#5` (`Announcements`).
+   - Verify the floating `v1` tag resolves on origin:
      ```sh
-     git fetch upstream && git merge upstream/main
-     python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
-     python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+     git ls-remote --tags origin refs/tags/v1
      ```
 5. **Confirm automated PyPI & Official MCP Registry publishing succeeds:** Verify the release publish workflow uploads `epic-operating-system==X.Y.Z` to PyPI and registers `io.github.novaspivack/eos@X.Y.Z` on the Official MCP Registry.
-6. **Post & Auto-Pin GitHub Discussions `#5` (`Announcements`):**
-   - Post the release update tagging **`vX.Y.Z`** and linking the live GitHub Release URL (`https://github.com/novaspivack/eos/releases/tag/vX.Y.Z`) + `Sync Your Fork & Upgrade` block (and marking any superseded pre-release thread).
-   - Ensure Discussion `#5` is **pinned** (and unpin any superseded release announcement).
+6. **Verify Discussion `#5` pin status (`Announcements`):**
+   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/novaspivack/eos/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block) and pinned Discussion `#5` (unpinning any superseded release thread).
 7. **Update Community Tracker & Local Maintainer Workstation:**
    - Update shipped items in the community feature-request tracker when applicable.
    - Refresh the local workstation and verify zero drift:

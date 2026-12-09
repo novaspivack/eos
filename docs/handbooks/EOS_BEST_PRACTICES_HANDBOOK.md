@@ -10,7 +10,7 @@ Running AI coding agents without shared structure leads to familiar failures: ch
 4. [Running Adversarial Crucible Rounds Before Locking Designs](#running-adversarial-crucible-rounds-before-locking-designs)
 5. [Ready-to-Use Crucible Review Card Template](#ready-to-use-crucible-review-card-template)
 6. [Structuring Dependency Waves for Parallel Swarms](#structuring-dependency-waves-for-parallel-swarms)
-7. [Milestone Gates: Formal Verification, Cold-Eye and Align Audits](#milestone-gates-formal-verification-cold-eye-and-align-audits)
+7. [Milestone Gates: Formal Verification, Zero-Mock Stranger E2E, Cold-Eye and Align Audits](#milestone-gates-formal-verification-zero-mock-stranger-e2e-cold-eye-and-align-audits)
 8. [Zero Dropped Balls Discipline and Turn-End Audits](#zero-dropped-balls-discipline-and-turn-end-audits)
 9. [Clean Phase Handoffs Over Lossy Chat Compaction](#clean-phase-handoffs-over-lossy-chat-compaction)
 10. [Related Handbooks and Core Docs](#related-handbooks-and-core-docs)
@@ -284,15 +284,16 @@ concurrency:
 
 ---
 
-## Milestone Gates: Formal Verification, Cold-Eye and Align Audits
+## Milestone Gates: Formal Verification, Zero-Mock Stranger E2E, Cold-Eye and Align Audits
 
-**Why this matters:** Workflow `done` on individual feature cards is not proof of release readiness. Never close a major gate (`P1`, `Beta`, `Release`) without running these five complementary checks:
+**Why this matters:** Workflow `done` on individual feature cards is not proof of release readiness. Never close a major gate (`P1`, `Beta`, `Release`) without running these six complementary checks:
 
 1. **Architectural Hardening & Formal Verification Round (for high-stakes subsystems):** Run the 4-layer Verification Pyramid in the [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) (`check_eos_invariants.py`, chaos/property fuzzing, Lean 4 `decide` proofs, and surgical TLA+ `_Fixed` / `_Buggy*` checks).
 2. **Cross-Seam Bug Hunt:** Audit subsystem seams—new invariants vs. legacy readers, auth/role asymmetry across endpoints, frontend-to-backend JSON contracts, cache invalidation, and AI/external boundaries. Whenever you find one bug, **sweep the entire defect class** across all sibling surfaces and lock a regression test plus CI ratchet.
-3. **Fresh-Context Cold-Eye Audit:** Launch a read-only reviewer with zero prior chat context to walk the repo strictly as a first-time engineer or user starting from tracked `README.md`, `docs/`, and the live CLI/Dashboard (`epic.py site serve`). This catches broken commands, undocumented flags, missing `.gitignore` entries, and UX friction.
-4. **Spec-vs-Code Align Check:** Compare implemented code, config schemas, migrations, and tests directly against `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, card `## Acceptance` criteria, and `_eos/DECISIONS.md` to catch silent drift or unbuilt surfaces.
-5. **Cross-Epic Stale Evidence Scan:** Confirm zero moved or missing evidence paths and zero rewritten historical decisions before closing the gate (see [Verification Record](../VERIFICATION.md)):
+3. **Zero-Mock Consumer / Stranger E2E Verification:** Before shipping a CLI, workflow, or release, test the literal first-time-user path end-to-end via real subprocess CLI, API, or browser invocations against realistic user configs (never relying solely on mocked unit fixtures or pre-populated internal state), and confirm every external action ref, tag, or package reference cited in templates or docs resolves cleanly.
+4. **Fresh-Context Cold-Eye Audit:** Launch a read-only reviewer with zero prior chat context to walk the repo strictly as a first-time engineer or user starting from tracked `README.md`, `docs/`, and the live CLI/Dashboard (`epic.py site serve`). This catches broken commands, undocumented flags, missing `.gitignore` entries, and UX friction.
+5. **Spec-vs-Code Align Check:** Compare implemented code, config schemas, migrations, and tests directly against `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, card `## Acceptance` criteria, and `_eos/DECISIONS.md` to catch silent drift or unbuilt surfaces.
+6. **Cross-Epic Stale Evidence Scan:** Confirm zero moved or missing evidence paths and zero rewritten historical decisions before closing the gate (see [Verification Record](../VERIFICATION.md)):
 
 ```sh
 # Verify hash-bound evidence across all epics and strict structural integrity on the owning epic

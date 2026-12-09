@@ -265,9 +265,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `16` tools | Executive briefings, PR Proof Readiness, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | `30` tools | Chief of Staff orchestration — carding work, atomic card promotion, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | `32` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`readonly`** | `read` | `19` tools | Executive briefings, PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | `35` tools | Chief of Staff orchestration — carding work, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | `37` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -289,6 +289,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_notify_status` | `read` | Yes | Yes | Yes | `{}` (redacted local webhook target & delivery status; zero network calls) |
 | `eos_get_card_dirty_diff` | `read` | Yes | Yes | Yes | `card_id` *(required)*, `epic` (bounded, secret-redacted local dirty worktree diff) |
 | `eos_check_pr_proof` | `read` | Yes | Yes | Yes | `epic`, `cards`, `diff_paths`, `diff_file`, `base`, `head`, `auto_discover`, `strict`, `strict_scope`, `require_cross_model`, `require_head_match`, `allow_unlinked_prs`, `include_markdown` |
+| `eos_list_worktrees` | `read` | Yes | Yes | Yes | `epic`, `target_branch` (IDE-aware worktree auto-discovery & split-brain `_eos/` check) |
+| `eos_worktree_status` | `read` | Yes | Yes | Yes | `card_id`, `epic`, `target_branch`, `worktree` (cleanliness & squash-merge gate status) |
+| `eos_finops_leaderboard` | `read` | Yes | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -303,6 +306,8 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_adjudicate_conflict` | `cos_write` | No | Yes | Yes | `epic`, `card_a`, `card_b`, `candidates`, `apply` |
 | `eos_skeptic_audit` | `cos_write` | No | Yes | Yes | `epic`, `apply`, `reopen_on_defect`, `open_bugs` |
 | `eos_promote_card` | `cos_write` | No | Yes | Yes | `src_card_id`, `from_epic`, `to_epic` *(required)*; `new_id`, `stage`, `gate`, `lane`, `note`, `dry_run` |
+| `eos_worktree_gc` | `cos_write` | No | Yes | Yes | `confirm`, `target_branch` (`--dry-run` default; removes clean, merged, unlocked, inactive trees only when `confirm: true`) |
+| `eos_rewind_card` | `cos_write` | No | Yes | Yes | `card_id` *(required)*; `epic`, `reason`, `failure_category`, `keep_worktree`, `expected_claim_epoch`, `verify_log_path` |
 | `eos_claim` | `execution_claim` | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
 | `eos_release` | `execution_claim` | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
 
@@ -312,7 +317,7 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 ## Built-In Resources and Chief of Staff Prompts
 
-Instead of asking your assistant to piece together raw CLI flags, EOS exposes **7 privacy-filtered read-only MCP resources** (formally verified in `McpResourcePrivacyMatrix.lean`) and **4 ready-to-use Chief of Staff prompts**.
+Instead of asking your assistant to piece together raw CLI flags, EOS exposes **8 privacy-filtered read-only MCP resources** (formally verified in `McpResourcePrivacyMatrix.lean`) and **4 ready-to-use Chief of Staff prompts**.
 
 ### MCP Resources (`resources/list` & `resources/read`)
 
@@ -325,6 +330,7 @@ Instead of asking your assistant to piece together raw CLI flags, EOS exposes **
 | `eos://decisions` | Sanitized append-only `DECISIONS.md` ledger entries across public epics |
 | `eos://proof-packets` | Sanitized PR Proof readiness & verification receipts (private epics redacted) |
 | `eos://active-scope` | Claimed cards, declared `owns_paths`, and active path reservations |
+| `eos://finops` | Sanitized empirical FinOps cost-per-verified-card leaderboard & rework summary (private epics excluded) |
 
 ### Built-In CoS Prompts (`prompts/list` & `prompts/get`)
 

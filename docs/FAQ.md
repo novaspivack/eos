@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 50 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, PR Proof Packets, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 56 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top`), empirical FinOps (`eos usage`), PR Proof Packets, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -62,6 +62,13 @@ Practical, code-grounded answers to the 50 most common questions about **EOS (Ep
   48. [How does 10-second onboarding (`eos init`) work safely without clobbering existing files?](#48-how-does-10-second-onboarding-eos-init-work-safely-without-clobbering-existing-files)
   49. [How do Zero-CDN Animated Build Replays (`eos replay`) and privacy-filtered `eos://` MCP resources protect sensitive data?](#49-how-do-zero-cdn-animated-build-replays-eos-replay-and-privacy-filtered-eos-mcp-resources-protect-sensitive-data)
   50. [How does Cross-Model Adversarial Verification (`Writer != Auditor`) work, and how do I import Sentry, Datadog, or CI logs?](#50-how-does-cross-model-adversarial-verification-writer--auditor-work-and-how-do-i-import-sentry-datadog-or-ci-logs)
+- **[Native Worktrees, `eos rewind`, `eos top` & Empirical FinOps](#native-worktrees-eos-rewind-eos-top--empirical-finops)**
+  51. [How do native Git worktrees and IDE auto-discovery (`eos worktree`) prevent split-brain state?](#51-how-do-native-git-worktrees-and-ide-auto-discovery-eos-worktree-prevent-split-brain-state)
+  52. [How does `eos rewind` roll back failed attempts and build Negative Memory safely?](#52-how-does-eos-rewind-roll-back-failed-attempts-and-build-negative-memory-safely)
+  53. [What is `eos top` and how does it run without extra dependencies or LLM tokens?](#53-what-is-eos-top-and-how-does-it-run-without-extra-dependencies-or-llm-tokens)
+  54. [How does Empirical FinOps (`eos usage`) work, and how do I override pricing or use subscription/local modes?](#54-how-does-empirical-finops-eos-usage-work-and-how-do-i-override-pricing-or-use-subscriptionlocal-modes)
+  55. [How does opt-in signed commit verification work?](#55-how-does-opt-in-signed-commit-verification-work)
+  56. [What are count-only diffstats on `reclaim` and `rewind`, and why do they omit filenames?](#56-what-are-count-only-diffstats-on-reclaim-and-rewind-and-why-do-they-omit-filenames)
 
 ---
 
@@ -824,7 +831,7 @@ python3 eos/epic.py init --dry-run
 Both public build artifacts and read-only MCP resources enforce fail-closed privacy filters (`ReplayExportFilterMatrix.lean` and `McpResourcePrivacyMatrix.lean`):
 
 - **Zero-CDN Build Replays (`framework/eos_replay.py`):** Run `epic.py replay --out build-replay.html --svg-out build-replay.svg` (or use the Dashboard **Export Replay** modal) to generate a single-file strict-CSP interactive build movie and crisp 1200×630 summary SVG card — automatically excluding `visibility: private` cards, private streams, `ops` streams, `.eos-local/`, and Git emails (and keeping token/USD totals opt-in via `--include-cost`).
-- **7 privacy-filtered `eos://` MCP resources:** Read `eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, and `eos://active-scope` safely without exposing private streams or host `repo_root` paths.
+- **8 privacy-filtered `eos://` MCP resources:** Read `eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, `eos://active-scope`, and `eos://finops` safely without exposing private streams or host `repo_root` paths.
 
 ```sh
 # Export a zero-CDN interactive build replay HTML movie and 1200x630 summary SVG card
@@ -847,4 +854,72 @@ python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 26 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Native Worktrees, `eos rewind`, `eos top` & Empirical FinOps
+
+### 51. How do native Git worktrees and IDE auto-discovery (`eos worktree`) prevent split-brain state?
+
+`framework/eos_worktree.py` discovers linked worktrees across **Antigravity** (including `swarm-` branches), **Claude Code**, **Cursor**, **Devin**, and manual `git worktree` checkouts via `git worktree list --porcelain -z`, while routing every `_eos/` and `.eos-board/` write onto the primary checkout via `git rev-parse --git-common-dir`.
+
+- **Safe allowlist & squash-merge gating:** Spawned sibling worktrees can copy opt-in files from symlink-safe `.eos-local/worktree_env_allowlist` without copying secrets blindly, verify squash-merged branches on Git `< 2.38` (`cherry`/`patch-id`) and `>= 2.38` (`merge-tree --write-tree`), detect split-brain `_eos/` edits via `DOC-08`, and clean up merged trees via `epic.py worktree gc --dry-run | --confirm` (never `git worktree remove --force`). See [Worktree & `eos rewind` Handbook](handbooks/WORKTREE_AND_REWIND_HANDBOOK.md).
+
+```sh
+# Claim with a sibling worktree, inspect IDE worktrees, and preview safe cleanup
+python3 eos/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP --worktree auto
+python3 eos/epic.py worktree list
+python3 eos/epic.py worktree gc --dry-run
+```
+
+---
+
+### 52. How does `eos rewind` roll back failed attempts and build Negative Memory safely?
+
+Every `epic.py claim` stamps a lightweight `refs/eos/pre-claim/<EPIC>/<CARD>/epoch_<N>` ref and an atomic `0600` pre-claim untracked-file manifest. When an attempt fails, `epic.py rewind` archives bounded secret-redacted diffs and failing `verify-*.log` tails into `.eos-local/attempts/` (`0600`) **before** resetting to the pre-claim ref, cleans only post-claim regular non-symlink files (never running blind `git clean -fd`), invalidates stale `evidence_hashes`, logs `rework_rewind`, and appends a host-path-stripped, secret-redacted `## Prior Attempt Summary (Do Not Repeat)` entry (kept strictly local on `visibility: private` cards).
+
+```sh
+# Archive diagnostics and rewind a failed attempt to its pre-claim state
+python3 eos/epic.py rewind S1-01 --epic specs/EPIC_001_APP --reason "Middleware deadlock" --failure-category test_failure
+```
+
+---
+
+### 53. What is `eos top` and how does it run without extra dependencies or LLM tokens?
+
+`epic.py top` (`framework/eos_top.py`) is a pure Python 3.10+ stdlib Terminal Control Room (`curses` + VT100 fallback + `--once --json`, `--plain`, and `--status-line` modes) with `os.stat()`-gated snapshot caching (`0` LLM tokens while idle) and mandatory `sanitize_terminal_text()` stripping ANSI/OSC-52/BiDi sequences across every render path. Interactive shortcuts (`[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` 1-line directive, `[l]` FinOps Leaderboard, `[q]` Quit) are gated by `evaluate_top_action_gate()` (`TopControlGateMatrix.lean`). See [Terminal Control Room & FinOps Handbook](handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md).
+
+```sh
+# Launch interactive TUI or print a single JSON / shell status-line frame
+python3 eos/epic.py top
+python3 eos/epic.py top --once --json
+```
+
+---
+
+### 54. How does Empirical FinOps (`eos usage`) work, and how do I override pricing or use subscription/local modes?
+
+`framework/eos_finops.py` and `framework/eos_finops_parsers.py` track **Verified Done**, **Rework** (`rework_reclaim`, `rework_verify_fail`, `rework_rewind`, `abandoned`), and **Unattributed** spend in gitignored `.eos-local/usage_ledger.json` (`0600`) via `epic.py usage record` or strictly opt-in bounded `epic.py usage ingest` (Claude Code and Codex JSONL logs only; never touches `.pb` or SQLite).
+
+- **Pricing overrides & modes:** Define exact rates or set `"billing_mode": "subscription"` or `"local"` (`$0.00`) in `.eos-local/pricing.json` (per-repo) or `~/.eos/pricing.json` (user-global), audited for `0600` hygiene and staleness by Doctor `DOC-15`. Share anonymized metrics safely with `epic.py usage leaderboard --share-card` or MCP `eos://finops`.
+
+```sh
+# Opt in to ingesting recent local logs and inspect the FinOps leaderboard
+python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
+python3 eos/epic.py usage leaderboard --share-card
+```
+
+---
+
+### 55. How does opt-in signed commit verification work?
+
+Both `security.require_signed_commits` and `pr_proof.require_signed_commits` default to **`false`** so solo developers experience zero signing friction. When set to `true` (or passed via `epic.py check-pr --require-signed-commits`), EOS runs pure-stdlib `git verify-commit --raw` (GPG, SSH, and X.509 signatures) to fail closed on unsigned or untrusted commits during `release --status done`, `validate --strict` (for `DECISIONS.md`, `EPIC.md`, and `eos_repo_config.yaml`), and `check-pr --strict`.
+
+---
+
+### 56. What are count-only diffstats on `reclaim` and `rewind`, and why do they omit filenames?
+
+When `epic.py reclaim` or `epic.py rewind` logs recovery history in a Git-tracked card, it appends a 1-line count-only summary such as `diffstat: 3 files changed, +42/-18`. Omitting filenames and raw diff hunks prevents sensitive local file names or secrets from leaking into committed `_eos/work/` files, while full secret-redacted diffs remain accessible locally via `epic.py diff`, `.eos-local/attempts/`, and `eos top` (`[d]`).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 29 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

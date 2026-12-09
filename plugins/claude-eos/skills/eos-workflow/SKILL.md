@@ -42,10 +42,10 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
   python3 eos/epic.py checkpoint --epic <EPIC_DIR>
   ```
 - **Conversation Forking Discipline (`Antigravity v2.39.0` / CLI `/fork` — *"Fork in Current Folder"* & *"Fork in New Git Worktree"*):**
-  1. Immediately check `epic.py board presence`, `git status`, and `git worktree list` before editing code or `_eos/`.
+  1. Immediately check `epic.py board presence`, `epic.py worktree list`, `git status`, and `git worktree list` before editing code or `_eos/`.
   2. Never assume inherited ownership of parent-claimed cards; never `release` or edit a card owned by the parent conversation (`ForkedSessionError`, exit `2`, fences colliding `session_id`s unless `epic.py reclaim` recovers a dead session).
   3. Always adopt a fresh `--agent` handle (e.g., `<tool>-fork-<short>`) and never launch a duplicate `/swarm` on an epic with an active coordinator in `.eos-board/presence.json`.
-  4. When using *"Fork in New Git Worktree"*, follow §8.4 Git Worktree Discipline (`--worktree`/`--branch`, `_eos/` checkpoints on primary checkout, merge & verify ancestry before `done`, and `DOC-08`).
+  4. When using *"Fork in New Git Worktree"*, use native v1.5.0 `epic.py worktree` (`claim --worktree`, `worktree spawn|bind|check|gc`) alongside §8.4 Git Worktree Discipline (keeping `_eos/` checkpoints on the primary checkout, merging & verifying ancestry before `done`, using `epic.py rewind` for safe archive-before-reset rollback + Negative Memory, monitoring via `epic.py top`, and auditing `DOC-08`).
 
 ## 3. Direct-to-Live-Swarm Messaging (Cross-Session Board)
 
@@ -56,7 +56,7 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
   python3 eos/epic.py board post --to-epic <EPIC_ID> --priority high --kind directive --message "<update>"
   ```
 - **Automatic live directive push, background watch & race-free acknowledgement:**
-  - The Antigravity EOS plugin automatically checks `.eos-board/` on every turn via its `PreInvocation` hook (`hooks.json`), and `claim`, `release`, `verify`, and `checkpoint` automatically surface unread coordinator/active-epic directives.
+  - The Antigravity EOS plugin automatically checks `.eos-board/` on every turn via its `PreInvocation` hook (`hooks.json`), and `claim`, `release`, `verify`, and `checkpoint` automatically surface unread coordinator/active-epic directives. *(Note: Antigravity 2.39.0 fails open if a pre-tool hook crashes, so `PreInvocation` (`hooks.json`) is a convenience push while `board read --for coordinator --unread` before push and `epic.py`/MCP remain the fail-closed guards.)*
   - For non-hook IDEs or long unattended `/swarm` runs, arm a background watcher and acknowledge handled directives strictly up to the last read message ID (`--up-to <MSG-ID>`) so newer directives are never swallowed:
     ```sh
     python3 eos/epic.py board read --for coordinator --unread
@@ -69,8 +69,9 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
 Immediately before every `git push`, release tag, or epic close:
 
 1. Check for late directives (`board read --for coordinator --unread`, plus `board sync --pull-only` in multi-user repos) and reply to any open directive (`--kind answer --reply-to <MSG-ID>`).
-2. Run strict verification, backlog reconciliation, and privacy gates (exit `0` required):
+2. Run strict verification, PR Proof blast-radius checks, backlog reconciliation, and privacy gates (exit `0` required):
    ```sh
+   python3 eos/epic.py check-pr --strict
    python3 eos/epic.py stale --strict --check-backlog
    python3 eos/epic.py check-privacy --strict
    python3 eos/epic.py validate --strict --epic <EPIC_DIR>
@@ -80,6 +81,9 @@ Immediately before every `git push`, release tag, or epic close:
 ## 5. Optional Interactive Program Orchestrator (`--role program-lead`)
 
 - Offer `--role program-lead` only when **2 or more concurrent or Sentinel-chained swarms** are active without an existing `program-lead` in `.eos-board/presence.json` (never on a single standalone swarm).
+- **Sentinel-Chained Program Orchestrator Rule:** Whenever delivering `2+` Sentinel-chained `/swarm` prompts for separate chats, offer the user a choice between:
+  1. **Default (Recommended):** the current planning chat stays on as the strictly read-only Program Orchestrator (`--role program-lead`, zero file/git edits, steering via `.eos-board/`) — defaulting to this if the user does not specify otherwise; or
+  2. **Optional:** emitting a ready-to-paste prompt to start a dedicated Program Orchestrator in a separate chat (plus an option to skip).
 - On first turn, announce live oversight with `board post --from program-lead --role program-lead --to @all --priority high --kind directive --message "..."` and provide Dashboard/Portfolio launch commands.
 - Maintain the **Strict Non-Collision Contract**: never edit, commit, or push repository files while execution swarms hold active cards; steer via `board post --to-epic <EPIC_ID>` and sweep `ready-to-commit` handoffs only after execution swarms push.
 

@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.4.0 capabilities."""
-    assert EOS_VERSION == "1.4.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.5.0 capabilities."""
+    assert EOS_VERSION == "1.5.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -36,7 +36,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "22 Lean 4 modules with 174 public machine-checked `decide` theorems",
+        "26 Lean 4 modules with 200 public machine-checked `decide` theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
@@ -48,6 +48,11 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "InitSafetyGateMatrix.lean",
         "ReplayExportFilterMatrix.lean",
         "McpResourcePrivacyMatrix.lean",
+        "WorktreeReleaseGateMatrix.lean",
+        "RewindGateMatrix.lean",
+        "TopControlGateMatrix.lean",
+        "FinopsAttributionGateMatrix.lean",
+        "EOSWorktreeRewind.tla",
         "framework/eos_privacy.py",
         "framework/eos_diff.py",
         "framework/eos_backlog.py",
@@ -55,28 +60,42 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "framework/eos_init.py",
         "framework/eos_replay.py",
         "framework/eos_clients.py",
+        "framework/eos_worktree.py",
+        "framework/eos_rewind.py",
+        "framework/eos_finops.py",
+        "framework/eos_finops_parsers.py",
+        "framework/eos_top.py",
         "modules/trackers/observability.py",
         "examples/integrations/devin-eos-integration.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-14",
+        "DOC-01`..`DOC-15",
         "eos_get_card_dirty_diff",
         "eos_promote_card",
         "eos_check_pr_proof",
+        "eos_list_worktrees",
+        "eos_worktree_status",
+        "eos_finops_leaderboard",
+        "eos_worktree_gc",
+        "eos_rewind_card",
         "eos://proof-packets",
         "eos://decisions",
         "eos://active-scope",
+        "eos://finops",
         "--client devin",
         "--client opencode",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "26` step-by-step operational handbooks",
+        "29` step-by-step operational handbooks",
+        "WORKTREE_AND_REWIND_HANDBOOK.md",
+        "TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md",
+        "POWER_WORKFLOWS_HANDBOOK.md",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
     ):
         assert needle in knowledge, f"EOS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
 
 
 def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_path: Path) -> None:
-    """Local $0 EOS Chat Assistant answers v1.4.0 what's-new, proof, init, replay, trackers, fork-safety, and retry-loop queries."""
+    """Local $0 EOS Chat Assistant answers v1.5.0 what's-new, worktree, rewind, top, finops, proof, init, replay, trackers, fork-safety, and retry-loop queries."""
     repo = tmp_path / "assistant_v130_repo"
     repo.mkdir()
     _git(repo, "init")
@@ -86,9 +105,13 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.4.0?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.5.0?", writable=False)
     for needle in (
         EOS_VERSION,
+        "eos_worktree",
+        "eos_rewind",
+        "eos_top",
+        "eos_finops",
         "check-privacy",
         "eos_get_card_dirty_diff",
         "devin-cloud",
@@ -97,21 +120,23 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos init",
         "eos replay",
         "eos://proof-packets",
+        "eos://finops",
         "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-14",
-        "`16` readonly / `30` cos / `32` full",
-        "22 Lean 4",
-        "174",
+        "DOC-01`..`DOC-15",
+        "`19` readonly / `35` cos / `37` full",
+        "26 Lean 4",
+        "200",
+        "5 TLA+",
         "11` `--client` presets",
-        "7` `eos://` resources",
+        "8` `eos://` resources",
         "epic-operating-system",
         "plugins/agent-plugin/",
         "modules/trackers/",
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "26 operational handbooks",
+        "29 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 
