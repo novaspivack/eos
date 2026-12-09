@@ -1,0 +1,133 @@
+"""EOS optional ``autopilot`` module: local supervisor, declarative runners, and <= 5s watchdog.
+
+100% pure Python 3.9+ stdlib (+ optional PyYAML) with zero LLM SDKs, zero network
+calls, zero ``shell=True``, zero dynamic ``importlib``, and zero nested locks.
+"""
+
+from __future__ import annotations
+
+try:
+    from .autopilot import (
+        CARD_SCHEMA,
+        DEFAULT_BUDGET_CAP_USD,
+        DEFAULT_RUNNER_TIMEOUT_SECONDS,
+        DEFAULT_WATCHDOG_GRACE_SECONDS,
+        EXTRA_STAGES,
+        MODULE_NAME,
+        AutopilotDispatchError,
+        archive_and_rewind_failed_run,
+        dispatch_epic,
+        evaluate_budget_state,
+        is_board_paused,
+        is_kill_switch_active,
+        module_metadata,
+        register_cli,
+        site_snapshot,
+        validate,
+    )
+    from .runners import (
+        BUILTIN_RUNNER_NAMES,
+        FORBIDDEN_HUMAN_ONLY_FLAGS,
+        AutopilotRunnerError,
+        AutopilotRunnerValidationError,
+        RunnerSpec,
+        build_runner_env,
+        builtin_runners,
+        is_forbidden_env_key,
+        launch_runner,
+        list_runners,
+        load_runner_registry,
+        resolve_runner,
+        scrub_forbidden_env,
+        validate_runner_argv,
+        validate_runner_name,
+    )
+    from .watchdog import (
+        DEFAULT_GRACE_SECONDS,
+        DEFAULT_MAX_TAIL_BYTES,
+        DEFAULT_POLL_INTERVAL,
+        MIN_GRACE_SECONDS,
+        run_with_watchdog,
+    )
+except ImportError:  # pragma: no cover - direct path loading fallback
+    from autopilot import (  # type: ignore[no-redef]
+        CARD_SCHEMA,
+        DEFAULT_BUDGET_CAP_USD,
+        DEFAULT_RUNNER_TIMEOUT_SECONDS,
+        DEFAULT_WATCHDOG_GRACE_SECONDS,
+        EXTRA_STAGES,
+        MODULE_NAME,
+        AutopilotDispatchError,
+        archive_and_rewind_failed_run,
+        dispatch_epic,
+        evaluate_budget_state,
+        is_board_paused,
+        is_kill_switch_active,
+        module_metadata,
+        register_cli,
+        site_snapshot,
+        validate,
+    )
+    from runners import (  # type: ignore[no-redef]
+        BUILTIN_RUNNER_NAMES,
+        FORBIDDEN_HUMAN_ONLY_FLAGS,
+        AutopilotRunnerError,
+        AutopilotRunnerValidationError,
+        RunnerSpec,
+        build_runner_env,
+        builtin_runners,
+        is_forbidden_env_key,
+        launch_runner,
+        list_runners,
+        load_runner_registry,
+        resolve_runner,
+        scrub_forbidden_env,
+        validate_runner_argv,
+        validate_runner_name,
+    )
+    from watchdog import (  # type: ignore[no-redef]
+        DEFAULT_GRACE_SECONDS,
+        DEFAULT_MAX_TAIL_BYTES,
+        DEFAULT_POLL_INTERVAL,
+        MIN_GRACE_SECONDS,
+        run_with_watchdog,
+    )
+
+__all__ = [
+    "BUILTIN_RUNNER_NAMES",
+    "CARD_SCHEMA",
+    "DEFAULT_BUDGET_CAP_USD",
+    "DEFAULT_GRACE_SECONDS",
+    "DEFAULT_MAX_TAIL_BYTES",
+    "DEFAULT_POLL_INTERVAL",
+    "DEFAULT_RUNNER_TIMEOUT_SECONDS",
+    "DEFAULT_WATCHDOG_GRACE_SECONDS",
+    "EXTRA_STAGES",
+    "FORBIDDEN_HUMAN_ONLY_FLAGS",
+    "MIN_GRACE_SECONDS",
+    "MODULE_NAME",
+    "AutopilotDispatchError",
+    "AutopilotRunnerError",
+    "AutopilotRunnerValidationError",
+    "RunnerSpec",
+    "archive_and_rewind_failed_run",
+    "build_runner_env",
+    "builtin_runners",
+    "dispatch_epic",
+    "evaluate_budget_state",
+    "is_board_paused",
+    "is_forbidden_env_key",
+    "is_kill_switch_active",
+    "launch_runner",
+    "list_runners",
+    "load_runner_registry",
+    "module_metadata",
+    "register_cli",
+    "resolve_runner",
+    "run_with_watchdog",
+    "scrub_forbidden_env",
+    "site_snapshot",
+    "validate",
+    "validate_runner_argv",
+    "validate_runner_name",
+]
