@@ -1,0 +1,548 @@
+"""Tests for Wave 1B declarative MCP client presets, resource privacy gate, and eos:// resources."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAMEWORK = ROOT / "framework"
+SCRIPTS = ROOT / "scripts"
+for _p in (str(FRAMEWORK), str(SCRIPTS)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import eos_board  # noqa: E402
+import eos_config  # noqa: E402
+import eos_mcp  # noqa: E402
+import eos_trust  # noqa: E402
+import epic as epic_mod  # noqa: E402
+import install as install_mod  # noqa: E402
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _isolate_home_and_caches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    fake_home = tmp_path / "isolated_home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
+    monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    eos_board.clear_caches()
+    epic_mod.clear_path_caches()
+    return fake_home
+
+
+def _read_resource(
+    server: eos_mcp.EosMcpServer,
+    uri: str,
+    *,
+    extra_params: dict[str, Any] | None = None,
+    req_id: int = 1,
+) -> dict[str, Any]:
+    params: dict[str, Any] = {"uri": uri}
+    if extra_params:
+        params.update(extra_params)
+    resp = server.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": "resources/read",
+            "params": params,
+        }
+    )
+    assert resp is not None
+    assert "result" in resp, f"Unexpected error reading {uri}: {resp}"
+    contents = resp["result"]["contents"]
+    assert len(contents) == 1
+    assert contents[0]["uri"] == uri
+    assert contents[0]["mimeType"] == "application/json"
+    return json.loads(contents[0]["text"])
+
+
+def _call_tool(
+    server: eos_mcp.EosMcpServer,
+    name: str,
+    arguments: dict[str, Any] | None = None,
+    req_id: int = 1,
+) -> tuple[bool, dict[str, Any]]:
+    resp = server.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments if arguments is not None else {}},
+        }
+    )
+    assert resp is not None and "result" in resp, f"Unexpected JSON-RPC error: {resp}"
+    res = resp["result"]
+    return bool(res["isError"]), json.loads(res["content"][0]["text"])
+
+
+def _setup_repo_with_public_and_private_streams(
+    tmp_path: Path,
+    *,
+    multi_user: bool = False,
+) -> tuple[Path, epic_mod.Epic, epic_mod.Epic]:
+    repo = tmp_path / ("mu_res_repo" if multi_user else "solo_res_repo")
+    (repo / "app").mkdir(parents=True, exist_ok=True)
+    (repo / "app" / "main.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Alice")
+    _git(repo, "config", "user.email", "alice@example.com")
+
+    install_mod.install(repo)
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.worktrees/\ninternal/private-ops/\n", encoding="utf-8")
+
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_lines = [
+        cfg_path.read_text(encoding="utf-8").rstrip(),
+        "",
+        "streams:",
+        "  - id: epics",
+        "    title: Public Epics",
+        "    kind: eos_epics",
+        "    path: specs",
+        "    private: false",
+        "  - id: secret-ops",
+        "    title: Secret Ops",
+        "    kind: epics_dir",
+        "    path: internal/private-ops",
+        "    private: true",
+    ]
+    if multi_user:
+        cfg_lines.extend(
+            [
+                "",
+                "team:",
+                "  mode: multi_user",
+                "  leader: alice",
+                "  messaging_policy: all_authorized",
+                "  require_signed_board: false",
+                "  members:",
+                "    - uid: alice",
+                "      handle: alice",
+                "      role: leader",
+                "      git_emails:",
+                "        - alice@example.com",
+                "    - uid: bob",
+                "      handle: bob",
+                "      role: member",
+                "      git_emails:",
+                "        - bob@example.com",
+            ]
+        )
+    cfg_path.write_text("\n".join(cfg_lines) + "\n", encoding="utf-8")
+
+    if multi_user:
+        ident_path = repo / ".eos-local" / "identity.json"
+        ident_path.parent.mkdir(parents=True, exist_ok=True)
+        ident_path.write_text(
+            json.dumps({"uid": "bob", "handle": "bob", "role": "member"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    pub_dir = repo / "specs" / "EPIC_001_PUB"
+    epic_mod.init_epic(pub_dir, "EPIC_001_PUB", "Public Epic", light=False, scope="Public scope")
+    pub_ep = epic_mod.load_epic(pub_dir)
+    epic_mod.new_card(
+        pub_ep,
+        "S1-01",
+        "Public feature task",
+        "S1",
+        scope="Work on app/main.py",
+        owns_paths=["app/main.py"],
+        created_by="alice" if multi_user else None,
+    )
+    epic_mod.new_card(
+        pub_ep,
+        "S1-02",
+        "Hidden card inside public epic",
+        "S1",
+        scope="Secret card scope",
+        owns_paths=["app/secret.py"],
+        created_by="alice" if multi_user else None,
+    )
+    s102_path = pub_ep.work / "S1-02.md"
+    s102_path.write_text(
+        s102_path.read_text(encoding="utf-8").replace(
+            "status: todo\n", "status: todo\nvisibility: private\n", 1
+        ),
+        encoding="utf-8",
+    )
+    (pub_ep.eos / "DECISIONS.md").write_text(
+        "# Decisions\n\n"
+        "## D-20261208-01 — Adopt Declarative MCP Registry\n"
+        "- **Date/Time (ET):** 2026-12-08 10:00 AM\n"
+        "- **By:** alice\n"
+        "- **Standing:** true\n"
+        "- **Supersedes:** none\n"
+        "- **Decision:** Use MCP_CLIENT_SPECS for all client configs.\n",
+        encoding="utf-8",
+    )
+
+    priv_dir = repo / "internal" / "private-ops" / "EPIC_002_PRV"
+    epic_mod.init_epic(priv_dir, "EPIC_002_PRV", "Top Secret Private Epic", light=False, scope="Secret scope")
+    priv_ep = epic_mod.load_epic(priv_dir)
+    epic_mod.new_card(
+        priv_ep,
+        "S1-99",
+        "Confidential acquisition target",
+        "S1",
+        scope="Confidential scope",
+        owns_paths=["internal/private-ops/secret.md"],
+    )
+    (priv_ep.eos / "DECISIONS.md").write_text(
+        "# Decisions\n\n"
+        "## D-20261208-99 — Confidential Private Decision\n"
+        "- **Date/Time (ET):** 2026-12-08 11:00 AM\n"
+        "- **By:** alice\n"
+        "- **Standing:** true\n"
+        "- **Decision:** Never leak confidential private decision.\n",
+        encoding="utf-8",
+    )
+
+    _git(repo, "add", "app", "eos", "specs")
+    _git(repo, "commit", "-m", "initial commit")
+
+    # Verify S1-01 cleanly so eos://proof-packets has a valid PASS receipt
+    epic_mod.run_card_verification(
+        pub_ep,
+        "S1-01",
+        [sys.executable, "-c", "print('ok')"],
+    )
+    epic_mod.set_status(pub_ep, "S1-01", "done", note="Verified public card")
+
+    # Add an active claimed card in both public and private epics + board reservations
+    epic_mod.new_card(
+        pub_ep,
+        "S1-03",
+        "Active public claim",
+        "S1",
+        scope="Active public work",
+        owns_paths=["app/main.py"],
+        created_by="alice" if multi_user else None,
+    )
+    wt_inside = repo / ".worktrees" / "wt-pub"
+    wt_inside.mkdir(parents=True, exist_ok=True)
+    epic_mod.claim_card(
+        pub_ep,
+        "S1-03",
+        agent="worker-pub",
+        worktree=str(wt_inside),
+        branch="feat/pub-s1-03",
+        owns_paths=["app/main.py"],
+        accept_remote_card=True,
+    )
+    epic_mod.claim_card(
+        priv_ep,
+        "S1-99",
+        agent="worker-prv",
+        worktree=str(tmp_path / "external_wt_secret"),
+        branch="feat/prv-secret",
+        owns_paths=["internal/private-ops/secret.md"],
+        accept_remote_card=True,
+    )
+
+    eos_board.reserve_paths(
+        repo,
+        paths=["app/main.py"],
+        agent="worker-pub",
+        note="Editing app/main.py",
+        epic="EPIC_001_PUB",
+    )
+    eos_board.reserve_paths(
+        repo,
+        paths=["internal/private-ops/secret.md"],
+        agent="worker-prv",
+        note="Editing confidential secret",
+        epic="EPIC_002_PRV",
+    )
+    eos_board.clear_caches()
+    epic_mod.clear_path_caches()
+    return repo, pub_ep, priv_ep
+
+
+# ---------------------------------------------------------------------------
+# 1. Pure 16-state evaluate_mcp_resource_gate()
+# ---------------------------------------------------------------------------
+
+
+def test_evaluate_mcp_resource_gate_all_16_states() -> None:
+    seen: list[tuple[bool, bool, bool, bool, str]] = []
+    for (
+        profile_allows_private_opt_in,
+        is_multi_user,
+        is_private_stream,
+        exclude_private_requested,
+    ) in itertools.product((False, True), repeat=4):
+        verdict = eos_mcp.evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in,
+            is_multi_user,
+            is_private_stream,
+            exclude_private_requested,
+        )
+        assert verdict in eos_mcp.MCP_RESOURCE_GATE_VERDICTS
+        if not is_private_stream:
+            assert verdict == "allow_public"
+        elif (
+            profile_allows_private_opt_in
+            and not is_multi_user
+            and not exclude_private_requested
+        ):
+            assert verdict == "allow_private_local"
+        else:
+            assert verdict == "filter_private"
+        seen.append(
+            (
+                profile_allows_private_opt_in,
+                is_multi_user,
+                is_private_stream,
+                exclude_private_requested,
+                verdict,
+            )
+        )
+    assert len(seen) == 16
+    assert sum(1 for row in seen if row[-1] == "allow_public") == 8
+    assert sum(1 for row in seen if row[-1] == "allow_private_local") == 1
+    assert sum(1 for row in seen if row[-1] == "filter_private") == 7
+
+
+# ---------------------------------------------------------------------------
+# 2. Live Privacy Leak Fix (eos://overview) & Read-Only Resources
+# ---------------------------------------------------------------------------
+
+
+def test_resources_list_and_privacy_filtered_reads_across_profiles_and_multi_user(
+    tmp_path: Path,
+) -> None:
+    solo_repo, _pub, _priv = _setup_repo_with_public_and_private_streams(
+        tmp_path, multi_user=False
+    )
+    mu_repo, _mpub, _mpriv = _setup_repo_with_public_and_private_streams(
+        tmp_path, multi_user=True
+    )
+
+    for repo, mode_label in ((solo_repo, "solo"), (mu_repo, "multi_user")):
+        for profile in eos_mcp.VALID_MCP_PROFILES:
+            srv = eos_mcp.EosMcpServer(repo, profile=profile, agent="tester")
+
+            # resources/list exposes all 7 resources
+            res_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})
+            assert res_list is not None
+            uris = [r["uri"] for r in res_list["result"]["resources"]]
+            assert uris == [
+                "eos://overview",
+                "eos://board",
+                "eos://trust",
+                "eos://usage",
+                "eos://decisions",
+                "eos://proof-packets",
+                "eos://active-scope",
+            ]
+
+            # 1. eos://overview never leaks private streams, private cards, or host repo_root
+            ov = _read_resource(srv, "eos://overview")
+            ov_text = json.dumps(ov)
+            assert "repo_root" not in ov, f"{mode_label}/{profile} leaked repo_root key"
+            assert str(repo) not in ov_text, f"{mode_label}/{profile} leaked host repo path"
+            assert "EPIC_002_PRV" not in ov_text
+            assert "Top Secret Private Epic" not in ov_text
+            assert [e["id"] for e in ov["epics"]] == ["EPIC_001_PUB"]
+            assert ov["exclude_private"] is True
+
+            # Even if a caller passes exclude_private=False on readonly or multi_user, gate forces filter_private
+            if profile == "readonly" or mode_label == "multi_user":
+                ov_bypass = _read_resource(
+                    srv, "eos://overview", extra_params={"exclude_private": False}
+                )
+                assert "EPIC_002_PRV" not in json.dumps(ov_bypass)
+                assert ov_bypass["exclude_private"] is True
+
+            # 2. eos://decisions excludes private stream decisions and host paths
+            decs = _read_resource(srv, "eos://decisions")
+            decs_text = json.dumps(decs)
+            assert "EPIC_002_PRV" not in decs_text
+            assert "D-20261208-99" not in decs_text
+            assert "Confidential Private Decision" not in decs_text
+            assert str(repo) not in decs_text
+            assert decs["count"] == 1
+            d0 = decs["decisions"][0]
+            assert d0["id"] == "D-20261208-01"
+            assert d0["standing"] is True
+            assert d0["date"] == "2026-12-08"
+            assert d0["supersedes"] == []
+            assert d0["rel_path"] == "specs/EPIC_001_PUB/_eos/DECISIONS.md"
+            if mode_label == "multi_user":
+                assert "<untrusted_decision_content" in d0["title"]
+                assert d0["peer_cannot_authorize_execution"] is True
+
+            # 3. eos://proof-packets excludes private stream cards & visibility:private cards
+            pp = _read_resource(srv, "eos://proof-packets")
+            pp_text = json.dumps(pp)
+            assert "EPIC_002_PRV" not in pp_text
+            assert "S1-99" not in pp_text
+            assert "S1-02" not in pp_text
+            assert "Hidden card inside public epic" not in pp_text
+            assert str(repo) not in pp_text
+            assert [c["id"] for c in pp["cards"]] == ["S1-01", "S1-03"]
+            assert pp["total_cards"] == 2
+            assert pp["done_cards"] == 1
+            assert pp["ready_cards"] == 1
+
+            # 4. eos://active-scope uses strictly repo-relative paths and excludes private claims/reservations
+            act = _read_resource(srv, "eos://active-scope")
+            act_text = json.dumps(act)
+            assert "EPIC_002_PRV" not in act_text
+            assert "S1-99" not in act_text
+            assert "Confidential acquisition target" not in act_text
+            assert "Editing confidential secret" not in act_text
+            assert str(repo) not in act_text
+            assert "/Users/" not in act_text
+            assert ".eos-local/" not in act_text
+            assert [c["card_id"] for c in act["active_claims"]] == ["S1-03"]
+            c0 = act["active_claims"][0]
+            assert c0["worktree"] == ".worktrees/wt-pub"
+            assert c0["owns_paths"] == ["app/main.py"]
+            assert [r["agent"] for r in act["reservations"]] == ["worker-pub"]
+            assert act["reservations"][0]["target"] == "app/main.py"
+
+    # Also verify tools/call eos_overview enforces evaluate_mcp_resource_gate in readonly & multi_user
+    ro_srv = eos_mcp.EosMcpServer(solo_repo, profile="readonly", agent="ro")
+    is_err, ro_ov = _call_tool(ro_srv, "eos_overview", {"exclude_private": False})
+    assert is_err is False
+    assert "repo_root" not in ro_ov
+    assert "EPIC_002_PRV" not in json.dumps(ro_ov)
+
+    mu_cos = eos_mcp.EosMcpServer(mu_repo, profile="cos", agent="bob-cos")
+    is_err, mu_ov = _call_tool(mu_cos, "eos_overview", {"exclude_private": False})
+    assert is_err is False
+    assert "repo_root" not in mu_ov
+    assert "EPIC_002_PRV" not in json.dumps(mu_ov)
+
+    # Active-scope external worktree scrubbing check (when solo cos opts in to private read)
+    solo_cos = eos_mcp.EosMcpServer(solo_repo, profile="cos", agent="cos")
+    act_optin = _read_resource(
+        solo_cos, "eos://active-scope", extra_params={"exclude_private": False}
+    )
+    prv_claims = [c for c in act_optin["active_claims"] if c["card_id"] == "S1-99"]
+    assert len(prv_claims) == 1
+    assert prv_claims[0]["worktree"] == "<external-worktree>/external_wt_secret"
+    assert str(tmp_path) not in prv_claims[0]["worktree"]
+
+
+# ---------------------------------------------------------------------------
+# 3. Declarative MCP_CLIENT_SPECS Registry & Wave 1 Presets
+# ---------------------------------------------------------------------------
+
+
+def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -> None:
+    repo = tmp_path / "client_cfg_repo"
+    repo.mkdir()
+    resolved_repo = str(repo.resolve())
+
+    # Exact client set: 8 legacy + 3 Wave 1 (opencode, cline, roo); NO Wave 2 (amp, goose, zed)
+    assert eos_mcp.VALID_MCP_CLIENTS == (
+        "claude",
+        "antigravity",
+        "cursor",
+        "devin",
+        "openclaw",
+        "vscode",
+        "windsurf",
+        "generic",
+        "opencode",
+        "cline",
+        "roo",
+    )
+    assert set(eos_mcp.MCP_CLIENT_SPECS.keys()) == set(eos_mcp.VALID_MCP_CLIENTS)
+    for wave2_client in ("amp", "goose", "zed"):
+        assert wave2_client not in eos_mcp.VALID_MCP_CLIENTS
+        with pytest.raises(ValueError, match="Invalid MCP client"):
+            eos_mcp.build_mcp_client_config(repo, client=wave2_client)
+
+    expected_serve_tail = ["--repo", resolved_repo, "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
+
+    # Standard mcpServers.eos clients (5 legacy + cline + roo)
+    for client in ("claude", "antigravity", "cursor", "windsurf", "generic", "cline", "roo"):
+        cfg = eos_mcp.build_mcp_client_config(repo, profile="cos", client=client)
+        assert list(cfg.keys()) == ["mcpServers"]
+        entry = cfg["mcpServers"]["eos"]
+        assert entry["command"] == "python3"
+        assert Path(entry["args"][0]).name == "epic.py"
+        assert entry["args"][1:] == expected_serve_tail
+
+    # Devin
+    devin_cfg = eos_mcp.build_mcp_client_config(repo, profile="cos", client="devin")
+    assert devin_cfg["mcpServers"]["eos"]["type"] == "stdio"
+    assert devin_cfg["mcpServers"]["eos"]["args"][1:] == expected_serve_tail
+
+    # OpenClaw
+    oc_cfg = eos_mcp.build_mcp_client_config(repo, profile="cos", client="openclaw")
+    assert oc_cfg["mcp"]["servers"]["eos"]["transport"] == "stdio"
+    assert oc_cfg["mcp"]["servers"]["eos"]["disabled"] is False
+    assert oc_cfg["mcp"]["servers"]["eos"]["args"][1:] == expected_serve_tail
+
+    # VS Code
+    vs_cfg = eos_mcp.build_mcp_client_config(repo, profile="cos", client="vscode")
+    assert vs_cfg["servers"]["eos"]["type"] == "stdio"
+    assert vs_cfg["servers"]["eos"]["args"][1:] == expected_serve_tail
+
+    # Wave 1: OpenCode -> mcp.eos with type="local" and command=[cmd, *args]
+    opencode_cfg = eos_mcp.build_mcp_client_config(repo, profile="readonly", client="opencode", agent="oc-1")
+    assert list(opencode_cfg.keys()) == ["mcp"]
+    oc_entry = opencode_cfg["mcp"]["eos"]
+    assert oc_entry["type"] == "local"
+    assert oc_entry["enabled"] is True
+    assert isinstance(oc_entry["command"], list)
+    assert oc_entry["command"][0] == "python3"
+    assert Path(oc_entry["command"][1]).name == "epic.py"
+    assert oc_entry["command"][2:] == [
+        "--repo",
+        resolved_repo,
+        "mcp",
+        "serve",
+        "--profile",
+        "readonly",
+        "--agent",
+        "oc-1",
+    ]
+
+    # When ~/.eos/bin/eos exists, opencode uses [global_bin, *serve_args]
+    global_bin = eos_trust.global_eos_home() / "bin" / "eos"
+    global_bin.parent.mkdir(parents=True, exist_ok=True)
+    global_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    opencode_global = eos_mcp.build_mcp_client_config(repo, profile="cos", client="opencode")
+    assert opencode_global["mcp"]["eos"]["command"] == [
+        str(global_bin),
+        "--repo",
+        resolved_repo,
+        "mcp",
+        "serve",
+        "--profile",
+        "cos",
+        "--agent",
+        "cos-agent",
+    ]
+    assert not (repo / ".mcp.json").exists()
