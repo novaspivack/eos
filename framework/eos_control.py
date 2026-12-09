@@ -62,6 +62,10 @@ try:
     import eos_worktree
 except ImportError:  # pragma: no cover
     eos_worktree = None  # type: ignore[assignment]
+try:
+    import eos_triggers
+except ImportError:  # pragma: no cover
+    eos_triggers = None  # type: ignore[assignment]
 from eos_version import EOS_VERSION
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -80,6 +84,8 @@ ALLOWED_ACTIONS = frozenset({
     "pause_board",
     "resume_board",
     "unblock_to_todo",
+    "wake_card",
+    "snooze_card",
 })
 
 _KNOWLEDGE_CACHE: str | None = None
@@ -567,25 +573,46 @@ def _mutate_unclaimed_card_front_matter_unlocked(
             insert_at = (h1_idx + 1) if h1_idx is not None else new_fm_lines
             lines[insert_at:insert_at] = ["", "## Scope", *scope_lines]
 
-    if history_note.strip():
-        entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {history_note.strip()}"
-        hist = next(
-            (i for i in range(new_fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)),
-            None,
-        )
-        if hist is None:
-            while lines and not lines[-1].strip():
-                lines.pop()
-            lines += ["", "## History", "", entry, ""]
-        else:
-            end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
-            last = end - 1
-            while last > hist and not lines[last].strip():
-                last -= 1
-            insert_at = last + 1
-            lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
+    _append_history_entry(lines, new_fm_lines, stamp, history_note)
     atomic_write_text(path, "\n".join(lines), encoding="utf-8")
     return path
+
+
+def _append_history_entry(lines: list[str], fm_lines_count: int, stamp: Any, history_note: str) -> None:
+    """Append a timestamped History bullet to ``lines`` in place."""
+    if not str(history_note or "").strip():
+        return
+    entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — {str(history_note).strip()}"
+    hist = next(
+        (i for i in range(fm_lines_count, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)),
+        None,
+    )
+    if hist is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", "## History", "", entry, ""]
+    else:
+        end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+        last = end - 1
+        while last > hist and not lines[last].strip():
+            last -= 1
+        insert_at = last + 1
+        lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
+
+
+def _normalize_wake_on_dict_for_fm(raw: Any) -> dict[str, Any]:
+    """Normalize a ``wake_on`` mapping so YAML ``date`` values serialize cleanly to JSON/YAML."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str):
+            continue
+        if hasattr(v, "isoformat") and callable(getattr(v, "isoformat")):
+            out[k] = v.isoformat()[:10]
+        else:
+            out[k] = v
+    return out
 
 
 def _upsert_owner_inbox_unlocked(
@@ -2212,6 +2239,282 @@ def unblock_card_to_todo(
     }
 
 
+def _resolve_wake_snooze_target(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    em: Any,
+    *,
+    snapshot: dict[str, Any] | None = None,
+    exclude_private: bool = True,
+) -> tuple[Path, Any, str]:
+    clean_cid = str(card_id or "").strip()
+    if not clean_cid:
+        raise ControlError("card_id is required", status=400, code="missing_card_id")
+    if "/" in clean_cid or "\\" in clean_cid or ".." in clean_cid or "\x00" in clean_cid:
+        raise ControlError("Invalid card_id", status=400, code="invalid_card_id")
+    root = Path(repo_root).expanduser().resolve()
+    if snapshot is not None:
+        ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    elif exclude_private:
+        ep = _resolve_epic(root, epic_id, em)
+    else:
+        ep = _resolve_epic_including_private(root, epic_id, em)
+    if exclude_private and _is_private_epic_dir(root, ep.root):
+        raise ControlError(f"Access to private epic {ep.name!r} refused.", status=403, code="forbidden_path")
+    return root, ep, clean_cid
+
+
+def _load_unclaimed_open_card_unlocked(
+    root: Path,
+    ep: Any,
+    clean_cid: str,
+    em: Any,
+    *,
+    exclude_private: bool,
+) -> tuple[Path, Any]:
+    path = ep.work / f"{clean_cid}.md"
+    if not path.is_file():
+        raise ControlError(f"Card {clean_cid!r} not found in {ep.name}", status=404, code="card_not_found")
+    card = em.parse_card(path)
+    if card.error:
+        raise ControlError(f"{clean_cid}.md: {card.error}", status=400, code="invalid_card")
+    if exclude_private and eos_privacy.card_matches_private_policy(card_meta=card.meta, repo_root=root):
+        raise ControlError(f"Access to private card {clean_cid!r} refused.", status=403, code="forbidden_path")
+    if em.is_card_claimed(card):
+        holder = em.claimed_by(card) or "active worker"
+        raise ControlError(
+            f"Card {card.id} is currently claimed by {holder} and cannot be modified while locked.",
+            status=409,
+            code="card_claimed_by_agent",
+            extra={"card_id": card.id, "claimed_by": holder},
+        )
+    if str(card.status or "").strip().lower() in ("done", "dropped", "moved"):
+        raise ControlError(
+            f"Card {card.id} is closed ({card.status!r}) and cannot be woken or snoozed.",
+            status=400,
+            code="card_closed",
+            extra={"card_id": card.id, "status": card.status},
+        )
+    return path, card
+
+
+def _apply_wake_snooze_front_matter_unlocked(
+    path: Path,
+    updates: dict[str, Any],
+    history_note: str,
+    em: Any,
+) -> None:
+    text = path.read_text(encoding="utf-8")
+    _fm, _b, fm_lines = em.split_front_matter(text)
+    lines = text.split("\n")
+    em.set_front_matter(
+        lines,
+        fm_lines,
+        updates,
+        path.name,
+        replace_multiline_keys=frozenset({"wake_on"}),
+    )
+    closing_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), fm_lines - 1)
+    new_fm_lines = closing_idx + 1
+    stamp = em.now_et()
+    _append_history_entry(lines, new_fm_lines, stamp, history_note)
+    atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+
+
+def wake_card(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    confirm: bool = True,
+    clear_wake_on: bool = True,
+    by_handle: str | None = None,
+    note: str = "",
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+    exclude_private: bool = True,
+) -> dict[str, Any]:
+    """Wake a ``deferred`` or ``hold: true`` card back to ``todo`` (unclaimed; zero-trust gates still apply)."""
+    if not confirm:
+        raise ControlError(
+            "Explicit human confirmation (confirm=true) is required to wake a card to todo.",
+            status=400,
+            code="confirmation_required",
+        )
+    em = _ensure_epic_mod(epic_mod)
+    root, ep, clean_cid = _resolve_wake_snooze_target(
+        repo_root, epic_id, card_id, em, snapshot=snapshot, exclude_private=exclude_private
+    )
+    actor = _resolve_local_actor_handle(root, by_handle)
+    extra_note = str(note or "").strip()
+
+    with em.epic_lock(ep):
+        path, card = _load_unclaimed_open_card_unlocked(root, ep, clean_cid, em, exclude_private=exclude_private)
+        was_held = card.opt("hold") is True
+        has_wake_on = "wake_on" in card.meta and card.meta.get("wake_on") is not None
+        if card.status not in ("deferred", "blocked") and not was_held and not has_wake_on:
+            raise ControlError(
+                f"Card {card.id} has status {card.status!r} with hold=false and no wake_on trigger.",
+                status=400,
+                code="card_not_waiting",
+                extra={"card_id": card.id, "status": card.status},
+            )
+        stamp = em.now_et()
+        updates: dict[str, Any] = {
+            "status": "todo",
+            "hold": False,
+            "updated": stamp.strftime("%Y-%m-%d"),
+        }
+        if card.meta.get("hold_reason") is not None:
+            updates["hold_reason"] = None
+        if clear_wake_on and "wake_on" in card.meta:
+            updates["wake_on"] = None
+        hist_msg = f"Woken to todo (from {card.status}{' + hold' if was_held else ''}) [by {actor}]"
+        if extra_note:
+            hist_msg += f": {extra_note}"
+        _apply_wake_snooze_front_matter_unlocked(path, updates, hist_msg, em)
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=f"Woke {clean_cid} -> todo by {actor} (hold cleared; zero-trust claim gates apply).",
+            kind="status_change",
+            card_id=clean_cid,
+            author=actor,
+            coalesce_seconds=0.0,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"Woke {ep.name}/{clean_cid} -> todo by {actor}",
+        card_id=clean_cid,
+        by_handle=actor,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "wake_card",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "previous_status": card.status,
+        "status": "todo",
+        "hold": False,
+        "wake_on_cleared": bool(clear_wake_on and has_wake_on),
+        "path": str(path),
+        "queue_rev": new_rev,
+        "inbox_entry": inbox_entry,
+        "by": actor,
+        "message": f"Woke {ep.name}/{clean_cid} -> todo (hold: false).",
+    }
+
+
+def snooze_card(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    days: int = 7,
+    clear: bool = False,
+    by_handle: str | None = None,
+    note: str = "",
+    epic_mod: Any | None = None,
+    snapshot: dict[str, Any] | None = None,
+    exclude_private: bool = True,
+) -> dict[str, Any]:
+    """Snooze a card's ``wake_on:`` trigger for ``days`` (default 7) or clear ``wake_on`` when ``clear=True``."""
+    em = _ensure_epic_mod(epic_mod)
+    root, ep, clean_cid = _resolve_wake_snooze_target(
+        repo_root, epic_id, card_id, em, snapshot=snapshot, exclude_private=exclude_private
+    )
+    actor = _resolve_local_actor_handle(root, by_handle)
+    extra_note = str(note or "").strip()
+
+    snoozed_until: str | None = None
+    if not clear:
+        if isinstance(days, bool) or not isinstance(days, int) or days < 1 or days > 3650:
+            raise ControlError(
+                f"snooze days must be an integer between 1 and 3650, got {days!r}",
+                status=400,
+                code="invalid_snooze_days",
+            )
+        if eos_triggers is not None:
+            snoozed_until = eos_triggers.compute_snooze_until(days)
+        else:
+            from datetime import timedelta
+
+            snoozed_until = (em.now_et().date() + timedelta(days=days)).isoformat()
+
+    with em.epic_lock(ep):
+        path, card = _load_unclaimed_open_card_unlocked(root, ep, clean_cid, em, exclude_private=exclude_private)
+        stamp = em.now_et()
+        if clear:
+            new_wake: dict[str, Any] | None = None
+            updates: dict[str, Any] = {
+                "wake_on": None,
+                "updated": stamp.strftime("%Y-%m-%d"),
+            }
+            hist_msg = f"Cleared wake_on trigger [by {actor}]"
+            inbox_msg = f"Cleared wake_on trigger on {clean_cid} by {actor}."
+        else:
+            existing_wake = _normalize_wake_on_dict_for_fm(card.meta.get("wake_on"))
+            new_wake = dict(existing_wake)
+            new_wake["snoozed_until"] = snoozed_until
+            cond_keys = ("date", "epic_complete", "card_done", "git_tag", "sentinel_ready")
+            if not any(k in new_wake for k in cond_keys):
+                new_wake["date"] = snoozed_until
+            updates = {
+                "wake_on": new_wake,
+                "updated": stamp.strftime("%Y-%m-%d"),
+            }
+            hist_msg = f"Snoozed wake_on until {snoozed_until} (+{days}d) [by {actor}]"
+            inbox_msg = f"Snoozed {clean_cid} until {snoozed_until} (+{days}d) by {actor}."
+        if extra_note:
+            hist_msg += f": {extra_note}"
+
+        _apply_wake_snooze_front_matter_unlocked(path, updates, hist_msg, em)
+        inbox_entry = _upsert_owner_inbox_unlocked(
+            ep,
+            message=inbox_msg,
+            kind="status_change",
+            card_id=clean_cid,
+            author=actor,
+            coalesce_seconds=0.0,
+            epic_mod=em,
+        )
+        cards_after, _ = em.load_cards(ep)
+
+    new_rev, _ = _emit_queue_board_signal_unlocked(
+        root,
+        ep,
+        cards_after,
+        summary=f"{'Cleared wake_on' if clear else f'Snoozed until {snoozed_until}'} on {ep.name}/{clean_cid}",
+        card_id=clean_cid,
+        by_handle=actor,
+        epic_mod=em,
+    )
+    return {
+        "ok": True,
+        "action": "snooze_card",
+        "epic_id": ep.name,
+        "card_id": clean_cid,
+        "cleared": bool(clear),
+        "snoozed_until": snoozed_until,
+        "wake_on": new_wake,
+        "path": str(path),
+        "queue_rev": new_rev,
+        "inbox_entry": inbox_entry,
+        "by": actor,
+        "message": (
+            f"Cleared wake_on trigger on {ep.name}/{clean_cid}."
+            if clear
+            else f"Snoozed {ep.name}/{clean_cid} until {snoozed_until} (+{days}d)."
+        ),
+    }
+
+
 def execute_action(
     repo_root: Path | str,
     snapshot: dict[str, Any],
@@ -2494,6 +2797,37 @@ def execute_action(
                 str(payload.get("epic_id") or payload.get("epic") or ""),
                 str(payload.get("card_id") or payload.get("card") or "").strip(),
                 confirm=bool(payload.get("confirm", False)),
+                by_handle=str(payload.get("by") or payload.get("by_handle") or "").strip() or None,
+                note=str(payload.get("note") or "").strip(),
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
+
+        if action_type == "wake_card":
+            return wake_card(
+                repo_root,
+                str(payload.get("epic_id") or payload.get("epic") or ""),
+                str(payload.get("card_id") or payload.get("card") or "").strip(),
+                confirm=bool(payload.get("confirm", True)),
+                clear_wake_on=bool(payload.get("clear_wake_on", True)),
+                by_handle=str(payload.get("by") or payload.get("by_handle") or "").strip() or None,
+                note=str(payload.get("note") or "").strip(),
+                epic_mod=epic_mod,
+                snapshot=snapshot,
+            )
+
+        if action_type == "snooze_card":
+            raw_days = payload.get("days", 7)
+            try:
+                days_int = int(raw_days) if raw_days not in (None, "") else 7
+            except (TypeError, ValueError) as exc:
+                raise ControlError("snooze days must be an integer", status=400, code="invalid_snooze_days") from exc
+            return snooze_card(
+                repo_root,
+                str(payload.get("epic_id") or payload.get("epic") or ""),
+                str(payload.get("card_id") or payload.get("card") or "").strip(),
+                days=days_int,
+                clear=bool(payload.get("clear", False)),
                 by_handle=str(payload.get("by") or payload.get("by_handle") or "").strip() or None,
                 note=str(payload.get("note") or "").strip(),
                 epic_mod=epic_mod,
@@ -2845,6 +3179,12 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
+                "- **Hybrid Anchor-and-Bridge Local Recall (`v1.6.0`, `framework/eos_recall.py`, `DOC-16`):** SQLite FTS5 dual-table (`fts_public` / `fts_private`) + 45-day recency decay (`--no-decay`) + pre-BFS private-stripped 2-hop graph bridges + optional loopback-only embeddings, returning 5 grouped status sections (**Shipped**, **Active**, **Waiting**, **Standing Decisions**, **Rejected / Negative Memory**) via `eos recall`, `GET /api/recall`, Dashboard **Recall** drawer, and MCP `eos_recall`.\n"
+                "- **Mechanical `wake_on:` Conditional Triggers (`v1.6.0`, `framework/eos_triggers.py`):** Local read-only trigger evaluation (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`, `snoozed_until`) that surfaces ready-to-wake cards without auto-claiming, paired with Dashboard `⏳` / `⚡` chips and 1-click **Wake to Todo** (`POST /api/card/wake`) / **Snooze 7d** (`POST /api/card/snooze`).\n"
+                "- **Role-Stack Bake-Off Engine & Scorecard (`v1.6.0`, `framework/eos_bakeoff.py`):** `eos bakeoff compare|run` grades two isolated worktrees/role-stacks from the same base commit and renders a privacy-scrubbed `1200x630` SVG + Markdown Scorecard (`GET /api/bakeoffs` + FinOps tab preview).\n"
+                "- **Live `#epic` Factory Rooms over `.eos-board/` (`v1.6.0`, `D-20261209-02`):** Discord-style `#all` + per-epic `#EPIC_...` room channels, 1-click `@agent` mention quick-reply chips, clickable inline card-ID badges, and writable room composer (`to_epic` routing).\n"
+                "- **Portfolio `eos top --portfolio`, OTLP/OpenCode/Devin FinOps & New Clients (`v1.6.0`):** Multi-repo portfolio cockpit (`eos top --portfolio`), OTLP/OpenCode/Cognition Devin FinOps log parsers, plus `zed`, `goose`, and `amp` client presets (`eos init` / `eos mcp config --client`).\n"
+                "- **Sim-Lab, Holdout Scenarios & Typed Personas (`v1.6.0`):** `epic.py sim-lab` deterministic simulation harness, Holdout Scenarios, and Typed Personas for structured multi-agent verification.\n"
                 "- **Security Audit & Cross-Seam Privacy Hardening (`v1.5.2`):** Unified `exclude_private` parity (`is_epic_meta_private()`, `sanitize_archive_entry_for_private()`) across MCP, Dashboard HTTP/chronology/archives, and bridges; hardened multi-user peer fencing (`from_user`/`user_handle`, reservations, checkins, archives, pause reasons), read-only `.eos-local` DevContainer mounts, case-insensitive/broad-wildcard protected paths, unconditional `Owned Files SHA-256` 1-commit waivers, multi-epic `orchestrator_tick()`, non-mutating board readers, `doctor --no-global --strict` symmetry, Dashboard cache/RTL fixes, and optional FinOps `cache_write_per_1m`.\n"
                 "- **Universal `Verified by EOS` Badges (`v1.5.1`, `actions/eos-proof-check/`, `.github/workflows/release.yml`, `framework/eos_init.py`):** Extends the 5-line Proof Gate to direct `push` to `main` (full `GITHUB_STEP_SUMMARY` + `eos-proof-packet` artifact, `DOC-13`-safe `env:` vars, fails closed on drift/unlinked commits), stamps every GitHub Release with a `Verified by EOS` badge, and prints a copy-ready live `README.md` badge snippet offline during `eos init` (`docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md`).\n"
                 "- **Native Git Worktrees & IDE Auto-Discovery (`v1.5.0`, `framework/eos_worktree.py`, `DOC-08`):** `epic.py claim --worktree [<path>|auto]` & `epic.py worktree list|spawn|bind|check|gc`, IDE auto-discovery (Antigravity/Claude Code/Cursor/Devin), primary `--git-common-dir` `_eos/` routing, symlink-safe `.eos-local/worktree_env_allowlist`, Git `< 2.38` + `merge-tree` squash-merge checks, non-destructive `worktree gc` (`--dry-run` default), and opt-in `require_signed_commits`.\n"
@@ -2858,6 +3198,69 @@ def _local_grounded_chat(
                 "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json`, `1,768` keys/locale + RTL + Worktree Health, Rewind Timeline, FinOps Leaderboard, Upgrade/Asset-Reload banner, Active Epics Progress & Live Swarm strips), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **31 operational handbooks**.\n"
                 "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-15`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, and **26 Lean 4 modules / 200 public machine-checked `decide` theorems** (`226` total, `0 sorry`, `0 axiom`) + **5 TLA+ models** (`10` configs).\n"
                 "- **Universal Ecosystem Bridges & MCP (`v1.2.0`–`v1.5.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), **12-command native `/eos` Slash Command Pack** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden` across Antigravity, Claude Code, Cursor, and OpenCode), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `37` total tools: `19` readonly / `35` cos / `37` full, `8` `eos://` resources, and `11` `--client` presets)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    # --- Focused topic answers for v1.6.0 Recall, wake_on, Bake-Off, Sim-Lab, Portfolio/OTLP/Clients, and Factory Rooms ---
+    if re.search(r"\b(?:eos\s+recall|recall|no[-_ ]decay|bridge\s+path|standing\s+decisions)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Hybrid Anchor-and-Bridge Local Recall (`framework/eos_recall.py`):**\n"
+                "- **CLI & Live API:** Run `python3 eos/epic.py recall \"<query>\"` (with `--no-decay`, `--epic <ID>`, `--limit <N>`) or open the **Recall** drawer in the Dashboard (`GET /api/recall`).\n"
+                "- **5 Grouped Status Sections:** Organizes hits into **Shipped**, **Active**, **Waiting**, **Standing Decisions**, and **Rejected / Negative Memory**, plus 1-line **2-hop bridge paths** linking related cards and decisions.\n"
+                "- **Privacy & Safety:** Stored strictly in `.eos-local/recall_index.sqlite` (`0o600`, symlink-guarded), partitioned across `fts_public` / `fts_private` with pre-BFS private vertex stripping, and NEVER embedded in static site builds."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:wake_on|wake\s+trigger|wake\s+to\s+todo|snooze|snoozed_until|epic_complete|sentinel_ready|git_tag)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Mechanical `wake_on:` Conditional Triggers (`framework/eos_triggers.py`):**\n"
+                "- **Supported Conditions (`mode: any | all`):** `date` (`YYYY-MM-DD`), `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`, plus `snoozed_until`.\n"
+                "- **Non-Execution Sovereignty:** `scan_repo_wake_triggers()` is 100% read-only (`evaluate_wake_on_gate()`) — fired triggers surface `⚡` candidates to humans and NEVER auto-transition or auto-claim cards without explicit human confirmation.\n"
+                "- **Dashboard Triage:** Use `GET /api/wake-triggers` and 1-click **Wake to Todo** (`POST /api/card/wake`) or **Snooze 7d** (`POST /api/card/snooze`, using `replace_multiline_keys=frozenset({\"wake_on\"})`)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:bakeoffs?|bake-offs?|role[- ]stack|scorecards?)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Controllable Role-Stack Bake-Off Engine (`framework/eos_bakeoff.py`):**\n"
+                "- **Compare & Run:** Use `eos bakeoff compare` (two worktrees sharing `card_uid` + `forked_from_commit`) or `eos bakeoff run` (sequential isolated worktrees with scrubbed runner env and `evaluate_bakeoff_dispatch_gate()`).\n"
+                "- **Scorecards:** Generates privacy-scrubbed `1200x630` dark-mode SVG and Markdown scorecards saved under `.eos-local/bakeoffs/` (`0o600`), previewable in the Dashboard FinOps tab via `GET /api/bakeoffs` (strictly excluded from static builds)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:sim-lab|sim_lab|holdout\s+scenario|typed\s+persona|personas?)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Sim-Lab, Holdout Scenarios & Typed Personas (`epic.py sim-lab`):**\n"
+                "- **Simulation Lab:** Run `python3 eos/epic.py sim-lab` to exercise multi-agent workflows, `wake_on:` triggers, and handoff contracts against deterministic **Holdout Scenarios**.\n"
+                "- **Typed Personas:** Cards and briefs can bind **Typed Personas** with explicit role boundaries and acceptance checks without leaking internal test state."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:factory\s+rooms?|#epic|room\s+channels?|to_epic)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Live `#epic` Factory Rooms over `.eos-board/` (`D-20261209-02`):**\n"
+                "- **Channel Switcher:** Switch between `#all` and per-epic `#EPIC_...` channels with live message and active-agent counts in the **Board & Swarms** tab.\n"
+                "- **Quick Replies & Card Badges:** Click any `@agent` mention chip to pre-fill `to` / `reply_to` / `to_epic`, click inline card-ID badges to open the Card Inspector, and post cleanly via `RUNTIME.board_post_api` (respecting `exclude_private` and `--writable`)."
             ),
             "proposals": [],
             "writable": writable,
@@ -2916,12 +3319,12 @@ def _local_grounded_chat(
             "writable": writable,
         }
 
-    if re.search(r"\b(?:opencode|cline|roo|openhands)\b", low):
+    if re.search(r"\b(?:opencode|cline|roo|openhands|zed|goose|amp)\b", low):
         return {
             "provider": "local",
             "reply": (
                 f"**EOS v{EOS_VERSION} Multi-IDE & Agent Client Support (`framework/eos_clients.py`):**\n"
-                "- **Supported Clients:** Auto-detected and wired by `eos init`, `epic.py mcp config --client <name>`, and `scripts/install_plugin.py --target ...` across **Antigravity** (`GEMINI.md`), **Claude Code** (`CLAUDE.md`), **Cursor** (`.cursor/rules/eos.mdc`), **Codex** (`AGENTS.md`), **OpenCode** (`opencode.md` / `.config/opencode`), **Cline** (`.clinerules` / `.cline/mcp.json`), **Roo Code** (`.roo/rules/eos.md` / `.roo/mcp.json`), **Windsurf** (`.windsurfrules`), **Cognition Devin**, and **OpenHands**.\n"
+                "- **Supported Clients:** Auto-detected and wired by `eos init`, `epic.py mcp config --client <name>`, and `scripts/install_plugin.py --target ...` across **Antigravity** (`GEMINI.md`), **Claude Code** (`CLAUDE.md`), **Cursor** (`.cursor/rules/eos.mdc`), **Codex** (`AGENTS.md`), **OpenCode** (`opencode.md` / `.config/opencode`), **Cline** (`.clinerules` / `.cline/mcp.json`), **Roo Code** (`.roo/rules/eos.md` / `.roo/mcp.json`), **Windsurf** (`.windsurfrules`), **Cognition Devin**, **OpenHands**, **Zed** (`zed`), **Goose** (`goose`), and **Amp** (`amp`).\n"
                 "- **Non-Destructive:** Marker-mode rule files use reversible `<!-- eos:start -->` / `<!-- eos:end -->` blocks so existing team instructions stay intact."
             ),
             "proposals": [],
@@ -2961,7 +3364,7 @@ def _local_grounded_chat(
     if any(k in low for k in (
         "finops", "leaderboard", "cost per verified", "which model", "rework cost",
         "eos top", "terminal control room", "usage ingest", "usage leaderboard",
-        "cheapest model", "lowest rework",
+        "cheapest model", "lowest rework", "otlp", "--portfolio", "portfolio cockpit",
     )):
         lines = [f"**EOS v{EOS_VERSION} `eos top` Control Room & Empirical FinOps Leaderboard (`framework/eos_top.py`, `framework/eos_finops.py`):**"]
         if repo_root is not None and eos_finops is not None:
@@ -2996,7 +3399,8 @@ def _local_grounded_chat(
                 pass
         else:
             lines.append("- Run `epic.py usage record` or `epic.py usage ingest --tool all` to track Verified-Done vs. Rework vs. Unattributed cost per model/tool.")
-        lines.append("- **Terminal Control Room (`eos top`):** Run `python3 eos/epic.py top` (`--once --json`, `--status-line`, `stat()`-gated zero-token TUI with `[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` Message, `[l]` Leaderboard, `[q]` Quit).")
+        lines.append("- **Terminal Control Room (`eos top`):** Run `python3 eos/epic.py top` (or `eos top --portfolio` for multi-repo portfolio view, `--once --json`, `--status-line`, `stat()`-gated zero-token TUI with `[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` Message, `[l]` Leaderboard, `[q]` Quit).")
+        lines.append("- **OTLP / OpenCode / Devin FinOps & Bake-Offs:** `eos_finops_parsers.py` ingests OTLP, OpenCode, Cognition Devin, Claude Code, and Codex telemetry; compare stack cost/rework with `eos bakeoff` and view Scorecards in the **FinOps** tab (`GET /api/bakeoffs`).")
         lines.append("- **Dashboard & MCP:** Open the **FinOps** tab (or click **Copy Anonymized Share Card**), run `epic.py usage leaderboard --share-card`, or query MCP `eos_finops_leaderboard` / `eos://finops`.")
         return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
 
@@ -3090,6 +3494,8 @@ def _local_grounded_chat(
         "release.yml", "diffstat", "slash", "/eos", "eos-status", "eos-next", "eos-card",
         "eos-bug", "eos-ship", "eos-rewind", "eos-top", "eos-plan", "eos-crucible",
         "eos-audit", "eos-harden",
+        "recall", "wake_on", "snooze", "bakeoff", "bake-off", "otlp", "zed", "goose", "amp",
+        "sim-lab", "holdout", "persona", "factory room", "portfolio",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()
@@ -3803,7 +4209,7 @@ def _sanitize_llm_proposals(snapshot: dict[str, Any], raw_proposals: Any) -> lis
         pl = prop.get("payload")
         if act not in ALLOWED_ACTIONS or not isinstance(pl, dict):
             continue
-        if act in ("set_priority", "set_hold", "update_ledger_card"):
+        if act in ("set_priority", "set_hold", "update_ledger_card", "wake_card", "snooze_card"):
             uid = f"{pl.get('epic_id', '')}/{pl.get('card_id', '')}"
             if uid in claimed_uids:
                 continue  # hard server-side filter against mutating claimed cards

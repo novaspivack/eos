@@ -125,6 +125,7 @@
             <button id="cmdPaletteBtn" type="button" class="btn btn-quiet" data-i18n-title="topbar.cmd_palette_title" title="Open Command Palette (⌘K / Ctrl+K)" data-i18n-aria-label="topbar.cmd_palette_aria" aria-label="Open Command Palette">
               <span class="cmd-kbd">⌘K</span>
             </button>
+            <button id="recallToggleBtn" type="button" class="btn btn-quiet" aria-controls="recallDrawer" aria-expanded="false" data-i18n="topbar.recall" data-i18n-title="topbar.recall_title" title="Search local EOS recall across shipped, active, waiting, standing decisions, and rejected negative memory" hidden>Recall</button>
             <button id="quickAddBtn" type="button" class="btn btn-primary" data-i18n="topbar.quick_add" data-i18n-title="topbar.quick_add_title" title="Create a new card, bug, idea, or apply a multi-card Blueprint to this repository" hidden>+ Quick Add</button>
             <button id="topInboxBtn" type="button" class="btn btn-inbox" data-i18n-title="topbar.inbox_title" title="Jump directly to your Human Attention Inbox on Board &amp; Swarms"><span data-i18n="topbar.inbox">Inbox</span> <span class="tab-unread-dot" id="topInboxUnreadBadge" hidden>0</span></button>
             <div class="export-menu-wrap" id="exportMenuWrap">
@@ -243,6 +244,35 @@
       <input id="chatInput" type="text" data-i18n-placeholder="chat.input_placeholder" placeholder="Ask what's claimed/ready, or request a change…" autocomplete="off">
       <button type="submit" class="btn btn-primary btn-sm" data-i18n="chat.send">Send</button>
     </form>
+  </aside>
+
+  <aside id="recallDrawer" class="recall-drawer" data-i18n-aria-label="recall.drawer_aria" aria-label="EOS Local Recall Drawer" hidden>
+    <div class="chat-header">
+      <div style="min-width:0">
+        <strong style="font-size:14px" data-i18n="recall.title">EOS Recall</strong>
+        <div class="recall-subtitle" data-i18n="recall.subtitle">Hybrid anchor-and-bridge memory · zero static export leakage</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0">
+        <button type="button" id="recallCloseBtn" class="btn btn-sm" data-i18n="common.close" data-i18n-title="recall.close_title" title="Close EOS Recall drawer" data-i18n-aria-label="recall.close_aria" aria-label="Close EOS Recall drawer">Close</button>
+      </div>
+    </div>
+    <form id="recallForm" class="recall-search-bar">
+      <div class="recall-search-row">
+        <label for="recallSearchInput" class="visually-hidden" data-i18n="recall.search_label">Search local EOS recall</label>
+        <input id="recallSearchInput" type="search" data-i18n-placeholder="recall.search_placeholder" placeholder="Search cards, decisions, negative memory…" autocomplete="off">
+        <button type="submit" class="btn btn-primary btn-sm" data-i18n="recall.search_btn">Search</button>
+      </div>
+      <div class="recall-filter-row">
+        <select id="recallEpicSelect" data-i18n-aria-label="recall.epic_filter_aria" aria-label="Filter recall by epic">
+          <option value="all" data-i18n="recall.all_epics">All Epics</option>
+        </select>
+        <label class="checkbox-label recall-nodecay-label">
+          <input id="recallNoDecayChk" type="checkbox">
+          <span data-i18n="recall.no_decay_label">Ignore recency decay (--no-decay)</span>
+        </label>
+      </div>
+    </form>
+    <div id="recallBody" class="recall-body"></div>
   </aside>
 
   <dialog id="cmdPalette" class="cmd-palette" closedby="any" aria-labelledby="cmdPaletteTitle">
