@@ -26,4 +26,30 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **amends:** [D-20261209-01]
 - **standing:** true
 - **reviewed_by_owner:** yes
-- **source:** Project Owner approval (`2026-12-09 11:47–11:48 ET`) following audit of `/Users/nova/Downloads/repo-updates-v1.7.md` and `docs/images/`.
+- **source:** Project Owner approval (`2026-12-09 11:47–11:48 ET`) following audit of the `v1.7.0` GitHub repo-page draft and `docs/images/`.
+
+## D-20261209-03 — Encode Universal Post-Verification Drift Invalidation Rule (No Unverified Late Tack-Ons) into EOS Structure & Release Playbook
+
+- **date/time (ET):** 2026-12-09 11:57
+- **by:** Project Owner
+- **decision:** Encode as a permanent, universal EOS structural invariant (both inside `novaspivack/eos` and shipped to all consuming projects via `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `docs/RELEASE_PLAYBOOK.md`, `AGENTS.md`, `eos-workflow` skills, and `framework/EOS_ASSISTANT_KNOWLEDGE.md`): any code, workflow, config, policy, or UI change tacked on *after* verification, a Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS **invalidates** that prior audit receipt. Before releasing or marking `done`, the team MUST re-run verification and a fresh Cold Cross-Model `@verifier` + Cross-Seam audit covering the post-audit delta against the final `HEAD`.
+- **verbatim:** `Remember, if we tack on any last-minute features in any release after we already ran verification and the cross-model verification (or checking seams for bugs), if we've added things after that, we need to run those checks again. Add that to our development process. In general, that's probably something that should be a rule in EOS, because you don't want to verify and check for bugs, and then you add some things, and you didn't verify and check for bugs, and then you release. That's a safety catch that should be in the EOS structure, not only for us.`
+- **rationale:** Prevents unverified late additions from bypassing Skeptic QA, cross-seam audits, and receipt `HEAD`-freshness guarantees right before shipping.
+- **supersedes:** []
+- **amends:** [D-20261209-01]
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner standing architectural directive (`2026-12-09 11:56 ET`).
+
+## D-20261209-04 — SuperPlane Integration Recipe + Positioning in v1.7.0 and 4-Item v1.8.0 Roadmap Deferral
+
+- **date/time (ET):** 2026-12-09 11:57
+- **by:** Project Owner
+- **decision:** (1) Fold `examples/integrations/superplane-verified-by-eos.md` (`Verified by EOS` as a required PR check inside `.superplane/main.yml`) and the sharp local-vs-hosted software factory positioning contrast in `README.md` into `v1.7.0` (`S3-02`); (2) Defer the 4 heavier feature items (`$0` Mechanical Card Readiness Scoring `ready --score`, PR Proof 1-line Merge Confidence summary, single-file `eos_factory.yaml` + `export|plan|apply`, and multi-repo cross-linked cards + schedule/inbound-webhook triggers) cleanly to `v1.8.0` (tracked privately in `internal/private/COMPETITORS/_eos/work/CMP-01.md`).
+- **verbatim:** `And yes, in the decisions, both 1 and 2 are approved.`
+- **rationale:** Captures high-leverage SuperPlane distribution and clear positioning immediately in `v1.7.0` with zero code risk while keeping `v1.7.0` focused and shipping cleanly today.
+- **supersedes:** []
+- **amends:** [D-20261209-02]
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner approval (`2026-12-09 11:57 ET`).

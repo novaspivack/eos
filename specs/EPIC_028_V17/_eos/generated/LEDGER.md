@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **3** | **0** | **0** | **9** | **0** | **0** | **0** | **12** |
+| S3 | 2 | 0 | 0 | 1 | 0 | 0 | 0 | 3 |
+| **Total** | **2** | **0** | **0** | **10** | **0** | **0** | **0** | **12** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 028_000_V17_MASTER_ORCHESTRATION | 028_000_V17_MASTER_ORCHESTRATION: 9 of 12 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03 |
+| 028_000_V17_MASTER_ORCHESTRATION | 028_000_V17_MASTER_ORCHESTRATION: 10 of 12 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03 |
 
 ## Cards
 
@@ -44,6 +44,6 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | 5 Lean 4 decide Matrices (31->36), EOSAutopilotKillSwitch.tla (Fixed+Buggy), AST/Static-Export/Lock Ratchets & Chaos Fuzzing | todo | — | formal-and-ratchets | — | G3 | S2-01, S2-02, S2-03 |
+| [S3-01](../work/S3-01.md) | 5 Lean 4 decide Matrices (31->36), EOSAutopilotKillSwitch.tla (Fixed+Buggy), AST/Static-Export/Lock Ratchets & Chaos Fuzzing | done | — | formal-and-ratchets | — | G3 | S2-01, S2-02, S2-03 |
 | [S3-02](../work/S3-02.md) | v1.7.0 Manifests (13 Files), 33rd Handbook, EOS_ASSISTANT_KNOWLEDGE.md, Canonical Docs, 14 docs/i18n/ Sync & Count-Lock Tests | todo | — | docs-and-manifests | — | G3 | S3-01 |
 | [S3-03](../work/S3-03.md) | Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.7.0 Release | todo | — | release-verification | — | G3 | S3-02 |
