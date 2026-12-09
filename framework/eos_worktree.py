@@ -25,12 +25,19 @@ Capabilities:
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import json
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+try:
+    from _atomic import atomic_write_json
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_json
 
 try:
     import eos_config
@@ -64,6 +71,7 @@ WORKTREE_PROVIDERS: tuple[str, ...] = (
 CLOSED_CARD_STATUSES: frozenset[str] = frozenset({"done", "dropped", "moved"})
 DEFAULT_BRANCH_PREFIX: str = "eos"
 DEFAULT_MAX_WORKTREES: int = 40
+WORKTREE_LINEAGE_FILENAME: str = "worktree_lineage.json"
 _GIT_TIMEOUT_SECONDS: float = 15.0
 _MAX_PATCH_ID_LOG_COMMITS: int = 200
 
@@ -101,6 +109,10 @@ def evaluate_worktree_release_gate(
     if not bool(merge_verified):
         return "block_unmerged_worktree"
     return "allow_clean_merged"
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _has_control_chars(value: str) -> bool:
@@ -413,6 +425,159 @@ def _parse_worktree_porcelain_stanzas(primary: Path) -> list[dict[str, Any]]:
     return parsed
 
 
+def worktree_lineage_path(repo_root: Path | str) -> Path:
+    """Return the symlink-checked path to ``.eos-local/worktree_lineage.json``."""
+    primary = resolve_primary_repo_root(repo_root)
+    eos_local = primary / ".eos-local"
+    if eos_local.is_symlink():
+        raise WorktreeError(f"Refusing symlinked .eos-local directory: {eos_local}")
+    if eos_local.exists() and not _realpath_path(eos_local).is_relative_to(primary):
+        raise WorktreeError(f".eos-local escapes repository root: {eos_local}")
+    lineage_file = eos_local / WORKTREE_LINEAGE_FILENAME
+    if lineage_file.is_symlink():
+        raise WorktreeError(f"Refusing symlinked worktree_lineage.json: {lineage_file}")
+    if lineage_file.exists() and not _realpath_path(lineage_file).is_relative_to(primary):
+        raise WorktreeError(f"worktree_lineage.json escapes repository root: {lineage_file}")
+    return lineage_file
+
+
+def load_worktree_lineage(repo_root: Path | str) -> dict[str, Any]:
+    """Load ``.eos-local/worktree_lineage.json`` safely with ``O_NOFOLLOW``."""
+    path = worktree_lineage_path(repo_root)
+    if not path.exists():
+        return {"version": 1, "worktrees": {}}
+    if not path.is_file():
+        raise WorktreeError(f"worktree_lineage.json is not a regular file: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise WorktreeError(f"Failed to open {path}: {exc}") from exc
+    with os.fdopen(fd, "r", encoding="utf-8") as fh:
+        raw = fh.read()
+    if not raw.strip():
+        return {"version": 1, "worktrees": {}}
+    try:
+        loaded = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise WorktreeError(f"Invalid JSON in {path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise WorktreeError(f"worktree_lineage.json must be a JSON object, got {type(loaded).__name__}")
+    worktrees = loaded.get("worktrees")
+    if worktrees is None:
+        worktrees = {}
+    elif not isinstance(worktrees, dict):
+        raise WorktreeError("worktree_lineage.json 'worktrees' field must be a JSON object")
+    clean_worktrees: dict[str, dict[str, Any]] = {}
+    for k, v in worktrees.items():
+        if isinstance(k, str) and isinstance(v, dict):
+            clean_worktrees[k] = dict(v)
+    return {"version": int(loaded.get("version") or 1), "worktrees": clean_worktrees}
+
+
+def _resolve_parent_branch_for_base(
+    primary: Path,
+    base_ref: str,
+    *,
+    explicit_parent_branch: str | None = None,
+) -> str | None:
+    if explicit_parent_branch is not None:
+        clean_pb = str(explicit_parent_branch).strip()
+        if clean_pb:
+            if _has_control_chars(clean_pb):
+                raise WorktreeError(f"Invalid parent_branch {explicit_parent_branch!r}")
+            return clean_pb
+    clean_ref = str(base_ref or "HEAD").strip()
+    if clean_ref and clean_ref != "HEAD" and not _HEX_OID_RE.match(clean_ref):
+        ab = _run_git(primary, ["rev-parse", "--abbrev-ref", clean_ref])
+        if ab.returncode == 0 and ab.stdout.strip() and ab.stdout.strip() != "HEAD":
+            return ab.stdout.strip()
+    sym = _run_git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+    if sym.returncode == 0 and sym.stdout.strip():
+        return sym.stdout.strip()
+    return resolve_default_target_branch(primary)
+
+
+def record_worktree_lineage(
+    repo_root: Path | str,
+    worktree_path: Path | str,
+    *,
+    base_commit: str | None = None,
+    parent_branch: str | None = None,
+    card_uid: str | None = None,
+) -> dict[str, Any]:
+    """Atomically record ``forked_from`` lineage metadata into ``.eos-local/worktree_lineage.json`` (0o600)."""
+    primary = resolve_primary_repo_root(repo_root)
+    wt_resolved = validate_worktree_path(primary, worktree_path)
+
+    eff_parent = _resolve_parent_branch_for_base(
+        primary,
+        "HEAD",
+        explicit_parent_branch=parent_branch,
+    )
+
+    eff_base: str | None = None
+    if base_commit is not None and str(base_commit).strip():
+        clean_base = str(base_commit).strip()
+        if _has_control_chars(clean_base) or clean_base.startswith("-"):
+            raise WorktreeError(f"Invalid base_commit {base_commit!r}")
+        chk = _run_git(primary, ["rev-parse", "--verify", "--quiet", f"{clean_base}^{{commit}}"])
+        eff_base = chk.stdout.strip() if (chk.returncode == 0 and chk.stdout.strip()) else clean_base
+    elif wt_resolved.is_dir():
+        head_proc = _run_git(wt_resolved, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+        head_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
+        if head_sha and eff_parent:
+            mb_proc = _run_git(primary, ["merge-base", eff_parent, head_sha])
+            if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+                eff_base = mb_proc.stdout.strip()
+        if not eff_base and head_sha:
+            eff_base = head_sha
+
+    clean_uid: str | None = None
+    if card_uid is not None and str(card_uid).strip():
+        clean_uid = str(card_uid).strip()
+        if _has_control_chars(clean_uid):
+            raise WorktreeError(f"Invalid card_uid {card_uid!r}")
+
+    data = load_worktree_lineage(primary)
+    wt_key = str(wt_resolved)
+    data["worktrees"][wt_key] = {
+        "worktree": wt_key,
+        "base_commit": eff_base,
+        "parent_branch": eff_parent,
+        "card_uid": clean_uid,
+        "recorded_at": _utc_iso(),
+    }
+    atomic_write_json(worktree_lineage_path(primary), data, mode=0o600)
+    return {
+        "base_commit": eff_base,
+        "parent_branch": eff_parent,
+        "card_uid": clean_uid,
+    }
+
+
+def get_worktree_lineage(repo_root: Path | str, worktree_path: Path | str) -> dict[str, Any] | None:
+    """Return recorded ``forked_from`` metadata for ``worktree_path``, or None if absent."""
+    primary = resolve_primary_repo_root(repo_root)
+    wt_resolved = _realpath_path(worktree_path)
+    data = load_worktree_lineage(primary)
+    rec = data["worktrees"].get(str(wt_resolved))
+    if not isinstance(rec, dict):
+        return None
+    return {
+        "base_commit": rec.get("base_commit"),
+        "parent_branch": rec.get("parent_branch"),
+        "card_uid": rec.get("card_uid"),
+    }
+
+
+def _safe_load_lineage_map(primary: Path) -> dict[str, dict[str, Any]]:
+    try:
+        return load_worktree_lineage(primary).get("worktrees", {})
+    except WorktreeError:
+        return {}
+
+
 def discover_worktrees(
     repo_root: Path | str,
     *,
@@ -428,6 +593,7 @@ def discover_worktrees(
     eff_target = resolve_default_target_branch(primary, target_branch)
     cfg = get_worktree_settings(primary)
     branch_prefix = str(cfg.get("branch_prefix") or DEFAULT_BRANCH_PREFIX).strip() or DEFAULT_BRANCH_PREFIX
+    lineage_map = _safe_load_lineage_map(primary)
 
     results: list[dict[str, Any]] = []
     for rec in stanzas:
@@ -470,6 +636,22 @@ def discover_worktrees(
                     ahead_commits = 0
 
         provider = classify_worktree_provider(wt_path, rec["branch"], branch_prefix=branch_prefix)
+        forked_from: dict[str, Any] | None = None
+        lin_rec = lineage_map.get(str(wt_path))
+        if isinstance(lin_rec, dict):
+            forked_from = {
+                "base_commit": lin_rec.get("base_commit"),
+                "parent_branch": lin_rec.get("parent_branch"),
+                "card_uid": lin_rec.get("card_uid"),
+            }
+        elif is_linked and eff_target and head_sha:
+            mb_proc = _run_git(primary, ["merge-base", eff_target, head_sha])
+            if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+                forked_from = {
+                    "base_commit": mb_proc.stdout.strip(),
+                    "parent_branch": eff_target,
+                    "card_uid": None,
+                }
         results.append(
             {
                 "path": str(wt_path),
@@ -497,6 +679,7 @@ def discover_worktrees(
                 "target_branch": eff_target,
                 "split_brain_eos_diff": bool(is_linked and len(dirty_eos_files) > 0),
                 "dirty_eos_files": dirty_eos_files,
+                "forked_from": forked_from,
             }
         )
     return results
@@ -738,6 +921,9 @@ def spawn_worktree(
     branch_prefix: str | None = None,
     *,
     sync_allowlist: bool = True,
+    card_uid: str | None = None,
+    parent_branch: str | None = None,
+    record_lineage: bool = True,
 ) -> dict[str, Any]:
     """Create a sibling worktree ``../<repo>-wt-<card_slug>-e<epoch>`` on ``<branch_prefix>/<epic_id>/<card_id>``."""
     primary = resolve_primary_repo_root(repo_root)
@@ -797,6 +983,30 @@ def spawn_worktree(
         allowlist_res = sync_worktree_env_allowlist(primary, wt_dir)
 
     resolved_wt = _realpath_path(wt_dir)
+    eff_card_uid = (
+        str(card_uid).strip()
+        if card_uid is not None and str(card_uid).strip()
+        else f"{safe_epic}/{safe_card}"
+    )
+    eff_parent_branch = _resolve_parent_branch_for_base(
+        primary,
+        clean_base_ref,
+        explicit_parent_branch=parent_branch,
+    )
+    if record_lineage:
+        forked_from = record_worktree_lineage(
+            primary,
+            resolved_wt,
+            base_commit=base_sha,
+            parent_branch=eff_parent_branch,
+            card_uid=eff_card_uid,
+        )
+    else:
+        forked_from = {
+            "base_commit": base_sha,
+            "parent_branch": eff_parent_branch,
+            "card_uid": eff_card_uid,
+        }
     return {
         "worktree": str(resolved_wt),
         "branch": branch_name,
@@ -807,10 +1017,19 @@ def spawn_worktree(
         "provider": "eos",
         "primary_root": str(primary),
         "allowlist_sync": allowlist_res,
+        "forked_from": forked_from,
     }
 
 
-def bind_worktree(repo_root: Path | str, candidate_path: Path | str) -> dict[str, Any]:
+def bind_worktree(
+    repo_root: Path | str,
+    candidate_path: Path | str,
+    *,
+    card_uid: str | None = None,
+    base_commit: str | None = None,
+    parent_branch: str | None = None,
+    record_lineage: bool = False,
+) -> dict[str, Any]:
     """Validate and normalize an existing registered worktree and return its metadata."""
     primary = resolve_primary_repo_root(repo_root)
     resolved = validate_worktree_path(primary, candidate_path)
@@ -832,6 +1051,23 @@ def bind_worktree(repo_root: Path | str, candidate_path: Path | str) -> dict[str
     if not matched["shares_common_dir"]:
         raise WorktreeError(f"Worktree {matched['path']} does not share --git-common-dir with {primary}")
 
+    forked_from = matched.get("forked_from")
+    should_record = bool(
+        record_lineage
+        or (card_uid is not None and str(card_uid).strip())
+        or (base_commit is not None and str(base_commit).strip())
+        or (parent_branch is not None and str(parent_branch).strip())
+    )
+    if should_record and matched.get("is_linked"):
+        existing_ff = forked_from if isinstance(forked_from, dict) else {}
+        forked_from = record_worktree_lineage(
+            primary,
+            matched["path"],
+            base_commit=base_commit if base_commit is not None else existing_ff.get("base_commit"),
+            parent_branch=parent_branch if parent_branch is not None else existing_ff.get("parent_branch"),
+            card_uid=card_uid if card_uid is not None else existing_ff.get("card_uid"),
+        )
+
     return {
         "worktree": matched["path"],
         "branch": matched["branch"],
@@ -845,15 +1081,31 @@ def bind_worktree(repo_root: Path | str, candidate_path: Path | str) -> dict[str
         "active_git_op": matched["active_git_op"],
         "split_brain_eos_diff": matched["split_brain_eos_diff"],
         "primary_root": str(primary),
+        "forked_from": forked_from,
     }
 
 
-def bind_current_worktree(cwd: Path | str, repo_root: Path | str | None = None) -> dict[str, Any] | None:
+def bind_current_worktree(
+    cwd: Path | str,
+    repo_root: Path | str | None = None,
+    *,
+    card_uid: str | None = None,
+    base_commit: str | None = None,
+    parent_branch: str | None = None,
+    record_lineage: bool = False,
+) -> dict[str, Any] | None:
     """Auto-bind when invoked inside an existing linked IDE/CLI worktree; None if on primary."""
     wt = detect_current_linked_worktree(cwd, primary_root=repo_root)
     if wt is None:
         return None
-    return bind_worktree(repo_root if repo_root is not None else wt["path"], wt["path"])
+    return bind_worktree(
+        repo_root if repo_root is not None else wt["path"],
+        wt["path"],
+        card_uid=card_uid,
+        base_commit=base_commit,
+        parent_branch=parent_branch,
+        record_lineage=record_lineage,
+    )
 
 
 def _compute_diff_patch_id(primary: Path, diff_args: list[str]) -> str | None:
