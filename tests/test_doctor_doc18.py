@@ -125,8 +125,8 @@ def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> No
     repo = _init_clean_repo(tmp_path, "clean_primary")
     rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
     assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 19)]
-    assert rep["ok"] is True
-    assert rep["clean"] is True
+    assert rep["ok"] is True, rep["findings"]
+    assert rep["clean"] is True, rep["findings"]
     assert [f for f in rep["findings"] if f["code"] == "DOC-18"] == []
 
     # With check_epics=False, DOC-18 is still executed

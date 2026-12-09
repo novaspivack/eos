@@ -91,7 +91,7 @@ def test_showcase_demo_has_zero_stale_evidence_and_zero_parse_errors():
     assert snap['audit']['parse_errors'] == []
     assert snap['audit']['stale_evidence'] == []
     counts = snap['meta']['counts']
-    assert counts['streams'] == 4
+    assert counts['streams'] == 5  # built-in #1 Inbox + 4 configured showcase streams
     assert counts['epics'] == 16
     assert 140 <= counts['cards'] <= 165
     assert counts['decisions'] >= 30

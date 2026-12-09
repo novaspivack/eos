@@ -181,6 +181,8 @@ def test_run_tlc_discover_and_list() -> None:
         "EOSWorktreeRewind_Fixed.cfg": "pass",
         "EOSAutopilotKillSwitch_Buggy.cfg": "fail",
         "EOSAutopilotKillSwitch_Fixed.cfg": "pass",
+        "EOSStaleLockRace_Buggy.cfg": "fail",
+        "EOSStaleLockRace_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -193,7 +195,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 12
+    assert len(payload["configs"]) == 14
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

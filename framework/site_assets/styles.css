@@ -510,6 +510,15 @@ button, input, select {
     flex: 1 0 100%;
     width: 100%;
   }
+  .tabs-bar .modules-dropdown {
+    right: auto;
+    left: 0;
+    max-width: calc(100vw - 32px);
+  }
+  [dir="rtl"] .tabs-bar .modules-dropdown {
+    left: auto;
+    right: 0;
+  }
 }
 
 .tab-collapse-all-btn,
@@ -6046,7 +6055,10 @@ dialog.replay-dialog {
     overflow-x: clip;
     max-width: 100%;
   }
-  .topbar,
+  .topbar {
+    max-width: 100%;
+    overflow: visible;
+  }
   .main-content,
   .epics-layout,
   .inspector-panel {
