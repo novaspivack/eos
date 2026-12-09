@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 5c86fe5c408cbc789ecf9a19391ff3284df91dc4a03eab0fc36eb78deb3b4b13 -->
+<!-- eos-i18n-source-sha256: cc957b185e68c4d2c276b50f0983c77e025c8e04256e6a5ebd993868ffe36b88 -->
 # EOS — Epic Operating System
 
 [![CI](https://github.com/novaspivack/eos/actions/workflows/ci.yml/badge.svg)](https://github.com/novaspivack/eos/actions/workflows/ci.yml)
@@ -9,7 +9,7 @@
 
 **面向 AI 编程智能体与人类的 Git 原生操作系统。**  
 *终结上下文腐化、智能体失忆与多智能体互相覆盖——零数据库、零厂商锁定，并配备真正的机械级护栏。*  
-[快速开始](QUICKSTART.zh-CN.md) · [**CLI 速查表**](#cli-速查表) · [**常见问题（50 问）**](../../docs/FAQ.md) · [**操作手册（26 篇指南）**](../../docs/handbooks/README.md) · [智能体权限](../../docs/AGENT_PERMISSIONS.md) · [词汇表](../../docs/VOCABULARY.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md)
+[快速开始](QUICKSTART.zh-CN.md) · [**CLI 速查表**](#cli-速查表) · [**常见问题（56 问）**](../../docs/FAQ.md) · [**操作手册（29 篇指南）**](../../docs/handbooks/README.md) · [智能体权限](../../docs/AGENT_PERMISSIONS.md) · [词汇表](../../docs/VOCABULARY.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md)
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../README.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](README.ja.md) · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)
@@ -24,20 +24,18 @@
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
 > [!NOTE]
-> **`v1.4.0` 新增功能（100% 免费 / AGPL-3.0）**
-> - **EOS 证明包与 5 行 `Verified by EOS` GitHub PR 门控（[`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)）：** 通过本地命令（`epic.py check-pr --strict`）或 GitHub Actions 中的 5 行可复用工作流（`actions/eos-proof-check`）校验每个 PR，核验关联卡片、`owns_paths` 影响半径、不可绕过的受保护路径、SHA-256 验证回执以及验证后的 `Git HEAD` 漂移——并支持安全的两阶段 Fork PR 评论及 14 语言仪表盘 **PR 证明就绪度（PR Proof Readiness）**面板（[安全模型](../../SECURITY.md)）。
-> - **10 秒快速上手与零 CDN 构建回放（[`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)）：** 运行 `uvx epic-operating-system init`（或 `eos init`）执行安全的只读仓库 X-Ray 分析（可选开启 `--scan-todos`），附带可逆的 `<!-- eos:start -->` 标记；还可通过 `eos replay` 或仪表盘 **导出回放（Export Replay）** 弹窗导出零 CDN、严格 CSP 的交互式 HTML 构建影片与 1200×630 SVG 摘要卡片。
-> - **机械式跨模型对抗验证（`Writer != Auditor`）（[`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)）：** 仅需一行配置即可选择开启（`skeptic.require_different_model_family: true`），强制要求编写者与审计者使用不同的模型家族（支持可配置白名单与配对规则，默认关闭以确保单供应商零摩擦，并会在 Proof Packet 中附带非阻塞的 `Same-Model Self-Audit` 提示）。
-> - **全生态智能体 Wave 1 支持、隐私过滤 MCP 资源与可观测性接入（[`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)）：** 新增对 **OpenCode**、**Cline**、**Roo Code**（`11` 个 `--client` 预设）与 **OpenHands** 云容器的原生支持、`7` 个经过隐私过滤的只读 `eos://` MCP 资源、零网络请求的 `sentry`/`datadog`/`ci-log` 缺陷导入（`epic.py sync`）、**活跃 Epic（Active Epics）** / **已暂停（Paused (On Hold)）** 仪表盘交互，以及 **5 个全新零 `sorry` 的 Lean 4 证明模块**（总计 **22 个 Lean 4 模块 / 174 条公开 `decide` 定理**）（[形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
+> **`v1.5.0` 新增功能（100% 免费 / AGPL-3.0）**
+> - **原生 Git 工作树与 IDE 自动发现（[`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)）：** 将卡片认领到隔离的同级工作树（`epic.py claim --worktree`、`epic.py worktree`），自动发现由 **Antigravity、Claude Code、Cursor 与 Devin** 创建的工作树，在主检出目录上保持 `_eos/` 统一（`--git-common-dir`），安全校验 squash-merge 合并，并执行非破坏性的 `worktree gc`（[工作树与 `eos rewind` 手册](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)）。
+> - **时间旅行回滚与负向记忆（`eos rewind`）（[`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)）：** 在将失败尝试重置回认领前快照之前，先归档脏补丁与失败测试回执——完整保留预先存在的未追踪文件，并追加经过密钥脱敏的 `## Prior Attempt Summary (Do Not Repeat)` 记录，确保下一位智能体绝不重蹈覆辙。
+> - **实时终端控制室（`eos top`）与实证 FinOps（[`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)）：** 在纯标准库终端驾驶舱（`eos top`）中监控活跃集群与工作树，按需采集本地 Claude Code / Codex 日志（`eos usage ingest`），覆盖定价或订阅/本地模式设置，并按**每张已验证卡片成本**与**返工损耗**对比各模型表现（[终端控制室与 FinOps 手册](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)）。
+> - **可选签名提交、仪表盘高阶舰队体验与形式化验证（[`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)）：** 新增可选 GPG/SSH 提交签名校验（`require_signed_commits`）、仅计数 diffstat、仪表盘工作树健康度（Worktree Health）、回溯时间线（Rewind Timeline）、FinOps 排行榜、升级/重载横幅、自动化 GitHub Release 与浮动 `@v1` 标签、**26 个 Lean 4 证明模块（`200` 条公开 `decide` 定理）**、**5 个 TLA+ 模型（`10` 组配置）**，以及 **3 本全新操作手册**（[高阶工作流手册](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)）。
 >
 > **近期亮点：**
+> - **PR 证明包、`eos init`、`eos replay`、跨模型门控与 Wave 1 客户端（[`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)）：** 通过本地命令或 5 行 GitHub Action（`actions/eos-proof-check`）校验 PR，10 秒完成初始化（`uvx epic-operating-system init`），导出零 CDN 构建影片（`eos replay`），按需开启 `Writer != Auditor` 验证，并接入 OpenCode、Cline、Roo Code、OpenHands 以及 Sentry/Datadog/CI 日志导入。
 > - **隐私防泄漏护栏、脏工作树 Diff、Cognition Devin 与卡片晋升（[`v1.3.2`](../../CHANGELOG.md#132--2026-12-08)）：** 强制推行 gitignore 私有流与预提交钩子（`epic.py check-privacy`），在本地查看已脱敏的已回收工作树 Diff（`epic.py diff`），接入 Cognition Devin（`--client devin`），并原子化晋升暂缓想法（`epic.py promote`）。
 > - **官方 PyPI 安装包与多应用市场合规就绪（[`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)）：** 通过 `pip install epic-operating-system` 随时随地安装独立的 `eos` 与 `eos-mcp` CLI，同步支持 **Official MCP Registry**（`registryType: "pypi"`）、**Portable Agent Plugins v1.0.0**（面向 **Nous Research Hermes Agent** 的 `plugins/agent-plugin/`）以及严格的 **Antigravity Marketplace** 插件规范（[IDE 插件与 GitHub 桥接手册](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 > - **追踪器/CRM 桥接、分叉安全与重试循环卡死检测（[`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)）：** 从 Jira、Linear、Trello、Notion、Salesforce/HubSpot 与自定义 JSON 追踪器同步已过滤的活跃切片（`epic.py sync`），对分叉 `/fork` 会话实施围栏隔离（`ForkedSessionError`），捕获陷入空转的工具重试循环（`reclaim.retry_loop_threshold`），并自动推送 Antigravity 实时消息板指令（[追踪器与 CRM 桥接手册](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [本地 Metaswarm 手册](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
-> - **8 语言入口文档与多 IDE 插件更新器（[`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)）：** 通过上方切换栏以 **8 种语言**阅读 `README.md` 与 `QUICKSTART.md`（配备自动化 SHA-256 同步检查），并支持跨 Antigravity、Claude Code、Cursor 与 Codex 的多 IDE 插件陈旧检测（`scripts/install_plugin.py --target all --upgrade`）。
-> - **Webhook、IDE 插件、GitHub 桥接与 OpenResearch 互操作（[`v1.2.0`](../../CHANGELOG.md#120--2026-12-08)）：** 仅限本地出站的签名 Webhook（`epic.py notify`，支持 Zapier/IFTTT/n8n/Make/Slack/Discord）、零端口 GitHub `repository_dispatch` 入站接入、官方 Antigravity 与多 IDE 插件包、`--with-module github_bridge` 以及 `alphaXiv/OpenResearch` 互操作（[Webhook 手册](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE 插件与 GitHub 桥接手册](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
-> - **14 语言仪表盘本地化、RTL、弹出标签页、实时集群引导与 Bot 舰队（[`v1.1.0`](../../CHANGELOG.md#110--2026-12-07)）：** 在 14 种语言之间切换仪表盘与嵌入微件（支持阿拉伯语/希伯来语 RTL），将任意标签页弹出到第二块显示器并保持实时同步，使用 `board post --to-epic` 与零 Token 消耗的 `board watch --wake-on-message` 引导运行中的集群，并配置安全的终端白名单（[智能体权限](../../docs/AGENT_PERMISSIONS.md) · [Bot 舰队手册](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)）。
-> - **防篡改的“Done”加固、进度图、预算与可组合模块（[`v1.0.0`](../../CHANGELOG.md#100--2026-12-06)–[`v1.0.11`](../../CHANGELOG.md#1011--2026-12-07)）：** 自动 SHA-256 证据钉扎、`epic.py verify` 回执、`epic.py snapshot`、1 条提示词 **[GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)**、6 标签页聚焦当下的仪表盘、地铁图/网格/甘特进度图以及 TLA+/Lean 4 形式化验证。
+> - **8 语言入口文档、14 语言 RTL 仪表盘与生态桥接（[`v1.0.0`](../../CHANGELOG.md#100--2026-12-06)–[`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)）：** 以 **8 种语言**阅读 `README.md` 与 `QUICKSTART.md`，在 **14 种语言**间切换仪表盘（支持阿拉伯语/希伯来语 RTL 与多显示器弹出标签页），配置签名 Webhook（`epic.py notify`）与 `--with-module github_bridge`，并依托 SHA-256 证据钉扎与 `epic.py verify` 回执保障可靠性。
 >
 > 完整技术细节、CLI 参数与发布历史：**[CHANGELOG.md](../../CHANGELOG.md)** · **[最新版本发布](https://github.com/novaspivack/eos/releases/latest)**
 
@@ -198,7 +196,7 @@ EOS 采用三个彼此独立、互不重叠的层级——因此安装 IDE 插�
 | :--- | :--- | :--- | :--- |
 | **1. 单仓库运行时** | `<repo>/eos/` | 仓库本地 CLI、规则（`eos/EOS_AGENT_RULES.md`）、模板、蓝图与本地仪表盘 | `scripts/install.py --destination <repo> --upgrade` |
 | **2. 全局受信任 CLI** | `~/.eos/trusted/` 与 `~/.eos/bin/eos` | 多仓库组合仪表盘、外部仓库的零信任校验以及实时 MCP 服务器二进制入口 | `scripts/install_global.py --upgrade` |
-| **3. 官方 IDE 插件** *（可选，推荐）* | `~/.gemini/config/plugins/eos/`（或 `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`） | 自动跨每个工作区注册 EOS 的 30 工具**幕僚长 MCP** 服务器，添加按需加载的 **`eos-workflow` 技能**（零常驻上下文膨胀），并添加 8 行精简指引规则 | `scripts/install_plugin.py --target all --upgrade` *（或向 `install_global.py` 追加 `--upgrade-plugins`）* |
+| **3. 官方 IDE 插件** *（可选，推荐）* | `~/.gemini/config/plugins/eos/`（或 `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`） | 自动跨每个工作区注册 EOS 的 35 工具**幕僚长 MCP** 服务器，添加按需加载的 **`eos-workflow` 技能**（零常驻上下文膨胀），并添加 8 行精简指引规则 | `scripts/install_plugin.py --target all --upgrade` *（或向 `install_global.py` 追加 `--upgrade-plugins`）* |
 
 - **如果我已经按仓库安装了 EOS，为什么还要安装插件？** 按仓库安装会为智能体提供该项目内的本地 `eos/` 文件；而插件会自动跨*所有*仓库将 `~/.eos/bin/eos mcp serve --profile cos` 接入 **Antigravity、Claude Code、Cursor（Grok Build）、Codex、OpenCode、Cline、Roo Code 或 Hermes**，在每轮对话前自动推送未读的 Antigravity 消息板指令，并按需加载深度 EOS 检查清单，避免占用你的常驻全局规则预算。
 - **6 大生态应用市场与注册表支持：** 除本地安装器（`scripts/install_plugin.py`）外，EOS 还提供面向 **Antigravity**、**Claude Code**（`/plugin marketplace add novaspivack/eos`）、**Cursor / Grok Build**（[.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)）、**OpenAI Codex / `skills.sh`**（`npx skills add novaspivack/eos`）、**Nous Research Hermes**（[plugins/hermes-eos/README.md](../../plugins/hermes-eos/README.md)）以及 **Official MCP Registry**（[server.json](../../server.json)）的原生清单。
@@ -217,7 +215,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### 选择你的工作流（7 篇快速上手指南）
 
-完整的可直接复制粘贴命令位于 **[QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md)** 以及 **[26 本操作手册](../../docs/handbooks/README.md)**：
+完整的可直接复制粘贴命令位于 **[QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md)** 以及 **[29 本操作手册](../../docs/handbooks/README.md)**：
 
 1. **单人编程（Solo Coding）：** 运行单个编程智能体，拥有持久化 Spec、原子卡片、哈希绑定证据与实时本地仪表盘（[用户指南](../../docs/USER_GUIDE.md)）。
 2. **本地多 IDE 集群（Local Multi-IDE Swarm）：** 在同一仓库上同时运行 Antigravity `/swarm`、Claude Code、Codex 与 Cursor，互不覆盖文件（[本地 Metaswarm 手册](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
@@ -394,9 +392,9 @@ EOS 内置**零依赖的 Model Context Protocol（MCP）服务器**（`eos mcp s
 
 | 配置文件 | 允许的工具层级 | 适用角色 |
 | :--- | :--- | :--- |
-| **`readonly`** | `read`（`eos_overview`、`eos_ready`、`eos_card_read`、`eos_search`、`eos_board_snapshot`、`eos_verify_repo`、`eos_trust_status`、`eos_usage_show`、`eos_validate`、`eos_check_rules`、`eos_sentinel_check`、`eos_orchestrator_tick`、`eos_ops_due`、`eos_notify_status`、`eos_get_card_dirty_diff`、`eos_check_pr_proof`）外加 `7` 个经隐私过滤的 `eos://` 资源 | 状态仪表盘、PR 证明就绪度、脏工作树 Diff 检查、Webhook 状态、规则/哨兵/协调器看门狗与只读审计（`16` 个工具） |
-| **`cos`** *(默认)* | `read` + `cos_write`（`eos_new_card`、`eos_bug`、`eos_comment`、`eos_inbox_add`、`eos_inbox_ack`、`eos_board_post`、`eos_pause`、`eos_resume`、`eos_checkpoint`、`eos_usage_record`、`eos_sentinel_set`、`eos_adjudicate_conflict`、`eos_skeptic_audit`、`eos_promote_card`） | 幕僚长编排——卡片建单、原子化积压项晋升、收件箱指令、消息板发帖、暂停/恢复、哨兵设置、冲突裁决与怀疑者 QA（`30` 个工具） |
-| **`full`** | `read` + `cos_write` + `execution_claim`（`eos_claim`、`eos_release`） | 位于授权工作区内的执行智能体（`32` 个工具；所有安全与配额门控依然严格强制执行） |
+| **`readonly`** | `read`（`eos_overview`、`eos_ready`、`eos_card_read`、`eos_search`、`eos_board_snapshot`、`eos_verify_repo`、`eos_trust_status`、`eos_usage_show`、`eos_validate`、`eos_check_rules`、`eos_sentinel_check`、`eos_orchestrator_tick`、`eos_ops_due`、`eos_notify_status`、`eos_get_card_dirty_diff`、`eos_check_pr_proof`、`eos_list_worktrees`、`eos_worktree_status`、`eos_finops_leaderboard`）外加 `8` 个经隐私过滤的 `eos://` 资源 | 状态仪表盘、PR 证明就绪度、关联工作树检查、FinOps 排行榜、脏工作树 Diff 检查、Webhook 状态、规则/哨兵/协调器看门狗与只读审计（`19` 个工具） |
+| **`cos`** *(默认)* | `read` + `cos_write`（`eos_new_card`、`eos_bug`、`eos_comment`、`eos_inbox_add`、`eos_inbox_ack`、`eos_board_post`、`eos_pause`、`eos_resume`、`eos_checkpoint`、`eos_usage_record`、`eos_sentinel_set`、`eos_adjudicate_conflict`、`eos_skeptic_audit`、`eos_promote_card`、`eos_worktree_gc`、`eos_rewind_card`） | 幕僚长编排——卡片建单、原子化积压项晋升、工作树垃圾回收、重置前归档回溯、收件箱指令、消息板发帖、暂停/恢复、哨兵设置、冲突裁决与怀疑者 QA（`35` 个工具） |
+| **`full`** | `read` + `cos_write` + `execution_claim`（`eos_claim`、`eos_release`） | 位于授权工作区内的执行智能体（`37` 个工具；所有安全与配额门控依然严格强制执行） |
 
 - **仅限用户级注册：** 务必在指向 `~/.eos/bin/eos` 的个人客户端配置中注册 EOS MCP——切勿自动运行来自不可信仓库的 `.mcp.json`。
 - **仅限人类的安全逃生通道保持隔离：** 沙盒退出、配额覆写、危险卡片审批与团队踢人等操作绝不会通过 MCP 暴露，所有提示词注入围栏与认领门控均保持严格强制执行。
@@ -527,20 +525,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 **安装到使用方仓库中的 `eos/` 副本严格保持零额外依赖（仅依赖 Python 3.10+ 标准库 + `PyYAML`）。** 而在 EOS 源码仓库内部，每一个关键锁、并发协议与安全门控都在 CI 中通过四层机制进行机械化验证（[.github/workflows/formal.yml](../../.github/workflows/formal.yml) · [形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）：
 
-- **TLA+ 并发模型（`formal/tla/`）：** 四个穷尽式 TLC 模型验证了无死锁加锁、认领不可变性、暂停/恢复因果支配、邀请吊销与跨仓库 CSRF 隔离——每个模型均配有一个故意构造缺陷的 `_Buggy` 反例配置，证明检查确实能够捕获真实 Bug。
-- **Lean 4 决策矩阵证明（`formal/lean/`）：** 实时 Python 安全与授权决策表被自动导出为 22 个 Lean 4 模块，包含 **174 条经机器检查的公开 `decide` 定理**（共 `192` 条定理、`0 sorry`、`0 axiom`、零 Mathlib 依赖），并在每次 PR 时检测漂移。
-- **快速静态 AST 与安全棘轮（`scripts/check_eos_invariants.py`）：** 亚秒级检查强制保障零第三方依赖纯度、模块隔离、每个 HTTP `POST` 路由的 CSRF/Host/只读守卫、防 SSRF 的 Webhook 打开器、`modules/github_bridge/`、`modules/trackers/` 与 PR 证明/快速接入/回放/隐私/差异/积压核心模块的零网络纯度、原始脏 Diff 与私有流导出隔离、GitHub 工作流安全卫生、Devin/OpenHands 云端沙盒防伪造、覆盖 `locales.json` 与 `KNOWN_MODULES` 的动态全语言仪表盘 UI 本地化一致率、零 CDN/XSS 静态资源卫生以及 PII/密钥提交防护。
-- **混沌模糊测试与 6 进程 Metaswarm 模拟器：** 确定性轨迹模糊测试器、PR 证明/回放/初始化/跨模型/MCP 资源混沌模糊测试器、隐私/差异/Devin/积压项混沌模糊测试器、追踪器/分叉/重试循环混沌模糊测试器、Webhook SSRF/HMAC 与桥接提示词围栏模糊测试器、浏览器 XSS/Reducer 模糊测试器、6 进程真实操作系统竞态模拟器（`623` 次并发操作，`0` 次违规）以及 50-Epic / 1,500-卡片规模基准测试。
+- **TLA+ 并发模型（`formal/tla/`）：** 五个穷尽式 TLC 模型验证了无死锁加锁、认领不可变性、暂停/恢复因果支配、邀请吊销、跨仓库 CSRF 隔离以及工作树/回溯认领前纪元安全性——每个模型均配有一个故意构造缺陷的 `_Buggy` 反例配置，证明检查确实能够捕获真实 Bug。
+- **Lean 4 决策矩阵证明（`formal/lean/`）：** 实时 Python 安全与授权决策表被自动导出为 26 个 Lean 4 模块，包含 **200 条经机器检查的公开 `decide` 定理**（共 `226` 条定理、`0 sorry`、`0 axiom`、零 Mathlib 依赖），并在每次 PR 时检测漂移。
+- **快速静态 AST 与安全棘轮（`scripts/check_eos_invariants.py`）：** 亚秒级检查强制保障零第三方依赖纯度、模块隔离、每个 HTTP `POST` 路由的 CSRF/Host/只读守卫、防 SSRF 的 Webhook 打开器、`modules/github_bridge/`、`modules/trackers/` 与工作树/回溯/Top/FinOps/PR 证明/快速接入/回放/隐私/差异/积压核心模块的零网络纯度、禁用 `git clean` / `git worktree remove --force`、`eos_top.py` 中强制使用 `sanitize_terminal_text()` 剥离 ANSI 控制符、`DOC-13` 自引用 Action 标签检查、原始脏 Diff 与私有流导出隔离、GitHub 工作流安全卫生、Devin/OpenHands 云端沙盒防伪造、覆盖 `locales.json` 与 `KNOWN_MODULES` 的动态全语言仪表盘 UI 本地化一致率、零 CDN/XSS 静态资源卫生以及 PII/密钥提交防护。
+- **混沌模糊测试与 6 进程 Metaswarm 模拟器：** 确定性轨迹模糊测试器、工作树/回溯与 Top/FinOps 混沌模糊测试器、PR 证明/回放/初始化/跨模型/MCP 资源混沌模糊测试器、隐私/差异/Devin/积压项混沌模糊测试器、追踪器/分叉/重试循环混沌模糊测试器、Webhook SSRF/HMAC 与桥接提示词围栏模糊测试器、浏览器 XSS/Reducer 模糊测试器、6 进程真实操作系统竞态模拟器（`623` 次并发操作，`0` 次违规）以及 50-Epic / 1,500-卡片规模基准测试。
 
 <details>
-<summary>查看详细的形式化证明与基准测试清单（TLA+ 状态数、全部 22 个 Lean 4 模块与规模测试结果）</summary>
+<summary>查看详细的形式化证明与基准测试清单（TLA+ 状态数、全部 26 个 Lean 4 模块与规模测试结果）</summary>
 
 | 验证层 | 范围与证明工件 | 已验证结果 |
 | :--- | :--- | :--- |
-| **TLA+ / TLC 并发模型** | [`formal/tla/`](../../formal/tla/) + [`scripts/run_tlc.py`](../../scripts/run_tlc.py)（`EOSClaimReorder.tla`、`EOSControlSync.tla`、`EOSCommunityApplicationFlow.tla`、`EOSPortfolioCsrfIsolation.tla`） | **`EOSClaimReorder_Fixed.cfg`：** `11,448` 个状态 **PASS**（`NoDoubleClaim`、`NoOverlappingActivePaths`、`ClaimedCardImmutable`、`PrecedenceRespected`、`NoNestedLockDeadlock`、`ClaimEpochFencing`）；`_Buggy` 在 `22` 个状态内捕获 `NoNestedLockDeadlock`。<br>**`EOSControlSync_Fixed.cfg`：** `2,922,408` 个状态 **PASS**（`PauseBeatsConcurrentResume`、`PausedBlocksNewClaims`、`SingleWinnerReservation`、`NoCrossUserMessageTamper`）；`_Buggy` 在 `1,824` 个状态内捕获 `PauseBeatsConcurrentResume`。<br>**`EOSCommunityApplicationFlow_Fixed.cfg`：** `401` 个状态 **PASS**；`_Buggy` 在 `192` 个状态内捕获 `RevokedNeverReplaysInvite`。<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`：** `270` 个状态 **PASS**；`_Buggy` 在 `39` 个状态内捕获 `NoCrossRepoCsrfMutation`。 |
-| **Lean 4 有限决策矩阵证明** | [`formal/lean/`](../../formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py)（`22` 个模块，`lake build` `32` 个作业） | 从实时 Python 表自动导出（`0` 漂移），包含 **174 条经机器检查的公开 `decide` 定理**（共 `192` 条、`0 sorry`、`0 axiom`、零 Mathlib）：`GovernanceMatrix.lean`（`10`）、`ControlLattice.lean`（`14`）、`ZeroTrustClaimMatrix.lean`（`9`，`384` 个状态）、`McpProfileMatrix.lean`（`6`，`12` 个状态）、`CommunityMembershipMatrix.lean`（`7`，`288` 个状态）、`PublicExportFilterMatrix.lean`（`8`，`216` 个状态）、`PortfolioHttpGateMatrix.lean`（`5`，`144` 个状态）、`LeanProofAuditMatrix.lean`（`5`，`48` 个状态）、`OrchestratorAuthorityMatrix.lean`（`10` 条公开定理 + `9` 条桥接引理，`1,296` 个状态）、`WebhookSsrfMatrix.lean`（`6`，`140` 个状态）、`SkepticDoneGateMatrix.lean`（`6`，`32` 个状态）、`TrackerImportGateMatrix.lean`（`9`，`64` 个状态）、`ForkedSessionGateMatrix.lean`（`7`，`64` 个状态）、`RetryLoopStallGateMatrix.lean`（`5`，`16` 个状态）、`CardPrivacyGateMatrix.lean`（`8`，`32` 个状态）、`DirtyDiffGateMatrix.lean`（`8`，`32` 个状态）、`BacklogPromotionGateMatrix.lean`（`8`，`64` 个状态）、`CrossModelAuditGateMatrix.lean`（`8` 条公开定理 + `2` 条桥接引理）、`PrProofGateMatrix.lean`（`9` 条公开定理 + `4` 条桥接引理，`256` 个状态）、`InitSafetyGateMatrix.lean`（`7`）、`ReplayExportFilterMatrix.lean`（`12` 条公开定理 + `3` 条桥接引理）以及 `McpResourcePrivacyMatrix.lean`（`7`）。 |
-| **静态 AST 与卫生棘轮** | [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) | `<1s` 检查，强制执行 stdlib+PyYAML 纯度、严格模块隔离、`spec_from_file_location` 白名单、危险 API 禁用、零嵌套 `epic_lock`+`board_lock`、强制 HTTP `POST` 安全门控、防 SSRF Webhook 打开器棘轮、零网络 `github_bridge`、`trackers`、`eos_privacy`、`eos_diff` 与 `eos_backlog` 棘轮、原始脏 Diff 导出隔离、Devin 沙盒防伪造、覆盖 `locales.json` + `KNOWN_MODULES` 的动态全语言 `check_dashboard_i18n_parity()`、零受追踪 `webhooks.yaml`、零 CDN/XSS 微件卫生、`ops` PII 防护以及 TLA+/Lean 同步。 |
-| **混沌模糊测试与 6 进程模拟** | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py) + [`tests/test_v120_formal_and_fuzz.py`](../../tests/test_v120_formal_and_fuzz.py) + [`tests/test_v130_formal_and_chaos.py`](../../tests/test_v130_formal_and_chaos.py) + [`tests/test_v140_chaos_fuzz.py`](../../tests/test_v140_chaos_fuzz.py) + [`examples/collision-lab/metaswarm_sim.py`](../../examples/collision-lab/metaswarm_sim.py) | `256` 步确定性轨迹模糊测试器 + `1,670+` 次 Webhook SSRF/HMAC 与桥接提示词围栏试验 + 隐私/脏 Diff/Devin/积压项与追踪器/分叉/重试循环混沌模糊测试器 + Node UI XSS/Reducer 模糊测试器（`120` 条 XSS 载荷） + **6 个操作系统 Worker 进程**（`623` 次操作，`0` 次违规） + **50-Epic / 1,500-卡片 `--scale-bench`**（`claim p95 19.6ms`、`warm snapshot p95 25.8ms`、`board poll p95 0.36ms`）。 |
+| **TLA+ / TLC 并发模型** | [`formal/tla/`](../../formal/tla/) + [`scripts/run_tlc.py`](../../scripts/run_tlc.py)（`EOSClaimReorder.tla`、`EOSControlSync.tla`、`EOSCommunityApplicationFlow.tla`、`EOSPortfolioCsrfIsolation.tla`、`EOSWorktreeRewind.tla`） | **`EOSClaimReorder_Fixed.cfg`：** `11,448` 个状态 **PASS**（`NoDoubleClaim`、`NoOverlappingActivePaths`、`ClaimedCardImmutable`、`PrecedenceRespected`、`NoNestedLockDeadlock`、`ClaimEpochFencing`）；`_Buggy` 在 `22` 个状态内捕获 `NoNestedLockDeadlock`。<br>**`EOSControlSync_Fixed.cfg`：** `2,922,408` 个状态 **PASS**（`PauseBeatsConcurrentResume`、`PausedBlocksNewClaims`、`SingleWinnerReservation`、`NoCrossUserMessageTamper`）；`_Buggy` 在 `1,824` 个状态内捕获 `PauseBeatsConcurrentResume`。<br>**`EOSCommunityApplicationFlow_Fixed.cfg`：** `401` 个状态 **PASS**；`_Buggy` 在 `192` 个状态内捕获 `RevokedNeverReplaysInvite`。<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`：** `270` 个状态 **PASS**；`_Buggy` 在 `39` 个状态内捕获 `NoCrossRepoCsrfMutation`。<br>**`EOSWorktreeRewind_Fixed.cfg`：** **PASS**（重置前归档、陈旧纪元围栏、主工作区 `_eos/` 权威性）；`_Buggy` 捕获竞态违规。 |
+| **Lean 4 有限决策矩阵证明** | [`formal/lean/`](../../formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py)（`26` 个模块，`lake build`） | 从实时 Python 表自动导出（`0` 漂移），包含 **200 条经机器检查的公开 `decide` 定理**（共 `226` 条、`0 sorry`、`0 axiom`、零 Mathlib）：`GovernanceMatrix.lean`（`10`）、`ControlLattice.lean`（`14`）、`ZeroTrustClaimMatrix.lean`（`9`，`384` 个状态）、`McpProfileMatrix.lean`（`6`，`12` 个状态）、`CommunityMembershipMatrix.lean`（`7`，`288` 个状态）、`PublicExportFilterMatrix.lean`（`8`，`216` 个状态）、`PortfolioHttpGateMatrix.lean`（`5`，`144` 个状态）、`LeanProofAuditMatrix.lean`（`5`，`48` 个状态）、`OrchestratorAuthorityMatrix.lean`（`10` 条公开定理 + `9` 条桥接引理，`1,296` 个状态）、`WebhookSsrfMatrix.lean`（`6`，`140` 个状态）、`SkepticDoneGateMatrix.lean`（`6`，`32` 个状态）、`TrackerImportGateMatrix.lean`（`9`，`64` 个状态）、`ForkedSessionGateMatrix.lean`（`7`，`64` 个状态）、`RetryLoopStallGateMatrix.lean`（`5`，`16` 个状态）、`CardPrivacyGateMatrix.lean`（`8`，`32` 个状态）、`DirtyDiffGateMatrix.lean`（`8`，`32` 个状态）、`BacklogPromotionGateMatrix.lean`（`8`，`64` 个状态）、`CrossModelAuditGateMatrix.lean`（`8` 条公开定理 + `2` 条桥接引理）、`PrProofGateMatrix.lean`（`9` 条公开定理 + `4` 条桥接引理，`256` 个状态）、`InitSafetyGateMatrix.lean`（`7`）、`ReplayExportFilterMatrix.lean`（`12` 条公开定理 + `3` 条桥接引理）、`McpResourcePrivacyMatrix.lean`（`7`）、`WorktreeReleaseGateMatrix.lean`（`6`）、`RewindGateMatrix.lean`（`6`）、`TopControlGateMatrix.lean`（`8` 条公开定理 + `8` 条私有定理）以及 `FinopsAttributionGateMatrix.lean`（`6`）。 |
+| **静态 AST 与卫生棘轮** | [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) | `<1s` 检查，强制执行 stdlib+PyYAML 纯度、严格模块隔离、`spec_from_file_location` 白名单、危险 API 禁用、零嵌套 `epic_lock`+`board_lock`、强制 HTTP `POST` 安全门控、防 SSRF Webhook 打开器棘轮、零网络核心模块、零 `git clean` / `git worktree remove --force`、`eos_top.py` 强制 ANSI 剥离、`DOC-13` 自引用 Action 标签检查、原始脏 Diff 与 FinOps 导出隔离、Devin 沙盒防伪造、覆盖 `locales.json` + `KNOWN_MODULES` 的动态全语言 `check_dashboard_i18n_parity()`、零受追踪 `webhooks.yaml` / `usage_ledger.json`、零 CDN/XSS 微件卫生、`ops` PII 防护以及 TLA+/Lean 同步。 |
+| **混沌模糊测试与 6 进程模拟** | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py) + [`tests/test_v120_formal_and_fuzz.py`](../../tests/test_v120_formal_and_fuzz.py) + [`tests/test_v130_formal_and_chaos.py`](../../tests/test_v130_formal_and_chaos.py) + [`tests/test_v140_chaos_fuzz.py`](../../tests/test_v140_chaos_fuzz.py) + [`tests/test_worktree_rewind_chaos.py`](../../tests/test_worktree_rewind_chaos.py) + [`tests/test_top_finops_chaos.py`](../../tests/test_top_finops_chaos.py) + [`examples/collision-lab/metaswarm_sim.py`](../../examples/collision-lab/metaswarm_sim.py) | `256` 步确定性轨迹模糊测试器 + `1,670+` 次 Webhook SSRF/HMAC 与桥接提示词围栏试验 + 工作树/回溯与 Top/FinOps 混沌模糊测试器 + 隐私/脏 Diff/Devin/积压项与追踪器/分叉/重试循环混沌模糊测试器 + Node UI XSS/Reducer 模糊测试器（`120` 条 XSS 载荷） + **6 个操作系统 Worker 进程**（`623` 次操作，`0` 次违规） + **50-Epic / 1,500-卡片 `--scale-bench`**（`claim p95 19.6ms`、`warm snapshot p95 25.8ms`、`board poll p95 0.36ms`）。 |
 
 </details>
 
@@ -655,8 +653,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# 声明文件所有权并原子化认领、评论、释放、晋升积压项及创建检查点
+# 声明文件所有权并原子化认领（可选派生同级工作树）、评论、回溯重置、释放、晋升积压项及创建检查点
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 eos/epic.py worktree list
+python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
@@ -745,11 +746,14 @@ python3 /path/to/eos/scripts/install_global.py --upgrade
 # 在使用 AI IDE 打开外部仓库之前，先通过只读的全局受信任 CLI 校验仓库
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
 
-# 查看信任策略、设备硬件配置、滚动 24 小时 / 单卡预算与 Docker 沙盒状态
+# 查看信任策略、设备硬件配置、实时终端控制室、FinOps 排行榜与日志采集及 Docker 沙盒状态
 ~/.eos/bin/eos trust status --repo /path/to/external-repo
 ~/.eos/bin/eos device detect
+python3 eos/epic.py top --once --json
 ~/.eos/bin/eos usage show --repo /path/to/your-repo
 ~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
+python3 eos/epic.py usage leaderboard --share-card
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 
 # 多用户邀请、贡献者申请审核与成员管理
@@ -796,12 +800,12 @@ python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 ## 文档与示例
 
 - **[docs/FAQ.md](../../docs/FAQ.md)** — 常见问题解答，涵盖文件冲突、Metaswarm、本地化、编排协调、权限、崩溃恢复、安全、MCP、预算、追踪器同步、对话分叉、成本与许可协议
-- **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **26 篇分步操作手册：**
-  - *协同与集群：* [本地 Metaswarm](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [项目协调器](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [多用户管理](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [主协调器](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [幕僚长 MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [云端 Worker 与沙盒](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [社区集群门户](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
+- **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **29 篇分步操作手册：**
+  - *协同、工作树、控制室与集群：* [本地 Metaswarm](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [项目协调器](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [多用户管理](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [主协调器](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [幕僚长 MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [云端 Worker 与沙盒](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [社区集群门户](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - *生态桥接、追踪器与插件：* [Webhook 与自动化桥接](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE 插件与 GitHub 桥接](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) · [追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [OpenResearch 与科研集群](../../docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)
   - *工程与质量：* [最佳实践与 Crucibles](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [形式化验证](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [故障与恢复](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [接入现有仓库](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [规则与冲突检查器](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [演示项目与碰撞实验室](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
   - *模板、模块与领域：* [模板、蓝图与展示板](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [自定义模块](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [发布与复盘](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究与理论](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [实验与 AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 证明集群](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM、外联与运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [知识库与非代码仓库](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
-- **核心参考文档：** [QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md) · [智能体权限与 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [试运行提示词](../../instructions/DRY_RUN_PROMPT.md) · [快速入门提示词](../../instructions/GET_STARTED_PROMPT.md) · [词汇表](../../docs/VOCABULARY.md) · [安装指南](../../docs/INSTALLATION.md) · [用户指南](../../docs/USER_GUIDE.md) · [架构设计](../../docs/ARCHITECTURE.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [文档风格指南](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v1.4.0`）
+- **核心参考文档：** [QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md) · [智能体权限与 Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [试运行提示词](../../instructions/DRY_RUN_PROMPT.md) · [快速入门提示词](../../instructions/GET_STARTED_PROMPT.md) · [词汇表](../../docs/VOCABULARY.md) · [安装指南](../../docs/INSTALLATION.md) · [用户指南](../../docs/USER_GUIDE.md) · [架构设计](../../docs/ARCHITECTURE.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [文档风格指南](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v1.5.0`）
 - **示例与演练场：** [演示项目](../../examples/showcase-demo/README.md) · [碰撞实验室](../../examples/collision-lab/README.md) · [Devin 集成指南](../../examples/integrations/devin-eos-integration.md) · [OpenCode](../../examples/integrations/opencode-eos-integration.md) · [OpenHands](../../examples/integrations/openhands-eos-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-eos-integration.md) · [Sentry 与 CI 缺陷接入](../../examples/integrations/sentry-ci-bug-intake.md) · [代码图谱桥接](../../examples/integrations/code-graph-eos-bridges.md) · [更多客户端（Wave 2 配方）](../../examples/integrations/wave2-clients-eos-setup.md) · [零信任沙盒](../../examples/zero-trust-sandbox/README.md) · [GitHub Actions CI 模板](../../examples/ci/README.md) · [追踪器同步配方](../../examples/integrations/trello-linear-salesforce-sync.md) · [集成配方](../../examples/integrations/mobile-approval-relay.md) · [工作树](../../examples/worktrees/README.md) · [模块总览](../../modules/README.md) · [形式化 CI 工作流](../../.github/workflows/formal.yml)
 
 [↑ 返回顶部](#目录)
@@ -834,7 +838,7 @@ EOS 并不是在白板上空想设计出来的——它诞生于长达约一年�
 
 EOS 由 **Nova Spivack** 创建并维护，并在跨多智能体与跨 IDE 工作流中持续使用 EOS 自身进行**自举开发（dogfooding）**。除了由 Nova Spivack 主导的人类架构、设计与评审外，EOS 还由多个 AI 编程智能体与 IDE 协同构建而成：
 
-1. **Antigravity** — 贯穿 EOS `v0.1` → `v1.4.0` 的核心构建者与多智能体 Metaswarm 编排器（核心引擎、仪表盘与实时进度图、14 语言界面与 RTL、8 语言入口文档、弹出标签页、安全加固、PR 证明包与 5 行 GitHub Action、10 秒 `eos init` 快速接入、零 CDN `eos replay` 构建影片、可选跨模型 `Writer != Auditor` 验证、OpenCode/Cline/Roo/OpenHands Wave 1 生态、隐私过滤的 `eos://` MCP 资源、Sentry/Datadog/CI 日志导入、隐私防泄漏护栏、已回收脏工作树 Diff 查看器、Cognition Devin 集成、原子化卡片晋升、队列同步、形式化验证、加入者沙盒、单卡预算、升级后体检 `DOC-01`..`DOC-14`、包括 `github_bridge` 与 `trackers` 在内的可组合模块、对话分叉安全、转录重试循环卡死检测、社区门户、项目与主协调器、签名 Webhook、IDE 插件与原生 MCP 服务器）。
+1. **Antigravity** — 贯穿 EOS `v0.1` → `v1.5.0` 的核心构建者与多智能体 Metaswarm 编排器（核心引擎、仪表盘与实时进度图、14 语言界面与 RTL、8 语言入口文档、弹出标签页、安全加固、原生 Git 工作树与 IDE 自动发现、`eos rewind` 重置前归档 + 负向记忆、纯标准库 `eos top` 终端控制室与实证 FinOps 排行榜、可选签名提交与仅计数 diffstat、PR 证明包与 5 行 GitHub Action 及浮动 `@v1` 发布自动化、10 秒 `eos init` 快速接入、零 CDN `eos replay` 构建影片、可选跨模型 `Writer != Auditor` 验证、OpenCode/Cline/Roo/OpenHands Wave 1 生态、隐私过滤的 `eos://` MCP 资源、Sentry/Datadog/CI 日志导入、隐私防泄漏护栏、已回收脏工作树 Diff 查看器、Cognition Devin 集成、原子化卡片晋升、队列同步、形式化验证、加入者沙盒、单卡预算、升级后体检 `DOC-01`..`DOC-15`、包括 `github_bridge` 与 `trackers` 在内的可组合模块、对话分叉安全、转录重试循环卡死检测、社区门户、项目与主协调器、签名 Webhook、IDE 插件与原生 MCP 服务器）。
 2. **Claude Code** — 跨 IDE 协同开发、可选 Theory & Reasoning 模块贡献及多会话测试。
 3. **Codex** — 跨 IDE 协同测试、CLI 打磨与代码评审。
 4. **Grok Build（原 Cursor）** — 跨 IDE 协同测试、工作区集成与界面迭代。

@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: a43d35094057f9c81337263445146ff8d1055fa326f5dfb5866434d9fcd919ae -->
-# EOS 빠른 시작 (2분 — `v1.4.0`)
+<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
+# EOS 빠른 시작 (2분 — `v1.5.0`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -282,9 +282,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 프로필 | 도구 수 | 역량 및 안전 경계 |
 | :--- | :--- | :--- |
-| **`readonly`** | `16`개 도구 | 상태, 준비 대기열, 카드 읽기, PR 증명 게이트(`eos_check_pr_proof`), 더티 워크트리 Diff(`eos_get_card_dirty_diff`), 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `eos_ops_due` 및 프라이버시 필터링된 `7`개의 `eos://` 리소스. |
-| **`cos`** *(기본값)* | `30`개 도구 | 카드/버그/코멘트, 원자적 백로그 승격(`eos_promote_card`), 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
-| **`full`** | `32`개 도구 | `eos_claim` 및 `eos_release` 추가; 사람 전용 보안 예외는 어떤 프로필에서도 MCP로 노출되지 않습니다. |
+| **`readonly`** | `19`개 도구 | 상태, 준비 대기열, 카드 읽기, PR 증명 게이트(`eos_check_pr_proof`), 연결된 워크트리 점검(`eos_list_worktrees`, `eos_worktree_status`), FinOps 리더보드(`eos_finops_leaderboard`), 더티 워크트리 Diff(`eos_get_card_dirty_diff`), 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `eos_ops_due` 및 프라이버시 필터링된 `8`개의 `eos://` 리소스. |
+| **`cos`** *(기본값)* | `35`개 도구 | 카드/버그/코멘트, 원자적 백로그 승격(`eos_promote_card`), 비파괴적 워크트리 GC(`eos_worktree_gc`), 초기화 전 보관 되감기(`eos_rewind_card`), 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
+| **`full`** | `37`개 도구 | `eos_claim` 및 `eos_release` 추가; 사람 전용 보안 예외는 어떤 프로필에서도 MCP로 노출되지 않습니다. |
 
 - **실시간 알림:** 대시보드 헤더에서 **`🔔 알림` (`🔔 Alerts`)**을 클릭하면 새 결정 사항, 센티널, 일시정지 및 100% 에픽 완료 시 브라우저 데스크톱 알림을 받을 수 있습니다. OpenClaw 채팅 릴레이(Telegram, WhatsApp, Slack, Discord) 또는 예약된 이메일 다이제스트를 `cos_daily_briefing` 및 `eos_ops_due`와 연동해 보세요.
 
@@ -307,7 +307,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**다음 단계:** [FAQ](../../docs/FAQ.md)를 살펴보거나, [26개 운영 핸드북](../../docs/handbooks/README.md)([트래커 및 CRM 브리지 핸드북](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) 및 [자율 봇 플릿 및 기업 운영 핸드북](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
+**다음 단계:** [FAQ](../../docs/FAQ.md)를 살펴보거나, [29개 운영 핸드북](../../docs/handbooks/README.md)([워크트리 및 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [터미널 제어실 및 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [파워 워크플로 (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [트래커 및 CRM 브리지](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
 
 [↑ 맨 위로](#목차)
 
@@ -346,8 +346,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# 선언된 파일 소유권과 함께 원자적 할당, 코멘트, 해제, 백로그 승격 및 체크포인트
+# 선언된 파일 소유권과 함께 원자적 할당(선택적으로 형제 워크트리 생성), 코멘트, 되감기, 해제, 백로그 승격 및 체크포인트
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 eos/epic.py worktree list
+python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
@@ -436,11 +439,14 @@ python3 /path/to/eos/scripts/install_global.py --upgrade
 # AI IDE로 열기 전에 읽기 전용 전역 신뢰 CLI로 모든 외부 저장소 사전 검증
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
 
-# 신뢰 정책, 기기 하드웨어 프로필, 최근 24시간 / 카드별 예산 및 Docker 샌드박스 점검
+# 신뢰 정책, 기기 하드웨어 프로필, 실시간 터미널 제어실, FinOps 리더보드 및 수집, Docker 샌드박스 점검
 ~/.eos/bin/eos trust status --repo /path/to/external-repo
 ~/.eos/bin/eos device detect
+python3 eos/epic.py top --once --json
 ~/.eos/bin/eos usage show --repo /path/to/your-repo
 ~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
+python3 eos/epic.py usage leaderboard --share-card
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 
 # 멀티 유저 초대, 기여자 신청 및 멤버 관리

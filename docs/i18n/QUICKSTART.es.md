@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: a43d35094057f9c81337263445146ff8d1055fa326f5dfb5866434d9fcd919ae -->
+<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
 
-# Inicio rápido de EOS (2 minutos — `v1.4.0`)
+# Inicio rápido de EOS (2 minutos — `v1.5.0`)
 
 > [!TIP]
 > **🌐 Idiomas de acceso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 **Español** · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -283,9 +283,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | Perfil MCP | Nº de herramientas | Capacidades y límites de seguridad |
 | :--- | :--- | :--- |
-| **`readonly`** | `16` herramientas | Estado, cola lista, lectura de tarjetas, puerta de prueba de PR (`eos_check_pr_proof`), diffs de worktrees sucios (`eos_get_card_dirty_diff`), búsqueda, instantánea del tablero, comprobaciones de confianza/uso, ciclos de reglas/centinelas/orquestador, estado de webhooks, `eos_ops_due` con PII redactada y `7` recursos `eos://` filtrados por privacidad. |
-| **`cos`** *(predeterminado)* | `30` herramientas | Añade tarjetas/errores/comentarios, promoción atómica de backlog (`eos_promote_card`), directivas en Owner Inbox, publicaciones en tablero, pausa/reanudación, centinelas, adjudicación de conflictos, QA Skeptic y puntos de control. |
-| **`full`** | `32` herramientas | Añade `eos_claim` y `eos_release`; las vías de seguridad exclusivas para humanos nunca aparecen por MCP en ningún perfil. |
+| **`readonly`** | `19` herramientas | Estado, cola lista, lectura de tarjetas, puerta de prueba de PR (`eos_check_pr_proof`), inspección de worktrees vinculados (`eos_list_worktrees`, `eos_worktree_status`), tabla de clasificación FinOps (`eos_finops_leaderboard`), diffs de worktrees sucios (`eos_get_card_dirty_diff`), búsqueda, instantánea del tablero, comprobaciones de confianza/uso, ciclos de reglas/centinelas/orquestador, estado de webhooks, `eos_ops_due` con PII redactada y `8` recursos `eos://` filtrados por privacidad. |
+| **`cos`** *(predeterminado)* | `35` herramientas | Añade tarjetas/errores/comentarios, promoción atómica de backlog (`eos_promote_card`), GC no destructivo de worktrees (`eos_worktree_gc`), reversión con archivo previo al reinicio (`eos_rewind_card`), directivas en Owner Inbox, publicaciones en tablero, pausa/reanudación, centinelas, adjudicación de conflictos, QA Skeptic y puntos de control. |
+| **`full`** | `37` herramientas | Añade `eos_claim` y `eos_release`; las vías de seguridad exclusivas para humanos nunca aparecen por MCP en ningún perfil. |
 
 - **Alertas en tiempo real:** Haz clic en **`🔔 Alerts`** en la cabecera del panel para recibir notificaciones de escritorio en el navegador ante nuevas decisiones, centinelas, pausas y épicas completadas al 100 %. Combina los relés de chat de OpenClaw (Telegram, WhatsApp, Slack, Discord) o resúmenes programados por correo electrónico con `cos_daily_briefing` y `eos_ops_due`.
 
@@ -308,7 +308,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Siguientes pasos:** Consulta las [Preguntas frecuentes](../../docs/FAQ.md), explora los [26 manuales operativos](../../docs/handbooks/README.md) (incluidos el [Manual de puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) y el [Manual de flota de bots autónoma y operaciones de empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), o revisa los [Permisos de terminal de agentes](../../docs/AGENT_PERMISSIONS.md), el [Modelo de seguridad](../../SECURITY.md) y la [Guía de arquitectura](../../docs/ARCHITECTURE.md).
+**Siguientes pasos:** Consulta las [Preguntas frecuentes](../../docs/FAQ.md), explora los [29 manuales operativos](../../docs/handbooks/README.md) (incluidos [Worktrees y `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de control en terminal y FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Flujos avanzados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) y [Flota de bots autónoma y operaciones de empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), o revisa los [Permisos de terminal de agentes](../../docs/AGENT_PERMISSIONS.md), el [Modelo de seguridad](../../SECURITY.md) y la [Guía de arquitectura](../../docs/ARCHITECTURE.md).
 
 [↑ Volver arriba](#tabla-de-contenidos)
 
@@ -347,8 +347,11 @@ python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth 
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
-# Reclama atómicamente con propiedad de archivos declarada, comenta, libera, promueve elementos del backlog y crea punto de control
+# Reclama atómicamente con propiedad de archivos declarada (opcionalmente creando un worktree hermano), comenta, revierte, libera, promueve elementos del backlog y crea punto de control
 python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 eos/epic.py worktree list
+python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
 python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
@@ -437,11 +440,14 @@ python3 /path/to/eos/scripts/install_global.py --upgrade
 # Verifica cualquier repositorio externo desde tu CLI global confiable de solo lectura ANTES de abrirlo en un IDE de IA
 ~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
 
-# Inspecciona política de confianza, perfil de hardware del dispositivo, presupuestos móviles 24 h / por tarjeta y sandbox Docker
+# Inspecciona política de confianza, perfil de hardware del dispositivo, sala de control en terminal en vivo, tabla de clasificación e ingesta FinOps y sandbox Docker
 ~/.eos/bin/eos trust status --repo /path/to/external-repo
 ~/.eos/bin/eos device detect
+python3 eos/epic.py top --once --json
 ~/.eos/bin/eos usage show --repo /path/to/your-repo
 ~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
+python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
+python3 eos/epic.py usage leaderboard --share-card
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 
 # Invitaciones multiusuario, solicitudes de colaboradores y gestión de miembros
