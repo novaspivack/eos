@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 1 | 0 | 0 | 2 | 0 | 0 | 0 | 3 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **7** | **0** | **0** | **0** | **0** | **0** | **0** | **7** |
+| **Total** | **5** | **0** | **0** | **2** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 021_001_PRF_CRUCIBLE_AND_SPEC | 021_001_PRF_CRUCIBLE_AND_SPEC: 0 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 021_001_PRF_CRUCIBLE_AND_SPEC | 021_001_PRF_CRUCIBLE_AND_SPEC: 2 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -25,9 +25,9 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Blast-Radius Scope Audit, Pure PR Proof Gate Engine, Receipt/HEAD Drift Verifier & gh check-pr CLI | todo | — | pr-proof-engine | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Blast-Radius Scope Audit, Pure PR Proof Gate Engine, Receipt/HEAD Drift Verifier & gh check-pr CLI | done | — | pr-proof-engine | — | G1 | — |
 | [S1-02](../work/S1-02.md) | Core stale/verify Git-HEAD & Gitignored-Evidence Hardening, eos_check_pr_proof MCP Tool & Doctor DOC-13 | todo | — | core-hardening-mcp | — | G1 | S1-01 |
-| [S1-03](../work/S1-03.md) | 1-Line Reusable GitHub Workflow, Composite Action, Fork-PR Safe Commenter & Shallow-Clone Guard | todo | — | github-actions-ux | — | G1 | — |
+| [S1-03](../work/S1-03.md) | 1-Line Reusable GitHub Workflow, Composite Action, Fork-PR Safe Commenter & Shallow-Clone Guard | done | — | github-actions-ux | — | G1 | — |
 
 ### S2
 

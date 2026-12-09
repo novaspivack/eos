@@ -4,17 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane onboarding-init
+### Lane cli-packaging
 
 #### Stream (no stream)
 
-- [S1-01](../work/S1-01.md) — 10-Second Repo X-Ray & Reversible Onboarding Engine (framework/eos_init.py) · gate G1
-
-### Lane replay-compiler
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Zero-CDN Time-Lapse Build Movie & SVG Summary Compiler (framework/eos_replay.py) · gate G1
+- [S1-03](../work/S1-03.md) — CLI Disambiguation, PyPI uvx Bundling & Doctor Migration Checks (epic.py, eos_pkg, eos_doctor, install.py) · gate G1
 
 ## In progress
 
@@ -28,25 +22,25 @@ _None._
 
 ### G1
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 1 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-01 (todo) → S1-03 (todo)
+Longest open chain (1 cards): S1-03 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 1.
 
-Longest open chain (3 cards): S1-01 (todo) → S1-03 (todo) → S2-01 (todo)
+Longest open chain (2 cards): S1-03 (todo) → S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 5.
+Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
-Longest open chain (5 cards): S1-01 (todo) → S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (4 cards): S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+4 cards: S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -57,8 +51,6 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_01["S1-01 · 10-Second Repo X-Ray & Reversible Onboarding Engine (framew…"]:::todo
-    S1_02["S1-02 · Zero-CDN Time-Lapse Build Movie & SVG Summary Compiler (fra…"]:::todo
     S1_03["S1-03 · CLI Disambiguation, PyPI uvx Bundling & Doctor Migration Ch…"]:::todo
   end
   subgraph stage_S2 [S2]
@@ -69,12 +61,7 @@ graph TD
     S3_01["S3-01 · Canonical Docs, Onboarding Playbooks, Assistant Knowledge &…"]:::todo
     S3_02["S3-02 · Cold Verifier Audit, Full Verification Suite & Post-EPIC_02…"]:::todo
   end
-  S1_01 --> S1_03
-  S1_02 --> S1_03
-  S1_02 --> S2_01
   S1_03 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
   S1_03 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01

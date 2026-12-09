@@ -10,21 +10,9 @@
 
 - [S1-01](../work/S1-01.md) — Declarative MCP Client Registry, Wave 1 Presets (opencode, cline, roo) & Privacy-Filtered Read-Only Resources (eos://decisions, eos://proof-packets, eos://active-scope) · gate G1
 
-### Lane observability-intake
-
-#### Stream (no stream)
-
-- [S1-03](../work/S1-03.md) — Zero-Network Observability & CI Failure Intake (sentry, datadog, ci-log) With Stack-Trace Secret Scrubbing, eos snapshot Pinning & Auto-Repro BUG-* Cards · gate G1
-
-### Lane plugins-and-sandbox
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo), Cloud Sandbox Hints (openhands-cloud, factory-cloud, jules-cloud), Trust/Rule-Lint & DOC-10 Expansion · gate G1
-
 ## In progress
 
-_None._
+- [S1-02](../work/S1-02.md) — Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo), Cloud Sandbox Hints (openhands-cloud, factory-cloud, jules-cloud), Trust/Rule-Lint & DOC-10 Expansion · gate G1
 
 ## Blocked
 
@@ -34,19 +22,19 @@ _None._
 
 ### G1
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 2 of 3; open cards upstream of them: 0.
 
 Longest open chain (1 cards): S1-01 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
 Longest open chain (2 cards): S1-01 (todo) → S2-01 (deferred)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 4.
+Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
 Longest open chain (4 cards): S1-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
 
@@ -64,8 +52,7 @@ graph TD
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
     S1_01["S1-01 · Declarative MCP Client Registry, Wave 1 Presets (opencode,…"]:::todo
-    S1_02["S1-02 · Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo)…"]:::todo
-    S1_03["S1-03 · Zero-Network Observability & CI Failure Intake (sentry, dat…"]:::todo
+    S1_02["S1-02 · Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo)…"]:::in_progress
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::deferred
@@ -79,7 +66,6 @@ graph TD
   S1_02 --> S2_01
   S1_01 --> S2_02
   S1_02 --> S2_02
-  S1_03 --> S2_02
   S2_02 --> S3_01
   S3_01 --> S3_02
 ```

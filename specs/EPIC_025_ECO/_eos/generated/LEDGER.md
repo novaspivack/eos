@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 3 |
 | S2 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **6** | **0** | **0** | **0** | **1** | **0** | **0** | **7** |
+| **Total** | **4** | **1** | **0** | **1** | **1** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 025_001_ECO_CRUCIBLE_AND_SPEC | 025_001_ECO_CRUCIBLE_AND_SPEC: 0 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 025_001_ECO_CRUCIBLE_AND_SPEC | 025_001_ECO_CRUCIBLE_AND_SPEC: 1 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -26,8 +26,8 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | Declarative MCP Client Registry, Wave 1 Presets (opencode, cline, roo) & Privacy-Filtered Read-Only Resources (eos://decisions, eos://proof-packets, eos://active-scope) | todo | — | mcp-ecosystem | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo), Cloud Sandbox Hints (openhands-cloud, factory-cloud, jules-cloud), Trust/Rule-Lint & DOC-10 Expansion | todo | — | plugins-and-sandbox | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Zero-Network Observability & CI Failure Intake (sentry, datadog, ci-log) With Stack-Trace Secret Scrubbing, eos snapshot Pinning & Auto-Repro BUG-* Cards | todo | — | observability-intake | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo), Cloud Sandbox Hints (openhands-cloud, factory-cloud, jules-cloud), Trust/Rule-Lint & DOC-10 Expansion | in_progress | — | plugins-and-sandbox | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Zero-Network Observability & CI Failure Intake (sentry, datadog, ci-log) With Stack-Trace Secret Scrubbing, eos snapshot Pinning & Auto-Repro BUG-* Cards | done | — | observability-intake | — | G1 | — |
 
 ### S2
 
