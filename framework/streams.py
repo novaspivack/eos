@@ -1281,10 +1281,13 @@ def sanitize_archive_entry_for_private(
     """
     if not isinstance(arc, dict):
         return None
-    priv_epics: set[str] = scope.get("priv_epics") or set()
-    priv_uids: set[str] = scope.get("priv_uids") or set()
+    priv_epics: set[str] = scope.get("priv_epic_names") or set()
+    priv_uids: set[str] = scope.get("priv_card_uids") or set()
     priv_cids: set[str] = scope.get("priv_card_ids") or set()
-    has_private_scope = bool(priv_epics or priv_uids or priv_cids)
+    priv_rel_paths: set[str] = scope.get("priv_rel_paths") or set()
+    has_private_scope = bool(
+        priv_epics or priv_uids or priv_cids or priv_rel_paths or scope.get("token_re") is not None
+    )
 
     bucket = str(arc.get("epic") or "").strip()
     if bucket and bucket in priv_epics:
@@ -1321,6 +1324,8 @@ def sanitize_archive_entry_for_private(
         cleaned["epics"] = [e for e in epics_list if e not in priv_epics]
     if cleaned.get("reason") and is_board_record_private({"message": cleaned.get("reason")}, scope):
         cleaned["reason"] = "[redacted private archive reason]"
+    if cleaned.get("archived_by") and is_board_record_private({"message": cleaned.get("archived_by")}, scope):
+        cleaned["archived_by"] = "[redacted]"
 
     # Determine whether preview is private via explicit preview_epic/preview_card, text match, or chunk check
     preview_probe = {
@@ -1337,10 +1342,18 @@ def sanitize_archive_entry_for_private(
                 cleaned["preview"] = str(last_pub.get("message") or "")[:140]
                 cleaned["preview_epic"] = str(last_pub.get("epic") or "")
                 cleaned["preview_card"] = str(last_pub.get("card") or "")
+                cleaned["agents"] = sorted(
+                    {str(m.get("from_agent") or "").strip() for m in public_msgs if m.get("from_agent")}
+                )[:12]
+                cleaned["first_ts"] = str(public_msgs[0].get("ts") or "")
+                cleaned["last_ts"] = str(last_pub.get("ts") or "")
             else:
                 cleaned["preview"] = ""
                 cleaned["preview_epic"] = ""
                 cleaned["preview_card"] = ""
+                cleaned["agents"] = []
+                cleaned["first_ts"] = ""
+                cleaned["last_ts"] = ""
         elif preview_is_private:
             cleaned["preview"] = ""
             cleaned["preview_epic"] = ""

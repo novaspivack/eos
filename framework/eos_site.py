@@ -4473,7 +4473,10 @@ def create_live_server(
                 except ValueError:
                     off = 0
                 try:
-                    data = eos_board.read_archive(ctx.repo_root, arc_id, limit=lim, offset=off)
+                    if ctx.exclude_private:
+                        data = eos_board.read_archive(ctx.repo_root, arc_id, limit=100_000, offset=0)
+                    else:
+                        data = eos_board.read_archive(ctx.repo_root, arc_id, limit=lim, offset=off)
                 except ValueError as exc:
                     self._send_json(404, {"error": "archive_not_found", "message": str(exc)}, head_only=head_only)
                     return
@@ -4493,12 +4496,15 @@ def create_live_server(
                     data["archive"] = sanitized_arc
                     raw_msgs = data.get("messages")
                     if isinstance(raw_msgs, list):
-                        kept_msgs = [m for m in raw_msgs if not streams.is_board_record_private(m, scope)]
-                        removed_cnt = len(raw_msgs) - len(kept_msgs)
-                        if removed_cnt > 0:
-                            data["messages"] = kept_msgs
-                            if isinstance(data.get("total"), int):
-                                data["total"] = max(len(kept_msgs), data["total"] - removed_cnt)
+                        kept_all = [m for m in raw_msgs if not streams.is_board_record_private(m, scope)]
+                        total_pub = len(kept_all)
+                        start = max(0, total_pub - off - lim)
+                        end = max(0, total_pub - off)
+                        data["messages"] = kept_all[start:end]
+                        data["total"] = total_pub
+                        data["offset"] = off
+                        data["limit"] = lim
+                        data["has_more"] = start > 0
                 self._send_json(200, data, head_only=head_only)
                 return
             if route_path == "/api/board/applications":

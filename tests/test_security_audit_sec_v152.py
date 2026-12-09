@@ -1063,3 +1063,56 @@ def test_verifier_r3_board_snapshot_newest_unread_schema_and_control_redaction(t
     is_err, ro_ck_snap = _call_tool(ro_srv, "eos_board_snapshot", {"message_limit": 20})
     assert is_err is False
     assert "TOP_SECRET_CHECKIN_NO_EPIC_IN_TEXT" not in json.dumps(ro_ck_snap)
+
+    # 8. Round-7 regressions: card-less private epic archive dropped (None), mixed archive strips
+    #    private epics + private-only agents, and /api/board/archive paginates AFTER private filtering
+    cl_repo, cl_ep_dir = _init_clean_repo(tmp_path, "r7_cardless_priv_archive", with_epic=True)
+    assert cl_ep_dir is not None
+    cl_priv_dir = cl_repo / "specs" / "EPIC_002_CLP"
+    epic_mod.init_epic(cl_priv_dir, "EPIC_002_CLP", "Cardless Private Epic", light=False)
+    (cl_priv_dir / "_eos" / "EPIC.md").write_text(
+        "---\nprivate: true\n---\n\n" + (cl_priv_dir / "_eos" / "EPIC.md").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    # 8a. Purely-private archive on card-less private epic must be dropped (None)
+    eos_board.post_message(cl_repo, from_agent="priv-only-agent", message="secret msg", epic="EPIC_002_CLP")
+    arc_priv = eos_board.archive_board(cl_repo, reason="Priv bucket", archived_by="owner", epic="EPIC_002_CLP", force=True)
+    cl_scope = streams_mod.collect_private_board_scope(cl_repo)
+    assert streams_mod.sanitize_archive_entry_for_private(cl_repo, arc_priv["archive"], cl_scope) is None
+
+    # 8b. Mixed archive: 2 public + 3 private messages -> strips EPIC_002_CLP & priv-only-agent, exact pagination
+    eos_board.post_message(cl_repo, from_agent="pub-agent", message="pub-1", epic="EPIC_001_SEC")
+    eos_board.post_message(cl_repo, from_agent="priv-only-agent", message="priv-1", epic="EPIC_002_CLP")
+    eos_board.post_message(cl_repo, from_agent="pub-agent", message="pub-2", epic="EPIC_001_SEC")
+    eos_board.post_message(cl_repo, from_agent="priv-only-agent", message="priv-2", epic="EPIC_002_CLP")
+    eos_board.post_message(cl_repo, from_agent="priv-only-agent", message="priv-3", epic="EPIC_002_CLP")
+    arc_mixed = eos_board.archive_board(cl_repo, reason="Mixed bucket", archived_by="owner", epic="general", force=True)
+    sanitized_mixed = streams_mod.sanitize_archive_entry_for_private(cl_repo, arc_mixed["archive"], cl_scope)
+    assert sanitized_mixed is not None
+    assert "EPIC_002_CLP" not in (sanitized_mixed.get("epics") or [])
+    assert "priv-only-agent" not in (sanitized_mixed.get("agents") or [])
+    assert sanitized_mixed["count"] == 2
+    assert sanitized_mixed["preview"] == "pub-2"
+
+    import eos_site as _eos_site
+
+    srv_cl = _eos_site.create_live_server(cl_repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
+    try:
+        import urllib.request
+
+        base_url = f"http://127.0.0.1:{srv_cl.server_address[1]}"
+        import threading
+
+        t = threading.Thread(target=srv_cl.serve_forever, daemon=True)
+        t.start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{base_url}/api/board/archive?id={arc_mixed['archive_id']}&limit=2&offset=0", timeout=5) as resp:
+            assert resp.status == 200
+            body = json.loads(resp.read().decode("utf-8"))
+        assert body["total"] == 2
+        assert len(body["messages"]) == 2
+        assert [m["message"] for m in body["messages"]] == ["pub-1", "pub-2"]
+        assert body["has_more"] is False
+    finally:
+        srv_cl.shutdown()
+        srv_cl.server_close()
