@@ -639,7 +639,7 @@ def _collect_board_telemetry(
             "board_resume": "board_resumes",
         }
 
-        for line in raw_lines[:2000]:
+        for line in raw_lines[-2000:]:
             s = line.strip()
             if not s:
                 continue
@@ -1185,7 +1185,7 @@ def compile_replay_bundle(
                 if ref_ep and f"{ref_ep}/{ref_cid}" in excluded_card_uids:
                     skip_commit_card = True
                     break
-                if not ref_ep and ref_cid in excluded_card_ids and ref_cid not in public_card_lookup:
+                if not ref_ep and ref_cid in excluded_card_ids:
                     skip_commit_card = True
                     break
                 if not matched_uid:

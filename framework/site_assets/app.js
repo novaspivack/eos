@@ -1198,11 +1198,18 @@
     return { res, data };
   }
 
+  const DOC_CACHE_MAX = 64;
+
   async function loadDocMarkdown(selector) {
     if (!selector || !RUNTIME.doc_api) return null;
     const hashPrefix = (SNAP.meta && SNAP.meta.snapshot_hash) || "";
     const cacheKey = `${hashPrefix}:${selector.uid || selector.path || ""}`;
-    if (docCache.has(cacheKey)) return docCache.get(cacheKey);
+    if (docCache.has(cacheKey)) {
+      const cachedDoc = docCache.get(cacheKey);
+      docCache.delete(cacheKey);
+      docCache.set(cacheKey, cachedDoc);
+      return cachedDoc;
+    }
     const params = [];
     if (selector.uid) params.push(`uid=${encodeURIComponent(selector.uid)}`);
     if (selector.path) params.push(`path=${encodeURIComponent(selector.path)}`);
@@ -1212,6 +1219,12 @@
       const data = await res.json();
       checkResponseBootAndCsrf(res, data);
       if (res.ok && data && typeof data.markdown === "string") {
+        if (docCache.has(cacheKey)) {
+          docCache.delete(cacheKey);
+        } else if (docCache.size >= DOC_CACHE_MAX) {
+          const oldestKey = docCache.keys().next().value;
+          if (oldestKey !== undefined) docCache.delete(oldestKey);
+        }
         docCache.set(cacheKey, data);
         return data;
       }
@@ -1914,6 +1927,10 @@
   async function _applyControlResponse(data, epicIdFallback) {
     const result = data && data.result ? data.result : data;
     const targetEpic = (result && result.epic_id) || epicIdFallback;
+    state.worktreesRepo = null;
+    state.worktreesError = "";
+    state.finopsRepo = null;
+    state.finopsError = "";
     if (data && data.snapshot) {
       SNAP = data.snapshot;
       rebuildSnapIndex(SNAP);
@@ -4760,9 +4777,11 @@
     state.selectedEpicId = null;
     state.worktreesData = null;
     state.worktreesRepo = null;
+    state.worktreesError = "";
     state.worktreesGcResult = null;
     state.finopsData = null;
     state.finopsRepo = null;
+    state.finopsError = "";
     state.finopsShareCardMarkdown = "";
   }
 
@@ -5590,10 +5609,18 @@
   }
 
   function sanitizeEmbedBaseUrl(rawUrl) {
+    const fallback = "https://example.org/eos-public";
     const raw = String(rawUrl == null ? "" : rawUrl).trim().replace(/\/+$/, "");
-    if (!raw) return "https://example.org/eos-public";
-    if (/[\x00-\x1f\x7f]/.test(raw) || raw.length > 2048) return "https://example.org/eos-public";
-    if (/^(?:javascript|data|vbscript|file):/i.test(raw)) return "https://example.org/eos-public";
+    if (!raw) return fallback;
+    if (/[\x00-\x1f\x7f]/.test(raw) || raw.length > 2048) return fallback;
+    if (!/^https?:\/\//i.test(raw)) return fallback;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return fallback;
+      if (parsed.username || parsed.password) return fallback;
+    } catch (_err) {
+      return fallback;
+    }
     return raw;
   }
 
@@ -7094,10 +7121,9 @@
       queryParts.push(`apply=${encodeURIComponent(safeApply)}`);
     }
     const iframeSrc = `${baseUrl}/embed.html?${queryParts.join("&")}`;
-    const safeIframeAttr = String(iframeSrc).replace(/["<>]/g, "");
     const iframeHtml = [
       `<iframe`,
-      `  src="${safeIframeAttr}"`,
+      `  src="${esc(iframeSrc)}"`,
       `  title="EOS Live Progress Map"`,
       `  width="100%"`,
       `  height="540"`,
@@ -7960,12 +7986,16 @@
             if (el && el.classList) el.classList.remove("pm-focus-flash");
           }, 1150);
         };
+        const cssEscapeAttr = (val) =>
+          typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function"
+            ? CSS.escape(val)
+            : String(val).replace(/["\\]/g, "\\$&");
         const targetUid = target && target.card ? target.card.uid : "";
-        const safeUidAttr = targetUid
-          ? (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function" ? CSS.escape(targetUid) : targetUid.replace(/["\\]/g, "\\$&"))
-          : "";
+        const safeUidAttr = targetUid ? cssEscapeAttr(targetUid) : "";
         const targetNodeEl = safeUidAttr ? svgEl.querySelector(`[data-pm-uid="${safeUidAttr}"]`) : null;
-        const targetLane = target && target.epic_id ? svgEl.querySelector(`[data-pm-epic="${target.epic_id}"]`) : null;
+        const targetEpicId = target && target.epic_id ? String(target.epic_id) : "";
+        const safeEpicAttr = targetEpicId ? cssEscapeAttr(targetEpicId) : "";
+        const targetLane = safeEpicAttr ? svgEl.querySelector(`[data-pm-epic="${safeEpicAttr}"]`) : null;
         const presentLane = targetLane || svgEl.querySelector('[data-pm-present="true"]');
         if (mode === "gantt") {
           const nowLine = svgEl.querySelector('[data-gantt-now="true"], .pm-gantt-now-line');
@@ -13315,8 +13345,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (typeof handle.setPointerCapture === "function") {
           try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
         }
+        const dirSign = _HAS_DOCUMENT && document.documentElement.dir === "rtl" ? -1 : 1;
         const onMove = (mv) => {
-          const nextW = Math.max(260, Math.min(720, startW + (mv.clientX - startX)));
+          const nextW = Math.max(260, Math.min(720, startW + (mv.clientX - startX) * dirSign));
           colEl.style.width = `${Math.round(nextW)}px`;
         };
         const onUp = (up) => {
@@ -13325,7 +13356,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           handle.removeEventListener("pointercancel", onUp);
           colEl.classList.remove("is-resizing");
           state.isDragging = false;
-          const finalW = Math.max(260, Math.min(720, startW + (up.clientX - startX)));
+          const finalW = Math.max(260, Math.min(720, startW + (up.clientX - startX) * dirSign));
           saveWidth(finalW);
         };
         handle.addEventListener("pointermove", onMove);
@@ -17599,6 +17630,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   async function refreshSnapshot(force) {
+    if (force) docCache.clear();
     if (!LIVE_API) return;
     if (!force && !state.autoRefresh) return;
     if (!force && state.isDragging) return;
@@ -17631,6 +17663,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const nextRepoId = next.meta && next.meta.repo_id;
         if (prevRepoId && nextRepoId && prevRepoId !== nextRepoId) {
           resetRepoFocusState();
+        }
+        if (force || prevHash !== nextHash || prevBoardHash !== nextBoardHash) {
+          state.worktreesRepo = null;
+          state.worktreesError = "";
+          state.finopsRepo = null;
+          state.finopsError = "";
         }
         SNAP = next;
         if (!force) checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
@@ -19052,6 +19090,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       getActorColorIndex,
       getActorColorVar,
       validateEmbedHttpsUrl,
+      sanitizeEmbedBaseUrl,
+      loadDocMarkdown,
+      refreshSnapshot,
+      _applyControlResponse,
+      docCache,
+      state,
       buildProgressMapData,
       parseRecencyEpochMs,
       pickPresentEpic,

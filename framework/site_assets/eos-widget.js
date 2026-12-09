@@ -729,6 +729,7 @@
       "}",
       ".eos-shell { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-sizing: border-box; }",
       ".eos-shell[dir='rtl'] .eos-svg { direction: ltr; }",
+      ".eos-shell[dir='rtl'] .eos-gantt-track { direction: ltr; }",
       ".eos-header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px; }",
       ".eos-title-wrap { display: flex; flex-direction: column; gap: 4px; }",
       ".eos-title { font-size: 16px; font-weight: 700; margin: 0; color: var(--text); }",

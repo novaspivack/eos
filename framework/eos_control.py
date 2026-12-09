@@ -2553,6 +2553,7 @@ def _local_grounded_chat(
     writable: bool,
     board_hits: list[dict[str, Any]] | None = None,
     repo_root: Path | str | None = None,
+    exclude_private: bool | None = None,
 ) -> dict[str, Any]:
     """Deterministic $0 grounded EOS assistant that answers questions and drafts safe action proposals."""
     msg = message.strip()
@@ -2562,7 +2563,25 @@ def _local_grounded_chat(
     epics = snapshot.get("epics") or []
     inbox = snapshot.get("owner_inbox") or []
     board = snapshot.get("board") or {}
-    counts = (snapshot.get("meta") or {}).get("counts") or {}
+    meta = snapshot.get("meta") or {}
+    counts = meta.get("counts") or {}
+    eff_exclude_private = bool(meta.get("exclude_private")) if exclude_private is None else bool(exclude_private)
+    eff_repo_root = repo_root or meta.get("repo_root")
+    if eff_exclude_private and eff_repo_root:
+        try:
+            import streams as _streams
+
+            _priv_scope = _streams.collect_private_board_scope(eff_repo_root)
+            if isinstance(board, dict) and board:
+                board = _streams.redact_board_snapshot_for_private(eff_repo_root, board)
+            if board_hits:
+                board_hits = _streams.filter_board_records_for_private(
+                    eff_repo_root,
+                    list(board_hits),
+                    scope=_priv_scope,
+                )
+        except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+            board_hits = []
     proposals: list[dict[str, Any]] = []
 
     mentioned_card = _find_card_mention(snapshot, msg)
@@ -4071,8 +4090,14 @@ def handle_chat_message(
     effective_history = state_before["messages"] if state_before["messages"] else (history or [])
     prior_summaries = archive.recent_sealed_summaries()
     archive_hits = archive.search_history(clean, limit=5, exclude_phase=active_phase)
+    exclude_priv = bool((snapshot.get("meta") or {}).get("exclude_private"))
     try:
-        board_hits = eos_board.search_messages(repo_root, clean, include_archive=True, limit=8)
+        search_lim = 24 if exclude_priv else 8
+        board_hits = eos_board.search_messages(repo_root, clean, include_archive=True, limit=search_lim)
+        if exclude_priv and board_hits:
+            import streams as _streams
+
+            board_hits = _streams.filter_board_records_for_private(repo_root, board_hits)[:8]
     except Exception:  # noqa: BLE001
         board_hits = []
 
@@ -4090,7 +4115,14 @@ def handle_chat_message(
         result = llm_res
         result["fallback_reason"] = ""
     else:
-        result = _local_grounded_chat(snapshot, clean, writable=writable, board_hits=board_hits, repo_root=repo_root)
+        result = _local_grounded_chat(
+            snapshot,
+            clean,
+            writable=writable,
+            board_hits=board_hits,
+            repo_root=repo_root,
+            exclude_private=exclude_priv,
+        )
         result["fallback_reason"] = fallback_reason
         if archive_hits and "Found **" not in result["reply"] and not result["proposals"]:
             # Surface matching past-phase context in local mode too!

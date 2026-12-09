@@ -994,6 +994,347 @@ def _is_epic_closed(epic_obj: Any) -> bool:
 _VERIFY_RECEIPT_NAME_RE = re.compile(r"^verify-.+\.log$", re.IGNORECASE)
 
 
+def _evidence_candidate_token(raw_ref: Any) -> str | None:
+    """Extract normalized repo/epic-relative file token from an evidence entry, or None."""
+    raw = str(raw_ref or "").strip()
+    if not raw or raw.startswith(("http://", "https://")):
+        return None
+    token = raw.split(" ", 1)[0].split("#", 1)[0].strip("`[]()")
+    if _EVIDENCE_LABEL_RE.match(token):
+        prefix, rest = token.split(":", 1)
+        if prefix.lower() in ("commit", "pr", "issue", "url"):
+            return None
+        token = rest.strip()
+    if not token or (
+        "/" not in token
+        and not token.endswith((".md", ".json", ".py", ".txt", ".html", ".csv", ".yaml", ".yml", ".log"))
+    ):
+        return None
+    return token
+
+
+def _is_epic_meta_private(epic_meta: Any) -> bool:
+    """Return True if EPIC.md front matter declares ``private: true`` or ``visibility: private``."""
+    if not isinstance(epic_meta, dict):
+        return False
+    raw_priv = epic_meta.get("private")
+    if raw_priv is True or str(raw_priv or "").strip().lower() in ("true", "yes", "1"):
+        return True
+    return str(epic_meta.get("visibility") or "").strip().lower() == "private"
+
+
+def _card_matches_private_policy(
+    card: Any,
+    policy: dict[str, Any] | None,
+    repo_root: Path,
+    *,
+    eos_priv_mod: Any = None,
+) -> bool:
+    """Route card-level privacy checks through ``eos_privacy.card_matches_private_policy``."""
+    if eos_priv_mod is None:
+        import eos_privacy as eos_priv_mod
+    return bool(
+        eos_priv_mod.card_matches_private_policy(
+            visibility=card.opt("visibility"),
+            stream_id=card.opt("stream"),
+            tags=card.lst("tags"),
+            card_meta=getattr(card, "meta", None),
+            policy=policy,
+            repo_root=repo_root,
+        )
+    )
+
+
+def collect_private_board_scope(
+    repo_root: Path | str,
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+) -> dict[str, Any]:
+    """Collect private epic names, card UIDs/IDs, and rel-paths for board/chat redaction."""
+    import eos_privacy as _eos_priv
+
+    root = Path(repo_root).expanduser().resolve()
+    policy = _eos_priv.load_privacy_policy(root)
+    all_cfg_streams: list[dict[str, Any]] = list(_eos_priv._load_all_configured_streams(root))
+    if config_path is not None:
+        cfg_p = Path(config_path)
+        if cfg_p.is_file() and not cfg_p.is_symlink():
+            cfg_doc = _eos_priv._load_yaml_mapping(cfg_p, label=cfg_p.name)
+            for raw_st in cfg_doc.get("streams") or []:
+                if isinstance(raw_st, dict):
+                    all_cfg_streams.append(dict(raw_st))
+    if extra_streams_path is not None:
+        extra_p = Path(extra_streams_path)
+        if extra_p.is_file() and not extra_p.is_symlink():
+            extra_doc = _eos_priv._load_yaml_mapping(extra_p, label=extra_p.name)
+            for raw_st in extra_doc.get("streams") or []:
+                if isinstance(raw_st, dict):
+                    item = dict(raw_st)
+                    item.setdefault("private", True)
+                    all_cfg_streams.append(item)
+
+    priv_epic_names: set[str] = set()
+    priv_epic_dirs: set[Path] = set()
+    priv_rel_paths: set[str] = set()
+    priv_card_uids: set[str] = set()
+    priv_card_ids: set[str] = set()
+    pub_card_ids: set[str] = set()
+
+    def _register_priv_epic_dir(ep_path: Path) -> None:
+        try:
+            res_ep = ep_path.resolve()
+        except OSError:
+            return
+        if not res_ep.is_relative_to(root):
+            return
+        priv_epic_dirs.add(res_ep)
+        priv_epic_names.add(res_ep.name)
+        rel_ep = _rel_display(res_ep, root)
+        if rel_ep:
+            priv_rel_paths.add(rel_ep)
+
+    for s_def in all_cfg_streams:
+        if not bool(s_def.get("private")):
+            continue
+        raw_cands = list(_eos_priv._stream_paths(s_def, root))
+        if s_def.get("epic_dir"):
+            raw_cands.append(str(s_def["epic_dir"]))
+        for rel_s in raw_cands:
+            sp = (root / str(rel_s)).resolve()
+            if not sp.is_relative_to(root) or sp.is_symlink():
+                continue
+            rel_sp = _rel_display(sp, root)
+            if rel_sp:
+                priv_rel_paths.add(rel_sp)
+            if (sp / "_eos" / "EPIC.md").is_file():
+                _register_priv_epic_dir(sp)
+            elif sp.is_dir():
+                try:
+                    for child in sp.iterdir():
+                        if child.is_dir() and not child.is_symlink() and (child / "_eos" / "EPIC.md").is_file():
+                            _register_priv_epic_dir(child)
+                except OSError:
+                    pass
+
+    for ps in _eos_priv.list_private_streams(root):
+        for rel_p in list(ps.get("paths") or []) + ([ps["epic_dir"]] if ps.get("epic_dir") else []):
+            rp = str(rel_p or "").strip()
+            if not rp:
+                continue
+            sp = (root / rp).resolve()
+            if not sp.is_relative_to(root) or sp.is_symlink():
+                continue
+            rel_sp = _rel_display(sp, root)
+            if rel_sp:
+                priv_rel_paths.add(rel_sp)
+            if (sp / "_eos" / "EPIC.md").is_file():
+                _register_priv_epic_dir(sp)
+
+    discovered_epics = _eos_priv._discover_epic_dirs_for_privacy(root, all_cfg_streams, policy)
+    for ep_dir in discovered_epics:
+        ep_res = ep_dir.resolve()
+        if not ep_res.is_relative_to(root):
+            continue
+        epic_md = ep_res / "_eos" / "EPIC.md"
+        ep_fm, _ = _eos_priv._split_card_front_matter(epic_md) if epic_md.is_file() else ({}, "")
+        ep_private = (
+            ep_res in priv_epic_dirs
+            or _eos_priv.is_epic_in_private_stream(root, ep_res)
+            or _is_epic_meta_private(ep_fm)
+        )
+        if ep_private:
+            _register_priv_epic_dir(ep_res)
+        work_dir = ep_res / "_eos" / "work"
+        if not work_dir.is_dir():
+            continue
+        try:
+            card_files = sorted(work_dir.glob("*.md"))
+        except OSError:
+            card_files = []
+        for cf in card_files:
+            if not cf.is_file() or cf.is_symlink():
+                continue
+            cid = cf.stem
+            uid = f"{ep_res.name}/{cid}"
+            cfm, _ = _eos_priv._split_card_front_matter(cf)
+            c_private = ep_private or _eos_priv.card_matches_private_policy(
+                card_meta=cfm,
+                policy=policy,
+                repo_root=root,
+            )
+            if c_private:
+                priv_card_uids.add(uid)
+                priv_card_ids.add(cid)
+                rel_cf = _rel_display(cf, root)
+                if rel_cf:
+                    priv_rel_paths.add(rel_cf)
+            else:
+                pub_card_ids.add(cid)
+
+    unique_priv_cids = priv_card_ids - pub_card_ids
+    token_alts = sorted(
+        {t for t in (priv_epic_names | priv_card_uids | unique_priv_cids) if t},
+        key=len,
+        reverse=True,
+    )
+    token_re = (
+        re.compile(r"(?<![A-Za-z0-9_/-])(?:" + "|".join(re.escape(t) for t in token_alts) + r")(?![A-Za-z0-9_/-])")
+        if token_alts
+        else None
+    )
+    return {
+        "priv_epic_names": priv_epic_names,
+        "priv_card_uids": priv_card_uids,
+        "priv_card_ids": priv_card_ids,
+        "unique_priv_cids": unique_priv_cids,
+        "priv_rel_paths": priv_rel_paths,
+        "token_re": token_re,
+    }
+
+
+def _path_matches_private_scope(raw_path: Any, scope: dict[str, Any]) -> bool:
+    p_str = str(raw_path or "").strip().replace("\\", "/")
+    if not p_str:
+        return False
+    p_norm = p_str.lstrip("./").rstrip("/")
+    for rel_p in scope.get("priv_rel_paths") or ():
+        rel_norm = str(rel_p).strip().replace("\\", "/").lstrip("./").rstrip("/")
+        if rel_norm and (p_norm == rel_norm or p_norm.startswith(rel_norm + "/")):
+            return True
+    parts = {seg for seg in p_norm.split("/") if seg}
+    if parts & (scope.get("priv_epic_names") or set()):
+        return True
+    tok_re = scope.get("token_re")
+    if tok_re is not None and tok_re.search(p_str):
+        return True
+    return False
+
+
+def is_board_record_private(row: Any, scope: dict[str, Any]) -> bool:
+    """Return True if a board presence/message/reservation/archive record touches private scope."""
+    if not isinstance(row, dict):
+        return False
+    priv_epics: set[str] = scope.get("priv_epic_names") or set()
+    priv_uids: set[str] = scope.get("priv_card_uids") or set()
+    priv_cids: set[str] = scope.get("priv_card_ids") or set()
+    tok_re = scope.get("token_re")
+
+    epic_vals = [
+        str(row.get(k) or "").strip()
+        for k in ("epic", "from_epic", "to_epic", "epic_id")
+    ]
+    non_empty_epics = [ev for ev in epic_vals if ev]
+    if any(ev in priv_epics for ev in non_empty_epics):
+        return True
+
+    for ck in ("card", "last_card", "card_id"):
+        cv = str(row.get(ck) or "").strip()
+        if not cv:
+            continue
+        if cv in priv_uids:
+            return True
+        if "/" in cv:
+            c_ep, _ = cv.split("/", 1)
+            if c_ep in priv_epics:
+                return True
+        elif non_empty_epics:
+            if any(f"{ev}/{cv}" in priv_uids for ev in non_empty_epics):
+                return True
+        elif cv in priv_cids:
+            return True
+
+    for pk in ("owns_paths", "paths"):
+        pval = row.get(pk)
+        if isinstance(pval, (list, tuple)):
+            if any(_path_matches_private_scope(p, scope) for p in pval):
+                return True
+        elif isinstance(pval, str) and _path_matches_private_scope(pval, scope):
+            return True
+    for spk in ("path", "resource", "file", "key"):
+        if _path_matches_private_scope(row.get(spk), scope):
+            return True
+
+    for tk in ("message", "note", "reason", "summary", "title"):
+        tv = str(row.get(tk) or "")
+        if not tv:
+            continue
+        if tok_re is not None and tok_re.search(tv):
+            return True
+        for rel_p in scope.get("priv_rel_paths") or ():
+            if rel_p and rel_p in tv:
+                return True
+    return False
+
+
+def filter_board_records_for_private(
+    repo_root: Path | str,
+    records: list[dict[str, Any]],
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    scope: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Filter a list of board messages, search hits, or archive metadata dicts for ``exclude_private``."""
+    eff_scope = scope if scope is not None else collect_private_board_scope(
+        repo_root,
+        config_path=config_path,
+        extra_streams_path=extra_streams_path,
+    )
+    return [r for r in records if not is_board_record_private(r, eff_scope)]
+
+
+def redact_board_snapshot_for_private(
+    repo_root: Path | str,
+    board_snap: dict[str, Any],
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+) -> dict[str, Any]:
+    """Redact private epic and private card activity from a board snapshot."""
+    if not isinstance(board_snap, dict):
+        return board_snap
+    scope = collect_private_board_scope(
+        repo_root,
+        config_path=config_path,
+        extra_streams_path=extra_streams_path,
+    )
+    redacted = dict(board_snap)
+    for bkey in ("presence", "recently_completed", "reservations", "human_attention_items"):
+        rows_b = redacted.get(bkey)
+        if isinstance(rows_b, list):
+            redacted[bkey] = [
+                row for row in rows_b
+                if not is_board_record_private(row, scope)
+            ]
+    if isinstance(redacted.get("presence"), list):
+        redacted["active_count"] = sum(
+            1 for row in redacted["presence"]
+            if isinstance(row, dict) and row.get("status") == "active"
+        )
+    msgs_b = redacted.get("messages")
+    if isinstance(msgs_b, list):
+        kept_msgs = [row for row in msgs_b if not is_board_record_private(row, scope)]
+        removed_msgs = len(msgs_b) - len(kept_msgs)
+        redacted["messages"] = kept_msgs
+        if removed_msgs > 0 and isinstance(redacted.get("total_messages"), int):
+            redacted["total_messages"] = max(len(kept_msgs), redacted["total_messages"] - removed_msgs)
+    arcs_b = redacted.get("archives")
+    if isinstance(arcs_b, list):
+        kept_arcs: list[Any] = []
+        removed_arc_msgs = 0
+        for row in arcs_b:
+            if is_board_record_private(row, scope):
+                if isinstance(row, dict):
+                    removed_arc_msgs += int(row.get("count") or 0)
+                continue
+            kept_arcs.append(row)
+        redacted["archives"] = kept_arcs
+        if removed_arc_msgs > 0 and isinstance(redacted.get("archived_messages_count"), int):
+            redacted["archived_messages_count"] = max(0, redacted["archived_messages_count"] - removed_arc_msgs)
+    return redacted
+
+
 def _repo_rel_evidence_candidate(epic_obj: Any, repo_root: Path | None, candidate: str) -> str | None:
     if repo_root is None:
         return None
@@ -1103,17 +1444,8 @@ def _check_card_evidence(
 
     for ref in card.lst("evidence"):
         raw = ref.strip()
-        if not raw or raw.startswith(("http://", "https://")):
-            continue
-        # Strip inline annotations like "path/to/file.md (pass)" or "path#anchor"
-        token = raw.split(" ", 1)[0].split("#", 1)[0].strip("`[]()")
-        if _EVIDENCE_LABEL_RE.match(token):
-            prefix, rest = token.split(":", 1)
-            if prefix.lower() in ("commit", "pr", "issue", "url"):
-                continue
-            token = rest.strip()
-        candidate = token
-        if not candidate or ("/" not in candidate and not candidate.endswith((".md", ".json", ".py", ".txt", ".html", ".csv", ".yaml", ".yml", ".log"))):
+        candidate = _evidence_candidate_token(raw)
+        if candidate is None:
             continue
         is_verify_log = bool(_VERIFY_RECEIPT_NAME_RE.match(Path(candidate).name))
         if is_verify_log:
@@ -1403,8 +1735,10 @@ def collect_repo_snapshot(
         extra_streams_path=extra_streams_path,
     )
     import eos_security as _eos_security
+    import eos_privacy as _eos_priv
 
     repo_full_cfg = eos_config.load_repo_config(config_path, repo_root=root)
+    privacy_policy = _eos_priv.load_privacy_policy(root)
     team_cfg = eos_config.load_team_config(repo_full_cfg)
     local_identity = eos_config.resolve_local_identity(root, repo_full_cfg)
     local_handle = str(local_identity.get("handle") or "").strip()
@@ -1498,6 +1832,7 @@ def collect_repo_snapshot(
             {
                 "local_handle": local_handle,
                 "team": repo_full_cfg.get("team") if isinstance(repo_full_cfg, dict) else None,
+                "privacy_policy": privacy_policy,
             },
             sort_keys=True,
             default=str,
@@ -1588,6 +1923,14 @@ def collect_repo_snapshot(
             epic_title = str(epic_meta.get("title") or t_fallback or ep.name)
             epic_scope = str(epic_meta.get("scope") or exc_txt or "")
 
+        eff_is_private = (
+            bool(is_private)
+            or _is_epic_meta_private(epic_meta)
+            or _eos_priv.is_epic_in_private_stream(root, resolved)
+        )
+        if exclude_private and eff_is_private:
+            return 0
+
         cards, card_errs, card_extras = _load_cards_cached(ep, epic_mod)
         for err in card_errs:
             parse_errors.append(f"{ep.name}: {err}")
@@ -1598,7 +1941,9 @@ def collect_repo_snapshot(
             excluded_private_cids = {
                 cid
                 for cid, c in valid_cards.items()
-                if bool(is_private) or str(c.opt("visibility") or "").strip().lower() == "private"
+                if bool(eff_is_private) or _card_matches_private_policy(
+                    c, privacy_policy, root, eos_priv_mod=_eos_priv
+                )
             }
             if excluded_private_cids:
                 valid_cards = {
@@ -1607,7 +1952,9 @@ def collect_repo_snapshot(
         for cid, c in cards.items():
             if c.error:
                 if exclude_private and (
-                    bool(is_private) or str(c.opt("visibility") or "").strip().lower() == "private"
+                    bool(eff_is_private) or _card_matches_private_policy(
+                        c, privacy_policy, root, eos_priv_mod=_eos_priv
+                    )
                 ):
                     continue
                 parse_errors.append(f"{ep.name}/{cid}: {c.error}")
@@ -1646,7 +1993,7 @@ def collect_repo_snapshot(
                     "summary": f"Last checkpoint: {last_cp}",
                     "status": "checkpoint",
                     "rel_path": _rel_display(ep.eos / "STATE.md", root),
-                    "private": is_private,
+                    "private": eff_is_private,
                 })
 
         # Audit claims (if _eos/audit registry exists)
@@ -1684,7 +2031,7 @@ def collect_repo_snapshot(
                         "rel_path": _rel_display(audit_dir, root),
                         "stale": c_stale,
                         "summary": str(claim.get("summary") or ""),
-                        "private": is_private,
+                        "private": eff_is_private,
                     })
                     kg_edges.append({"from": claim_node_id, "to": f"epic/{ep.name}", "rel": "belongs_to"})
                     for owner_cid in claim.get("owners") or []:
@@ -1742,7 +2089,7 @@ def collect_repo_snapshot(
             "updated_at": epic_updated_at,
             "stale": epic_stale_claims > 0,
             "summary": epic_scope,
-            "private": is_private,
+            "private": eff_is_private,
         })
 
         all_epic_specs = ([master_doc] if master_doc else []) + specs
@@ -1760,7 +2107,7 @@ def collect_repo_snapshot(
                 "rel_path": sp["rel_path"],
                 "stale": False,
                 "summary": sp.get("excerpt", ""),
-                "private": is_private,
+                "private": eff_is_private,
             })
             kg_edges.append({"from": sp_node_id, "to": epic_node_id, "rel": "spec_of"})
 
@@ -1771,7 +2118,9 @@ def collect_repo_snapshot(
         for cid, card in valid_cards.items():
             uid = f"{ep.name}/{cid}"
             card_visibility = str(card.opt("visibility") or "").strip().lower()
-            item_private = bool(is_private) or (card_visibility == "private")
+            item_private = bool(eff_is_private) or _card_matches_private_policy(
+                card, privacy_policy, root, eos_priv_mod=_eos_priv
+            )
             is_claimed = bool(epic_mod.is_card_claimed(card))
             claimer = epic_mod.claimed_by(card) or ""
             prio = epic_mod.card_priority(card)
@@ -2113,7 +2462,7 @@ def collect_repo_snapshot(
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
-                "private": is_private,
+                "private": eff_is_private,
                 "rel_path": ib_rel,
             })
             if ib_ts_utc:
@@ -2133,7 +2482,7 @@ def collect_repo_snapshot(
                     "summary": str(ib.get("message") or ""),
                     "status": str(ib.get("status") or "pending"),
                     "rel_path": ib_rel,
-                    "private": is_private,
+                    "private": eff_is_private,
                 })
 
         dec_path = ep.eos / "DECISIONS.md"
@@ -2157,7 +2506,7 @@ def collect_repo_snapshot(
                 "epic_num": epic_num_val,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
-                "private": is_private,
+                "private": eff_is_private,
                 "title": clean_dec_title,
                 "by": d_by,
                 "date": d_date,
@@ -2191,7 +2540,7 @@ def collect_repo_snapshot(
                     "summary": clean_summary,
                     "status": dec.fields.get("status", "active"),
                     "rel_path": _rel_display(dec_path, root),
-                    "private": is_private,
+                    "private": eff_is_private,
                 })
             d_node = f"decision/{d_uid}"
             _add_kg_node({
@@ -2207,7 +2556,7 @@ def collect_repo_snapshot(
                 "updated_at": d_sort_date,
                 "stale": False,
                 "summary": _strip_md_inline(summary)[:260],
-                "private": is_private,
+                "private": eff_is_private,
             })
             kg_edges.append({"from": d_node, "to": epic_node_id, "rel": "decision_of"})
             for sup in supersedes:
@@ -2237,7 +2586,7 @@ def collect_repo_snapshot(
             "stream_id": stream_id,
             "stream_title": stream_title,
             "category": category,
-            "private": is_private,
+            "private": eff_is_private,
             "path": str(resolved),
             "rel_path": _rel_display(resolved, root),
             "last_checkpoint": last_cp,
@@ -2255,12 +2604,22 @@ def collect_repo_snapshot(
             ev_paths_seen: set[str] = set()
             for c in valid_cards.values():
                 for ev_ref in c.lst("evidence"):
-                    raw_ev = str(ev_ref).split("@", 1)[0].strip()
-                    if raw_ev:
-                        if Path(raw_ev).is_absolute():
-                            ev_paths_seen.add(raw_ev)
+                    cand_tok = _evidence_candidate_token(ev_ref)
+                    if not cand_tok:
+                        continue
+                    cands_for_ref = [cand_tok]
+                    if "@" in cand_tok:
+                        cands_for_ref.append(cand_tok.split("@", 1)[0].strip())
+                    for raw_ev in cands_for_ref:
+                        if not raw_ev:
+                            continue
+                        cand_p = Path(raw_ev).expanduser()
+                        if cand_p.is_absolute():
+                            ev_paths_seen.add(str(cand_p))
                         else:
                             ev_paths_seen.add(str(resolved / raw_ev))
+                            ev_paths_seen.add(str(resolved / "specs" / raw_ev))
+                            ev_paths_seen.add(str(resolved / "evidence" / raw_ev))
                             ev_paths_seen.add(str(root / raw_ev))
             ev_sigs_tuple = tuple((p, _stat_sig(Path(p))) for p in sorted(ev_paths_seen))
             new_kg_nodes = [(k, kg_nodes[k]) for k in kg_nodes if k not in kg_keys_before]
@@ -2472,7 +2831,11 @@ def collect_repo_snapshot(
                     text, _ = _safe_read_text(md_file)
                     fm, body = _split_front_matter(text)
                     note_vis = str(fm.get("visibility") or "").strip().lower()
-                    note_private = bool(is_private) or (note_vis == "private")
+                    note_private = bool(is_private) or _eos_priv.card_matches_private_policy(
+                        card_meta=fm,
+                        policy=privacy_policy,
+                        repo_root=root,
+                    )
                     if exclude_private and note_private:
                         continue
                     doc_title, headings, excerpt = _extract_title_and_headings(body, md_file.stem)
@@ -2884,48 +3247,12 @@ def collect_repo_snapshot(
         board_seed = (cfg.get("board") or {}).get("seed_file")
         board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
         if exclude_private and isinstance(board_snap, dict):
-            import eos_privacy as _eos_priv
-
-            priv_epic_names: set[str] = set()
-            all_cfg_streams = list(_eos_priv._load_all_configured_streams(root))
-            if extra_streams_path is not None:
-                extra_p = Path(extra_streams_path)
-                if extra_p.is_file() and not extra_p.is_symlink():
-                    extra_doc = _eos_priv._load_yaml_mapping(extra_p, label=extra_p.name)
-                    for raw_st in extra_doc.get("streams") or []:
-                        if isinstance(raw_st, dict):
-                            item = dict(raw_st)
-                            item.setdefault("private", True)
-                            all_cfg_streams.append(item)
-            for s_def in all_cfg_streams:
-                if not bool(s_def.get("private")):
-                    continue
-                for rel_s in _eos_priv._stream_paths(s_def, root):
-                    sp = (root / rel_s).resolve()
-                    if not sp.is_relative_to(root.resolve()) or sp.is_symlink():
-                        continue
-                    if (sp / "_eos" / "EPIC.md").is_file():
-                        priv_epic_names.add(sp.name)
-                    elif sp.is_dir():
-                        try:
-                            for child in sp.iterdir():
-                                if child.is_dir() and not child.is_symlink() and (child / "_eos" / "EPIC.md").is_file():
-                                    priv_epic_names.add(child.name)
-                        except OSError:
-                            pass
-            if priv_epic_names:
-                for bkey in ("presence", "recently_completed", "reservations"):
-                    rows_b = board_snap.get(bkey)
-                    if isinstance(rows_b, list):
-                        board_snap[bkey] = [
-                            row for row in rows_b
-                            if not (isinstance(row, dict) and str(row.get("epic") or "") in priv_epic_names)
-                        ]
-                if isinstance(board_snap.get("presence"), list):
-                    board_snap["active_count"] = sum(
-                        1 for row in board_snap["presence"]
-                        if isinstance(row, dict) and row.get("status") == "active"
-                    )
+            board_snap = redact_board_snapshot_for_private(
+                root,
+                board_snap,
+                config_path=config_path,
+                extra_streams_path=extra_streams_path,
+            )
     except Exception:  # noqa: BLE001
         board_snap = {
             "active_count": 0,
@@ -3210,8 +3537,10 @@ def scan_repo_stale_evidence(
     """
     if epic_mod is None:
         import epic as epic_mod
+    import eos_privacy as _eos_priv
 
     root = Path(repo_root).expanduser().resolve()
+    privacy_policy = _eos_priv.load_privacy_policy(root)
     _cfg, configured_streams = _resolve_configured_streams(
         root,
         config_path=config_path,
@@ -3280,6 +3609,11 @@ def scan_repo_stale_evidence(
     missing_rel_candidates: list[str] = []
 
     for stream_id, ep_dir in epic_targets:
+        if exclude_private:
+            ep_md = ep_dir / "_eos" / "EPIC.md"
+            ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
+            if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
+                continue
         try:
             ep = epic_mod.load_epic(ep_dir)
         except Exception:
@@ -3315,7 +3649,9 @@ def scan_repo_stale_evidence(
                 pass
 
         for cid, card in valid_cards.items():
-            if exclude_private and str(card.opt("visibility") or "").strip().lower() == "private":
+            if exclude_private and _card_matches_private_policy(
+                card, privacy_policy, root, eos_priv_mod=_eos_priv
+            ):
                 continue
             if not card.lst("evidence"):
                 continue
@@ -3417,6 +3753,11 @@ def scan_repo_stale_evidence(
     if require_git_head_fresh and hasattr(epic_mod, "check_receipt_head_drift"):
         by_uid = {item["uid"]: item for item in stale_evidence_out if isinstance(item, dict) and item.get("uid")}
         for stream_id, ep_dir in epic_targets:
+            if exclude_private:
+                ep_md = ep_dir / "_eos" / "EPIC.md"
+                ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
+                if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
+                    continue
             try:
                 ep = epic_mod.load_epic(ep_dir)
                 cards, _ = epic_mod.load_cards(ep)
@@ -3425,7 +3766,9 @@ def scan_repo_stale_evidence(
             for cid, card in cards.items():
                 if card.error or card.status != "done":
                     continue
-                if exclude_private and str(card.opt("visibility") or "").strip().lower() == "private":
+                if exclude_private and _card_matches_private_policy(
+                    card, privacy_policy, root, eos_priv_mod=_eos_priv
+                ):
                     continue
                 if not card.lst("evidence"):
                     continue

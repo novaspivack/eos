@@ -100,18 +100,21 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "input_per_1m": 3.0,
             "output_per_1m": 15.0,
             "cache_read_per_1m": 0.30,
+            "cache_write_per_1m": 3.75,
             "billing_mode": "api",
         },
         "claude-opus-4-5": {
             "input_per_1m": 15.0,
             "output_per_1m": 75.0,
             "cache_read_per_1m": 1.50,
+            "cache_write_per_1m": 18.75,
             "billing_mode": "api",
         },
         "claude-haiku-4-5": {
             "input_per_1m": 0.80,
             "output_per_1m": 4.0,
             "cache_read_per_1m": 0.08,
+            "cache_write_per_1m": 1.00,
             "billing_mode": "api",
         },
         "gpt-5": {
@@ -387,17 +390,26 @@ def _normalize_pricing_model_entry(raw: Any, *, origin: str) -> dict[str, Any]:
     cache_rate = _nonneg_float(
         raw.get("cache_read_per_1m") if "cache_read_per_1m" in raw else raw.get("price_per_1m_cache_read")
     )
+    has_cache_write = "cache_write_per_1m" in raw or "price_per_1m_cache_write" in raw
+    cache_write_rate: float | None = None
+    if has_cache_write:
+        raw_cw = raw.get("cache_write_per_1m") if "cache_write_per_1m" in raw else raw.get("price_per_1m_cache_write")
+        if raw_cw is not None:
+            cache_write_rate = 0.0 if mode in ("subscription", "local") else _nonneg_float(raw_cw)
     if mode in ("subscription", "local"):
         in_rate = 0.0
         out_rate = 0.0
         cache_rate = 0.0
-    return {
+    out_entry: dict[str, Any] = {
         "input_per_1m": in_rate,
         "output_per_1m": out_rate,
         "cache_read_per_1m": cache_rate,
         "billing_mode": mode,
         "_origin": origin,
     }
+    if cache_write_rate is not None:
+        out_entry["cache_write_per_1m"] = cache_write_rate
+    return out_entry
 
 
 def _read_pricing_file(path: Path) -> dict[str, Any] | None:
@@ -567,6 +579,7 @@ def estimate_event_cost(
     input_tokens: int = 0,
     output_tokens: int = 0,
     cache_read_tokens: int = 0,
+    cache_creation_tokens: int = 0,
     total_tokens: int = 0,
     acus: float = 0.0,
     pricing_table: dict[str, Any] | None = None,
@@ -615,14 +628,23 @@ def estimate_event_cost(
         in_tok = _nonneg_int(input_tokens)
         out_tok = _nonneg_int(output_tokens)
         cache_tok = _nonneg_int(cache_read_tokens)
+        cache_write_tok = _nonneg_int(cache_creation_tokens)
         tot_tok = _nonneg_int(total_tokens)
-        if in_tok == 0 and out_tok == 0 and cache_tok == 0 and tot_tok > 0:
+        if in_tok == 0 and out_tok == 0 and cache_tok == 0 and cache_write_tok == 0 and tot_tok > 0:
             in_tok = tot_tok
+        in_rate = _nonneg_float(entry.get("input_per_1m"))
+        if "cache_write_per_1m" in entry and entry.get("cache_write_per_1m") is not None:
+            cache_write_rate = _nonneg_float(entry.get("cache_write_per_1m"))
+        elif "claude" in matched_key.lower() or clean_tool == "claude":
+            cache_write_rate = in_rate * 1.25
+        else:
+            cache_write_rate = in_rate
         cost_usd = round(
             (
-                in_tok * _nonneg_float(entry.get("input_per_1m"))
+                in_tok * in_rate
                 + out_tok * _nonneg_float(entry.get("output_per_1m"))
                 + cache_tok * _nonneg_float(entry.get("cache_read_per_1m"))
+                + cache_write_tok * cache_write_rate
             )
             / 1_000_000.0,
             6,

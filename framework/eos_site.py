@@ -2858,6 +2858,13 @@ class _RepoContext:
 
     def collect_enriched_board(self) -> dict[str, Any]:
         payload = eos_board.collect_board_snapshot(self.repo_root, seed_file=self.board_seed_file)
+        if self.exclude_private:
+            payload = streams.redact_board_snapshot_for_private(
+                self.repo_root,
+                payload,
+                config_path=self.config_path,
+                extra_streams_path=self.extra_streams_path,
+            )
         return self.enrich_board_payload(payload)
 
     def get_snapshot_entry(self, *, force: bool = False, lite: bool = True) -> dict[str, Any]:
@@ -3284,29 +3291,30 @@ def create_live_server(
         blueprints_out = eos_blueprints.list_blueprints(repo_root=ctx.repo_root)
         return {"ok": True, "templates": templates_out, "blueprints": blueprints_out}
 
-    def _card_access_forbidden_reason(
+    def _is_path_in_private_scope(
         target_ctx: _RepoContext,
-        epic_id: str,
-        card_id: str,
-    ) -> str | None:
-        if not target_ctx.exclude_private:
-            return None
+        resolved_doc: Path,
+    ) -> bool:
+        """Fail-closed check whether ``resolved_doc`` falls under any private stream, epic, or card."""
         try:
-            ep_obj = eos_control._resolve_epic_including_private(
-                target_ctx.repo_root, epic_id, epic_mod
-            )
-            ep_res = ep_obj.root.resolve()
-            if eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep_res) or eos_control._is_private_epic_dir(target_ctx.repo_root, ep_res):
-                return "Access to private stream card refused."
+            res_doc = resolved_doc.resolve()
+        except OSError:
+            return True
+        try:
+            policy = eos_privacy.load_privacy_policy(target_ctx.repo_root)
+            if eos_privacy._is_under_private_storage(res_doc, target_ctx.repo_root, policy):
+                return True
             scfg = eos_config.load_streams_config(
                 base_config_path=target_ctx.config_path,
                 extra_config_path=target_ctx.extra_streams_path,
                 repo_root=target_ctx.repo_root,
             )
-            all_priv_streams = list(scfg.get("streams") or []) + list(
-                eos_privacy.list_private_streams(target_ctx.repo_root)
+            all_streams = (
+                list(scfg.get("streams") or [])
+                + list(eos_privacy._load_all_configured_streams(target_ctx.repo_root))
+                + list(eos_privacy.list_private_streams(target_ctx.repo_root))
             )
-            for st_entry in all_priv_streams:
+            for st_entry in all_streams:
                 if not isinstance(st_entry, dict) or not st_entry.get("private"):
                     continue
                 cand_paths: list[str] = []
@@ -3326,15 +3334,77 @@ def create_live_server(
                     try:
                         priv_res = priv_p.resolve()
                     except OSError:
-                        continue
-                    if ep_res == priv_res or ep_res.is_relative_to(priv_res):
-                        return "Access to private stream card refused."
-            if "/" not in card_id and "\\" not in card_id and ".." not in card_id:
-                card_file = (ep_obj.work / f"{card_id}.md").resolve()
-                if card_file.is_relative_to(ep_obj.work.resolve()) and _is_private_visibility_card_file(card_file):
-                    return "Access to private card refused."
+                        return True
+                    if res_doc == priv_res or res_doc.is_relative_to(priv_res):
+                        return True
+
+            # Check nearest owning epic directory up to repo_root
+            repo_res = target_ctx.repo_root.resolve()
+            cur = res_doc if res_doc.is_dir() else res_doc.parent
+            while cur.is_relative_to(repo_res):
+                epic_md = cur / "_eos" / "EPIC.md"
+                if epic_md.is_file():
+                    if (
+                        eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, cur)
+                        or eos_control._is_private_epic_dir(target_ctx.repo_root, cur)
+                    ):
+                        return True
+                    ep_fm, _ = eos_privacy._split_card_front_matter(epic_md)
+                    if streams._is_epic_meta_private(ep_fm):
+                        return True
+                    break
+                if cur == repo_res:
+                    break
+                cur = cur.parent
+
+            if res_doc.is_file() and res_doc.suffix.lower() == ".md":
+                if _is_private_visibility_card_file(res_doc):
+                    return True
+                fm, _ = eos_privacy._split_card_front_matter(res_doc)
+                if streams._is_epic_meta_private(fm) or eos_privacy.card_matches_private_policy(
+                    card_meta=fm,
+                    policy=policy,
+                    repo_root=target_ctx.repo_root,
+                ):
+                    return True
+        except Exception:  # noqa: BLE001 — fail closed on privacy config/parse errors
+            return True
+        return False
+
+    def _card_access_forbidden_reason(
+        target_ctx: _RepoContext,
+        epic_id: str,
+        card_id: str,
+    ) -> str | None:
+        if not target_ctx.exclude_private:
+            return None
+        ep_obj = None
+        try:
+            snap_hint = target_ctx.get_snapshot(force=False, lite=True)
+            ep_obj = eos_control._resolve_epic_including_private(
+                target_ctx.repo_root, epic_id, epic_mod, snapshot=snap_hint
+            )
         except eos_control.ControlError:
-            pass
+            try:
+                all_streams = eos_privacy._load_all_configured_streams(target_ctx.repo_root)
+                policy = eos_privacy.load_privacy_policy(target_ctx.repo_root)
+                for cand_ep in eos_privacy._discover_epic_dirs_for_privacy(
+                    target_ctx.repo_root, all_streams, policy
+                ):
+                    if cand_ep.name == str(epic_id or "").strip():
+                        ep_obj = epic_mod.load_epic(cand_ep)
+                        break
+            except Exception:  # noqa: BLE001
+                ep_obj = None
+        if ep_obj is None:
+            return None
+        ep_res = ep_obj.root.resolve()
+        if _is_path_in_private_scope(target_ctx, ep_res):
+            return "Access to private stream card refused."
+        if card_id and "/" not in card_id and "\\" not in card_id and ".." not in card_id:
+            card_file = (ep_obj.work / f"{card_id}.md").resolve()
+            if card_file.is_relative_to(ep_obj.work.resolve()) and _is_path_in_private_scope(target_ctx, card_file):
+                return "Access to private card refused."
         return None
 
     def _collect_worktree_bindings(
@@ -3634,11 +3704,16 @@ def create_live_server(
 
             head_sha = str(wt.get("head_sha") or "")
             raw_branch = str(wt.get("branch") or "")
+            try:
+                wt_path_norm = str(Path(wt_path).expanduser().resolve()) if wt_path else ""
+            except OSError:
+                wt_path_norm = wt_path
             raw_skip_reason = "" if gc_ok else skip_reasons.get(wt_path, "")
             is_private_wt = bool(
                 target_ctx.exclude_private
                 and (
                     wt_path in bindings["private_wt_paths"]
+                    or (wt_path_norm and wt_path_norm in bindings["private_wt_paths"])
                     or (raw_branch and raw_branch in bindings["private_branches"])
                     or any(
                         priv_cid and (priv_cid in raw_branch or priv_cid in display_path)
@@ -4048,6 +4123,15 @@ def create_live_server(
                 ctx = primary_ctx
                 route_path = parsed.path
                 repo_scoped = False
+                if route_path.startswith("/api/"):
+                    req_repo = (qs.get("repo") or [""])[0].strip()
+                    if req_repo:
+                        found_ctx = repo_registry.get(req_repo)
+                        if found_ctx is None:
+                            self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                            return
+                        ctx = found_ctx
+                        repo_scoped = True
 
             self._dispatch_repo_get(
                 ctx,
@@ -4258,47 +4342,13 @@ def create_live_server(
                         head_only=head_only,
                     )
                     return
-                if ctx.exclude_private:
-                    try:
-                        scfg = eos_config.load_streams_config(
-                            base_config_path=ctx.config_path,
-                            extra_config_path=ctx.extra_streams_path,
-                            repo_root=ctx.repo_root,
-                        )
-                        for st_entry in scfg.get("streams") or []:
-                            if not isinstance(st_entry, dict) or not st_entry.get("private"):
-                                continue
-                            raw_paths: list[str] = []
-                            single_sp = str(st_entry.get("path") or "").strip()
-                            if single_sp:
-                                raw_paths.append(single_sp)
-                            multi_sp = st_entry.get("paths")
-                            if isinstance(multi_sp, list):
-                                raw_paths.extend(str(x).strip() for x in multi_sp if str(x or "").strip())
-                            for raw_sp in raw_paths:
-                                priv_p = Path(raw_sp).expanduser()
-                                if not priv_p.is_absolute():
-                                    priv_p = ctx.repo_root / priv_p
-                                try:
-                                    priv_res = priv_p.resolve()
-                                except OSError:
-                                    continue
-                                if resolved_doc == priv_res or resolved_doc.is_relative_to(priv_res):
-                                    self._send_json(
-                                        403,
-                                        {"error": "forbidden_path", "message": "Access to private stream document refused."},
-                                        head_only=head_only,
-                                    )
-                                    return
-                    except Exception:
-                        pass
-                    if _is_private_visibility_card_file(resolved_doc):
-                        self._send_json(
-                            403,
-                            {"error": "forbidden_path", "message": "Access to private card document refused."},
-                            head_only=head_only,
-                        )
-                        return
+                if ctx.exclude_private and _is_path_in_private_scope(ctx, resolved_doc):
+                    self._send_json(
+                        403,
+                        {"error": "forbidden_path", "message": "Access to private stream or card document refused."},
+                        head_only=head_only,
+                    )
+                    return
                 if not resolved_doc.is_file():
                     self._send_json(404, {"error": "doc_not_found", "message": "Document file not found."}, head_only=head_only)
                     return
@@ -4373,22 +4423,38 @@ def create_live_server(
                 except ValueError:
                     lim = 40
                 try:
+                    search_lim = min(200, lim * 4) if ctx.exclude_private else lim
                     hits = eos_board.search_messages(
                         ctx.repo_root,
                         q,
                         include_archive=inc_arc,
                         kind=kind_f,
-                        limit=lim,
+                        limit=search_lim,
                     )
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_board_search", "message": str(exc)}, head_only=head_only)
                     return
+                if ctx.exclude_private:
+                    hits = streams.filter_board_records_for_private(
+                        ctx.repo_root,
+                        hits,
+                        config_path=ctx.config_path,
+                        extra_streams_path=ctx.extra_streams_path,
+                    )[:lim]
                 self._send_json(200, {"query": q, "include_archive": inc_arc, "count": len(hits), "hits": hits}, head_only=head_only)
                 return
             if route_path == "/api/board/archive":
                 arc_id = (qs.get("id") or [""])[0].strip()
                 if not arc_id:
-                    self._send_json(200, {"archives": eos_board.list_archives(ctx.repo_root)}, head_only=head_only)
+                    archives = eos_board.list_archives(ctx.repo_root)
+                    if ctx.exclude_private:
+                        archives = streams.filter_board_records_for_private(
+                            ctx.repo_root,
+                            archives,
+                            config_path=ctx.config_path,
+                            extra_streams_path=ctx.extra_streams_path,
+                        )
+                    self._send_json(200, {"archives": archives}, head_only=head_only)
                     return
                 try:
                     lim = max(1, min(int((qs.get("limit") or ["100"])[0]), 250))
@@ -4403,6 +4469,24 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(404, {"error": "archive_not_found", "message": str(exc)}, head_only=head_only)
                     return
+                if ctx.exclude_private and isinstance(data, dict):
+                    scope = streams.collect_private_board_scope(
+                        ctx.repo_root,
+                        config_path=ctx.config_path,
+                        extra_streams_path=ctx.extra_streams_path,
+                    )
+                    if streams.is_board_record_private(data.get("archive"), scope):
+                        self._send_json(403, {"error": "forbidden_path", "message": "Access to private archive refused."}, head_only=head_only)
+                        return
+                    raw_msgs = data.get("messages")
+                    if isinstance(raw_msgs, list):
+                        kept_msgs = [m for m in raw_msgs if not streams.is_board_record_private(m, scope)]
+                        removed_cnt = len(raw_msgs) - len(kept_msgs)
+                        if removed_cnt > 0:
+                            data = dict(data)
+                            data["messages"] = kept_msgs
+                            if isinstance(data.get("total"), int):
+                                data["total"] = max(len(kept_msgs), data["total"] - removed_cnt)
                 self._send_json(200, data, head_only=head_only)
                 return
             if route_path == "/api/board/applications":
@@ -4777,6 +4861,15 @@ def create_live_server(
             else:
                 ctx = primary_ctx
                 route_path = parsed.path
+                if route_path.startswith("/api/"):
+                    qs_post = urllib.parse.parse_qs(parsed.query)
+                    req_repo = (qs_post.get("repo") or [""])[0].strip()
+                    if req_repo:
+                        found_ctx = repo_registry.get(req_repo)
+                        if found_ctx is None:
+                            self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
+                            return
+                        ctx = found_ctx
 
             if route_path == "/api/check-updates":
                 if not ctx.writable:
@@ -5673,6 +5766,10 @@ def create_live_server(
                 _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle"))
                 epic_id = str(body.get("epic_id") or "").strip()
                 card_id = str(body.get("card_id") or "").strip()
+                priv_reason = _card_access_forbidden_reason(ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
                 reason = str(body.get("reason") or "Reclaimed from EOS Dashboard").strip()
                 force_flag = bool(body.get("force", False))
                 to_status = str(body.get("to_status") or "").strip() or None
@@ -5775,6 +5872,10 @@ def create_live_server(
                     "card_id": str(body.get("card_id") or "").strip(),
                     "by_handle": actor_handle,
                 }
+                priv_reason = _card_access_forbidden_reason(ctx, edit_kwargs["epic_id"], edit_kwargs["card_id"])
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
                 for key in ("title", "scope", "priority", "stage", "tags", "depends_on", "owns_paths", "hold", "hold_reason", "visibility"):
                     if key in body:
                         edit_kwargs[key] = body[key]
@@ -5798,13 +5899,19 @@ def create_live_server(
                 if body is None:
                     return
                 _, actor_handle = ctx.resolve_local_actor(body, keys=("author", "by", "by_handle"))
+                c_epic_id = str(body.get("epic_id") or "").strip()
+                c_card_id = str(body.get("card_id") or "").strip()
+                priv_reason = _card_access_forbidden_reason(ctx, c_epic_id, c_card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
                 _invoke_control_endpoint(
                     ctx,
                     self,
                     "add_card_comment",
                     {
-                        "epic_id": str(body.get("epic_id") or "").strip(),
-                        "card_id": str(body.get("card_id") or "").strip(),
+                        "epic_id": c_epic_id,
+                        "card_id": c_card_id,
                         "author": actor_handle,
                         "message": str(body.get("message") or ""),
                     },
@@ -5826,6 +5933,16 @@ def create_live_server(
                 ordered_card_ids = body.get("ordered_card_ids")
                 dragged_card_id = str(body.get("dragged_card_id") or "").strip() or None
                 expected_queue_rev = str(body.get("expected_queue_rev") or "").strip() or None
+                reorder_check_cids = [dragged_card_id] if dragged_card_id else []
+                if isinstance(ordered_card_ids, list):
+                    reorder_check_cids.extend(str(x).strip() for x in ordered_card_ids if str(x or "").strip())
+                if not reorder_check_cids:
+                    reorder_check_cids = [""]
+                for chk_cid in reorder_check_cids:
+                    priv_reason = _card_access_forbidden_reason(ctx, epic_id, chk_cid)
+                    if priv_reason:
+                        self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                        return
                 _invoke_control_endpoint(
                     ctx,
                     self,
@@ -5980,6 +6097,25 @@ def create_live_server(
                 if body is None:
                     return
                 action_payload = dict(body.get("payload")) if isinstance(body.get("payload"), dict) else {}
+                if ctx.exclude_private:
+                    act_epic = str(action_payload.get("epic_id") or action_payload.get("epic") or "").strip()
+                    if act_epic:
+                        act_cids: list[str] = []
+                        for k_cid in ("card_id", "card", "after_card_id", "dragged_card_id"):
+                            cv = str(action_payload.get(k_cid) or "").strip()
+                            if cv:
+                                act_cids.append(cv)
+                        if isinstance(action_payload.get("ordered_card_ids"), list):
+                            act_cids.extend(
+                                str(x).strip() for x in action_payload["ordered_card_ids"] if str(x or "").strip()
+                            )
+                        if not act_cids:
+                            act_cids = [""]
+                        for chk_cid in act_cids:
+                            priv_reason = _card_access_forbidden_reason(ctx, act_epic, chk_cid)
+                            if priv_reason:
+                                self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                                return
                 _, act_actor = ctx.resolve_local_actor(action_payload, keys=("by", "by_handle", "from_agent", "author", "created_by"))
                 if eos_config.is_multi_user_mode(eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)):
                     if "by" in action_payload or "by_handle" in action_payload:

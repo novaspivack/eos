@@ -1484,16 +1484,14 @@ def ingest_local_sessions(
                             warnings.append(amb_warn)
                             tool_stats["warnings"] += 1
 
-                    est_in_tokens = eos_finops._nonneg_int(ev.get("input_tokens")) + eos_finops._nonneg_int(
-                        ev.get("cache_creation_tokens")
-                    )
                     est = eos_finops.estimate_event_cost(
                         root,
                         model=str(ev.get("model") or ""),
                         tool=tool_name,
-                        input_tokens=est_in_tokens,
+                        input_tokens=eos_finops._nonneg_int(ev.get("input_tokens")),
                         output_tokens=eos_finops._nonneg_int(ev.get("output_tokens")),
                         cache_read_tokens=eos_finops._nonneg_int(ev.get("cache_read_tokens")),
+                        cache_creation_tokens=eos_finops._nonneg_int(ev.get("cache_creation_tokens")),
                         total_tokens=eos_finops._nonneg_int(ev.get("tokens")),
                         pricing_table=pricing_table,
                         now_epoch=ref_epoch,

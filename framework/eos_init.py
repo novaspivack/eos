@@ -1493,10 +1493,28 @@ def run_repo_init(
     }
 
 
-_GITHUB_REMOTE_RE = re.compile(
-    r"(?:^https?://github\.com/|^ssh://git@github\.com/|^git@github\.com:)"
-    r"([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$"
+_GITHUB_SCHEME_REMOTE_RE = re.compile(
+    r"^(?:https?|ssh|git)://(?:[^/@\s]+@)?github\.com(?::\d{1,5})?/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$",
+    re.IGNORECASE,
 )
+_GITHUB_SCP_REMOTE_RE = re.compile(
+    r"^git@github\.com:/?([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$",
+    re.IGNORECASE,
+)
+
+
+def _parse_github_owner_repo(raw_url: str) -> str | None:
+    """Extract ``owner/repo`` from a GitHub HTTPS, SSH, git://, or SCP remote URL without network imports."""
+    s = str(raw_url or "").strip()
+    if not s:
+        return None
+    m = _GITHUB_SCHEME_REMOTE_RE.match(s) or _GITHUB_SCP_REMOTE_RE.match(s)
+    if not m:
+        return None
+    owner, repo = m.group(1), m.group(2)
+    if not owner or not repo:
+        return None
+    return f"{owner}/{repo}"
 
 
 def build_verified_badge_snippet(repo_root: Path | str, *, workflow_file: str = "eos-pr-proof.yml") -> str:
@@ -1515,10 +1533,9 @@ def build_verified_badge_snippet(repo_root: Path | str, *, workflow_file: str = 
             check=False,
         )
         if proc.returncode == 0:
-            raw_url = proc.stdout.strip()
-            m = _GITHUB_REMOTE_RE.match(raw_url)
-            if m:
-                owner_repo = f"{m.group(1)}/{m.group(2)}"
+            parsed_repo = _parse_github_owner_repo(proc.stdout.strip())
+            if parsed_repo:
+                owner_repo = parsed_repo
     except (OSError, subprocess.SubprocessError):
         pass
     safe_wf = re.sub(r"[^A-Za-z0-9._-]+", "", str(workflow_file or "eos-pr-proof.yml")) or "eos-pr-proof.yml"

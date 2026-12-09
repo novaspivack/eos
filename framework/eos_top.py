@@ -127,9 +127,11 @@ MIN_POLL_INTERVAL_SECONDS = 0.25
 
 # ANSI / VT100 / C1 escape sequences
 _OSC_RE = re.compile(r"\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)")
-_C1_OSC_RE = re.compile(r"\x9d[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)")
+_C1_OSC_RE = re.compile(r"\x9d[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)")
 _ESC_DCS_PM_APC_SOS_RE = re.compile(r"\x1b[PX^_][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)")
-_C1_DCS_PM_APC_SOS_RE = re.compile(r"[\x90\x98\x9e\x9f][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)")
+_C1_DCS_PM_APC_SOS_RE = re.compile(
+    r"[\x90\x98\x9e\x9f][^\x07\x1b\x9c\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]*(?:\x07|\x1b\\|\x9c|$)"
+)
 _CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _C1_CSI_RE = re.compile(r"\x9b[0-?]*[ -/]*[@-~]")
 _OTHER_ESC_RE = re.compile(r"\x1b(?:[ -/]+[@-~]|[@-Z\\-_]|.)?")
@@ -367,6 +369,10 @@ def _compute_top_stat_signature(root: Path, epic_dirs: list[Path]) -> tuple[Any,
         local_dir / "owner_inbox.md",
         local_dir / "device_profile.json",
         root / "eos" / "eos_repo_config.yaml",
+        root / "framework" / "eos_repo_config.yaml",
+        root / "streams.yaml",
+        root / "eos" / "streams.yaml",
+        local_dir / "streams.yaml",
     )
     file_sigs = tuple((str(p), _stat_sig(p)) for p in watch_files)
     epic_sigs = tuple(
@@ -1820,8 +1826,9 @@ def _run_curses_loop(
                 _safe_addstr(stdscr, 0, 0, "Terminal too small (min 24x8)", curses_mod)
             elif diff_overlay_lines is not None:
                 visible = diff_overlay_lines[diff_scroll : diff_scroll + max(1, max_y)]
+                clip_w = max(1, max_x)
                 for r_idx, line in enumerate(visible):
-                    _safe_addstr(stdscr, r_idx, 0, line, curses_mod)
+                    _safe_addstr(stdscr, r_idx, 0, line[:clip_w], curses_mod)
             else:
                 rendered = render_plain_snapshot(
                     snap,
@@ -1957,11 +1964,39 @@ def _read_vt100_key_posix(timeout: float) -> str:
         except (OSError, ValueError):
             more = []
         if more:
-            seq = sys.stdin.read(2)
-            if seq == "[A":
-                return "UP"
-            if seq == "[B":
-                return "DOWN"
+            next_ch = sys.stdin.read(1)
+            if next_ch == "[":
+                csi_buf: list[str] = []
+                for _ in range(32):
+                    try:
+                        m2, _, _ = select.select([sys.stdin], [], [], 0.01)
+                    except (OSError, ValueError):
+                        break
+                    if not m2:
+                        break
+                    b = sys.stdin.read(1)
+                    if not b:
+                        break
+                    csi_buf.append(b)
+                    if 0x40 <= ord(b) <= 0x7E:  # CSI final byte [@-~]
+                        break
+                csi_seq = "".join(csi_buf)
+                if csi_seq == "A":
+                    return "UP"
+                if csi_seq == "B":
+                    return "DOWN"
+                return "ESC"
+            if next_ch == "O":
+                try:
+                    m2, _, _ = select.select([sys.stdin], [], [], 0.01)
+                except (OSError, ValueError):
+                    m2 = []
+                if m2:
+                    b = sys.stdin.read(1)
+                    if b == "A":
+                        return "UP"
+                    if b == "B":
+                        return "DOWN"
         return "ESC"
     return ch
 
@@ -2071,7 +2106,12 @@ def _run_vt100_loop(
 
             cols, rows = get_size()
             if diff_overlay_lines is not None:
-                body = "\n".join(diff_overlay_lines[diff_scroll : diff_scroll + max(1, rows)])
+                clip_w = max(1, cols)
+                visible_overlay = [
+                    ln[:clip_w] if len(ln) > clip_w else ln
+                    for ln in diff_overlay_lines[diff_scroll : diff_scroll + max(1, rows)]
+                ]
+                body = "\n".join(visible_overlay)
             else:
                 body = render_plain_snapshot(
                     snap,
