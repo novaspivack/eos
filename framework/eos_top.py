@@ -36,7 +36,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 try:
     import curses as _curses_mod
@@ -74,6 +74,8 @@ try:
     import eos_device
     import eos_diff
     import eos_finops
+    import eos_triggers
+    import eos_trust
     import eos_version
     import eos_worktree
     import streams
@@ -84,6 +86,8 @@ except ImportError:  # pragma: no cover - package-relative fallback
         eos_device,
         eos_diff,
         eos_finops,
+        eos_triggers,
+        eos_trust,
         eos_version,
         eos_worktree,
         streams,
@@ -954,6 +958,468 @@ def _build_snapshot_uncached(
     }
 
 
+def _extract_registry_paths(raw_obj: Any, base_dir: Path) -> list[Path]:
+    """Extract normalized directory Paths from ``repos.json`` or ``portfolio.yaml`` payloads."""
+    raw_items: list[Any] = []
+    if isinstance(raw_obj, list):
+        raw_items = raw_obj
+    elif isinstance(raw_obj, dict):
+        if isinstance(raw_obj.get("repos"), list):
+            raw_items = list(raw_obj["repos"])
+        elif isinstance(raw_obj.get("repos"), dict):
+            raw_items = list(raw_obj["repos"].values())
+        elif isinstance(raw_obj.get("portfolio"), list):
+            raw_items = list(raw_obj["portfolio"])
+        else:
+            for val in raw_obj.values():
+                if isinstance(val, (str, dict)):
+                    raw_items.append(val)
+
+    out: list[Path] = []
+    for item in raw_items:
+        raw_p: Any = None
+        if isinstance(item, str):
+            raw_p = item
+        elif isinstance(item, dict):
+            raw_p = item.get("path") or item.get("repo_root") or item.get("root")
+        if not isinstance(raw_p, str) or not raw_p.strip():
+            continue
+        cand = Path(raw_p.strip()).expanduser()
+        if not cand.is_absolute():
+            cand = base_dir / cand
+        try:
+            resolved = cand.resolve()
+        except OSError:
+            continue
+        if resolved.is_dir():
+            out.append(resolved)
+    return out
+
+
+def discover_portfolio_repos(
+    primary_repo: Path | str | None = None,
+    *,
+    repos: Sequence[Path | str] | None = None,
+    global_home: Path | None = None,
+) -> list[Path]:
+    """Discover registered portfolio repositories from ``--repos`` or ``~/.eos/`` registries."""
+    discovered: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add_path(p: Path) -> None:
+        if p not in seen and p.is_dir():
+            seen.add(p)
+            discovered.append(p)
+
+    if repos:
+        for raw_r in repos:
+            try:
+                resolved = Path(raw_r).expanduser().resolve()
+            except OSError:
+                continue
+            _add_path(resolved)
+        return discovered
+
+    eff_home = (
+        Path(global_home).expanduser().resolve() / ".eos"
+        if global_home is not None
+        else eos_trust.global_eos_home()
+    )
+    if eff_home.is_dir() and not eff_home.is_symlink():
+        repos_json = eff_home / "repos.json"
+        if repos_json.is_file() and not repos_json.is_symlink():
+            try:
+                loaded_json = json.loads(repos_json.read_text(encoding="utf-8"))
+                for p in _extract_registry_paths(loaded_json, eff_home):
+                    _add_path(p)
+            except Exception:  # noqa: BLE001
+                pass
+
+        for yaml_name in ("portfolio.yaml", "portfolio.yml"):
+            pf_yaml = eff_home / yaml_name
+            if pf_yaml.is_file() and not pf_yaml.is_symlink():
+                try:
+                    loaded_yaml = eos_config.yaml_safe_load(pf_yaml.read_text(encoding="utf-8"))
+                    for p in _extract_registry_paths(loaded_yaml, eff_home):
+                        _add_path(p)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    if not discovered and primary_repo is not None:
+        try:
+            prim_resolved = eos_board.resolve_primary_repo_root(primary_repo)
+        except Exception:  # noqa: BLE001
+            prim_resolved = Path(primary_repo).expanduser().resolve()
+        _add_path(prim_resolved)
+
+    return discovered
+
+
+def collect_portfolio_snapshot(
+    repos: Sequence[Path | str] | None = None,
+    *,
+    primary_repo: Path | str | None = None,
+    epic_filter: str | None = None,
+    global_home: Path | None = None,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Collect a read-only multi-repo portfolio snapshot with trust verification and active-swarm pinning."""
+    cur_epoch = float(now_epoch) if now_epoch is not None else time.time()
+    repo_paths = discover_portfolio_repos(
+        primary_repo,
+        repos=repos,
+        global_home=global_home,
+    )
+
+    entries: list[dict[str, Any]] = []
+    for raw_root in repo_paths:
+        try:
+            root = eos_board.resolve_primary_repo_root(raw_root)
+        except Exception:  # noqa: BLE001
+            root = raw_root.expanduser().resolve()
+
+        try:
+            trust_rep = eos_trust.verify_repo_security(root, global_home=global_home)
+        except Exception as exc:  # noqa: BLE001
+            trust_rep = {
+                "ok": False,
+                "status": "critical_failed",
+                "critical_findings": [f"Security check error: {exc}"],
+                "warnings": [],
+            }
+        try:
+            trust_pol = eos_trust.load_local_trust_policy(root)
+        except Exception:  # noqa: BLE001
+            trust_pol = {}
+
+        trust_status = str(trust_rep.get("status") or "unknown")
+        is_trusted = (
+            bool(trust_rep.get("ok", False))
+            and trust_status != "critical_failed"
+            and not bool(trust_pol.get("untrusted"))
+        )
+        trust_badge = "TRUSTED" if is_trusted else "[UNTRUSTED]"
+        trust_warnings = [
+            sanitize_terminal_text(str(w), max_len=160)
+            for w in (
+                *(trust_rep.get("critical_findings") or []),
+                *(trust_rep.get("warnings") or []),
+            )
+            if str(w).strip()
+        ]
+
+        try:
+            snap = collect_top_snapshot(
+                root,
+                epic_filter=epic_filter,
+                force=True,
+                now_epoch=cur_epoch,
+            )
+        except Exception:  # noqa: BLE001
+            snap = {
+                "repo_name": root.name,
+                "repo_root": str(root),
+                "paused": False,
+                "pause_reason": "",
+                "usage_24h": {"tokens_24h": 0, "cost_usd_24h": 0.0},
+                "queue_counts": {
+                    "todo": 0,
+                    "ready": 0,
+                    "in_progress": 0,
+                    "blocked": 0,
+                    "done": 0,
+                    "deferred": 0,
+                    "total": 0,
+                },
+                "active_fleet": [],
+            }
+
+        epic_titles: list[str] = []
+        try:
+            for ep_dir in _discover_epic_dirs_for_top(root, epic_filter=epic_filter):
+                ep_title = eos_config.epic_display_name(ep_dir)
+                clean_ep = sanitize_terminal_text(ep_title, max_len=80)
+                if clean_ep:
+                    epic_titles.append(clean_ep)
+        except Exception:  # noqa: BLE001
+            pass
+
+        woken_items_out: list[dict[str, Any]] = []
+        try:
+            wake_res = eos_triggers.scan_repo_wake_triggers(
+                root,
+                epic_filter=epic_filter,
+                exclude_private=True,
+            )
+            for w_item in wake_res.get("woken_candidates") or []:
+                if isinstance(w_item, dict):
+                    woken_items_out.append(
+                        {
+                            "epic_id": sanitize_terminal_text(str(w_item.get("epic_id") or "")),
+                            "card_id": sanitize_terminal_text(str(w_item.get("card_id") or "")),
+                            "title": sanitize_terminal_text(str(w_item.get("title") or ""), max_len=120),
+                            "summary": sanitize_terminal_text(str(w_item.get("summary") or ""), max_len=160),
+                        }
+                    )
+        except Exception:  # noqa: BLE001
+            woken_items_out = []
+
+        raw_fleet = [r for r in (snap.get("active_fleet") or []) if isinstance(r, dict)]
+        sanitized_fleet: list[dict[str, Any]] = []
+        stalled_count = 0
+        for row in raw_fleet:
+            if row.get("stalled") or row.get("retry_loop_detected"):
+                stalled_count += 1
+            sanitized_fleet.append(
+                {
+                    "agent": sanitize_terminal_text(str(row.get("agent") or ""), max_len=48),
+                    "role": sanitize_terminal_text(str(row.get("role") or "worker"), max_len=24),
+                    "tool": sanitize_terminal_text(str(row.get("tool") or ""), max_len=32),
+                    "model": sanitize_terminal_text(str(row.get("model") or ""), max_len=48),
+                    "epic_id": sanitize_terminal_text(str(row.get("epic_id") or ""), max_len=64),
+                    "card_id": sanitize_terminal_text(str(row.get("card_id") or ""), max_len=32),
+                    "card_title": sanitize_terminal_text(str(row.get("card_title") or ""), max_len=120),
+                    "status": sanitize_terminal_text(str(row.get("status") or ""), max_len=24),
+                    "branch": sanitize_terminal_text(str(row.get("branch") or ""), max_len=64),
+                    "health_badge": sanitize_terminal_text(str(row.get("health_badge") or "OK"), max_len=24),
+                    "elapsed_seconds": row.get("elapsed_seconds"),
+                    "tokens": int(row.get("tokens") or 0),
+                    "cost_usd": float(row.get("cost_usd") or 0.0),
+                    "stalled": bool(row.get("stalled")),
+                    "retry_loop_detected": bool(row.get("retry_loop_detected")),
+                }
+            )
+
+        qc = snap.get("queue_counts") if isinstance(snap.get("queue_counts"), dict) else {}
+        u24 = snap.get("usage_24h") if isinstance(snap.get("usage_24h"), dict) else {}
+        active_agents = len(sanitized_fleet)
+        active_swarm = active_agents > 0 or int(qc.get("in_progress") or 0) > 0
+        clean_repo_name = sanitize_terminal_text(str(snap.get("repo_name") or root.name), max_len=48)
+
+        entries.append(
+            {
+                "index": 0,
+                "repo_name": clean_repo_name or "repo",
+                "repo_root": str(root),
+                "trusted": is_trusted,
+                "trust_status": trust_status,
+                "trust_badge": trust_badge,
+                "readonly_forced": not is_trusted,
+                "trust_warnings": trust_warnings,
+                "paused": bool(snap.get("paused")),
+                "pause_reason": sanitize_terminal_text(str(snap.get("pause_reason") or ""), max_len=160),
+                "active_swarm": active_swarm,
+                "active_agents": active_agents,
+                "stalled_agents": stalled_count,
+                "woken_candidates": len(woken_items_out),
+                "woken_candidate_items": woken_items_out,
+                "epic_titles": epic_titles,
+                "queue_counts": {
+                    "todo": int(qc.get("todo") or 0),
+                    "ready": int(qc.get("ready") or 0),
+                    "in_progress": int(qc.get("in_progress") or 0),
+                    "blocked": int(qc.get("blocked") or 0),
+                    "done": int(qc.get("done") or 0),
+                    "deferred": int(qc.get("deferred") or 0),
+                    "total": int(qc.get("total") or 0),
+                },
+                "usage_24h": {
+                    "tokens_24h": int(u24.get("tokens_24h") or 0),
+                    "cost_usd_24h": float(u24.get("cost_usd_24h") or 0.0),
+                },
+                "active_fleet": sanitized_fleet,
+            }
+        )
+
+    entries.sort(
+        key=lambda r: (
+            0 if r["active_swarm"] else 1,
+            -int(r["active_agents"]),
+            -int(r["queue_counts"]["in_progress"]),
+            -int(r["woken_candidates"]),
+            str(r["repo_name"]).lower(),
+            str(r["repo_root"]),
+        )
+    )
+    for idx, entry in enumerate(entries, start=1):
+        entry["index"] = idx
+
+    return {
+        "version": 1,
+        "mode": "portfolio",
+        "generated_at": _utc_iso(cur_epoch),
+        "eos_version": eos_version.EOS_VERSION,
+        "repos": entries,
+        "summary": {
+            "total_repos": len(entries),
+            "active_swarm_repos": sum(1 for r in entries if r["active_swarm"]),
+            "total_active_agents": sum(int(r["active_agents"]) for r in entries),
+            "untrusted_repos": sum(1 for r in entries if not r["trusted"]),
+            "total_woken_candidates": sum(int(r["woken_candidates"]) for r in entries),
+            "total_tokens_24h": sum(int(r["usage_24h"]["tokens_24h"]) for r in entries),
+            "total_cost_usd_24h": round(sum(float(r["usage_24h"]["cost_usd_24h"]) for r in entries), 6),
+        },
+    }
+
+
+def render_portfolio_status_line(portfolio_snapshot: dict[str, Any]) -> str:
+    """Render a compact single-line status summary for ``eos top --portfolio --status-line``."""
+    summary = portfolio_snapshot.get("summary") if isinstance(portfolio_snapshot.get("summary"), dict) else {}
+    return sanitize_terminal_text(
+        f"EOS PORTFOLIO repos={int(summary.get('total_repos') or 0)} "
+        f"swarms={int(summary.get('active_swarm_repos') or 0)} "
+        f"agents={int(summary.get('total_active_agents') or 0)} "
+        f"wake={int(summary.get('total_woken_candidates') or 0)} "
+        f"untrusted={int(summary.get('untrusted_repos') or 0)} "
+        f"24h:${float(summary.get('total_cost_usd_24h') or 0.0):.2f}"
+    )
+
+
+def render_portfolio_snapshot(
+    portfolio_snapshot: dict[str, Any],
+    width: int = 100,
+    no_color: bool = False,
+    *,
+    height: int | None = None,
+    selected_idx: int = 0,
+    status_notice: str = "",
+) -> str:
+    """Render a responsive plain-text (or ANSI-accented) multi-repo ``eos top --portfolio`` view."""
+    cols = int(width)
+    if cols < MIN_TERMINAL_COLS or (height is not None and int(height) < MIN_TERMINAL_ROWS):
+        return "Terminal too small (min 24x8)"
+
+    ver = sanitize_terminal_text(str(portfolio_snapshot.get("eos_version") or eos_version.EOS_VERSION), max_len=16)
+    summary = portfolio_snapshot.get("summary") if isinstance(portfolio_snapshot.get("summary"), dict) else {}
+    repos = [r for r in (portfolio_snapshot.get("repos") or []) if isinstance(r, dict)]
+
+    total_repos = int(summary.get("total_repos") or len(repos))
+    swarm_repos = int(summary.get("active_swarm_repos") or 0)
+    total_wake = int(summary.get("total_woken_candidates") or 0)
+    untrusted_cnt = int(summary.get("untrusted_repos") or 0)
+    tok_24 = int(summary.get("total_tokens_24h") or 0)
+    cost_24 = float(summary.get("total_cost_usd_24h") or 0.0)
+
+    lines: list[str] = []
+    if cols < COMPACT_BREAKPOINT:
+        lines.append(f"EOS PORTFOLIO v{ver} repos={total_repos} swarms={swarm_repos}"[:cols])
+        lines.append(f"wake={total_wake} untrusted={untrusted_cnt} ${cost_24:.2f}"[:cols])
+    else:
+        hdr = (
+            f"EOS TOP PORTFOLIO v{ver}  repos:{total_repos}  swarms:{swarm_repos}  "
+            f"wake:{total_wake}  untrusted:{untrusted_cnt}  "
+            f"24h:{_format_tokens_compact(tok_24)} tok / ${cost_24:.2f}"
+        )
+        lines.append(hdr)
+
+    lines.append("")
+    if not repos:
+        lines.append("No repositories registered. Pass --repos <path...> or configure ~/.eos/repos.json.")
+    else:
+        if cols < COMPACT_BREAKPOINT:
+            lines.append(f"  #  {_pad_trunc('REPO', 16)} {'ACT':>3} {'WK':>2} {'TRUST':<11}")
+            lines.append("  " + "-" * min(cols - 2, 46))
+        elif cols <= WIDE_BREAKPOINT:
+            lines.append(
+                f"  #  {_pad_trunc('REPO', 22)} {_pad_trunc('SWARM', 10)} "
+                f"{_pad_trunc('QUEUE', 12)} {'WAKE':>4} {'24H$':>7} {'TRUST':<12}"
+            )
+            lines.append("  " + "-" * min(cols - 2, 82))
+        else:
+            lines.append(
+                f"  #  {_pad_trunc('REPO', 24)} {_pad_trunc('SWARM', 12)} "
+                f"{_pad_trunc('QUEUE', 14)} {'WAKE':>4} {'24H$':>8} {_pad_trunc('EPICS', 20)} {'TRUST':<12}"
+            )
+            lines.append("  " + "-" * min(cols - 2, 108))
+
+        for idx, entry in enumerate(repos):
+            cursor = ">" if idx == selected_idx else " "
+            num_lbl = f"{idx + 1}" if idx < 9 else "-"
+            rname = sanitize_terminal_text(str(entry.get("repo_name") or "repo"))
+            if entry.get("active_swarm"):
+                rname = "* " + rname
+            trusted = bool(entry.get("trusted", True))
+            trust_raw = sanitize_terminal_text(str(entry.get("trust_badge") or ("TRUSTED" if trusted else "[UNTRUSTED]")))
+            trust_disp = (
+                _colorize(trust_raw, "32", no_color=no_color)
+                if trusted
+                else _colorize(trust_raw, "1;31", no_color=no_color)
+            )
+            act_n = int(entry.get("active_agents") or 0)
+            wake_n = int(entry.get("woken_candidates") or 0)
+            qc = entry.get("queue_counts") if isinstance(entry.get("queue_counts"), dict) else {}
+            q_str = f"{int(qc.get('in_progress') or 0)}p/{int(qc.get('ready') or 0)}r/{int(qc.get('done') or 0)}d"
+            u24 = entry.get("usage_24h") if isinstance(entry.get("usage_24h"), dict) else {}
+            cost_s = f"${float(u24.get('cost_usd_24h') or 0.0):.2f}"
+            if entry.get("paused"):
+                swarm_s = "PAUSED"
+            elif entry.get("active_swarm"):
+                swarm_s = f"SWARM({act_n})"
+            else:
+                swarm_s = "IDLE"
+
+            ep_titles = [sanitize_terminal_text(str(t)) for t in (entry.get("epic_titles") or []) if str(t).strip()]
+            ep_str = ", ".join(ep_titles) if ep_titles else "-"
+
+            if cols < COMPACT_BREAKPOINT:
+                row_line = f"{cursor} {num_lbl}  {_pad_trunc(rname, 16)} {act_n:>3} {wake_n:>2} {trust_disp}"
+            elif cols <= WIDE_BREAKPOINT:
+                row_line = (
+                    f"{cursor} {num_lbl}  {_pad_trunc(rname, 22)} {_pad_trunc(swarm_s, 10)} "
+                    f"{_pad_trunc(q_str, 12)} {wake_n:>4} {cost_s:>7} {trust_disp}"
+                )
+            else:
+                row_line = (
+                    f"{cursor} {num_lbl}  {_pad_trunc(rname, 24)} {_pad_trunc(swarm_s, 12)} "
+                    f"{_pad_trunc(q_str, 14)} {wake_n:>4} {cost_s:>8} {_pad_trunc(ep_str, 20)} {trust_disp}"
+                )
+            lines.append(row_line)
+
+        active_details: list[str] = []
+        for entry in repos:
+            rname = sanitize_terminal_text(str(entry.get("repo_name") or "repo"), max_len=24)
+            for row in entry.get("active_fleet") or []:
+                if not isinstance(row, dict):
+                    continue
+                ag = sanitize_terminal_text(str(row.get("agent") or "-"), max_len=20)
+                cid = sanitize_terminal_text(str(row.get("card_id") or "-"), max_len=16)
+                ctitle = sanitize_terminal_text(str(row.get("card_title") or ""), max_len=max(16, cols - 48))
+                badge = sanitize_terminal_text(str(row.get("health_badge") or "OK"), max_len=14)
+                active_details.append(f"  * [{rname}] {ag} -> {cid}: {ctitle} [{badge}]")
+
+        if active_details:
+            lines.append("")
+            lines.append("Pinned Active Swarms:")
+            lines.extend(active_details[:8])
+
+        untrusted_entries = [e for e in repos if not bool(e.get("trusted", True))]
+        if untrusted_entries:
+            lines.append("")
+            lines.append("Supply-Chain Warnings (read-only isolation enforced):")
+            for ue in untrusted_entries[:4]:
+                rname = sanitize_terminal_text(str(ue.get("repo_name") or "repo"), max_len=24)
+                warns = [sanitize_terminal_text(str(w), max_len=max(20, cols - 32)) for w in (ue.get("trust_warnings") or [])]
+                warn_txt = warns[0] if warns else "Repository failed verify_repo_security()"
+                lines.append(f"  ! [UNTRUSTED] {rname}: {warn_txt}")
+
+    if status_notice:
+        lines.append("")
+        lines.append(_colorize("NOTICE: " + sanitize_terminal_text(status_notice, max_len=cols - 8), "36", no_color=no_color))
+
+    lines.append("")
+    if cols < COMPACT_BREAKPOINT:
+        footer = "[1-9/Enter]Inspect [j/k]Sel [q]Quit"
+    else:
+        footer = "[1-9/Enter] Inspect Repo  [j/k] Select  [R] Refresh  [q] Quit"
+    lines.append(footer[:cols])
+
+    if height is not None and int(height) > 0:
+        max_h = int(height)
+        if len(lines) > max_h:
+            lines = lines[: max_h - 1] + [footer]
+    return "\n".join(_clip_line_width(ln, cols, no_color=no_color) for ln in lines)
+
+
 def collect_top_snapshot(
     repo_root: Path | str,
     epic_filter: str | None = None,
@@ -1232,6 +1698,7 @@ def render_plain_snapshot(
     height: int | None = None,
     selected_idx: int = 0,
     status_notice: str = "",
+    from_portfolio: bool = False,
 ) -> str:
     """Render a responsive plain-text (or ANSI-accented) snapshot of ``eos top``."""
     cols = int(width)
@@ -1423,8 +1890,12 @@ def render_plain_snapshot(
     lines.append("")
     if cols < COMPACT_BREAKPOINT:
         footer = "[p]Pause [r]Reclaim [d]Diff [m]Dir [l]FinOps [q]Quit"
+        if from_portfolio:
+            footer = "[b]Back " + footer
     else:
         footer = "[j/k] Select  [p] Pause/Resume  [r] Reclaim  [d] Dirty Diff  [m] Directive  [l] Leaderboard  [R] Refresh  [q] Quit"
+        if from_portfolio:
+            footer = "[b/Esc] Portfolio  " + footer
     lines.append(footer[:cols])
 
     if height is not None and int(height) > 0:
@@ -1750,6 +2221,8 @@ def _run_curses_loop(
     is_multi_user: bool,
     actor_role: str,
     curses_mod: Any,
+    portfolio: bool = False,
+    repos: Sequence[Path | str] | None = None,
 ) -> int:
     cache = TopSnapshotCache()
     eff_interval = max(MIN_POLL_INTERVAL_SECONDS, float(interval))
@@ -1777,6 +2250,12 @@ def _run_curses_loop(
                 use_color = False
 
         selected_idx = 0
+        portfolio_selected_idx = 0
+        in_portfolio_view = bool(portfolio)
+        active_root = root
+        active_readonly = bool(is_readonly)
+        active_is_multi_user = is_multi_user
+        active_actor_role = actor_role
         show_leaderboard = False
         diff_overlay_lines: list[str] | None = None
         diff_scroll = 0
@@ -1811,7 +2290,72 @@ def _run_curses_loop(
                     stdscr.timeout(int(eff_interval * 1000))
 
         while True:
-            snap = collect_top_snapshot(root, epic_filter=epic_filter, cache=cache, force=force_next)
+            max_y, max_x = stdscr.getmaxyx()
+            stdscr.erase()
+            if in_portfolio_view:
+                pf_snap = collect_portfolio_snapshot(
+                    repos=repos,
+                    primary_repo=root,
+                    epic_filter=epic_filter,
+                )
+                pf_repos = pf_snap.get("repos") or []
+                portfolio_selected_idx = max(0, min(portfolio_selected_idx, len(pf_repos) - 1)) if pf_repos else 0
+                if max_x < MIN_TERMINAL_COLS or max_y < MIN_TERMINAL_ROWS:
+                    _safe_addstr(stdscr, 0, 0, "Terminal too small (min 24x8)", curses_mod)
+                else:
+                    rendered_pf = render_portfolio_snapshot(
+                        pf_snap,
+                        width=max(MIN_TERMINAL_COLS, max_x),
+                        height=max_y,
+                        no_color=True,
+                        selected_idx=portfolio_selected_idx,
+                        status_notice=status_notice,
+                    )
+                    for r_idx, line in enumerate(rendered_pf.splitlines()[:max_y]):
+                        _safe_addstr(stdscr, r_idx, 0, line, curses_mod)
+                stdscr.refresh()
+                try:
+                    ch = stdscr.getch()
+                except KeyboardInterrupt:
+                    return 0
+                if ch == -1 or ch == getattr(curses_mod, "KEY_RESIZE", -999):
+                    continue
+                if ch == ord("q"):
+                    return 0
+                if ch in (ord("j"), getattr(curses_mod, "KEY_DOWN", -1)) and pf_repos:
+                    portfolio_selected_idx = min(len(pf_repos) - 1, portfolio_selected_idx + 1)
+                elif ch in (ord("k"), getattr(curses_mod, "KEY_UP", -1)) and pf_repos:
+                    portfolio_selected_idx = max(0, portfolio_selected_idx - 1)
+                elif ch == ord("R"):
+                    status_notice = "Refreshed portfolio."
+                else:
+                    jump_target: dict[str, Any] | None = None
+                    if ord("1") <= ch <= ord("9"):
+                        j_idx = ch - ord("1")
+                        if j_idx < len(pf_repos):
+                            jump_target = pf_repos[j_idx]
+                            portfolio_selected_idx = j_idx
+                    elif ch in (10, 13, getattr(curses_mod, "KEY_ENTER", -1)) and pf_repos:
+                        jump_target = pf_repos[portfolio_selected_idx]
+                    if jump_target is not None:
+                        active_root = Path(jump_target["repo_root"])
+                        in_portfolio_view = False
+                        selected_idx = 0
+                        show_leaderboard = False
+                        diff_overlay_lines = None
+                        cache.invalidate()
+                        force_next = True
+                        active_is_multi_user, active_actor_role = _resolve_actor_context(active_root, agent)
+                        forced_ro = bool(jump_target.get("readonly_forced") or not jump_target.get("trusted", True))
+                        active_readonly = bool(is_readonly or forced_ro)
+                        status_notice = (
+                            "UNTRUSTED repo (forced read-only)."
+                            if forced_ro
+                            else f"Inspecting {jump_target.get('repo_name') or active_root.name}."
+                        )
+                continue
+
+            snap = collect_top_snapshot(active_root, epic_filter=epic_filter, cache=cache, force=force_next)
             force_next = False
             fleet = snap.get("active_fleet") or []
             if fleet:
@@ -1820,8 +2364,6 @@ def _run_curses_loop(
                 selected_idx = 0
             selected_row = fleet[selected_idx] if fleet else None
 
-            max_y, max_x = stdscr.getmaxyx()
-            stdscr.erase()
             if max_x < MIN_TERMINAL_COLS or max_y < MIN_TERMINAL_ROWS:
                 _safe_addstr(stdscr, 0, 0, "Terminal too small (min 24x8)", curses_mod)
             elif diff_overlay_lines is not None:
@@ -1838,6 +2380,7 @@ def _run_curses_loop(
                     no_color=True,  # curses renders plain text without raw ANSI SGR escapes
                     selected_idx=selected_idx,
                     status_notice=status_notice,
+                    from_portfolio=bool(portfolio),
                 )
                 for r_idx, line in enumerate(rendered.splitlines()[:max_y]):
                     _safe_addstr(stdscr, r_idx, 0, line, curses_mod)
@@ -1866,6 +2409,11 @@ def _run_curses_loop(
 
             if ch == ord("q"):
                 return 0
+            if portfolio and ch in (ord("b"), 27):
+                in_portfolio_view = True
+                show_leaderboard = False
+                status_notice = ""
+                continue
             if ch in (ord("j"), getattr(curses_mod, "KEY_DOWN", -1)):
                 if fleet:
                     selected_idx = min(len(fleet) - 1, selected_idx + 1)
@@ -1879,12 +2427,12 @@ def _run_curses_loop(
                 show_leaderboard = not show_leaderboard
             elif ch == ord("d"):
                 diff_res, err = _open_dirty_diff_for_row(
-                    root,
+                    active_root,
                     selected_row=selected_row,
                     board_paused=bool(snap.get("paused")),
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                 )
                 if err:
                     status_notice = err
@@ -1893,36 +2441,36 @@ def _run_curses_loop(
                     diff_scroll = 0
             elif ch == ord("p"):
                 status_notice = _perform_pause_toggle(
-                    root,
+                    active_root,
                     snapshot=snap,
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                     agent=agent,
                     prompt_fn=_prompt_curses,
                 )
                 force_next = True
             elif ch == ord("r"):
                 status_notice = _perform_reclaim(
-                    root,
+                    active_root,
                     snapshot=snap,
                     selected_row=selected_row,
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                     agent=agent,
                     prompt_fn=_prompt_curses,
                 )
                 force_next = True
             elif ch == ord("m"):
                 status_notice = _perform_directive(
-                    root,
+                    active_root,
                     snapshot=snap,
                     selected_row=selected_row,
                     epic_filter=epic_filter,
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                     agent=agent,
                     prompt_fn=_prompt_curses,
                 )
@@ -2036,6 +2584,8 @@ def _run_vt100_loop(
     write_fn: Callable[[str], None] | None = None,
     size_fn: Callable[[], tuple[int, int]] | None = None,
     max_ticks: int | None = None,
+    portfolio: bool = False,
+    repos: Sequence[Path | str] | None = None,
 ) -> int:
     """Pure-stdlib VT100 ANSI screen loop fallback when ``curses`` is unavailable."""
     _enable_windows_vt100()
@@ -2087,6 +2637,12 @@ def _run_vt100_loop(
     ask_prompt = prompt_fn if prompt_fn is not None else _default_prompt
 
     selected_idx = 0
+    portfolio_selected_idx = 0
+    in_portfolio_view = bool(portfolio)
+    active_root = root
+    active_readonly = bool(is_readonly)
+    active_is_multi_user = is_multi_user
+    active_actor_role = actor_role
     show_leaderboard = False
     diff_overlay_lines: list[str] | None = None
     diff_scroll = 0
@@ -2098,13 +2654,70 @@ def _run_vt100_loop(
         out_write("\x1b[?1049h\x1b[?25l")
         while max_ticks is None or ticks < max_ticks:
             ticks += 1
-            snap = collect_top_snapshot(root, epic_filter=epic_filter, cache=cache, force=force_next)
+            cols, rows = get_size()
+
+            if in_portfolio_view:
+                pf_snap = collect_portfolio_snapshot(
+                    repos=repos,
+                    primary_repo=root,
+                    epic_filter=epic_filter,
+                )
+                pf_repos = pf_snap.get("repos") or []
+                portfolio_selected_idx = max(0, min(portfolio_selected_idx, len(pf_repos) - 1)) if pf_repos else 0
+                body = render_portfolio_snapshot(
+                    pf_snap,
+                    width=cols,
+                    height=rows,
+                    no_color=no_color,
+                    selected_idx=portfolio_selected_idx,
+                    status_notice=status_notice,
+                )
+                out_write("\x1b[H\x1b[2J" + body)
+
+                key = key_reader(eff_interval)
+                if not key:
+                    continue
+                if key == "q":
+                    return 0
+                if key in ("j", "DOWN") and pf_repos:
+                    portfolio_selected_idx = min(len(pf_repos) - 1, portfolio_selected_idx + 1)
+                elif key in ("k", "UP") and pf_repos:
+                    portfolio_selected_idx = max(0, portfolio_selected_idx - 1)
+                elif key == "R":
+                    status_notice = "Refreshed portfolio."
+                else:
+                    jump_target: dict[str, Any] | None = None
+                    if len(key) == 1 and "1" <= key <= "9":
+                        j_idx = int(key) - 1
+                        if j_idx < len(pf_repos):
+                            jump_target = pf_repos[j_idx]
+                            portfolio_selected_idx = j_idx
+                    elif key in ("\n", "\r") and pf_repos:
+                        jump_target = pf_repos[portfolio_selected_idx]
+                    if jump_target is not None:
+                        active_root = Path(jump_target["repo_root"])
+                        in_portfolio_view = False
+                        selected_idx = 0
+                        show_leaderboard = False
+                        diff_overlay_lines = None
+                        cache.invalidate()
+                        force_next = True
+                        active_is_multi_user, active_actor_role = _resolve_actor_context(active_root, agent)
+                        forced_ro = bool(jump_target.get("readonly_forced") or not jump_target.get("trusted", True))
+                        active_readonly = bool(is_readonly or forced_ro)
+                        status_notice = (
+                            "UNTRUSTED repo (forced read-only)."
+                            if forced_ro
+                            else f"Inspecting {jump_target.get('repo_name') or active_root.name}."
+                        )
+                continue
+
+            snap = collect_top_snapshot(active_root, epic_filter=epic_filter, cache=cache, force=force_next)
             force_next = False
             fleet = snap.get("active_fleet") or []
             selected_idx = max(0, min(selected_idx, len(fleet) - 1)) if fleet else 0
             selected_row = fleet[selected_idx] if fleet else None
 
-            cols, rows = get_size()
             if diff_overlay_lines is not None:
                 clip_w = max(1, cols)
                 visible_overlay = [
@@ -2121,6 +2734,7 @@ def _run_vt100_loop(
                     no_color=no_color,
                     selected_idx=selected_idx,
                     status_notice=status_notice,
+                    from_portfolio=bool(portfolio),
                 )
             out_write("\x1b[H\x1b[2J" + body)
 
@@ -2141,6 +2755,11 @@ def _run_vt100_loop(
 
             if key == "q":
                 return 0
+            if portfolio and key in ("b", "ESC", "\x1b"):
+                in_portfolio_view = True
+                show_leaderboard = False
+                status_notice = ""
+                continue
             if key in ("j", "DOWN") and fleet:
                 selected_idx = min(len(fleet) - 1, selected_idx + 1)
             elif key in ("k", "UP") and fleet:
@@ -2152,12 +2771,12 @@ def _run_vt100_loop(
                 show_leaderboard = not show_leaderboard
             elif key == "d":
                 diff_res, err = _open_dirty_diff_for_row(
-                    root,
+                    active_root,
                     selected_row=selected_row,
                     board_paused=bool(snap.get("paused")),
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                 )
                 if err:
                     status_notice = err
@@ -2166,36 +2785,36 @@ def _run_vt100_loop(
                     diff_scroll = 0
             elif key == "p":
                 status_notice = _perform_pause_toggle(
-                    root,
+                    active_root,
                     snapshot=snap,
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                     agent=agent,
                     prompt_fn=ask_prompt,
                 )
                 force_next = True
             elif key == "r":
                 status_notice = _perform_reclaim(
-                    root,
+                    active_root,
                     snapshot=snap,
                     selected_row=selected_row,
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                     agent=agent,
                     prompt_fn=ask_prompt,
                 )
                 force_next = True
             elif key == "m":
                 status_notice = _perform_directive(
-                    root,
+                    active_root,
                     snapshot=snap,
                     selected_row=selected_row,
                     epic_filter=epic_filter,
-                    is_readonly=is_readonly,
-                    is_multi_user=is_multi_user,
-                    actor_role=actor_role,
+                    is_readonly=active_readonly,
+                    is_multi_user=active_is_multi_user,
+                    actor_role=active_actor_role,
                     agent=agent,
                     prompt_fn=ask_prompt,
                 )
@@ -2224,12 +2843,38 @@ def run_top_cli(
     status_line: bool = False,
     agent: str = "operator",
     readonly: bool = False,
+    portfolio: bool = False,
+    repos: Sequence[Path | str] | None = None,
 ) -> int:
-    """CLI entrypoint for ``epic.py top`` supporting JSON, status-line, plain, VT100, and curses."""
+    """CLI entrypoint for ``epic.py top`` supporting JSON, status-line, plain, VT100, curses, and portfolio modes."""
     root = eos_board.resolve_primary_repo_root(repo_root)
     is_tty = bool(getattr(sys.stdout, "isatty", lambda: False)() and getattr(sys.stdin, "isatty", lambda: False)())
+    eff_portfolio = bool(portfolio or repos)
 
     if status_line or as_json or once or plain or not is_tty:
+        if eff_portfolio:
+            pf_snapshot = collect_portfolio_snapshot(
+                repos=repos,
+                primary_repo=root,
+                epic_filter=epic,
+            )
+            if status_line:
+                print(render_portfolio_status_line(pf_snapshot))
+                return 0
+            if as_json:
+                print(json.dumps(pf_snapshot, indent=2, ensure_ascii=False, default=str))
+                return 0
+            term_sz = shutil.get_terminal_size((100, 24))
+            print(
+                render_portfolio_snapshot(
+                    pf_snapshot,
+                    width=term_sz.columns,
+                    height=term_sz.lines,
+                    no_color=no_color or plain,
+                )
+            )
+            return 0
+
         snapshot = collect_top_snapshot(root, epic_filter=epic, force=True)
         if status_line:
             print(render_status_line(snapshot))
@@ -2261,6 +2906,8 @@ def run_top_cli(
             is_multi_user=is_multi_user,
             actor_role=actor_role,
             curses_mod=CURSES_MODULE,
+            portfolio=eff_portfolio,
+            repos=repos,
         )
 
     return _run_vt100_loop(
@@ -2272,6 +2919,8 @@ def run_top_cli(
         is_readonly=bool(readonly),
         is_multi_user=is_multi_user,
         actor_role=actor_role,
+        portfolio=eff_portfolio,
+        repos=repos,
     )
 
 
@@ -2281,10 +2930,14 @@ __all__ = [
     "TOP_ACTION_GATE_DECISIONS",
     "TOP_ACTOR_ROLES",
     "TopSnapshotCache",
+    "collect_portfolio_snapshot",
     "collect_top_snapshot",
+    "discover_portfolio_repos",
     "evaluate_top_action_gate",
     "render_dirty_diff_overlay",
     "render_plain_snapshot",
+    "render_portfolio_snapshot",
+    "render_portfolio_status_line",
     "render_status_line",
     "run_top_cli",
     "sanitize_terminal_text",

@@ -51,6 +51,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_finops
 
 try:
+    import eos_triggers
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_triggers
+
+try:
     import eos_trust
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_trust
@@ -1111,6 +1116,10 @@ FINOPS_LOCAL_FILES: tuple[str, ...] = (
     ".eos-local/finops_rollup.json",
     ".eos-local/pricing.json",
     ".eos-local/ingest_state.json",
+    ".eos-local/recall_index.sqlite",
+    ".eos-local/otlp_ingest.jsonl",
+    ".eos-local/otlp_receiver.token",
+    ".eos-local/verify_receipts.jsonl",
 )
 
 
@@ -1507,6 +1516,108 @@ def _scan_finops_hygiene_doc15(
         )
 
     return findings, applied, pricing_status
+
+
+def _scan_wake_triggers_doc16(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run read-only DOC-16 ``wake_on:`` conditional trigger health & readiness scan."""
+    findings: list[dict[str, Any]] = []
+    try:
+        scan_res = eos_triggers.scan_repo_wake_triggers(root, exclude_private=False)
+    except Exception as exc:  # noqa: BLE001
+        findings.append(
+            {
+                "code": "DOC-16",
+                "category": "wake_on_scan_error",
+                "severity": "warning",
+                "path": "specs/",
+                "summary": f"Failed to scan wake_on triggers: {exc}",
+                "recommendation": "Inspect epic card frontmatter YAML syntax under specs/ or private streams.",
+            }
+        )
+        return findings, {}
+
+    summary = scan_res.get("summary") if isinstance(scan_res.get("summary"), dict) else {}
+    invalid_items = [x for x in (scan_res.get("invalid_triggers") or []) if isinstance(x, dict)]
+    woken_items = [x for x in (scan_res.get("woken_candidates") or []) if isinstance(x, dict)]
+
+    for inv in invalid_items:
+        cid = str(inv.get("card_id") or "").strip() or "unknown"
+        eid = str(inv.get("epic_id") or "").strip() or "epic"
+        card_path = str(inv.get("card_path") or f"{eid}/{cid}")
+        errs = [str(e) for e in (inv.get("errors") or []) if str(e).strip()]
+        err_msg = "; ".join(errs) if errs else str(inv.get("summary") or "Invalid wake_on trigger schema.")
+        findings.append(
+            {
+                "code": "DOC-16",
+                "category": "wake_on_invalid_schema",
+                "severity": "error",
+                "path": card_path,
+                "summary": f"Card {eid}/{cid} has invalid wake_on trigger: {err_msg}",
+                "recommendation": (
+                    f"Fix or remove `wake_on:` on `{card_path}` (allowed keys: date, epic_complete, card_done, "
+                    "git_tag, sentinel_ready, mode, snoozed_until; forbidden on closed cards)."
+                ),
+                "details": {
+                    "epic_id": eid,
+                    "card_id": cid,
+                    "errors": errs,
+                },
+            }
+        )
+
+    inactive_warns = int(summary.get("inactive_warnings_count") or 0)
+    if inactive_warns > 0:
+        findings.append(
+            {
+                "code": "DOC-16",
+                "category": "wake_on_status_warning",
+                "severity": "warning",
+                "path": "specs/",
+                "summary": (
+                    f"{inactive_warns} active/unheld card(s) carry `wake_on:` without `status: deferred` "
+                    "or `hold: true` (trigger has no effect until deferred or held)."
+                ),
+                "recommendation": (
+                    "Either defer/hold those cards (`status: deferred` or `hold: true`) or remove `wake_on:`."
+                ),
+                "details": {"inactive_warnings_count": inactive_warns},
+            }
+        )
+
+    if woken_items:
+        sample = ", ".join(
+            f"{w.get('epic_id')}/{w.get('card_id')}"
+            for w in woken_items[:6]
+        )
+        findings.append(
+            {
+                "code": "DOC-16",
+                "category": "wake_on_ready_candidates",
+                "severity": "info",
+                "path": "specs/",
+                "summary": (
+                    f"PASS: {len(woken_items)} deferred/held card(s) have met `wake_on:` conditions "
+                    f"and are ready for human wake ({sample})."
+                ),
+                "recommendation": (
+                    "Review ready-to-wake candidates via `python3 eos/epic.py ready` or Dashboard Owner Inbox "
+                    "(triggers are read-only and never auto-claim cards)."
+                ),
+                "details": {
+                    "woken_count": len(woken_items),
+                    "candidates": [
+                        {
+                            "epic_id": str(w.get("epic_id") or ""),
+                            "card_id": str(w.get("card_id") or ""),
+                            "summary": str(w.get("summary") or ""),
+                        }
+                        for w in woken_items[:15]
+                    ],
+                },
+            }
+        )
+
+    return findings, summary
 
 
 def run_doctor(
@@ -2089,7 +2200,7 @@ def run_doctor(
             details=mk_finding.get("details") if isinstance(mk_finding.get("details"), dict) else None,
         )
 
-    # 14. FinOps local ledger & pricing hygiene (DOC-15)
+    # 14. FinOps & local runtime artifact hygiene (DOC-15)
     finops_findings, finops_fixes, finops_pricing_status = _scan_finops_hygiene_doc15(
         root, fix_permissions=bool(fix or fix_finops)
     )
@@ -2106,9 +2217,23 @@ def run_doctor(
             details=fo_finding.get("details") if isinstance(fo_finding.get("details"), dict) else None,
         )
 
+    # 15. Local wake_on trigger health & readiness check (DOC-16, strictly read-only, no global state)
+    wake_findings, wake_on_summary = _scan_wake_triggers_doc16(root)
+    for wk_finding in wake_findings:
+        _add(
+            code=str(wk_finding.get("code") or "DOC-16"),
+            category=str(wk_finding.get("category") or "wake_on_health"),
+            severity=str(wk_finding.get("severity") or "info"),
+            path=str(wk_finding.get("path") or "specs/"),
+            summary=str(wk_finding.get("summary") or ""),
+            recommendation=str(wk_finding.get("recommendation") or ""),
+            auto_fixable=False,
+            details=wk_finding.get("details") if isinstance(wk_finding.get("details"), dict) else None,
+        )
+
     checks_executed = [
         f"DOC-{idx:02d}"
-        for idx in range(1, 16)
+        for idx in range(1, 17)
         if check_epics or idx not in (5, 6, 7, 12)
     ]
 
@@ -2137,6 +2262,7 @@ def run_doctor(
         "epic_summary": epic_summary,
         "checks_executed": checks_executed,
         "finops_pricing_status": finops_pricing_status,
+        "wake_on_summary": wake_on_summary,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }
