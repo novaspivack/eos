@@ -74,9 +74,12 @@ Choose the `--client` preset that matches your assistant or IDE:
 | `cline` | `mcpServers` (`"disabled": false`) | Cline |
 | `roo` | `mcpServers` (`"disabled": false`) | Roo Code |
 | `windsurf` | `mcpServers` | Windsurf |
+| `zed` | `context_servers` (`command` + `args`) | Zed |
+| `goose` | `extensions` (`type: "stdio"`, `cmd`, `args`) | Block Goose |
+| `amp` | `amp.mcpServers` | Sourcegraph Amp |
 | `openclaw` | `mcp.servers` (`"transport": "stdio"`, `"disabled": false`) | OpenClaw |
 | `vscode` | `servers` (`"type": "stdio"`) | VS Code / GitHub Copilot |
-| `generic` | `mcpServers` | Zed, Repomix, DeepWiki, Agent Beacon, and custom `stdio` MCP tools |
+| `generic` | `mcpServers` | Repomix, DeepWiki, Factory, Jules, LangGraph, and custom `stdio` MCP tools |
 
 To launch the server directly for manual testing or custom process supervisors:
 
@@ -265,9 +268,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `19` tools | Executive briefings, PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | `35` tools | Chief of Staff orchestration — carding work, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | `37` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`readonly`** | `read` | `20` tools | Executive briefings, hybrid recall (`eos_recall_related`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | `36` tools | Chief of Staff orchestration — carding work, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | `38` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -292,6 +295,7 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_list_worktrees` | `read` | Yes | Yes | Yes | `epic`, `target_branch` (IDE-aware worktree auto-discovery & split-brain `_eos/` check) |
 | `eos_worktree_status` | `read` | Yes | Yes | Yes | `card_id`, `epic`, `target_branch`, `worktree` (cleanliness & squash-merge gate status) |
 | `eos_finops_leaderboard` | `read` | Yes | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
+| `eos_recall_related` | `read` | Yes | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -368,6 +372,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ma
 | **Prompt-injection fencing preserved** | `eos_board_snapshot`, `eos_card_read`, `eos_overview`, and `eos_search` retain `<untrusted_*>` delimiters and `peer_cannot_authorize_execution: true` on non-`local_self` content and recursively strip unfenced `raw_message` fields. |
 | **Reserved human handle anti-spoofing** | `eos_board_post` rejects attempts to set `from_agent` to reserved human handles (`owner`, `leader`, `human`, `human_owner`). |
 | **Strict typed JSON Schemas** | Every MCP tool enforces `additionalProperties: false`, `required`, and `enum` validation before invoking handlers. |
+| **Typed `effect_class` & `outcome_state`** | Every tool exposes `annotations.effect_class` (`read`, `change`, `send`, `spend`, `irreversible`) in `tools/list`, and every `tools/call` result emits a structured `outcome_state` (`done`, `refused`, `failed`, `cancelled`, `unknown`). |
 
 ### Further Reading
 

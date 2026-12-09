@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 56 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top`), empirical FinOps (`eos usage`), PR Proof Packets, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 61 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, hybrid local recall (`eos recall`), mechanical `wake_on:` triggers (`DOC-16`), role-stack bake-offs (`eos bakeoff`), Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab (`eos sim-lab`), native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top --portfolio`), empirical FinOps v2 (`eos usage` + OTLP/OpenCode/Devin), PR Proof Packets, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/Zed/Goose/Amp/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -69,6 +69,12 @@ Practical, code-grounded answers to the 56 most common questions about **EOS (Ep
   54. [How does Empirical FinOps (`eos usage`) work, and how do I override pricing or use subscription/local modes?](#54-how-does-empirical-finops-eos-usage-work-and-how-do-i-override-pricing-or-use-subscriptionlocal-modes)
   55. [How does opt-in signed commit verification work?](#55-how-does-opt-in-signed-commit-verification-work)
   56. [What are count-only diffstats on `reclaim` and `rewind`, and why do they omit filenames?](#56-what-are-count-only-diffstats-on-reclaim-and-rewind-and-why-do-they-omit-filenames)
+- **[Hybrid Recall, `wake_on:` Triggers, Bake-Offs, Factory Rooms & Sim-Lab](#hybrid-recall-wakeon-triggers-bake-offs-factory-rooms--sim-lab)**
+  57. [How does `eos recall` find past decisions and negative memory without leaking private streams?](#57-how-does-eos-recall-find-past-decisions-and-negative-memory-without-leaking-private-streams)
+  58. [Can `wake_on:` triggers auto-claim or mutate cards without human approval?](#58-can-wakeon-triggers-auto-claim-or-mutate-cards-without-human-approval)
+  59. [How does `eos bakeoff` compare two models or role stacks fairly?](#59-how-does-eos-bakeoff-compare-two-models-or-role-stacks-fairly)
+  60. [How do Holdout Scenarios, Typed Personas, and Live `#epic` Factory Rooms work?](#60-how-do-holdout-scenarios-typed-personas-and-live-epic-factory-rooms-work)
+  61. [What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?](#61-what-do-0-eos-sim-lab-eos-top---portfolio-and-otlpopencodedevin-finops-add)
 
 ---
 
@@ -922,4 +928,58 @@ When `epic.py reclaim` or `epic.py rewind` logs recovery history in a Git-tracke
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 31 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Hybrid Recall, `wake_on:` Triggers, Bake-Offs, Factory Rooms & Sim-Lab
+
+### 57. How does `eos recall` find past decisions and negative memory without leaking private streams?
+
+`framework/eos_recall.py` maintains a local-only SQLite FTS5 index (`.eos-local/recall_index.sqlite`, `0o600`, symlink-guarded with `O_NOFOLLOW`) partitioned into separate `fts_public` and `fts_private` tables, paired with 45-day recency decay (`--no-decay` to disable) and bounded 2-hop graph traversal. When `exclude_private=True` is active (including `eos_recall_related` MCP calls and `--exclude-private`), queries only touch `fts_public`, re-check live `privacy_policy.yaml` rules, and strip private vertices before BFS so `A(pub) -> B(priv) -> C(pub)` never leaks private BM25 IDF weights, snippets, or intermediate nodes ([Recall, Triggers & Bake-Off Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)).
+
+```sh
+# Query local recall across Shipped, Active, Waiting, Standing Decisions & Negative Memory
+python3 eos/epic.py recall "auth token" --limit 12
+```
+
+---
+
+### 58. Can `wake_on:` triggers auto-claim or mutate cards without human approval?
+
+**No — never.** `framework/eos_triggers.py` evaluates `wake_on:` conditions (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`, `snoozed_until`, `mode: any|all`) strictly read-only (`WakeOnTriggerGateMatrix.lean`). Fired conditions surface as `⚡` wake candidates in Doctor **`DOC-16`** and the Dashboard (`GET /api/wake-triggers`), requiring explicit human confirmation (**Wake to Todo** or **Snooze 7d**) before a card returns to the ready queue.
+
+---
+
+### 59. How does `eos bakeoff` compare two models or role stacks fairly?
+
+`framework/eos_bakeoff.py` supports both zero-runner grading (`eos bakeoff compare <run_a> <run_b>`) across existing worktrees/branches sharing `card_uid` and base SHA, and sequential isolated execution (`eos bakeoff run`) from the exact same `--base-ref`. Runner environments strip host credentials (`GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`), `BakeoffDispatchGateMatrix.lean` blocks private cards from external runners, and outputs render as privacy-scrubbed `1200×630` dark-mode SVG and Markdown scorecards stored in `.eos-local/bakeoffs/` (`0o600`).
+
+```sh
+# Compare two isolated role-stack worktrees from the same base commit
+python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+```
+
+---
+
+### 60. How do Holdout Scenarios, Typed Personas, and Live `#epic` Factory Rooms work?
+
+- **Holdout Scenarios (`holdout:` + `verify --holdout`):** Declare read-only evaluation paths under `holdout.paths` in `eos/eos_repo_config.yaml`. `epic.py verify --holdout` stamps `Holdout Gate: PASS` into `Receipt Schema: v2`, and Skeptic QA + `epic.py check-pr --strict` reject any PR or commit that tampered with holdout test files.
+- **Typed Personas (`personas:`):** Setting `can_edit_code: false` on reviewer/planner personas blocks code claims (`PersonaPermissionError`) and PR code edits (`fail_persona_violation`) while still permitting `docs/`, `specs/`, `*.md`, and `*.txt`.
+- **Live `#epic` Factory Rooms:** The Dashboard **Board & Swarms** tab provides Discord-style `#all` + `#EPIC_...` channels over `.eos-board/messages.jsonl` with 1-click `@agent` quick-reply chips, clickable card-ID badges, and `to_epic` routing (`exclude_private` enforced).
+
+---
+
+### 61. What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?
+
+- **`$0` Digital-Twin Sim-Lab (`epic.py sim-lab`):** Executes 5 real-process end-to-end scenarios (`claim_contention`, `rewind_negative_memory`, `board_pause_and_budget`, `pr_proof_scope_creep`, `recall_triggers_and_bakeoff`) in `< 15s` at `$0.00` AI token cost from both source checkouts and `pip`/`uvx` wheels.
+- **Multi-Repo `eos top --portfolio`:** Monitors multiple local repositories in one pure-stdlib terminal cockpit (`--repos ...`, respecting `exclude_private` and `sanitize_terminal_text()`).
+- **FinOps v2 (OTLP, OpenCode & Devin):** Adds opt-in loopback-only OTLP HTTP/JSON reception (`epic.py usage otlp-listen`, `127.0.0.1`/`::1`, bearer auth, `512 KiB` / `500`-span / `60 rps` limits, PII scrubbing), isolated OpenCode read-only SQLite ingestion (`?mode=ro` + `PRAGMA query_only=ON`), and explicit Cognition Devin `--acus` recording.
+
+```sh
+# Run the built-in $0 Digital-Twin Sim-Lab or inspect multi-repo terminal status
+python3 eos/epic.py sim-lab --json
+python3 eos/epic.py top --portfolio --once --plain
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 32 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

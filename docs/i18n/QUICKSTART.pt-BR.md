@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 4001c3019530557a210e6451e216be421cfdff523899aae669afd1a42371f0f6 -->
+<!-- eos-i18n-source-sha256: c36bce0a1fb4d1872bf85766a62b20f3eb5d08616f0d2f62092ef704c3155778 -->
 
-# Início rápido do EOS (2 minutos — `v1.5.2`)
+# Início rápido do EOS (2 minutos — `v1.6.0`)
 
 > [!TIP]
 > **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -59,12 +59,12 @@ Toda instalação copia o **runtime completo do EOS** (`eos/`), regras de agente
 | Comando de instalação | O que instala | Ideal para |
 | :--- | :--- | :--- |
 | Instalação simples (`--destination <repo>`) | Runtime completo do EOS, regras, modelos, blueprints e Painel (sem cartões de exemplo) | Repositórios existentes ou equipes prontas para criar épicos reais |
-| `eos init` em 10 segundos (`uvx epic-operating-system init`) | X-Ray seguro somente leitura do repo (`--scan-todos` opcional), marcadores reversíveis `<!-- eos:start -->` em 9 clientes, `--trial`, `--uninstall` | Integração mais rápida sem configuração via PyPI / `uvx` |
+| `eos init` em 10 segundos (`uvx epic-operating-system init`) | X-Ray seguro somente leitura do repo (`--scan-todos` opcional), marcadores reversíveis `<!-- eos:start -->` em 12 clientes, `--trial`, `--uninstall` | Integração mais rápida sem configuração via PyPI / `uvx` |
 | Instalação inicial (`--with-starter`) | Runtime completo do EOS + um épico de integração de exemplo com 4 cartões (`specs/EPIC_000_EOS`) e `specs/EOS_HOME.md` inicial | Exploração pela primeira vez ou repositórios sandbox recém-criados |
 | Módulos de domínio (`--with-module <name>`) | Módulos opt-in repetíveis: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Fluxos especializados de pesquisa, sincronização de GitHub Issues/PRs, conjuntos de trabalho do Jira/Linear/Trello/Notion/CRM/Sentry/CI, provas, releases ou operações |
 | CLI Global Confiável (`scripts/install_global.py`) | `~/.eos/trusted/` somente leitura + lançador `~/.eos/bin/eos` | Modo Portfólio Multi-Repositório e verificação zero-trust de repositórios externos |
 | Pacote CLI no PyPI (`pip install epic-operating-system`) | Comandos independentes `eos` e `eos-mcp` no `PATH` com isolamento de importação zero-trust | CLI instantânea, servidor MCP (`uvx` / `eos-mcp`) e clientes Hermes / Registro MCP |
-| Pacote de Plugin de IDE (`scripts/install_plugin.py`) | Plugin do Antigravity (`~/.gemini/config/plugins/eos/`) ou snippets do Claude/Cursor/Codex/OpenCode/Cline/Roo (`--target all --upgrade` atualiza IDEs instaladas) | MCP em 1 comando (`cos`), skill de fluxo de trabalho do EOS sob demanda e regra-ponteiro enxuta |
+| Pacote de Plugin de IDE (`scripts/install_plugin.py`) | Plugin do Antigravity (`~/.gemini/config/plugins/eos/`) ou snippets do Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp (`--target all --upgrade` atualiza IDEs instaladas) | MCP em 1 comando (`cos`), skill de fluxo de trabalho do EOS sob demanda e regra-ponteiro enxuta |
 
 ```sh
 # Integração em 10 segundos via uvx (visualize antes o X-Ray somente leitura com --dry-run)
@@ -283,9 +283,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | Perfil MCP | Quantidade de ferramentas | Capacidades e limites de segurança |
 | :--- | :--- | :--- |
-| **`readonly`** | `19` ferramentas | Status, fila pronta, leitura de cartões, Portão de Prova de PR (`eos_check_pr_proof`), inspeção de worktrees vinculadas (`eos_list_worktrees`, `eos_worktree_status`), ranking FinOps (`eos_finops_leaderboard`), diffs de worktrees sujas (`eos_get_card_dirty_diff`), busca, snapshot do quadro, checagens de confiança/uso, ticks de regras/sentinelas/orquestrador, status de webhook, `eos_ops_due` com PII ocultada e `8` recursos `eos://` filtrados por privacidade. |
-| **`cos`** *(padrão)* | `35` ferramentas | Adiciona cartões/bugs/comentários, promoção atômica de backlog (`eos_promote_card`), GC não destrutivo de worktrees (`eos_worktree_gc`), rewind com arquivamento prévio ao reset (`eos_rewind_card`), diretivas da Caixa do Proprietário, publicações no Quadro, Pausa/Retomada, sentinelas, adjudicação de conflitos, QA Skeptic e checkpoints. |
-| **`full`** | `37` ferramentas | Adiciona `eos_claim` e `eos_release`; escapes de segurança restritos a humanos nunca aparecem via MCP em nenhum perfil. |
+| **`readonly`** | `20` ferramentas | Status, memória híbrida (`eos_recall_related`), fila pronta, leitura de cartões, Portão de Prova de PR (`eos_check_pr_proof`), inspeção de worktrees vinculadas (`eos_list_worktrees`, `eos_worktree_status`), ranking FinOps (`eos_finops_leaderboard`), diffs de worktrees sujas (`eos_get_card_dirty_diff`), busca, snapshot do quadro, checagens de confiança/uso, ticks de regras/sentinelas/orquestrador, status de webhook, `eos_ops_due` com PII ocultada e `8` recursos `eos://` filtrados por privacidade. |
+| **`cos`** *(padrão)* | `36` ferramentas | Adiciona cartões/bugs/comentários, promoção atômica de backlog (`eos_promote_card`), GC não destrutivo de worktrees (`eos_worktree_gc`), rewind com arquivamento prévio ao reset (`eos_rewind_card`), diretivas da Caixa do Proprietário, publicações no Quadro, Pausa/Retomada, sentinelas, adjudicação de conflitos, QA Skeptic e checkpoints. |
+| **`full`** | `38` ferramentas | Adiciona `eos_claim` e `eos_release`; todas as ferramentas declaram `effect_class` e `outcome_state`, e escapes de segurança restritos a humanos nunca aparecem via MCP em nenhum perfil. |
 
 - **Alertas em tempo real:** Clique em **`🔔 Alerts`** no cabeçalho do Painel para notificações na área de trabalho do navegador em novas decisões, sentinelas, pausas e conclusões de 100% de épico. Combine relays de chat do OpenClaw (Telegram, WhatsApp, Slack, Discord) ou resumos agendados por e-mail com `cos_daily_briefing` e `eos_ops_due`.
 
@@ -303,12 +303,13 @@ python3 framework/epic.py blueprint list
 python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
 python3 examples/collision-lab/metaswarm_sim.py --coordinators 6 --rounds 30 --json
 
-# 3. Execute catracas estáticas de AST em <1s e verificações de sincronização formal Lean/TLA+ no repo do EOS
+# 3. Execute catracas estáticas de AST em <1s, o laboratório de simulação de $0 e verificações de sincronização formal Lean/TLA+ no repo do EOS
 python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
+python3 framework/epic.py sim-lab --json
 ```
 
-**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md), explore os [31 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo [Pacotes de Prova PR e Confiança](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificação entre Modelos e Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees e `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de Controle no Terminal e FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Fluxos Avançados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) e [Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
+**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md), explore os [32 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo [Recall, Triggers e Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Pacotes de Prova PR e Confiança](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificação entre Modelos e Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees e `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de Controle no Terminal e FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Fluxos Avançados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) e [Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
 
 [↑ Voltar ao topo](#índice)
 
@@ -420,6 +421,9 @@ python3 eos/epic.py doctor --ack
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
+python3 eos/epic.py recall "auth timeout"
+python3 eos/epic.py sim-lab --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
@@ -444,10 +448,13 @@ python3 /path/to/eos/scripts/install_global.py --upgrade
 ~/.eos/bin/eos trust status --repo /path/to/external-repo
 ~/.eos/bin/eos device detect
 python3 eos/epic.py top --once --json
+python3 eos/epic.py top --portfolio
 ~/.eos/bin/eos usage show --repo /path/to/your-repo
 ~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
 python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
+python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
 python3 eos/epic.py usage leaderboard --share-card
+python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 
 # Convites multiusuário, candidaturas de contribuidores e gerenciamento de membros
@@ -459,10 +466,11 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### Servidor MCP nativo, Orquestador Mestre e Módulos Opcionais
 
 ```sh
-# Imprima a configuração MCP de privilégio mínimo para Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, OpenClaw ou VS Code, ou sirva via stdio
+# Imprima a configuração MCP de privilégio mínimo para Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, Zed, Goose, Amp, OpenClaw ou VS Code, ou sirva via stdio
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # Loop externo do Orquestador Mestre (status, teto de política, tick watchdog, adjudicação, QA Skeptic)
