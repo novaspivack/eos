@@ -38,7 +38,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 import re
+import shlex
+import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -168,6 +172,7 @@ DEFAULT_SKEPTIC_CONFIG: dict[str, Any] = {
     "require_acceptance_section": True,
     "require_test_run_record": True,
     "require_fresh_evidence": True,
+    "require_consumer_e2e": False,
 }
 
 _TEST_SIGNAL_RE = re.compile(
@@ -838,6 +843,7 @@ def _effective_policy_impl(
         "require_acceptance_section",
         "require_test_run_record",
         "require_fresh_evidence",
+        "require_consumer_e2e",
     )
     _SKEPTIC_TOGGLE_KEYS = (
         "enabled",
@@ -848,6 +854,7 @@ def _effective_policy_impl(
         "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
+        "require_consumer_e2e",
     )
     allow_unknown_locked_false = False
 
@@ -1588,6 +1595,160 @@ def evaluate_card_cross_model_attribution(
     }
 
 
+_MILESTONE_E2E_TAGS: frozenset[str] = frozenset({"release-gate", "e2e", "milestone", "gate"})
+_TRIVIAL_NOOP_EXECUTABLES: frozenset[str] = frozenset({"echo", "true", ":", "printf", "cat", "ls"})
+_TRIVIAL_NOOP_FLAGS: frozenset[str] = frozenset({"--collect-only", "--help", "--version"})
+
+
+def _is_consumer_boundary_path(rel_path: str) -> bool:
+    norm = eos_board.normalize_owned_path(rel_path).lower()
+    if not norm:
+        return False
+    if norm in ("epic.py", "eos_mcp.py", "eos_site.py"):
+        return True
+    if norm.endswith(("/epic.py", "/eos_mcp.py", "/eos_site.py")):
+        return True
+    if norm == "site_assets" or norm.startswith("site_assets/") or "/site_assets/" in norm:
+        return True
+    if norm == "scripts" or norm.startswith("scripts/") or "/scripts/" in norm:
+        return True
+    return False
+
+
+def _load_verify_receipts_mirror(repo_root: Path) -> tuple[bool, dict[str, dict[str, Any]], str | None]:
+    """Safely load ``.eos-local/verify_receipts.jsonl`` keyed by ``receipt_sha256``."""
+    try:
+        primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+    except Exception:
+        primary_root = Path(repo_root).expanduser().resolve()
+    local_dir = primary_root / ".eos-local"
+    if local_dir.is_symlink():
+        return True, {}, f"Refusing symlinked .eos-local directory: {local_dir}"
+    mirror_path = local_dir / "verify_receipts.jsonl"
+    if mirror_path.is_symlink():
+        return True, {}, f"Refusing symlinked verify_receipts mirror: {mirror_path}"
+    if not mirror_path.is_file():
+        return False, {}, None
+    try:
+        real_root = Path(os.path.realpath(str(primary_root)))
+        real_mirror = Path(os.path.realpath(str(mirror_path)))
+        if not real_mirror.is_relative_to(real_root):
+            return True, {}, f"Verify receipts mirror escapes repo root: {mirror_path}"
+    except OSError as exc:
+        return True, {}, f"Failed to resolve verify receipts mirror: {exc}"
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    rows: dict[str, dict[str, Any]] = {}
+    try:
+        fd = os.open(str(mirror_path), flags)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return True, {}, f"Verify receipts mirror is not a regular file: {mirror_path}"
+            with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(obj, dict) and isinstance(obj.get("receipt_sha256"), str):
+                        rows[obj["receipt_sha256"]] = obj
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+    except OSError as exc:
+        return True, {}, f"Unable to read verify receipts mirror: {exc}"
+    return True, rows, None
+
+
+def _extract_receipt_argv(rec: dict[str, Any]) -> list[str]:
+    raw_argv = rec.get("command_argv")
+    if isinstance(raw_argv, list) and raw_argv:
+        return [str(x) for x in raw_argv]
+    raw_cmd = str(rec.get("command") or "").strip()
+    if not raw_cmd:
+        return []
+    try:
+        return shlex.split(raw_cmd)
+    except ValueError:
+        return raw_cmd.split()
+
+
+def _is_trivial_or_noop_receipt(rec: dict[str, Any], receipt_path: Path) -> tuple[bool, str]:
+    argv = _extract_receipt_argv(rec)
+    if argv:
+        exe = Path(argv[0]).name.lower()
+        if exe in _TRIVIAL_NOOP_EXECUTABLES:
+            return True, f"trivial/no-op executable {exe!r}"
+        if exe in ("sh", "bash", "zsh") and len(argv) >= 3 and argv[1] == "-c":
+            try:
+                inner = shlex.split(argv[2])
+            except ValueError:
+                inner = argv[2].split()
+            if inner and Path(inner[0]).name.lower() in _TRIVIAL_NOOP_EXECUTABLES:
+                return True, f"trivial/no-op shell command {Path(inner[0]).name.lower()!r}"
+        for tok in argv[1:]:
+            if tok in _TRIVIAL_NOOP_FLAGS:
+                return True, f"no-op flag {tok!r}"
+    summary = str(rec.get("parsed_test_summary") or "").strip()
+    if not summary and receipt_path.is_file():
+        try:
+            body_text = receipt_path.read_text(encoding="utf-8", errors="replace")
+            if "\n--- STDOUT ---\n" in body_text:
+                summary = body_text.split("\n--- STDOUT ---\n", 1)[1]
+        except OSError:
+            summary = ""
+    if summary:
+        has_zero = bool(
+            re.search(r"\b(?:0\s+collected|collected\s+0\s+items?|0\s+passed|no tests ran)\b", summary, re.IGNORECASE)
+        )
+        has_pos = bool(re.search(r"\b[1-9]\d*\s+passed\b", summary, re.IGNORECASE))
+        if has_zero and not has_pos:
+            return True, "0 tests collected/passed"
+    return False, ""
+
+
+def _is_mocked_only_receipt(rec: dict[str, Any]) -> tuple[bool, str]:
+    argv = _extract_receipt_argv(rec)
+    if not argv:
+        return False, ""
+    for tok in argv[1:]:
+        low = tok.lower()
+        if tok == "-k" or low.startswith("-k=") or low == "--mock" or low.startswith("--mock=") or low in ("--mock-only", "--unit-only"):
+            return True, f"filtered/mock flag {tok!r}"
+    path_args: list[str] = []
+    skip_next = False
+    for tok in argv[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in ("-m", "-c", "-o", "--rootdir", "-p", "--tb", "-W"):
+            skip_next = True
+            continue
+        if tok.startswith("-"):
+            continue
+        if "/" in tok or tok.endswith((".py", ".ts", ".tsx", ".js", ".jsx")):
+            path_args.append(tok.replace("\\", "/"))
+    if path_args:
+        def _is_unit_or_mock_path(p: str) -> bool:
+            low_p = p.lower()
+            parts = [seg for seg in low_p.split("/") if seg]
+            if any(seg in ("unit", "units", "mock", "mocks") for seg in parts[:-1]):
+                return True
+            stem = Path(low_p).stem
+            return "_unit" in stem or "unit_" in stem or "_mock" in stem or "mock_" in stem
+
+        if all(_is_unit_or_mock_path(p) for p in path_args):
+            return True, f"unit/mock-only test path(s): {', '.join(path_args[:3])}"
+    return False, ""
+
+
 def _audit_single_done_card(
     ep: epic_mod.Epic,
     card: epic_mod.Card,
@@ -1807,9 +1968,21 @@ def _audit_single_done_card(
                 )
 
     # 4. Fresh non-stale evidence & verification receipt inspection
+    import eos_proof as _eos_proof
+    import eos_security as _eos_security
+
     ev_list = card.lst("evidence")
     missing_ev: list[str] = []
     present_local_ev: list[tuple[str, Path]] = []
+    parsed_receipts: list[tuple[str, Path, dict[str, Any]]] = []
+    mirror_loaded = False
+    mirror_present = False
+    mirror_rows: dict[str, dict[str, Any]] = {}
+    mirror_err: str | None = None
+    card_owns = eos_board.normalize_owned_paths(card.lst("owns_paths"))
+    live_owned_sha: str | None = None
+    live_owned_sha_computed = False
+
     for raw_ev in ev_list:
         cand = epic_mod.parse_evidence_ref(raw_ev)
         if not cand:
@@ -1819,25 +1992,152 @@ def _audit_single_done_card(
             missing_ev.append(cand)
         else:
             present_local_ev.append((cand, res_p))
-            # Inspect EOS verification receipt files for non-zero exit codes
             if res_p.is_file() and res_p.suffix == ".log":
-                try:
-                    head_txt = res_p.read_text(encoding="utf-8", errors="replace")[:1024]
-                    if head_txt.startswith("EOS Verification Receipt"):
-                        m_rc = re.search(r"(?m)^Exit Code:\s*(-?\d+)\s*$", head_txt)
-                        if m_rc and int(m_rc.group(1)) != 0:
+                rec = _eos_proof.parse_verify_receipt(
+                    res_p,
+                    cand,
+                    card.evidence_hashes.get(cand),
+                    expected_card_id=card.id,
+                    expected_epic_name=ep.name,
+                    repo_root=Path(repo_root),
+                )
+                if rec is not None:
+                    parsed_receipts.append((cand, res_p, rec))
+                    if rec.get("card_matches") is False:
+                        defects.append(
+                            {
+                                "code": "spoofed_verification_receipt",
+                                "severity": "high",
+                                "message": (
+                                    f"Verification receipt {cand} targets card {rec.get('card_id')!r}, "
+                                    f"expected {card.id!r}."
+                                ),
+                            }
+                        )
+                    if rec.get("epic_matches") is False:
+                        defects.append(
+                            {
+                                "code": "spoofed_verification_receipt",
+                                "severity": "high",
+                                "message": (
+                                    f"Verification receipt {cand} targets epic {rec.get('epic_name')!r}, "
+                                    f"expected {ep.name!r}."
+                                ),
+                            }
+                        )
+                    if rec.get("status") != "PASS" or rec.get("exit_code") != 0:
+                        defects.append(
+                            {
+                                "code": "failed_verification_receipt",
+                                "severity": "high",
+                                "message": (
+                                    f"Verification receipt {cand} recorded status={rec.get('status')} "
+                                    f"exit code {rec.get('exit_code')}; re-run verification until it exits 0."
+                                ),
+                            }
+                        )
+                    dur_val = rec.get("duration_s")
+                    if rec.get("duration_invalid") or (
+                        dur_val is not None and (not math.isfinite(dur_val) or dur_val < 0.0)
+                    ):
+                        defects.append(
+                            {
+                                "code": "invalid_verification_receipt",
+                                "severity": "high",
+                                "message": f"Verification receipt {cand} has invalid or negative Duration (s).",
+                            }
+                        )
+                    elif rec.get("receipt_schema") == "v2" and dur_val is None:
+                        defects.append(
+                            {
+                                "code": "invalid_verification_receipt",
+                                "severity": "high",
+                                "message": f"v2 verification receipt {cand} is missing Duration (s).",
+                            }
+                        )
+                    if cand in card.evidence_hashes and not rec.get("hash_matches"):
+                        defects.append(
+                            {
+                                "code": "stale_verification_receipt",
+                                "severity": "high",
+                                "message": f"Verification receipt {cand} SHA-256 does not match card evidence_hashes.",
+                            }
+                        )
+                    rec_owned_sha = rec.get("owned_files_sha256")
+                    if rec_owned_sha:
+                        if not live_owned_sha_computed:
+                            live_owned_sha = _eos_proof.compute_owned_files_sha256(
+                                Path(repo_root),
+                                card_owns,
+                            )
+                            live_owned_sha_computed = True
+                        if live_owned_sha and rec_owned_sha != live_owned_sha:
                             defects.append(
                                 {
-                                    "code": "failed_verification_receipt",
+                                    "code": "stale_verification_receipt",
                                     "severity": "high",
                                     "message": (
-                                        f"Verification receipt {cand} recorded non-zero exit code "
-                                        f"{m_rc.group(1)}; re-run verification until it exits 0."
+                                        f"Verification receipt {cand} Owned Files SHA-256 ({rec_owned_sha[:19]}) "
+                                        f"does not match live owned files ({live_owned_sha[:19]})."
                                     ),
                                 }
                             )
-                except OSError:
-                    pass
+                    elif rec.get("receipt_schema") == "v2":
+                        defects.append(
+                            {
+                                "code": "invalid_verification_receipt",
+                                "severity": "high",
+                                "message": f"v2 verification receipt {cand} is missing Owned Files SHA-256.",
+                            }
+                        )
+                    if not mirror_loaded:
+                        mirror_present, mirror_rows, mirror_err = _load_verify_receipts_mirror(Path(repo_root))
+                        mirror_loaded = True
+                    if mirror_err:
+                        defects.append(
+                            {
+                                "code": "spoofed_verification_receipt",
+                                "severity": "high",
+                                "message": mirror_err,
+                            }
+                        )
+                    elif mirror_present:
+                        r_sha = rec.get("sha256")
+                        mrow = mirror_rows.get(r_sha) if r_sha else None
+                        if mrow is not None:
+                            if (
+                                mrow.get("card_id") != card.id
+                                or mrow.get("epic") != ep.name
+                                or mrow.get("status") != rec.get("status")
+                                or mrow.get("exit_code") != rec.get("exit_code")
+                                or (
+                                    rec.get("owned_files_sha256")
+                                    and mrow.get("owned_files_sha256") != rec.get("owned_files_sha256")
+                                )
+                                or (
+                                    rec.get("holdout_gate") is not None
+                                    and mrow.get("holdout_gate") is not None
+                                    and mrow.get("holdout_gate") != rec.get("holdout_gate")
+                                )
+                            ):
+                                defects.append(
+                                    {
+                                        "code": "spoofed_verification_receipt",
+                                        "severity": "high",
+                                        "message": f"Verification receipt {cand} mismatches .eos-local/verify_receipts.jsonl mirror.",
+                                    }
+                                )
+                        elif rec.get("receipt_schema") == "v2":
+                            defects.append(
+                                {
+                                    "code": "spoofed_verification_receipt",
+                                    "severity": "high",
+                                    "message": (
+                                        f"v2 verification receipt {cand} [{str(r_sha or '')[:19]}] "
+                                        f"was not recorded in .eos-local/verify_receipts.jsonl."
+                                    ),
+                                }
+                            )
     if missing_ev:
         defects.append(
             {
@@ -1866,6 +2166,119 @@ def _audit_single_done_card(
                         f"Card {card.id} has no fresh hashed local evidence artifact on disk "
                         f"(skeptic.require_evidence_files is true); prose summaries alone are insufficient — "
                         f"attach real evidence or run `epic.py verify {card.id} --epic {ep.display(ep.root)} -- <cmd>`."
+                    ),
+                }
+            )
+
+    # 4b. Consumer-E2E Anti-Spoofing & Mocked-Only Verification Gate + Holdout Scenarios
+    card_tags = {str(t).strip().lower() for t in card.lst("tags")}
+    has_milestone_tag = bool(card_tags & _MILESTONE_E2E_TAGS)
+    card_kind = str(card.opt("kind") or "").strip().lower()
+    boundary_hits = [p for p in card_owns if _is_consumer_boundary_path(p)]
+    is_docs_only_owns = bool(card_owns) and all(_eos_security.is_doc_or_spec_path(p) for p in card_owns)
+    is_pure_unit_utility = bool(card_owns) and not boundary_hits
+    e2e_exempt = (not has_milestone_tag) and (
+        card_kind == "chore" or is_docs_only_owns or is_pure_unit_utility
+    )
+    enforce_consumer_e2e = (bool(sk_cfg.get("require_consumer_e2e", False)) or has_milestone_tag) and not e2e_exempt
+
+    passing_receipt_pairs = [
+        (cand, res_p, rec)
+        for cand, res_p, rec in parsed_receipts
+        if rec.get("status") == "PASS"
+        and rec.get("exit_code") == 0
+        and rec.get("card_matches") is not False
+        and rec.get("epic_matches") is not False
+        and rec.get("holdout_gate") != "FAIL"
+    ]
+
+    if enforce_consumer_e2e:
+        if not passing_receipt_pairs:
+            defects.append(
+                {
+                    "code": "missing_consumer_e2e_receipt",
+                    "severity": "high",
+                    "message": (
+                        f"Card {card.id} requires a passing `epic.py verify` receipt "
+                        f"(skeptic.require_consumer_e2e or milestone/e2e tag)."
+                    ),
+                }
+            )
+        else:
+            non_trivial = [
+                (cand, res_p, rec)
+                for cand, res_p, rec in passing_receipt_pairs
+                if not _is_trivial_or_noop_receipt(rec, res_p)[0]
+            ]
+            if not non_trivial:
+                _, reason_nt = _is_trivial_or_noop_receipt(passing_receipt_pairs[0][2], passing_receipt_pairs[0][1])
+                defects.append(
+                    {
+                        "code": "trivial_or_noop_verification",
+                        "severity": "high",
+                        "message": (
+                            f"Card {card.id} verification used a trivial or no-op command ({reason_nt}); "
+                            f"run real consumer/integration tests via `epic.py verify`."
+                        ),
+                    }
+                )
+            elif boundary_hits:
+                real_e2e = [
+                    (cand, res_p, rec)
+                    for cand, res_p, rec in non_trivial
+                    if not _is_mocked_only_receipt(rec)[0]
+                ]
+                if not real_e2e:
+                    _, reason_mk = _is_mocked_only_receipt(non_trivial[0][2])
+                    defects.append(
+                        {
+                            "code": "mocked_only_verification",
+                            "severity": "high",
+                            "message": (
+                                f"Card {card.id} touches consumer CLI/API/UI boundaries ({', '.join(boundary_hits[:3])}) "
+                                f"but only verified with filtered/mocked unit runs ({reason_mk})."
+                            ),
+                        }
+                    )
+
+    # 4c. Holdout Verification Scenarios (D-20261209-02)
+    try:
+        eff_repo_cfg = epic_mod._effective_repo_config(Path(repo_root))
+    except Exception:
+        eff_repo_cfg = {}
+    holdout_cfg = _eos_security.load_holdout_config(eff_repo_cfg)
+    holdout_paths = list(holdout_cfg.get("paths") or [])
+    has_holdout_tag = "holdout-gated" in card_tags
+    holdout_required = bool(
+        has_holdout_tag or (bool(holdout_cfg.get("require_on_milestone")) and has_milestone_tag)
+    )
+    if holdout_paths and (holdout_required or any(rec.get("holdout_gate") == "PASS" for _c, _p, rec in parsed_receipts)):
+        mod_holdouts = _eos_security.find_modified_holdout_paths(Path(repo_root), holdout_paths)
+        if mod_holdouts:
+            defects.append(
+                {
+                    "code": "holdout_tampering_detected",
+                    "severity": "high",
+                    "message": (
+                        f"Holdout scenario path(s) were modified ({', '.join(mod_holdouts[:5])}); "
+                        f"holdout paths are read-only for coding workers."
+                    ),
+                }
+            )
+    if holdout_required:
+        has_holdout_pass = any(
+            rec.get("holdout_gate") == "PASS"
+            and (cand not in card.evidence_hashes or bool(rec.get("hash_matches")))
+            for cand, _p, rec in passing_receipt_pairs
+        )
+        if not has_holdout_pass:
+            defects.append(
+                {
+                    "code": "missing_holdout_gate_pass",
+                    "severity": "high",
+                    "message": (
+                        f"Card {card.id} requires a passing `epic.py verify --holdout` receipt "
+                        f"(Holdout Gate: PASS)."
                     ),
                 }
             )

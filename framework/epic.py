@@ -131,7 +131,7 @@ OPTIONAL_KEYS = (
     "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
-    "priority", "hold", "hold_reason",
+    "priority", "hold", "hold_reason", "wake_on",
     "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
@@ -152,7 +152,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # agent / worktree / branch / started: who is working the card now (shown by `state`).
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
-    "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason",
+    "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason", "wake_on",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
@@ -728,6 +728,91 @@ _VERIFY_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 _VERIFY_MAX_STREAM_CHARS = 65536
 
 
+def _parse_verify_test_summary(stdout_txt: str, stderr_txt: str, exit_code: int) -> str:
+    """Extract a compact single-line test summary from verification command output."""
+    combined = f"{stdout_txt}\n{stderr_txt}"
+    for pat in (
+        re.compile(
+            r"(\d+\s+(?:passed|failed|errors?|skipped|xfailed|xpassed|deselected)"
+            r"(?:\s*,\s*\d+\s+(?:passed|failed|errors?|skipped|xfailed|xpassed|deselected))*)",
+            re.IGNORECASE,
+        ),
+        re.compile(r"(collected\s+0\s+items?|0\s+collected|no tests ran)", re.IGNORECASE),
+        re.compile(r"(Ran\s+\d+\s+tests?\s+in\s+[0-9.]+s(?:\s*\([^)]+\))?)", re.IGNORECASE),
+    ):
+        matches = pat.findall(combined)
+        if matches:
+            last = matches[-1]
+            if isinstance(last, tuple):
+                last = last[0]
+            clean = " ".join(eos_security.sanitize_untrusted_text(str(last)).split())
+            if clean:
+                return clean[:160]
+    line_count = len([ln for ln in stdout_txt.splitlines() if ln.strip()])
+    return f"no-test-summary (exit={exit_code}, stdout_lines={line_count})"
+
+
+def _append_verify_receipt_mirror(board_root: Path, row: dict[str, Any]) -> Path:
+    """Safely append a v2 verification mirror row to ``.eos-local/verify_receipts.jsonl`` (0600, O_NOFOLLOW)."""
+    import stat
+
+    root = Path(board_root).expanduser().resolve()
+    local_dir = root / ".eos-local"
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        raise PathContainmentError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    if local_dir.exists() and not local_dir.is_dir():
+        raise EosError(f"Expected directory at {local_dir}")
+    local_dir.mkdir(parents=True, exist_ok=True)
+    real_root = Path(os.path.realpath(str(root)))
+    real_local = Path(os.path.realpath(str(local_dir)))
+    if not (real_local == real_root or real_local.is_relative_to(real_root)):
+        raise PathContainmentError(f".eos-local escapes repository root: {local_dir}")
+
+    lock_path = local_dir / "verify_receipts.lock"
+    if os.path.islink(str(lock_path)) or lock_path.is_symlink():
+        raise PathContainmentError(f"Refusing symlinked verify_receipts lock: {lock_path}")
+    mirror_path = local_dir / "verify_receipts.jsonl"
+    if os.path.islink(str(mirror_path)) or mirror_path.is_symlink():
+        raise PathContainmentError(f"Refusing symlinked verify_receipts mirror: {mirror_path}")
+    real_mirror = Path(os.path.realpath(str(mirror_path)))
+    if not real_mirror.is_relative_to(real_local):
+        raise PathContainmentError(f"verify_receipts mirror escapes .eos-local: {mirror_path}")
+
+    lock_flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    lfd = os.open(str(lock_path), lock_flags, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(lfd).st_mode):
+            raise PathContainmentError(f"verify_receipts lock is not a regular file: {lock_path}")
+        try:
+            os.fchmod(lfd, 0o600)
+        except OSError:
+            pass
+        if _fcntl is not None:
+            _fcntl.flock(lfd, _fcntl.LOCK_EX)
+        try:
+            if os.path.islink(str(mirror_path)) or mirror_path.is_symlink():
+                raise PathContainmentError(f"Refusing symlinked verify_receipts mirror: {mirror_path}")
+            mflags = os.O_CREAT | os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+            mfd = os.open(str(mirror_path), mflags, 0o600)
+            try:
+                if not stat.S_ISREG(os.fstat(mfd).st_mode):
+                    raise PathContainmentError(f"verify_receipts mirror is not a regular file: {mirror_path}")
+                try:
+                    os.fchmod(mfd, 0o600)
+                except OSError:
+                    pass
+                payload_line = (json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+                os.write(mfd, payload_line)
+            finally:
+                os.close(mfd)
+        finally:
+            if _fcntl is not None:
+                _fcntl.flock(lfd, _fcntl.LOCK_UN)
+    finally:
+        os.close(lfd)
+    return mirror_path
+
+
 def run_card_verification(
     epic_obj: "Epic",
     card_id: str,
@@ -737,6 +822,7 @@ def run_card_verification(
     receipt_name: str | None = None,
     agent: str | None = None,
     model_family: str | None = None,
+    holdout: bool = False,
 ) -> dict[str, Any]:
     """Execute a real local verification command, write a hashable receipt log, and attach it to ``card.evidence:``.
 
@@ -814,8 +900,31 @@ def run_card_verification(
 
     duration_s = round(max(0.0, time.monotonic() - t0), 3)
     finished_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    holdout_gate = "NONE"
+    if holdout:
+        try:
+            eff_cfg_ho = _effective_repo_config(exec_root)
+        except Exception:
+            eff_cfg_ho = {}
+        ho_cfg = eos_security.load_holdout_config(eff_cfg_ho)
+        mod_holdouts = eos_security.find_modified_holdout_paths(exec_root, ho_cfg.get("paths") or [])
+        if mod_holdouts:
+            holdout_gate = "FAIL"
+            if exit_code == 0:
+                exit_code = 1
+            stderr_txt = (
+                (stderr_txt + "\n" if stderr_txt else "")
+                + f"[HOLDOUT GATE FAIL] Read-only holdout path(s) modified: {', '.join(mod_holdouts)}"
+            )
+        else:
+            holdout_gate = "PASS"
+
     status_label = "PASS" if exit_code == 0 else ("TIMEOUT" if timed_out else "FAIL")
     cmd_str = shlex.join(cmd)
+    sanitized_argv = [eos_security.sanitize_untrusted_text(arg) for arg in cmd]
+    cmd_argv_json = json.dumps(sanitized_argv, ensure_ascii=False)
+    parsed_summary = _parse_verify_test_summary(stdout_txt, stderr_txt, exit_code)
+    claim_epoch_val = card_claim_epoch(pre_card)
 
     if len(stdout_txt) > _VERIFY_MAX_STREAM_CHARS:
         stdout_txt = "...[truncated head]...\n" + stdout_txt[-_VERIFY_MAX_STREAM_CHARS:]
@@ -878,6 +987,11 @@ def run_card_verification(
         f"Started (UTC): {started_utc}",
         f"Finished (UTC): {finished_utc}",
         f"Duration (s): {duration_s}",
+        "Receipt Schema: v2",
+        f"Claim Epoch: {claim_epoch_val}",
+        f"Command Argv JSON: {cmd_argv_json}",
+        f"Parsed Test Summary: {parsed_summary}",
+        f"Holdout Gate: {holdout_gate}",
     ])
     receipt_body = (
         "\n".join(header_lines)
@@ -888,6 +1002,31 @@ def run_card_verification(
     atomic_write_text(receipt_path, receipt_body, encoding="utf-8")
     receipt_sha = hash_evidence_target(receipt_path)
     rel_receipt = target_epic.display(receipt_path)
+    mirror_agent = (agent or pre_card.opt("agent") or "local").strip()
+    _append_verify_receipt_mirror(
+        board_root,
+        {
+            "receipt_schema": "v2",
+            "receipt_sha256": receipt_sha,
+            "card_id": card_id,
+            "epic": target_epic.name,
+            "card_uid": f"{target_epic.name}/{card_id}",
+            "agent": mirror_agent,
+            "claim_epoch": claim_epoch_val,
+            "git_head": git_head,
+            "owned_files_sha256": owned_files_sha,
+            "command_argv": sanitized_argv,
+            "command_display": cmd_str,
+            "parsed_test_summary": parsed_summary,
+            "holdout_gate": holdout_gate,
+            "status": status_label,
+            "exit_code": exit_code,
+            "duration_s": duration_s,
+            "started_utc": started_utc,
+            "finished_utc": finished_utc,
+            "receipt_path": rel_receipt,
+        },
+    )
 
     with epic_lock(target_epic):
         card_now = parse_card(cpath)
@@ -967,10 +1106,15 @@ def run_card_verification(
 
     return {
         "ok": exit_code == 0,
+        "receipt_schema": "v2",
         "card_id": card_id,
         "epic": target_epic.name,
+        "claim_epoch": claim_epoch_val,
         "command": cmd,
+        "command_argv": sanitized_argv,
         "command_display": cmd_str,
+        "parsed_test_summary": parsed_summary,
+        "holdout_gate": holdout_gate,
         "status": status_label,
         "exit_code": exit_code,
         "timed_out": timed_out,
@@ -2343,6 +2487,16 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             )
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
+    if "wake_on" in meta and meta["wake_on"] is not None:
+        import eos_triggers as _eos_triggers
+
+        wo_errs, _wo_warns = _eos_triggers.validate_wake_on_schema(
+            meta["wake_on"],
+            card_status=meta.get("status"),
+            hold=(meta.get("hold") is True),
+        )
+        for we in wo_errs:
+            errs.append(f"{name}: {we}")
     if "resources" in meta and meta["resources"] is not None:
         for rerr in eos_device.validate_card_resources(meta["resources"]):
             errs.append(f"{name}: {rerr}")
@@ -2518,6 +2672,16 @@ def validate(
     for c in cards.values():
         if c.error:
             continue
+        if "wake_on" in c.meta and c.meta["wake_on"] is not None:
+            import eos_triggers as _eos_triggers
+
+            _wo_errs, wo_warns = _eos_triggers.validate_wake_on_schema(
+                c.meta["wake_on"],
+                card_status=c.status,
+                hold=is_card_held(c),
+            )
+            for ww in wo_warns:
+                rep.warnings.append(f"{c.id}: {ww}")
         if c.status == "moved" and _effective_moved_to_re(epic.repo_root or epic.root).match(c.opt("moved_to") or ""):
             mt = resolve_moved_to(epic, c.opt("moved_to"), c.id)
             rep.errors.extend(mt.errors)
@@ -5653,6 +5817,9 @@ def claim_card(
                             f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                         )
                 effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
+                persona_chk = eos_security.check_persona_claim_permission(clean_agent, effective_owns, repo_cfg)
+                if not persona_chk["allowed"]:
+                    raise eos_security.PersonaPermissionError(persona_chk["reason"])
                 existing_card_wt = card.opt("worktree")
                 will_spawn = bool(
                     wants_spawn
@@ -8806,7 +8973,7 @@ def _format_unread_directive_banner_lines(epic: Epic) -> list[str]:
         return []
 
 
-def build_brief(epic: Epic, card_id: str) -> str:
+def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
     cards, _ = load_cards(epic)
     if card_id not in cards:
         raise EosError(f"no card {card_id} in {epic.display(epic.work)}")
@@ -9118,6 +9285,34 @@ def build_brief(epic: Epic, card_id: str) -> str:
         print("WARNING: EPIC.md has no non-empty '## Standing rules' section; the brief says so.", file=sys.stderr)
         out += ["**WARNING: EPIC.md has no 'Standing rules' section. Ask the orchestrator for the epic's rules before starting.**", ""]
     out.append(_safety_footer().format(card_id=card.id, epic=epic_arg))
+    if not no_recall:
+        try:
+            import eos_recall as _eos_recall  # noqa: PLC0415
+
+            is_priv_scope = bool(
+                eos_privacy.is_epic_in_private_stream(repo_root, epic.root)
+                or eos_privacy.card_matches_private_policy(
+                    visibility=card.opt("visibility"),
+                    stream_id=card.opt("stream"),
+                    tags=card.lst("tags"),
+                    card_meta=card.meta,
+                    repo_root=repo_root,
+                )
+            )
+            recall_footer = _eos_recall.format_brief_recall_footer(
+                repo_root,
+                epic_id=epic.name,
+                card_id=card.id,
+                card_title=card.title,
+                owns_paths=card.lst("owns_paths"),
+                depends_on=card.lst("depends_on"),
+                exclude_private=not is_priv_scope,
+                no_recall=False,
+            )
+            if recall_footer:
+                out.extend(["", recall_footer])
+        except Exception:  # noqa: BLE001
+            pass
     return "\n".join(out)
 
 
@@ -10122,6 +10317,7 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
     concurrent epics are never blocked during repository-wide evidence inspection.
     """
     target_epic = resolve_shared_epic_for_claim(epic)
+    explicit_today = (now.astimezone(ET).date() if now.tzinfo else now.date()) if now is not None else None
     now = now or now_et()
     with epic_lock(target_epic):
         rc, lines = _run_checkpoint_unlocked(target_epic, now)
@@ -10150,6 +10346,27 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
                 for item in cross_stale[:10]:
                     reasons_str = "; ".join(item.get("reasons") or [])
                     lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
+    except Exception:
+        pass
+    try:
+        import eos_triggers as _eos_triggers
+
+        trig_root = target_epic.repo_root or find_repo_root(target_epic.root) or target_epic.root
+        trig_res = _eos_triggers.scan_repo_wake_triggers(
+            trig_root,
+            epic_filter=str(target_epic.root),
+            exclude_private=False,
+            today=explicit_today,
+        )
+        woken_cands = list(trig_res.get("woken_candidates") or [])
+        if woken_cands:
+            lines.append(
+                f"woken_candidates: {len(woken_cands)} card(s) ready to wake (passive; human confirmation required)"
+            )
+            for item in woken_cands[:10]:
+                lines.append(f"  {item.get('card_id')}: {item.get('summary')}")
+        else:
+            lines.append("woken_candidates: none")
     except Exception:
         pass
     banners = _format_active_banners(target_epic)
@@ -10633,6 +10850,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ver.add_argument("--out", dest="receipt_out", default=None, help="optional receipt filename under <epic>/evidence/ (default: verify-<ID>.log)")
     ver.add_argument("--agent", default=None, help="optional agent identifier recorded in the receipt")
     ver.add_argument("--model-family", dest="model_family", default=None, help="optional writer model or canonical model family recorded in the receipt")
+    ver.add_argument("--holdout", action="store_true", help="enforce read-only holdout.paths integrity and record Holdout Gate: PASS in v2 receipt")
     ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON receipt summary")
     ver.add_argument("verify_cmd", nargs="*", help="verification command after `--` (e.g. `-- pytest -q tests/test_auth.py`)")
 
@@ -10976,6 +11194,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     b = sub.add_parser("brief", parents=[common], help="print a self-contained agent brief for a card")
     b.add_argument("id")
     b.add_argument("--out", help="write the brief to this file instead of stdout")
+    b.add_argument("--no-recall", dest="no_recall", action="store_true", help="omit the automatic Related Memory recall footer")
 
     i = sub.add_parser("inventory", parents=[common], help="write _eos/migration/SOURCE_INVENTORY.json")
     i.add_argument("--sources", nargs="+", required=True)
@@ -11056,6 +11275,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     usg_rec.add_argument("--output-tokens", dest="output_tokens", type=int, default=0, help="non-negative integer output token count")
     usg_rec.add_argument("--cache-read-tokens", dest="cache_read_tokens", type=int, default=0, help="non-negative integer cache-read token count")
     usg_rec.add_argument("--cost-usd", dest="cost_usd", type=float, default=None, help="non-negative USD cost (estimated from pricing table if --model/--tool given)")
+    usg_rec.add_argument("--acus", type=float, default=0.0, help="non-negative finite ACU count (e.g. Devin ACUs)")
     usg_rec.add_argument("--card", default="", help="optional card ID or epic/card UID")
     usg_rec.add_argument("--epic", type=Path, default=None, help="optional epic directory when recording against --card")
     usg_rec.add_argument("--tool", default="", help="AI coding tool (e.g. claude, codex, antigravity, gemini)")
@@ -11085,6 +11305,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     usg_rst = usg_sub.add_parser("reset", help="reset .eos-local/usage_ledger.json to an empty ledger")
     usg_rst.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_rst.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    usg_otlp = usg_sub.add_parser("otlp-listen", help="run opt-in loopback OTLP HTTP/JSON receiver (127.0.0.1/::1 only)")
+    usg_otlp.add_argument("--host", default="127.0.0.1", help="loopback bind host (default: 127.0.0.1)")
+    usg_otlp.add_argument("--port", type=int, default=4318, help="loopback port (default: 4318)")
+    usg_otlp.add_argument("--no-ledger", dest="no_ledger", action="store_true", help="do not roll OTLP events into .eos-local/usage_ledger.json")
+    usg_otlp.add_argument("--json-status", dest="json_status", action="store_true", help="emit startup status as JSON")
+    usg_otlp.add_argument("--json", dest="as_json", action="store_true", help="emit startup status as JSON")
+    usg_otlp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
 
     sb = sub.add_parser("sandbox", help="zero-trust container sandbox & DevContainer tools (.eos-local/devcontainer)")
     sb_sub = sb.add_subparsers(dest="sandbox_cmd", required=True)
@@ -11538,6 +11765,48 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tp.add_argument("--status-line", dest="status_line", action="store_true", help="emit compact one-line status summary for shell prompts")
     tp.add_argument("--agent", default="operator", help="agent handle for interactive controls")
     tp.add_argument("--readonly", action="store_true", help="read-only mode (disable pause/resume/ack mutations)")
+
+    rc_p = sub.add_parser("recall", help="query hybrid local FTS5 anchor-and-bridge memory across EOS cards, decisions, and specs")
+    rc_p.add_argument("query", help="search query string")
+    rc_p.add_argument("--epic", default=None, help="filter results to a specific epic ID or path")
+    rc_p.add_argument("--no-decay", dest="no_decay", action="store_true", help="disable 45-day exponential recency decay")
+    rc_p.add_argument("--semantic", action="store_true", help="enable opt-in Tier-2 local loopback embeddings (from .eos-local/recall.yaml)")
+    rc_p.add_argument("--limit", type=int, default=12, help="maximum anchor hits to return (default: 12)")
+    rc_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams and private-policy cards")
+    rc_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    bo_p = sub.add_parser("bakeoff", help="compare or run controlled role-stack bake-offs in isolated worktrees")
+    bo_sub = bo_p.add_subparsers(dest="bakeoff_cmd", required=True)
+    bo_cmp = bo_sub.add_parser("compare", help="grade two existing worktrees or branches sharing card_uid and base SHA")
+    bo_cmp.add_argument("run_a", help="first worktree path or git branch/ref")
+    bo_cmp.add_argument("run_b", help="second worktree path or git branch/ref")
+    bo_cmp.add_argument("--card", default=None, help="optional card ID or EPIC_ID/CARD_ID")
+    bo_cmp.add_argument("--epic", default=None, help="optional epic ID or path")
+    bo_cmp.add_argument("--stack-a", dest="stack_a", default=None, help="optional stack-a label/spec")
+    bo_cmp.add_argument("--stack-b", dest="stack_b", default=None, help="optional stack-b label/spec")
+    bo_cmp.add_argument("--base-commit", dest="base_commit", default=None, help="explicit shared base commit SHA")
+    bo_cmp.add_argument("--svg-out", dest="svg_out", type=Path, default=None, help="optional output path for 1200x630 SVG scorecard")
+    bo_cmp.add_argument("--md-out", dest="md_out", type=Path, default=None, help="optional output path for Markdown scorecard")
+    bo_cmp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    bo_cmp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    bo_run = bo_sub.add_parser("run", help="spawn two isolated worktrees at identical base SHA and run two role stacks sequentially")
+    bo_run.add_argument("--card", required=True, help="card ID or EPIC_ID/CARD_ID")
+    bo_run.add_argument("--stack-a", dest="stack_a", required=True, help="stack A JSON/KV/compact spec with command")
+    bo_run.add_argument("--stack-b", dest="stack_b", required=True, help="stack B JSON/KV/compact spec with command")
+    bo_run.add_argument("--epic", default=None, help="optional epic ID or path")
+    bo_run.add_argument("--base-ref", dest="base_ref", default="HEAD", help="shared base git ref (default: HEAD)")
+    bo_run.add_argument("--timeout", type=float, default=300.0, help="per-stack command timeout in seconds (default: 300)")
+    bo_run.add_argument("--accept-remote-card", dest="accept_remote_card", action="store_true", help="one-shot consent for peer-authored card in multi_user mode")
+    bo_run.add_argument("--svg-out", dest="svg_out", type=Path, default=None, help="optional output path for 1200x630 SVG scorecard")
+    bo_run.add_argument("--md-out", dest="md_out", type=Path, default=None, help="optional output path for Markdown scorecard")
+    bo_run.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    bo_run.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sim_p = sub.add_parser("sim-lab", help="run the $0 real-process Sim-Lab scenarios or emit a portable CI template")
+    sim_p.add_argument("--emit-template", dest="emit_template", type=Path, default=None, help="write a portable $0 Sim-Lab template into <dir>")
+    sim_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -13477,12 +13746,13 @@ def main(argv: list[str] | None = None) -> int:
                 out_tok = int(getattr(args, "output_tokens", 0) or 0)
                 cache_tok = int(getattr(args, "cache_read_tokens", 0) or 0)
                 raw_tok = getattr(args, "tokens", None)
-                if raw_tok is None and in_tok == 0 and out_tok == 0 and cache_tok == 0:
-                    raise EosError("--tokens or --input-tokens/--output-tokens/--cache-read-tokens is required")
+                acus_arg = float(getattr(args, "acus", 0.0) or 0.0)
+                if raw_tok is None and in_tok == 0 and out_tok == 0 and cache_tok == 0 and acus_arg <= 0.0:
+                    raise EosError("--tokens, --input-tokens/--output-tokens/--cache-read-tokens, or --acus is required")
                 tool_arg = str(getattr(args, "tool", "") or "").strip()
                 model_arg = str(getattr(args, "model", "") or "").strip()
                 cost_arg = getattr(args, "cost_usd", None)
-                eff_cost = cost_arg if cost_arg is not None else (None if (model_arg or tool_arg) else 0.0)
+                eff_cost = cost_arg if cost_arg is not None else (None if (model_arg or tool_arg or acus_arg > 0.0) else 0.0)
                 card_ep = card_claim_epoch(target_card) if target_card is not None else 0
                 try:
                     rec_res = _eos_finops_parsers.record_explicit_usage(
@@ -13504,6 +13774,7 @@ def main(argv: list[str] | None = None) -> int:
                         session_id=str(getattr(args, "session_id", "") or "").strip(),
                         claim_epoch=card_ep,
                         attempt_outcome=str(getattr(args, "outcome", "active") or "active").strip(),
+                        acus=acus_arg,
                     )
                     ev = rec_res["event"]
                 except ValueError as exc:
@@ -13654,6 +13925,22 @@ def main(argv: list[str] | None = None) -> int:
                             f"tokens={row.get('total_tokens', 0)} first_pass={fp_str}"
                         )
                 return 0
+            if args.usage_cmd == "otlp-listen":
+                import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+
+                primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+                try:
+                    _eos_finops_parsers.run_otlp_receiver(
+                        primary_root,
+                        host=str(getattr(args, "host", "127.0.0.1") or "127.0.0.1"),
+                        port=int(getattr(args, "port", 4318) if getattr(args, "port", None) is not None else 4318),
+                        roll_into_ledger=not bool(getattr(args, "no_ledger", False)),
+                        json_status=bool(getattr(args, "json_status", False) or getattr(args, "as_json", False)),
+                        serve=True,
+                    )
+                except ValueError as exc:
+                    raise EosError(str(exc)) from exc
+                return 0
             return 2
         if args.cmd == "promote":
             import eos_backlog as _eos_backlog
@@ -13757,6 +14044,130 @@ def main(argv: list[str] | None = None) -> int:
                     readonly=bool(getattr(args, "readonly", False)),
                 )
             )
+        if args.cmd == "recall":
+            import eos_recall as _eos_recall  # noqa: PLC0415
+
+            if getattr(args, "repo", None) is not None:
+                rc_repo = _resolve_cli_repo_root(args.repo)
+            elif getattr(args, "epic", None):
+                cand_ep = Path(str(args.epic)).expanduser()
+                if cand_ep.exists():
+                    ep_tmp = load_epic(cand_ep)
+                    rc_repo = ep_tmp.repo_root or ep_tmp.root
+                else:
+                    rc_repo = _resolve_cli_repo_root(None)
+            else:
+                rc_repo = _resolve_cli_repo_root(None)
+            epic_filt = getattr(args, "epic", None)
+            if epic_filt:
+                cand_ef = Path(str(epic_filt)).expanduser()
+                if cand_ef.exists() and ((cand_ef / "_eos").is_dir() or cand_ef.name == "_eos"):
+                    epic_filt = load_epic(cand_ef).name
+            try:
+                rc_res = _eos_recall.query_recall(
+                    rc_repo,
+                    args.query,
+                    epic=epic_filt,
+                    no_decay=bool(getattr(args, "no_decay", False)),
+                    semantic=bool(getattr(args, "semantic", False)),
+                    limit=int(getattr(args, "limit", 12) or 12),
+                    exclude_private=bool(getattr(args, "exclude_private", False)),
+                )
+            except _eos_recall.RecallError as exc:
+                raise EosError(str(exc)) from exc
+            if args.as_json:
+                print(json.dumps(rc_res, indent=2))
+            else:
+                print(_eos_recall.format_recall_text(rc_res))
+            return 0
+        if args.cmd == "bakeoff":
+            import eos_bakeoff as _eos_bakeoff  # noqa: PLC0415
+
+            if getattr(args, "repo", None) is not None:
+                bo_repo = _resolve_cli_repo_root(args.repo)
+            elif getattr(args, "epic", None):
+                cand_ep = Path(str(args.epic)).expanduser()
+                if cand_ep.exists():
+                    ep_tmp = load_epic(cand_ep)
+                    bo_repo = ep_tmp.repo_root or ep_tmp.root
+                else:
+                    bo_repo = _resolve_cli_repo_root(None)
+            else:
+                bo_repo = _resolve_cli_repo_root(None)
+
+            import eos_site as _eos_site  # noqa: PLC0415
+
+            try:
+                if args.bakeoff_cmd == "compare":
+                    bo_res = _eos_bakeoff.compare_bakeoff_runs(
+                        bo_repo,
+                        args.run_a,
+                        args.run_b,
+                        card_uid=getattr(args, "card", None),
+                        epic=getattr(args, "epic", None),
+                        stack_a=getattr(args, "stack_a", None),
+                        stack_b=getattr(args, "stack_b", None),
+                        base_commit=getattr(args, "base_commit", None),
+                    )
+                elif args.bakeoff_cmd == "run":
+                    bo_res = _eos_bakeoff.run_bakeoff(
+                        bo_repo,
+                        args.card,
+                        args.stack_a,
+                        args.stack_b,
+                        epic=getattr(args, "epic", None),
+                        base_ref=str(getattr(args, "base_ref", "HEAD") or "HEAD"),
+                        timeout_s=float(getattr(args, "timeout", 300.0) or 300.0),
+                        accept_remote_flag=bool(getattr(args, "accept_remote_card", False)),
+                    )
+                else:
+                    return 2
+            except (_eos_bakeoff.BakeoffError, _eos_site.PublicExportHygieneError) as exc:
+                raise EosError(str(exc)) from exc
+
+            if getattr(args, "svg_out", None) is not None:
+                svg_p = Path(args.svg_out).expanduser()
+                if svg_p.is_symlink():
+                    raise PathContainmentError(f"Refusing symlinked --svg-out path: {svg_p}")
+                svg_p.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(svg_p, str(bo_res.get("scorecard_svg") or ""), encoding="utf-8")
+            if getattr(args, "md_out", None) is not None:
+                md_p = Path(args.md_out).expanduser()
+                if md_p.is_symlink():
+                    raise PathContainmentError(f"Refusing symlinked --md-out path: {md_p}")
+                md_p.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(md_p, str(bo_res.get("scorecard_md") or ""), encoding="utf-8")
+
+            if args.as_json:
+                print(json.dumps(bo_res, indent=2))
+            else:
+                print(str(bo_res.get("scorecard_md") or "").rstrip())
+                if bo_res.get("report_path"):
+                    print(f"\nReport saved: {bo_res['report_path']}")
+            return 0
+        if args.cmd == "sim-lab":
+            try:
+                import eos_sim as _eos_sim  # noqa: PLC0415
+            except ImportError as exc:
+                raise EosError(
+                    f"eos_sim module is not installed or unavailable ({exc}); ensure framework/eos_sim.py is present."
+                ) from exc
+            try:
+                if getattr(args, "emit_template", None) is not None:
+                    sim_res = _eos_sim.emit_sim_template(Path(args.emit_template))
+                    if args.as_json:
+                        print(json.dumps(sim_res, indent=2))
+                    else:
+                        print(f"emitted Sim-Lab template to {sim_res.get('dest_dir') or args.emit_template}")
+                    return 0
+                sim_res = _eos_sim.run_sim_lab()
+            except (ValueError, OSError) as exc:
+                raise EosError(str(exc)) from exc
+            if args.as_json:
+                print(json.dumps(sim_res, indent=2))
+            else:
+                print(_eos_sim.format_sim_lab_report(sim_res))
+            return 0 if bool(sim_res.get("all_passed")) else 1
         if args.cmd == "worktree":
             import eos_board as _eos_board  # noqa: PLC0415
 
@@ -14219,6 +14630,7 @@ def main(argv: list[str] | None = None) -> int:
                 receipt_name=args.receipt_out,
                 agent=args.agent,
                 model_family=getattr(args, "model_family", None),
+                holdout=bool(getattr(args, "holdout", False)),
             )
             unread_dirs = _get_unread_coordinator_directives(shared_epic)
             if args.as_json:
@@ -14395,6 +14807,19 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     fits, reasons = True, []
                 rows.append((c, fits, reasons))
+            woken_candidates: list[dict[str, Any]] = []
+            if any(c.meta.get("wake_on") for c in valid_cards.values()):
+                try:
+                    import eos_triggers as _eos_triggers
+
+                    trig_res = _eos_triggers.scan_repo_wake_triggers(
+                        repo_root,
+                        epic_filter=str(epic.root),
+                        exclude_private=False,
+                    )
+                    woken_candidates = list(trig_res.get("woken_candidates") or [])
+                except Exception:  # noqa: BLE001
+                    woken_candidates = []
             if args.as_json:
                 qrev = compute_queue_rev(epic, valid_cards, repo_root=repo_root)
                 payload = {
@@ -14415,6 +14840,7 @@ def main(argv: list[str] | None = None) -> int:
                         }
                         for c, fits, reasons in rows
                     ],
+                    "woken_candidates": woken_candidates,
                 }
                 print(json.dumps(payload, indent=2))
                 return 0
@@ -14425,6 +14851,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{c.id}\t[{c.opt('lane') or '-'} / {c.opt('stream') or '-'}]{ptag}\t{c.title}{cap_tag}")
             if not rows:
                 print("(no ready cards)")
+            if woken_candidates:
+                print("")
+                print(
+                    f"WOKEN CANDIDATES ({len(woken_candidates)}; passive advisory only — human confirmation required):"
+                )
+                for witem in woken_candidates:
+                    print(f"  {witem.get('card_id')}\t[{witem.get('status')}]\t{witem.get('summary')}")
             return 0
         if args.cmd == "inbox":
             if args.inbox_cmd == "list":
@@ -14585,7 +15018,7 @@ def main(argv: list[str] | None = None) -> int:
             print(format_ledger_table(matched))
             return 0
         if args.cmd == "brief":
-            text = build_brief(epic, args.id)
+            text = build_brief(epic, args.id, no_recall=bool(getattr(args, "no_recall", False)))
             if args.out:
                 atomic_write_text(Path(args.out), text, encoding="utf-8")
                 print(f"wrote {args.out}")
@@ -14616,6 +15049,7 @@ def main(argv: list[str] | None = None) -> int:
         eos_device.CapacityExceededError,
         eos_device.QuotaExceededError,
         eos_security.ConsentRequiredError,
+        eos_security.PersonaPermissionError,
         eos_trust.DangerousCardError,
         eos_trust.SandboxRequiredError,
         eos_trust.TamperedRepoError,
