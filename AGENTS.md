@@ -68,37 +68,20 @@ Whenever an epic finishes inside the EOS repository itself, complete EVERY item 
 3. **Rules, Doctor, UI Localization & Installer Consistency:**
    - Verify `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `instructions/GET_STARTED_PROMPT.md`, and `plugins/antigravity-eos/` reflect any new commands, workflows, or safety boundaries without conflicting with `epic.py check-rules --strict`.
    - Verify every new/changed Dashboard UI string, Settings control, or `KNOWN_MODULES` module label is localized across **all locales registered in `framework/site_assets/i18n/locales.json`** (zero hardcoded English, 100% key + placeholder parity across all current and future languages).
-   - Verify `framework/eos_doctor.py` (`DOC-01`..`DOC-10`) checks any new upgrade, permission, plugin-staleness, or secret-hygiene invariant.
+   - Verify `framework/eos_doctor.py` (`DOC-01`..`DOC-12`) checks any new upgrade, permission, privacy-leak, backlog-reconciliation, plugin-staleness, or secret-hygiene invariant.
    - Verify `scripts/install.py`, `scripts/install_global.py`, `scripts/install_plugin.py`, and `framework/eos_config.py` (`KNOWN_MODULES`) package all new runtime files, assets, and modules cleanly.
 4. **Cold Independent `@verifier` Audit & Zero Known Bugs:**
    - Run a cold read-only `@verifier` audit (`0 P0`, `0 P1`, `0 P2`), fix every uncovered bug and re-verify before closing cards (`epic.py verify` + `epic.py release --skeptic-by verifier`), then run `epic.py checkpoint`.
 
-**Checklist B — Pre-Release & Publish Checklist (Before Every `vX.Y.Z` GitHub Release):**
-1. **Sync All Version Surfaces (`vX.Y.Z`):**
-   - `framework/eos_version.py` (`EOS_VERSION`), `framework/EOS_ASSISTANT_KNOWLEDGE.md` (`**EOS Version:**` & safeguards range), `plugins/antigravity-eos/plugin.json` (`version`), `CHANGELOG.md` (full technical details under `## X.Y.Z — YYYY-MM-DD`), `README.md` (concise plain-English What's New linking to `CHANGELOG.md#<anchor>` + updated counts/CLI Cheat Sheet), `QUICKSTART.md`, and `specs/EOS_HOME.md`.
-2. **Docs, Handbooks, Front-Door i18n & Runbooks Pass (`docs/DOCS_STYLE_GUIDE.md`):**
-   - Author new operational handbooks and `examples/integrations/` recipes whenever major new workflows ship.
-   - Refresh all 7 front-door translations under `docs/i18n/` (`README.<lang>.md` and `QUICKSTART.<lang>.md` for `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) whenever canonical `README.md` or `QUICKSTART.md` changes, keeping `<!-- eos-i18n-source-sha256: <sha256> -->` strictly synchronized (enforced by `scripts/check_eos_invariants.py` and `tests/test_readme_and_quickstart.py`).
-   - Update `docs/handbooks/README.md` (handbook count + index + Quick Reference Map), `docs/FAQ.md`, `docs/INSTALLATION.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `modules/README.md`, and `tests/test_readme_and_quickstart.py` (every fenced CLI command, relative link, and `#anchor` verified).
-3. **Rules, Doctor & Global Hygiene Check:**
-   - Confirm shipped rules (`instructions/EOS_AGENT_RULES.md`, `GET_STARTED_PROMPT.md`, `plugins/antigravity-eos/rules/AGENTS.md`) and `framework/eos_doctor.py` are 100% consistent with every shipped feature.
-   - Confirm `epic.py check-rules --strict`, `epic.py doctor --no-global --strict`, and maintainer `epic.py doctor --strict` (with global checks enabled, zero stale global IDE rule pins) pass cleanly.
-4. **Full Local Verification Suite (Zero Failures Allowed):**
-   - `python -m pytest -q`
-   - `python scripts/check_eos_invariants.py`
-   - `python scripts/export_eos_tables_to_lean.py --check`
-   - `lake --dir formal/lean build` (when Lean toolchain is installed)
-   - `python scripts/run_tlc.py` (when TLC is installed)
-   - `python framework/epic.py check-rules --strict`
-   - `python framework/epic.py stale --strict`
-   - `python framework/epic.py validate --strict --epic examples/EPIC_001_DEM`
-   - Record exact verified counts, formal proof results, and untested limits in `docs/VERIFICATION.md`.
-5. **Pre-Push Directives Check, Push & Green GitHub Actions CI:**
-   - Run mandatory **Pre-Push Last-Minute Directives Check** (`python framework/epic.py board read --for coordinator --unread`), acknowledge any incoming directives, verify `git status` and `git ls-files` (zero secrets, zero local paths), push to `origin/main`, and wait until **all** GitHub Actions CI workflows pass green.
-6. **Immutable Tag, GitHub Release, Discussions & Workstation Refresh:**
-   - Create an annotated tag (`git tag -a vX.Y.Z <green_sha> -m "EOS vX.Y.Z"`), push `origin vX.Y.Z`, and publish the matching GitHub Release marked **Latest** (with maintainer approval) including the standard **Sync Your Fork & Upgrade** fenced block (`git fetch upstream && git merge upstream/main`, `python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade`, `python3 /path/to/eos/scripts/install_global.py --upgrade`).
-   - **Never move or re-tag an already-published `vX.Y.Z` tag after `framework/` changes** — because `~/.eos/trusted/OFFICIAL_MANIFEST.json` verifies exact per-version SHA-256 digests, any post-release fix must always bump the patch version (`vX.Y.(Z+1)`).
-   - Update GitHub Discussions `#5` (`Announcements`, including the **Sync Your Fork & Upgrade** block and marking superseded pre-release threads), update any shipped feature request in the community tracker, refresh the maintainer workstation (`python scripts/install_global.py --upgrade`, `python scripts/install_plugin.py --target antigravity --upgrade` if installed, and `python framework/epic.py doctor --strict`), and remind the user to restart the EOS Dashboard server.
+**Checklist B — Mandatory EOS Release Playbook Rule (`docs/RELEASE_PLAYBOOK.md`, Gates 0–6 — Always Follow in Order):**
+Every EOS release **MUST** follow **`docs/RELEASE_PLAYBOOK.md`** strictly in order (never skip a gate; never push before Gates 0–5 pass):
+0. **Patch `.releases` Default (`vX.Y.(Z+1)`):** Default to patch releases unless the Project Owner authorizes minor/major; **never re-tag an already-published `vX.Y.Z` tag**.
+1. **Formal Verification & Evaluation:** Export live Python decision gates (`scripts/export_eos_tables_to_lean.py --write` -> `lake --dir formal/lean build`, `0 sorry`/`0 axiom`), run TLA+ TLC (`scripts/run_tlc.py`) on concurrency changes, add AST/secret ratchets (`scripts/check_eos_invariants.py`), and add stdlib seeded chaos fuzz tests.
+2. **Multi-Plane Cross-Seam Bug Analysis & Cold `@verifier` Audit:** Run an inverted cross-seam sweep (`cross-seam-bug-hunting` across CLI, MCP, Dashboard API, Frontend JS, Static/Public Exporters, Doctor, Packaging, and Trust/Sandbox) plus a cold cross-model `@verifier` audit; fix every `P0`/`P1`/`P2` with regression tests until **`0 P0, 0 P1, 0 P2` (`PASS`)**.
+3. **Live Visual UI QA & Final Showcase Deck (On Post-Fix Build):** Boot live `epic.py site serve --writable` on realistic fixtures, verify Desktop `1440×900` (EN + RTL `ar`/`he`) and Mobile `390×844` (`0` console errors, `0` 4xx/5xx, `0` overflow), visually inspect every PNG via `read_file`, fix any UI flaw, and archive final clean PNGs in a gitignored HTML deck under `internal/screenshots/`.
+4. **Complete Pre-Push Docs, Assistant Knowledge & 8-Language `docs/i18n/` Sync:** Sync `X.Y.Z` across all version/packaging/plugin manifests, `CHANGELOG.md`, `README.md`, `QUICKSTART.md`, handbooks, `docs/FAQ.md`, `SECURITY.md`, `instructions/`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `$0` Chat Assistant, `specs/EOS_HOME.md`, `docs/VERIFICATION.md`, and all 14 `docs/i18n/` SHA-256 translations **before pushing**.
+5. **Full Local Verification Suite & Pre-Push Directives Check:** Pass `pytest -q`, `check_eos_invariants.py`, `export_eos_tables_to_lean.py --check`, `lake build`, `run_tlc.py`, `check-rules --strict`, `check-privacy --strict`, `stale --strict`, `doctor --no-global --strict`, `validate --strict --epic examples/EPIC_001_DEM`, `board read --for coordinator --unread`, and clean `git ls-files` / `git log origin/main..HEAD`.
+6. **Push, Green CI, Immutable Tag, Multi-Channel Release & Pinned Discussion:** Push `origin/main` (standalone) -> all GitHub Actions CI green -> annotated tag `vX.Y.Z` -> GitHub Release (Latest + Sync Your Fork & Upgrade block) -> confirm PyPI + Official MCP Registry workflows -> post & auto-pin Discussion `#5` tagging the `vX.Y.Z` release -> update community tracker -> `install_global.py --upgrade --upgrade-plugins` + `doctor --strict` + Dashboard restart reminder.
 
 **EOS Swarm & Chat Title Convention (EOS Repo Only):** When starting or drafting a `/swarm` prompt for the EOS repository itself, place `EOS - <Epic/Topic>` immediately after `/swarm` on line 1 (`/swarm` must remain the very first token) and immediately call `swarm(action:"title", title:"EOS - <Epic/Topic>")` so EOS chats stay prefixed with `EOS - ` in multi-repo IDE sidebars.
 

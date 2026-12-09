@@ -1,0 +1,147 @@
+# EOS Release Playbook (Mandatory Pre-Push & Publish Standard)
+
+> **Always-On Rule (`AGENTS.md`):** Every EOS release **MUST** execute Gates 0–6 of this playbook in strict order. Formal verification and multi-plane cross-seam bug hunting happen **before** final live visual UI QA and showcase deck capture (so visual QA tests the hardened, post-remediation build), and **all** documentation, localization, and full-suite checks finish **before** pushing or tagging.
+
+---
+
+## Gate 0 — SemVer Policy & Immutability
+
+1. **Default to Patch `.releases` (`vX.Y.(Z+1)`):** Always cut a patch release (e.g., `v1.3.2`, `v1.3.3`) unless the Project Owner explicitly authorizes a minor or major version bump (`v1.4.0` / `v2.0.0`).
+2. **Never re-tag an already-published version:** Once `vX.Y.Z` is tagged, published to GitHub Releases / PyPI / Official MCP Registry, or hashed into `~/.eos/trusted/OFFICIAL_MANIFEST.json`, the tag is permanently immutable. Any post-release fix requires a new patch version (`vX.Y.(Z+1)`).
+
+---
+
+## Gate 1 — Formal Verification, AST Ratchets & Seeded Chaos Fuzzing
+
+For every new or modified security boundary, finite policy/decision matrix, or concurrency protocol:
+
+1. **Lean 4 Machine-Checked Proofs (`decide`, `0 sorry`, `0 axiom`):**
+   - Implement the gate as a pure, finite, deterministic Python function.
+   - Auto-export its exhaustive truth table via `scripts/export_eos_tables_to_lean.py --write` into `formal/lean/EOSFormal/<Matrix>.lean` and import it in `formal/lean/EOSFormal.lean`.
+   - Prove safety invariants with `decide` (`0 sorry`, `0 axiom`) and verify with:
+     ```sh
+     python3 scripts/export_eos_tables_to_lean.py --check
+     lake --dir formal/lean build
+     ```
+2. **TLA+ Model Checking (TLC):** Run across all Fixed + Buggy configs whenever locking, queueing, or concurrency protocols change:
+   ```sh
+   python3 scripts/run_tlc.py
+   ```
+3. **Static AST & Secret-Hygiene CI Ratchets:** Add general, anti-brittle static checks (with positive and negative tests) in `scripts/check_eos_invariants.py` (zero network imports in core offline modules, zero raw secret/diff leakage into tracked cards or static/public exports, anti-spoofing isolation, HTTP POST CSRF/Host/writable guards, and dynamic all-language UI i18n parity).
+4. **Seeded Chaos / Property Fuzzing:** Add deterministic stdlib-only seeded fuzz tests under `tests/` exercising hostile inputs, traversal/symlink escapes, secret redaction, env-spoofing permutations, and state-matrix invariants.
+
+---
+
+## Gate 2 — Multi-Plane Cross-Seam Bug Analysis & Cold `@verifier` Audit
+
+Run bug hunting and independent verification **before** final visual QA & showcase capture so every backend, seam, security, and JS defect is already remediated:
+
+1. **Inverted Multi-Plane Cross-Seam Sweep (`cross-seam-bug-hunting`):** Map every touched subsystem seam (CLI ↔ MCP ↔ Dashboard HTTP API ↔ Frontend JS ↔ Static/Public Exporters ↔ Doctor ↔ Install/Packaging ↔ Trust/Sandbox) and sweep across:
+   - Retroactive-invariant blindspots (new privacy/visibility/promotion rules vs. older readers, search, snapshots, and static/public exporters)
+   - Entry-gate & middleware parity (Host, CSRF, `writable`, `forced_readonly`, `exclude_private`, `?repo=` multi-repo isolation, MCP profile gating, `<untrusted_*>` fencing)
+   - CREATE vs. UPDATE symmetry (card creation, editing, bug creation, quick-add, blueprints, promotion)
+   - Cache invalidation, lock ordering (zero nested `epic_lock` + `board_lock`), and manifest/packaging parity
+   - Constant/count/copy drift across code, tests, docs, and localization catalogs
+2. **Cold Independent Cross-Model `@verifier` Audit:** Dispatch a fresh, read-only verifier agent auditing the complete `origin/main..HEAD` diff.
+3. **Zero Unresolved Findings:** Fix every `P0`, `P1`, and `P2` defect found by either pass, add regression tests, and re-verify until **`0 P0, 0 P1, 0 P2`** (`VERDICT: PASS`).
+
+---
+
+## Gate 3 — Live Visual UI QA & Final Showcase Deck (On Post-Fix Final Build)
+
+Whenever a release adds or modifies Dashboard UI, styles, templates, localization, or visual widgets, run live browser QA **after** Gate 2 remediation so screenshots capture the final shipped code:
+
+1. **Seed realistic state:** Run the live local Dashboard (`epic.py site serve --writable`) on a disposable demo repo exercising every new UI flow (real dirty worktrees, sensitive-file redaction, private vs. tracked streams, writable mutations, error states).
+2. **Test live in a real browser across Desktop, RTL & Mobile:**
+   - Desktop `1440×900` (English + dark/light where applicable)
+   - Desktop `1440×900` RTL (`ar` or `he`, confirming `<html dir="rtl">`, zero untranslated strings, and LTR-isolated code/diff/path blocks)
+   - Mobile `390×844` (confirming zero page-level horizontal overflow: `scrollWidth <= innerWidth`)
+   - Interactive flows: verify `0` uncaught JS console errors, `0` unexpected `4xx`/`5xx` API responses, and zero raw secrets in the rendered DOM.
+3. **Inspect every screenshot directly:** Open and visually inspect every captured PNG via `read_file` — never rely solely on text summaries or unit tests. Fix every visual, layout, truncation, contrast, RTL, or functional defect and re-verify until spotless.
+4. **Preserve final clean captures:** Save ONLY the final post-fix PNGs and a self-contained offline HTML showcase deck (`epic.py showcase build`) under gitignored `internal/screenshots/` (verifying `git ls-files internal/screenshots/` is empty) and update `internal/screenshots/README.md`.
+
+---
+
+## Gate 4 — Complete Pre-Push Documentation, Assistant Knowledge & i18n Sync
+
+All documentation, version manifests, and translations **MUST** be updated and committed **BEFORE** pushing:
+
+1. **Sync all version & packaging manifests to `X.Y.Z`:**
+   - `framework/eos_version.py` (`EOS_VERSION`)
+   - `eos_pkg/__init__.py`
+   - `pyproject.toml`
+   - `server.json` (both top-level and package versions)
+   - `plugins/antigravity-eos/plugin.json`, `plugins/agent-plugin/plugin.json`, `plugins/claude-eos/.claude-plugin/plugin.json`, `plugins/hermes-eos/plugin.yaml`, `plugins/hermes-eos/__init__.py`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`
+   - Verify `scripts/install.py`, `scripts/install_global.py`, `scripts/install_plugin.py`, and `pyproject.toml` package all new runtime files cleanly.
+2. **Sync canonical docs, handbooks, rules & Assistant Knowledge (`docs/DOCS_STYLE_GUIDE.md`):**
+   - `CHANGELOG.md` (`## X.Y.Z — YYYY-MM-DD`)
+   - `README.md` (plain-English What's New linking to `CHANGELOG.md#<anchor>`, updated MCP tool counts, Formal Verification module/theorem counts, FAQ count, and CLI Cheat Sheet)
+   - `QUICKSTART.md`
+   - `docs/handbooks/` (`CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md`, `CHIEF_OF_STAFF_MCP_HANDBOOK.md`, `IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md`, `docs/handbooks/README.md`, and any new domain handbooks)
+   - `docs/FAQ.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `modules/README.md`
+   - `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `instructions/GET_STARTED_PROMPT.md`, and bundled `eos-workflow/SKILL.md` copies
+   - `framework/EOS_ASSISTANT_KNOWLEDGE.md` and `framework/eos_control.py`'s built-in `$0` local EOS Chat Assistant (+ `tests/test_eos_assistant.py`)
+   - `specs/EOS_HOME.md`
+3. **Sync all 7 front-door translations (`docs/i18n/`):**
+   - Refresh all 14 files (`README.<lang>.md` and `QUICKSTART.<lang>.md` for `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with exact canonical `<!-- eos-i18n-source-sha256: <sha256> -->` parity, zero broken anchors/links, zero BiDi characters, zero leaked internal IDs, and 100% parseable CLI fences.
+4. **Record exact verified results in `docs/VERIFICATION.md`:** Include exact pytest counts, Lean 4 module/theorem counts, TLA+ state counts, AST ratchet status, live visual QA summary, and untested limits.
+
+---
+
+## Gate 5 — Full Local Verification Suite & Pre-Push Directives Check
+
+Run every check locally and require **exit `0`** (zero failures):
+
+```sh
+python3 -m pytest -q
+python3 scripts/check_eos_invariants.py
+python3 scripts/export_eos_tables_to_lean.py --check
+lake --dir formal/lean build
+python3 scripts/run_tlc.py
+python3 framework/epic.py check-rules --strict
+python3 framework/epic.py check-privacy --strict
+python3 framework/epic.py stale --strict
+python3 framework/epic.py doctor --no-global --strict
+python3 framework/epic.py validate --strict --epic examples/EPIC_001_DEM
+```
+
+Immediately before pushing:
+1. Run the **Pre-Push Last-Minute Directives Check:**
+   ```sh
+   python3 framework/epic.py board read --for coordinator --unread
+   ```
+2. Verify `git status`, `git ls-files` (zero secrets, zero local home paths, zero `internal/screenshots/` files), and `git log origin/main..HEAD --oneline` (confirming no unintended commits from concurrent sessions are swept in).
+
+---
+
+## Gate 6 — Push, Green CI, Immutable Tag, Multi-Channel Release & Pinned Discussion
+
+1. **Push to `origin/main` (standalone command):**
+   ```sh
+   git push origin main
+   ```
+2. **Wait until ALL GitHub Actions CI workflows pass green** on the pushed SHA (`ci.yml`, `formal.yml`, etc. via `github-mcp-server` `actions_list` / `actions_get`).
+3. **Create & push immutable annotated tag `vX.Y.Z` on the green SHA:**
+   ```sh
+   git tag -a vX.Y.Z <green_sha> -m "EOS vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+4. **Publish the GitHub Release `vX.Y.Z` (marked Latest):**
+   - Plain-English highlights (no internal epic/card IDs), link to `CHANGELOG.md#<anchor>`, and the standard **Sync Your Fork & Upgrade** fenced block:
+     ```sh
+     git fetch upstream && git merge upstream/main
+     python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+     python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+     ```
+5. **Confirm automated PyPI & Official MCP Registry publishing succeeds:** Verify the release publish workflow uploads `epic-operating-system==X.Y.Z` to PyPI and registers `io.github.novaspivack/eos@X.Y.Z` on the Official MCP Registry.
+6. **Post & Auto-Pin GitHub Discussions `#5` (`Announcements`):**
+   - Post the release update tagging **`vX.Y.Z`** and linking the live GitHub Release URL (`https://github.com/novaspivack/eos/releases/tag/vX.Y.Z`) + `Sync Your Fork & Upgrade` block (and marking any superseded pre-release thread).
+   - Ensure Discussion `#5` is **pinned** (and unpin any superseded release announcement).
+7. **Update Community Tracker & Local Maintainer Workstation:**
+   - Update shipped items in the community feature-request tracker when applicable.
+   - Refresh the local workstation and verify zero drift:
+     ```sh
+     python3 scripts/install_global.py --upgrade --upgrade-plugins
+     python3 framework/epic.py doctor --strict
+     ```
+   - Remind the maintainer to restart any running local EOS Dashboard server so it serves the newly installed `vX.Y.Z` build.
