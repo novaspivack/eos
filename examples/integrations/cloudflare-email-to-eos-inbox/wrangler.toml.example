@@ -1,0 +1,31 @@
+# Example Wrangler configuration for Cloudflare Email Routing -> EOS Inbox
+# Copy to wrangler.toml, customize placeholders, and store secrets with `wrangler secret put`.
+
+name = "eos-email-to-inbox-bridge"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Routing mode: "gmail" (forward to +eos-inbox Gmail address) or "github_dispatch" (private companion repo)
+DELIVERY_MODE = "gmail"
+
+# Comma-separated exact emails or @domain allowlist (fail-closed when empty)
+ALLOWED_SENDERS = "agent@example.com,@trusted-org.example"
+
+# Optional comma-separated repo slugs allowed for `<mailbox>+eos-inbox-<repo>@<domain>`
+ALLOWED_REPOS = "eos,my-app"
+
+# Gmail destination when DELIVERY_MODE = "gmail" (verified in Cloudflare Email Routing)
+GMAIL_FORWARD_TO = "you+eos-inbox@gmail.com"
+
+# Private companion repo ("owner/private-eos-inbox") when DELIVERY_MODE = "github_dispatch"
+GITHUB_PRIVATE_REPO = "your-org/private-eos-inbox"
+GITHUB_PRIVATE_REPO_CONFIRMED = "false"
+
+# Safety caps (enforced both at edge and locally in eos_intake.py)
+MAX_BODY_BYTES = "32768"
+REPLAY_WINDOW_SECONDS = "300"
+
+# Required secrets (set via `wrangler secret put`, NEVER commit values here):
+#   wrangler secret put EOS_INTAKE_HMAC_SECRET
+#   wrangler secret put GITHUB_DISPATCH_TOKEN

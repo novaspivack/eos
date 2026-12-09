@@ -1,0 +1,64 @@
+# Cloudflare Email Routing -> EOS Quarantined Inbox Bridge
+
+Zero-server, zero-open-port bridge that routes vetted emails from your custom domain into EOS's quarantined **#1 Inbox** stream (`INB-YYYYMMDD-NNN.md`).
+
+## Official Address Convention
+
+Use the standardized plus-addressing convention across both Gmail and Cloudflare Email Routing:
+
+- **Primary repository:** `<mailbox>+eos-inbox@<domain>` (for example `intake+eos-inbox@yourdomain.com`)
+- **Multi-repo routing:** `<mailbox>+eos-inbox-<repo>@<domain>` (for example `intake+eos-inbox-eos@yourdomain.com`)
+
+Keep separate domains or mailbox profiles for personal/research vs. organization/work repositories.
+
+## Security Guarantees
+
+1. **Edge sender allowlist:** `ALLOWED_SENDERS` is fail-closed when empty.
+2. **Authentication gate:** Local sync enforces `Authentication-Results` (`dkim=pass` AND (`spf=pass` OR `dmarc=pass`)).
+3. **HTML & beacon stripping:** Drops `<script>`, `<style>`, `<img>` tracking pixels, `data:` URIs, and Markdown image beacons (`![...](...)`), capping body text at `<= 32 KiB`.
+4. **Metadata-only attachments:** Binary attachments are hashed (`{filename, content_type, size_bytes, sha256}`) and never written to disk.
+5. **HMAC-SHA256 + 300s replay window:** `github_dispatch` mode signs payloads with `X-EOS-Signature-256`, `X-EOS-Timestamp`, and `X-EOS-Nonce` (verified via constant-time comparison and `.eos-local/inbox_dedup.json`).
+6. **Quarantine-only ingest:** Every dropped email becomes a `visibility: private`, `trust_tier: untrusted_external`, `quarantine: true`, `auto_dispatch: false` `INB-*` card that coding workers cannot auto-claim.
+
+## Setup Steps
+
+1. Copy the example config:
+
+```bash
+cp examples/integrations/cloudflare-email-to-eos-inbox/wrangler.toml.example wrangler.toml
+```
+
+2. Set secrets (for `github_dispatch` mode):
+
+```bash
+wrangler secret put EOS_INTAKE_HMAC_SECRET
+wrangler secret put GITHUB_DISPATCH_TOKEN
+```
+
+3. Deploy the Email Routing worker:
+
+```bash
+wrangler deploy
+```
+
+4. In the Cloudflare Dashboard, route `<mailbox>+eos-inbox@<domain>` (or catch-all rules matching `+eos-inbox`) to the `eos-email-to-inbox-bridge` Worker.
+
+5. Create your local `0o600` bridge config at `.eos-local/inbox_bridge.yaml` (gitignored):
+
+```yaml
+account_profile: personal
+expected_recipient_alias: you+eos-inbox@yourdomain.com
+sender_allowlist:
+  - agent@example.com
+require_dkim_and_spf_or_dmarc: true
+max_body_bytes: 32768
+hmac_secret_env: EOS_INTAKE_HMAC_SECRET
+replay_window_seconds: 300
+```
+
+6. Lock permissions to `0o600` and sync locally:
+
+```bash
+chmod 600 .eos-local/inbox_bridge.yaml
+python3 framework/epic.py intake sync-email --from-json /path/to/messages.json
+```
