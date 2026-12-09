@@ -57,7 +57,7 @@ _None._
 
 ### Next fixed times (from PLAN.md 'Fixed times')
 
-- 2026-12-08 — EOS v1.2.1 release: 2026-12-08
+_No dated fixed time on or after today._
 <!-- eos:auto:end -->
 
 ## Open questions for Project Owner
