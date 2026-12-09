@@ -3022,11 +3022,37 @@ def _scan_workspace_friction_doc18(
                     inode_matched=inode_matched,
                 )
                 if final_decision == "allow_unlink_stale_lock":
-                    os.unlink(lock_path)
-                    summary["locks_removed"] += 1
-                    applied.append(
-                        f"Removed stale Git lockfile {rel_display} (age {int(age_seconds)}s)"
-                    )
+                    try:
+                        os.unlink(lock_path)
+                    except FileNotFoundError:
+                        # Benign external removal between lstat_3 and unlink.
+                        pass
+                    except OSError as exc:
+                        summary["locks_refused"] += 1
+                        findings.append(
+                            {
+                                "code": "DOC-18",
+                                "category": "stale_git_lock",
+                                "severity": "warning",
+                                "path": rel_display,
+                                "summary": (
+                                    f"Refused stale Git lockfile removal for `{rel_display}` "
+                                    f"during unlink ({exc})."
+                                ),
+                                "recommendation": f"Inspect `{rel_display}` manually before retrying.",
+                                "auto_fixable": False,
+                                "details": {
+                                    "age_seconds": round(age_seconds, 1),
+                                    "gate_decision": "deny_unlink_oserror",
+                                    "probe_reason": str(exc),
+                                },
+                            }
+                        )
+                    else:
+                        summary["locks_removed"] += 1
+                        applied.append(
+                            f"Removed stale Git lockfile {rel_display} (age {int(age_seconds)}s)"
+                        )
                 else:
                     summary["locks_refused"] += 1
                     findings.append(

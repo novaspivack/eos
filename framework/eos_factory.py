@@ -1161,22 +1161,35 @@ def _check_within_master_policy(raw_cfg: Mapping[str, Any], master_policy: Mappi
                 violations.append(f"release_playbook.{bk}=false violates master_policy")
         mp_fq = mp_rp.get("formal_qa") if isinstance(mp_rp.get("formal_qa"), Mapping) else {}
         raw_fq = raw_rp.get("formal_qa") if isinstance(raw_rp.get("formal_qa"), Mapping) else {}
-        for bk in ("enabled", "require_cross_model_verifier"):
-            if mp_fq.get(bk) is True and raw_fq.get(bk) is False:
-                violations.append(f"release_playbook.formal_qa.{bk}=false violates master_policy")
+        if (mp_fq.get("enabled") is True or mp_prof in ("standard", "high_assurance")) and raw_fq.get("enabled") is False:
+            violations.append("release_playbook.formal_qa.enabled=false violates master_policy")
+        if (mp_fq.get("require_cross_model_verifier") is True or mp_prof == "high_assurance") and raw_fq.get("require_cross_model_verifier") is False:
+            violations.append("release_playbook.formal_qa.require_cross_model_verifier=false violates master_policy")
+        mp_vqa = mp_rp.get("visual_qa") if isinstance(mp_rp.get("visual_qa"), Mapping) else {}
+        raw_vqa = raw_rp.get("visual_qa") if isinstance(raw_rp.get("visual_qa"), Mapping) else {}
+        if mp_vqa.get("enabled") is True and raw_vqa.get("enabled") is False:
+            violations.append("release_playbook.visual_qa.enabled=false violates master_policy")
+        mp_i18n = mp_rp.get("i18n_sync") if isinstance(mp_rp.get("i18n_sync"), Mapping) else {}
+        raw_i18n = raw_rp.get("i18n_sync") if isinstance(raw_rp.get("i18n_sync"), Mapping) else {}
+        if mp_i18n.get("enabled") is True and raw_i18n.get("enabled") is False:
+            violations.append("release_playbook.i18n_sync.enabled=false violates master_policy")
 
     mp_sec = mp.get("security") if isinstance(mp.get("security"), Mapping) else {}
     raw_sec = raw_cfg.get("security") if isinstance(raw_cfg.get("security"), Mapping) else {}
     if mp_sec.get("require_signed_commits") is True and raw_sec.get("require_signed_commits") is False:
         violations.append("security.require_signed_commits=false violates master_policy")
-    mp_pp_raw = mp_sec.get("protected_paths") if isinstance(mp_sec.get("protected_paths"), list) else mp.get("protected_paths")
-    if isinstance(mp_pp_raw, list) and "protected_paths" in raw_cfg and isinstance(raw_cfg["protected_paths"], list):
-        req_pp_lower = {_norm_glob(x).lower() for x in raw_cfg["protected_paths"] if isinstance(x, str)}
-        missing_mp_pp = [
-            str(x) for x in mp_pp_raw if isinstance(x, str) and x.strip() and _norm_glob(x).lower() not in req_pp_lower
-        ]
-        if missing_mp_pp:
-            violations.append(f"protected_paths omits master_policy pattern(s): {', '.join(missing_mp_pp)}")
+    mp_pp_list = _extract_master_protected_paths(mp)
+    if mp_pp_list:
+        pp_candidates: list[tuple[str, Any]] = []
+        if "protected_paths" in raw_cfg and isinstance(raw_cfg["protected_paths"], list):
+            pp_candidates.append(("protected_paths", raw_cfg["protected_paths"]))
+        if "protected_paths" in raw_sec and isinstance(raw_sec["protected_paths"], list):
+            pp_candidates.append(("security.protected_paths", raw_sec["protected_paths"]))
+        for pp_label, pp_vals in pp_candidates:
+            req_pp_lower = {_norm_glob(x).lower() for x in pp_vals if isinstance(x, str)}
+            missing_mp_pp = [p for p in mp_pp_list if p.lower() not in req_pp_lower]
+            if missing_mp_pp:
+                violations.append(f"{pp_label} omits master_policy pattern(s): {', '.join(missing_mp_pp)}")
 
     mp_pr = mp.get("pr_proof") if isinstance(mp.get("pr_proof"), Mapping) else {}
     raw_pr = raw_cfg.get("pr_proof") if isinstance(raw_cfg.get("pr_proof"), Mapping) else {}
@@ -1351,6 +1364,81 @@ def _check_no_embedded_secrets(raw_text: str, raw_cfg: Any) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _extract_master_protected_paths(mp: Mapping[str, Any] | None) -> list[str]:
+    if not isinstance(mp, Mapping):
+        return []
+    mp_sec = mp.get("security") if isinstance(mp.get("security"), Mapping) else {}
+    items: list[str] = []
+    for src in (mp.get("protected_paths"), mp_sec.get("protected_paths")):
+        if isinstance(src, list):
+            items.extend([_norm_glob(x) for x in src if isinstance(x, str) and x.strip()])
+    return _dedup_str_list(items)
+
+
+def _clamp_release_playbook_with_master_policy(
+    rp: dict[str, Any],
+    master_policy: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Monotonically clamp compiled ``release_playbook`` against ``master_policy``."""
+    out = copy.deepcopy(rp)
+    if not isinstance(master_policy, Mapping) or not master_policy:
+        return out
+    mp_rp = master_policy.get("release_playbook") if isinstance(master_policy.get("release_playbook"), Mapping) else {}
+    mp_prof = _normalize_release_profile(mp_rp.get("profile"))
+    if mp_prof:
+        cur_prof = _normalize_release_profile(out.get("profile")) or "standard"
+        if _RELEASE_PROFILE_RANK[cur_prof] < _RELEASE_PROFILE_RANK[mp_prof]:
+            out["profile"] = mp_prof
+        if mp_prof == "high_assurance":
+            out["require_clean_tree"] = True
+            out["require_head_pinned_receipts"] = True
+            out["formal_qa"]["enabled"] = True
+            out["formal_qa"]["tier"] = "high_assurance"
+            out["formal_qa"]["require_cross_model_verifier"] = True
+            out["visual_qa"]["enabled"] = True
+        elif mp_prof == "standard":
+            out["require_clean_tree"] = True
+            out["require_head_pinned_receipts"] = True
+            out["formal_qa"]["enabled"] = True
+            cur_tier = str(out["formal_qa"].get("tier") or "").strip().lower().replace("-", "_")
+            if cur_tier in ("", "none", "minimal"):
+                out["formal_qa"]["tier"] = "standard"
+
+    for bk in ("require_clean_tree", "require_head_pinned_receipts"):
+        if mp_rp.get(bk) is True:
+            out[bk] = True
+
+    mp_fq = mp_rp.get("formal_qa") if isinstance(mp_rp.get("formal_qa"), Mapping) else {}
+    if mp_fq.get("enabled") is True:
+        out["formal_qa"]["enabled"] = True
+    if mp_fq.get("require_cross_model_verifier") is True:
+        out["formal_qa"]["require_cross_model_verifier"] = True
+    mp_tier = _normalize_release_profile(mp_fq.get("tier"))
+    if mp_tier:
+        cur_tier_norm = _normalize_release_profile(out["formal_qa"].get("tier"))
+        if cur_tier_norm is None or _RELEASE_PROFILE_RANK[cur_tier_norm] < _RELEASE_PROFILE_RANK[mp_tier]:
+            out["formal_qa"]["tier"] = mp_tier
+    if isinstance(mp_fq.get("commands"), list):
+        out["formal_qa"]["commands"] = _dedup_str_list(
+            list(out["formal_qa"].get("commands") or [])
+            + [str(c) for c in mp_fq["commands"] if isinstance(c, str)]
+        )
+    for sub_k in ("visual_qa", "i18n_sync"):
+        mp_sub = mp_rp.get(sub_k)
+        if isinstance(mp_sub, Mapping) and mp_sub.get("enabled") is True:
+            out[sub_k]["enabled"] = True
+
+    mp_sk = master_policy.get("skeptic") if isinstance(master_policy.get("skeptic"), Mapping) else {}
+    mp_pr = master_policy.get("pr_proof") if isinstance(master_policy.get("pr_proof"), Mapping) else {}
+    if (
+        mp_sk.get("require_different_model_family") is True
+        or master_policy.get("require_different_model_family") is True
+        or mp_pr.get("require_cross_model") is True
+    ):
+        out["formal_qa"]["require_cross_model_verifier"] = True
+    return out
+
+
 def _compile_factory_to_repo_config(
     raw_cfg: dict[str, Any],
     *,
@@ -1398,10 +1486,12 @@ def _compile_factory_to_repo_config(
         declared_pp.extend([_norm_glob(p) for p in raw_cfg["protected_paths"] if isinstance(p, str)])
     if isinstance(raw_sec.get("protected_paths"), list):
         declared_pp.extend([_norm_glob(p) for p in raw_sec["protected_paths"] if isinstance(p, str)])
+    mp_pp_list = _extract_master_protected_paths(master_policy)
     final_pp = _dedup_str_list(
         list(eos_security.DEFAULT_PROTECTED_PATHS)
         + declared_pp
         + list(pack_overlay.get("protected_paths") or [])
+        + mp_pp_list
     )
     raw_sec["protected_paths"] = final_pp
     compiled["security"] = raw_sec
@@ -1418,7 +1508,10 @@ def _compile_factory_to_repo_config(
     # Release playbook
     raw_rp = copy.deepcopy(raw_cfg.get("release_playbook")) if isinstance(raw_cfg.get("release_playbook"), Mapping) else {}
     merged_rp = _merge_pack_dict(raw_rp, pack_overlay.get("release_playbook") or {})
-    compiled["release_playbook"] = _normalize_release_playbook(merged_rp)
+    compiled["release_playbook"] = _clamp_release_playbook_with_master_policy(
+        _normalize_release_playbook(merged_rp),
+        master_policy,
+    )
 
     # PR Proof & Skeptic (merge pack tightening cleanly when present or tightened by packs)
     if "pr_proof" in raw_cfg or pack_overlay.get("pr_proof"):

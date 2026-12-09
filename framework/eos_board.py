@@ -5970,7 +5970,7 @@ def watch_board(
     - ``10`` (``OWNER_PROMPT_WHILE_PAUSED``): a new human prompt arrived while still paused.
     - ``11`` (``STILL_PAUSED_TIMEOUT``): ``timeout_seconds`` elapsed while still paused.
 
-    Exit codes (``wake_on_message=True``):
+    Exit codes (``wake_on_message=True`` or ``watch_inbox=True``):
     - ``12`` (``NEW_BOARD_MESSAGE``): one or more unread messages matching ``agent`` / ``@all`` / ``@owner`` (or ``epic``) exist.
     - ``13`` (``NEW_INBOX_DROP``): ``watch_inbox=True`` detected a new ``INB-*.md`` drop in ``triage_inbox`` (metadata-only fenced list).
     - ``0`` (``TIMEOUT``): ``timeout_seconds`` elapsed with no matching unread messages.
@@ -5982,10 +5982,11 @@ def watch_board(
     eff_timeout = max(0.0, float(timeout_seconds))
     eff_poll = max(0.01, float(poll_interval))
     eff_inbox_poll = max(MIN_INBOX_POLL_INTERVAL_SECONDS, float(inbox_poll_interval))
+    eff_wake_on_message = bool(wake_on_message or watch_inbox)
 
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
-    if wake_on_message:
+    if eff_wake_on_message:
         return _watch_board_wake_on_message(
             root,
             bdir,
