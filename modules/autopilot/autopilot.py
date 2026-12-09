@@ -596,7 +596,10 @@ def _execute_claimed_card_worker(
             is_new_launch=False,
         )
         if live_budget["action"] == "hard_halt":
-            return f"budget_{live_budget['reason']}"
+            reason = str(live_budget.get("reason") or "hard_halt")
+            if reason == "kill_switch_active":
+                return "kill_switch_active"
+            return f"budget_{reason}"
         if poll_halt_fn is not None:
             ext = poll_halt_fn()
             if ext:

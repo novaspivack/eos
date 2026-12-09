@@ -682,3 +682,43 @@ def test_multi_worker_parallel_isolated_dispatch(
     ledger = eos_autopilot_kernel.ResultsLedger(repo)
     assert ledger.summarize()["total_wins"] == 2
 
+
+def test_combined_halt_poll_normalizes_mid_poll_kill_switch_race(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mid-poll kill-switch activation during evaluate_budget_state reports kill_switch_active."""
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{FRAMEWORK_DIR}")
+    repo, epic_dir = _init_git_repo(tmp_path, enable_autopilot=True)
+
+    _write_local_runner(repo, "custom-local", "import time; time.sleep(10)")
+
+    # Simulate exact microsecond race: is_kill_switch_active returns False on the direct check
+    # inside _combined_halt_poll, then True inside evaluate_budget_state on the same tick.
+    orig_eval = autopilot.evaluate_budget_state
+    calls = {"n": 0}
+
+    def _racy_eval(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        # First call is pre-dispatch check (is_new_launch=True); second call is mid-poll (is_new_launch=False).
+        if kwargs.get("is_new_launch") is False:
+            return orig_eval(*args, **{**kwargs, "kill_switch_active": True})
+        return orig_eval(*args, **kwargs)
+
+    monkeypatch.setattr(autopilot, "evaluate_budget_state", _racy_eval)
+    res = autopilot.dispatch_epic(
+        repo,
+        epic_path=epic_dir,
+        dry_run=False,
+        once=True,
+        profile_name="engineer",
+        runner_name="custom-local",
+        card_id="S1-01",
+        grace_seconds=0.2,
+    )
+    assert res["ok"] is False
+    item = res["dispatched"][0]
+    assert item["watchdog"]["halted"] is True
+    assert item["watchdog"]["halt_reason"] == "kill_switch_active"
+
+
