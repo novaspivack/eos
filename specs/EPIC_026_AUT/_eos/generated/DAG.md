@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane formal-and-ratchets
-
-#### Stream (no stream)
-
-- [S2-01](../work/S2-01.md) — Formal Lean 4 Proofs (CrossModelAuditGateMatrix & AutopilotDispatchGateMatrix), TLA+ Dispatch Model, AST Ratchets & Chaos Fuzz · gate G2
+_None._
 
 ## In progress
 
@@ -28,13 +24,13 @@ Longest open chain (2 cards): S1-02 (deferred) → S1-03 (deferred)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 2.
+Open cards on this gate: 1 of 2; open cards upstream of them: 2.
 
 Longest open chain (3 cards): S1-02 (deferred) → S1-03 (deferred) → S2-02 (deferred)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 4.
+Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
 Longest open chain (5 cards): S1-02 (deferred) → S1-03 (deferred) → S2-02 (deferred) → S3-01 (deferred) → S3-02 (deferred)
 
@@ -55,7 +51,6 @@ graph TD
     S1_03["S1-03 · Register Opt-In autopilot Module in KNOWN_MODULES, Installe…"]:::deferred
   end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Formal Lean 4 Proofs (CrossModelAuditGateMatrix & Autopilot…"]:::todo
     S2_02["S2-02 · Dashboard Cross-Model Audit Badge & Autopilot Panel (14-Lan…"]:::deferred
   end
   subgraph stage_S3 [S3]
@@ -64,7 +59,6 @@ graph TD
   end
   S1_02 --> S1_03
   S1_03 --> S2_02
-  S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02
 ```

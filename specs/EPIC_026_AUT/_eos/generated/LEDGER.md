@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 1 | 2 | 0 | 0 | 3 |
-| S2 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 2 |
+| S2 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 2 |
 | S3 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
-| **Total** | **1** | **0** | **0** | **1** | **5** | **0** | **0** | **7** |
+| **Total** | **0** | **0** | **0** | **2** | **5** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 026_001_AUT_CRUCIBLE_AND_SPEC | 026_001_AUT_CRUCIBLE_AND_SPEC: 1 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 026_001_AUT_CRUCIBLE_AND_SPEC | 026_001_AUT_CRUCIBLE_AND_SPEC: 2 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -33,7 +33,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Formal Lean 4 Proofs (CrossModelAuditGateMatrix & AutopilotDispatchGateMatrix), TLA+ Dispatch Model, AST Ratchets & Chaos Fuzz | todo | — | formal-and-ratchets | — | G2 | S1-01 |
+| [S2-01](../work/S2-01.md) | Formal Lean 4 Proofs (CrossModelAuditGateMatrix & AutopilotDispatchGateMatrix), TLA+ Dispatch Model, AST Ratchets & Chaos Fuzz | done | — | formal-and-ratchets | — | G2 | S1-01 |
 | [S2-02](../work/S2-02.md) | Dashboard Cross-Model Audit Badge & Autopilot Panel (14-Language i18n + RTL + Assistant Knowledge Preview) | deferred | — | dashboard-ui | — | G2 | S1-03 |
 
 ### S3

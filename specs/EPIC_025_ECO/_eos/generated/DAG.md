@@ -4,11 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane formal-and-ratchets
+### Lane docs-and-recipes
 
 #### Stream (no stream)
 
-- [S2-02](../work/S2-02.md) — Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), Generalized Cloud Anti-Spoof & Secret-Scrubbing AST Ratchets, and Seeded Chaos Fuzzing · gate G2
+- [S3-01](../work/S3-01.md) — Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp/Goose/Zed, Sentry/CI 1-Command Hook, Code-Graph Bridges), Assistant Knowledge & Canonical Docs · gate G3
 
 ## In progress
 
@@ -26,19 +26,19 @@ All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
+Open cards on this gate: 1 of 2; open cards upstream of them: 0.
 
 Longest open chain (1 cards): S2-01 (deferred)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 1.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (2 cards): S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-3 cards: S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+2 cards: S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,12 +50,10 @@ graph TD
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::deferred
-    S2_02["S2-02 · Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), General…"]:::todo
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/R…"]:::todo
     S3_02["S3-02 · 8-Language docs/i18n/ Front-Door Sync, Full Verification Su…"]:::todo
   end
-  S2_02 --> S3_01
   S3_01 --> S3_02
 ```

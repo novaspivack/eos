@@ -84,7 +84,7 @@ DEFAULT_ALLOWED_UNOWNED_GLOBS: tuple[str, ...] = (
     "specs/**/evidence/**",
 )
 
-_BROAD_ROOT_WILDCARDS: frozenset[str] = frozenset({"", ".", "*", "**"})
+_BROAD_ROOT_WILDCARDS: frozenset[str] = frozenset({"", ".", "*", "**", "**/*"})
 _DOCS_EXTENSIONS: frozenset[str] = frozenset({".md", ".rst", ".txt", ".adoc"})
 _CARD_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]*-\d+)\b")
 _EPIC_CARD_ID_RE = re.compile(r"\b(EPIC_[A-Z0-9_]+|[A-Z0-9_]+)/([A-Z][A-Z0-9]*-\d+)\b")

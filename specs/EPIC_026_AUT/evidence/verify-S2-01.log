@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.3.2)
+Card: S2-01
+Epic: EPIC_026_AUT
+Agent: w2-formal
+Git HEAD: 5e58f193b5e3208cf3989113d1228970292f12d9
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_cross_model_audit_chaos_fuzz.py tests/test_v140_chaos_fuzz.py tests/test_formal_lean.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T01:27:34Z
+Finished (UTC): 2026-12-09T01:27:48Z
+Duration (s): 14.145
+
+--- STDOUT ---
+...............................                                          [100%]
+31 passed in 13.74s
+
+--- STDERR ---
+

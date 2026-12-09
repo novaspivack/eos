@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.3.2)
+Card: S2-01
+Epic: EPIC_021_PRF
+Agent: w2-formal
+Git HEAD: 5e58f193b5e3208cf3989113d1228970292f12d9
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_pr_proof_chaos_fuzz.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T01:26:38Z
+Finished (UTC): 2026-12-09T01:26:44Z
+Duration (s): 6.287
+
+--- STDOUT ---
+.....                                                                    [100%]
+5 passed in 5.39s
+
+--- STDERR ---
+

@@ -63,6 +63,17 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "OrchestratorAuthorityMatrix",
         "WebhookSsrfMatrix",
         "SkepticDoneGateMatrix",
+        "TrackerImportGateMatrix",
+        "ForkedSessionGateMatrix",
+        "RetryLoopStallGateMatrix",
+        "CardPrivacyGateMatrix",
+        "DirtyDiffGateMatrix",
+        "BacklogPromotionGateMatrix",
+        "CrossModelAuditGateMatrix",
+        "PrProofGateMatrix",
+        "InitSafetyGateMatrix",
+        "ReplayExportFilterMatrix",
+        "McpResourcePrivacyMatrix",
     )
     matrix_paths = [LEAN_DIR / "EOSFormal" / f"{name}.lean" for name in matrix_names]
 

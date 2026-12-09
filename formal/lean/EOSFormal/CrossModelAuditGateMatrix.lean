@@ -197,7 +197,7 @@ theorem missing_metadata_fails_closed (ul hw ha sf ac : Bool) :
     evaluateCrossModelAuditGate true ul false hw ha sf ac =
       CrossModelAuditVerdict.deny_missing_metadata := by
   rw [table_matches_model]
-  cases hw <;> cases ha <;> decide
+  cases ul <;> cases hw <;> cases ha <;> cases sf <;> cases ac <;> decide
 
 /-- Attestation conflict between declared model family and single-vendor tool ALWAYS fails closed. -/
 theorem attestation_conflict_fails_closed (ul hw ha sf : Bool) :
@@ -205,7 +205,7 @@ theorem attestation_conflict_fails_closed (ul hw ha sf : Bool) :
     evaluateCrossModelAuditGate true ul false true true sf true =
       CrossModelAuditVerdict.deny_attestation_conflict := by
   rw [table_matches_model, table_matches_model]
-  cases hw <;> cases ha <;> decide
+  cases ul <;> cases hw <;> cases ha <;> cases sf <;> decide
 
 /-- Matching writer and auditor model families ALWAYS fails closed and never passes. -/
 theorem same_family_always_denied (ul hw ha ac : Bool) :
@@ -213,7 +213,7 @@ theorem same_family_always_denied (ul hw ha ac : Bool) :
     evaluateCrossModelAuditGate true ul false true true true false =
       CrossModelAuditVerdict.deny_same_model_family := by
   rw [table_matches_model, table_matches_model]
-  cases hw <;> cases ha <;> cases ac <;> decide
+  cases ul <;> cases hw <;> cases ha <;> cases ac <;> decide
 
 /-- `pass_cross_model` holds iff cross-model is required, unskipped, both families known, no attestation conflict, and families distinct. -/
 theorem pass_iff_distinct_known_consistent_unskipped (rcm ul sk hw ha sf ac : Bool) :

@@ -204,7 +204,7 @@ def evaluate_init_target_gate(
 ) -> str:
     """Pure finite decision gate for ``eos init`` safety checks.
 
-    Deterministic 48-state truth table (over ``marker_state`` in
+    Deterministic 96-state truth table (over ``marker_state`` in
     ``("absent", "valid", "malformed")`` and ``init_mode`` in
     ``("dry_run", "yes", "interactive", "uninstall")``):
       - Symlinks always fail closed with ``"refuse_symlink"``.

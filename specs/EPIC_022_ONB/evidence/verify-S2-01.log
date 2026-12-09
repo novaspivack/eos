@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.3.2)
+Card: S2-01
+Epic: EPIC_022_ONB
+Agent: w2-dashboard
+Git HEAD: 5e58f193b5e3208cf3989113d1228970292f12d9
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_dashboard_onb_v150.py tests/test_i18n_v110.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T01:27:47Z
+Finished (UTC): 2026-12-09T01:27:50Z
+Duration (s): 3.479
+
+--- STDOUT ---
+...............                                                          [100%]
+15 passed in 3.24s
+
+--- STDERR ---
+

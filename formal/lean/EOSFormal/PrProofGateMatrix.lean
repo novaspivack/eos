@@ -329,36 +329,36 @@ theorem protected_creep_always_fails (hlc acd rvf npc ss rcm cmd : Bool) :
     evaluatePrProofGate hlc acd rvf true npc ss rcm cmd ≠ PrProofVerdict.pass_verified ∧
     evaluatePrProofGate hlc acd rvf true npc ss rcm cmd ≠ PrProofVerdict.pass_with_scope_warning ∧
     evaluatePrProofGate true acd rvf true npc ss rcm cmd = PrProofVerdict.fail_protected_scope_creep := by
-  rw [table_matches_model, table_matches_model, table_matches_model]
-  cases hlc <;> cases acd <;> decide
+  rw [table_matches_model, table_matches_model]
+  cases hlc <;> cases acd <;> cases rvf <;> cases npc <;> cases ss <;> cases rcm <;> cases cmd <;> decide
 
 /-- Incomplete cards (`all_cards_done = false`) NEVER pass. -/
 theorem incomplete_cards_never_pass (hlc rvf poo npc ss rcm cmd : Bool) :
     evaluatePrProofGate hlc false rvf poo npc ss rcm cmd ≠ PrProofVerdict.pass_verified ∧
     evaluatePrProofGate hlc false rvf poo npc ss rcm cmd ≠ PrProofVerdict.pass_with_scope_warning := by
-  rw [table_matches_model, table_matches_model]
-  cases hlc <;> cases poo <;> decide
+  rw [table_matches_model]
+  cases hlc <;> cases rvf <;> cases poo <;> cases npc <;> cases ss <;> cases rcm <;> cases cmd <;> decide
 
 /-- Stale, missing, or invalid verification receipts (`receipts_valid_and_fresh = false`) NEVER pass. -/
 theorem stale_or_invalid_never_passes (hlc acd poo npc ss rcm cmd : Bool) :
     evaluatePrProofGate hlc acd false poo npc ss rcm cmd ≠ PrProofVerdict.pass_verified ∧
     evaluatePrProofGate hlc acd false poo npc ss rcm cmd ≠ PrProofVerdict.pass_with_scope_warning := by
-  rw [table_matches_model, table_matches_model]
-  cases hlc <;> cases poo <;> cases acd <;> decide
+  rw [table_matches_model]
+  cases hlc <;> cases acd <;> cases poo <;> cases npc <;> cases ss <;> cases rcm <;> cases cmd <;> decide
 
 /-- When `require_cross_model = true` and `cross_model_distinct = false`, the gate NEVER passes. -/
 theorem missing_cross_model_never_passes (hlc acd rvf poo npc ss : Bool) :
     evaluatePrProofGate hlc acd rvf poo npc ss true false ≠ PrProofVerdict.pass_verified ∧
     evaluatePrProofGate hlc acd rvf poo npc ss true false ≠ PrProofVerdict.pass_with_scope_warning := by
-  rw [table_matches_model, table_matches_model]
-  cases hlc <;> cases poo <;> cases acd <;> cases rvf <;> decide
+  rw [table_matches_model]
+  cases hlc <;> cases acd <;> cases rvf <;> cases poo <;> cases npc <;> cases ss <;> decide
 
 /-- Under `strict_scope = true`, any non-protected unowned edit (`non_protected_creep = true`) NEVER passes. -/
 theorem strict_scope_blocks_unowned (hlc acd rvf poo rcm cmd : Bool) :
     evaluatePrProofGate hlc acd rvf poo true true rcm cmd ≠ PrProofVerdict.pass_verified ∧
     evaluatePrProofGate hlc acd rvf poo true true rcm cmd ≠ PrProofVerdict.pass_with_scope_warning := by
-  rw [table_matches_model, table_matches_model]
-  cases hlc <;> cases poo <;> cases acd <;> cases rvf <;> cases rcm <;> cases cmd <;> decide
+  rw [table_matches_model]
+  cases hlc <;> cases acd <;> cases rvf <;> cases poo <;> cases rcm <;> cases cmd <;> decide
 
 /-- `pass_verified` holds iff cards are linked, all done, receipts valid/fresh, zero protected or non-protected creep, and cross-model satisfied when required. -/
 theorem pass_verified_iff (hlc acd rvf poo npc ss rcm cmd : Bool) :
