@@ -151,6 +151,7 @@ AUTOPILOT_DISPATCH_GATE_DECISIONS: tuple[str, ...] = (
     "deny_card_not_ready_or_claimed",
     "deny_profile_disallows_card",
 )
+AUTOPILOT_DISPATCH_QUARANTINE_DECISIONS: tuple[str, ...] = AUTOPILOT_DISPATCH_GATE_DECISIONS + ("deny_quarantined",)
 
 LIFECYCLE_HOOKS: tuple[str, ...] = (
     "on_wakeup",
@@ -875,6 +876,135 @@ def classify_spend_band(
     return "green"
 
 
+def _import_eos_intake() -> Any:
+    try:
+        import eos_intake as _mod  # type: ignore[import-not-found]
+        return _mod
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_intake as _mod  # type: ignore[no-redef]
+        return _mod
+
+
+def _read_epic_frontmatter_safe(epic_root: Path | None) -> dict[str, Any]:
+    if epic_root is None:
+        return {}
+    epic_md = epic_root / "_eos" / "EPIC.md"
+    if not epic_md.is_file() or epic_md.is_symlink() or yaml is None:
+        return {}
+    try:
+        raw = epic_md.read_text(encoding="utf-8", errors="replace")
+        if not raw.startswith("---"):
+            return {}
+        parts = raw.split("---", 2)
+        if len(parts) < 3:
+            return {}
+        parsed = yaml.safe_load(parts[1])
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def check_card_inbox_quarantine(
+    card_meta: Mapping[str, Any] | None,
+    *,
+    epic_root: Path | None = None,
+    epic_meta: Mapping[str, Any] | None = None,
+    repo_root: Path | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """Evaluate ``eos_intake.evaluate_inbox_quarantine_gate`` for Autopilot coding workers.
+
+    Returns ``(is_allowed, details)``. Coding workers are strictly denied whenever
+    the card belongs to a ``triage_inbox`` stream, has ``auto_dispatch: false``
+    (stream or card), is an ``INB-*`` / ``quarantine: true`` drop, or is an
+    unpromoted ``untrusted_external`` card—even if ``auto_dispatch: true`` was
+    injected into card frontmatter.
+    """
+    meta = dict(card_meta or {})
+    ep_fm = dict(epic_meta) if epic_meta is not None else _read_epic_frontmatter_safe(epic_root)
+    intake_mod = _import_eos_intake()
+
+    cid = str(meta.get("id") or "").strip().upper()
+    stage = str(meta.get("stage") or "").strip().upper()
+    ep_kind = str(ep_fm.get("kind") or "").strip().lower()
+    card_kind = str(meta.get("kind") or meta.get("stream_kind") or "").strip().lower()
+    stream_id = str(meta.get("stream_id") or meta.get("stream") or "").strip().lower()
+
+    is_triage_inbox = bool(
+        ep_kind == "triage_inbox"
+        or card_kind == "triage_inbox"
+        or stream_id == "inbox"
+        or cid.startswith("INB-")
+        or stage == "INB"
+        or meta.get("quarantine") is True
+    )
+
+    stream_auto_dispatch_false = False
+    if epic_root is not None and repo_root is not None:
+        try:
+            ep_res = epic_root.resolve()
+            inbox_dir = intake_mod.resolve_triage_inbox_epic_dir(repo_root).resolve()
+            if ep_res == inbox_dir:
+                is_triage_inbox = True
+        except Exception:
+            pass
+        try:
+            import eos_privacy as _eos_priv
+            r_res = repo_root.resolve()
+            ep_res = epic_root.resolve()
+            for st in _eos_priv._load_all_configured_streams(r_res):
+                if not isinstance(st, dict):
+                    continue
+                st_path = str(st.get("path") or "").strip()
+                if not st_path:
+                    continue
+                try:
+                    st_dir = (r_res / st_path).resolve()
+                except OSError:
+                    continue
+                if st_dir == ep_res or ep_res.is_relative_to(st_dir):
+                    skind = str(st.get("kind") or "").strip().lower()
+                    sid = str(st.get("id") or "").strip().lower()
+                    if skind == "triage_inbox" or sid == "inbox":
+                        is_triage_inbox = True
+                    if st.get("auto_dispatch") is False:
+                        stream_auto_dispatch_false = True
+        except Exception:
+            pass
+
+    if is_triage_inbox or stream_auto_dispatch_false or ep_fm.get("auto_dispatch") is False:
+        auto_dispatch = False
+    else:
+        auto_dispatch = bool(meta.get("auto_dispatch", True))
+
+    raw_tier = str(meta.get("trust_tier") or "").strip().lower()
+    if is_triage_inbox or bool(meta.get("source_channel")):
+        if raw_tier in intake_mod.VALID_INTAKE_TRUST_TIERS:
+            trust_tier = raw_tier
+        else:
+            trust_tier = "untrusted_external"
+    else:
+        trust_tier = raw_tier or "local_self"
+
+    human_promoted = bool(meta.get("human_promoted", False))
+    decision = intake_mod.evaluate_inbox_quarantine_gate(
+        is_triage_inbox=is_triage_inbox,
+        auto_dispatch=auto_dispatch,
+        trust_tier=trust_tier,
+        human_promoted=human_promoted,
+        actor="coding_worker",
+    )
+    return (
+        decision == "allow_dispatch",
+        {
+            "decision": decision,
+            "is_triage_inbox": is_triage_inbox,
+            "auto_dispatch": auto_dispatch,
+            "trust_tier": trust_tier,
+            "human_promoted": human_promoted,
+        },
+    )
+
+
 def evaluate_autopilot_dispatch_gate(
     module_enabled: bool,
     board_paused: bool,
@@ -884,10 +1014,17 @@ def evaluate_autopilot_dispatch_gate(
     worktree_isolated: bool,
     within_concurrency_cap: bool,
     profile_allows_card: bool,
+    *,
+    inbox_quarantine_clear: bool | None = None,
+    is_triage_inbox: bool = False,
+    card_auto_dispatch: bool = True,
+    trust_tier: str = "local_self",
+    human_promoted: bool = False,
 ) -> tuple[bool, str]:
-    """Pure 256-state finite dispatch gate for Autopilot worker launch (Lean 4 ready).
+    """Pure finite dispatch gate for Autopilot worker launch (Lean 4 ready).
 
-    Returns ``(True, "allow_dispatch")`` ONLY when all 8 safety preconditions hold.
+    Returns ``(True, "allow_dispatch")`` ONLY when all 8 safety preconditions
+    AND the inbox quarantine gate pass.
     """
     if not bool(module_enabled):
         return False, "deny_module_disabled"
@@ -905,6 +1042,18 @@ def evaluate_autopilot_dispatch_gate(
         return False, "deny_card_not_ready_or_claimed"
     if not bool(profile_allows_card):
         return False, "deny_profile_disallows_card"
+    if inbox_quarantine_clear is False:
+        return False, "deny_quarantined"
+    intake_mod = _import_eos_intake()
+    q_decision = intake_mod.evaluate_inbox_quarantine_gate(
+        is_triage_inbox=bool(is_triage_inbox),
+        auto_dispatch=bool(card_auto_dispatch),
+        trust_tier=str(trust_tier or "untrusted_external").strip().lower(),
+        human_promoted=bool(human_promoted),
+        actor="coding_worker",
+    )
+    if q_decision != "allow_dispatch":
+        return False, "deny_quarantined"
     return True, "allow_dispatch"
 
 
@@ -3142,6 +3291,7 @@ __all__ = [
     "VALID_SPEND_BANDS",
     "build_spi_plugin_env",
     "check_capability",
+    "check_card_inbox_quarantine",
     "clamp_capability_profile",
     "classify_spend_band",
     "evaluate_autopilot_capability_gate",

@@ -102,9 +102,16 @@ SKIP_DIRS = frozenset({
     "logs",
 })
 
-BUILTIN_STREAM_IDS: frozenset[str] = eos_config.BUILTIN_STREAM_IDS
+BUILTIN_STREAM_IDS: frozenset[str] = eos_config.BUILTIN_STREAM_IDS | frozenset({"inbox"})
+EPIC_BACKED_REASSIGN_STREAM_KINDS: frozenset[str] = frozenset({
+    "epics_dir",
+    "epics_list",
+    "epic_stream",
+    "eos_epics",
+})
 
 STREAM_PALETTE: dict[str, str] = {
+    "inbox": "#0284c7",
     "epics": "#2563eb",
     "ideas": "#9333ea",
     "crm": "#0d9488",
@@ -117,7 +124,7 @@ STREAM_PALETTE: dict[str, str] = {
 }
 
 CARD_ID_REF_RE = re.compile(
-    r"\b(?:(EPIC_\d+_[A-Z0-9]{3})/)?((?:S[1-9][0-9]*|X|Z|D|COND|BUG|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
+    r"\b(?:(EPIC_\d+_[A-Z0-9]{3})/)?((?:S[1-9][0-9]*|X|Z|D|COND|BUG|PAP|CRM|IDE|WCH|NOT|INB)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
 )
 DECISION_REF_RE = re.compile(r"\bD-\d{8}-\d{2,}\b")
 URL_RE = re.compile(r"https?://[^\s)\]>\"'`]+")
@@ -1827,6 +1834,96 @@ def _load_knowledge_index(
     return nodes, edges, stale, errors
 
 
+def is_reassign_target_stream(stream: dict[str, Any] | Any) -> bool:
+    """Return True iff ``stream`` is eligible as a custom-stream deletion reassign target.
+
+    Built-in ``inbox`` and any ``triage_inbox`` stream are strictly excluded so
+    custom-stream card deletion can never move coding cards into quarantine.
+    """
+    if not isinstance(stream, dict):
+        return False
+    sid = str(stream.get("id") or "").strip().lower()
+    kind = str(stream.get("kind") or "").strip().lower()
+    if sid == "inbox" or kind == "triage_inbox":
+        return False
+    return kind in EPIC_BACKED_REASSIGN_STREAM_KINDS
+
+
+def eligible_reassign_target_streams(
+    streams_list: list[dict[str, Any]],
+    *,
+    source_stream_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return epic-backed streams eligible as reassign targets, excluding ``inbox``/``triage_inbox``."""
+    src_id = str(source_stream_id or "").strip()
+    targets = [
+        s for s in streams_list
+        if isinstance(s, dict)
+        and str(s.get("id") or "").strip() != src_id
+        and is_reassign_target_stream(s)
+    ]
+    targets.sort(key=lambda s: (0 if str(s.get("id") or "") == "epics" else 1))
+    return targets
+
+
+def _resolve_triage_inbox_rel_path(root: Path) -> str:
+    """Resolve relative repository path for the built-in ``triage_inbox`` stream."""
+    try:
+        import eos_intake as _eos_intake
+        inbox_dir = _eos_intake.resolve_triage_inbox_epic_dir(root)
+        return _rel_display(inbox_dir, root)
+    except Exception:
+        return ".eos-local/streams/inbox"
+
+
+def _ensure_builtin_inbox_stream_first(
+    configured_streams: list[dict[str, Any]],
+    root: Path,
+) -> list[dict[str, Any]]:
+    """Pin built-in quarantined ``inbox`` (``kind: triage_inbox``) at index 0 (Stream #1)."""
+    inbox_entry: dict[str, Any] | None = None
+    others: list[dict[str, Any]] = []
+    for item in configured_streams:
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("id") or "").strip().lower()
+        kind = str(item.get("kind") or "").strip().lower()
+        if (sid == "inbox" or kind == "triage_inbox") and inbox_entry is None:
+            norm = dict(item)
+            norm["id"] = sid or "inbox"
+            norm["title"] = str(item.get("title") or item.get("name") or "Inbox")
+            norm["name"] = norm["title"]
+            norm["kind"] = "triage_inbox"
+            norm["category"] = "inbox"
+            norm["color"] = str(item.get("color") or STREAM_PALETTE["inbox"])
+            norm["path"] = str(item.get("path") or _resolve_triage_inbox_rel_path(root))
+            norm["private"] = bool(item.get("private", True))
+            norm["custom"] = False
+            norm["deletable"] = False
+            norm["auto_dispatch"] = False
+            inbox_entry = norm
+        else:
+            others.append(item)
+
+    if inbox_entry is None:
+        inbox_entry = {
+            "id": "inbox",
+            "title": "Inbox",
+            "name": "Inbox",
+            "kind": "triage_inbox",
+            "category": "inbox",
+            "color": STREAM_PALETTE["inbox"],
+            "path": _resolve_triage_inbox_rel_path(root),
+            "private": True,
+            "custom": False,
+            "deletable": False,
+            "auto_dispatch": False,
+            "description": "Quarantined untrusted intake drops awaiting human triage.",
+            "_builtin_synthetic": True,
+        }
+    return [inbox_entry, *others]
+
+
 def _resolve_configured_streams(
     root: Path,
     *,
@@ -1840,8 +1937,9 @@ def _resolve_configured_streams(
         repo_root=root,
     )
     configured_streams: list[dict[str, Any]] = list(cfg.get("streams") or [])
+    configured_streams = _ensure_builtin_inbox_stream_first(configured_streams, root.resolve())
     auto_discover = cfg.get("auto_discover")
-    has_primary = bool(cfg.get("has_primary_streams", bool(configured_streams)))
+    has_primary = bool(cfg.get("has_primary_streams", any(not s.get("_builtin_synthetic") for s in configured_streams)))
     if auto_discover is True or (auto_discover is not False and not has_primary):
         claimed = _collect_claimed_epic_dirs(configured_streams, root.resolve())
         discovered = _auto_discover_streams(root, exclude_dirs=claimed)
@@ -2450,11 +2548,35 @@ def collect_repo_snapshot(
                 end_ep = _parse_utc_epoch(end_ts)
                 if start_ep is not None and end_ep is not None and end_ep > start_ep:
                     yaml_wall = round(end_ep - start_ep, 2)
-            card_trust_tier = _eos_security.compute_trust_tier(
-                card_created_by or None,
-                local_handle or None,
-                team_cfg,
+            explicit_tier = str(card.opt("trust_tier") or "").strip().lower()
+            is_intake_or_quarantined = (
+                stream_id == "inbox"
+                or cid.upper().startswith("INB-")
+                or card.stage.upper() == "INB"
+                or bool(card.meta.get("quarantine") is True)
+                or bool(card.opt("source_channel"))
             )
+            if is_intake_or_quarantined:
+                if explicit_tier in ("local_self", "verified_peer", "untrusted_external", "unverified_peer") and not (
+                    stream_id == "inbox" or cid.upper().startswith("INB-") or bool(card.meta.get("quarantine") is True)
+                ):
+                    card_trust_tier = explicit_tier
+                else:
+                    card_trust_tier = "untrusted_external"
+            elif explicit_tier:
+                card_trust_tier = explicit_tier
+            else:
+                card_trust_tier = _eos_security.compute_trust_tier(
+                    card_created_by or None,
+                    local_handle or None,
+                    team_cfg,
+                )
+            card_quarantined = bool(
+                stream_id == "inbox"
+                or cid.upper().startswith("INB-")
+                or card.meta.get("quarantine") is True
+            )
+            card_auto_dispatch = False if (stream_id == "inbox" or card_quarantined) else bool(card.meta.get("auto_dispatch", True))
             card_path_str = str(card.path) if card.path.is_absolute() else str(card.path.resolve())
             card_rel_path = _rel_display(card.path, root)
             item_record = {
@@ -2466,6 +2588,10 @@ def collect_repo_snapshot(
                 "severity": card_severity,
                 "created_by": card_created_by,
                 "trust_tier": card_trust_tier,
+                "quarantine": card_quarantined,
+                "auto_dispatch": card_auto_dispatch,
+                "source_channel": card.opt("source_channel") or "",
+                "suggested_stream": card.opt("suggested_stream") or "",
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
@@ -2792,10 +2918,16 @@ def collect_repo_snapshot(
     for raw_stream in configured_streams:
         is_private = bool(raw_stream.get("private", False))
         if exclude_private and is_private:
-            private_streams_omitted += 1
+            if raw_stream.get("_builtin_synthetic"):
+                syn_rel = str(raw_stream.get("path") or "").strip()
+                syn_target = (root / syn_rel).resolve() if syn_rel else None
+                if syn_target is not None and (syn_target / "_eos" / "EPIC.md").is_file():
+                    private_streams_omitted += 1
+            else:
+                private_streams_omitted += 1
             continue
 
-        title = str(raw_stream.get("title") or raw_stream.get("id") or "Stream")
+        title = str(raw_stream.get("title") or raw_stream.get("name") or raw_stream.get("id") or "Stream")
         sid = str(raw_stream.get("id") or _slugify(title))
         kind = str(raw_stream.get("kind") or "epics_dir")
         category = str(raw_stream.get("category") or (sid if sid in STREAM_PALETTE else "other"))
@@ -2805,7 +2937,14 @@ def collect_repo_snapshot(
         item_count = 0
         source_missing = False
 
-        if kind == "epics_list":
+        if kind == "triage_inbox":
+            target = (root / rel_path_str).resolve() if rel_path_str else (root / ".eos-local" / "streams" / "inbox").resolve()
+            if (target / "_eos" / "EPIC.md").is_file():
+                item_count += _ingest_epic(
+                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                )
+            source_missing = False
+        elif kind == "epics_list":
             for ep_rel in raw_stream.get("paths") or []:
                 ep_dir = (root / str(ep_rel)).resolve()
                 if ep_dir.is_dir():
@@ -3066,9 +3205,12 @@ def collect_repo_snapshot(
             parse_errors.append(f"unknown stream kind {kind!r} for stream {sid!r}")
 
         is_custom = bool(raw_stream.get("custom", False))
-        is_deletable = bool(is_custom and sid not in BUILTIN_STREAM_IDS)
-        streams_out.append({
+        is_triage_inbox = (kind == "triage_inbox" or sid == "inbox")
+        is_deletable = False if is_triage_inbox else bool(is_custom and sid not in BUILTIN_STREAM_IDS)
+        auto_dispatch_val = False if is_triage_inbox else bool(raw_stream.get("auto_dispatch", True))
+        stream_out_rec = {
             "id": sid,
+            "name": title,
             "title": title,
             "kind": kind,
             "category": category,
@@ -3076,11 +3218,14 @@ def collect_repo_snapshot(
             "private": is_private,
             "custom": is_custom,
             "deletable": is_deletable,
+            "auto_dispatch": auto_dispatch_val,
+            "reassign_target": False if is_triage_inbox else (kind in EPIC_BACKED_REASSIGN_STREAM_KINDS),
             "path": rel_path_str,
             "description": desc,
             "item_count": item_count,
             "source_missing": source_missing,
-        })
+        }
+        streams_out.append(stream_out_rec)
 
     # Compute DAG topological layers and critical paths
     _compute_dag_layout(dag_nodes, dag_edges)

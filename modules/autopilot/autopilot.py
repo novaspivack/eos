@@ -330,6 +330,13 @@ def _select_ready_candidates(
                 continue
             if epic_mod.is_card_claimed(card):
                 continue
+            q_allowed, _q_info = eos_autopilot_kernel.check_card_inbox_quarantine(
+                card.meta,
+                epic_root=ep.root,
+                repo_root=repo_root,
+            )
+            if not q_allowed:
+                continue
             is_priv_card = is_priv_epic or eos_privacy.card_matches_private_policy(
                 card_meta=card.meta,
                 policy=policy,
@@ -888,8 +895,20 @@ def dispatch_epic(
 
     # Evaluate dispatch gate (check first candidate or general preconditions if empty).
     has_candidate = len(candidates) > 0
+    q_clear = True
+    q_details: dict[str, Any] = {
+        "is_triage_inbox": False,
+        "auto_dispatch": True,
+        "trust_tier": "local_self",
+        "human_promoted": False,
+    }
     if has_candidate:
         first_ep, first_card, _first_priv = candidates[0]
+        q_clear, q_details = eos_autopilot_kernel.check_card_inbox_quarantine(
+            first_card.meta,
+            epic_root=first_ep.root,
+            repo_root=primary_root,
+        )
         cap_ok, cap_reason = eos_autopilot_kernel.check_capability(
             profile,
             required_cap,
@@ -908,6 +927,29 @@ def dispatch_epic(
             if not wt_cap_ok:
                 cap_ok, cap_reason = wt_cap_ok, wt_cap_reason
     else:
+        if card_id is not None or epic_path is not None:
+            for q_ep in epics:
+                try:
+                    q_cards, _q_errs = epic_mod.load_cards(q_ep)
+                except Exception:
+                    continue
+                for q_card in q_cards.values():
+                    if card_id and q_card.id != card_id:
+                        continue
+                    if q_card.status != "todo":
+                        continue
+                    allowed_q, info_q = eos_autopilot_kernel.check_card_inbox_quarantine(
+                        q_card.meta,
+                        epic_root=q_ep.root,
+                        repo_root=primary_root,
+                    )
+                    if not allowed_q:
+                        q_clear = False
+                        q_details = info_q
+                        has_candidate = True
+                        break
+                if not q_clear:
+                    break
         cap_ok, cap_reason = eos_autopilot_kernel.check_capability(
             profile,
             required_cap,
@@ -924,6 +966,11 @@ def dispatch_epic(
         worktree_isolated=worktree_isolated,
         within_concurrency_cap=within_cap,
         profile_allows_card=cap_ok,
+        inbox_quarantine_clear=q_clear,
+        is_triage_inbox=bool(q_details.get("is_triage_inbox", False)),
+        card_auto_dispatch=bool(q_details.get("auto_dispatch", True)),
+        trust_tier=str(q_details.get("trust_tier") or "local_self"),
+        human_promoted=bool(q_details.get("human_promoted", False)),
     )
 
     chain = eos_autopilot_kernel.MiddlewareChain(
@@ -1010,6 +1057,13 @@ def dispatch_epic(
 
     claimed_jobs: list[dict[str, Any]] = []
     for ep, card, is_priv in candidates[:available_slots]:
+        q_ok_loop, _q_info_loop = eos_autopilot_kernel.check_card_inbox_quarantine(
+            card.meta,
+            epic_root=ep.root,
+            repo_root=primary_root,
+        )
+        if not q_ok_loop:
+            continue
         card_ok, c_reason = eos_autopilot_kernel.check_capability(
             profile,
             required_cap,

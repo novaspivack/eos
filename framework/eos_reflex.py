@@ -46,6 +46,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_config
 
 try:
+    import eos_intake
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_intake
+
+try:
     import eos_privacy
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
@@ -126,6 +131,11 @@ TRUSTED_TIERS: frozenset[str] = frozenset({
 IMMUTABLE_NOOP_EVENT_TYPES: frozenset[str] = frozenset({
     "budget_orange",
     "budget_red",
+})
+
+ALLOWLISTED_INTEL_STREAMS: frozenset[str] = frozenset({
+    "competitors",
+    "watchlist",
 })
 
 FORBIDDEN_RULE_KEYS: frozenset[str] = frozenset({
@@ -288,6 +298,18 @@ DEFAULT_REFLEX_RULES: tuple[dict[str, Any], ...] = (
         "cooldown_scope": "target",
         "priority": 10,
         "description": "Unaddressed board chatter or heartbeat suppressed at $0.",
+    },
+    {
+        "id": "inbox_new_drop",
+        "event_type": "inbox_new_drop",
+        "classification": "local_noop",
+        "action": "suggest_inbox_triage",
+        "wake_target": "none",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 120,
+        "description": "$0 suggest-only triage & dedup hint for quarantined INB-* drops (never auto-dispatches).",
     },
 )
 
@@ -734,6 +756,24 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
             if mp_min_cooldown_floor is not None:
                 r["cooldown_seconds"] = max(int(r["cooldown_seconds"]), mp_min_cooldown_floor)
 
+    auto_route_allowlisted_intel = False
+    for layer in (shared_reflex, local_reflex):
+        if isinstance(layer.get("auto_route_allowlisted_intel"), bool):
+            auto_route_allowlisted_intel = bool(layer["auto_route_allowlisted_intel"])
+    for mp_rx in mp_rx_candidates:
+        if mp_rx.get("auto_route_allowlisted_intel") is False:
+            auto_route_allowlisted_intel = False
+
+    intel_allowlist: list[str] = []
+    for layer in (shared_reflex, local_reflex):
+        raw_al = layer.get("intel_sender_allowlist")
+        if isinstance(raw_al, list):
+            for item in raw_al:
+                if isinstance(item, str):
+                    clean_s = item.strip().lower()
+                    if clean_s and clean_s not in intel_allowlist:
+                        intel_allowlist.append(clean_s)
+
     ordered_rules = sorted(
         rules_by_id.values(),
         key=lambda r: (-int(r.get("priority", 100)), str(r.get("id", ""))),
@@ -743,6 +783,8 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
         "cooldown_seconds": cooldown_seconds,
         "slot_cap": slot_cap,
         "stale_claim_seconds": stale_claim_seconds,
+        "auto_route_allowlisted_intel": auto_route_allowlisted_intel,
+        "intel_sender_allowlist": intel_allowlist,
     }
     return cfg, ordered_rules, warnings
 
@@ -1014,11 +1056,280 @@ def _parse_iso_timestamp(raw: Any) -> float | None:
     return dt.timestamp()
 
 
-def _resolve_card_trust_tier(meta: dict[str, Any]) -> str:
+_KNOWN_VALID_TRUST_TIERS: frozenset[str] = TRUSTED_TIERS | frozenset({
+    "untrusted_external",
+    "unverified_peer",
+})
+
+
+def _has_untrusted_markup(meta: dict[str, Any], body_text: str = "") -> bool:
+    if body_text and "<untrusted_" in body_text.lower():
+        return True
+    for k in ("_body", "body", "summary", "title", "scope", "message", "raw_message", "hold_reason"):
+        v = meta.get(k)
+        if isinstance(v, str) and "<untrusted_" in v.lower():
+            return True
+    return False
+
+
+def _is_triage_or_intake_meta(meta: dict[str, Any], *, is_triage_inbox: bool = False) -> bool:
+    cid = str(meta.get("id") or meta.get("card_id") or "").strip().upper()
+    stage = str(meta.get("stage") or "").strip().upper()
+    stream_kind = str(meta.get("kind") or meta.get("stream_kind") or "").strip().lower()
+    stream_id = str(meta.get("stream_id") or meta.get("stream") or "").strip().lower()
+    card_path = str(meta.get("_card_path") or meta.get("card_path") or "").replace("\\", "/").lower()
+    return bool(
+        is_triage_inbox
+        or cid.startswith("INB-")
+        or stage == "INB"
+        or stream_kind == "triage_inbox"
+        or stream_id == "inbox"
+        or "/streams/inbox/" in card_path
+        or "/inbox/_eos/" in card_path
+        or meta.get("quarantine") is True
+        or str(meta.get("event_type") or "").strip().lower() == "inbox_new_drop"
+    )
+
+
+def _resolve_card_trust_tier(
+    meta: dict[str, Any],
+    *,
+    is_triage_inbox: bool = False,
+    body_text: str = "",
+) -> str:
+    """Resolve card/event trust tier, failing closed to ``untrusted_external`` for intake drops.
+
+    CRITICAL v1.8.0 fix: missing or unknown ``trust_tier`` on ANY ``INB-*``,
+    ``triage_inbox``, ``source_channel``, or ``<untrusted_*>`` card MUST fail
+    closed to ``"untrusted_external"``, NEVER ``"local_self"``.
+    """
     raw = str(meta.get("trust_tier") or "").strip().lower()
-    if raw:
+    in_triage_or_inb = _is_triage_or_intake_meta(meta, is_triage_inbox=is_triage_inbox)
+    has_source_channel = bool(str(meta.get("source_channel") or "").strip())
+    has_untrusted = _has_untrusted_markup(meta, body_text=body_text)
+
+    if in_triage_or_inb:
+        if raw in ("untrusted_external", "unverified_peer"):
+            return raw
+        # Active INB-* / triage_inbox / quarantine:true drops ALWAYS fail closed to untrusted_external
+        # unless explicitly promoted out of triage into a non-INB card with human_promoted=True.
+        cid = str(meta.get("id") or meta.get("card_id") or "").strip().upper()
+        if (
+            raw in TRUSTED_TIERS
+            and bool(meta.get("human_promoted", False))
+            and not bool(is_triage_inbox)
+            and not cid.startswith("INB-")
+            and meta.get("quarantine") is not True
+        ):
+            return raw
+        return "untrusted_external"
+
+    if has_source_channel or has_untrusted:
+        if not raw or raw not in _KNOWN_VALID_TRUST_TIERS:
+            return "untrusted_external"
         return raw
-    return "local_self"
+
+    if not raw:
+        return "local_self"
+    if raw in _KNOWN_VALID_TRUST_TIERS:
+        return raw
+    return "untrusted_external"
+
+
+def _is_epic_triage_inbox(ep_dir: Path, inbox_ep_dir: Path | None) -> bool:
+    """Return True if ``ep_dir`` is the configured or declared ``triage_inbox`` epic."""
+    try:
+        ep_res = ep_dir.resolve()
+    except OSError:
+        return False
+    if inbox_ep_dir is not None:
+        try:
+            if ep_res == inbox_ep_dir.resolve():
+                return True
+        except OSError:
+            pass
+    epic_md = ep_dir / "_eos" / "EPIC.md"
+    if epic_md.is_file() and not epic_md.is_symlink():
+        fm = eos_triggers._split_front_matter(epic_md)
+        if str(fm.get("kind") or "").strip().lower() == "triage_inbox":
+            return True
+    return False
+
+
+def _evaluate_card_quarantine_for_coding_worker(
+    meta: dict[str, Any],
+    *,
+    is_triage_inbox: bool,
+    trust_tier: str,
+) -> str:
+    """Evaluate ``eos_intake.evaluate_inbox_quarantine_gate`` for a coding worker."""
+    norm_tier = trust_tier if trust_tier in eos_intake.VALID_INTAKE_TRUST_TIERS else (
+        "local_self" if trust_tier in TRUSTED_TIERS else "untrusted_external"
+    )
+    auto_dispatch = False if is_triage_inbox else bool(meta.get("auto_dispatch", True))
+    if meta.get("quarantine") is True or str(meta.get("id") or meta.get("card_id") or "").strip().upper().startswith("INB-"):
+        auto_dispatch = False
+    return eos_intake.evaluate_inbox_quarantine_gate(
+        is_triage_inbox=bool(is_triage_inbox),
+        auto_dispatch=auto_dispatch,
+        trust_tier=norm_tier,
+        human_promoted=bool(meta.get("human_promoted", False)),
+        actor="coding_worker",
+    )
+
+
+def _tokenize_title_for_dedup(text: str) -> set[str]:
+    return {tok for tok in re.findall(r"[a-z0-9]{3,}", str(text or "").lower()) if tok not in {"the", "and", "for", "with", "from"}}
+
+
+def _suggest_stream_for_drop(
+    *,
+    explicit_suggested: str | None,
+    title: str,
+    tags: list[str],
+    configured_streams: list[dict[str, Any]],
+) -> str:
+    """Deterministic $0 stream suggestion for a quarantined ``INB-*`` drop."""
+    if explicit_suggested and str(explicit_suggested).strip():
+        clean = re.sub(r"[^a-z0-9._-]", "", str(explicit_suggested).strip().lower())
+        if clean and clean != "inbox":
+            return clean
+
+    stream_ids = {
+        str(s.get("id") or "").strip().lower(): s
+        for s in configured_streams
+        if isinstance(s, dict) and s.get("id")
+    }
+    cats = {
+        str(s.get("category") or "").strip().lower(): str(s.get("id") or "").strip().lower()
+        for s in configured_streams
+        if isinstance(s, dict) and s.get("category") and s.get("id")
+    }
+
+    haystack = " ".join([str(title or ""), *(str(t) for t in tags)]).lower()
+    if any(kw in haystack for kw in ("competitor", "benchmark", "rival", "market", "pricing", "competing")):
+        if "competitors" in stream_ids:
+            return "competitors"
+        if "competitors" in cats:
+            return cats["competitors"]
+        if "watchlist" in stream_ids:
+            return "watchlist"
+    if any(kw in haystack for kw in ("watchlist", "rfc", "standard", "protocol", "tool", "library", "framework", "cve", "advisory", "release")):
+        if "watchlist" in stream_ids:
+            return "watchlist"
+        if "watchlist" in cats:
+            return cats["watchlist"]
+    if any(kw in haystack for kw in ("investor", "partner", "crm", "outreach", "intro", "customer")):
+        if "crm" in stream_ids:
+            return "crm"
+    if any(kw in haystack for kw in ("idea", "proposal", "experiment", "feature", "brainstorm")):
+        if "ideas" in stream_ids:
+            return "ideas"
+    if any(kw in haystack for kw in ("bug", "crash", "error", "incident", "security", "regression", "fix")):
+        if "epics" in stream_ids:
+            return "epics"
+        return "epics"
+    if "ideas" in stream_ids:
+        return "ideas"
+    return "watchlist" if "watchlist" in stream_ids else ""
+
+
+def _compute_dedup_hints_for_drop(
+    title: str,
+    existing_titles: list[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Deterministic $0 Jaccard/substring dedup hints against existing repo items."""
+    clean_title = str(title or "").strip().lower()
+    if not clean_title:
+        return []
+    q_tokens = _tokenize_title_for_dedup(clean_title)
+    hints: list[dict[str, Any]] = []
+    for uid, ex_title in existing_titles:
+        ex_low = str(ex_title or "").strip().lower()
+        if not ex_low:
+            continue
+        if clean_title == ex_low:
+            sim = 1.0
+        else:
+            e_tokens = _tokenize_title_for_dedup(ex_low)
+            if not q_tokens or not e_tokens:
+                continue
+            union = q_tokens | e_tokens
+            inter = q_tokens & e_tokens
+            sim = len(inter) / len(union) if union else 0.0
+        if sim >= 0.45:
+            hints.append({
+                "uid": uid,
+                "title": ex_title,
+                "similarity": round(sim, 3),
+            })
+    hints.sort(key=lambda h: (-float(h["similarity"]), str(h["uid"])))
+    return hints[:3]
+
+
+def _is_non_code_allowlisted_intel_stream(stream_rec: dict[str, Any] | None) -> bool:
+    """True ONLY when target stream is a non-code, ``auto_dispatch: false`` Competitors/Watchlist ledger."""
+    if not isinstance(stream_rec, dict):
+        return False
+    sid = str(stream_rec.get("id") or "").strip().lower()
+    cat = str(stream_rec.get("category") or "").strip().lower()
+    kind = str(stream_rec.get("kind") or "").strip().lower()
+    if sid == "inbox" or kind == "triage_inbox":
+        return False
+    if sid not in ALLOWLISTED_INTEL_STREAMS and cat not in ALLOWLISTED_INTEL_STREAMS:
+        return False
+    if bool(stream_rec.get("auto_dispatch", False)) is True:
+        return False
+    if kind in ("epics_dir", "epics_list"):
+        return False
+    return True
+
+
+def _sender_matches_allowlist(sender: str, allowlist: list[str]) -> bool:
+    if not sender or not allowlist:
+        return False
+    return eos_intake._sender_is_allowlisted(sender, allowlist)
+
+
+def compute_inbox_drop_suggestion(
+    ev: dict[str, Any],
+    *,
+    configured_streams: list[dict[str, Any]],
+    existing_titles: list[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Compute suggest-only $0 triage hint (`suggested_stream:` + dedup hints) without mutating streams."""
+    card_id = str(ev.get("card_id") or ev.get("id") or "").strip()
+    title = str(ev.get("title") or ev.get("summary") or card_id).strip()
+    raw_tags = ev.get("tags")
+    tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+    suggested = _suggest_stream_for_drop(
+        explicit_suggested=ev.get("suggested_stream"),
+        title=title,
+        tags=tags,
+        configured_streams=configured_streams,
+    )
+    dedup_hints = _compute_dedup_hints_for_drop(title, existing_titles or [])
+    quarantine_decision = eos_intake.evaluate_inbox_quarantine_gate(
+        is_triage_inbox=True,
+        auto_dispatch=False,
+        trust_tier="untrusted_external",
+        human_promoted=False,
+        actor="coding_worker",
+    )
+    return {
+        "card_id": card_id,
+        "epic_id": str(ev.get("epic_id") or "").strip(),
+        "suggested_stream": suggested,
+        "suggested_stream_tag": f"suggested_stream:{suggested}" if suggested else "",
+        "dedup_hints": dedup_hints,
+        "quarantine_decision": quarantine_decision,
+        "action_taken": "suggest_only",
+        "auto_routed": False,
+        "mutated_streams": False,
+        "source_channel": str(ev.get("source_channel") or "").strip(),
+        "sender": str(ev.get("sender") or "").strip(),
+        "private": bool(ev.get("private", True)),
+    }
 
 
 def _collect_repo_events(
@@ -1053,17 +1364,40 @@ def _collect_repo_events(
         except ValueError:
             epic_filter_str = explicit_ep_res.name
 
-    all_epic_dirs = eos_triggers._discover_epic_dirs(
-        root,
-        configured_streams,
-        policy,
-        epic_filter=epic_filter_str,
+    all_epic_dirs = list(
+        eos_triggers._discover_epic_dirs(
+            root,
+            configured_streams,
+            policy,
+            epic_filter=epic_filter_str,
+        )
     )
+    try:
+        inbox_ep_dir: Path | None = eos_intake.resolve_triage_inbox_epic_dir(root)
+    except Exception:
+        inbox_ep_dir = None
 
-    visible_epics: list[tuple[Path, str, list[dict[str, Any]]]] = []
+    if inbox_ep_dir is not None and (inbox_ep_dir / "_eos" / "EPIC.md").is_file() and not inbox_ep_dir.is_symlink():
+        inbox_res = inbox_ep_dir.resolve()
+        known_res = {p.resolve() for p in all_epic_dirs}
+        matches_filter = True
+        if explicit_ep_res is not None:
+            matches_filter = inbox_res == explicit_ep_res
+        elif epic_filter_str:
+            try:
+                rel_inb = inbox_res.relative_to(root).as_posix()
+            except ValueError:
+                rel_inb = inbox_res.name
+            matches_filter = epic_filter_str in (rel_inb, inbox_res.name)
+        if matches_filter and inbox_res not in known_res:
+            all_epic_dirs.append(inbox_ep_dir)
+
+    visible_epics: list[tuple[Path, str, list[dict[str, Any]], bool]] = []
+    existing_non_inbox_titles: list[tuple[str, str]] = []
     for ep_dir in all_epic_dirs:
         eid = eos_triggers._epic_id_for_dir(ep_dir)
-        is_priv_ep = eos_privacy.is_epic_in_private_stream(root, ep_dir)
+        ep_is_triage = _is_epic_triage_inbox(ep_dir, inbox_ep_dir)
+        is_priv_ep = ep_is_triage or eos_privacy.is_epic_in_private_stream(root, ep_dir)
         if is_priv_ep:
             private_epic_ids.add(eid)
             private_epic_ids.add(ep_dir.name)
@@ -1072,9 +1406,15 @@ def _collect_repo_events(
         if explicit_ep_res is not None and ep_dir.resolve() != explicit_ep_res:
             continue
         cards = eos_triggers._read_epic_cards(ep_dir)
-        visible_epics.append((ep_dir, eid, cards))
+        visible_epics.append((ep_dir, eid, cards, ep_is_triage))
+        if not ep_is_triage:
+            for m in cards:
+                mcid = str(m.get("id") or "").strip()
+                mtitle = str(m.get("title") or "").strip()
+                if mcid and mtitle:
+                    existing_non_inbox_titles.append((f"{eid}/{mcid}", mtitle))
 
-    for ep_dir, eid, cards in visible_epics:
+    for ep_dir, eid, cards, ep_is_triage in visible_epics:
         is_priv_ep = eid in private_epic_ids
         statuses: dict[str, str] = {}
         for meta in cards:
@@ -1105,17 +1445,56 @@ def _collect_repo_events(
             except ValueError:
                 rel_card_path = str(card_path_obj or "")
 
+            card_trust_tier = _resolve_card_trust_tier(meta, is_triage_inbox=ep_is_triage)
+            quarantine_gate = _evaluate_card_quarantine_for_coding_worker(
+                meta,
+                is_triage_inbox=ep_is_triage,
+                trust_tier=card_trust_tier,
+            )
+            is_intake_drop = (
+                ep_is_triage
+                or cid.upper().startswith("INB-")
+                or str(meta.get("stage") or "").strip().upper() == "INB"
+                or meta.get("quarantine") is True
+            )
+
             base_meta = {
                 "epic_id": eid,
                 "card_id": cid,
                 "card_path": rel_card_path,
                 "private": card_priv,
                 "visibility": str(meta.get("visibility") or ""),
-                "trust_tier": _resolve_card_trust_tier(meta),
+                "trust_tier": card_trust_tier,
+                "is_triage_inbox": ep_is_triage,
+                "quarantine": bool(meta.get("quarantine", ep_is_triage)),
+                "auto_dispatch": False if ep_is_triage else bool(meta.get("auto_dispatch", True)),
+                "human_promoted": bool(meta.get("human_promoted", False)),
+                "quarantine_gate": quarantine_gate,
                 "target_key": f"{eid}/{cid}" if cid else eid,
                 "chain_id": f"{eid}/{cid}" if cid else eid,
                 "dedup_key": f"{rel_card_path}:{status}:{meta.get('updated') or ''}:{meta.get('claim_epoch') or 0}",
             }
+
+            if is_intake_drop:
+                if status == "todo":
+                    drop_title = str(meta.get("title") or cid).strip()
+                    events.append({
+                        **base_meta,
+                        "event_type": "inbox_new_drop",
+                        "title": drop_title,
+                        "sender": str(meta.get("sender") or "").strip(),
+                        "source_channel": str(meta.get("source_channel") or "").strip(),
+                        "suggested_stream": meta.get("suggested_stream"),
+                        "tags": list(meta.get("tags") or []) if isinstance(meta.get("tags"), list) else [],
+                        "_existing_titles": existing_non_inbox_titles,
+                        "summary": f"Quarantined inbox drop {eid}/{cid}: {drop_title[:80]}",
+                    })
+                continue
+
+            if quarantine_gate != "allow_dispatch":
+                # Quarantined / auto_dispatch:false / unpromoted untrusted_external cards
+                # must NEVER trigger coding-worker wakeups, verify/ci fixers, or claims.
+                continue
 
             verify_st = str(meta.get("verify_status") or "").strip().lower()
             ci_st = str(meta.get("ci_status") or "").strip().lower()
@@ -1185,13 +1564,31 @@ def _collect_repo_events(
     for cand in wake_scan.get("woken_candidates") or []:
         eid = str(cand.get("epic_id") or "")
         cid = str(cand.get("card_id") or "")
+        cand_path = str(cand.get("card_path") or "")
+        cand_meta = {
+            "id": cid,
+            "card_path": cand_path,
+            "trust_tier": cand.get("trust_tier"),
+            "quarantine": cand.get("quarantine"),
+            "auto_dispatch": cand.get("auto_dispatch", True),
+            "human_promoted": cand.get("human_promoted", False),
+            "source_channel": cand.get("source_channel"),
+        }
+        cand_in_inbox = _is_triage_or_intake_meta(cand_meta)
+        cand_tier = _resolve_card_trust_tier(cand_meta, is_triage_inbox=cand_in_inbox)
+        if _evaluate_card_quarantine_for_coding_worker(
+            cand_meta,
+            is_triage_inbox=cand_in_inbox,
+            trust_tier=cand_tier,
+        ) != "allow_dispatch":
+            continue
         events.append({
             "event_type": "wake_on_ready",
             "epic_id": eid,
             "card_id": cid,
-            "card_path": str(cand.get("card_path") or ""),
+            "card_path": cand_path,
             "private": eid in private_epic_ids,
-            "trust_tier": "local_self",
+            "trust_tier": cand_tier,
             "target_key": f"{eid}/{cid}" if cid else eid,
             "chain_id": f"wake_on:{eid}/{cid}",
             "dedup_key": f"wake_on:{eid}/{cid}:{cand.get('summary') or ''}",
@@ -1229,30 +1626,42 @@ def _collect_repo_events(
             ):
                 continue
 
+            raw_body = str(msg.get("raw_message") if "raw_message" in msg else msg.get("message") or "")
+            is_intake_notice = (
+                msg.get("channel") == "inbox"
+                or str(msg.get("from_agent") or "").strip().lower() == "eos-intake"
+                or "<untrusted_intake_notice" in raw_body.lower()
+            )
             author = str(msg.get("from_user") or msg.get("user") or msg.get("from_agent") or "").strip()
-            if team_cfg is not None and str(team_cfg.get("mode") or "solo").strip().lower() == "multi_user":
+            if is_intake_notice:
+                tier = "untrusted_external"
+            elif team_cfg is not None and str(team_cfg.get("mode") or "solo").strip().lower() == "multi_user":
                 tier = eos_security.compute_trust_tier(
                     author or None,
                     local_user or None,
                     team_cfg,
                     verified_sig=bool(msg.get("verified_sig", False)),
                 )
-            elif msg.get("trust_tier") in ("verified_peer", "unverified_peer"):
+            elif msg.get("trust_tier") in ("verified_peer", "unverified_peer", "untrusted_external"):
                 tier = str(msg["trust_tier"])
             else:
                 tier = "local_self"
 
             kind = str(msg.get("kind") or "note").strip().lower()
             to_field = str(msg.get("to") or "").strip()
-            raw_body = str(msg.get("raw_message") if "raw_message" in msg else msg.get("message") or "")
             msg_id = str(msg.get("id") or "").strip()
             mentions = _MENTION_RE.findall(raw_body)
             is_addressed = (
-                kind in ("directive", "request", "handoff", "question")
-                or (to_field.startswith("@") and to_field.lower() not in ("@all", "@everyone"))
-                or any(m.lower() not in ("all", "everyone") for m in mentions)
+                not is_intake_notice
+                and (
+                    kind in ("directive", "request", "handoff", "question")
+                    or (to_field.startswith("@") and to_field.lower() not in ("@all", "@everyone"))
+                    or any(m.lower() not in ("all", "everyone") for m in mentions)
+                )
             )
-            if kind == "escalation":
+            if is_intake_notice:
+                ev_type = "board_noise"
+            elif kind == "escalation":
                 ev_type = "owner_decision_required"
             elif is_addressed:
                 ev_type = "board_addressed_message"
@@ -1319,7 +1728,7 @@ def _normalize_override_event(raw: Any, idx: int) -> dict[str, Any] | None:
     ).strip()
     chain_id = str(ev.get("chain_id") or ev.get("hop_key") or target_key).strip()
     event_id = str(ev.get("event_id") or ev.get("id") or ev.get("message_id") or "").strip()
-    trust_tier = str(ev.get("trust_tier") or "local_self").strip()
+    trust_tier = _resolve_card_trust_tier(ev)
     summary = str(ev.get("summary") or ev.get("reason") or ev.get("message") or ev.get("title") or "").strip()
 
     raw_hop = ev.get("hop_count")
@@ -1435,8 +1844,18 @@ def _evaluate_events_against_state(
         else:
             cooldown_elapsed = (eff_now - float(last_fired)) >= float(rule_cooldown)
 
-        ev_trust_tier = str(ev.get("trust_tier") or "local_self")
-        ev_trusted = global_trust_tier_trusted and _is_trust_tier_trusted(ev_trust_tier)
+        ev_trust_tier = _resolve_card_trust_tier(ev)
+        ev_is_triage = _is_triage_or_intake_meta(ev)
+        ev_quarantine_gate = _evaluate_card_quarantine_for_coding_worker(
+            ev,
+            is_triage_inbox=ev_is_triage,
+            trust_tier=ev_trust_tier,
+        )
+        ev_trusted = (
+            global_trust_tier_trusted
+            and _is_trust_tier_trusted(ev_trust_tier)
+            and (ev_type not in ("card_ready_unclaimed", "verify_failed", "ci_failed", "stale_claim_timeout", "wake_on_ready") or ev_quarantine_gate == "allow_dispatch")
+        )
         trigger_matched = bool(rule_enabled and is_wake_cls and not dedup_hit)
 
         ev_within_slot_cap = (slots_left > 0) if wake_target == "llm" else (initial_slots_left > 0)
@@ -1672,6 +2091,52 @@ def evaluate_reflexes(
                 _save_reflex_state(root, state)
                 state_persisted = True
 
+    inbox_suggestions: list[dict[str, Any]] = []
+    inbox_drop_events = [ev for ev in raw_events if str(ev.get("event_type") or "") == "inbox_new_drop"]
+    for ev in inbox_drop_events:
+        if exclude_private and bool(ev.get("private", True)):
+            continue
+        sug = compute_inbox_drop_suggestion(
+            ev,
+            configured_streams=configured_streams,
+            existing_titles=ev.get("_existing_titles") if isinstance(ev.get("_existing_titles"), list) else None,
+        )
+        if not dry_run and cfg.get("auto_route_allowlisted_intel") is True:
+            target_sid = str(sug.get("suggested_stream") or "").strip().lower()
+            target_stream = next(
+                (
+                    s for s in configured_streams
+                    if isinstance(s, dict)
+                    and str(s.get("id") or "").strip().lower() == target_sid
+                ),
+                None,
+            )
+            if _is_non_code_allowlisted_intel_stream(target_stream):
+                sender = str(ev.get("sender") or "").strip().lower()
+                allowlist = list(cfg.get("intel_sender_allowlist") or [])
+                if not allowlist:
+                    try:
+                        bridge_cfg = eos_intake.load_inbox_bridge_config(root, require_0600=False)
+                        allowlist = list(bridge_cfg.get("sender_allowlist") or [])
+                    except Exception:
+                        allowlist = []
+                if _sender_matches_allowlist(sender, allowlist) and sug["card_id"]:
+                    try:
+                        route_res = eos_intake.route_intake_card(
+                            root,
+                            card_id=sug["card_id"],
+                            to_stream=str(target_stream.get("id") or target_sid),
+                            note="reflex auto_route_allowlisted_intel",
+                            actor="human_triage",
+                        )
+                        sug["action_taken"] = "auto_routed_intel"
+                        sug["auto_routed"] = True
+                        sug["mutated_streams"] = True
+                        sug["route_result"] = route_res
+                    except Exception as exc:
+                        sug["auto_route_error"] = str(exc)
+        inbox_suggestions.append(sug)
+
     summary = {
         "total_events": len(evaluated),
         "wake_count": len(wake_recs),
@@ -1680,6 +2145,7 @@ def evaluate_reflexes(
         "approval_count": sum(1 for r in wake_recs if r["classification"] == "approval"),
         "local_noop_count": len(noops),
         "suppressed_count": len(suppressed),
+        "inbox_drop_count": len(inbox_suggestions),
         "dedup_suppressed_count": sum(1 for r in suppressed if r.get("deduplicated")),
         "hop_blocked_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_hop_limit"),
         "cooldown_blocked_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_cooldown"),
@@ -1714,6 +2180,7 @@ def evaluate_reflexes(
         "wake_recommendations": wake_recs,
         "suppressed_events": suppressed,
         "local_noops": noops,
+        "inbox_suggestions": inbox_suggestions,
         "summary": summary,
         "config_warnings": config_warnings,
     }
@@ -1865,6 +2332,7 @@ def get_reflex_status(
 __all__ = [
     "ALL_BUDGET_BANDS",
     "ALLOWING_BUDGET_BANDS",
+    "ALLOWLISTED_INTEL_STREAMS",
     "DEFAULT_COOLDOWN_SECONDS",
     "DEFAULT_MAX_REFLEX_HOPS",
     "DEFAULT_REFLEX_RULES",
@@ -1893,6 +2361,7 @@ __all__ = [
     "ReflexError",
     "ReflexStateError",
     "TRUSTED_TIERS",
+    "compute_inbox_drop_suggestion",
     "evaluate_reflex_dispatch_gate",
     "evaluate_reflexes",
     "get_reflex_status",
