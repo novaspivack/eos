@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S3-02](../work/S3-02.md) — 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfileMatrix, EOSStaleLockRace.tla (6->7), 5 AST Ratchets & Seeded Chaos Fuzzing · gate G3
+- [S3-03](../work/S3-03.md) — v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full-File Assistant Knowledge Audit, Rules, 14 docs/i18n/ SHA-256 Sync & IDE-20-B Reconciliation · gate G3
 
 ## Blocked
 
@@ -26,13 +26,13 @@ All 5 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 2 of 3; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S3-02 (in_progress) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (2 cards): S3-03 (in_progress) → S3-04 (todo)
 
 ### Longest open chain overall
 
-3 cards: S3-02 (in_progress) → S3-03 (todo) → S3-04 (todo)
+2 cards: S3-03 (in_progress) → S3-04 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -43,10 +43,8 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
-    S3_02["S3-02 · 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfile…"]:::in_progress
-    S3_03["S3-03 · v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full…"]:::todo
+    S3_03["S3-03 · v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full…"]:::in_progress
     S3_04["S3-04 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
   end
-  S3_02 --> S3_03
   S3_03 --> S3_04
 ```

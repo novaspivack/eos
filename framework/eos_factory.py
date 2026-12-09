@@ -249,6 +249,8 @@ _HUMAN_ONLY_BYPASS_BOOL_KEYS: frozenset[str] = frozenset({
     "allow_edit_master_policy",
     "allow_modify_protected_paths",
     "allow_modify_holdout_paths",
+    "allow_unsandboxed",
+    "skip_cross_model",
 })
 
 _ROOT_HUMAN_ESCAPE_ACTIONS: frozenset[str] = frozenset(eos_autopilot_kernel.HUMAN_ONLY_CAPABILITIES) | frozenset({
