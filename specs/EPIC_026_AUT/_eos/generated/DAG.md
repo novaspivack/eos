@@ -18,47 +18,20 @@ _None._
 
 ### G1
 
-Open cards on this gate: 2 of 3; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S1-02 (deferred) → S1-03 (deferred)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 1 of 2; open cards upstream of them: 2.
-
-Longest open chain (3 cards): S1-02 (deferred) → S1-03 (deferred) → S2-02 (deferred)
+All 2 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
-
-Longest open chain (5 cards): S1-02 (deferred) → S1-03 (deferred) → S2-02 (deferred) → S3-01 (deferred) → S3-02 (deferred)
+All 2 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-5 cards: S1-02 (deferred) → S1-03 (deferred) → S2-02 (deferred) → S3-01 (deferred) → S3-02 (deferred)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_02["S1-02 · Part B: Opt-In modules/autopilot/ Dispatcher, Declarative R…"]:::deferred
-    S1_03["S1-03 · Register Opt-In autopilot Module in KNOWN_MODULES, Installe…"]:::deferred
-  end
-  subgraph stage_S2 [S2]
-    S2_02["S2-02 · Dashboard Cross-Model Audit Badge & Autopilot Panel (14-Lan…"]:::deferred
-  end
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Canonical Docs, Rules, Assistant Knowledge, Autopilot Handb…"]:::deferred
-    S3_02["S3-02 · 8-Language docs/i18n/ Sync, Live Chrome @2x Visual QA, Cold…"]:::deferred
-  end
-  S1_02 --> S1_03
-  S1_03 --> S2_02
-  S2_02 --> S3_01
-  S3_01 --> S3_02
-```
+_No open cards._
