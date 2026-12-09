@@ -2794,6 +2794,11 @@
     if (it.item_kind === "card") badges.push(renderPrivacyBadgeHtml(Boolean(it.private), { short: false }));
     else if (it.private) badges.push(renderPrivacyBadgeHtml(true, { short: false }));
     if (it.stale_evidence) badges.push(`<span class="pill pill-danger">${esc(t("inspector.stale_evidence"))}</span>`);
+    const cardProofRow = it.item_kind === "card" ? findCardProofReadiness(SNAP, it) : null;
+    if (cardProofRow) {
+      const prCls = classifyCardProofReadiness(cardProofRow, getProofReadinessData(SNAP).config);
+      badges.push(`<span class="pill ${esc(prCls.pillClass)}">${esc(t("proof.readiness_pill", { status: prCls.label }))}</span>`);
+    }
 
     function renderPathChip(rawPath) {
       const full = String(rawPath || "").trim();
@@ -3122,7 +3127,8 @@
         </div>`
       : "";
 
-    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}${dirtyDiffPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
+    const proofPanelHtml = it.item_kind === "card" ? renderProofReadinessCardPanelHtml(it, SNAP) : "";
+    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}${proofPanelHtml}${dirtyDiffPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
 
     let dirtyDiffLoaded = false;
@@ -6305,6 +6311,391 @@
     };
   }
 
+  const PR_PROOF_LOCAL_CMD = "python3 eos/epic.py gh check-pr --strict";
+  const PR_PROOF_WORKFLOW_SNIPPET = [
+    "on: [pull_request]",
+    "jobs:",
+    "  eos-proof:",
+    "    runs-on: ubuntu-latest",
+    "    steps: [{ uses: novaspivack/eos/actions/eos-proof-check@v1 }]",
+  ].join("\n");
+
+  function getProofReadinessData(snap) {
+    const s = snap || SNAP || {};
+    const ghPr = s.modules && s.modules.github_bridge && s.modules.github_bridge.proof_readiness;
+    const raw = (ghPr && typeof ghPr === "object") ? ghPr : (s.proof_readiness && typeof s.proof_readiness === "object" ? s.proof_readiness : {});
+    return {
+      total_cards: Number(raw.total_cards || 0),
+      done_cards: Number(raw.done_cards || 0),
+      ready_cards: Number(raw.ready_cards || 0),
+      blocked_cards: Number(raw.blocked_cards || 0),
+      missing_receipts: Number(raw.missing_receipts || 0),
+      stale_or_invalid_receipts: Number(raw.stale_or_invalid_receipts || 0),
+      cross_model_cards: Number(raw.cross_model_cards || 0),
+      self_audit_cards: Number(raw.self_audit_cards || 0),
+      config: (raw.config && typeof raw.config === "object") ? raw.config : {},
+      cards: Array.isArray(raw.cards) ? raw.cards : [],
+    };
+  }
+
+  function findCardProofReadiness(snap, item) {
+    if (!item || !item.id) return null;
+    const pr = getProofReadinessData(snap);
+    const epName = String(item.epic_id || "").trim();
+    return pr.cards.find((c) => c && c.id === item.id && (!epName || !c.epic || c.epic === epName)) || null;
+  }
+
+  function classifyCardProofReadiness(cardRow, proofCfg) {
+    const row = cardRow || {};
+    const cfg = proofCfg || {};
+    const issues = Array.isArray(row.issues) ? row.issues : [];
+    const reqCrossModel = Boolean(cfg.require_cross_model);
+    let code = "not_done";
+    let pillClass = "pill-todo";
+    let label = t("proof.status_not_done");
+
+    if (issues.includes("protected_path") || row.protected_path_touched) {
+      code = "protected_path";
+      pillClass = "pill-danger";
+      label = t("proof.status_protected_path");
+    } else if (
+      issues.includes("missing_verify_receipt") ||
+      issues.includes("invalid_or_unhashed_receipt") ||
+      !row.has_valid_receipt ||
+      !row.hash_matches
+    ) {
+      code = "missing_receipt";
+      pillClass = "pill-danger";
+      label = t("proof.status_missing_receipt");
+    } else if (reqCrossModel && !row.cross_model_distinct) {
+      code = "needs_cross_model";
+      pillClass = "pill-warn";
+      label = t("proof.status_needs_cross_model");
+    } else if (!row.has_owns_paths || issues.includes("empty_owns_paths")) {
+      code = "unowned_diff";
+      pillClass = "pill-warn";
+      label = t("proof.status_unowned_diff");
+    } else if (row.proof_ready) {
+      code = "pass";
+      pillClass = "pill-ready";
+      label = t("proof.status_pass");
+    }
+
+    return {
+      code,
+      pillClass,
+      label,
+      sameModelNotice: Boolean(row.same_model_self_audit),
+    };
+  }
+
+  function renderProofSetupSnippetsHtml() {
+    return `
+      <div class="proof-snippet-block">
+        <div class="proof-snippet-head">
+          <span class="meta-cell-label">${esc(t("proof.local_cli_heading"))}</span>
+          <button type="button" class="btn btn-sm" data-copy-text="${esc(PR_PROOF_LOCAL_CMD)}">${esc(t("proof.copy_cli_btn"))}</button>
+        </div>
+        <div class="proof-cmd-row" dir="ltr">
+          <code class="proof-cmd-code" dir="ltr">${esc(PR_PROOF_LOCAL_CMD)}</code>
+        </div>
+      </div>
+      <div class="proof-snippet-block">
+        <div class="proof-snippet-head">
+          <span class="meta-cell-label">${esc(t("proof.action_yaml_heading"))}</span>
+          <button type="button" class="btn btn-sm" data-copy-text="${esc(PR_PROOF_WORKFLOW_SNIPPET)}">${esc(t("proof.copy_yaml_btn"))}</button>
+        </div>
+        <pre class="module-json-pre proof-snippet-code" dir="ltr"><code dir="ltr">${esc(PR_PROOF_WORKFLOW_SNIPPET)}</code></pre>
+      </div>
+    `;
+  }
+
+  function renderProofReadinessCardPanelHtml(it, snap) {
+    const row = findCardProofReadiness(snap, it);
+    if (!row) return "";
+    const pr = getProofReadinessData(snap);
+    const cls = classifyCardProofReadiness(row, pr.config);
+    const checks = [
+      {
+        label: t("proof.check_receipt"),
+        ok: Boolean(row.has_valid_receipt),
+        val: row.has_valid_receipt ? t("proof.val_ok") : t("proof.val_missing"),
+      },
+      {
+        label: t("proof.check_sha256"),
+        ok: Boolean(row.hash_matches),
+        val: row.hash_matches ? t("proof.val_ok") : t("proof.val_missing"),
+      },
+      {
+        label: t("proof.check_owns_paths"),
+        ok: Boolean(row.has_owns_paths),
+        val: row.has_owns_paths ? t("proof.val_ok") : t("proof.val_missing"),
+      },
+      {
+        label: t("proof.check_cross_model"),
+        ok: Boolean(row.cross_model_distinct),
+        val: row.cross_model_distinct
+          ? t("proof.check_cross_model_ok", { summary: "writer != auditor" })
+          : pr.config && pr.config.require_cross_model
+          ? t("proof.val_required")
+          : t("proof.val_pending"),
+      },
+    ];
+    const selfAuditHtml = cls.sameModelNotice
+      ? `<div class="proof-notice-banner">⚠ <strong>${esc(t("proof.same_model_notice"))}</strong> — ${esc(t("proof.same_model_notice_desc"))}</div>`
+      : "";
+    return `
+      <details class="dirty-diff-panel proof-readiness-panel" id="inspProofReadinessDetails">
+        <summary class="dirty-diff-summary">
+          <span class="dirty-diff-summary-left">
+            <span class="dirty-diff-summary-caret" aria-hidden="true">▸</span>
+            <span>🛡 ${esc(t("proof.readiness_title"))}</span>
+          </span>
+          <span class="proof-summary-pills">
+            ${cls.sameModelNotice ? `<span class="pill pill-deferred">${esc(t("proof.same_model_notice"))}</span>` : ""}
+            <span class="pill ${esc(cls.pillClass)}">${esc(cls.label)}</span>
+          </span>
+        </summary>
+        <div class="dirty-diff-body proof-readiness-body">
+          <div class="proof-checks-row">
+            ${checks.map((c) => `<span class="pill ${c.ok ? "pill-ready" : "pill-todo"}">${esc(c.label)}: ${esc(c.val)}</span>`).join("")}
+          </div>
+          ${selfAuditHtml}
+          ${renderProofSetupSnippetsHtml()}
+        </div>
+      </details>
+    `;
+  }
+
+  function buildReplayDownloadUrl(opts) {
+    const o = opts || {};
+    const fmt = o.format === "svg" ? "svg" : "html";
+    const theme = ["auto", "light", "dark"].includes(o.theme) ? o.theme : "auto";
+    const epic = o.epic && o.epic !== "all" ? String(o.epic) : "all";
+    const includeCost = o.includeCost ? "1" : "0";
+    const baseApi = RUNTIME.replay_download_api || "/api/replay/download";
+    const qs = new URLSearchParams({
+      format: fmt,
+      epic,
+      theme,
+      include_cost: includeCost,
+    });
+    if (o.download) qs.set("download", "1");
+    return `${baseApi}?${qs.toString()}`;
+  }
+
+  function openReplayModal(defaults) {
+    if (!_HAS_DOCUMENT) return;
+    let dlg = document.getElementById("replayExportDialog");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "replayExportDialog";
+      dlg.className = "inspector-dialog replay-dialog";
+      dlg.setAttribute("closedby", "any");
+      dlg.setAttribute("aria-labelledby", "replayDialogTitle");
+      dlg.innerHTML = `
+        <div class="inspector-header">
+          <div>
+            <div class="k-card-meta"><span class="pill pill-mono">${esc(t("replay.badge_zero_cdn"))}</span> <span class="pill">${esc(t("replay.badge_public_safe"))}</span></div>
+            <h1 class="inspector-title" id="replayDialogTitle">${esc(t("replay.modal_title"))}</h1>
+          </div>
+          <form method="dialog">
+            <button type="submit" class="btn btn-sm" aria-label="${esc(t("replay.close_aria"))}">${esc(t("common.close"))}</button>
+          </form>
+        </div>
+        <div class="inspector-body" id="replayDialogBody"></div>
+      `;
+      document.body.appendChild(dlg);
+      if (typeof dlg.showModal !== "function") {
+        dlg.addEventListener("click", (ev) => {
+          if (ev.target === dlg) dlg.removeAttribute("open");
+        });
+      }
+    }
+
+    const d = defaults || {};
+    const body = document.getElementById("replayDialogBody");
+    const epics = (Array.isArray(SNAP && SNAP.epics) ? SNAP.epics : []).filter(
+      (ep) => ep && ep.id && !ep.private && String(ep.category || "").toLowerCase() !== "ops"
+    );
+    const defaultEpic = d.epic && epics.some((ep) => ep.id === d.epic) ? d.epic : "all";
+    const epicOpts = [
+      `<option value="all" ${defaultEpic === "all" ? "selected" : ""}>${esc(t("replay.scope_all_public"))}</option>`,
+      ...epics.map(
+        (ep) => `<option value="${esc(ep.id)}" ${defaultEpic === ep.id ? "selected" : ""}>${esc(ep.id)}${ep.title ? " — " + esc(ep.title) : ""}</option>`
+      ),
+    ].join("");
+
+    let activePreviewBlobUrl = null;
+    const revokePreviewUrl = () => {
+      if (activePreviewBlobUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        try {
+          URL.revokeObjectURL(activePreviewBlobUrl);
+        } catch (_err) {}
+      }
+      activePreviewBlobUrl = null;
+    };
+
+    if (body) {
+      const hasLive = Boolean(RUNTIME.replay_download_api);
+      const hasWrite = Boolean(RUNTIME.writable && RUNTIME.replay_export_api);
+      body.innerHTML = `
+        <p class="replay-modal-desc">${esc(t("replay.modal_desc"))}</p>
+        <div class="replay-options-grid">
+          <label>
+            <div class="meta-cell-label">${esc(t("replay.scope_label"))}</div>
+            <select id="replayOptEpic">${epicOpts}</select>
+          </label>
+          <label>
+            <div class="meta-cell-label">${esc(t("replay.theme_label"))}</div>
+            <select id="replayOptTheme">
+              <option value="auto" selected>${esc(t("embed.theme_auto"))}</option>
+              <option value="light">${esc(t("embed.theme_light"))}</option>
+              <option value="dark">${esc(t("embed.theme_dark"))}</option>
+            </select>
+          </label>
+          <label class="replay-cost-toggle">
+            <input type="checkbox" id="replayOptIncludeCost">
+            <span>${esc(t("replay.include_cost_label"))}</span>
+          </label>
+        </div>
+
+        <div class="replay-preview-section">
+          <div class="meta-cell-label">${esc(t("replay.preview_heading"))}</div>
+          <div class="replay-preview-box" id="replayPreviewBox"></div>
+        </div>
+
+        <div class="replay-actions-bar">
+          <button type="button" class="btn btn-primary" id="replayDownloadHtmlBtn" ${hasLive ? "" : "disabled"}>${esc(t("replay.download_html_btn"))}</button>
+          <button type="button" class="btn" id="replayDownloadSvgBtn" ${hasLive ? "" : "disabled"}>${esc(t("replay.download_svg_btn"))}</button>
+          ${hasWrite ? `<button type="button" class="btn" id="replaySaveRepoBtn">${esc(t("replay.save_repo_btn"))}</button>` : ""}
+        </div>
+      `;
+
+      const epicSel = document.getElementById("replayOptEpic");
+      const themeSel = document.getElementById("replayOptTheme");
+      const costChk = document.getElementById("replayOptIncludeCost");
+      const previewBox = document.getElementById("replayPreviewBox");
+
+      const currentOpts = () => ({
+        epic: epicSel ? epicSel.value : "all",
+        theme: themeSel ? themeSel.value : "auto",
+        includeCost: Boolean(costChk && costChk.checked),
+      });
+
+      let previewSeq = 0;
+      const refreshPreview = async () => {
+        if (!previewBox) return;
+        while (previewBox.firstChild) previewBox.removeChild(previewBox.firstChild);
+        revokePreviewUrl();
+        if (!hasLive) {
+          const note = document.createElement("div");
+          note.className = "dirty-diff-banner is-warn";
+          note.textContent = t("replay.live_required_note");
+          previewBox.appendChild(note);
+          return;
+        }
+        const loading = document.createElement("div");
+        loading.className = "replay-preview-loading";
+        loading.textContent = t("replay.preview_loading");
+        previewBox.appendChild(loading);
+        const mySeq = ++previewSeq;
+        try {
+          const svgUrl = buildReplayDownloadUrl({ ...currentOpts(), format: "svg" });
+          const res = await fetch(svgUrl, { cache: "no-store" });
+          if (mySeq !== previewSeq) return;
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const svgText = await res.text();
+          if (mySeq !== previewSeq) return;
+          while (previewBox.firstChild) previewBox.removeChild(previewBox.firstChild);
+          const img = document.createElement("img");
+          img.id = "replaySvgPreviewImg";
+          img.className = "replay-preview-img";
+          img.alt = t("replay.preview_alt");
+          if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function" && typeof Blob !== "undefined") {
+            activePreviewBlobUrl = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }));
+            img.src = activePreviewBlobUrl;
+          } else {
+            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
+          }
+          previewBox.appendChild(img);
+        } catch (_err) {
+          if (mySeq !== previewSeq) return;
+          while (previewBox.firstChild) previewBox.removeChild(previewBox.firstChild);
+          const errBanner = document.createElement("div");
+          errBanner.className = "dirty-diff-banner is-danger";
+          errBanner.textContent = t("replay.export_failed");
+          previewBox.appendChild(errBanner);
+        }
+      };
+
+      const downloadArtifact = async (fmt) => {
+        if (!hasLive) return;
+        const opts = currentOpts();
+        const url = buildReplayDownloadUrl({ ...opts, format: fmt, download: true });
+        const slug = opts.epic && opts.epic !== "all" ? opts.epic : "all";
+        const fname = `eos-replay-${slug}.${fmt}`;
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const text = await res.text();
+          const mime = fmt === "svg" ? "image/svg+xml;charset=utf-8" : "text/html;charset=utf-8";
+          downloadTextFile(text, fname, mime);
+          showToast(t("replay.downloaded_toast", { file: fname }), "ok");
+        } catch (_err) {
+          showToast(t("replay.export_failed"), "error");
+        }
+      };
+
+      if (epicSel) epicSel.addEventListener("change", refreshPreview);
+      if (themeSel) themeSel.addEventListener("change", refreshPreview);
+      if (costChk) costChk.addEventListener("change", refreshPreview);
+
+      const dlHtmlBtn = document.getElementById("replayDownloadHtmlBtn");
+      if (dlHtmlBtn) dlHtmlBtn.addEventListener("click", () => downloadArtifact("html"));
+      const dlSvgBtn = document.getElementById("replayDownloadSvgBtn");
+      if (dlSvgBtn) dlSvgBtn.addEventListener("click", () => downloadArtifact("svg"));
+
+      const saveBtn = document.getElementById("replaySaveRepoBtn");
+      if (saveBtn && hasWrite) {
+        saveBtn.addEventListener("click", async () => {
+          const opts = currentOpts();
+          saveBtn.disabled = true;
+          try {
+            const res = await fetch(RUNTIME.replay_export_api, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(RUNTIME.csrf_token ? { "X-EOS-CSRF": RUNTIME.csrf_token } : {}),
+              },
+              body: JSON.stringify({
+                format: "html",
+                epic: opts.epic,
+                theme: opts.theme,
+                include_cost: opts.includeCost,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.message || "export_failed");
+            showToast(t("replay.saved_repo_toast", { path: data.path, bytes: data.bytes }), "ok");
+          } catch (_err) {
+            showToast(t("replay.export_failed"), "error");
+          } finally {
+            saveBtn.disabled = false;
+          }
+        });
+      }
+
+      refreshPreview();
+    }
+
+    if (typeof dlg.showModal === "function") {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "");
+    }
+  }
+
   function openEmbedCodeDialog(defaults) {
     if (!_HAS_DOCUMENT) return;
     let dlg = document.getElementById("embedCodeDialog");
@@ -6629,6 +7020,7 @@
             <div class="pm-export-group">
               <button type="button" class="btn btn-sm" id="pmExportPngBtn" title="${esc(t("progress_map.export_png_title"))}">${esc(t("progress_map.export_png"))}</button>
               <button type="button" class="btn btn-sm" id="pmExportSvgBtn" title="${esc(t("progress_map.export_svg_title"))}">${esc(t("progress_map.export_svg"))}</button>
+              <button type="button" class="btn btn-sm" id="pmExportReplayBtn" title="${esc(t("replay.open_modal_title"))}">${esc(t("replay.open_modal_btn"))}</button>
               <button type="button" class="btn btn-sm btn-primary" id="pmEmbedBtn" title="${esc(t("progress_map.embed_title"))}">${esc(t("progress_map.embed"))}</button>
             </div>
           </div>
@@ -6773,6 +7165,13 @@
         } catch (_err) {
           showToast(t("progress_map.png_export_failed"), "warn");
         }
+      });
+    }
+
+    const replayBtn = host.querySelector("#pmExportReplayBtn");
+    if (replayBtn) {
+      replayBtn.addEventListener("click", () => {
+        openReplayModal({ epic: selectedEpic });
       });
     }
 
@@ -7187,6 +7586,123 @@
     return `${kpisHtml}${duePanel}`;
   }
 
+  function renderGithubBridgeModuleBody(modData, snap) {
+    const data = modData || {};
+    const sum = data.summary || {};
+    const pr = getProofReadinessData({
+      ...(snap || SNAP || {}),
+      modules: { ...((snap && snap.modules) || {}), github_bridge: data },
+    });
+    const prCfg = pr.config || {};
+    const missingTotal = Number(pr.missing_receipts || 0) + Number(pr.stale_or_invalid_receipts || 0);
+
+    const kpisHtml = renderModKpiCards([
+      {
+        label: t("proof.kpi_ready"),
+        val: `${pr.ready_cards} / ${pr.total_cards}`,
+        sub: t("proof.kpi_ready_sub", { ready: pr.ready_cards, total: pr.total_cards }),
+        color: pr.blocked_cards === 0 && pr.total_cards > 0 ? "var(--ok)" : "var(--accent)",
+      },
+      {
+        label: t("proof.kpi_missing_receipts"),
+        val: missingTotal,
+        sub: t("proof.kpi_missing_sub", { missing: pr.missing_receipts, stale: pr.stale_or_invalid_receipts }),
+        color: missingTotal > 0 ? "var(--danger)" : "var(--ok)",
+      },
+      {
+        label: t("proof.kpi_cross_model"),
+        val: pr.cross_model_cards,
+        sub: t("proof.kpi_cross_model_sub", { self_audit: pr.self_audit_cards }),
+        color: pr.cross_model_cards > 0 ? "var(--ok)" : "var(--warn)",
+      },
+      {
+        label: t("proof.kpi_linked_issues"),
+        val: sum.linked_cards || 0,
+        sub: t("proof.kpi_linked_sub", { open: sum.open_linked_cards || 0, done: sum.done_linked_cards || 0 }),
+      },
+    ]);
+
+    const policyHtml = `
+      <div class="proof-policy-pills">
+        <span class="pill ${prCfg.strict_scope ? "pill-ready" : "pill-todo"}">${esc(t("proof.policy_strict_scope"))}: ${esc(prCfg.strict_scope ? t("proof.val_required") : t("proof.val_pending"))}</span>
+        <span class="pill ${prCfg.require_cross_model ? "pill-ready" : "pill-todo"}">${esc(t("proof.policy_cross_model"))}: ${esc(prCfg.require_cross_model ? t("proof.val_required") : t("proof.val_pending"))}</span>
+        <span class="pill ${prCfg.require_head_match !== false ? "pill-ready" : "pill-todo"}">${esc(t("proof.policy_head_match"))}: ${esc(prCfg.require_head_match !== false ? t("proof.val_required") : t("proof.val_pending"))}</span>
+      </div>
+    `;
+
+    const setupPanel = `
+      <details class="dirty-diff-panel proof-readiness-panel" open>
+        <summary class="dirty-diff-summary">
+          <span class="dirty-diff-summary-left">
+            <span class="dirty-diff-summary-caret" aria-hidden="true">▸</span>
+            <span>🛡 ${esc(t("proof.setup_heading"))}</span>
+          </span>
+          <span class="pill pill-mono">${esc(t("proof.kpi_ready_sub", { ready: pr.ready_cards, total: pr.total_cards }))}</span>
+        </summary>
+        <div class="dirty-diff-body proof-readiness-body">
+          ${policyHtml}
+          ${renderProofSetupSnippetsHtml()}
+        </div>
+      </details>
+    `;
+
+    const prCards = Array.isArray(pr.cards) ? pr.cards : [];
+    const cardsPanel = `
+      <div class="panel" style="margin-bottom:14px" data-collapse-key="module:github_bridge:proof_cards">
+        <h3 class="section-heading"><span>${esc(t("proof.table_title", { count: prCards.length }))}</span><span class="pill pill-mono">${esc(t("proof.kpi_ready_sub", { ready: pr.ready_cards, total: pr.total_cards }))}</span></h3>
+        ${
+          prCards.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr><th>${esc(t("proof.col_epic"))}</th><th>${esc(t("proof.col_card"))}</th><th>${esc(t("proof.col_title"))}</th><th>${esc(t("proof.col_status"))}</th><th>${esc(t("proof.col_checks"))}</th></tr></thead>
+                <tbody>
+                  ${prCards.map((c) => {
+                    const cls = classifyCardProofReadiness(c, prCfg);
+                    return `<tr>
+                      <td><code>${esc(c.epic || "")}</code></td>
+                      <td>${renderModCardLinkBtn(c.epic, c.id)}</td>
+                      <td>${esc(c.title || "")}</td>
+                      <td>
+                        <span class="pill ${esc(cls.pillClass)}">${esc(cls.label)}</span>
+                        ${cls.sameModelNotice ? `<span class="pill pill-deferred">${esc(t("proof.same_model_notice"))}</span>` : ""}
+                      </td>
+                      <td>
+                        <span class="pill ${c.has_valid_receipt ? "pill-ready" : "pill-danger"}">${esc(t("proof.check_receipt"))}</span>
+                        <span class="pill ${c.has_owns_paths ? "pill-ready" : "pill-warn"}">${esc(t("proof.check_owns_paths"))}</span>
+                      </td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table></div>`
+            : `<div class="empty-state">${esc(t("proof.empty_cards"))}</div>`
+        }
+      </div>
+    `;
+
+    const linkedCards = Array.isArray(data.linked_cards) ? data.linked_cards : [];
+    const linkedPanel = `
+      <div class="panel" data-collapse-key="module:github_bridge:linked_cards">
+        <h3 class="section-heading"><span>${esc(t("proof.linked_cards_title"))}</span><span class="pill">${esc(t("modules.items_count_parens", { count: linkedCards.length }))}</span></h3>
+        ${
+          linkedCards.length
+            ? `<div class="board-table-wrap"><table class="data-table">
+                <thead><tr><th>${esc(t("proof.col_epic"))}</th><th>${esc(t("proof.col_card"))}</th><th>${esc(t("proof.col_title"))}</th><th>${esc(t("common.status"))}</th></tr></thead>
+                <tbody>
+                  ${linkedCards.map((lc) => `<tr>
+                    <td><code>${esc(lc.epic || "")}</code></td>
+                    <td>${renderModCardLinkBtn(lc.epic, lc.id)}</td>
+                    <td>${esc(lc.title || "")}</td>
+                    <td><span class="pill ${pillClass(lc.status)}">${esc(statusLabel(lc.status || "todo"))}</span></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table></div>`
+            : `<div class="empty-state">${esc(t("proof.empty_linked"))}</div>`
+        }
+      </div>
+    `;
+
+    return `${kpisHtml}${setupPanel}${cardsPanel}${linkedPanel}`;
+  }
+
   function renderGenericObjectTable(rows, sortKey) {
     if (!Array.isArray(rows) || !rows.length) return `<div class="empty-state">${esc(t("modules.no_entries"))}</div>`;
     const colSet = new Set();
@@ -7284,6 +7800,8 @@
       bodyHtml = renderReleasesModuleBody(modData);
     } else if (mod === "ops") {
       bodyHtml = renderOpsModuleBody(modData);
+    } else if (mod === "github_bridge") {
+      bodyHtml = renderGithubBridgeModuleBody(modData, s);
     } else {
       bodyHtml = renderGenericModuleBody(mod, modData);
     }
@@ -16328,6 +16846,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderPrivacyBadgeHtml,
       shouldShowDirtyDiffPanel,
       renderDirtyDiffDom,
+      getProofReadinessData,
+      classifyCardProofReadiness,
+      renderProofReadinessCardPanelHtml,
+      renderGithubBridgeModuleBody,
+      buildReplayDownloadUrl,
+      openReplayModal,
       __EOS_I18N_API__,
       __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {

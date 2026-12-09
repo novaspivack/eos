@@ -2796,6 +2796,9 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
+                "- **PR Proof Packets & Cross-Model Gate (`framework/eos_proof.py`, `epic.py gh check-pr --strict`, MCP `eos_check_pr_proof`, `DOC-13`):** Offline-deterministic blast-radius merge gate verifying linked cards, `owns_paths` vs `protected_paths`, SHA-256 `verify-*.log` receipts, `Git HEAD` drift, and optional `writer != auditor` cross-model sign-off, with collapsible `<!-- eos-pr-summary -->` Proof Packets, `actions/eos-proof-check/`, and Dashboard **PR Proof Readiness** previews.\n"
+                "- **Zero-Config Onboarding, Repo X-Ray & Build Replay (`framework/eos_init.py`, `framework/eos_replay.py`, `framework/eos_clients.py`, `DOC-14`):** `eos init` (`uvx epic-operating-system init`, `--xray` docs/IDEs/lint scan with `--scan-todos` strictly opt-in, reversible `<!-- eos:start -->` markers, multi-IDE wiring for Antigravity, Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Windsurf, and OpenHands), `eos replay` (1200×630 SVG summary card + zero-CDN strict-CSP HTML build movie), and Dashboard **Export Replay** modal (`GET /api/replay/download`, `POST /api/replay/export`).\n"
+                "- **Observability Intake & Expanded MCP Resources (`modules/trackers/observability.py`, `framework/eos_mcp.py`):** Offline-deterministic `sentry`, `datadog`, and `ci-log` bug intake with secret/header/DSN scrubbing, plus read-only MCP resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, `eos://active-scope`).\n"
                 "- **Privacy Leak-Prevention Guardrails (`v1.3.2`, `framework/eos_privacy.py`):** Automatic private-stream routing (`visibility: private`, `force_private_*`), `epic.py check-privacy --strict`, non-destructive `epic.py privacy install-hook`, safe `epic.py privacy move` (plus Dashboard **Private**/**Tracked** badges and **Move to Private Stream** modal), and `DOC-11` leak checks.\n"
                 "- **Reclaimed Dirty Worktree Diff Viewer (`v1.3.2`, `framework/eos_diff.py`):** Local-only bounded (`25` files / `200` lines / `24 KB`), secret-redacted dirty worktree diffs stored in `.eos-local/reclaim-diffs/` (`0600`) via `epic.py diff`, `reclaim --diff`, MCP `eos_get_card_dirty_diff`, and a collapsible Dashboard Card Inspector **Dirty Worktree Diff** drawer (never exported to public sites).\n"
                 "- **First-Class Cognition Devin Integration (`v1.3.2`):** Kernel-anti-spoofed `devin-cloud` sandbox hint detection (`DEVIN_*` markers stay informational only), `--client devin` MCP config preset, 16 KiB-safe `AGENTS.md` + Devin Playbook + Pre-Tool/Pre-Push hooks (`examples/integrations/devin-eos-integration.md`), and offline cross-agent demo (`examples/collision-lab/devin_cross_agent_demo.py`).\n"
@@ -2806,6 +2809,100 @@ def _local_grounded_chat(
                 "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json` + native `modules.github_bridge` & `modules.trackers` labels + `v1.3.2` privacy & dirty-diff controls), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **26 operational handbooks**.\n"
                 "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-12`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, and **17 Lean 4 modules / 131 public machine-checked `decide` theorems** (`140` total, `0 sorry`, `0 axiom`) + **4 TLA+ models**.\n"
                 "- **Universal Ecosystem Bridges (`v1.2.0`–`v1.2.1`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify` for Zapier/IFTTT/n8n/Make/Slack/Discord/PagerDuty), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `31` total tools: `15` readonly / `29` cos / `31` full)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    # --- Focused topic answers for PR Proof, Onboarding/X-Ray, Replay, Cross-Model, Clients, Observability & MCP Resources ---
+    if re.search(r"\b(?:proof[\s_-]?packet|gh\s+check-pr|check-pr|proof[\s_-]?readiness|blast[\s_-]?radius|protected_paths)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} PR Proof Packets & Blast-Radius Merge Gate (`framework/eos_proof.py`):**\n"
+                "- **Local & CI Gate:** Run `python3 eos/epic.py gh check-pr --strict` (or `actions/eos-proof-check` in `.github/workflows/eos-pr-proof.yml`) to evaluate `evaluate_pr_proof_gate()` across linked cards, `owns_paths` vs `security.protected_paths`, SHA-256 `verify-*.log` receipts, `Git HEAD` drift, and optional `cross-model` sign-off.\n"
+                "- **Outputs & Safety:** Emits collapsible `<!-- eos-pr-summary -->` Proof Packet Markdown, GitHub Check-Run JSON, and Dashboard **PR Proof Readiness** previews (`PASS`, `Missing Receipt`, `Protected Path`, `Needs Cross-Model`, `Unowned Diff`, and `Same-Model Self-Audit` notice) while scrubbing `.eos-local/`, host paths, and secrets.\n"
+                "- **MCP & Doctor:** Available read-only via MCP `eos_check_pr_proof` and `eos://proof-packets`, with `DOC-13` checking `eos-pr-proof.yml` workflow hygiene."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:eos\s+init|xray|x-ray|scan-todos)\b", low) or "uvx epic-operating-system init" in low:
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Zero-Config Onboarding & Repo X-Ray (`framework/eos_init.py`):**\n"
+                "- **1-Command Setup:** Run `eos init` (or `uvx epic-operating-system init` / `--dry-run` / `--yes`) to detect your project layout, active AI coding clients, and lint state.\n"
+                "- **Safe Repo X-Ray:** By default (`--xray`), scans repository docs, IDE configurations, and rule lints only; source-code `TODO`/`FIXME` scanning requires explicit opt-in via `--scan-todos` and redacts secrets/paths.\n"
+                "- **Reversible Markers & Opt-In Cross-Model:** Wraps injected rules inside `<!-- eos:start -->` / `<!-- eos:end -->` markers without clobbering existing prose, offers an interactive opt-in for Cross-Model (`writer != auditor`), and is verified by `DOC-14`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:eos\s+replay|build\s+movie|replay\s+modal|summary\s+svg|replay)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Build Replay & SVG Summary Card (`framework/eos_replay.py`):**\n"
+                "- **CLI & Dashboard Modal:** Run `eos replay --out build-replay.html --svg-out build-replay.svg --theme auto|light|dark` (opt-in `--include-cost`) or click **Export Replay** in the Dashboard Progress Map toolbar.\n"
+                "- **Endpoints:** `GET /api/replay/download` streams read-only sanitized HTML build movies or 1200×630 SVG summary cards; `POST /api/replay/export` (`--writable` + CSRF) writes inside repo-contained paths.\n"
+                "- **Privacy Fail-Closed:** Strictly enforces `evaluate_replay_export_filter()` and `check_public_secret_hygiene()`, excluding `visibility: private` cards, private streams, `ops` streams, `.eos-local/`, and Git emails."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:cross-model|cross\s+model|self-audit|same-model)\b", low) or "writer != auditor" in low:
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Cross-Model Verification (`writer != auditor`):**\n"
+                "- **Policy Gate:** Enable `pr_proof.require_cross_model: true` (or `skeptic.require_different_agent: true`) in `eos/eos_repo_config.yaml`, or opt in during `eos init`.\n"
+                "- **Attribution:** `eos_proof.py` compares `writer_model_family` / `writer_agent` against `auditor_model_family` / `skeptic_by` (`auditor_agent`).\n"
+                "- **Notice vs Hard Fail:** When `require_cross_model` is false, matching writer/auditor models surface an informational **Same-Model Self-Audit** notice in Proof Packets and the Dashboard; when required, self-audits fail closed with `fail_cross_model_signoff`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:opencode|cline|roo|openhands)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Multi-IDE & Agent Client Support (`framework/eos_clients.py`):**\n"
+                "- **Supported Clients:** Auto-detected and wired by `eos init`, `epic.py mcp config --client <name>`, and `scripts/install_plugin.py --target ...` across **Antigravity** (`GEMINI.md`), **Claude Code** (`CLAUDE.md`), **Cursor** (`.cursor/rules/eos.mdc`), **Codex** (`AGENTS.md`), **OpenCode** (`opencode.md` / `.config/opencode`), **Cline** (`.clinerules` / `.cline/mcp.json`), **Roo Code** (`.roo/rules/eos.md` / `.roo/mcp.json`), **Windsurf** (`.windsurfrules`), **Cognition Devin**, and **OpenHands**.\n"
+                "- **Non-Destructive:** Marker-mode rule files use reversible `<!-- eos:start -->` / `<!-- eos:end -->` blocks so existing team instructions stay intact."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:sentry|datadog|ci-log|observability)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Observability Intake (`modules/trackers/observability.py`):**\n"
+                "- **Supported Sources:** Offline-deterministic normalization for `sentry`, `datadog`, and `ci-log` exports via `epic.py sync plan|import --provider sentry|datadog|ci-log --from-file <path>`.\n"
+                "- **Zero-Network & Secret Scrubbing:** Runs with zero network imports, scrubs auth headers (`x-sentry-auth`, `dd-api-key`, `Authorization`), cookies, DSNs, database URLs, and tokens, and wraps imported text in `<untrusted_external>` fences as thin `<= 4 KB` bug cards."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if "eos://" in low:
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Read-Only MCP Resources (`framework/eos_mcp.py`):**\n"
+                "- `eos://overview` — repository status, counts, and active epics\n"
+                "- `eos://board` — live presence, messages, and reservations\n"
+                "- `eos://trust` — repository security and supply-chain verification status\n"
+                "- `eos://usage` — rolling 24h & per-card token/cost usage summary\n"
+                "- `eos://decisions` — sanitized append-only `DECISIONS.md` ledger entries\n"
+                "- `eos://proof-packets` — sanitized PR Proof readiness & verification receipts\n"
+                "- `eos://active-scope` — claimed cards, `owns_paths`, and active path reservations"
             ),
             "proposals": [],
             "writable": writable,
@@ -2822,7 +2919,10 @@ def _local_grounded_chat(
         "sync", "fork", "forkedsession", "session_id", "retry", "retry_loop", "stall", "pii",
         "pypi", "pip", "hermes", "marketplace", "agent-plugin",
         "privacy", "check-privacy", "private stream", "dirty", "dirty diff", "diff",
-        "devin", "devin-cloud", "promote", "backlog", "doc-11", "doc-12", "reclaim-diffs",
+        "devin", "devin-cloud", "promote", "backlog", "doc-11", "doc-12", "doc-13", "doc-14", "reclaim-diffs",
+        "proof packet", "gh check-pr", "check-pr", "proof readiness", "eos init", "xray", "x-ray",
+        "eos replay", "replay", "cross-model", "writer != auditor", "opencode", "cline", "roo",
+        "openhands", "sentry", "datadog", "ci-log", "eos://",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()
@@ -4052,4 +4152,232 @@ def read_session_transcript(snapshot: dict[str, Any], uid: str, *, limit: int = 
         "chat_title": chat_title,
         "events": events,
         "hint": "",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Public-safe Dashboard Replay compilation & repo-contained export
+# ---------------------------------------------------------------------------
+
+_REPLAY_FORBIDDEN_EXPORT_DIRS: frozenset[str] = frozenset(
+    {".git", ".eos-local", ".eos-board", ".eos-chat", ".private-provenance"}
+)
+
+
+def _is_epic_dir_private(resolved_root: Path, ep_dir: Path) -> bool:
+    """Return True if an epic directory belongs to a private/ops stream or declares private visibility."""
+    import eos_replay
+
+    if eos_privacy.is_epic_in_private_stream(resolved_root, ep_dir):
+        return True
+    ep_fm, _ = eos_replay._parse_front_matter(ep_dir / "_eos" / "EPIC.md")
+    if str(ep_fm.get("visibility") or "").strip().lower() == "private" or bool(ep_fm.get("private")):
+        return True
+    configured = eos_privacy._load_all_configured_streams(resolved_root)
+    owning = eos_privacy._resolve_stream_for_epic(ep_dir, resolved_root, configured)
+    if owning is not None and bool(owning.get("private", False)):
+        return True
+    policy = eos_privacy.load_privacy_policy(resolved_root)
+    return eos_privacy.card_matches_private_policy(
+        visibility=str(ep_fm.get("visibility") or "").strip().lower() or None,
+        stream_id=str((owning or {}).get("id") or ep_fm.get("stream") or "").strip() or None,
+        stream_category=str((owning or {}).get("category") or ep_fm.get("category") or "").strip().lower() or None,
+        tags=ep_fm.get("tags") if isinstance(ep_fm.get("tags"), list) else None,
+        repo_root=resolved_root,
+        policy=policy,
+    )
+
+
+def _find_configured_private_epic_names(resolved_root: Path) -> set[str]:
+    names: set[str] = set()
+    for st in eos_privacy._load_all_configured_streams(resolved_root):
+        if not bool(st.get("private", False)):
+            continue
+        for rel_p in eos_privacy._stream_paths(st, resolved_root):
+            cand = (resolved_root / rel_p).resolve()
+            if cand.name:
+                names.add(cand.name)
+    return names
+
+
+def build_replay_artifact(
+    repo_root: Path | str,
+    *,
+    fmt: str = "html",
+    epic_id: str | None = None,
+    theme: str = "auto",
+    include_cost: bool = False,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Compile a sanitized HTML build movie or SVG summary card for Dashboard download/export."""
+    import eos_replay
+    import eos_site
+
+    fmt_norm = str(fmt or "html").strip().lower()
+    if fmt_norm not in ("html", "svg"):
+        raise ControlError(
+            f"Unsupported replay format {fmt!r}; expected 'html' or 'svg'.",
+            status=400,
+            code="invalid_format",
+        )
+    theme_norm = str(theme or "auto").strip().lower()
+    if theme_norm not in eos_replay.VALID_REPLAY_THEMES:
+        raise ControlError(
+            f"Unsupported replay theme {theme!r}; expected auto, light, or dark.",
+            status=400,
+            code="invalid_theme",
+        )
+    inc_cost = bool(include_cost)
+    if eos_replay.evaluate_replay_export_filter("public", "card_transition", "core", inc_cost) != "include_event":
+        raise ControlError("Replay export blocked by export filter policy.", status=403, code="export_blocked")
+
+    resolved_root = Path(repo_root).expanduser().resolve()
+    ep_clean = str(epic_id or "").strip()
+    epic_dirs: list[Path] | None = None
+
+    if ep_clean and ep_clean.lower() != "all":
+        if "\x00" in ep_clean or "/" in ep_clean or "\\" in ep_clean or ".." in ep_clean:
+            raise ControlError("Invalid epic identifier.", status=400, code="invalid_epic")
+        candidates = eos_replay._discover_candidate_epics(resolved_root, None)
+        matched = next((p for p in candidates if p.name == ep_clean), None)
+        if matched is None:
+            if exclude_private and ep_clean in _find_configured_private_epic_names(resolved_root):
+                raise ControlError(
+                    "Access to private epic replay refused.",
+                    status=403,
+                    code="forbidden_path",
+                )
+            raise ControlError(f"Unknown epic {ep_clean!r}.", status=404, code="unknown_epic")
+        if exclude_private and _is_epic_dir_private(resolved_root, matched):
+            raise ControlError(
+                "Access to private epic replay refused.",
+                status=403,
+                code="forbidden_path",
+            )
+        epic_dirs = [matched]
+
+    try:
+        bundle = eos_replay.compile_replay_bundle(
+            resolved_root,
+            epic_dirs=epic_dirs,
+            include_cost=inc_cost,
+            theme=theme_norm,
+        )
+        if fmt_norm == "svg":
+            content = eos_replay.render_replay_summary_svg(bundle, theme=theme_norm)
+            content_type = "image/svg+xml; charset=utf-8"
+        else:
+            content = eos_replay.render_replay_html(bundle, theme=theme_norm)
+            content_type = "text/html; charset=utf-8"
+    except eos_site.PublicExportHygieneError as exc:
+        raise ControlError(str(exc), status=400, code="public_hygiene_violation") from exc
+    except ValueError as exc:
+        raise ControlError(str(exc), status=400, code="invalid_replay_request") from exc
+
+    hygiene_hits = eos_site.check_public_secret_hygiene(content, repo_root=resolved_root)
+    if hygiene_hits:
+        raise ControlError(
+            "Refusing to emit replay artifact: " + "; ".join(hygiene_hits),
+            status=400,
+            code="public_hygiene_violation",
+        )
+
+    raw_bytes = content.encode("utf-8")
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    slug = (
+        re.sub(r"[^A-Za-z0-9._-]+", "-", ep_clean).strip("-")
+        if (ep_clean and ep_clean.lower() != "all")
+        else "all"
+    )
+    filename = f"eos-replay-{slug or 'all'}.{fmt_norm}"
+    return {
+        "ok": True,
+        "format": fmt_norm,
+        "theme": theme_norm,
+        "include_cost": inc_cost,
+        "content_type": content_type,
+        "filename": filename,
+        "content": content,
+        "bytes_data": raw_bytes,
+        "bytes": len(raw_bytes),
+        "sha256": digest,
+    }
+
+
+def export_replay_artifact(
+    repo_root: Path | str,
+    *,
+    fmt: str = "html",
+    epic_id: str | None = None,
+    theme: str = "auto",
+    include_cost: bool = False,
+    out_path: str | None = None,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Write a sanitized replay HTML or SVG artifact atomically inside a repo-contained path."""
+    resolved_root = Path(repo_root).expanduser().resolve()
+    artifact = build_replay_artifact(
+        resolved_root,
+        fmt=fmt,
+        epic_id=epic_id,
+        theme=theme,
+        include_cost=include_cost,
+        exclude_private=exclude_private,
+    )
+
+    raw_out = str(out_path or "").strip()
+    if not raw_out:
+        raw_out = f".eos-site/replay/{artifact['filename']}"
+
+    if "\x00" in raw_out or raw_out.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", raw_out):
+        raise ControlError("Output path must stay inside repository root.", status=400, code="path_escape")
+
+    unix_rel = raw_out.replace("\\", "/")
+    raw_segments = [seg for seg in unix_rel.split("/") if seg != ""]
+    if any(seg == ".." for seg in raw_segments):
+        raise ControlError("Parent traversal ('..') in output path is forbidden.", status=400, code="path_escape")
+
+    clean_parts = [seg for seg in raw_segments if seg != "."]
+    if not clean_parts:
+        raise ControlError("Output path cannot be empty or repository root.", status=400, code="path_escape")
+
+    for idx, part in enumerate(clean_parts):
+        low_part = part.lower()
+        if part in _REPLAY_FORBIDDEN_EXPORT_DIRS:
+            raise ControlError(f"Refusing write inside internal directory {part!r}.", status=403, code="forbidden_path")
+        if idx == len(clean_parts) - 1 and (
+            low_part == ".env"
+            or low_part.startswith(".env.")
+            or low_part.endswith((".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"))
+        ):
+            raise ControlError(f"Refusing write to sensitive filename {part!r}.", status=403, code="forbidden_path")
+
+    cur = resolved_root
+    for part in clean_parts:
+        cur = cur / part
+        try:
+            if cur.is_symlink():
+                raise ControlError("Symlink component in output path is forbidden.", status=400, code="path_escape")
+        except OSError as exc:
+            raise ControlError(f"Invalid output path: {exc}", status=400, code="path_escape") from exc
+
+    try:
+        resolved_out = cur.resolve()
+    except OSError as exc:
+        raise ControlError(f"Invalid output path: {exc}", status=400, code="path_escape") from exc
+
+    if not resolved_out.is_relative_to(resolved_root) or resolved_out == resolved_root:
+        raise ControlError("Output path escapes repository root.", status=400, code="path_escape")
+    if resolved_out.exists() and resolved_out.is_dir():
+        raise ControlError("Output path points to a directory.", status=400, code="invalid_out_path")
+
+    resolved_out.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(resolved_out, artifact["content"], encoding="utf-8")
+    rel_posix = resolved_out.relative_to(resolved_root).as_posix()
+    return {
+        "ok": True,
+        "format": artifact["format"],
+        "path": rel_posix,
+        "bytes": artifact["bytes"],
+        "sha256": artifact["sha256"],
     }

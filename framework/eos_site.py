@@ -41,6 +41,8 @@ import eos_chat_store
 import eos_config
 import eos_control
 import eos_privacy
+import eos_proof
+import eos_replay
 try:
     import eos_blueprints
 except ImportError:  # pragma: no cover
@@ -329,6 +331,161 @@ def _load_all_i18n_bundles(locales_meta: list[dict[str, str]]) -> dict[str, dict
     return bundles
 
 
+def _sanitize_proof_readiness_payload(
+    raw: dict[str, Any],
+    repo_root: Path,
+    *,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Sanitize a ``proof_readiness`` dict and strip private cards when ``exclude_private=True``."""
+    raw_cards = raw.get("cards") if isinstance(raw.get("cards"), list) else []
+    private_epics: set[str] = set()
+    if exclude_private:
+        try:
+            for st in eos_privacy._load_all_configured_streams(repo_root):
+                if not bool(st.get("private", False)):
+                    continue
+                for rel_p in eos_privacy._stream_paths(st, repo_root):
+                    cand = (repo_root / rel_p).resolve()
+                    if cand.name:
+                        private_epics.add(cand.name)
+        except Exception:  # noqa: BLE001
+            pass
+
+    cards_out: list[dict[str, Any]] = []
+    for row in raw_cards:
+        if not isinstance(row, dict):
+            continue
+        is_priv = bool(row.get("is_private")) or (str(row.get("epic") or "") in private_epics)
+        if exclude_private and is_priv:
+            continue
+        cleaned_row = dict(row)
+        cleaned_row["epic"] = eos_proof.sanitize_public_text(str(row.get("epic") or ""), repo_root=repo_root)
+        cleaned_row["id"] = eos_proof.sanitize_public_text(str(row.get("id") or ""), repo_root=repo_root)
+        cleaned_row["title"] = "[REDACTED PRIVATE CARD]" if is_priv else eos_proof.sanitize_public_text(
+            str(row.get("title") or ""), repo_root=repo_root
+        )
+        cleaned_row["issues"] = [
+            eos_proof.sanitize_public_text(str(iss), repo_root=repo_root)
+            for iss in (row.get("issues") or [])
+        ]
+        cards_out.append(cleaned_row)
+
+    done_cards = sum(1 for c in cards_out if c.get("status") == "done")
+    ready_cards = sum(1 for c in cards_out if c.get("proof_ready"))
+    blocked_cards = sum(1 for c in cards_out if not c.get("proof_ready"))
+    missing_receipts = sum(1 for c in cards_out if "missing_verify_receipt" in (c.get("issues") or []))
+    stale_or_invalid = sum(1 for c in cards_out if "invalid_or_unhashed_receipt" in (c.get("issues") or []))
+    cross_model_cards = sum(1 for c in cards_out if c.get("cross_model_distinct"))
+    self_audit_cards = sum(1 for c in cards_out if c.get("same_model_self_audit"))
+    cfg_raw = raw.get("config") if isinstance(raw.get("config"), dict) else {}
+
+    out: dict[str, Any] = {
+        "total_cards": len(cards_out),
+        "done_cards": done_cards,
+        "ready_cards": ready_cards,
+        "blocked_cards": blocked_cards,
+        "missing_receipts": missing_receipts,
+        "stale_or_invalid_receipts": stale_or_invalid,
+        "cross_model_cards": cross_model_cards,
+        "self_audit_cards": self_audit_cards,
+        "config": {
+            "strict_scope": bool(cfg_raw.get("strict_scope", False)),
+            "require_cross_model": bool(cfg_raw.get("require_cross_model", False)),
+            "require_head_match": bool(cfg_raw.get("require_head_match", True)),
+            "allow_unlinked_prs": bool(cfg_raw.get("allow_unlinked_prs", False)),
+        },
+        "cards": cards_out,
+    }
+    if check_public_secret_hygiene(out, repo_root=repo_root):
+        out["cards"] = []
+        out["total_cards"] = 0
+        out["done_cards"] = 0
+        out["ready_cards"] = 0
+        out["blocked_cards"] = 0
+        out["missing_receipts"] = 0
+        out["stale_or_invalid_receipts"] = 0
+        out["cross_model_cards"] = 0
+        out["self_audit_cards"] = 0
+    return out
+
+
+def _attach_proof_readiness(
+    snapshot: dict[str, Any],
+    repo_root: Path | str,
+    *,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Attach sanitized ``proof_readiness`` to top-level snapshot and ``modules['github_bridge']``."""
+    resolved_root = Path(repo_root).expanduser().resolve()
+    modules = snapshot.get("modules") if isinstance(snapshot.get("modules"), dict) else None
+    gh_mod = modules.get("github_bridge") if (modules is not None and isinstance(modules.get("github_bridge"), dict)) else None
+
+    raw_pr: dict[str, Any] | None = None
+    if gh_mod is not None and isinstance(gh_mod.get("proof_readiness"), dict):
+        raw_pr = gh_mod["proof_readiness"]
+    else:
+        try:
+            raw_pr = eos_proof.compute_proof_readiness_snapshot(resolved_root)
+        except Exception:  # noqa: BLE001
+            raw_pr = {}
+
+    pr_clean = _sanitize_proof_readiness_payload(raw_pr or {}, resolved_root, exclude_private=exclude_private)
+    snapshot["proof_readiness"] = pr_clean
+
+    if gh_mod is not None:
+        gh_mod["proof_readiness"] = pr_clean
+        if exclude_private and isinstance(gh_mod.get("linked_cards"), list):
+            public_linked: list[dict[str, Any]] = []
+            epics_with_links: set[str] = set()
+            open_linked = 0
+            done_linked = 0
+            external_created = 0
+            for row in gh_mod["linked_cards"]:
+                if not isinstance(row, dict) or row.get("is_private"):
+                    continue
+                public_linked.append(row)
+                if row.get("epic"):
+                    epics_with_links.add(str(row["epic"]))
+                st = str(row.get("status") or "").strip().lower()
+                if st == "done":
+                    done_linked += 1
+                elif st not in ("moved", "dropped"):
+                    open_linked += 1
+                if row.get("created_by") == "external-github":
+                    external_created += 1
+            gh_mod["linked_cards"] = public_linked
+            gh_mod["summary"] = {
+                "epics_with_links": len(epics_with_links),
+                "linked_cards": len(public_linked),
+                "open_linked_cards": open_linked,
+                "done_linked_cards": done_linked,
+                "external_github_created": external_created,
+            }
+    return snapshot
+
+
+def site_snapshot(
+    repo_root: Path | str,
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    exclude_private: bool = False,
+    epic_mod: Any | None = None,
+    lite: bool = True,
+) -> dict[str, Any]:
+    """Collect a Dashboard snapshot enriched with sanitized ``proof_readiness``."""
+    snapshot = streams.collect_repo_snapshot(
+        repo_root,
+        config_path=config_path,
+        extra_streams_path=extra_streams_path,
+        exclude_private=exclude_private,
+        epic_mod=epic_mod,
+        lite=lite,
+    )
+    return _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
+
+
 def render_site_html(
     snapshot: dict[str, Any],
     *,
@@ -389,6 +546,8 @@ def render_site_html(
         "dirty_diff_api": f"{prefix}/card/dirty-diff" if is_live else None,
         "privacy_streams_api": f"{prefix}/privacy/streams" if is_live else None,
         "card_move_private_api": f"{prefix}/card/move-to-private" if is_write else None,
+        "replay_download_api": f"{prefix}/replay/download" if is_live else None,
+        "replay_export_api": f"{prefix}/replay/export" if is_write else None,
         "stream_create_api": f"{prefix}/stream/create" if is_write else None,
         "stream_delete_api": f"{prefix}/stream/delete" if is_write else None,
         "doc_api": f"{prefix}/doc" if is_live else None,
@@ -449,12 +608,13 @@ def build_site(
     out = Path(output_dir).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
 
-    snapshot = streams.collect_repo_snapshot(
+    snapshot = site_snapshot(
         repo_root,
         config_path=config_path,
         extra_streams_path=extra_streams_path,
         exclude_private=exclude_private,
         epic_mod=epic_mod,
+        lite=False,
     )
     html_doc = render_site_html(snapshot, live_api_url=None, writable=False, csrf_token=None)
     index_path = atomic_write_text(out / "index.html", html_doc, encoding="utf-8")
@@ -2308,7 +2468,7 @@ class _RepoContext:
                 entry = self.cache[mode_key]
                 if not force and entry["snapshot"] is not None and (now2 - entry["ts"]) < self.cache_ttl_seconds:
                     return dict(entry)
-            snap = streams.collect_repo_snapshot(
+            snap = site_snapshot(
                 self.repo_root,
                 config_path=self.config_path,
                 extra_streams_path=self.extra_streams_path,
@@ -2356,6 +2516,7 @@ class _RepoContext:
                     "device_profile_overridden": bool(sem_board.get("device_profile_overridden", False)),
                     "trust_summary": sem_board.get("trust_summary") or {},
                     "usage_24h": sem_board.get("usage_24h") or {},
+                    "proof_readiness": snap.get("proof_readiness") or {},
                 },
                 sort_keys=True,
                 ensure_ascii=False,
@@ -2728,6 +2889,7 @@ def create_live_server(
             head_only: bool = False,
             etag: str | None = None,
             cache_control: str = "no-store",
+            content_disposition: str | None = None,
         ) -> None:
             payload = body
             compressed = False
@@ -2745,6 +2907,8 @@ def create_live_server(
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", cache_control)
             self.send_header("X-EOS-Boot-Id", server_boot_id)
+            if content_disposition:
+                self.send_header("Content-Disposition", content_disposition)
             if etag:
                 self.send_header("ETag", etag)
             if compressed:
@@ -3568,6 +3732,52 @@ def create_live_server(
                     )
                     return
                 self._send_json(200, eos_control.list_private_streams(target_ctx.repo_root), head_only=head_only)
+                return
+            if route_path == "/api/replay/download":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                fmt = (qs.get("format") or ["html"])[0].strip().lower()
+                epic_param = (qs.get("epic") or qs.get("epic_id") or [""])[0].strip() or None
+                theme = (qs.get("theme") or ["auto"])[0].strip().lower()
+                raw_cost = (qs.get("include_cost") or ["0"])[0].strip().lower()
+                if raw_cost in ("1", "true", "yes", "on"):
+                    inc_cost = True
+                elif raw_cost in ("0", "false", "no", "off", ""):
+                    inc_cost = False
+                else:
+                    self._send_json(
+                        400,
+                        {"error": "invalid_include_cost", "message": "include_cost must be 0 or 1."},
+                        head_only=head_only,
+                    )
+                    return
+                try:
+                    artifact = eos_control.build_replay_artifact(
+                        target_ctx.repo_root,
+                        fmt=fmt,
+                        epic_id=epic_param,
+                        theme=theme,
+                        include_cost=inc_cost,
+                        exclude_private=target_ctx.exclude_private,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra}, head_only=head_only)
+                    return
+                want_dl = (qs.get("download") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+                disp = f'attachment; filename="{artifact["filename"]}"' if want_dl else None
+                self._send(
+                    200,
+                    artifact["content_type"],
+                    artifact["bytes_data"],
+                    head_only=head_only,
+                    content_disposition=disp,
+                )
                 return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
@@ -4837,6 +5047,67 @@ def create_live_server(
                 ctx.invalidate_cache()
                 fresh = ctx.get_snapshot(force=True)
                 self._send_json(200, {"ok": True, "result": result, "snapshot": fresh})
+                return
+
+            if route_path == "/api/replay/export":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "export replay artifacts")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                qs_post = urllib.parse.parse_qs(parsed.query)
+                req_repo = (qs_post.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not parsed.path.startswith("/api/repos/"):
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
+                        return
+                    if found_ctx is not ctx:
+                        if not found_ctx.writable:
+                            self._send_readonly_error(found_ctx, "export replay artifacts")
+                            return
+                        if not self._check_csrf(found_ctx):
+                            return
+                    target_ctx = found_ctx
+                fmt = str(body.get("format") or "html").strip().lower()
+                epic_param = str(body.get("epic") or body.get("epic_id") or "").strip() or None
+                theme = str(body.get("theme") or "auto").strip().lower()
+                raw_cost = body.get("include_cost", False)
+                if isinstance(raw_cost, bool):
+                    inc_cost = raw_cost
+                elif isinstance(raw_cost, (int, float)) and raw_cost in (0, 1):
+                    inc_cost = bool(raw_cost)
+                elif isinstance(raw_cost, str) and raw_cost.strip().lower() in ("1", "true", "yes", "on", "0", "false", "no", "off", ""):
+                    inc_cost = raw_cost.strip().lower() in ("1", "true", "yes", "on")
+                else:
+                    self._send_json(400, {"error": "invalid_include_cost", "message": "include_cost must be a boolean."})
+                    return
+                out_param = body.get("out_path")
+                if out_param is None:
+                    out_param = body.get("path")
+                if out_param is None:
+                    out_param = body.get("out")
+                if out_param is not None and not isinstance(out_param, str):
+                    self._send_json(400, {"error": "invalid_out_path", "message": "out_path must be a string."})
+                    return
+                try:
+                    res = eos_control.export_replay_artifact(
+                        target_ctx.repo_root,
+                        fmt=fmt,
+                        epic_id=epic_param,
+                        theme=theme,
+                        include_cost=inc_cost,
+                        out_path=out_param,
+                        exclude_private=target_ctx.exclude_private,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                self._send_json(200, res)
                 return
 
             self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})
