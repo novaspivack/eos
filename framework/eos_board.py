@@ -34,7 +34,9 @@ import json
 import os
 import re
 import secrets
+import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -1781,6 +1783,77 @@ def load_transport(repo_root: Path | str, board_cfg: dict[str, Any] | None = Non
 # ---------------------------------------------------------------------------
 
 
+def _is_presence_record_private(
+    rec: dict[str, Any],
+    scope: dict[str, Any],
+    *,
+    streams_mod: Any = None,
+) -> bool:
+    """Return True if a presence/registry entry references private epics, cards, or paths."""
+    if not isinstance(rec, dict):
+        return False
+    if bool(rec.get("private")) or str(rec.get("visibility") or "").strip().lower() == "private":
+        return True
+    for raw_val in (rec.get("epic"), rec.get("worktree"), rec.get("branch")):
+        txt = str(raw_val or "").strip().replace("\\", "/")
+        if ".eos-local/private" in txt:
+            return True
+    for raw_p in rec.get("owns_paths") or ():
+        if ".eos-local/private" in str(raw_p or "").strip().replace("\\", "/"):
+            return True
+    if streams_mod is None:
+        return False
+    if streams_mod.is_board_record_private(rec, scope):
+        return True
+    norm_epic = _normalize_epic_token(rec.get("epic"))
+    if norm_epic and norm_epic in (scope.get("priv_epic_names") or set()):
+        return True
+    for extra_key in ("worktree", "branch"):
+        extra_val = rec.get(extra_key)
+        if extra_val and streams_mod._path_matches_private_scope(extra_val, scope):
+            return True
+    return False
+
+
+def _filter_presence_exclude_private(
+    root: Path,
+    records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Strip presence/registry entries referencing private epics, streams, or cards."""
+    try:
+        import streams as _streams_mod
+    except ImportError:  # pragma: no cover - package-relative fallback
+        try:
+            from . import streams as _streams_mod  # type: ignore[no-redef]
+        except ImportError:
+            _streams_mod = None  # type: ignore[assignment]
+    scope = _streams_mod.collect_private_board_scope(root) if _streams_mod is not None else {}
+    return [
+        rec
+        for rec in records
+        if not _is_presence_record_private(rec, scope, streams_mod=_streams_mod)
+    ]
+
+
+def _normalize_optional_positive_int(value: Any, field_name: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field_name} must be a positive integer")
+    return int(value)
+
+
+def _normalize_optional_budget_band(value: Any) -> str | None:
+    if value is None:
+        return None
+    clean = str(value).strip().lower()
+    if not clean:
+        return None
+    if clean not in ("green", "amber", "orange", "red"):
+        raise ValueError("budget_band must be one of green, amber, orange, red")
+    return clean
+
+
 def _upsert_presence_unlocked(
     bdir: Path,
     *,
@@ -1798,6 +1871,13 @@ def _upsert_presence_unlocked(
     worktree: str | None = None,
     branch: str | None = None,
     note: str | None = None,
+    pid: int | None = None,
+    pgid: int | None = None,
+    profile: str | None = None,
+    runner: str | None = None,
+    budget_band: str | None = None,
+    managed_by_autopilot: bool | None = None,
+    kill_switch_ack: str | None = None,
 ) -> dict[str, Any]:
     key = _session_key(clean_agent, eff_host, eff_sid, user_handle=eff_user)
     now_str = _utc_iso()
@@ -1831,6 +1911,30 @@ def _upsert_presence_unlocked(
                 if k != key:
                     del sessions[k]
                 break
+    eff_pid = _normalize_optional_positive_int(pid, "pid") if pid is not None else (existing or {}).get("pid")
+    eff_pgid = _normalize_optional_positive_int(pgid, "pgid") if pgid is not None else (existing or {}).get("pgid")
+    eff_profile = (
+        (str(profile).strip() or None) if profile is not None else (existing or {}).get("profile")
+    )
+    eff_runner = (
+        (str(runner).strip() or None) if runner is not None else (existing or {}).get("runner")
+    )
+    eff_budget_band = (
+        _normalize_optional_budget_band(budget_band)
+        if budget_band is not None
+        else (existing or {}).get("budget_band")
+    )
+    if managed_by_autopilot is not None:
+        if not isinstance(managed_by_autopilot, bool):
+            raise ValueError("managed_by_autopilot must be a boolean")
+        eff_managed = managed_by_autopilot
+    else:
+        eff_managed = bool((existing or {}).get("managed_by_autopilot", False))
+    eff_ks_ack = (
+        (str(kill_switch_ack).strip() or None)
+        if kill_switch_ack is not None
+        else (existing or {}).get("kill_switch_ack")
+    )
     record: dict[str, Any] = {
         "key": key,
         "agent": clean_agent,
@@ -1846,6 +1950,13 @@ def _upsert_presence_unlocked(
         "owns_paths": list(owns_paths) if owns_paths is not None else list((existing or {}).get("owns_paths") or []),
         "worktree": worktree if worktree is not None else (existing or {}).get("worktree"),
         "branch": branch if branch is not None else (existing or {}).get("branch"),
+        "pid": eff_pid,
+        "pgid": eff_pgid,
+        "profile": eff_profile,
+        "runner": eff_runner,
+        "budget_band": eff_budget_band,
+        "managed_by_autopilot": eff_managed,
+        "kill_switch_ack": eff_ks_ack,
         "status": status,
         "note": (note or "").strip() or None,
         "started_at": (existing or {}).get("started_at") or now_str,
@@ -1885,6 +1996,13 @@ def record_presence(
     worktree: str | None = None,
     branch: str | None = None,
     note: str | None = None,
+    pid: int | None = None,
+    pgid: int | None = None,
+    profile: str | None = None,
+    runner: str | None = None,
+    budget_band: str | None = None,
+    managed_by_autopilot: bool | None = None,
+    kill_switch_ack: str | None = None,
     transport: BoardTransport | None = None,
     verify_claim: bool = False,
     verify_not_paused: bool = False,
@@ -1902,6 +2020,14 @@ def record_presence(
     if not clean_agent:
         raise ValueError("agent is required for board presence")
     norm_role = _normalize_role(role)
+    if pid is not None:
+        _normalize_optional_positive_int(pid, "pid")
+    if pgid is not None:
+        _normalize_optional_positive_int(pgid, "pgid")
+    if budget_band is not None:
+        _normalize_optional_budget_band(budget_band)
+    if managed_by_autopilot is not None and not isinstance(managed_by_autopilot, bool):
+        raise ValueError("managed_by_autopilot must be a boolean")
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
     if session_id is None:
@@ -1954,6 +2080,13 @@ def record_presence(
             worktree=worktree,
             branch=branch,
             note=note,
+            pid=pid,
+            pgid=pgid,
+            profile=profile,
+            runner=runner,
+            budget_band=budget_band,
+            managed_by_autopilot=managed_by_autopilot,
+            kill_switch_ack=kill_switch_ack,
         )
 
     if transport is not None:
@@ -1966,6 +2099,7 @@ def list_presence(
     *,
     ttl_seconds: int = DEFAULT_PRESENCE_TTL_SECONDS,
     include_inactive: bool = False,
+    exclude_private: bool = False,
 ) -> list[dict[str, Any]]:
     """Return active (non-expired) presence entries sorted by most recently seen."""
     root = resolve_primary_repo_root(repo_root)
@@ -1986,9 +2120,40 @@ def list_presence(
             enriched["is_active"] = is_active
             enriched["age_seconds"] = max(0, int((now - seen).total_seconds())) if seen else None
             out.append(enriched)
+    if exclude_private and out:
+        out = _filter_presence_exclude_private(root, out)
     out.sort(key=lambda r: str(r.get("last_seen") or ""), reverse=True)
     out.sort(key=lambda r: not r.get("is_active", False))
     return out
+
+
+def list_agent_registry(
+    repo_root: Path | str,
+    *,
+    ttl_seconds: int = DEFAULT_PRESENCE_TTL_SECONDS,
+    include_inactive: bool = False,
+    exclude_private: bool = False,
+) -> list[dict[str, Any]]:
+    """Return additive local Agent Registry entries from ``presence.json``."""
+    rows = list_presence(
+        repo_root,
+        ttl_seconds=ttl_seconds,
+        include_inactive=include_inactive,
+        exclude_private=exclude_private,
+    )
+    registry: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item.setdefault("pid", None)
+        item.setdefault("pgid", None)
+        item.setdefault("profile", None)
+        item.setdefault("runner", None)
+        item.setdefault("worktree", None)
+        item.setdefault("budget_band", None)
+        item["managed_by_autopilot"] = bool(item.get("managed_by_autopilot", False))
+        item.setdefault("kill_switch_ack", None)
+        registry.append(item)
+    return registry
 
 
 def list_completed_presence(
@@ -3346,6 +3511,449 @@ def resume_board(
             transport=transport,
         )
     return {"control": ctrl, "broadcast": entry}
+
+
+# ---------------------------------------------------------------------------
+# Global <=5s Autopilot Kill-Switch (.eos-local/kill_switch.json)
+# ---------------------------------------------------------------------------
+
+
+def kill_switch_path(repo_root: Path | str) -> Path:
+    """Return the canonical gitignored kill-switch path (``.eos-local/kill_switch.json``)."""
+    root = resolve_primary_repo_root(repo_root)
+    return root / ".eos-local" / "kill_switch.json"
+
+
+def _write_kill_switch_file_0600(ks_path: Path, payload: dict[str, Any]) -> Path:
+    atomic_write_json(ks_path, payload, indent=2, ensure_ascii=False, mode=0o600)
+    if os.name != "nt":
+        try:
+            if stat.S_IMODE(ks_path.stat().st_mode) != 0o600:
+                os.chmod(ks_path, 0o600)
+        except OSError:
+            pass
+    return ks_path
+
+
+def _assert_safe_kill_switch_path(root: Path, ks_path: Path) -> None:
+    local_dir = root / ".eos-local"
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        raise BoardPolicyError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    if os.path.islink(str(ks_path)) or ks_path.is_symlink():
+        raise BoardPolicyError(f"Refusing symlinked kill_switch.json: {ks_path}")
+    if ks_path.exists() and not ks_path.is_file():
+        raise BoardPolicyError(f"Refusing non-regular kill_switch.json path: {ks_path}")
+    try:
+        resolved_ks = ks_path.resolve()
+    except OSError as exc:
+        raise BoardPolicyError(f"Failed to resolve kill_switch.json path: {exc}") from exc
+    if not resolved_ks.is_relative_to(root):
+        raise BoardPolicyError(f"Refusing kill_switch.json path escaping repo_root: {ks_path}")
+
+
+def _default_kill_switch_state(ks_path: Path) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "active": False,
+        "exists": False,
+        "corrupted": False,
+        "is_symlink": False,
+        "path": str(ks_path),
+        "actor": "",
+        "reason": "",
+        "triggered_at": None,
+        "grace_seconds": 5.0,
+        "cleared_by": "",
+        "cleared_at": None,
+        "clear_reason": "",
+        "terminated": [],
+        "escalated_sigkill": [],
+        "skipped_unmanaged": [],
+        "elapsed_ms": 0.0,
+        "updated_at": None,
+    }
+
+
+def get_kill_switch_state(repo_root: Path | str) -> dict[str, Any]:
+    """Read ``.eos-local/kill_switch.json`` safely; fail-safe if missing, fail-closed on corrupt/symlink."""
+    root = resolve_primary_repo_root(repo_root)
+    local_dir = root / ".eos-local"
+    ks_path = kill_switch_path(root)
+    state = _default_kill_switch_state(ks_path)
+
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        state.update({
+            "active": True,
+            "corrupted": True,
+            "is_symlink": True,
+            "reason": "Symlinked .eos-local directory; fail-closed kill-switch active",
+        })
+        return state
+    if os.path.islink(str(ks_path)) or ks_path.is_symlink():
+        state.update({
+            "active": True,
+            "exists": True,
+            "corrupted": True,
+            "is_symlink": True,
+            "reason": "Symlinked kill_switch.json; fail-closed kill-switch active",
+        })
+        return state
+    if not ks_path.exists():
+        return state
+    if not ks_path.is_file():
+        state.update({
+            "active": True,
+            "exists": True,
+            "corrupted": True,
+            "reason": "Non-regular kill_switch.json; fail-closed kill-switch active",
+        })
+        return state
+    try:
+        resolved_ks = ks_path.resolve()
+        if not resolved_ks.is_relative_to(root):
+            state.update({
+                "active": True,
+                "exists": True,
+                "corrupted": True,
+                "reason": "kill_switch.json resolves outside repo_root; fail-closed kill-switch active",
+            })
+            return state
+        raw = ks_path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        state.update({
+            "active": True,
+            "exists": True,
+            "corrupted": True,
+            "reason": f"Corrupt kill_switch.json ({exc}); fail-closed kill-switch active",
+        })
+        return state
+    if not isinstance(data, dict):
+        state.update({
+            "active": True,
+            "exists": True,
+            "corrupted": True,
+            "reason": f"Non-object kill_switch.json ({type(data).__name__}); fail-closed kill-switch active",
+        })
+        return state
+
+    out = dict(state)
+    out.update(data)
+    out["active"] = bool(data.get("active", False))
+    out["exists"] = True
+    out["corrupted"] = False
+    out["is_symlink"] = False
+    out["path"] = str(ks_path)
+    out.setdefault("terminated", [])
+    out.setdefault("escalated_sigkill", [])
+    out.setdefault("skipped_unmanaged", [])
+    return out
+
+
+def _is_pgid_alive(pgid: int, pids: list[int] | None = None) -> bool:
+    """Check whether a local process group is still alive without reaping child PIDs."""
+    if not hasattr(os, "killpg"):
+        return False
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # On macOS/Darwin, killpg(pgid, 0) raises EPERM once the session-leader
+        # child has exited into a zombie state before waitpid() is called.
+        return False
+
+    # On Linux, killpg(pgid, 0) still succeeds on unreaped zombies; inspect
+    # /proc/<pid>/stat (pure file read, zero reaping, zero subprocesses).
+    if pids:
+        saw_proc_entry = False
+        any_non_zombie = False
+        for pid in pids:
+            if pid <= 1:
+                continue
+            proc_stat = Path(f"/proc/{pid}/stat")
+            try:
+                if proc_stat.is_file():
+                    saw_proc_entry = True
+                    raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+                    rparen = raw.rfind(")")
+                    if rparen != -1:
+                        rest = raw[rparen + 2 :].split()
+                        if rest and rest[0] != "Z":
+                            any_non_zombie = True
+            except OSError:
+                continue
+        if saw_proc_entry and not any_non_zombie:
+            return False
+    return True
+
+
+def trigger_kill_switch(
+    repo_root: Path | str,
+    *,
+    actor: str,
+    reason: str,
+    grace_seconds: float = 5.0,
+    terminate_processes: bool = True,
+    transport: BoardTransport | None = None,
+) -> dict[str, Any]:
+    """Activate global <=5s kill-switch, pause board, and terminate managed Autopilot child PGIDs."""
+    t_start = time.monotonic()
+    clean_actor = str(actor or "").strip()
+    if not clean_actor:
+        raise ValueError("actor is required when triggering kill-switch")
+    clean_reason = str(reason or "").strip()
+    if not clean_reason:
+        raise ValueError("reason is required when triggering kill-switch")
+    if isinstance(grace_seconds, bool):
+        raise ValueError("grace_seconds must be a finite number")
+    try:
+        raw_grace = float(grace_seconds)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("grace_seconds must be a finite number") from exc
+    if not (raw_grace == raw_grace) or raw_grace in (float("inf"), float("-inf")):
+        raise ValueError("grace_seconds must be a finite number")
+    eff_grace = max(0.05, min(30.0, raw_grace))
+
+    root = resolve_primary_repo_root(repo_root)
+    ks_path = kill_switch_path(root)
+    _assert_safe_kill_switch_path(root, ks_path)
+
+    triggered_at = _utc_iso()
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "active": True,
+        "actor": clean_actor,
+        "reason": clean_reason,
+        "triggered_at": triggered_at,
+        "grace_seconds": eff_grace,
+        "terminate_processes": bool(terminate_processes),
+        "board_paused": False,
+        "terminated": [],
+        "escalated_sigkill": [],
+        "skipped_unmanaged": [],
+        "elapsed_ms": 0.0,
+        "updated_at": triggered_at,
+    }
+    _write_kill_switch_file_0600(ks_path, payload)
+
+    # Pause board cleanly before signaling processes (never nests epic_lock + board_lock).
+    try:
+        pause_res = pause_board(
+            root,
+            message=f"KILL-SWITCH: {clean_reason}",
+            by=clean_actor,
+            post_broadcast=True,
+            transport=transport,
+        )
+    except BoardPolicyError:
+        # In multi-user repos where an emergency local actor isn't in team.members,
+        # record emergency pause directly under board_lock so fail-closed pause holds.
+        now_str = _utc_iso()
+        with board_lock(root) as bdir:
+            ctrl = _load_control_unlocked(bdir, allow_repair=True)
+            new_epoch = int(ctrl.get("pause_epoch") or 0) + 1
+            ctrl.update({
+                "control_id": f"CTRL-KILL-{_utc_now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}",
+                "pause_epoch": new_epoch,
+                "supersedes_control_id": str(ctrl.get("control_id") or ""),
+                "authority_rank": eos_config.ROLE_AUTHORITY_RANK["leader"],
+                "paused": True,
+                "corrupted": False,
+                "reason": f"KILL-SWITCH: {clean_reason}",
+                "paused_by": clean_actor,
+                "paused_by_role": "system",
+                "paused_at": now_str,
+                "updated_at": now_str,
+            })
+            _save_control_unlocked(bdir, ctrl)
+        pause_res = {"control": ctrl, "broadcast": None}
+
+    payload["board_paused"] = True
+
+    terminated: list[dict[str, Any]] = []
+    escalated_sigkill: list[dict[str, Any]] = []
+    skipped_unmanaged: list[dict[str, Any]] = []
+
+    if terminate_processes:
+        bdir = board_dir(root)
+        with board_lock(root):
+            sessions = _load_presence_unlocked(bdir) if _presence_path(bdir).is_file() else {}
+
+        self_pid = os.getpid()
+        parent_pid = os.getppid()
+        self_pgid = os.getpgrp() if hasattr(os, "getpgrp") else None
+        try:
+            parent_pgid = os.getpgid(parent_pid) if (hasattr(os, "getpgid") and parent_pid > 1) else None
+        except OSError:
+            parent_pgid = None
+
+        targets_by_pgid: dict[int, list[dict[str, Any]]] = {}
+        for key, rec in sessions.items():
+            if not isinstance(rec, dict):
+                continue
+            status = str(rec.get("status") or "").strip().lower()
+            if status not in ("active", "paused"):
+                continue
+            agent = str(rec.get("agent") or key)
+            managed = rec.get("managed_by_autopilot") is True
+            pid = rec.get("pid")
+            pgid = rec.get("pgid")
+            valid_pid = isinstance(pid, int) and not isinstance(pid, bool)
+            valid_pgid = isinstance(pgid, int) and not isinstance(pgid, bool)
+
+            skip_reason: str | None = None
+            if not managed:
+                skip_reason = "not_managed_by_autopilot"
+            elif not valid_pid or not valid_pgid:
+                skip_reason = "missing_pid_or_pgid"
+            elif pid <= 1 or pgid <= 1:
+                skip_reason = "protected_system_pid_or_pgid"
+            elif pid == self_pid or pid == parent_pid:
+                skip_reason = "protected_self_or_parent_pid"
+            elif (self_pgid is not None and pgid == self_pgid) or (
+                parent_pgid is not None and pgid == parent_pgid
+            ):
+                skip_reason = "protected_self_or_parent_pgid"
+
+            if skip_reason is not None:
+                skipped_unmanaged.append({
+                    "key": str(key),
+                    "agent": agent,
+                    "pid": pid if valid_pid else None,
+                    "pgid": pgid if valid_pgid else None,
+                    "managed_by_autopilot": bool(managed),
+                    "reason": skip_reason,
+                })
+                continue
+
+            targets_by_pgid.setdefault(int(pgid), []).append({
+                "key": str(key),
+                "agent": agent,
+                "pid": int(pid),
+                "pgid": int(pgid),
+            })
+
+        pending_pgids: dict[int, list[dict[str, Any]]] = {}
+        if hasattr(os, "killpg"):
+            for pgid, items in targets_by_pgid.items():
+                try:
+                    os.killpg(pgid, signal.SIGTERM)
+                    pending_pgids[pgid] = items
+                except ProcessLookupError:
+                    for item in items:
+                        skipped_unmanaged.append({
+                            **item,
+                            "managed_by_autopilot": True,
+                            "reason": "process_group_not_found",
+                        })
+                except PermissionError:
+                    for item in items:
+                        skipped_unmanaged.append({
+                            **item,
+                            "managed_by_autopilot": True,
+                            "reason": "permission_denied",
+                        })
+
+        if pending_pgids:
+            deadline = time.monotonic() + eff_grace
+            while pending_pgids:
+                for pgid in list(pending_pgids.keys()):
+                    items = pending_pgids[pgid]
+                    pids = [int(it["pid"]) for it in items]
+                    if not _is_pgid_alive(pgid, pids):
+                        for item in items:
+                            terminated.append({**item, "signal": "SIGTERM"})
+                        del pending_pgids[pgid]
+                if not pending_pgids:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    break
+                time.sleep(min(0.02, remaining))
+
+            if pending_pgids and hasattr(os, "killpg"):
+                sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+                for pgid, items in list(pending_pgids.items()):
+                    pids = [int(it["pid"]) for it in items]
+                    if not _is_pgid_alive(pgid, pids):
+                        for item in items:
+                            terminated.append({**item, "signal": "SIGTERM"})
+                        continue
+                    try:
+                        os.killpg(pgid, sigkill)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                    for _ in range(10):
+                        if not _is_pgid_alive(pgid, pids):
+                            break
+                        time.sleep(0.01)
+                    for item in items:
+                        escalated_sigkill.append({**item, "signal": "SIGKILL"})
+
+    elapsed_ms = round((time.monotonic() - t_start) * 1000.0, 2)
+    payload.update({
+        "terminated": terminated,
+        "escalated_sigkill": escalated_sigkill,
+        "skipped_unmanaged": skipped_unmanaged,
+        "elapsed_ms": elapsed_ms,
+        "updated_at": _utc_iso(),
+    })
+    _write_kill_switch_file_0600(ks_path, payload)
+
+    return {
+        **payload,
+        "exists": True,
+        "corrupted": False,
+        "is_symlink": False,
+        "path": str(ks_path),
+        "control": pause_res["control"],
+        "broadcast": pause_res.get("broadcast"),
+    }
+
+
+def clear_kill_switch(
+    repo_root: Path | str,
+    *,
+    actor: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Atomically clear ``active: False`` in ``.eos-local/kill_switch.json`` with audit fields."""
+    clean_actor = str(actor or "").strip()
+    if not clean_actor:
+        raise ValueError("actor is required when clearing kill-switch")
+    clean_reason = str(reason or "").strip()
+
+    root = resolve_primary_repo_root(repo_root)
+    ks_path = kill_switch_path(root)
+    _assert_safe_kill_switch_path(root, ks_path)
+
+    prior = get_kill_switch_state(root)
+    now_str = _utc_iso()
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "active": False,
+        "actor": str(prior.get("actor") or "") if not prior.get("corrupted") else "",
+        "reason": clean_reason or (str(prior.get("reason") or "") if not prior.get("corrupted") else ""),
+        "triggered_at": prior.get("triggered_at") if not prior.get("corrupted") else None,
+        "grace_seconds": prior.get("grace_seconds", 5.0) if not prior.get("corrupted") else 5.0,
+        "cleared_by": clean_actor,
+        "cleared_at": now_str,
+        "clear_reason": clean_reason,
+        "terminated": list(prior.get("terminated") or []) if not prior.get("corrupted") else [],
+        "escalated_sigkill": list(prior.get("escalated_sigkill") or []) if not prior.get("corrupted") else [],
+        "skipped_unmanaged": list(prior.get("skipped_unmanaged") or []) if not prior.get("corrupted") else [],
+        "elapsed_ms": prior.get("elapsed_ms", 0.0) if not prior.get("corrupted") else 0.0,
+        "updated_at": now_str,
+    }
+    _write_kill_switch_file_0600(ks_path, payload)
+    return {
+        **payload,
+        "exists": True,
+        "corrupted": False,
+        "is_symlink": False,
+        "path": str(ks_path),
+    }
 
 
 def ack_messages(

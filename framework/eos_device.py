@@ -1674,6 +1674,128 @@ def format_device_profile(profile: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def get_current_budget_band(
+    repo_root: Path | str,
+    cap_usd: float | None = None,
+    *,
+    spent_usd: float | None = None,
+    is_new_launch: bool = True,
+) -> dict[str, Any]:
+    """Return canonical live budget band and pacing decision from ``eos_autopilot_kernel``.
+
+    Combines local rolling 24h device spend (when ``spent_usd`` is omitted), effective
+    daily USD cap (when ``cap_usd`` is omitted), and ``.eos-local/kill_switch.json``
+    state via ``classify_spend_band()`` and ``evaluate_budget_pacing_gate()``.
+    """
+    try:
+        import eos_autopilot_kernel as _kernel
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_autopilot_kernel as _kernel
+
+    root = Path(repo_root).expanduser().resolve()
+
+    if spent_usd is not None:
+        if isinstance(spent_usd, bool):
+            raise ValueError("spent_usd must be a numeric value")
+        eff_spent = float(spent_usd)
+    else:
+        usage_24h = summarize_rolling_24h_usage(root)
+        eff_spent = float(usage_24h.get("cost_usd_24h") or 0.0)
+
+    policy_corrupt = False
+    if cap_usd is not None:
+        if isinstance(cap_usd, bool):
+            raise ValueError("cap_usd must be a numeric value")
+        eff_cap: float | None = float(cap_usd)
+    else:
+        cap_candidates: list[float] = []
+        prof = load_effective_device_profile(root, allow_detect=False)
+        local_cap = _positive_float_or_none(prof.get("max_daily_cost_usd"))
+        if local_cap is not None:
+            cap_candidates.append(local_cap)
+        raw_mp_env = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
+        raw_mp_path = Path(raw_mp_env).expanduser() if raw_mp_env else (_kernel._global_eos_dir() / "master_policy.yaml")
+        if os.path.islink(str(raw_mp_path)) or raw_mp_path.is_symlink():
+            policy_corrupt = True
+        else:
+            try:
+                mp = _kernel._effective_master_policy_dict()
+                mp_auto = _kernel._extract_master_autopilot_section(mp)
+                for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+                    cand = _positive_float_or_none(mp_auto.get(key))
+                    if cand is not None:
+                        cap_candidates.append(cand)
+            except _kernel.AutopilotPolicyError:
+                policy_corrupt = True
+        eff_cap = min(cap_candidates) if cap_candidates else None
+
+    try:
+        import eos_board as _eos_board
+    except ImportError:  # pragma: no cover - package-relative fallback
+        try:
+            from . import eos_board as _eos_board  # type: ignore[no-redef]
+        except ImportError:
+            _eos_board = None  # type: ignore[assignment]
+
+    if _eos_board is not None:
+        ks_state = _eos_board.get_kill_switch_state(root)
+        kill_switch_active = bool(ks_state.get("active", False))
+    else:  # pragma: no cover - standalone fallback
+        local_dir = root / ".eos-local"
+        ks_file = local_dir / "kill_switch.json"
+        if local_dir.is_symlink() or ks_file.is_symlink():
+            kill_switch_active = True
+        elif not ks_file.exists():
+            kill_switch_active = False
+        else:
+            raw_ks = _read_json_dict(ks_file)
+            kill_switch_active = True if raw_ks is None else bool(raw_ks.get("active", False))
+
+    if policy_corrupt:
+        spend_band = "red"
+        ratio = 1.0
+        hard_cap_breached = True
+    elif eff_cap is None:
+        if not math.isfinite(eff_spent):
+            spend_band = "red"
+            ratio = 1.0
+            hard_cap_breached = True
+        else:
+            spend_band = "green"
+            ratio = 0.0
+            hard_cap_breached = False
+    else:
+        spend_band = _kernel.classify_spend_band(eff_spent, eff_cap)
+        if not math.isfinite(eff_spent) or math.isnan(eff_cap):
+            ratio = 1.0
+            hard_cap_breached = True
+        elif eff_cap <= 0.0:
+            ratio = 1.0 if eff_spent > 0.0 else 0.0
+            hard_cap_breached = eff_spent > 0.0
+        else:
+            raw_ratio = max(0.0, eff_spent) / eff_cap
+            ratio = round(raw_ratio, 6)
+            hard_cap_breached = raw_ratio >= 1.0
+
+    action, reason = _kernel.evaluate_budget_pacing_gate(
+        spend_band=spend_band,
+        is_new_launch=bool(is_new_launch),
+        is_kill_switch_active=kill_switch_active,
+        hard_cap_breached=hard_cap_breached,
+    )
+
+    return {
+        "spent_usd": round(eff_spent, 6) if math.isfinite(eff_spent) else eff_spent,
+        "cap_usd": eff_cap,
+        "ratio": ratio,
+        "spend_band": spend_band,
+        "action": action,
+        "reason": reason,
+        "kill_switch_active": kill_switch_active,
+        "hard_cap_breached": hard_cap_breached,
+    }
+
+
 __all__ = [
     "CARD_BUDGET_SCHEMA_KEYS",
     "CARD_BUDGET_WARN_RATIO",
@@ -1698,6 +1820,7 @@ __all__ = [
     "detect_device_profile",
     "evaluate_card_budget",
     "format_device_profile",
+    "get_current_budget_band",
     "global_profile_path",
     "load_detected_device_profile",
     "load_effective_device_profile",
