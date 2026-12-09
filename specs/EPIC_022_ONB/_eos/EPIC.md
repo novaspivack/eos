@@ -1,7 +1,7 @@
 ---
 id: EPIC_022_ONB
 title: "10-Second Onboarding (uvx/eos init Repo X-Ray) & Shareable eos replay Animated Build Movies"
-status: active
+status: complete
 scope: "Deliver 10-second zero-friction repo onboarding (`uvx epic-operating-system init` / `eos init` with IDE auto-detection, reversible marker-wrapped rules, secret-safe X-Ray starter epic, and loopback Dashboard launch) and shareable zero-CDN, XSS-safe, zero-PII animated build movies & SVG summary cards (`eos replay` CLI + Dashboard UI + 14-locale RTL i18n + Lean 4 safety matrices)."
 supersedes: []
 superseded_by: []

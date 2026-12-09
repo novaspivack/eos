@@ -1,7 +1,7 @@
 ---
 id: EPIC_021_PRF
 title: "EOS Proof Packets & 1-Line Verified-by-EOS GitHub PR Check"
-status: active
+status: complete
 scope: "Deliver a blast-radius scope-creep audit (owns_paths & security.protected_paths), tamper-evident SHA-256 & Git-HEAD drift merge gate (epic.py gh check-pr --strict), cross-model auditor sign-off badge, 1-line reusable GitHub workflow & composite action with fork-PR safety, formal Lean 4 PrProofGateMatrix (0 sorry, 0 axiom), AST/workflow ratchets, chaos fuzzing, 14-language Dashboard Proof Readiness preview, and 8-language docs sync (designed from deferred IDE-15 for a post-EPIC_020_GRD release)."
 supersedes: []
 superseded_by: []

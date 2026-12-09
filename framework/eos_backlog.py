@@ -166,7 +166,8 @@ _TITLE_STOPWORDS: frozenset[str] = frozenset({
 })
 
 _NEGATED_CITE_CONTEXT_RE = re.compile(
-    r"(?:not\s+in\s+scope|out\s+of\s+scope|remains?\s+deferred|stay(?:s|ed)?\s+deferred|still\s+deferred|excluded)",
+    r"(?:not\s+in\s+scope|out\s+of\s+scope|remains?\s+deferred|stay(?:s|ed)?\s+deferred|"
+    r"still\s+deferred|excluded|vs\.?\s+commercial|\bboundary\b|undecided|separate\s+from)",
     re.IGNORECASE,
 )
 

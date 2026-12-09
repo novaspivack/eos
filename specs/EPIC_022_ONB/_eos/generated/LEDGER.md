@@ -10,15 +10,15 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **5** | **0** | **0** | **0** | **7** |
+| S3 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **7** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 022_000_ONB_MASTER_ORCHESTRATION | 022_000_ONB_MASTER_ORCHESTRATION: 5 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
-| 022_001_ONB_CRUCIBLE_AND_SPEC | 022_001_ONB_CRUCIBLE_AND_SPEC: 5 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 022_000_ONB_MASTER_ORCHESTRATION | 022_000_ONB_MASTER_ORCHESTRATION: 7 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 022_001_ONB_CRUCIBLE_AND_SPEC | 022_001_ONB_CRUCIBLE_AND_SPEC: 7 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -41,5 +41,5 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Canonical Docs, Onboarding Playbooks, Assistant Knowledge & 8-Language Front-Door Sync | todo | — | docs-sync | — | G3 | S2-01, S2-02 |
-| [S3-02](../work/S3-02.md) | Cold Verifier Audit, Full Verification Suite & Post-EPIC_020_GRD Release Packaging Gate | todo | — | release-gate | — | G3 | S3-01 |
+| [S3-01](../work/S3-01.md) | Canonical Docs, Onboarding Playbooks, Assistant Knowledge & 8-Language Front-Door Sync | done | — | docs-sync | — | G3 | S2-01, S2-02 |
+| [S3-02](../work/S3-02.md) | Cold Verifier Audit, Full Verification Suite & Post-EPIC_020_GRD Release Packaging Gate | done | — | release-gate | — | G3 | S3-01 |

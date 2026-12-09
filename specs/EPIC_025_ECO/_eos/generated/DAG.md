@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane docs-and-recipes
-
-#### Stream (no stream)
-
-- [S3-01](../work/S3-01.md) — Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp/Goose/Zed, Sentry/CI 1-Command Hook, Code-Graph Bridges), Assistant Knowledge & Canonical Docs · gate G3
+_None._
 
 ## In progress
 
@@ -32,13 +28,11 @@ Longest open chain (1 cards): S2-01 (deferred)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S3-01 (todo) → S3-02 (todo)
+All 2 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-2 cards: S3-01 (todo) → S3-02 (todo)
+1 cards: S2-01 (deferred)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -51,9 +45,4 @@ graph TD
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::deferred
   end
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/R…"]:::todo
-    S3_02["S3-02 · 8-Language docs/i18n/ Front-Door Sync, Full Verification Su…"]:::todo
-  end
-  S3_01 --> S3_02
 ```

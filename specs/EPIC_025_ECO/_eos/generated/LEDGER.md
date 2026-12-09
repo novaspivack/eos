@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 2 |
-| S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **4** | **1** | **0** | **0** | **7** |
+| S3 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **6** | **1** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 025_001_ECO_CRUCIBLE_AND_SPEC | 025_001_ECO_CRUCIBLE_AND_SPEC: 4 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 025_001_ECO_CRUCIBLE_AND_SPEC | 025_001_ECO_CRUCIBLE_AND_SPEC: 6 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -40,5 +40,5 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp/Goose/Zed, Sentry/CI 1-Command Hook, Code-Graph Bridges), Assistant Knowledge & Canonical Docs | todo | — | docs-and-recipes | — | G3 | S2-02 |
-| [S3-02](../work/S3-02.md) | 8-Language docs/i18n/ Front-Door Sync, Full Verification Suite, Cold @verifier Audit & docs/VERIFICATION.md Sign-Off | todo | — | release-gate | — | G3 | S3-01 |
+| [S3-01](../work/S3-01.md) | Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp/Goose/Zed, Sentry/CI 1-Command Hook, Code-Graph Bridges), Assistant Knowledge & Canonical Docs | done | — | docs-and-recipes | — | G3 | S2-02 |
+| [S3-02](../work/S3-02.md) | 8-Language docs/i18n/ Front-Door Sync, Full Verification Suite, Cold @verifier Audit & docs/VERIFICATION.md Sign-Off | done | — | release-gate | — | G3 | S3-01 |

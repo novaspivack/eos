@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.4.0)
+Card: S3-01
+Epic: EPIC_022_ONB
+Agent: w3-versions-docs
+Git HEAD: d541d0da637dd3cc3c99937fdc34807eb9b38e3f
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_readme_and_quickstart.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T02:43:32Z
+Finished (UTC): 2026-12-09T02:43:32Z
+Duration (s): 0.759
+
+--- STDOUT ---
+........                                                                 [100%]
+8 passed in 0.54s
+
+--- STDERR ---
+

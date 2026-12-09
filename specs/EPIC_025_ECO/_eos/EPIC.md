@@ -1,7 +1,7 @@
 ---
 id: EPIC_025_ECO
 title: "Universal Coding-Agent Ecosystem Expansion (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp, Goose, Zed, Sentry/CI Bug Intake & Code-Graph Bridges)"
-status: active
+status: complete
 scope: "Deliver a declarative MCP client preset registry (--client opencode|cline|roo|amp|goose|zed), non-clobbering plugin/rule targets with DOC-10 staleness tracking, informational cloud hints (openhands-cloud, factory-cloud, jules-cloud), zero-network observability/CI bug intake (sentry, datadog, ci-log) with stack-trace secret scrubbing and eos snapshot pinning, privacy-filtered MCP resources (eos://decisions, eos://proof-packets, eos://active-scope) backed by Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), AST/anti-spoof ratchets, chaos fuzzing, integration/code-graph recipes, and 8-language docs sync (designed from deferred IDE-19 for a post-EPIC_020_GRD release)."
 supersedes: []
 superseded_by: []

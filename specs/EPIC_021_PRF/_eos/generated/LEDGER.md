@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **5** | **0** | **0** | **0** | **7** |
+| S3 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **7** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 021_001_PRF_CRUCIBLE_AND_SPEC | 021_001_PRF_CRUCIBLE_AND_SPEC: 5 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 021_001_PRF_CRUCIBLE_AND_SPEC | 021_001_PRF_CRUCIBLE_AND_SPEC: 7 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -40,5 +40,5 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Canonical Docs, Installer Packaging, Rules, Handbooks & EOS Assistant Knowledge Sync | todo | — | docs-and-packaging | — | G3 | S2-01, S2-02 |
-| [S3-02](../work/S3-02.md) | 7-Language docs/i18n/ SHA-256 Sync, Chrome Visual QA, Cold @verifier Audit & Release Readiness | todo | — | release-gate | — | G3 | S3-01 |
+| [S3-01](../work/S3-01.md) | Canonical Docs, Installer Packaging, Rules, Handbooks & EOS Assistant Knowledge Sync | done | — | docs-and-packaging | — | G3 | S2-01, S2-02 |
+| [S3-02](../work/S3-02.md) | 7-Language docs/i18n/ SHA-256 Sync, Chrome Visual QA, Cold @verifier Audit & Release Readiness | done | — | release-gate | — | G3 | S3-01 |
