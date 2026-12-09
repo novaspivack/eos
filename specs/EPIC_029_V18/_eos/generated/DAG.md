@@ -8,8 +8,7 @@ _None._
 
 ## In progress
 
-- [S2-03](../work/S2-03.md) — Dashboard #1 Inbox 1-Click Triage UI, Attention Topbar Rename, ready --score & Confidence Badges, $0 Assistant & 14-Language RTL i18n · gate G2
-- [S3-01](../work/S3-01.md) — Unified epic.py CLI Wiring (intake, board watch --watch-inbox, ready --score, factory, doctor --fix-stale-locks, O(1) Preflight) · gate G2
+- [S3-02](../work/S3-02.md) — 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfileMatrix, EOSStaleLockRace.tla (6->7), 5 AST Ratchets & Seeded Chaos Fuzzing · gate G3
 
 ## Blocked
 
@@ -23,19 +22,17 @@ All 5 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 5; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-03 (in_progress)
+All 5 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 2.
+Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (4 cards): S3-01 (in_progress) → S3-02 (todo) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (3 cards): S3-02 (in_progress) → S3-03 (todo) → S3-04 (todo)
 
 ### Longest open chain overall
 
-4 cards: S3-01 (in_progress) → S3-02 (todo) → S3-03 (todo) → S3-04 (todo)
+3 cards: S3-02 (in_progress) → S3-03 (todo) → S3-04 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -45,17 +42,11 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_03["S2-03 · Dashboard #1 Inbox 1-Click Triage UI, Attention Topbar Rena…"]:::in_progress
-  end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Unified epic.py CLI Wiring (intake, board watch --watch-inb…"]:::in_progress
-    S3_02["S3-02 · 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfile…"]:::todo
+    S3_02["S3-02 · 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfile…"]:::in_progress
     S3_03["S3-03 · v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full…"]:::todo
     S3_04["S3-04 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
   end
-  S3_01 --> S3_02
-  S2_03 --> S3_03
   S3_02 --> S3_03
   S3_03 --> S3_04
 ```
