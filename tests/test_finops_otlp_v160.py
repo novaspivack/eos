@@ -333,12 +333,13 @@ def test_otlp_loopback_receiver_security_gates_and_ingest(tmp_path: Path) -> Non
         with pytest.raises(ValueError, match="deny_non_loopback_bind"):
             eos_finops_parsers.OtlpLoopbackServer(repo, host=bad_host, port=0)
 
+    assert eos_finops_parsers.OTLP_RATE_LIMIT_PER_SEC == 60
     with eos_finops_parsers.start_otlp_receiver(
         repo,
         host="127.0.0.1",
         port=0,
         roll_into_ledger=True,
-        rate_limit_per_sec=60,
+        rate_limit_per_sec=5,
     ) as srv:
         assert stat.S_IMODE(srv.token_path.stat().st_mode) == 0o600
         assert srv.token_path.read_text(encoding="utf-8").strip() == srv.token
@@ -469,9 +470,9 @@ def test_otlp_loopback_receiver_security_gates_and_ingest(tmp_path: Path) -> Non
         s_404, _ = _http_post("127.0.0.1", srv.port, "/v1/logs", body, auth_headers)
         assert s_404 == 404
 
-        # 429 on exceeding 60 req/s sliding window (2 valid requests already consumed above)
+        # 429 on exceeding 5 req/s sliding window (2 valid requests already consumed above)
         saw_429 = False
-        for _ in range(62):
+        for _ in range(10):
             st_code, _ = _http_post("127.0.0.1", srv.port, "/v1/traces", body, auth_headers)
             if st_code == 429:
                 saw_429 = True
