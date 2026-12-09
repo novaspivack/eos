@@ -150,8 +150,148 @@ jobs:
               return heading_text, section_body
 
 
+          MD_LINK_RE = re.compile(r"(!?\[[^\]]*\])\(((?:[^()\r\n]|\([^()\r\n]*\))+)\)")
+          URI_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+          FENCE_LINE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+          TITLE_RANGE_RE = re.compile(
+              r"(v[0-9]+\.[0-9]+\.[0-9]+)(\s*[–—-]\s*)(v[0-9]+\.[0-9]+\.[0-9]+)"
+          )
+          TITLE_SINGLE_RE = re.compile(
+              r"(?<![0-9A-Za-z._-])(v[0-9]+\.[0-9]+\.[0-9]+)(?![0-9A-Za-z._-])"
+          )
+
+
+          def _parse_semver(tag: str) -> tuple[int, int, int]:
+              clean = validate_release_tag(tag)
+              major, minor, patch = clean[1:].split(".")
+              return int(major), int(minor), int(patch)
+
+
+          def bump_discussion_title(current_title: str, tag: str) -> str:
+              clean_tag = validate_release_tag(tag)
+              title = str(current_title or "")
+              if not title:
+                  return title
+              target_ver = _parse_semver(clean_tag)
+
+              range_match = TITLE_RANGE_RE.search(title)
+              if range_match:
+                  lower, sep, upper = range_match.group(1), range_match.group(2), range_match.group(3)
+                  if target_ver > _parse_semver(upper):
+                      return title[: range_match.start()] + f"{lower}{sep}{clean_tag}" + title[range_match.end() :]
+                  return title
+
+              single_match = TITLE_SINGLE_RE.search(title)
+              if single_match:
+                  single = single_match.group(1)
+                  if target_ver > _parse_semver(single):
+                      return (
+                          title[: single_match.start()]
+                          + f"{single} – {clean_tag}"
+                          + title[single_match.end() :]
+                      )
+                  return title
+
+              return title
+
+
+          def rewrite_relative_repo_links(
+              markdown_text: str,
+              repo: str,
+              *,
+              ref: str = "main",
+          ) -> str:
+              clean_repo = str(repo or "").strip().strip("/")
+              if not clean_repo or "/" not in clean_repo:
+                  return markdown_text
+
+              def _rewrite_segment(segment: str) -> str:
+                  def _repl(match: re.Match[str]) -> str:
+                      prefix = match.group(1)
+                      inner = match.group(2)
+                      stripped = inner.lstrip()
+                      leading_ws = inner[: len(inner) - len(stripped)]
+                      if not stripped:
+                          return match.group(0)
+
+                      wrapped = False
+                      if stripped.startswith("<"):
+                          close_idx = stripped.find(">")
+                          if close_idx == -1:
+                              return match.group(0)
+                          target = stripped[1:close_idx].strip()
+                          rest = stripped[close_idx + 1 :]
+                          wrapped = True
+                      else:
+                          parts = re.split(r"(\s+.*)", stripped, maxsplit=1)
+                          target = parts[0]
+                          rest = parts[1] if len(parts) > 1 else ""
+
+                      if (
+                          not target
+                          or target.startswith("#")
+                          or target.startswith("//")
+                          or URI_SCHEME_RE.match(target)
+                      ):
+                          return match.group(0)
+
+                      split_frag = re.split(r"([#?].*)", target, maxsplit=1)
+                      raw_path = split_frag[0]
+                      frag_or_query = split_frag[1] if len(split_frag) > 1 else ""
+
+                      clean_path = raw_path
+                      while clean_path.startswith("./"):
+                          clean_path = clean_path[2:]
+                      clean_path = clean_path.lstrip("/")
+                      if not clean_path or ".." in clean_path.split("/"):
+                          return match.group(0)
+
+                      if prefix.startswith("!"):
+                          absolute_url = (
+                              f"https://raw.githubusercontent.com/{clean_repo}/{ref}/{clean_path}{frag_or_query}"
+                          )
+                      else:
+                          absolute_url = (
+                              f"https://github.com/{clean_repo}/blob/{ref}/{clean_path}{frag_or_query}"
+                          )
+                      rebuilt_target = f"<{absolute_url}>" if wrapped else absolute_url
+                      return f"{prefix}({leading_ws}{rebuilt_target}{rest})"
+
+                  return MD_LINK_RE.sub(_repl, segment)
+
+              out_lines: list[str] = []
+              in_fence = False
+              fence_char = ""
+              fence_len = 0
+              for line in markdown_text.splitlines(keepends=True):
+                  fence_match = FENCE_LINE_RE.match(line)
+                  if fence_match:
+                      marker = fence_match.group(1)
+                      if not in_fence:
+                          in_fence = True
+                          fence_char = marker[0]
+                          fence_len = len(marker)
+                      elif marker[0] == fence_char and len(marker) >= fence_len:
+                          in_fence = False
+                          fence_char = ""
+                          fence_len = 0
+                      out_lines.append(line)
+                      continue
+                  if in_fence:
+                      out_lines.append(line)
+                      continue
+                  parts = re.split(r"(`+[^`]*?`+)", line)
+                  rebuilt = "".join(
+                      part if idx % 2 == 1 else _rewrite_segment(part)
+                      for idx, part in enumerate(parts)
+                  )
+                  out_lines.append(rebuilt)
+              return "".join(out_lines)
+
+
           def build_release_body(changelog_text: str, version: str, repo: str) -> str:
               heading_text, section_body = extract_changelog_section(changelog_text, version)
+              section_body = rewrite_relative_repo_links(section_body, repo)
               anchor = changelog_anchor(heading_text)
               changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
               ver = str(version or "").strip().lstrip("v")
@@ -189,7 +329,7 @@ jobs:
               )
               footer = f"\n\n{UPGRADE_BLOCK}\n"
               budget = MAX_DISCUSSION_BODY_CHARS - len(header) - len(footer)
-              trimmed_body = section_body.strip()
+              trimmed_body = rewrite_relative_repo_links(section_body.strip(), repo)
               if budget > 0 and len(trimmed_body) > budget:
                   suffix = "\n\n_(Truncated; see full release notes on the release page.)_"
                   trimmed_body = trimmed_body[: max(0, budget - len(suffix))].rstrip() + suffix
@@ -343,6 +483,7 @@ jobs:
                 repository(owner: $owner, name: $name) {
                   discussion(number: $number) {
                     id
+                    title
                     url
                     comments(first: 100, after: $after) {
                       pageInfo {
@@ -359,6 +500,7 @@ jobs:
               }
               """
               discussion_id: str | None = None
+              discussion_title = ""
               all_comments: list[dict[str, Any]] = []
               after: str | None = None
               while True:
@@ -374,6 +516,8 @@ jobs:
                           f"Discussion #{discussion_number} not found in repository {repo}"
                       )
                   discussion_id = str(disc["id"])
+                  if not discussion_title and disc.get("title"):
+                      discussion_title = str(disc["title"])
                   comments_conn = disc.get("comments") or {}
                   nodes = comments_conn.get("nodes") or []
                   all_comments.extend(n for n in nodes if isinstance(n, dict))
@@ -384,29 +528,54 @@ jobs:
                   if not after:
                       break
 
+              comment_obj: dict[str, Any] | None = None
               if has_release_comment(all_comments, tag):
                   print(
                       f"Discussion #{discussion_number} already contains announcement for {tag}; skipping duplicate post."
                   )
-                  return None
-
-              add_mutation = """
-              mutation($discussionId: ID!, $body: String!) {
-                addDiscussionComment(input: {discussionId: $discussionId, body: $body}) {
-                  comment {
-                    id
-                    url
+              else:
+                  add_mutation = """
+                  mutation($discussionId: ID!, $body: String!) {
+                    addDiscussionComment(input: {discussionId: $discussionId, body: $body}) {
+                      comment {
+                        id
+                        url
+                      }
+                    }
                   }
-                }
-              }
-              """
-              mut_data = _graphql(
-                  add_mutation,
-                  {"discussionId": discussion_id, "body": comment_body},
-                  token,
-                  request_fn=request_fn,
-              )
-              return ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+                  """
+                  mut_data = _graphql(
+                      add_mutation,
+                      {"discussionId": discussion_id, "body": comment_body},
+                      token,
+                      request_fn=request_fn,
+                  )
+                  comment_obj = ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+
+              updated_title = bump_discussion_title(discussion_title, tag)
+              if discussion_title and updated_title != discussion_title:
+                  update_title_mutation = """
+                  mutation($discussionId: ID!, $title: String!) {
+                    updateDiscussion(input: {discussionId: $discussionId, title: $title}) {
+                      discussion {
+                        id
+                        title
+                        url
+                      }
+                    }
+                  }
+                  """
+                  _graphql(
+                      update_title_mutation,
+                      {"discussionId": discussion_id, "title": updated_title},
+                      token,
+                      request_fn=request_fn,
+                  )
+                  print(
+                      f"Updated Discussion #{discussion_number} title: {discussion_title!r} -> {updated_title!r}"
+                  )
+
+              return comment_obj
 
 
           def main() -> int:

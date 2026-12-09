@@ -454,3 +454,225 @@ def test_self_referenced_action_tag_ratchet_positive_and_negative(tmp_path: Path
     check_eos_invariants.check_self_referenced_action_tags(bad_ref_errs, repo_root=bad_ref_repo)
     assert any("@main" in e for e in bad_ref_errs), bad_ref_errs
     assert any("@v9" in e for e in bad_ref_errs), bad_ref_errs
+
+
+def test_bump_discussion_title_range_single_and_monotonic() -> None:
+    ns = _load_release_module()
+    bump_discussion_title = ns["bump_discussion_title"]
+
+    # Range bump preserving exact en-dash separator and suffix
+    assert (
+        bump_discussion_title(
+            "EOS v1.0.0 – v1.7.0 is live! (Opt-In Autopilot, Safety Kernel)",
+            "v1.8.0",
+        )
+        == "EOS v1.0.0 – v1.8.0 is live! (Opt-In Autopilot, Safety Kernel)"
+    )
+    # Hyphen and em-dash ranges
+    assert bump_discussion_title("EOS v1.0.0 - v1.7.0", "v1.8.0") == "EOS v1.0.0 - v1.8.0"
+    assert bump_discussion_title("EOS v1.0.0—v1.7.0", "v1.8.0") == "EOS v1.0.0—v1.8.0"
+
+    # Single version expands into a range
+    assert bump_discussion_title("EOS v1.0.0 is live!", "v1.8.0") == "EOS v1.0.0 – v1.8.0 is live!"
+
+    # Monotonic: never downgrades or mutates when already >= tag
+    assert (
+        bump_discussion_title("EOS v1.0.0 – v1.8.0 is live!", "v1.8.0")
+        == "EOS v1.0.0 – v1.8.0 is live!"
+    )
+    assert (
+        bump_discussion_title("EOS v1.0.0 – v1.8.0 is live!", "v1.5.2")
+        == "EOS v1.0.0 – v1.8.0 is live!"
+    )
+    assert bump_discussion_title("EOS v1.10.0 is live!", "v1.8.0") == "EOS v1.10.0 is live!"
+
+    # Titles without semver or empty remain untouched
+    assert bump_discussion_title("EOS Announcements", "v1.8.0") == "EOS Announcements"
+    assert bump_discussion_title("", "v1.8.0") == ""
+
+
+def test_post_discussion_announcement_updates_title_on_post_and_on_existing_comment() -> None:
+    ns = _load_release_module()
+    post_discussion_announcement = ns["post_discussion_announcement"]
+    build_discussion_comment = ns["build_discussion_comment"]
+
+    comment_body = build_discussion_comment(
+        tag="v1.8.0",
+        repo="novaspivack/eos",
+        release_url="https://github.com/novaspivack/eos/releases/tag/v1.8.0",
+        heading_text="1.8.0 — 2026-12-09",
+        section_body="- See [Handbook](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md).",
+    )
+
+    # 1. Posts new comment AND bumps Discussion #5 title via updateDiscussion
+    seen_queries: list[str] = []
+    title_updates: list[dict[str, Any]] = []
+
+    def fake_req_post_and_bump(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        variables = (payload or {}).get("variables") or {}
+        seen_queries.append(query)
+        if "addDiscussionComment" in query:
+            return {"data": {"addDiscussionComment": {"comment": {"id": "C_180", "url": "https://example/c180"}}}}
+        if "updateDiscussion" in query:
+            title_updates.append(variables)
+            return {
+                "data": {
+                    "updateDiscussion": {
+                        "discussion": {
+                            "id": variables["discussionId"],
+                            "title": variables["title"],
+                            "url": "https://github.com/novaspivack/eos/discussions/5",
+                        }
+                    }
+                }
+            }
+        assert "title" in query
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.7.0 is live! (Control Plane)",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                    }
+                }
+            }
+        }
+
+    res = post_discussion_announcement(
+        "novaspivack/eos", "v1.8.0", comment_body, "tok", request_fn=fake_req_post_and_bump
+    )
+    assert res == {"id": "C_180", "url": "https://example/c180"}
+    assert title_updates == [
+        {
+            "discussionId": "DISC_5",
+            "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
+        }
+    ]
+
+    # 2. Comment already exists, title still behind -> skips addDiscussionComment, still bumps title
+    confirm_title_updates: list[dict[str, Any]] = []
+
+    def fake_req_existing_comment_stale_title(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        variables = (payload or {}).get("variables") or {}
+        assert "addDiscussionComment" not in query
+        if "updateDiscussion" in query:
+            confirm_title_updates.append(variables)
+            return {"data": {"updateDiscussion": {"discussion": {"id": "DISC_5", "title": variables["title"]}}}}
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.7.0 is live! (Control Plane)",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {"id": "C_180", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.8.0"}
+                            ],
+                        },
+                    }
+                }
+            }
+        }
+
+    skipped = post_discussion_announcement(
+        "novaspivack/eos", "v1.8.0", comment_body, "tok", request_fn=fake_req_existing_comment_stale_title
+    )
+    assert skipped is None
+    assert confirm_title_updates == [
+        {
+            "discussionId": "DISC_5",
+            "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
+        }
+    ]
+
+    # 3. Title already at v1.8.0 -> neither addDiscussionComment nor updateDiscussion fires
+    def fake_req_already_current(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        assert "addDiscussionComment" not in query
+        assert "updateDiscussion" not in query
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {"id": "C_180", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.8.0"}
+                            ],
+                        },
+                    }
+                }
+            }
+        }
+
+    assert (
+        post_discussion_announcement(
+            "novaspivack/eos", "v1.8.0", comment_body, "tok", request_fn=fake_req_already_current
+        )
+        is None
+    )
+
+
+def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() -> None:
+    ns = _load_release_module()
+    rewrite_relative_repo_links = ns["rewrite_relative_repo_links"]
+    build_discussion_comment = ns["build_discussion_comment"]
+    build_release_body = ns["build_release_body"]
+
+    sample_section = (
+        "- Read [Handbooks](docs/handbooks/README.md) and [FAQ](./docs/FAQ.md#install).\n"
+        "- Full history in [CHANGELOG](CHANGELOG.md#180--2026-12-09) and [Root](/README.md \"Top\").\n"
+        "- Image: ![Arch](docs/images/dashboard-overview.png)\n"
+        "- Preserved: [External](https://example.com/a), [Anchor](#top), "
+        "[Mail](mailto:hi@example.com), [Escape](../outside.md), `[Code](docs/skip.md)`.\n"
+        "```markdown\n"
+        "[Fenced](docs/do-not-rewrite.md)\n"
+        "```\n"
+    )
+
+    rewritten = rewrite_relative_repo_links(sample_section, "novaspivack/eos")
+    assert "[Handbooks](https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md)" in rewritten
+    assert "[FAQ](https://github.com/novaspivack/eos/blob/main/docs/FAQ.md#install)" in rewritten
+    assert "[CHANGELOG](https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09)" in rewritten
+    assert '[Root](https://github.com/novaspivack/eos/blob/main/README.md "Top")' in rewritten
+    assert "![Arch](https://raw.githubusercontent.com/novaspivack/eos/main/docs/images/dashboard-overview.png)" in rewritten
+    assert "[External](https://example.com/a)" in rewritten
+    assert "[Anchor](#top)" in rewritten
+    assert "[Mail](mailto:hi@example.com)" in rewritten
+    assert "[Escape](../outside.md)" in rewritten
+    assert "`[Code](docs/skip.md)`" in rewritten
+    assert "[Fenced](docs/do-not-rewrite.md)" in rewritten
+
+    comment = build_discussion_comment(
+        tag="v1.8.0",
+        repo="novaspivack/eos",
+        release_url="https://github.com/novaspivack/eos/releases/tag/v1.8.0",
+        heading_text="1.8.0 — 2026-12-09",
+        section_body=sample_section,
+    )
+    non_code_comment = comment.split("```markdown")[0].replace("`[Code](docs/skip.md)`", "")
+    assert "](docs/" not in non_code_comment
+    assert "](CHANGELOG.md" not in non_code_comment
+    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md" in comment
+    assert "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09" in comment
+
+    synthetic_changelog = f"# Changelog\n\n## 1.8.0 — 2026-12-09\n\n{sample_section}"
+    release_body = build_release_body(synthetic_changelog, "1.8.0", "novaspivack/eos")
+    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md" in release_body
+    assert "https://github.com/novaspivack/eos/blob/main/docs/FAQ.md#install" in release_body
+
