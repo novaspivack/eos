@@ -14,6 +14,7 @@ import fnmatch
 import hashlib
 import json
 import re
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -452,15 +453,17 @@ def canonical_card_execution_hash(card_fields: dict[str, Any], card_body: str) -
     """Compute SHA-256 over execution-relevant card fields and body (excluding priority/hold/history).
 
     Included fields: ``id``, ``title``, ``stage``, ``owns_paths`` (normalized sorted list),
-    ``spec``, ``decisions``, ``depends_on``, ``resources``, and ``strip_history_section(card_body).strip()``.
+    ``spec``, ``decisions``, ``depends_on``, ``resources``, ``wake_on`` (normalized excluding
+    ``snoozed_until``, included ONLY when non-empty), and ``strip_history_section(card_body).strip()``.
     Explicitly excludes ``priority``, ``hold``, ``hold_reason``, ``updated``, ``status``,
-    ``agent``, ``claim_epoch``, ``session_id``, ``session_tool``, ``created_by``, and ``## History``.
+    ``agent``, ``claim_epoch``, ``session_id``, ``session_tool``, ``created_by``,
+    ``wake_on.snoozed_until``, and ``## History``.
     """
     fields = card_fields if isinstance(card_fields, dict) else {}
     raw_resources = fields.get("resources")
     norm_resources = dict(raw_resources) if isinstance(raw_resources, dict) and raw_resources else {}
 
-    payload = {
+    payload: dict[str, Any] = {
         "id": str(fields.get("id") or "").strip(),
         "title": str(fields.get("title") or "").strip(),
         "stage": str(fields.get("stage") or "").strip(),
@@ -471,6 +474,15 @@ def canonical_card_execution_hash(card_fields: dict[str, Any], card_body: str) -
         "resources": norm_resources,
         "body": strip_history_section(card_body).strip(),
     }
+    raw_wake_on = fields.get("wake_on")
+    if raw_wake_on:
+        try:
+            import eos_triggers as _eos_triggers
+        except ImportError:  # pragma: no cover - package-relative fallback
+            from . import eos_triggers as _eos_triggers
+        norm_wake_on = _eos_triggers.normalize_wake_on_for_hash(raw_wake_on)
+        if norm_wake_on:
+            payload["wake_on"] = norm_wake_on
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -647,18 +659,285 @@ def record_card_approval(
     return record
 
 
+def _coerce_bool_opt(raw: Any, default: bool) -> bool:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        low = raw.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+    return bool(raw)
+
+
+def load_holdout_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Parse optional ``holdout:`` repo config (``paths: list[str]``, ``require_on_milestone: bool``)."""
+    defaults: dict[str, Any] = {"paths": [], "require_on_milestone": False}
+    if not isinstance(cfg, dict):
+        return defaults
+    raw = cfg.get("holdout")
+    if not isinstance(raw, dict):
+        return defaults
+    paths: list[str] = []
+    for item in _normalize_str_list(raw.get("paths"), as_paths=True):
+        if item.startswith("/") or ".." in PurePosixPath(item).parts or is_broad_wildcard_pattern(item):
+            continue
+        paths.append(item)
+    return {
+        "paths": paths,
+        "require_on_milestone": _coerce_bool_opt(raw.get("require_on_milestone"), False),
+    }
+
+
+def get_holdout_paths(cfg: dict[str, Any] | None) -> tuple[str, ...]:
+    """Return normalized protected holdout paths/globs from ``holdout.paths``."""
+    return tuple(load_holdout_config(cfg).get("paths") or ())
+
+
+def matches_holdout_path(
+    path_str: str,
+    holdout_paths: tuple[str, ...] | list[str] | None,
+    *,
+    case_insensitive: bool = False,
+) -> bool:
+    """Return True if ``path_str`` matches any configured read-only holdout path or glob."""
+    norm_p = _normalize_rel_path(path_str)
+    if not norm_p or not holdout_paths:
+        return False
+    for pat in holdout_paths:
+        norm_pat = _normalize_rel_path(str(pat or ""))
+        if not norm_pat or is_broad_wildcard_pattern(norm_pat):
+            continue
+        p_cmp = norm_p.lower() if case_insensitive else norm_p
+        pat_cmp = norm_pat.lower() if case_insensitive else norm_pat
+        if not any(ch in _GLOB_META_CHARS for ch in pat_cmp):
+            if p_cmp == pat_cmp or p_cmp.startswith(pat_cmp + "/"):
+                return True
+        if _matches_protected_pattern(norm_p, norm_pat, case_insensitive=case_insensitive):
+            return True
+    return False
+
+
+def find_modified_holdout_paths(
+    repo_root: Path | str,
+    holdout_paths: tuple[str, ...] | list[str] | None,
+    *,
+    base_ref: str | None = None,
+    case_insensitive: bool = False,
+) -> list[str]:
+    """Inspect git working tree and branch commits to detect any modification to ``holdout_paths``."""
+    if not holdout_paths:
+        return []
+    root = Path(repo_root).expanduser().resolve()
+    if not (root / ".git").exists():
+        # Check if inside a git worktree via rev-parse
+        try:
+            chk = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "--git-dir"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if chk.returncode != 0:
+                return []
+        except (OSError, subprocess.SubprocessError):
+            return []
+
+    changed: set[str] = set()
+    try:
+        st_proc = subprocess.run(
+            ["git", "-C", str(root), "-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if st_proc.returncode == 0 and st_proc.stdout:
+            tokens = st_proc.stdout.split(b"\x00")
+            i = 0
+            while i < len(tokens):
+                entry = tokens[i]
+                i += 1
+                if not entry or len(entry) < 4:
+                    continue
+                xy = entry[:2].decode("utf-8", errors="replace")
+                path_raw = entry[3:].decode("utf-8", errors="replace")
+                norm = _normalize_rel_path(path_raw)
+                if norm:
+                    changed.add(norm)
+                if "R" in xy or "C" in xy:
+                    if i < len(tokens) and tokens[i]:
+                        orig_raw = tokens[i].decode("utf-8", errors="replace")
+                        orig_norm = _normalize_rel_path(orig_raw)
+                        if orig_norm:
+                            changed.add(orig_norm)
+                    i += 1
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    # Also check committed changes on non-default branch against base_ref / main / master when available.
+    try:
+        head_proc = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        head_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
+        if head_sha:
+            ref_candidates: list[str] = []
+            if base_ref and str(base_ref).strip():
+                ref_candidates.append(str(base_ref).strip())
+            else:
+                ref_candidates.extend(["origin/main", "main", "origin/master", "master"])
+            for cand_ref in ref_candidates:
+                mb = subprocess.run(
+                    ["git", "-C", str(root), "merge-base", cand_ref, "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                if mb.returncode == 0 and mb.stdout.strip():
+                    mb_sha = mb.stdout.strip()
+                    if mb_sha != head_sha:
+                        dp = subprocess.run(
+                            ["git", "-C", str(root), "-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{mb_sha}..HEAD"],
+                            capture_output=True,
+                            timeout=10,
+                            check=False,
+                        )
+                        if dp.returncode == 0 and dp.stdout:
+                            for chunk in dp.stdout.split(b"\x00"):
+                                if chunk:
+                                    norm_c = _normalize_rel_path(chunk.decode("utf-8", errors="replace"))
+                                    if norm_c:
+                                        changed.add(norm_c)
+                    break
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    return sorted(
+        p for p in changed if matches_holdout_path(p, holdout_paths, case_insensitive=case_insensitive)
+    )
+
+
+class PersonaPermissionError(PermissionError):
+    """Raised when a read-only factory agent persona attempts to claim or edit code paths."""
+
+
+def is_doc_or_spec_path(rel_path: str) -> bool:
+    """Return True iff ``rel_path`` is strictly inside ``docs/``, ``specs/``, ``*.md``, or ``*.txt``."""
+    norm = _normalize_rel_path(rel_path)
+    if not norm or norm in (".", "..") or norm.startswith("/"):
+        return False
+    low = norm.lower()
+    if low == "docs" or low.startswith("docs/"):
+        return True
+    if low == "specs" or low.startswith("specs/"):
+        return True
+    if low.endswith(".md") or low.endswith(".txt"):
+        return True
+    return False
+
+
+def resolve_agent_persona(
+    agent_id: str | None,
+    config: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Match ``agent_id`` (exact name or ``<persona>-`` prefix) against ``config['personas']``."""
+    if not isinstance(config, dict):
+        return None
+    raw_personas = config.get("personas")
+    if not isinstance(raw_personas, dict) or not raw_personas:
+        return None
+    clean_agent = str(agent_id or "").strip().lower()
+    if not clean_agent:
+        return None
+
+    normalized_entries: list[tuple[str, str, dict[str, Any]]] = []
+    for raw_name, raw_spec in raw_personas.items():
+        if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(raw_spec, dict):
+            continue
+        pname = raw_name.strip()
+        normalized_entries.append((pname.lower(), pname, raw_spec))
+
+    for p_low, pname, pspec in normalized_entries:
+        if clean_agent == p_low:
+            return {
+                "name": pname,
+                "role": str(pspec.get("role") or pname).strip().lower(),
+                "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
+            }
+
+    prefix_matches = [
+        (len(p_low), pname, pspec)
+        for p_low, pname, pspec in normalized_entries
+        if clean_agent.startswith(p_low + "-")
+    ]
+    if prefix_matches:
+        prefix_matches.sort(key=lambda item: (-item[0], item[1]))
+        _plen, pname, pspec = prefix_matches[0]
+        return {
+            "name": pname,
+            "role": str(pspec.get("role") or pname).strip().lower(),
+            "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
+        }
+    return None
+
+
+def check_persona_claim_permission(
+    agent_id: str | None,
+    owns_paths: list[str] | tuple[str, ...] | None,
+    config: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Check whether ``agent_id`` may claim ``owns_paths`` under configured ``personas:``."""
+    persona = resolve_agent_persona(agent_id, config)
+    norm_owns = _normalize_str_list(owns_paths, as_paths=True)
+    code_paths = [p for p in norm_owns if not is_doc_or_spec_path(p)]
+    if persona is not None and not persona["can_edit_code"] and code_paths:
+        return {
+            "allowed": False,
+            "persona": persona,
+            "code_paths": code_paths,
+            "reason": (
+                f"Agent {agent_id!r} matches read-only persona {persona['name']!r} "
+                f"(role={persona['role']}, can_edit_code=false) and cannot claim or edit code paths: "
+                f"{', '.join(code_paths)}"
+            ),
+        }
+    return {
+        "allowed": True,
+        "persona": persona,
+        "code_paths": code_paths,
+        "reason": "",
+    }
+
+
 __all__ = [
     "ConsentRequiredError",
     "DEFAULT_PROTECTED_PATHS",
+    "PersonaPermissionError",
     "TRUST_TIERS",
     "approvals_path",
     "canonical_card_execution_hash",
+    "check_persona_claim_permission",
     "compute_trust_tier",
     "fence_untrusted",
+    "find_modified_holdout_paths",
+    "get_holdout_paths",
     "is_broad_wildcard_pattern",
     "is_card_approved",
+    "is_doc_or_spec_path",
+    "load_holdout_config",
     "load_local_approvals",
+    "matches_holdout_path",
     "record_card_approval",
+    "resolve_agent_persona",
     "sanitize_untrusted_text",
     "scan_suspicious_content",
     "strip_history_section",

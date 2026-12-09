@@ -113,6 +113,12 @@ _VERIFY_RECEIPT_KV_RE: dict[str, re.Pattern[str]] = {
     "exit_code": re.compile(r"^Exit Code:\s*(-?\d+)$", re.MULTILINE),
     "finished": re.compile(r"^Finished \(UTC\):\s*(.+)$", re.MULTILINE),
     "duration_s": re.compile(r"^Duration \(s\):\s*([0-9]+(?:\.[0-9]+)?)$", re.MULTILINE),
+    "duration_raw": re.compile(r"^Duration \(s\):\s*(.+)$", re.MULTILINE),
+    "receipt_schema": re.compile(r"^Receipt Schema:\s*(.+)$", re.MULTILINE),
+    "claim_epoch": re.compile(r"^Claim Epoch:\s*(-?\d+)$", re.MULTILINE),
+    "command_argv_json": re.compile(r"^Command Argv JSON:\s*(.+)$", re.MULTILINE),
+    "parsed_test_summary": re.compile(r"^Parsed Test Summary:\s*(.+)$", re.MULTILINE),
+    "holdout_gate": re.compile(r"^Holdout Gate:\s*(.+)$", re.MULTILINE),
 }
 
 _WALK_SKIP_DIRS: frozenset[str] = frozenset({
@@ -752,7 +758,7 @@ def parse_verify_receipt(
     expected_epic_name: str | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Parse an EOS verification receipt log and verify card/epic binding, PASS/0, and SHA-256."""
+    """Parse an EOS verification receipt log (v1 or v2) and verify binding, PASS/0, and SHA-256."""
     if not receipt_path.is_file():
         return None
     try:
@@ -766,22 +772,62 @@ def parse_verify_receipt(
     if not is_receipt:
         return None
 
-    card_m = _VERIFY_RECEIPT_KV_RE["card"].search(text)
-    epic_m = _VERIFY_RECEIPT_KV_RE["epic"].search(text)
-    agent_m = _VERIFY_RECEIPT_KV_RE["agent"].search(text)
-    head_m = _VERIFY_RECEIPT_KV_RE["git_head"].search(text)
-    owned_sha_m = _VERIFY_RECEIPT_KV_RE["owned_files_sha256"].search(text)
-    cmd_m = _VERIFY_RECEIPT_KV_RE["command"].search(text)
-    status_m = _VERIFY_RECEIPT_KV_RE["status"].search(text)
-    exit_m = _VERIFY_RECEIPT_KV_RE["exit_code"].search(text)
-    fin_m = _VERIFY_RECEIPT_KV_RE["finished"].search(text)
-    dur_m = _VERIFY_RECEIPT_KV_RE["duration_s"].search(text)
+    # Parse headers strictly before the STDOUT boundary so command output cannot spoof header fields.
+    header_text = text.split("\n--- STDOUT ---\n", 1)[0]
+
+    card_m = _VERIFY_RECEIPT_KV_RE["card"].search(header_text)
+    epic_m = _VERIFY_RECEIPT_KV_RE["epic"].search(header_text)
+    agent_m = _VERIFY_RECEIPT_KV_RE["agent"].search(header_text)
+    head_m = _VERIFY_RECEIPT_KV_RE["git_head"].search(header_text)
+    owned_sha_m = _VERIFY_RECEIPT_KV_RE["owned_files_sha256"].search(header_text)
+    cmd_m = _VERIFY_RECEIPT_KV_RE["command"].search(header_text)
+    status_m = _VERIFY_RECEIPT_KV_RE["status"].search(header_text)
+    exit_m = _VERIFY_RECEIPT_KV_RE["exit_code"].search(header_text)
+    fin_m = _VERIFY_RECEIPT_KV_RE["finished"].search(header_text)
+    dur_m = _VERIFY_RECEIPT_KV_RE["duration_s"].search(header_text)
+    dur_raw_m = _VERIFY_RECEIPT_KV_RE["duration_raw"].search(header_text)
+    schema_m = _VERIFY_RECEIPT_KV_RE["receipt_schema"].search(header_text)
+    epoch_m = _VERIFY_RECEIPT_KV_RE["claim_epoch"].search(header_text)
+    argv_m = _VERIFY_RECEIPT_KV_RE["command_argv_json"].search(header_text)
+    summary_m = _VERIFY_RECEIPT_KV_RE["parsed_test_summary"].search(header_text)
+    holdout_m = _VERIFY_RECEIPT_KV_RE["holdout_gate"].search(header_text)
 
     parsed_card = card_m.group(1).strip() if card_m else None
     parsed_epic = epic_m.group(1).strip() if epic_m else None
     status = status_m.group(1).strip().upper() if status_m else "UNKNOWN"
     exit_code = int(exit_m.group(1)) if exit_m else None
-    duration_s = float(dur_m.group(1)) if dur_m else None
+
+    import math
+
+    duration_s: float | None = None
+    duration_invalid = False
+    if dur_m:
+        cand_dur = float(dur_m.group(1))
+        if math.isfinite(cand_dur) and cand_dur >= 0.0:
+            duration_s = cand_dur
+        else:
+            duration_invalid = True
+    elif dur_raw_m:
+        duration_invalid = True
+
+    receipt_schema = schema_m.group(1).strip().lower() if schema_m else "v1"
+    claim_epoch = int(epoch_m.group(1)) if epoch_m else None
+
+    command_argv: list[str] | None = None
+    if argv_m:
+        try:
+            loaded_argv = json.loads(argv_m.group(1).strip())
+            if isinstance(loaded_argv, list) and all(isinstance(x, str) for x in loaded_argv):
+                command_argv = list(loaded_argv)
+        except (ValueError, TypeError):
+            command_argv = None
+
+    parsed_test_summary = (
+        sanitize_public_text(summary_m.group(1).strip(), repo_root=repo_root)
+        if summary_m
+        else None
+    )
+    holdout_gate = holdout_m.group(1).strip().upper() if holdout_m else None
 
     epic_mod = _epic_mod()
     actual_hash: str | None = None
@@ -803,22 +849,36 @@ def parse_verify_receipt(
     )
     status_pass = status == "PASS"
     exit_code_zero = exit_code == 0
+    holdout_ok = holdout_gate != "FAIL"
 
     binding_ok = (card_matches is not False) and (epic_matches is not False)
-    valid = bool(status_pass and exit_code_zero and hash_matches and binding_ok)
+    valid = bool(
+        status_pass
+        and exit_code_zero
+        and hash_matches
+        and binding_ok
+        and holdout_ok
+        and not duration_invalid
+    )
 
     return {
         "ref": raw_ref,
+        "receipt_schema": receipt_schema,
         "card_id": parsed_card,
         "epic_name": parsed_epic,
         "card_matches": card_matches,
         "epic_matches": epic_matches,
         "agent": agent_m.group(1).strip() if agent_m else None,
+        "claim_epoch": claim_epoch,
         "status": status,
         "exit_code": exit_code,
         "command": sanitize_public_text(cmd_m.group(1).strip(), repo_root=repo_root) if cmd_m else None,
+        "command_argv": command_argv,
+        "parsed_test_summary": parsed_test_summary,
+        "holdout_gate": holdout_gate,
         "finished_utc": fin_m.group(1).strip() if fin_m else None,
         "duration_s": duration_s,
+        "duration_invalid": duration_invalid,
         "git_head": head_m.group(1).strip() if head_m else None,
         "owned_files_sha256": owned_sha_m.group(1).strip() if owned_sha_m else None,
         "sha256": actual_hash,
@@ -1562,6 +1622,12 @@ def render_proof_packet_markdown(
                     f"- **Signed Commits:** FAIL ({sanitize_public_text(signed_info.get('summary') or 'verification failed')})"
                 )
 
+    if result.get("persona_violation"):
+        p_viols = list(result.get("persona_violations") or [])
+        lines.append(
+            f"- **Persona Gate:** FAIL ({len(p_viols)} read-only persona code violation(s))"
+        )
+
     if eff.get("usage_included") and isinstance(eff.get("usage_24h"), dict):
         u24 = eff["usage_24h"]
         lines.append(
@@ -1733,6 +1799,8 @@ def run_pr_proof_check(
     cfg = eos_config.load_repo_config(repo_root=eff_root)
     proof_cfg = load_pr_proof_config(cfg, repo_root=eff_root)
     protected_paths = eos_config.get_protected_paths(cfg)
+    holdout_paths = eos_security.get_holdout_paths(cfg)
+    effective_protected_paths = tuple(dict.fromkeys([*protected_paths, *holdout_paths]))
     sk_cfg = eos_config.load_skeptic_config(cfg)
     try:
         pol = _orchestrator_mod().effective_policy(eff_root, project_cfg=cfg)
@@ -1868,10 +1936,21 @@ def run_pr_proof_check(
     blast_radius = classify_blast_radius(
         resolved_diff,
         combined_owns,
-        protected_paths=protected_paths,
+        protected_paths=effective_protected_paths,
         allowed_unowned_globs=linked_meta_allowed,
         case_insensitive=case_insensitive,
     )
+    holdout_modified_paths: list[str] = []
+    if holdout_paths:
+        for p in resolved_diff:
+            if eos_security.matches_holdout_path(p, holdout_paths, case_insensitive=case_insensitive):
+                holdout_modified_paths.append(p)
+                if p in blast_radius["in_scope"]:
+                    blast_radius["in_scope"].remove(p)
+                if p not in blast_radius["protected_escapes"]:
+                    blast_radius["protected_escapes"].append(p)
+                blast_radius["protected_outside_owns"] = True
+    blast_radius["holdout_modified"] = holdout_modified_paths
     protected_outside_owns = bool(blast_radius["protected_outside_owns"])
     non_protected_creep = bool(blast_radius["non_protected_creep"])
 
@@ -1908,6 +1987,11 @@ def run_pr_proof_check(
     if not linked and not missing_explicit:
         remediation.append("Link an EOS card ID (e.g. `S1-01`) in the PR title, body, or branch name.")
 
+    if holdout_modified_paths:
+        remediation.append(
+            "Holdout scenario path(s) are read-only for coding workers: "
+            + ", ".join(f"`{p}`" for p in holdout_modified_paths[:10])
+        )
     if protected_outside_owns:
         remediation.append(
             "Protected path(s) modified outside card `owns_paths`: "
@@ -1922,6 +2006,25 @@ def run_pr_proof_check(
     cm_pairs: list[dict[str, Any]] = []
     epics_seen: list[str] = []
     private_epic_names: set[str] = set()
+    persona_violations: list[dict[str, Any]] = []
+    # Code paths in resolved_diff not covered by any coding-capable linked card's owns_paths
+    coder_owned_patterns: list[str] = []
+    for _ep_c, _c_c in linked:
+        _c_agents = [
+            a for a in (_c_c.opt("completed_by"), _c_c.opt("agent"), *epic_mod.agent_ids_in_history(_c_c)) if a
+        ]
+        _has_ro = any(
+            (eos_security.resolve_agent_persona(a, cfg) or {}).get("can_edit_code", True) is False
+            for a in _c_agents
+        )
+        if not _has_ro:
+            coder_owned_patterns.extend(eos_board.normalize_owned_paths(_c_c.lst("owns_paths")))
+    diff_non_meta_paths = [
+        p
+        for p in resolved_diff
+        if not _matches_any_pattern(p, linked_meta_allowed, case_insensitive=case_insensitive)
+        and not _matches_any_pattern(p, coder_owned_patterns, case_insensitive=case_insensitive)
+    ]
 
     for ep, card in linked:
         is_ep_priv = _is_epic_private(eff_root, ep)
@@ -2109,6 +2212,34 @@ def run_pr_proof_check(
 
         total_retry_loops += _count_history_retries(card, epic_mod)
 
+        card_workers: list[str] = []
+        for cand_agent in (
+            card.opt("completed_by"),
+            card.opt("agent"),
+            *epic_mod.agent_ids_in_history(card),
+        ):
+            clean_w = str(cand_agent or "").strip()
+            if clean_w and clean_w not in card_workers:
+                card_workers.append(clean_w)
+        card_persona_msgs: list[str] = []
+        card_owns_norm = eos_board.normalize_owned_paths(card.lst("owns_paths"))
+        paths_for_persona = list(dict.fromkeys([*card_owns_norm, *diff_non_meta_paths]))
+        for w_agent in card_workers:
+            p_chk = eos_security.check_persona_claim_permission(w_agent, paths_for_persona, cfg)
+            if not p_chk["allowed"]:
+                card_persona_msgs.append(p_chk["reason"])
+                persona_violations.append({
+                    "card_id": card.id,
+                    "agent": "[redacted]" if is_priv else w_agent,
+                    "persona": (p_chk.get("persona") or {}).get("name"),
+                    "code_paths": [] if is_priv else list(p_chk.get("code_paths") or []),
+                    "reason": "[redacted]" if is_priv else p_chk["reason"],
+                })
+        if card_persona_msgs:
+            remediation.append(
+                f"Persona violation on `{card.id}`: read-only persona (`can_edit_code: false`) cannot complete/edit code paths."
+            )
+
         card_rows.append({
             "epic": ep_label,
             "id": card.id,
@@ -2129,6 +2260,8 @@ def run_pr_proof_check(
             "head_drifted": card_head_drifted,
             "drifted_files": [] if is_priv else card_drifted_files,
             "receipt_mutated_in_pr": mutated_in_pr,
+            "persona_violation": bool(card_persona_msgs),
+            "persona_violations": [] if is_priv else card_persona_msgs,
             "cross_model": safe_cm_info,
         })
 
@@ -2167,18 +2300,29 @@ def run_pr_proof_check(
                 f"Sign all PR commits with a trusted GPG/SSH key ({signed_commits.get('summary') or 'signed commit check failed'})."
             )
 
-    passed = (verdict in PASSING_VERDICTS) and not diff_unavailable and not signed_commits_failed
-    overall_status = "fail_unsigned_commits" if signed_commits_failed else verdict
+    persona_violation_detected = bool(persona_violations)
+    passed = (
+        (verdict in PASSING_VERDICTS)
+        and not diff_unavailable
+        and not signed_commits_failed
+        and not persona_violation_detected
+    )
+    overall_status = (
+        "fail_unsigned_commits"
+        if signed_commits_failed
+        else ("fail_persona_violation" if persona_violation_detected else verdict)
+    )
     unlinked_docs_opt_out = (
         verdict == "fail_no_linked_cards"
         and eff_allow_unlinked
         and not strict
         and not diff_unavailable
         and not signed_commits_failed
+        and not persona_violation_detected
         and not protected_outside_owns
         and _all_docs_only(resolved_diff)
     )
-    if diff_unavailable or signed_commits_failed:
+    if diff_unavailable or signed_commits_failed or persona_violation_detected:
         exit_code = 1
     elif strict:
         exit_code = 0 if passed else 1
@@ -2228,6 +2372,8 @@ def run_pr_proof_check(
         "allow_unlinked_prs": eff_allow_unlinked,
         "require_signed_commits": eff_require_signed,
         "signed_commits": signed_commits,
+        "persona_violation": persona_violation_detected,
+        "persona_violations": persona_violations,
         "epic": epics_seen[0] if len(epics_seen) == 1 else (", ".join(epics_seen) if epics_seen else None),
         "epics": epics_seen,
         "diff_unavailable": diff_unavailable,
