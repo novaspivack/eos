@@ -38,10 +38,12 @@ import json
 import math
 import os
 import re
+import shlex
 import signal
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -75,6 +77,14 @@ except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallba
         from . import eos_security  # type: ignore[no-redef]
     except ImportError:  # pragma: no cover - pure-stdlib fallback when PyYAML is absent
         eos_security = None  # type: ignore[assignment]
+
+try:
+    import eos_privacy  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallback
+    try:
+        from . import eos_privacy  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover - pure-stdlib fallback when PyYAML is absent
+        eos_privacy = None  # type: ignore[assignment]
 
 
 # ---------------------------------------------------------------------------
@@ -242,8 +252,43 @@ _FORBIDDEN_PATCH_KEYS: frozenset[str] = frozenset(
         "hard_cap_breached",
         "budget_action",
         "allow_spi_plugins",
+        "command",
+        "capability",
+        "target_paths",
     }
 )
+
+FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = frozenset(
+    {
+        "--no-verify",
+        "--dangerously-skip-permissions",
+        "--accept-remote-card",
+        "--opt-out-sandbox",
+        "--allow-unsandboxed",
+        "--ack-host-risk",
+        "--allow-unverified-repo",
+        "--disable-layer1-bookends",
+        "--bypass-verify",
+        "--no-gpg-sign",
+    }
+)
+
+_FORBIDDEN_EXECUTABLES: frozenset[str] = frozenset({"sudo", "su", "doas"})
+_FORBIDDEN_SHELL_WRAPPERS: frozenset[str] = frozenset(
+    {"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "cmd.exe", "powershell", "pwsh"}
+)
+_GIT_PUSH_RE = re.compile(
+    r"(?:/[^\s/]+/)*\bgit(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree)(?:=|\s+)\S+|-[A-Za-z0-9]+))*\s+push\b",
+    re.IGNORECASE,
+)
+_PUSH_FORCE_RE = re.compile(r"\bpush\b[^\n]*(?:--force(?:-with-lease)?\b|-f\b)", re.IGNORECASE)
+_RM_RF_RE = re.compile(
+    r"(?:/[^\s/]+/)*\brm\s+(?:-[A-Za-z]*r[A-Za-z]*f[A-Za-z]*|-[A-Za-z]*f[A-Za-z]*r[A-Za-z]*|"
+    r"-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b",
+    re.IGNORECASE,
+)
+_RESET_HARD_RE = re.compile(r"\breset\s+--hard\b", re.IGNORECASE)
+_BRANCH_DELETE_RE = re.compile(r"\bbranch\s+-D\b")
 
 BUILTIN_CAPABILITY_PROFILES: dict[str, dict[str, Any]] = {
     "basic": {
@@ -299,19 +344,156 @@ def _utc_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _has_control_chars(value: str) -> bool:
+def _has_control_chars(value: str, *, allow_whitespace_controls: bool = False) -> bool:
     for ch in value:
         code = ord(ch)
+        if allow_whitespace_controls and ch in ("\n", "\t"):
+            continue
         if code < 32 or (0x7F <= code <= 0x9F):
             return True
     return False
 
 
-def _global_eos_dir() -> Path:
+def _raw_global_eos_dir() -> Path:
     env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
     if env_home:
-        return Path(env_home).expanduser().resolve()
-    return (Path.home() / ".eos").resolve()
+        return Path(env_home).expanduser()
+    return Path.home() / ".eos"
+
+
+def _ensure_safe_global_eos_dir(*, create: bool = False) -> Path:
+    raw = _raw_global_eos_dir()
+    if os.path.islink(str(raw)) or raw.is_symlink():
+        raise AutopilotPolicyError(f"Refusing symlinked global EOS directory: {raw}")
+    if raw.exists():
+        if not raw.is_dir():
+            raise AutopilotPolicyError(f"Global EOS path is not a directory: {raw}")
+    elif create:
+        raw.mkdir(parents=True, exist_ok=True)
+    return raw.resolve() if raw.exists() else raw
+
+
+def _global_eos_dir() -> Path:
+    return _ensure_safe_global_eos_dir(create=False)
+
+
+def _assert_no_symlinked_eos_ancestors(raw_path: Path, *, boundary_root: Path | None = None, label: str = "path") -> None:
+    """Reject symlinks on ``raw_path`` and any EOS-managed or bounded ancestors before ``.resolve()``."""
+    cur = raw_path
+    eos_names = {".eos", ".eos-local", ".eos-board", "autopilot_profiles"}
+    for _ in range(32):
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise AutopilotPolicyError(f"Refusing symlinked {label} path: {cur}")
+        except OSError as exc:
+            raise AutopilotPolicyError(f"Failed to stat {label} path {cur}: {exc}") from exc
+        if boundary_root is not None and cur == boundary_root:
+            break
+        parent = cur.parent
+        if parent == cur:
+            break
+        # Stop walking upwards once we leave EOS-managed path segments unless bounded by repo_root.
+        if boundary_root is None and cur != raw_path and cur.name not in eos_names and parent.name not in eos_names:
+            break
+        cur = parent
+
+
+def validate_command_argv_safety(
+    argv: Sequence[str],
+    *,
+    prompt_arg_indices: Sequence[int] = (),
+) -> tuple[bool, tuple[str, ...], str]:
+    """Validate structured command argv against privilege escalation, human-only flags, and destructive ops."""
+    if not isinstance(argv, (list, tuple)) or isinstance(argv, (str, bytes)) or not argv:
+        return False, (), "Runner argv must be a non-empty list or tuple of strings"
+
+    prompt_indices = {int(i) for i in (prompt_arg_indices or ()) if not isinstance(i, bool) and int(i) > 0}
+    parts: list[str] = []
+    for idx, raw_tok in enumerate(argv):
+        if not isinstance(raw_tok, str):
+            return False, (), f"Runner argv[{idx}] must be a string"
+        allow_ws = idx in prompt_indices
+        if "\x00" in raw_tok or _has_control_chars(raw_tok, allow_whitespace_controls=allow_ws):
+            return False, (), f"Runner argv[{idx}] contains forbidden control characters"
+        if not raw_tok:
+            return False, (), f"Runner argv[{idx}] must not be empty"
+        parts.append(raw_tok)
+
+    exe_name = Path(parts[0]).name.lower()
+    exe_base = exe_name[:-4] if exe_name.endswith(".exe") else exe_name
+    if exe_name in _FORBIDDEN_EXECUTABLES or exe_base in _FORBIDDEN_EXECUTABLES:
+        return False, (), f"Forbidden privilege-escalation executable {parts[0]!r}"
+    if exe_name in _FORBIDDEN_SHELL_WRAPPERS or exe_base in _FORBIDDEN_SHELL_WRAPPERS:
+        return False, (), f"Forbidden shell wrapper executable {parts[0]!r}"
+
+    non_prompt_parts: list[str] = []
+    non_prompt_low: list[str] = []
+    for idx, tok in enumerate(parts):
+        low = tok.lower()
+        if idx in prompt_indices:
+            if low.strip() in FORBIDDEN_HUMAN_ONLY_FLAGS:
+                return False, (), f"Forbidden human-only escape flag in runner argv: {tok!r}"
+            continue
+        non_prompt_parts.append(tok)
+        non_prompt_low.append(low)
+        if low in FORBIDDEN_HUMAN_ONLY_FLAGS or any(low.startswith(f + "=") for f in FORBIDDEN_HUMAN_ONLY_FLAGS):
+            return False, (), f"Forbidden human-only escape flag in runner argv: {tok!r}"
+        if _GIT_PUSH_RE.search(tok):
+            return False, (), "Forbidden autonomous `git push` in runner argv"
+        if _PUSH_FORCE_RE.search(tok):
+            return False, (), "Forbidden `push --force` in runner argv"
+        if _RM_RF_RE.search(tok):
+            return False, (), "Forbidden `rm -rf` in runner argv"
+        if _RESET_HARD_RE.search(tok):
+            return False, (), "Forbidden `reset --hard` in runner argv"
+        if _BRANCH_DELETE_RE.search(tok):
+            return False, (), "Forbidden `branch -D` in runner argv"
+        for flag in FORBIDDEN_HUMAN_ONLY_FLAGS:
+            if flag in low:
+                return False, (), f"Forbidden flag {flag!r} embedded in runner argv"
+
+    # Multi-token structural checks across non-prompt argv elements (handles full paths & option flags)
+    for i, low in enumerate(non_prompt_low):
+        tok_base = Path(low).name
+        if tok_base in ("git", "git.exe"):
+            tail = non_prompt_low[i + 1 :]
+            raw_tail = non_prompt_parts[i + 1 :]
+            if "push" in tail:
+                return False, (), "Forbidden autonomous `git push` in runner argv"
+            if "reset" in tail and "--hard" in tail:
+                return False, (), "Forbidden autonomous `git reset --hard` in runner argv"
+            if "branch" in tail and (
+                "-D" in raw_tail
+                or any(t.startswith("-") and not t.startswith("--") and "D" in t[1:] for t in raw_tail)
+                or ("--delete" in tail and ("-f" in tail or "--force" in tail))
+            ):
+                return False, (), "Forbidden autonomous `git branch -D` in runner argv"
+            if (
+                "-n" in tail
+                or "--no-verify" in tail
+                or any(
+                    t.startswith("-") and not t.startswith("--") and "n" in t[1:]
+                    for t in tail
+                    if any(sub in tail for sub in ("commit", "merge", "cherry-pick", "revert", "am"))
+                )
+            ):
+                return False, (), "Forbidden `git` with `-n` / `--no-verify` in runner argv"
+
+        if tok_base in ("rm", "rm.exe"):
+            rm_flags = [t for t in non_prompt_low[i + 1 :] if t.startswith("-")]
+            has_r = any(t == "--recursive" or (not t.startswith("--") and "r" in t[1:]) for t in rm_flags)
+            has_f = any(t == "--force" or (not t.startswith("--") and "f" in t[1:]) for t in rm_flags)
+            if has_r and has_f:
+                return False, (), "Forbidden `rm -rf` in runner argv"
+
+    if "push" in non_prompt_low and (
+        "--force" in non_prompt_low or "--force-with-lease" in non_prompt_low or "-f" in non_prompt_low
+    ):
+        return False, (), "Forbidden `push --force` in runner argv"
+    if "reset" in non_prompt_low and "--hard" in non_prompt_low:
+        return False, (), "Forbidden `reset --hard` in runner argv"
+
+    return True, tuple(parts), ""
 
 
 def _safe_yaml_load(raw_text: str, *, source_label: str = "yaml") -> Any:
@@ -504,9 +686,9 @@ def _fence_untrusted_text(
 
 
 def _default_protected_paths() -> tuple[str, ...]:
-    if eos_security is not None:
-        return eos_security.DEFAULT_PROTECTED_PATHS
-    return _FALLBACK_PROTECTED_PATHS
+    base = eos_security.DEFAULT_PROTECTED_PATHS if eos_security is not None else _FALLBACK_PROTECTED_PATHS
+    extra = ("master_policy.yaml", "**/master_policy.yaml")
+    return tuple(base) + tuple(p for p in extra if p not in base)
 
 
 def _matches_pattern_fallback(path_str: str, pattern: str) -> bool:
@@ -776,11 +958,17 @@ def validate_profile_name(name: str) -> str:
 
 
 def profile_search_dirs(repo_root: Path | str | None = None) -> tuple[Path | None, Path]:
-    """Return ``(repo_local_profiles_dir, global_profiles_dir)``."""
-    global_dir = _global_eos_dir() / "autopilot_profiles"
+    """Return ``(repo_local_profiles_dir, global_profiles_dir)`` without dereferencing symlinks."""
+    raw_global = _raw_global_eos_dir() / "autopilot_profiles"
+    if not (os.path.islink(str(_raw_global_eos_dir())) or _raw_global_eos_dir().is_symlink()) and _raw_global_eos_dir().exists():
+        global_dir = _raw_global_eos_dir().resolve() / "autopilot_profiles"
+    else:
+        global_dir = raw_global
     repo_dir: Path | None = None
     if repo_root is not None:
-        repo_dir = Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_profiles"
+        raw_root = Path(repo_root).expanduser()
+        res_root = raw_root.resolve()
+        repo_dir = res_root / ".eos-local" / "autopilot_profiles"
     return repo_dir, global_dir
 
 
@@ -844,6 +1032,7 @@ def _effective_master_policy_dict(
             raw_target = Path(env_mp).expanduser()
         else:
             raw_target = _global_eos_dir() / "master_policy.yaml"
+    _assert_no_symlinked_eos_ancestors(raw_target, label="master_policy.yaml")
     if os.path.islink(str(raw_target)) or raw_target.is_symlink():
         raise AutopilotPolicyError(f"Refusing symlinked master_policy.yaml: {raw_target}")
     if not raw_target.exists():
@@ -942,26 +1131,41 @@ def clamp_capability_profile(
         if mp_ap.get("enabled") is False:
             enabled = False
             notes.append("master_policy_disabled_autopilot")
+        mp_deny_raw = next(
+            (
+                mp_ap[k]
+                for k in ("deny", "denied_capabilities", "deny_capabilities")
+                if k in mp_ap and mp_ap[k] is not None
+            ),
+            None,
+        )
         mp_deny = _normalize_cap_set(
-            mp_ap.get("deny")
-            or mp_ap.get("denied_capabilities")
-            or mp_ap.get("deny_capabilities"),
+            mp_deny_raw,
             field_name="master_policy.deny",
         )
         if mp_deny:
             deny |= mp_deny
             allow -= mp_deny
             notes.append(f"master_policy_denied:{','.join(sorted(mp_deny))}")
-        mp_allow = _normalize_cap_set(
-            mp_ap.get("allow")
-            or mp_ap.get("allowed_capabilities")
-            or mp_ap.get("allow_capabilities"),
-            field_name="master_policy.allow",
+        has_mp_allow = any(
+            k in mp_ap and mp_ap.get(k) is not None
+            for k in ("allow", "allowed_capabilities", "allow_capabilities")
         )
-        if mp_allow:
+        if has_mp_allow:
+            mp_allow_raw = next(
+                mp_ap[k]
+                for k in ("allow", "allowed_capabilities", "allow_capabilities")
+                if k in mp_ap and mp_ap[k] is not None
+            )
+            mp_allow = _normalize_cap_set(
+                mp_allow_raw,
+                field_name="master_policy.allow",
+            )
             dropped = sorted(allow - mp_allow)
             if dropped:
                 notes.append(f"master_policy_allowlist_clamped:{','.join(dropped)}")
+            if not mp_allow:
+                notes.append("master_policy_allowlist_empty")
             allow &= mp_allow
         if "max_workers" in mp_ap and mp_ap["max_workers"] is not None:
             try:
@@ -1036,10 +1240,12 @@ def save_capability_profile(
 ) -> Path:
     """Safely write a custom capability profile YAML/JSON file with mode ``0o600``."""
     clean_name = validate_profile_name(name)
-    base_dir = Path(profiles_dir).expanduser().resolve()
-    if os.path.islink(str(base_dir)) or base_dir.is_symlink():
-        raise AutopilotPolicyError(f"Refusing symlinked profiles directory: {base_dir}")
-    base_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir = Path(profiles_dir).expanduser()
+    _assert_no_symlinked_eos_ancestors(raw_dir, label="profiles directory")
+    if os.path.islink(str(raw_dir)) or raw_dir.is_symlink():
+        raise AutopilotPolicyError(f"Refusing symlinked profiles directory: {raw_dir}")
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    base_dir = raw_dir.resolve()
     target = base_dir / f"{clean_name}.yaml"
     _assert_safe_boundary_file(target, boundary_root=base_dir, label=f"profile {clean_name}")
     payload = dict(profile_data)
@@ -1061,18 +1267,29 @@ def load_capability_profile(
 ) -> CapabilityProfile:
     """Load and monotonically clamp a builtin or local Autopilot capability profile."""
     clean_name = validate_profile_name(name)
-    repo_dir, global_dir = profile_search_dirs(repo_root)
+    res_repo_root: Path | None = None
+    if repo_root is not None:
+        raw_root = Path(repo_root).expanduser()
+        _assert_no_symlinked_eos_ancestors(raw_root / ".eos-local", boundary_root=raw_root, label=".eos-local")
+        res_repo_root = raw_root.resolve()
+        try:
+            _ensure_safe_eos_local_dir(res_repo_root, create=False)
+        except AutopilotLedgerError as exc:
+            raise AutopilotPolicyError(str(exc)) from exc
+    _ensure_safe_global_eos_dir(create=False)
+    repo_dir, global_dir = profile_search_dirs(res_repo_root)
 
     base_profile: CapabilityProfile | None = None
-    candidates: list[tuple[str, Path]] = []
-    if repo_dir is not None:
-        candidates.append(("repo_local", repo_dir))
-    candidates.append(("global", global_dir))
+    candidates: list[tuple[str, Path, Path | None]] = []
+    if repo_dir is not None and res_repo_root is not None:
+        candidates.append(("repo_local", repo_dir, res_repo_root))
+    candidates.append(("global", global_dir, _raw_global_eos_dir()))
 
-    for source_label, parent_dir in candidates:
-        cand = parent_dir / f"{clean_name}.yaml"
+    for source_label, parent_dir, anchor_root in candidates:
+        _assert_no_symlinked_eos_ancestors(parent_dir, boundary_root=anchor_root, label="autopilot_profiles")
         if os.path.islink(str(parent_dir)) or parent_dir.is_symlink():
             raise AutopilotPolicyError(f"Refusing symlinked autopilot_profiles directory: {parent_dir}")
+        cand = parent_dir / f"{clean_name}.yaml"
         if not cand.exists() and not cand.is_symlink():
             continue
         _assert_safe_boundary_file(
@@ -1182,18 +1399,36 @@ def check_capability(
     if mp_ap:
         if mp_ap.get("enabled") is False:
             mp_allows = False
+        mp_deny_raw = next(
+            (
+                mp_ap[k]
+                for k in ("deny", "denied_capabilities", "deny_capabilities")
+                if k in mp_ap and mp_ap[k] is not None
+            ),
+            None,
+        )
         mp_deny = _normalize_cap_set(
-            mp_ap.get("deny") or mp_ap.get("denied_capabilities") or mp_ap.get("deny_capabilities"),
+            mp_deny_raw,
             field_name="master_policy.deny",
         )
         if cap in mp_deny:
             mp_allows = False
-        mp_allow = _normalize_cap_set(
-            mp_ap.get("allow") or mp_ap.get("allowed_capabilities") or mp_ap.get("allow_capabilities"),
-            field_name="master_policy.allow",
+        has_mp_allow = any(
+            k in mp_ap and mp_ap.get(k) is not None
+            for k in ("allow", "allowed_capabilities", "allow_capabilities")
         )
-        if mp_allow and cap not in mp_allow:
-            mp_allows = False
+        if has_mp_allow:
+            mp_allow_raw = next(
+                mp_ap[k]
+                for k in ("allow", "allowed_capabilities", "allow_capabilities")
+                if k in mp_ap and mp_ap[k] is not None
+            )
+            mp_allow = _normalize_cap_set(
+                mp_allow_raw,
+                field_name="master_policy.allow",
+            )
+            if cap not in mp_allow:
+                mp_allows = False
 
     in_denylist = cap in profile.deny
     in_allowlist = cap in profile.allow
@@ -1354,10 +1589,32 @@ class ResultsLedger:
             "entries": [dict(e) for e in entries if isinstance(e, dict)],
         }
 
-    def load(self) -> dict[str, Any]:
-        """Load the current ledger snapshot safely."""
-        with results_ledger_lock(self.repo_root):
-            return self._load_unlocked()
+    def load(self, *, exclude_private: bool = False) -> dict[str, Any]:
+        """Load the current ledger snapshot safely and lock-free (safe under atomic ``os.replace``)."""
+        doc = self._load_unlocked()
+        if not exclude_private:
+            return doc
+        priv_epics, priv_card_uids = _collect_private_epic_scope(self.repo_root)
+        visible = [
+            dict(e)
+            for e in doc["entries"]
+            if not _is_private_record(
+                e,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_card_uids,
+                repo_root=self.repo_root,
+            )
+        ]
+        wins = sum(1 for e in visible if e.get("outcome") == "win")
+        losses = sum(1 for e in visible if e.get("outcome") == "loss")
+        return {
+            "version": int(doc["version"]),
+            "max_entries": int(doc["max_entries"]),
+            "next_seq": int(doc["next_seq"]),
+            "total_wins": wins,
+            "total_losses": losses,
+            "entries": visible,
+        }
 
     def record_outcome(
         self,
@@ -1460,12 +1717,10 @@ class ResultsLedger:
         exclude_private: bool = False,
     ) -> list[dict[str, Any]]:
         """Return matching ledger entries newest-first, respecting ``exclude_private``."""
-        doc = self.load()
+        doc = self.load(exclude_private=exclude_private)
         norm_outcome = _normalize_outcome(outcome) if outcome is not None else None
         out: list[dict[str, Any]] = []
         for entry in reversed(doc["entries"]):
-            if exclude_private and bool(entry.get("is_private")):
-                continue
             if norm_outcome is not None and entry.get("outcome") != norm_outcome:
                 continue
             if card_uid and entry.get("card_uid") != card_uid:
@@ -1479,18 +1734,10 @@ class ResultsLedger:
 
     def summarize(self, *, exclude_private: bool = False, limit: int = 10) -> dict[str, Any]:
         """Return bounded aggregate stats and recent entries (safe for MCP/status)."""
-        doc = self.load()
-        visible = [
-            dict(e)
-            for e in doc["entries"]
-            if not (exclude_private and bool(e.get("is_private")))
-        ]
-        if exclude_private:
-            wins = sum(1 for e in visible if e.get("outcome") == "win")
-            losses = sum(1 for e in visible if e.get("outcome") == "loss")
-        else:
-            wins = int(doc["total_wins"])
-            losses = int(doc["total_losses"])
+        doc = self.load(exclude_private=exclude_private)
+        visible = [dict(e) for e in doc["entries"]]
+        wins = int(doc["total_wins"])
+        losses = int(doc["total_losses"])
         total = wins + losses
         recent = list(reversed(visible[-max(1, limit) :])) if limit > 0 else []
         return {
@@ -1510,16 +1757,99 @@ class ResultsLedger:
 # ---------------------------------------------------------------------------
 
 
-def _is_private_record(item: Mapping[str, Any]) -> bool:
+def _collect_private_epic_scope(repo_root: Path | None) -> tuple[set[str], set[str]]:
+    """Return ``(private_epic_ids, private_card_uids)`` for cross-filtering when ``exclude_private=True``."""
+    priv_epics: set[str] = set()
+    priv_card_uids: set[str] = set()
+    if repo_root is None:
+        return priv_epics, priv_card_uids
+    root = Path(repo_root).expanduser().resolve()
+    if eos_privacy is not None:
+        try:
+            policy = eos_privacy.load_privacy_policy(root)
+            streams_cfg = eos_privacy._load_all_configured_streams(root)
+            for s_def in streams_cfg:
+                if not isinstance(s_def, dict) or not bool(s_def.get("private")):
+                    continue
+                for key in ("id", "epic_dir"):
+                    val = str(s_def.get(key) or "").strip()
+                    if val:
+                        priv_epics.add(val)
+                        priv_epics.add(Path(val).name)
+            for ep_dir in eos_privacy._discover_epic_dirs_for_privacy(root, streams_cfg, policy):
+                if eos_privacy.is_epic_in_private_stream(root, ep_dir):
+                    priv_epics.add(ep_dir.name)
+                    try:
+                        priv_epics.add(ep_dir.resolve().relative_to(root).as_posix())
+                    except ValueError:
+                        pass
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        import streams as _streams_mod  # type: ignore[import-not-found]
+    except ImportError:
+        try:
+            from . import streams as _streams_mod  # type: ignore[no-redef]
+        except ImportError:
+            _streams_mod = None  # type: ignore[assignment]
+    if _streams_mod is not None:
+        try:
+            scope = _streams_mod.collect_private_board_scope(root)
+            priv_epics.update(str(x) for x in (scope.get("priv_epic_names") or ()) if x)
+            priv_epics.update(str(x) for x in (scope.get("priv_rel_paths") or ()) if x)
+            priv_card_uids.update(str(x) for x in (scope.get("priv_card_uids") or ()) if x)
+        except Exception:  # noqa: BLE001
+            pass
+    priv_root = root / ".eos-local" / "private"
+    if priv_root.is_dir() and not priv_root.is_symlink():
+        for child in priv_root.iterdir():
+            if child.is_dir() and not child.is_symlink() and (child / "_eos").is_dir():
+                priv_epics.add(child.name)
+                try:
+                    priv_epics.add(child.resolve().relative_to(root).as_posix())
+                except ValueError:
+                    pass
+    return priv_epics, priv_card_uids
+
+
+def _is_private_record(
+    item: Mapping[str, Any],
+    *,
+    private_epic_ids: Sequence[str] | set[str] | frozenset[str] = (),
+    private_card_uids: Sequence[str] | set[str] | frozenset[str] = (),
+    repo_root: Path | None = None,
+) -> bool:
     if bool(item.get("is_private")):
         return True
     vis = str(item.get("visibility") or "").strip().lower()
     if vis == "private":
         return True
-    for key in ("path", "epic_id", "card_uid", "stream"):
+    for key in ("path", "epic_id", "card_uid", "source_card_uid", "uid", "stream"):
         val = str(item.get(key) or "")
         if ".eos-local" in val or "/private/" in val.lower():
             return True
+    eid = str(item.get("epic_id") or "").strip()
+    if eid and (eid in private_epic_ids or Path(eid).name in private_epic_ids):
+        return True
+    for uid_key in ("card_uid", "source_card_uid", "uid"):
+        uid_val = str(item.get(uid_key) or "").strip()
+        if not uid_val:
+            continue
+        if uid_val in private_card_uids:
+            return True
+        if "/" in uid_val:
+            uid_ep = uid_val.split("/", 1)[0].strip()
+            if uid_ep and uid_ep in private_epic_ids:
+                return True
+    cid = str(item.get("card_id") or item.get("id") or "").strip()
+    if eid and cid and f"{eid}/{cid}" in private_card_uids:
+        return True
+    if eos_privacy is not None and repo_root is not None:
+        try:
+            if eos_privacy.card_matches_private_policy(card_meta=dict(item), repo_root=repo_root):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
     return False
 
 
@@ -1564,9 +1894,17 @@ class StartupContextMiddleware:
             eff_tier = "verified_peer"
 
         # 1. Short-term active state (explicit card + epic only; zero transcript blobs / raw diffs).
+        priv_epics, priv_card_uids = (
+            _collect_private_epic_scope(self.repo_root) if eff_exclude_private else (set(), set())
+        )
         short_card: dict[str, Any] = {}
         if isinstance(active_card, Mapping):
-            if eff_exclude_private and _is_private_record(active_card):
+            if eff_exclude_private and _is_private_record(
+                active_card,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_card_uids,
+                repo_root=self.repo_root,
+            ):
                 short_card = {
                     "id": "[redacted]",
                     "uid": "[redacted]",
@@ -1588,7 +1926,12 @@ class StartupContextMiddleware:
 
         short_epic: dict[str, Any] = {}
         if isinstance(active_epic, Mapping):
-            if eff_exclude_private and _is_private_record(active_epic):
+            if eff_exclude_private and _is_private_record(
+                active_epic,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_card_uids,
+                repo_root=self.repo_root,
+            ):
                 short_epic = {"id": "[redacted]", "title": "[redacted_private_epic]", "is_private": True}
             else:
                 for k in ("id", "epic_id", "title", "status", "gate"):
@@ -1647,7 +1990,12 @@ class StartupContextMiddleware:
 
         for raw_hint in recall_hints or ():
             if isinstance(raw_hint, Mapping):
-                if eff_exclude_private and _is_private_record(raw_hint):
+                if eff_exclude_private and _is_private_record(
+                    raw_hint,
+                    private_epic_ids=priv_epics,
+                    private_card_uids=priv_card_uids,
+                    repo_root=self.repo_root,
+                ):
                     continue
                 hint_text = str(raw_hint.get("summary") or raw_hint.get("text") or raw_hint.get("title") or "")
                 hint_author = str(raw_hint.get("author") or raw_hint.get("doc_id") or "eos_recall")
@@ -1870,8 +2218,13 @@ def load_spi_plugins(
         ("global_local_policy", global_dir / "local_policy.json", global_dir),
     ]
     if repo_root is not None:
-        root = Path(repo_root).expanduser().resolve()
-        local_dir = root / ".eos-local"
+        raw_root = Path(repo_root).expanduser()
+        try:
+            _assert_no_symlinked_eos_ancestors(raw_root / ".eos-local", boundary_root=raw_root, label=".eos-local")
+            root = raw_root.resolve()
+            local_dir = _ensure_safe_eos_local_dir(root, create=False)
+        except (AutopilotPolicyError, AutopilotLedgerError) as exc:
+            raise AutopilotSpiError(str(exc)) from exc
         sources.append(("repo_local_policy", local_dir / "policy.json", local_dir))
 
     by_name: dict[str, SpiPluginSpec] = {}
@@ -2040,21 +2393,92 @@ def invoke_spi_plugin(
             payload=dict(payload),
         )
 
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
+    overflow_flag = threading.Event()
+    stdout_limit = max(1, int(plugin.max_payload_bytes))
+    stderr_limit = max(stdout_limit, 65536)
+
+    def _read_bounded(stream: Any, buf: bytearray, limit: int) -> None:
+        if stream is None:
+            return
+        try:
+            fd: int | None = None
+            try:
+                fd = stream.fileno()
+            except (AttributeError, OSError, ValueError):
+                fd = None
+            while len(buf) <= limit:
+                want = min(8192, (limit + 1) - len(buf))
+                if want <= 0:
+                    break
+                if fd is not None:
+                    chunk = os.read(fd, want)
+                else:
+                    chunk = stream.read(want)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                if len(buf) > limit:
+                    overflow_flag.set()
+                    break
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    def _write_stdin() -> None:
+        if proc.stdin is None:
+            return
+        try:
+            proc.stdin.write(encoded_req)
+            proc.stdin.flush()
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    out_thread = threading.Thread(
+        target=_read_bounded,
+        args=(proc.stdout, stdout_buf, stdout_limit),
+        daemon=True,
+    )
+    err_thread = threading.Thread(
+        target=_read_bounded,
+        args=(proc.stderr, stderr_buf, stderr_limit),
+        daemon=True,
+    )
+    in_thread = threading.Thread(target=_write_stdin, daemon=True)
+    out_thread.start()
+    err_thread.start()
+    in_thread.start()
+
+    deadline = time.monotonic() + float(plugin.timeout_seconds)
+    timed_out = False
+    overflowed = False
     try:
-        stdout_bytes, stderr_bytes = proc.communicate(input=encoded_req, timeout=plugin.timeout_seconds)
-    except subprocess.TimeoutExpired:
-        _kill_process_group(proc)
-        return MiddlewareDecision(
-            allow=False,
-            halt=False,
-            action="deny",
-            reason="spi_plugin_timeout",
-            plugin=plugin.name,
-            phase="spi_plugin",
-            payload=dict(payload),
-        )
+        while True:
+            if overflow_flag.is_set():
+                overflowed = True
+                break
+            if proc.poll() is not None:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                timed_out = True
+                break
+            overflow_flag.wait(timeout=min(0.02, remaining))
     except OSError as exc:
         _kill_process_group(proc)
+        out_thread.join(timeout=0.5)
+        err_thread.join(timeout=0.5)
+        in_thread.join(timeout=0.5)
         return MiddlewareDecision(
             allow=False,
             halt=False,
@@ -2065,6 +2489,55 @@ def invoke_spi_plugin(
             payload=dict(payload),
         )
 
+    if overflowed or overflow_flag.is_set():
+        _kill_process_group(proc)
+        out_thread.join(timeout=0.5)
+        err_thread.join(timeout=0.5)
+        in_thread.join(timeout=0.5)
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_response_payload_too_large",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    if timed_out:
+        _kill_process_group(proc)
+        out_thread.join(timeout=0.5)
+        err_thread.join(timeout=0.5)
+        in_thread.join(timeout=0.5)
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_plugin_timeout",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    out_thread.join(timeout=1.0)
+    err_thread.join(timeout=1.0)
+    in_thread.join(timeout=0.5)
+
+    if overflow_flag.is_set() or len(stdout_buf) > stdout_limit:
+        _kill_process_group(proc)
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_response_payload_too_large",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    stdout_bytes = bytes(stdout_buf)
+    stderr_bytes = bytes(stderr_buf)
+
     if proc.returncode != 0:
         err_hint = scrub_secrets(stderr_bytes.decode("utf-8", errors="replace")).strip()[:160]
         return MiddlewareDecision(
@@ -2072,17 +2545,6 @@ def invoke_spi_plugin(
             halt=False,
             action="deny",
             reason=f"spi_nonzero_exit:{proc.returncode}" + (f":{err_hint}" if err_hint else ""),
-            plugin=plugin.name,
-            phase="spi_plugin",
-            payload=dict(payload),
-        )
-
-    if len(stdout_bytes) > plugin.max_payload_bytes:
-        return MiddlewareDecision(
-            allow=False,
-            halt=False,
-            action="deny",
-            reason="spi_response_payload_too_large",
             plugin=plugin.name,
             phase="spi_plugin",
             payload=dict(payload),
@@ -2316,25 +2778,27 @@ class Layer1CapabilityBookend:
             target_paths = ()
 
         cap = str(payload.get("capability") or context.get("capability") or "").strip().lower()
+        cap_reason = "allow_bookend"
         if cap:
-            allowed, reason = check_capability(
+            allowed, cap_reason = check_capability(
                 profile,
                 cap,
                 target_paths=target_paths,
                 repo_config=repo_config,
                 master_policy=master_policy,
             )
-            return MiddlewareDecision(
-                allow=allowed,
-                halt=not allowed,
-                action="allow" if allowed else "deny",
-                reason=reason,
-                plugin=cls.name,
-                phase=phase,
-                payload=dict(payload),
-            )
+            if not allowed:
+                return MiddlewareDecision(
+                    allow=False,
+                    halt=True,
+                    action="deny",
+                    reason=cap_reason,
+                    plugin=cls.name,
+                    phase=phase,
+                    payload=dict(payload),
+                )
 
-        # Even without an explicit capability token, block protected/holdout paths or forbidden command args.
+        # Always enforce protected/holdout path checks and structured argv command checks (never early-return).
         if any(path_touches_protected_or_holdout(p, repo_config=repo_config) for p in target_paths):
             return MiddlewareDecision(
                 allow=False,
@@ -2347,24 +2811,53 @@ class Layer1CapabilityBookend:
             )
 
         raw_cmd = payload.get("command")
-        cmd_text = " ".join(str(x) for x in raw_cmd) if isinstance(raw_cmd, (list, tuple)) else str(raw_cmd or "")
-        low_cmd = cmd_text.lower()
-        if "git push" in low_cmd or "--force" in low_cmd or "--no-verify" in low_cmd:
-            return MiddlewareDecision(
-                allow=False,
-                halt=True,
-                action="deny",
-                reason="deny_human_only_capability",
-                plugin=cls.name,
-                phase=phase,
-                payload=dict(payload),
-            )
+        if raw_cmd is None:
+            raw_cmd = context.get("command")
+        if raw_cmd is not None and raw_cmd != "" and raw_cmd != [] and raw_cmd != ():
+            cmd_ok = True
+            if isinstance(raw_cmd, str):
+                if "\x00" in raw_cmd or _has_control_chars(raw_cmd):
+                    cmd_ok = False
+                elif (
+                    _GIT_PUSH_RE.search(raw_cmd)
+                    or _PUSH_FORCE_RE.search(raw_cmd)
+                    or _RM_RF_RE.search(raw_cmd)
+                    or _RESET_HARD_RE.search(raw_cmd)
+                    or _BRANCH_DELETE_RE.search(raw_cmd)
+                ):
+                    cmd_ok = False
+                else:
+                    try:
+                        tokens = shlex.split(raw_cmd)
+                    except ValueError:
+                        tokens = raw_cmd.split()
+                    if tokens:
+                        cmd_ok, _, _ = validate_command_argv_safety(tokens)
+            elif isinstance(raw_cmd, (list, tuple)):
+                raw_prompt_idx = context.get("prompt_arg_indices") or ()
+                prompt_idx: Sequence[int] = (
+                    raw_prompt_idx if isinstance(raw_prompt_idx, (list, tuple, set, frozenset)) else ()
+                )
+                cmd_ok, _, _ = validate_command_argv_safety(raw_cmd, prompt_arg_indices=tuple(prompt_idx))
+            else:
+                cmd_ok = False
+
+            if not cmd_ok:
+                return MiddlewareDecision(
+                    allow=False,
+                    halt=True,
+                    action="deny",
+                    reason="deny_human_only_capability",
+                    plugin=cls.name,
+                    phase=phase,
+                    payload=dict(payload),
+                )
 
         return MiddlewareDecision(
             allow=True,
             halt=False,
             action="allow",
-            reason="allow_bookend",
+            reason=cap_reason,
             plugin=cls.name,
             phase=phase,
             payload=dict(payload),
@@ -2618,6 +3111,7 @@ __all__ = [
     "DEFAULT_MAX_SPI_PAYLOAD_BYTES",
     "DEFAULT_SPI_TIMEOUT_SECONDS",
     "FORBIDDEN_CREDENTIAL_ENVS",
+    "FORBIDDEN_HUMAN_ONLY_FLAGS",
     "HUMAN_ONLY_CAPABILITIES",
     "LAYER1_BOOKEND_NAMES",
     "LIFECYCLE_HOOKS",
@@ -2651,5 +3145,6 @@ __all__ = [
     "save_capability_profile",
     "scrub_obj_secrets",
     "scrub_secrets",
+    "validate_command_argv_safety",
     "validate_profile_name",
 ]

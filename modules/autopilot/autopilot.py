@@ -357,21 +357,26 @@ def _build_runner_invocation(
     base_env: Mapping[str, str] | None,
     repo_root: Path,
     worktree_path: Path,
-) -> tuple[tuple[str, ...], dict[str, str], str | None]:
-    argv_list = list(spec.command)
+) -> tuple[tuple[str, ...], dict[str, str], str | None, tuple[int, ...]]:
+    prefix_list = list(spec.command)
     stdin_text: str | None = None
     extra_env: dict[str, str] = {}
+    prompt_arg_indices: tuple[int, ...] = ()
 
     if spec.prompt_mode == "stdin":
         stdin_text = prompt_text
     elif spec.prompt_mode == "arg":
         if spec.prompt_flag:
-            argv_list.append(spec.prompt_flag)
-        argv_list.append(prompt_text)
+            prefix_list.append(spec.prompt_flag)
+        # Strictly validate command + prompt_flag before appending the prompt payload.
+        runners.validate_runner_argv(prefix_list)
+        prompt_idx = len(prefix_list)
+        prefix_list.append(prompt_text)
+        prompt_arg_indices = (prompt_idx,)
     elif spec.prompt_mode == "env":
         extra_env["EOS_AUTOPILOT_PROMPT"] = prompt_text
 
-    clean_argv = runners.validate_runner_argv(argv_list)
+    clean_argv = runners.validate_runner_argv(prefix_list, prompt_arg_indices=prompt_arg_indices)
     env = runners.build_runner_env(
         allow_env=spec.allow_env,
         extra_env=extra_env,
@@ -379,7 +384,7 @@ def _build_runner_invocation(
         repo_root=repo_root,
         worktree_path=worktree_path,
     )
-    return clean_argv, env, stdin_text
+    return clean_argv, env, stdin_text, prompt_arg_indices
 
 
 def archive_and_rewind_failed_run(
@@ -511,7 +516,7 @@ def _execute_claimed_card_worker(
         "target_paths": owns_paths,
         "capability": required_capability,
     }
-    argv, child_env, stdin_text = _build_runner_invocation(
+    argv, child_env, stdin_text, prompt_arg_indices = _build_runner_invocation(
         runner_spec,
         startup_ctx["rendered_prompt"],
         base_env=base_env,
@@ -527,7 +532,7 @@ def _execute_claimed_card_worker(
             "target_paths": owns_paths,
             "runner": runner_spec.name,
         },
-        context={**hook_ctx, "is_new_launch": False},
+        context={**hook_ctx, "is_new_launch": False, "prompt_arg_indices": prompt_arg_indices},
     )
     if not before_dec.allow:
         rewind_res = archive_and_rewind_failed_run(
@@ -596,67 +601,140 @@ def _execute_claimed_card_worker(
         return ""
 
     eff_timeout = min(float(timeout_seconds), float(runner_spec.timeout_seconds))
-    wd_res = watchdog.run_with_watchdog(
-        argv,
-        cwd=worktree_path,
-        env=child_env,
-        timeout_seconds=eff_timeout,
-        grace_seconds=grace_seconds,
-        poll_halt_fn=_combined_halt_poll,
-        stdin_text=stdin_text,
-        repo_root=primary_root,
-    )
+    presence_registered = False
+
+    def _on_spawn(pid: int, pgid: int) -> None:
+        nonlocal presence_registered
+        eos_board.record_presence(
+            primary_root,
+            agent=agent_name,
+            status="active",
+            role="worker",
+            tool=runner_spec.name,
+            epic=ep.name,
+            card=card.id,
+            owns_paths=owns_paths,
+            worktree=str(worktree_path),
+            branch=branch_name,
+            pid=pid,
+            pgid=pgid,
+            profile=profile.name,
+            runner=runner_spec.name,
+            budget_band=budget_state["spend_band"],
+            managed_by_autopilot=True,
+        )
+        presence_registered = True
+
+    try:
+        wd_res = watchdog.run_with_watchdog(
+            argv,
+            cwd=worktree_path,
+            env=child_env,
+            timeout_seconds=eff_timeout,
+            grace_seconds=grace_seconds,
+            poll_halt_fn=_combined_halt_poll,
+            stdin_text=stdin_text,
+            repo_root=primary_root,
+            on_spawn=_on_spawn,
+            prompt_arg_indices=prompt_arg_indices,
+        )
+    finally:
+        if presence_registered:
+            try:
+                eos_board.record_presence(
+                    primary_root,
+                    agent=agent_name,
+                    status="released",
+                    role="worker",
+                    tool=runner_spec.name,
+                    epic=ep.name,
+                    card=card.id,
+                    worktree=str(worktree_path),
+                    branch=branch_name,
+                    profile=profile.name,
+                    runner=runner_spec.name,
+                    managed_by_autopilot=True,
+                )
+            except Exception:  # noqa: BLE001
+                pass
 
     diffstat = _compute_count_diffstat(worktree_path, has_git)
     duration_s = round(float(wd_res["elapsed_ms"]) / 1000.0, 3)
 
+    hook_denied_reason = ""
     if wd_res["exit_code"] == 0 and not wd_res["halted"]:
-        chain.run_hook(
+        def _refresh_hook_ctx() -> dict[str, Any]:
+            live_ks = is_kill_switch_active(primary_root)
+            live_budget = evaluate_budget_state(
+                primary_root,
+                budget_cap_usd=budget_state["cap_usd"],
+                master_policy=master_policy,
+                repo_config=repo_config,
+                is_new_launch=False,
+                kill_switch_active=live_ks,
+            )
+            return {
+                **hook_ctx,
+                "spend_band": live_budget["spend_band"],
+                "is_kill_switch_active": live_ks,
+                "hard_cap_breached": live_budget["hard_cap_breached"],
+                "is_new_launch": False,
+            }
+
+        after_dec = chain.run_hook(
             "after_tool",
             payload={"runner": runner_spec.name, "exit_code": 0, "diffstat": diffstat},
-            context={**hook_ctx, "is_new_launch": False},
+            context=_refresh_hook_ctx(),
         )
-        chain.run_hook(
-            "on_finish",
-            payload={"outcome": "win", "card_uid": card_uid, "diffstat": diffstat},
-            context={**hook_ctx, "is_new_launch": False},
-        )
-        ledger.record_outcome(
-            "win",
-            card_uid=card_uid,
-            card_id=card.id,
-            epic_id=ep.name,
-            summary=f"Runner {runner_spec.name} completed cleanly",
-            reason="runner_succeeded",
-            diffstat=diffstat,
-            runner=runner_spec.name,
-            profile=profile.name,
-            duration_seconds=duration_s,
-            cost_usd=0.0,
-            attempt_epoch=claim_epoch,
-            is_private=is_private,
-        )
-        return {
-            "card_uid": card_uid,
-            "card_id": card.id,
-            "epic_id": ep.name,
-            "ok": True,
-            "outcome": "win",
-            "reason": "runner_succeeded",
-            "worktree": str(worktree_path),
-            "branch": branch_name,
-            "diffstat": diffstat,
-            "watchdog": wd_res,
-        }
+        if not after_dec.allow or after_dec.halt:
+            hook_denied_reason = f"after_tool_denied:{after_dec.reason}"
+        else:
+            finish_dec = chain.run_hook(
+                "on_finish",
+                payload={"outcome": "win", "card_uid": card_uid, "diffstat": diffstat},
+                context=_refresh_hook_ctx(),
+            )
+            if not finish_dec.allow or finish_dec.halt:
+                hook_denied_reason = f"on_finish_denied:{finish_dec.reason}"
 
-    # Failure, timeout, or kill-switch/board-paused halt -> archive-before-reset rewind & record loss.
-    fail_reason = wd_res["halt_reason"] or f"runner_exit_{wd_res['exit_code']}"
-    fail_cat = "stalled_dirty" if wd_res["halted"] else "verify_fail"
-    chain.run_hook(
-        "on_obstacle",
-        payload={"reason": fail_reason, "exit_code": wd_res["exit_code"], "halted": wd_res["halted"]},
-        context={**hook_ctx, "is_new_launch": False},
-    )
+        if not hook_denied_reason:
+            ledger.record_outcome(
+                "win",
+                card_uid=card_uid,
+                card_id=card.id,
+                epic_id=ep.name,
+                summary=f"Runner {runner_spec.name} completed cleanly",
+                reason="runner_succeeded",
+                diffstat=diffstat,
+                runner=runner_spec.name,
+                profile=profile.name,
+                duration_seconds=duration_s,
+                cost_usd=0.0,
+                attempt_epoch=claim_epoch,
+                is_private=is_private,
+            )
+            return {
+                "card_uid": card_uid,
+                "card_id": card.id,
+                "epic_id": ep.name,
+                "ok": True,
+                "outcome": "win",
+                "reason": "runner_succeeded",
+                "worktree": str(worktree_path),
+                "branch": branch_name,
+                "diffstat": diffstat,
+                "watchdog": wd_res,
+            }
+
+    # Failure, timeout, kill-switch/board-paused halt, or post-hook denial -> archive-before-reset rewind & record loss.
+    fail_reason = hook_denied_reason or wd_res["halt_reason"] or f"runner_exit_{wd_res['exit_code']}"
+    fail_cat = "stalled_dirty" if (wd_res["halted"] or hook_denied_reason) else "verify_fail"
+    if not hook_denied_reason:
+        chain.run_hook(
+            "on_obstacle",
+            payload={"reason": fail_reason, "exit_code": wd_res["exit_code"], "halted": wd_res["halted"]},
+            context={**hook_ctx, "is_new_launch": False},
+        )
     rewind_res = archive_and_rewind_failed_run(
         primary_root,
         worktree_path,
@@ -764,14 +842,24 @@ def dispatch_epic(
     requires_isolation = (not dry_run) or (clamped_workers > 1)
     worktree_isolated = bool(use_worktree and has_git) if requires_isolation else bool(use_worktree)
 
+    active_managed = 0
+    try:
+        for rec in eos_board.list_presence(primary_root, include_inactive=False):
+            if isinstance(rec, dict) and bool(rec.get("managed_by_autopilot", False)):
+                active_managed += 1
+    except Exception:  # noqa: BLE001
+        active_managed = 0
+    available_slots = max(0, clamped_workers - active_managed)
+    within_cap = active_managed < clamped_workers
+
     epics = _resolve_target_epics(primary_root, epic_path)
     candidates = _select_ready_candidates(
         epics,
-        max_count=max(1, clamped_workers),
+        max_count=max(1, available_slots),
         card_filter=card_id,
         exclude_private=exclude_private,
         repo_root=primary_root,
-    )
+    ) if available_slots > 0 else []
 
     # Determine required capability for the requested runner / mode.
     is_dry_noop = bool(dry_run and runner_spec.name in ("dry-run", "mock"))
@@ -805,15 +893,6 @@ def dispatch_epic(
             repo_config=eff_rc,
             master_policy=eff_mp,
         )
-
-    active_managed = 0
-    try:
-        for rec in eos_board.list_presence(primary_root, include_inactive=False):
-            if isinstance(rec, dict) and bool(rec.get("managed_by_autopilot", False)):
-                active_managed += 1
-    except Exception:  # noqa: BLE001
-        active_managed = 0
-    within_cap = active_managed < clamped_workers
 
     gate_allowed, gate_reason = eos_autopilot_kernel.evaluate_autopilot_dispatch_gate(
         module_enabled=mod_enabled,
@@ -900,7 +979,7 @@ def dispatch_epic(
 
     # Sequential claim & worktree spawn to eliminate epic_lock contention and cross-lock risk.
     claimed_jobs: list[dict[str, Any]] = []
-    for idx, (ep, card, is_priv) in enumerate(candidates[:clamped_workers]):
+    for idx, (ep, card, is_priv) in enumerate(candidates[:available_slots]):
         card_ok, c_reason = eos_autopilot_kernel.check_capability(
             profile,
             required_cap,
@@ -1022,16 +1101,48 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
             rep.errors.append("autopilot: autopilot.max_workers must be an integer >= 1")
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection under ``snapshot['modules']['autopilot']``."""
     root = Path(repo_root).expanduser().resolve()
-    ledger = eos_autopilot_kernel.ResultsLedger(root)
-    summary = ledger.summarize(exclude_private=True, limit=10)
     rc = eos_config.load_repo_config(repo_root=root)
     ks_active = is_kill_switch_active(root)
+    if exclude_private:
+        return {
+            "enabled": _is_module_enabled(root, repo_config=rc),
+            "exclude_private": True,
+            "kill_switch_active": ks_active,
+            "board_paused": is_board_paused(root),
+            "budget": {
+                "spent_usd": None,
+                "cap_usd": None,
+                "spend_band": "redacted",
+                "action": "redacted",
+                "reason": "exclude_private_redacted",
+                "allows_launch": False,
+                "downshift_worker": False,
+                "hard_cap_breached": False,
+                "kill_switch_active": ks_active,
+                "redacted": True,
+            },
+            "results_ledger": {
+                "total_wins": 0,
+                "total_losses": 0,
+                "total_outcomes": 0,
+                "win_rate": 0.0,
+                "retained_count": 0,
+                "max_entries": 0,
+                "exclude_private": True,
+                "recent": [],
+                "redacted": True,
+            },
+            "runners": sorted(runners.BUILTIN_RUNNER_NAMES),
+        }
+    ledger = eos_autopilot_kernel.ResultsLedger(root)
+    summary = ledger.summarize(exclude_private=True, limit=10)
     budget = evaluate_budget_state(root, repo_config=rc, is_new_launch=False, kill_switch_active=ks_active)
     return {
         "enabled": _is_module_enabled(root, repo_config=rc),
+        "exclude_private": False,
         "kill_switch_active": ks_active,
         "board_paused": is_board_paused(root),
         "budget": budget,

@@ -61,20 +61,7 @@ BUILTIN_RUNNER_NAMES: tuple[str, ...] = (
     "opencode",
 )
 
-FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = frozenset(
-    {
-        "--no-verify",
-        "--dangerously-skip-permissions",
-        "--accept-remote-card",
-        "--opt-out-sandbox",
-        "--allow-unsandboxed",
-        "--ack-host-risk",
-        "--allow-unverified-repo",
-        "--disable-layer1-bookends",
-        "--bypass-verify",
-        "--no-gpg-sign",
-    }
-)
+FORBIDDEN_HUMAN_ONLY_FLAGS: frozenset[str] = eos_autopilot_kernel.FORBIDDEN_HUMAN_ONLY_FLAGS
 
 _FORBIDDEN_EXECUTABLES: frozenset[str] = frozenset({"sudo", "su", "doas"})
 _FORBIDDEN_SHELL_WRAPPERS: frozenset[str] = frozenset(
@@ -91,31 +78,20 @@ _FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
 
 _RUNNER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_GIT_PUSH_RE = re.compile(r"\bgit(?:\s+-C\s+\S+|\s+-[A-Za-z0-9]+)*\s+push\b", re.IGNORECASE)
-_PUSH_FORCE_RE = re.compile(r"\bpush\b[^\n]*(?:--force(?:-with-lease)?\b|-f\b)", re.IGNORECASE)
-_RM_RF_RE = re.compile(
-    r"\brm\s+(?:-[A-Za-z]*r[A-Za-z]*f[A-Za-z]*|-[A-Za-z]*f[A-Za-z]*r[A-Za-z]*|"
-    r"-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b",
-    re.IGNORECASE,
-)
-_RESET_HARD_RE = re.compile(r"\breset\s+--hard\b", re.IGNORECASE)
-_BRANCH_DELETE_RE = re.compile(r"\bbranch\s+-D\b")
 _MINIMAL_SAFE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 
-def _has_control_chars(value: str) -> bool:
-    for ch in value:
-        code = ord(ch)
-        if code < 32 or (0x7F <= code <= 0x9F):
-            return True
-    return False
+def _has_control_chars(value: str, *, allow_whitespace_controls: bool = False) -> bool:
+    return eos_autopilot_kernel._has_control_chars(
+        value, allow_whitespace_controls=allow_whitespace_controls
+    )
 
 
 def _global_eos_dir() -> Path:
-    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
-    if env_home:
-        return Path(env_home).expanduser().resolve()
-    return (Path.home() / ".eos").resolve()
+    try:
+        return eos_autopilot_kernel._ensure_safe_global_eos_dir(create=False)
+    except eos_autopilot_kernel.AutopilotPolicyError as exc:
+        raise AutopilotRunnerValidationError(str(exc)) from exc
 
 
 def validate_runner_name(name: str) -> str:
@@ -165,73 +141,18 @@ def _assert_safe_gitignored_file(
     return real_cand
 
 
-def validate_runner_argv(argv: Sequence[str]) -> tuple[str, ...]:
+def validate_runner_argv(
+    argv: Sequence[str],
+    *,
+    prompt_arg_indices: Sequence[int] = (),
+) -> tuple[str, ...]:
     """Validate runner argv list, rejecting autonomous git push, rm -rf, reset --hard, and escape flags."""
-    if not isinstance(argv, (list, tuple)) or isinstance(argv, (str, bytes)) or not argv:
-        raise AutopilotRunnerValidationError("Runner argv must be a non-empty list or tuple of strings")
-
-    parts: list[str] = []
-    for idx, raw_tok in enumerate(argv):
-        if not isinstance(raw_tok, str):
-            raise AutopilotRunnerValidationError(f"Runner argv[{idx}] must be a string")
-        if "\x00" in raw_tok or _has_control_chars(raw_tok):
-            raise AutopilotRunnerValidationError(f"Runner argv[{idx}] contains forbidden control characters")
-        if not raw_tok:
-            raise AutopilotRunnerValidationError(f"Runner argv[{idx}] must not be empty")
-        parts.append(raw_tok)
-
-    exe_name = Path(parts[0]).name.lower()
-    if exe_name in _FORBIDDEN_EXECUTABLES:
-        raise AutopilotRunnerValidationError(f"Forbidden privilege-escalation executable {parts[0]!r}")
-    if exe_name in _FORBIDDEN_SHELL_WRAPPERS:
-        raise AutopilotRunnerValidationError(f"Forbidden shell wrapper executable {parts[0]!r}")
-
-    lowered = [p.lower() for p in parts]
-
-    for tok, low in zip(parts, lowered):
-        if low in FORBIDDEN_HUMAN_ONLY_FLAGS or any(low.startswith(f + "=") for f in FORBIDDEN_HUMAN_ONLY_FLAGS):
-            raise AutopilotRunnerValidationError(f"Forbidden human-only escape flag in runner argv: {tok!r}")
-        if _GIT_PUSH_RE.search(tok):
-            raise AutopilotRunnerValidationError("Forbidden autonomous `git push` in runner argv")
-        if _PUSH_FORCE_RE.search(tok):
-            raise AutopilotRunnerValidationError("Forbidden `push --force` in runner argv")
-        if _RM_RF_RE.search(tok):
-            raise AutopilotRunnerValidationError("Forbidden `rm -rf` in runner argv")
-        if _RESET_HARD_RE.search(tok):
-            raise AutopilotRunnerValidationError("Forbidden `reset --hard` in runner argv")
-        if _BRANCH_DELETE_RE.search(tok):
-            raise AutopilotRunnerValidationError("Forbidden `branch -D` in runner argv")
-        for flag in FORBIDDEN_HUMAN_ONLY_FLAGS:
-            if flag in low:
-                raise AutopilotRunnerValidationError(f"Forbidden flag {flag!r} embedded in runner argv")
-
-    # Multi-token structural checks across argv elements
-    if exe_name == "git" or "git" in lowered:
-        for i, low in enumerate(lowered):
-            if low == "git":
-                tail = lowered[i + 1 :]
-                if "push" in tail:
-                    raise AutopilotRunnerValidationError("Forbidden autonomous `git push` in runner argv")
-                if "reset" in tail and "--hard" in tail:
-                    raise AutopilotRunnerValidationError("Forbidden autonomous `git reset --hard` in runner argv")
-                if "branch" in tail and "-D" in parts[i + 1 :]:
-                    raise AutopilotRunnerValidationError("Forbidden autonomous `git branch -D` in runner argv")
-
-    if "push" in lowered and ("--force" in lowered or "--force-with-lease" in lowered or "-f" in lowered):
-        raise AutopilotRunnerValidationError("Forbidden `push --force` in runner argv")
-    if "reset" in lowered and "--hard" in lowered:
-        raise AutopilotRunnerValidationError("Forbidden `reset --hard` in runner argv")
-
-    if exe_name == "rm" or "rm" in lowered:
-        for i, low in enumerate(lowered):
-            if low == "rm":
-                rm_flags = [t for t in lowered[i + 1 :] if t.startswith("-")]
-                has_r = any(t == "--recursive" or (not t.startswith("--") and "r" in t[1:]) for t in rm_flags)
-                has_f = any(t == "--force" or (not t.startswith("--") and "f" in t[1:]) for t in rm_flags)
-                if has_r and has_f:
-                    raise AutopilotRunnerValidationError("Forbidden `rm -rf` in runner argv")
-
-    return tuple(parts)
+    ok, parts, err = eos_autopilot_kernel.validate_command_argv_safety(
+        argv, prompt_arg_indices=prompt_arg_indices
+    )
+    if not ok:
+        raise AutopilotRunnerValidationError(err)
+    return parts
 
 
 def is_forbidden_env_key(key: str) -> bool:
@@ -605,9 +526,10 @@ def launch_runner(
     env: Mapping[str, str] | None = None,
     stdin_pipe: bool = False,
     repo_root: Path | str | None = None,
+    prompt_arg_indices: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
     """Spawn a runner strictly with ``shell=False``, ``start_new_session=True``, and scrubbed env."""
-    clean_argv = validate_runner_argv(argv)
+    clean_argv = validate_runner_argv(argv, prompt_arg_indices=prompt_arg_indices)
     work_dir = Path(cwd).expanduser().resolve()
     if not work_dir.is_dir():
         raise AutopilotRunnerValidationError(f"Runner cwd does not exist or is not a directory: {work_dir}")

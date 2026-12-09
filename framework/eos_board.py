@@ -3788,6 +3788,8 @@ def trigger_kill_switch(
         except OSError:
             parent_pgid = None
 
+        local_host = _current_host()
+        presence_cutoff = _utc_now() - timedelta(seconds=max(1, DEFAULT_PRESENCE_TTL_SECONDS))
         targets_by_pgid: dict[int, list[dict[str, Any]]] = {}
         for key, rec in sessions.items():
             if not isinstance(rec, dict):
@@ -3797,6 +3799,9 @@ def trigger_kill_switch(
                 continue
             agent = str(rec.get("agent") or key)
             managed = rec.get("managed_by_autopilot") is True
+            rec_host = str(rec.get("host") or "").strip()
+            seen_dt = _parse_iso(rec.get("last_seen"))
+            is_fresh = seen_dt is not None and seen_dt >= presence_cutoff
             pid = rec.get("pid")
             pgid = rec.get("pgid")
             valid_pid = isinstance(pid, int) and not isinstance(pid, bool)
@@ -3805,6 +3810,10 @@ def trigger_kill_switch(
             skip_reason: str | None = None
             if not managed:
                 skip_reason = "not_managed_by_autopilot"
+            elif rec_host and rec_host != local_host:
+                skip_reason = "remote_host_presence"
+            elif not is_fresh:
+                skip_reason = "stale_presence"
             elif not valid_pid or not valid_pgid:
                 skip_reason = "missing_pid_or_pgid"
             elif pid <= 1 or pgid <= 1:

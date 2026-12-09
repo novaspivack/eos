@@ -438,12 +438,18 @@ def test_event_deduplication_and_fifo_bounding(tmp_path: Path) -> None:
     assert replay["suppressed_events"][0]["deduplicated"] is True
     assert replay["suppressed_events"][0]["suppressed_reason"] == "duplicate_event"
 
-    # Exceed MAX_DEDUP_HISTORY to verify bounded FIFO eviction
+    # Exceed MAX_DEDUP_HISTORY across bounded slot_cap batches to verify bounded FIFO eviction
     batch = [
         {"event_id": f"fifo-{i}", "event_type": "card_ready_unclaimed", "chain_id": f"c-{i}"}
         for i in range(eos_reflex.MAX_DEDUP_HISTORY + 15)
     ]
-    eos_reflex.evaluate_reflexes(tmp_path, dry_run=False, event_overrides=batch, now=300.0)
+    for start in range(0, len(batch), eos_reflex.DEFAULT_SLOT_CAP):
+        eos_reflex.evaluate_reflexes(
+            tmp_path,
+            dry_run=False,
+            event_overrides=batch[start : start + eos_reflex.DEFAULT_SLOT_CAP],
+            now=300.0 + start,
+        )
     saved = json.loads((tmp_path / eos_reflex.REFLEX_STATE_REL_PATH).read_text(encoding="utf-8"))
     assert len(saved["dedup_history"]) == eos_reflex.MAX_DEDUP_HISTORY
     assert saved["dedup_history"][-1]["target_key"] == f"card_ready_unclaimed" or "fifo-" in json.dumps(saved["dedup_history"][-1])

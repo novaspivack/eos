@@ -123,6 +123,8 @@ def run_with_watchdog(
     stdin_text: str | None = None,
     max_tail_bytes: int = DEFAULT_MAX_TAIL_BYTES,
     repo_root: Path | str | None = None,
+    on_spawn: Callable[[int, int], Any] | None = None,
+    prompt_arg_indices: Sequence[int] = (),
 ) -> dict[str, Any]:
     """Run ``argv`` in a dedicated session/pgid under deterministic watchdog supervision.
 
@@ -133,7 +135,7 @@ def run_with_watchdog(
     ``SIGKILL`` via ``os.killpg(pgid, signal.SIGKILL)``, reaps cleanly, and
     returns a structured receipt.
     """
-    clean_argv = runners.validate_runner_argv(argv)
+    clean_argv = runners.validate_runner_argv(argv, prompt_arg_indices=prompt_arg_indices)
     eff_timeout = float(timeout_seconds)
     if eff_timeout <= 0.0:
         raise ValueError("timeout_seconds must be > 0")
@@ -158,6 +160,7 @@ def run_with_watchdog(
         env=safe_env,
         stdin_pipe=(stdin_text is not None),
         repo_root=repo_root,
+        prompt_arg_indices=prompt_arg_indices,
     )
 
     pid = int(proc.pid)
@@ -165,6 +168,12 @@ def run_with_watchdog(
         pgid = int(os.getpgid(pid)) if hasattr(os, "getpgid") else pid
     except OSError:
         pgid = pid
+
+    if on_spawn is not None:
+        try:
+            on_spawn(pid, pgid)
+        except Exception:  # noqa: BLE001
+            pass
 
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []

@@ -64,6 +64,14 @@ except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallba
     except ImportError:  # pragma: no cover
         eos_security = None  # type: ignore[assignment]
 
+try:
+    import eos_privacy  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallback
+    try:
+        from . import eos_privacy  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_privacy = None  # type: ignore[assignment]
+
 
 # ---------------------------------------------------------------------------
 # Constants & Exceptions
@@ -539,6 +547,20 @@ def _has_control_or_escape_chars(text: str) -> bool:
     return False
 
 
+def _glob_static_prefix(pattern: str) -> str:
+    norm = _normalize_rel_path(pattern).lower()
+    if not norm:
+        return ""
+    segs: list[str] = []
+    for seg in norm.split("/"):
+        if not seg:
+            continue
+        if any(ch in _GLOB_META_CHARS for ch in seg):
+            break
+        segs.append(seg)
+    return "/".join(segs)
+
+
 def _scan_target_paths_layer1(target_paths: Sequence[str] | str | None) -> list[str]:
     hits: list[str] = []
     seen: set[str] = set()
@@ -576,10 +598,25 @@ def _scan_target_paths_layer1(target_paths: Sequence[str] | str | None) -> list[
         if _is_broad_wildcard(norm):
             _add(f"target_path uses overly broad wildcard ({s!r})")
             continue
+        has_glob = any(ch in _GLOB_META_CHARS for ch in norm)
+        norm_prefix = _glob_static_prefix(norm)
         for pat in protected:
             if _matches_immutable_pattern(norm, pat):
                 _add(f"target_path targets immutable Layer-1/protected path {norm!r} (matches {pat!r})")
                 break
+            if has_glob and _matches_immutable_pattern(pat, norm):
+                _add(f"target_path wildcard {norm!r} covers immutable Layer-1/protected path {pat!r}")
+                break
+            pat_prefix = _glob_static_prefix(pat)
+            if norm_prefix and pat_prefix:
+                prefix_overlap = (
+                    pat_prefix == norm_prefix
+                    or pat_prefix.startswith(norm_prefix + "/")
+                    or (has_glob and norm_prefix.startswith(pat_prefix + "/"))
+                )
+                if prefix_overlap:
+                    _add(f"target_path {norm!r} overlaps immutable Layer-1/protected path prefix {pat!r}")
+                    break
     return hits
 
 
@@ -847,16 +884,94 @@ def _atomic_write_json_0600(path: Path, data: Any) -> Path:
         raise
 
 
-def _is_private_record(item: Mapping[str, Any]) -> bool:
+def _collect_private_epic_scope(repo_root: Path | None) -> tuple[set[str], set[str]]:
+    """Return ``(private_epic_ids, private_card_uids)`` for cross-filtering when ``exclude_private=True``."""
+    priv_epics: set[str] = set()
+    priv_card_uids: set[str] = set()
+    if repo_root is None:
+        return priv_epics, priv_card_uids
+    root = Path(repo_root).expanduser().resolve()
+    if eos_privacy is not None:
+        try:
+            policy = eos_privacy.load_privacy_policy(root)
+            streams_cfg = eos_privacy._load_all_configured_streams(root)
+            for s_def in streams_cfg:
+                if not isinstance(s_def, dict) or not bool(s_def.get("private")):
+                    continue
+                for key in ("id", "epic_dir"):
+                    val = str(s_def.get(key) or "").strip()
+                    if val:
+                        priv_epics.add(val)
+                        priv_epics.add(Path(val).name)
+            for ep_dir in eos_privacy._discover_epic_dirs_for_privacy(root, streams_cfg, policy):
+                if eos_privacy.is_epic_in_private_stream(root, ep_dir):
+                    priv_epics.add(ep_dir.name)
+                    try:
+                        priv_epics.add(ep_dir.resolve().relative_to(root).as_posix())
+                    except ValueError:
+                        pass
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        import streams as _streams_mod  # type: ignore[import-not-found]
+    except ImportError:
+        try:
+            from . import streams as _streams_mod  # type: ignore[no-redef]
+        except ImportError:
+            _streams_mod = None  # type: ignore[assignment]
+    if _streams_mod is not None:
+        try:
+            scope = _streams_mod.collect_private_board_scope(root)
+            priv_epics.update(str(x) for x in (scope.get("priv_epic_names") or ()) if x)
+            priv_epics.update(str(x) for x in (scope.get("priv_rel_paths") or ()) if x)
+            priv_card_uids.update(str(x) for x in (scope.get("priv_card_uids") or ()) if x)
+        except Exception:  # noqa: BLE001
+            pass
+    priv_root = root / ".eos-local" / "private"
+    if priv_root.is_dir() and not priv_root.is_symlink():
+        for child in priv_root.iterdir():
+            if child.is_dir() and not child.is_symlink() and (child / "_eos").is_dir():
+                priv_epics.add(child.name)
+                try:
+                    priv_epics.add(child.resolve().relative_to(root).as_posix())
+                except ValueError:
+                    pass
+    return priv_epics, priv_card_uids
+
+
+def _is_private_record(
+    item: Mapping[str, Any],
+    *,
+    private_epic_ids: Sequence[str] | set[str] | frozenset[str] = (),
+    private_card_uids: Sequence[str] | set[str] | frozenset[str] = (),
+    repo_root: Path | None = None,
+) -> bool:
     if bool(item.get("is_private")):
         return True
     vis = str(item.get("visibility") or "").strip().lower()
     if vis == "private":
         return True
-    for key in ("source_card_uid", "epic_id", "path"):
+    for key in ("source_card_uid", "epic_id", "path", "stream"):
         val = str(item.get(key) or "")
         if ".eos-local" in val or "/private/" in val.lower():
             return True
+    eid = str(item.get("epic_id") or "").strip()
+    if eid and (eid in private_epic_ids or Path(eid).name in private_epic_ids):
+        return True
+    src_uid = str(item.get("source_card_uid") or "").strip()
+    if src_uid:
+        if src_uid in private_card_uids:
+            return True
+        if "/" in src_uid:
+            src_ep = src_uid.split("/", 1)[0].strip()
+            if src_ep and src_ep in private_epic_ids:
+                return True
+    if eos_privacy is not None and repo_root is not None:
+        try:
+            if eos_privacy.card_matches_private_policy(card_meta=dict(item), repo_root=repo_root):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
     return False
 
 
@@ -1059,17 +1174,22 @@ def list_observations(
         _ensure_safe_local_dir(root, create=False)
         return []
 
-    with skills_lock(root):
-        doc = _load_store_unlocked(
-            root,
-            rel_path=OBSERVATIONS_REL_PATH,
-            label="skill_observations.json",
-            default_max=DEFAULT_MAX_OBSERVATIONS,
-        )
+    doc = _load_store_unlocked(
+        root,
+        rel_path=OBSERVATIONS_REL_PATH,
+        label="skill_observations.json",
+        default_max=DEFAULT_MAX_OBSERVATIONS,
+    )
 
+    priv_epics, priv_card_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
     out: list[dict[str, Any]] = []
     for raw_entry in reversed(doc["entries"]):
-        if exclude_private and _is_private_record(raw_entry):
+        if exclude_private and _is_private_record(
+            raw_entry,
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_card_uids,
+            repo_root=root,
+        ):
             continue
         if norm_status is not None and str(raw_entry.get("status") or "").lower() != norm_status:
             continue
@@ -1271,17 +1391,22 @@ def list_admitted_skills(
         _ensure_safe_local_dir(root, create=False)
         return []
 
-    with skills_lock(root):
-        doc = _load_store_unlocked(
-            root,
-            rel_path=ADMITTED_SKILLS_REL_PATH,
-            label="admitted_skills.json",
-            default_max=DEFAULT_MAX_ADMITTED_SKILLS,
-        )
+    doc = _load_store_unlocked(
+        root,
+        rel_path=ADMITTED_SKILLS_REL_PATH,
+        label="admitted_skills.json",
+        default_max=DEFAULT_MAX_ADMITTED_SKILLS,
+    )
 
+    priv_epics, priv_card_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
     out: list[dict[str, Any]] = []
     for raw_entry in reversed(doc["entries"]):
-        if exclude_private and _is_private_record(raw_entry):
+        if exclude_private and _is_private_record(
+            raw_entry,
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_card_uids,
+            repo_root=root,
+        ):
             continue
         st = str(raw_entry.get("status") or "").lower()
         if not include_revoked and st == "revoked":
@@ -1341,19 +1466,18 @@ def verify_admitted_skills(
         }
 
     try:
-        with skills_lock(root):
-            _assert_safe_boundary_file(
-                skills_file,
-                boundary_root=local_dir,
-                label="admitted_skills.json",
-                strict_permissions=True,
-            )
-            doc = _load_store_unlocked(
-                root,
-                rel_path=ADMITTED_SKILLS_REL_PATH,
-                label="admitted_skills.json",
-                default_max=DEFAULT_MAX_ADMITTED_SKILLS,
-            )
+        _assert_safe_boundary_file(
+            skills_file,
+            boundary_root=local_dir,
+            label="admitted_skills.json",
+            strict_permissions=True,
+        )
+        doc = _load_store_unlocked(
+            root,
+            rel_path=ADMITTED_SKILLS_REL_PATH,
+            label="admitted_skills.json",
+            default_max=DEFAULT_MAX_ADMITTED_SKILLS,
+        )
     except SkillsStorageError as exc:
         return {
             "ok": False,
@@ -1370,9 +1494,15 @@ def verify_admitted_skills(
     revoked_count = 0
     tampered: list[dict[str, Any]] = []
     verified_ids: list[str] = []
+    priv_epics, priv_card_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
 
     for entry in doc["entries"]:
-        is_priv = _is_private_record(entry)
+        is_priv = _is_private_record(
+            entry,
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_card_uids,
+            repo_root=root,
+        )
         st = str(entry.get("status") or "").strip().lower()
         if st == "revoked":
             if not (exclude_private and is_priv):

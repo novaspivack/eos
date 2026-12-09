@@ -1591,21 +1591,23 @@ def _drain_oversized_line(stream: Any, *, is_bytes: bool) -> None:
             break
 
 
-def _read_next_jsonrpc_message(
+def _read_next_jsonrpc_message_ex(
     stream: Any,
     *,
     max_bytes: int = MAX_ACP_MESSAGE_BYTES,
-) -> tuple[bool, Any, str | None]:
-    """Read one JSON-RPC message (line-delimited or Content-Length framed) with strict size bounds.
+) -> tuple[bool, Any, str | None, bool]:
+    """Read one JSON-RPC message and return ``(has_message, parsed_obj, parse_error_msg, fatal_framing)``.
 
-    Returns ``(has_message, parsed_obj, parse_error_msg)``.
-    When EOF is reached before any content, returns ``(False, None, None)``.
+    ``fatal_framing`` is True whenever stream framing boundaries are lost or unrecoverable
+    (e.g., oversized/malformed Content-Length headers or body framing desync), signaling
+    ``serve_stdio`` to emit ``-32700`` and terminate rather than parsing untrusted body bytes.
     """
     is_bytes = False
+    first_raw_bytes = 0
     while True:
         raw_line = stream.readline(max_bytes + 1)
         if raw_line == b"" or raw_line == "":
-            return (False, None, None)
+            return (False, None, None, False)
         is_bytes = isinstance(raw_line, (bytes, bytearray))
         if is_bytes:
             line_bytes = len(raw_line)
@@ -1616,11 +1618,12 @@ def _read_next_jsonrpc_message(
                     True,
                     None,
                     f"Parse error: message exceeds maximum size ({max_bytes} bytes)",
+                    False,
                 )
             try:
                 text_line = raw_line.decode("utf-8")
             except UnicodeDecodeError as exc:
-                return (True, None, f"Parse error: invalid UTF-8 input: {exc}")
+                return (True, None, f"Parse error: invalid UTF-8 input: {exc}", False)
         else:
             raw_str = str(raw_line)
             line_bytes = len(raw_str.encode("utf-8"))
@@ -1631,9 +1634,11 @@ def _read_next_jsonrpc_message(
                     True,
                     None,
                     f"Parse error: message exceeds maximum size ({max_bytes} bytes)",
+                    False,
                 )
             text_line = raw_str
 
+        first_raw_bytes = line_bytes
         stripped = text_line.strip()
         if not stripped:
             continue
@@ -1642,22 +1647,31 @@ def _read_next_jsonrpc_message(
     # 1. Line-delimited JSON-RPC
     if stripped.startswith("{") or stripped.startswith("["):
         try:
-            return (True, json.loads(stripped), None)
+            return (True, json.loads(stripped), None, False)
         except json.JSONDecodeError as exc:
-            return (True, None, f"Parse error: {exc}")
+            return (True, None, f"Parse error: {exc}", False)
 
     # Non-header scalar JSON (e.g. 123, "foo", null) should parse cleanly so handle_message returns -32600
     if ":" not in stripped:
         try:
-            return (True, json.loads(stripped), None)
+            return (True, json.loads(stripped), None, False)
         except json.JSONDecodeError as exc:
             return (
                 True,
                 None,
                 f"Parse error: expected JSON or Content-Length header, got {stripped!r} ({exc})",
+                False,
             )
 
     # 2. Content-Length framed JSON-RPC
+    if first_raw_bytes > MAX_ACP_HEADER_LINE_BYTES:
+        return (
+            True,
+            None,
+            f"Parse error: header line exceeds maximum size ({MAX_ACP_HEADER_LINE_BYTES} bytes)",
+            True,
+        )
+
     headers: list[str] = [stripped]
     content_length: int | None = None
     while True:
@@ -1666,33 +1680,36 @@ def _read_next_jsonrpc_message(
                 True,
                 None,
                 f"Parse error: too many framing headers (max {MAX_ACP_HEADER_LINES})",
+                True,
             )
         m = _HEADER_LENGTH_RE.match(headers[-1])
         if m:
             parsed_len = int(m.group(1))
             if content_length is not None and parsed_len != content_length:
-                return (True, None, "Parse error: conflicting Content-Length headers")
+                return (True, None, "Parse error: conflicting Content-Length headers", True)
             content_length = parsed_len
 
         next_raw = stream.readline(MAX_ACP_HEADER_LINE_BYTES + 1)
         if next_raw == b"" or next_raw == "":
             break
-        if len(next_raw) > MAX_ACP_HEADER_LINE_BYTES and not next_raw.endswith(
-            b"\n" if isinstance(next_raw, (bytes, bytearray)) else "\n"
-        ):
+        next_is_bytes = isinstance(next_raw, (bytes, bytearray))
+        if len(next_raw) > MAX_ACP_HEADER_LINE_BYTES:
+            if not next_raw.endswith(b"\n" if next_is_bytes else "\n"):
+                _drain_oversized_line(stream, is_bytes=next_is_bytes)
             return (
                 True,
                 None,
                 f"Parse error: header line exceeds maximum size ({MAX_ACP_HEADER_LINE_BYTES} bytes)",
+                True,
             )
         try:
             next_text = (
                 next_raw.decode("utf-8")
-                if isinstance(next_raw, (bytes, bytearray))
+                if next_is_bytes
                 else str(next_raw)
             )
         except UnicodeDecodeError as exc:
-            return (True, None, f"Parse error: invalid UTF-8 header: {exc}")
+            return (True, None, f"Parse error: invalid UTF-8 header: {exc}", True)
         if not next_text.strip():
             break
         headers.append(next_text.strip())
@@ -1702,39 +1719,62 @@ def _read_next_jsonrpc_message(
             True,
             None,
             f"Parse error: expected JSON or Content-Length header, got {stripped!r}",
+            True,
         )
-    if content_length <= 0 or content_length > max_bytes:
+    if content_length == 0:
         return (
             True,
             None,
             f"Parse error: invalid Content-Length {content_length} (max {max_bytes})",
+            False,
+        )
+    if content_length < 0 or content_length > max_bytes:
+        return (
+            True,
+            None,
+            f"Parse error: invalid Content-Length {content_length} (max {max_bytes})",
+            True,
         )
 
     if is_bytes:
         payload_raw = stream.read(content_length)
         if payload_raw is None or len(payload_raw) < content_length:
-            return (True, None, "Parse error: truncated Content-Length body")
+            return (True, None, "Parse error: truncated Content-Length body", True)
         try:
             payload_text = payload_raw.decode("utf-8")
         except UnicodeDecodeError as exc:
-            return (True, None, f"Parse error: invalid UTF-8 body: {exc}")
+            return (True, None, f"Parse error: invalid UTF-8 body: {exc}", False)
     else:
         chunks: list[str] = []
         bytes_read = 0
         while bytes_read < content_length:
             ch = stream.read(1)
             if not ch:
-                return (True, None, "Parse error: truncated Content-Length body")
+                return (True, None, "Parse error: truncated Content-Length body", True)
             chunks.append(ch)
             bytes_read += len(ch.encode("utf-8"))
         if bytes_read > content_length:
-            return (True, None, "Parse error: Content-Length body misaligned on multi-byte character")
+            return (True, None, "Parse error: Content-Length body misaligned on multi-byte character", True)
         payload_text = "".join(chunks)
 
     try:
-        return (True, json.loads(payload_text), None)
+        return (True, json.loads(payload_text), None, False)
     except json.JSONDecodeError as exc:
-        return (True, None, f"Parse error: {exc}")
+        return (True, None, f"Parse error: {exc}", False)
+
+
+def _read_next_jsonrpc_message(
+    stream: Any,
+    *,
+    max_bytes: int = MAX_ACP_MESSAGE_BYTES,
+) -> tuple[bool, Any, str | None]:
+    """Read one JSON-RPC message (line-delimited or Content-Length framed) with strict size bounds.
+
+    Returns ``(has_message, parsed_obj, parse_error_msg)``.
+    When EOF is reached before any content, returns ``(False, None, None)``.
+    """
+    has_msg, parsed, parse_err, _fatal = _read_next_jsonrpc_message_ex(stream, max_bytes=max_bytes)
+    return (has_msg, parsed, parse_err)
 
 
 def _write_json_line(out_stream: Any, payload: dict[str, Any]) -> None:
@@ -1781,7 +1821,7 @@ def serve_stdio(
     )
 
     while True:
-        has_msg, parsed, parse_err = _read_next_jsonrpc_message(
+        has_msg, parsed, parse_err, fatal_framing = _read_next_jsonrpc_message_ex(
             in_stream, max_bytes=max_message_bytes
         )
         if not has_msg:
@@ -1795,6 +1835,8 @@ def serve_stdio(
                     "error": {"code": ACP_ERROR_PARSE, "message": parse_err},
                 },
             )
+            if fatal_framing:
+                break
             continue
         response = server.handle_message(parsed)
         if response is not None:
