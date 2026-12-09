@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 6 |
+| S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **12** | **0** | **0** | **0** | **0** | **0** | **0** | **12** |
+| **Total** | **6** | **0** | **0** | **6** | **0** | **0** | **0** | **12** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 028_000_V17_MASTER_ORCHESTRATION | 028_000_V17_MASTER_ORCHESTRATION: 0 of 12 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03 |
+| 028_000_V17_MASTER_ORCHESTRATION | 028_000_V17_MASTER_ORCHESTRATION: 6 of 12 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03 |
 
 ## Cards
 
@@ -25,12 +25,12 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Layer-1 Immutable Autopilot Safety Kernel, Budget Pacing, Results Ledger, Startup Context & Out-of-Process SPI | todo | — | core-kernel | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Zero-Token Local Reactive Reflex Tree (framework/eos_reflex.py) | todo | — | core-reflex | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Native EOS ACP (Agent Client Protocol) Stdio Adapter (framework/eos_acp.py) | todo | — | core-acp | — | G1 | — |
-| [S1-04](../work/S1-04.md) | Admitted Skill & Rule Library with Bake-Off Proof & Layer-1 Immutability (framework/eos_skills.py) | todo | — | core-skills | — | G1 | — |
-| [S1-05](../work/S1-05.md) | Opt-In modules/autopilot/ Local Dispatcher, Declarative Runners, 5s Watchdog & Rewind Hook | todo | — | autopilot-module | — | G1 | S1-01, S1-02, S1-04 |
-| [S1-06](../work/S1-06.md) | Agent Registry (presence.json), <=5s Global Kill-Switch & Budget-Band Hooks | todo | — | registry-killswitch | — | G1 | S1-01, S1-02 |
+| [S1-01](../work/S1-01.md) | Layer-1 Immutable Autopilot Safety Kernel, Budget Pacing, Results Ledger, Startup Context & Out-of-Process SPI | done | — | core-kernel | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Zero-Token Local Reactive Reflex Tree (framework/eos_reflex.py) | done | — | core-reflex | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Native EOS ACP (Agent Client Protocol) Stdio Adapter (framework/eos_acp.py) | done | — | core-acp | — | G1 | — |
+| [S1-04](../work/S1-04.md) | Admitted Skill & Rule Library with Bake-Off Proof & Layer-1 Immutability (framework/eos_skills.py) | done | — | core-skills | — | G1 | — |
+| [S1-05](../work/S1-05.md) | Opt-In modules/autopilot/ Local Dispatcher, Declarative Runners, 5s Watchdog & Rewind Hook | done | — | autopilot-module | — | G1 | S1-01, S1-02, S1-04 |
+| [S1-06](../work/S1-06.md) | Agent Registry (presence.json), <=5s Global Kill-Switch & Budget-Band Hooks | done | — | registry-killswitch | — | G1 | S1-01, S1-02 |
 
 ### S2
 

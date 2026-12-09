@@ -4,29 +4,23 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane core-acp
+### Lane cli-config-trust
 
 #### Stream (no stream)
 
-- [S1-03](../work/S1-03.md) — Native EOS ACP (Agent Client Protocol) Stdio Adapter (framework/eos_acp.py) · gate G1
+- [S2-01](../work/S2-01.md) — CLI (acp serve, reflex, skills, kill-switch), KNOWN_MODULES += autopilot, eos_trust & Installer Manifests · gate G2
 
-### Lane core-kernel
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Layer-1 Immutable Autopilot Safety Kernel, Budget Pacing, Results Ledger, Startup Context & Out-of-Process SPI · gate G1
-
-### Lane core-reflex
+### Lane dashboard-ui
 
 #### Stream (no stream)
 
-- [S1-02](../work/S1-02.md) — Zero-Token Local Reactive Reflex Tree (framework/eos_reflex.py) · gate G1
+- [S2-03](../work/S2-03.md) — Dashboard Autopilot Panel, Budget Pacing Gauge, Agent Registry + 1-Click Kill-Switch, Reflex/Skills View, $0 Assistant & 14-Language RTL i18n · gate G2
 
-### Lane core-skills
+### Lane mcp-doctor-simlab
 
 #### Stream (no stream)
 
-- [S1-04](../work/S1-04.md) — Admitted Skill & Rule Library with Bake-Off Proof & Layer-1 Immutability (framework/eos_skills.py) · gate G1
+- [S2-02](../work/S2-02.md) — MCP Autopilot/Kill-Switch/Reflex Tools + DOC-17 + $0 Sim-Lab Autopilot Cycle · gate G2
 
 ## In progress
 
@@ -40,25 +34,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 6 of 6; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S1-01 (todo) → S1-05 (todo)
+All 6 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 6.
+Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-01 (todo) → S1-05 (todo) → S2-01 (todo)
+Longest open chain (1 cards): S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 9.
+Open cards on this gate: 3 of 3; open cards upstream of them: 3.
 
-Longest open chain (6 cards): S1-01 (todo) → S1-05 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+Longest open chain (4 cards): S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
 
 ### Longest open chain overall
 
-6 cards: S1-01 (todo) → S1-05 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+4 cards: S2-01 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -68,14 +60,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Layer-1 Immutable Autopilot Safety Kernel, Budget Pacing, R…"]:::todo
-    S1_02["S1-02 · Zero-Token Local Reactive Reflex Tree (framework/eos_reflex…"]:::todo
-    S1_03["S1-03 · Native EOS ACP (Agent Client Protocol) Stdio Adapter (frame…"]:::todo
-    S1_04["S1-04 · Admitted Skill & Rule Library with Bake-Off Proof & Layer-1…"]:::todo
-    S1_05["S1-05 · Opt-In modules/autopilot/ Local Dispatcher, Declarative Run…"]:::todo
-    S1_06["S1-06 · Agent Registry (presence.json), <=5s Global Kill-Switch & B…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · CLI (acp serve, reflex, skills, kill-switch), KNOWN_MODULES…"]:::todo
     S2_02["S2-02 · MCP Autopilot/Kill-Switch/Reflex Tools + DOC-17 + $0 Sim-La…"]:::todo
@@ -86,29 +70,6 @@ graph TD
     S3_02["S3-02 · v1.7.0 Manifests (13 Files), 33rd Handbook, EOS_ASSISTANT_K…"]:::todo
     S3_03["S3-03 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
   end
-  S1_01 --> S1_05
-  S1_02 --> S1_05
-  S1_04 --> S1_05
-  S1_01 --> S1_06
-  S1_02 --> S1_06
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-  S1_04 --> S2_01
-  S1_05 --> S2_01
-  S1_06 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
-  S1_03 --> S2_02
-  S1_04 --> S2_02
-  S1_05 --> S2_02
-  S1_06 --> S2_02
-  S1_01 --> S2_03
-  S1_02 --> S2_03
-  S1_03 --> S2_03
-  S1_04 --> S2_03
-  S1_05 --> S2_03
-  S1_06 --> S2_03
   S2_01 --> S3_01
   S2_02 --> S3_01
   S2_03 --> S3_01

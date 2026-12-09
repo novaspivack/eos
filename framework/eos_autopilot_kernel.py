@@ -835,19 +835,20 @@ def _effective_master_policy_dict(
 ) -> dict[str, Any]:
     if master_policy is not None:
         return dict(master_policy)
-    target: Path | None = None
+    raw_target: Path
     if master_policy_path is not None:
-        target = Path(master_policy_path).expanduser().resolve()
+        raw_target = Path(master_policy_path).expanduser()
     else:
         env_mp = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
         if env_mp:
-            target = Path(env_mp).expanduser().resolve()
+            raw_target = Path(env_mp).expanduser()
         else:
-            target = _global_eos_dir() / "master_policy.yaml"
-    if not target.exists():
+            raw_target = _global_eos_dir() / "master_policy.yaml"
+    if os.path.islink(str(raw_target)) or raw_target.is_symlink():
+        raise AutopilotPolicyError(f"Refusing symlinked master_policy.yaml: {raw_target}")
+    if not raw_target.exists():
         return {}
-    if os.path.islink(str(target)) or target.is_symlink():
-        raise AutopilotPolicyError(f"Refusing symlinked master_policy.yaml: {target}")
+    target = raw_target.resolve()
     if not target.is_file():
         return {}
     raw = target.read_text(encoding="utf-8")
