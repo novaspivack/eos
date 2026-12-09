@@ -10,11 +10,15 @@ remains 100% intact).
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 _HERE = Path(__file__).resolve().parent
 for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
@@ -23,7 +27,14 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
+import eos_config  # noqa: E402
+import eos_proof  # noqa: E402
 import epic as epic_mod  # noqa: E402
+
+try:
+    import eos_orchestrator  # noqa: E402
+except ImportError:  # pragma: no cover - optional in stripped installs
+    eos_orchestrator = None  # type: ignore[assignment]
 
 MODULE_NAME = "releases"
 EXTRA_STAGES: tuple[str, ...] = ("REL", "INC")
@@ -38,9 +49,321 @@ CARD_SCHEMA: dict[str, str] = {
     "action_items": "list[str]",
 }
 
+RELEASE_FORMAL_QA_GATE_DECISIONS: tuple[str, ...] = (
+    "deny_open_blockers_or_bugs",
+    "deny_missing_rollback_plan",
+    "deny_dirty_working_tree",
+    "deny_invalid_or_missing_receipt",
+    "deny_post_verification_head_drift",
+    "deny_missing_cross_model_signoff",
+    "allow_release",
+)
+
+RELEASE_PLAYBOOK_PROFILES: tuple[str, ...] = ("minimal", "standard", "high_assurance")
+RELEASE_FORMAL_QA_TIERS: tuple[str, ...] = ("none", "standard", "high_assurance")
+
 _BLOCKING_BUG_SEV = frozenset({"P0", "P1"})
 _BLOCKING_INC_SEV = frozenset({"SEV0", "SEV1"})
 _CLOSED_STATUSES = frozenset({"done", "dropped", "moved"})
+
+
+def evaluate_release_formal_qa_gate(
+    deps_bugs_clear: bool,
+    rollback_present: bool,
+    tree_clean: bool,
+    receipt_sha_valid: bool,
+    head_matches: bool,
+    cross_model_ok: bool,
+) -> str:
+    """Pure 64-state finite gate for HEAD-pinned release verification (Lean 4 decidable).
+
+    Returns ``"allow_release"`` iff ALL 6 booleans are ``True``; otherwise returns
+    the exact fail-closed denial string in strict precedence order.
+    """
+    if not bool(deps_bugs_clear):
+        return "deny_open_blockers_or_bugs"
+    if not bool(rollback_present):
+        return "deny_missing_rollback_plan"
+    if not bool(tree_clean):
+        return "deny_dirty_working_tree"
+    if not bool(receipt_sha_valid):
+        return "deny_invalid_or_missing_receipt"
+    if not bool(head_matches):
+        return "deny_post_verification_head_drift"
+    if not bool(cross_model_ok):
+        return "deny_missing_cross_model_signoff"
+    return "allow_release"
+
+
+def _coerce_bool(val: Any, default: bool) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+    return bool(val)
+
+
+def _normalize_playbook_profile(raw: str | None) -> str:
+    norm = str(raw or "").strip().lower().replace("-", "_")
+    if norm not in RELEASE_PLAYBOOK_PROFILES:
+        raise epic_mod.EosError(
+            f"Unsupported release_playbook profile {raw!r}; expected one of {', '.join(RELEASE_PLAYBOOK_PROFILES)}"
+        )
+    return norm
+
+
+def build_release_playbook_block(profile: str = "standard") -> dict[str, Any]:
+    """Build the customizable ``release_playbook:`` YAML block for a rigor profile."""
+    norm = _normalize_playbook_profile(profile)
+    if norm == "minimal":
+        return {
+            "profile": "minimal",
+            "require_clean_tree": True,
+            "require_head_pinned_receipts": True,
+            "formal_qa": {
+                "enabled": False,
+                "tier": "none",
+                "require_cross_model_verifier": False,
+                "commands": [],
+            },
+            "visual_qa": {"enabled": False},
+            "i18n_sync": {"enabled": False},
+            "publish_channels": [],
+        }
+    if norm == "standard":
+        return {
+            "profile": "standard",
+            "require_clean_tree": True,
+            "require_head_pinned_receipts": True,
+            "formal_qa": {
+                "enabled": True,
+                "tier": "standard",
+                "require_cross_model_verifier": False,
+                "commands": [],
+            },
+            "visual_qa": {"enabled": False},
+            "i18n_sync": {"enabled": False},
+            "publish_channels": [],
+        }
+    return {
+        "profile": "high_assurance",
+        "require_clean_tree": True,
+        "require_head_pinned_receipts": True,
+        "formal_qa": {
+            "enabled": True,
+            "tier": "high_assurance",
+            "require_cross_model_verifier": True,
+            "commands": [],
+        },
+        "visual_qa": {"enabled": True},
+        "i18n_sync": {"enabled": False},
+        "publish_channels": [],
+    }
+
+
+def _validate_no_symlink_config_path(root: Path, rel_path: Path) -> Path:
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        raise epic_mod.EosError(f"Refusing invalid config path {rel_path}")
+    cur = root
+    for part in rel_path.parts:
+        if part in ("", "."):
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            raise epic_mod.EosError(f"Refusing symlinked config path component: {cur}")
+    resolved = cur.resolve()
+    if resolved != root and not resolved.is_relative_to(root):
+        raise epic_mod.EosError(f"Refusing config path escaping repository root: {cur}")
+    if cur.exists() and not cur.is_file():
+        raise epic_mod.EosError(f"Refusing non-regular config target: {cur}")
+    return cur
+
+
+def _str_list(val: Any, *, field_name: str) -> list[str]:
+    if val is None:
+        return []
+    if not isinstance(val, (list, tuple)):
+        raise epic_mod.EosError(f"release_playbook.{field_name} must be a list of strings")
+    out: list[str] = []
+    for item in val:
+        clean = str(item or "").strip()
+        if clean:
+            out.append(clean)
+    return out
+
+
+def load_release_playbook_config(
+    repo_root: Path | str | None = None,
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    master_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load and validate ``release_playbook:`` config with monotonic master-policy locks."""
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    if cfg is not None:
+        cfg_map: dict[str, Any] = dict(cfg)
+    elif root is not None:
+        cfg_map = eos_config.load_repo_config(repo_root=root)
+    else:
+        cfg_map = {}
+
+    raw_pb = cfg_map.get("release_playbook")
+    configured = "release_playbook" in cfg_map and raw_pb is not None
+    if configured and not isinstance(raw_pb, Mapping):
+        raise epic_mod.EosError("release_playbook config in eos_repo_config.yaml must be a YAML mapping")
+    raw_map: dict[str, Any] = dict(raw_pb) if isinstance(raw_pb, Mapping) else {}
+
+    profile = _normalize_playbook_profile(str(raw_map.get("profile") or "standard")) if "profile" in raw_map and raw_map["profile"] is not None else "standard"
+    out = build_release_playbook_block(profile)
+
+    if "require_clean_tree" in raw_map and raw_map["require_clean_tree"] is not None:
+        out["require_clean_tree"] = _coerce_bool(raw_map["require_clean_tree"], True)
+    if "require_head_pinned_receipts" in raw_map and raw_map["require_head_pinned_receipts"] is not None:
+        out["require_head_pinned_receipts"] = _coerce_bool(raw_map["require_head_pinned_receipts"], True)
+
+    if "formal_qa" in raw_map and raw_map["formal_qa"] is not None:
+        raw_fqa = raw_map["formal_qa"]
+        if not isinstance(raw_fqa, Mapping):
+            raise epic_mod.EosError("release_playbook.formal_qa must be a YAML mapping")
+        if "enabled" in raw_fqa and raw_fqa["enabled"] is not None:
+            out["formal_qa"]["enabled"] = _coerce_bool(raw_fqa["enabled"], out["formal_qa"]["enabled"])
+        if "tier" in raw_fqa and raw_fqa["tier"] is not None:
+            tier_norm = str(raw_fqa["tier"]).strip().lower().replace("-", "_")
+            if tier_norm not in RELEASE_FORMAL_QA_TIERS:
+                raise epic_mod.EosError(
+                    f"Unsupported release_playbook.formal_qa.tier {raw_fqa['tier']!r}; expected one of {', '.join(RELEASE_FORMAL_QA_TIERS)}"
+                )
+            out["formal_qa"]["tier"] = tier_norm
+        if "require_cross_model_verifier" in raw_fqa and raw_fqa["require_cross_model_verifier"] is not None:
+            out["formal_qa"]["require_cross_model_verifier"] = _coerce_bool(
+                raw_fqa["require_cross_model_verifier"], out["formal_qa"]["require_cross_model_verifier"]
+            )
+        if "commands" in raw_fqa:
+            out["formal_qa"]["commands"] = _str_list(raw_fqa.get("commands"), field_name="formal_qa.commands")
+
+    if "visual_qa" in raw_map and raw_map["visual_qa"] is not None:
+        raw_vqa = raw_map["visual_qa"]
+        if not isinstance(raw_vqa, Mapping):
+            raise epic_mod.EosError("release_playbook.visual_qa must be a YAML mapping")
+        if "enabled" in raw_vqa and raw_vqa["enabled"] is not None:
+            out["visual_qa"]["enabled"] = _coerce_bool(raw_vqa["enabled"], out["visual_qa"]["enabled"])
+
+    if "i18n_sync" in raw_map and raw_map["i18n_sync"] is not None:
+        raw_i18n = raw_map["i18n_sync"]
+        if not isinstance(raw_i18n, Mapping):
+            raise epic_mod.EosError("release_playbook.i18n_sync must be a YAML mapping")
+        if "enabled" in raw_i18n and raw_i18n["enabled"] is not None:
+            out["i18n_sync"]["enabled"] = _coerce_bool(raw_i18n["enabled"], out["i18n_sync"]["enabled"])
+
+    if "publish_channels" in raw_map:
+        out["publish_channels"] = _str_list(raw_map.get("publish_channels"), field_name="publish_channels")
+
+    sk_cfg = eos_config.load_skeptic_config(cfg_map)
+    proof_cfg = eos_proof.load_pr_proof_config(cfg_map, repo_root=root)
+
+    if master_policy is not None:
+        mp_raw: dict[str, Any] = dict(master_policy)
+    else:
+        try:
+            mp_raw = eos_config.load_master_policy()
+        except Exception:
+            mp_raw = {}
+
+    mp_sk = mp_raw.get("skeptic") if isinstance(mp_raw.get("skeptic"), Mapping) else {}
+    mp_rp = mp_raw.get("release_playbook") if isinstance(mp_raw.get("release_playbook"), Mapping) else {}
+    mp_rp_fqa = mp_rp.get("formal_qa") if isinstance(mp_rp.get("formal_qa"), Mapping) else {}
+
+    eff_pol_cm_locked = False
+    if root is not None and eos_orchestrator is not None:
+        try:
+            pol = eos_orchestrator.effective_policy(
+                root,
+                master_policy=dict(mp_raw) if master_policy is not None else None,
+                project_cfg=cfg_map,
+            )
+            if isinstance(pol, Mapping):
+                eff_pol_cm_locked = "skeptic.require_different_model_family" in set(
+                    pol.get("upstream_locked_true") or ()
+                )
+        except Exception:
+            pass
+
+    master_locked_fields: list[str] = []
+    if _coerce_bool(mp_rp.get("require_clean_tree"), False):
+        out["require_clean_tree"] = True
+        master_locked_fields.append("release_playbook.require_clean_tree")
+    if _coerce_bool(mp_rp.get("require_head_pinned_receipts"), False):
+        out["require_head_pinned_receipts"] = True
+        master_locked_fields.append("release_playbook.require_head_pinned_receipts")
+    if _coerce_bool(mp_rp_fqa.get("enabled"), False):
+        out["formal_qa"]["enabled"] = True
+        master_locked_fields.append("release_playbook.formal_qa.enabled")
+
+    cm_from_master = bool(
+        eff_pol_cm_locked
+        or _coerce_bool(mp_sk.get("require_different_model_family"), False)
+        or _coerce_bool(mp_raw.get("require_different_model_family"), False)
+        or _coerce_bool(mp_rp_fqa.get("require_cross_model_verifier"), False)
+    )
+    if cm_from_master:
+        out["formal_qa"]["require_cross_model_verifier"] = True
+        master_locked_fields.append("release_playbook.formal_qa.require_cross_model_verifier")
+    elif sk_cfg.get("require_different_model_family") or proof_cfg.get("require_cross_model"):
+        out["formal_qa"]["require_cross_model_verifier"] = True
+
+    out["configured"] = configured
+    out["master_locked_fields"] = master_locked_fields
+    return out
+
+
+def init_release_playbook(
+    repo_root: Path | str | None = None,
+    *,
+    profile: str = "standard",
+    write: bool = False,
+) -> dict[str, Any]:
+    """Generate a ``release_playbook:`` block and optionally merge it atomically into ``eos/eos_repo_config.yaml``."""
+    norm_profile = _normalize_playbook_profile(profile)
+    root = (
+        Path(repo_root).expanduser().resolve()
+        if repo_root is not None
+        else epic_mod._resolve_cli_repo_root(None)
+    )
+    block = build_release_playbook_block(norm_profile)
+    snippet = yaml.safe_dump({"release_playbook": block}, sort_keys=False, allow_unicode=True)
+
+    rel_cfg = Path("eos") / "eos_repo_config.yaml"
+    cfg_path = root / rel_cfg
+    if write:
+        cfg_path = _validate_no_symlink_config_path(root, rel_cfg)
+        existing: dict[str, Any] = {}
+        if cfg_path.exists():
+            raw_text = cfg_path.read_text(encoding="utf-8")
+            if raw_text.strip():
+                loaded = yaml.safe_load(raw_text)
+                if loaded is not None:
+                    if not isinstance(loaded, dict):
+                        raise epic_mod.EosError(f"Expected YAML mapping in {cfg_path}")
+                    existing = dict(loaded)
+        merged = dict(existing)
+        merged["release_playbook"] = block
+        rendered = yaml.safe_dump(merged, sort_keys=False, allow_unicode=True)
+        epic_mod.atomic_write_text(cfg_path, rendered, encoding="utf-8")
+        eos_config.clear_module_hook_cache()
+
+    return {
+        "profile": norm_profile,
+        "release_playbook": block,
+        "yaml": snippet,
+        "written": bool(write),
+        "config_path": str(cfg_path),
+    }
 
 
 def _is_rel_card(card: Any) -> bool:
@@ -185,6 +508,15 @@ def evaluate_release_gates(epic: Any, cards: dict[str, Any], rel_card: Any) -> d
 
 def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
     """Enforce release gate invariants for ``REL-*`` and postmortem linkage for ``INC-*``."""
+    repo_root = getattr(epic, "repo_root", None) or getattr(epic, "root", None)
+    if repo_root is not None:
+        cfg_map = eos_config.load_repo_config(repo_root=Path(repo_root).expanduser().resolve())
+        if "release_playbook" in cfg_map and cfg_map["release_playbook"] is not None:
+            try:
+                load_release_playbook_config(repo_root, cfg=cfg_map)
+            except epic_mod.EosError as exc:
+                rep.errors.append(f"releases: {exc}")
+
     for c in cards.values():
         if getattr(c, "error", None):
             continue
@@ -208,6 +540,265 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
                     rep.errors.append(
                         f"releases: {c.id}: root_cause_card {rcc!r} does not exist in {epic.name}"
                     )
+
+
+def _resolve_epic_arg(root: Path, epic_path: str | Path) -> Any:
+    raw = Path(epic_path).expanduser()
+    cand = raw if raw.is_absolute() else (root / raw)
+    if cand.exists():
+        return epic_mod.load_epic(cand)
+    return epic_mod.load_epic(raw)
+
+
+def _resolve_release_targets(
+    root: Path,
+    *,
+    epic_path: str | Path | None = None,
+    card_id: str | None = None,
+) -> list[tuple[Any, dict[str, Any], Any]]:
+    clean_card_id = str(card_id or "").strip() or None
+    if epic_path is not None:
+        ep = _resolve_epic_arg(root, epic_path)
+        cards, load_errs = epic_mod.load_cards(ep)
+        if load_errs:
+            raise epic_mod.EosError("; ".join(load_errs))
+        if clean_card_id is not None:
+            if clean_card_id not in cards:
+                raise epic_mod.EosError(f"Release card {clean_card_id!r} not found in {ep.name}")
+            return [(ep, cards, cards[clean_card_id])]
+        rel_cards = [cards[cid] for cid in sorted(cards) if not getattr(cards[cid], "error", None) and _is_rel_card(cards[cid])]
+        if not rel_cards:
+            raise epic_mod.EosError(f"No REL-* release card found in {ep.name}")
+        return [(ep, cards, c) for c in rel_cards]
+
+    epics = epic_mod._iter_repo_epics_for_board(root)
+    if clean_card_id is not None:
+        if "/" in clean_card_id:
+            target_ep_name, target_cid = clean_card_id.split("/", 1)
+            for ep in epics:
+                if ep.name == target_ep_name or Path(ep.root).name == target_ep_name:
+                    cards, load_errs = epic_mod.load_cards(ep)
+                    if load_errs:
+                        raise epic_mod.EosError("; ".join(load_errs))
+                    if target_cid not in cards:
+                        raise epic_mod.EosError(f"Release card {clean_card_id!r} not found in {ep.name}")
+                    return [(ep, cards, cards[target_cid])]
+            raise epic_mod.EosError(f"Epic for release card {clean_card_id!r} not found in {root}")
+        matches: list[tuple[Any, dict[str, Any], Any]] = []
+        for ep in epics:
+            cards, load_errs = epic_mod.load_cards(ep)
+            if load_errs:
+                raise epic_mod.EosError("; ".join(load_errs))
+            if clean_card_id in cards:
+                matches.append((ep, cards, cards[clean_card_id]))
+        if not matches:
+            raise epic_mod.EosError(f"Release card {clean_card_id!r} not found in repository {root}")
+        if len(matches) > 1:
+            epic_names = ", ".join(m[0].name for m in matches)
+            raise epic_mod.EosError(
+                f"Release card {clean_card_id!r} matches multiple epics ({epic_names}); pass --epic"
+            )
+        return matches
+
+    all_targets: list[tuple[Any, dict[str, Any], Any]] = []
+    for ep in epics:
+        cards, load_errs = epic_mod.load_cards(ep)
+        if load_errs:
+            raise epic_mod.EosError("; ".join(load_errs))
+        for cid in sorted(cards):
+            c = cards[cid]
+            if not getattr(c, "error", None) and _is_rel_card(c):
+                all_targets.append((ep, cards, c))
+    if not all_targets:
+        raise epic_mod.EosError(f"No REL-* release card found in repository {root}")
+    return all_targets
+
+
+def _is_dirty_tree_reason(reason: str) -> bool:
+    low = reason.lower()
+    return "working tree is dirty" in low or "git status check failed" in low
+
+
+def _is_receipt_or_drift_reason(reason: str) -> bool:
+    low = reason.lower()
+    return any(
+        tok in low
+        for tok in (
+            "verification receipt",
+            "missing evidence",
+            "sha-256",
+            "receipt ",
+            "git head",
+            "changed after verify",
+            "changed after receipt",
+            "missing owned files",
+            "not an ancestor",
+            "unable to resolve current git head",
+            "unable to resolve git head",
+        )
+    )
+
+
+def run_release_gate_check(
+    repo_root: Path | str,
+    *,
+    epic_path: str | Path | None = None,
+    card_id: str | None = None,
+    require_cross_model: bool | None = None,
+    _respect_legacy_unconfigured: bool = False,
+) -> dict[str, Any]:
+    """Run full HEAD-pinned Formal QA & release readiness gate check on ``REL-*`` card(s).
+
+    Consumes ``eos_proof.check_receipt_head_freshness(...)`` directly and evaluates the
+    pure 64-state ``evaluate_release_formal_qa_gate(...)`` decision matrix while honoring
+    ``~/.eos/master_policy.yaml`` monotonic locks.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    pb = load_release_playbook_config(root)
+    eff_require_cm = bool(pb["formal_qa"]["require_cross_model_verifier"] or (require_cross_model is True))
+
+    legacy_mode = bool(
+        _respect_legacy_unconfigured
+        and not pb["configured"]
+        and not pb["master_locked_fields"]
+        and require_cross_model is None
+        and not pb["formal_qa"]["require_cross_model_verifier"]
+    )
+
+    targets = _resolve_release_targets(root, epic_path=epic_path, card_id=card_id)
+    card_results: list[dict[str, Any]] = []
+
+    for ep, cards, rel_card in targets:
+        base = evaluate_release_gates(ep, cards, rel_card)
+        blockers = list(base["blockers"])
+        warnings = list(base["warnings"])
+        rollback_present = bool(str(rel_card.meta.get("rollback_plan") or "").strip())
+        deps_bugs_clear = not any(b != "missing rollback_plan" for b in blockers)
+
+        if legacy_mode:
+            decision = (
+                "allow_release"
+                if base["ready"]
+                else ("deny_open_blockers_or_bugs" if not deps_bugs_clear else "deny_missing_rollback_plan")
+            )
+            card_results.append(
+                {
+                    **base,
+                    "ok": bool(base["ready"]),
+                    "gate_decision": decision,
+                    "gates": {
+                        "deps_bugs_clear": deps_bugs_clear,
+                        "rollback_present": rollback_present,
+                        "tree_clean": None,
+                        "receipt_sha_valid": None,
+                        "head_matches": None,
+                        "cross_model_ok": None,
+                    },
+                    "freshness": None,
+                    "playbook": pb,
+                    "playbook_configured": bool(pb["configured"]),
+                    "mode": "legacy",
+                }
+            )
+            continue
+
+        freshness = eos_proof.check_receipt_head_freshness(
+            root,
+            rel_card.path,
+            require_cross_model=eff_require_cm,
+        )
+        tree_clean = bool(freshness.get("tree_clean")) if pb["require_clean_tree"] else True
+        receipt_sha_valid = bool(freshness.get("receipt_sha_valid")) if pb["require_head_pinned_receipts"] else True
+        head_matches = bool(freshness.get("head_matches")) if pb["require_head_pinned_receipts"] else True
+        cross_model_ok = bool(freshness.get("cross_model_ok"))
+
+        decision = evaluate_release_formal_qa_gate(
+            deps_bugs_clear,
+            rollback_present,
+            tree_clean,
+            receipt_sha_valid,
+            head_matches,
+            cross_model_ok,
+        )
+
+        seen_blockers = set(blockers)
+        seen_warnings = set(warnings)
+        for reason in freshness.get("reasons") or []:
+            if not pb["require_clean_tree"] and _is_dirty_tree_reason(reason):
+                if reason not in seen_warnings:
+                    warnings.append(reason)
+                    seen_warnings.add(reason)
+                continue
+            if not pb["require_head_pinned_receipts"] and _is_receipt_or_drift_reason(reason):
+                if reason not in seen_warnings:
+                    warnings.append(reason)
+                    seen_warnings.add(reason)
+                continue
+            if reason not in seen_blockers:
+                blockers.append(reason)
+                seen_blockers.add(reason)
+
+        if decision != "allow_release" and decision not in seen_blockers and not blockers:
+            blockers.append(decision)
+
+        ready = decision == "allow_release" and len(blockers) == 0
+        card_results.append(
+            {
+                **base,
+                "ready": ready,
+                "ok": ready,
+                "gate_decision": decision,
+                "gates": {
+                    "deps_bugs_clear": deps_bugs_clear,
+                    "rollback_present": rollback_present,
+                    "tree_clean": tree_clean,
+                    "receipt_sha_valid": receipt_sha_valid,
+                    "head_matches": head_matches,
+                    "cross_model_ok": cross_model_ok,
+                },
+                "freshness": freshness,
+                "playbook": pb,
+                "playbook_configured": bool(pb["configured"]),
+                "mode": "playbook",
+                "blockers": blockers,
+                "warnings": warnings,
+            }
+        )
+
+    if len(card_results) == 1:
+        single = dict(card_results[0])
+        single["results"] = card_results
+        return single
+
+    all_ready = all(r["ready"] for r in card_results)
+    first_denial = next((r["gate_decision"] for r in card_results if r["gate_decision"] != "allow_release"), "allow_release")
+    agg_blockers: list[str] = []
+    agg_warnings: list[str] = []
+    for r in card_results:
+        for b in r["blockers"]:
+            agg_blockers.append(f"{r['epic']}/{r['id']}: {b}")
+        for w in r["warnings"]:
+            agg_warnings.append(f"{r['epic']}/{r['id']}: {w}")
+
+    return {
+        "epic": ",".join(dict.fromkeys(r["epic"] for r in card_results)),
+        "id": ",".join(r["id"] for r in card_results),
+        "title": f"{len(card_results)} release cards",
+        "status": "mixed",
+        "release_tag": None,
+        "previous_tag": None,
+        "release_gates": [],
+        "rollback_plan": None,
+        "ready": all_ready,
+        "ok": all_ready,
+        "gate_decision": first_denial,
+        "playbook": pb,
+        "playbook_configured": bool(pb["configured"]),
+        "mode": card_results[0]["mode"],
+        "blockers": agg_blockers,
+        "warnings": agg_warnings,
+        "results": card_results,
+    }
 
 
 def _validate_git_ref(ref: str) -> str:
@@ -500,19 +1091,52 @@ def _handle_rel_draft(args: argparse.Namespace, _epic_mod: Any) -> int:
     return 0
 
 
+def _handle_rel_init_playbook(args: argparse.Namespace, _epic_mod: Any) -> int:
+    repo_root = epic_mod._resolve_cli_repo_root(getattr(args, "repo", None))
+    res = init_release_playbook(repo_root, profile=args.profile, write=bool(args.write))
+    if args.as_json:
+        print(json.dumps(res, indent=2))
+    else:
+        if res["written"]:
+            print(f"Wrote release_playbook (profile={res['profile']}) to {res['config_path']}")
+        print(res["yaml"], end="")
+    return 0
+
+
 def _handle_rel_gate_check(args: argparse.Namespace, _epic_mod: Any) -> int:
-    ep = epic_mod.load_epic(args.epic)
-    cards, load_errs = epic_mod.load_cards(ep)
-    if load_errs:
-        raise epic_mod.EosError("; ".join(load_errs))
-    if args.rel_id not in cards:
-        raise epic_mod.EosError(f"Release card {args.rel_id!r} not found in {ep.name}")
-    res = evaluate_release_gates(ep, cards, cards[args.rel_id])
+    pos_id = getattr(args, "rel_id", None)
+    flag_id = getattr(args, "card_id", None)
+    if pos_id and flag_id and pos_id != flag_id:
+        raise epic_mod.EosError(f"Conflicting card IDs provided: {pos_id!r} vs --card {flag_id!r}")
+    target_card_id = flag_id or pos_id
+
+    repo_arg = getattr(args, "repo", None)
+    epic_arg = getattr(args, "epic", None)
+    if repo_arg is not None:
+        repo_root = epic_mod._resolve_cli_repo_root(repo_arg)
+    elif epic_arg is not None:
+        ep_cand = epic_mod.load_epic(epic_arg)
+        repo_root = (ep_cand.repo_root or epic_mod._resolve_cli_repo_root(None)).resolve()
+    else:
+        repo_root = epic_mod._resolve_cli_repo_root(None)
+
+    req_cm = getattr(args, "require_cross_model", None)
+    strict_pb = bool(getattr(args, "strict_playbook", False))
+    res = run_release_gate_check(
+        repo_root,
+        epic_path=epic_arg,
+        card_id=target_card_id,
+        require_cross_model=req_cm,
+        _respect_legacy_unconfigured=not strict_pb,
+    )
     if args.as_json:
         print(json.dumps(res, indent=2))
     else:
         state = "READY" if res["ready"] else "BLOCKED"
-        print(f"gate-check {ep.name}/{res['id']} ({res['release_tag'] or 'untagged'}): {state}")
+        print(
+            f"gate-check {res['epic']}/{res['id']} ({res['release_tag'] or 'untagged'}): "
+            f"{state} [{res['gate_decision']}]"
+        )
         for b in res["blockers"]:
             print(f"  BLOCKER: {b}")
         for w in res["warnings"]:
@@ -536,8 +1160,8 @@ def _handle_rel_postmortem(args: argparse.Namespace, _epic_mod: Any) -> int:
 
 
 def register_cli(subparsers: Any, common_parent: Any) -> None:
-    """Register ``epic.py rel draft | gate-check | postmortem`` (preserving core ``epic.py release``)."""
-    rel_p = subparsers.add_parser("rel", help="release engineering: draft changelogs, check release gates, and generate postmortems")
+    """Register ``epic.py rel draft | init-playbook | gate-check | postmortem`` (preserving core ``epic.py release``)."""
+    rel_p = subparsers.add_parser("rel", help="release engineering: draft changelogs, release playbooks, gate checks, and postmortems")
     rel_sub = rel_p.add_subparsers(dest="rel_cmd", required=True)
 
     dr = rel_sub.add_parser("draft", help="generate a CHANGELOG.md draft from done cards and decisions")
@@ -549,8 +1173,36 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     dr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     dr.set_defaults(_module_handler=_handle_rel_draft)
 
-    gc = rel_sub.add_parser("gate-check", parents=[common_parent], help="run mandatory pre-release checks on a REL-* card")
-    gc.add_argument("rel_id", help="REL-* card ID")
+    ip = rel_sub.add_parser("init-playbook", help="generate or write a customizable release_playbook configuration")
+    ip.add_argument(
+        "--profile",
+        default="standard",
+        choices=("minimal", "standard", "high-assurance", "high_assurance"),
+        help="release playbook profile (default: standard)",
+    )
+    ip.add_argument("--write", action="store_true", help="atomically merge release_playbook into eos/eos_repo_config.yaml")
+    ip.add_argument("--repo", type=Path, default=None, help="repository root")
+    ip.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    ip.set_defaults(_module_handler=_handle_rel_init_playbook)
+
+    gc = rel_sub.add_parser("gate-check", help="run mandatory pre-release and HEAD-pinned formal QA checks on REL-* card(s)")
+    gc.add_argument("rel_id", nargs="?", default=None, help="optional REL-* card ID")
+    gc.add_argument("--card", dest="card_id", default=None, help="REL-* card ID")
+    gc.add_argument("--epic", type=Path, default=None, help="optional single epic folder")
+    gc.add_argument("--repo", type=Path, default=None, help="repository root")
+    gc.add_argument(
+        "--require-cross-model",
+        dest="require_cross_model",
+        action="store_true",
+        default=None,
+        help="require independent Writer != Auditor cross-model verification",
+    )
+    gc.add_argument(
+        "--strict-playbook",
+        dest="strict_playbook",
+        action="store_true",
+        help="enforce HEAD-pinned formal QA gates even if release_playbook is not yet configured in eos_repo_config.yaml",
+    )
     gc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     gc.set_defaults(_module_handler=_handle_rel_gate_check)
 

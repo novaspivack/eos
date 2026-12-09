@@ -20,6 +20,12 @@ except ImportError:
 MODULE_NAME = releases.MODULE_NAME
 EXTRA_STAGES = releases.EXTRA_STAGES
 CARD_SCHEMA = releases.CARD_SCHEMA
+RELEASE_FORMAL_QA_GATE_DECISIONS = releases.RELEASE_FORMAL_QA_GATE_DECISIONS
+RELEASE_PLAYBOOK_PROFILES = releases.RELEASE_PLAYBOOK_PROFILES
+evaluate_release_formal_qa_gate = releases.evaluate_release_formal_qa_gate
+init_release_playbook = releases.init_release_playbook
+load_release_playbook_config = releases.load_release_playbook_config
+run_release_gate_check = releases.run_release_gate_check
 
 
 def validate(epic: Any, cards: dict, rep: Any) -> None:
