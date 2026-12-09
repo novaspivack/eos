@@ -63,6 +63,7 @@ MODULE_POINTERS = {
     "ops": "Structured CRM & outreach operations follow `eos/modules/ops/OPS_RULES.md` (EOS optional module `ops`).",
     "github_bridge": "GitHub Issues & PR Bridge workflows follow `eos/modules/github_bridge/GITHUB_BRIDGE_RULES.md` (EOS optional module `github_bridge`).",
     "trackers": "Selective Working-Set Tracker & CRM Bridge workflows follow `eos/modules/trackers/TRACKERS_RULES.md` (EOS optional module `trackers`).",
+    "autopilot": "Opt-in local Autopilot dispatch, declarative runners & <= 5s watchdog follow `eos/modules/autopilot/AUTOPILOT_RULES.md` (EOS optional module `autopilot`).",
 }
 
 PRESERVED_ON_UPGRADE = frozenset({
@@ -102,6 +103,10 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_triggers.py",
     "eos_bakeoff.py",
     "eos_sim.py",
+    "eos_autopilot_kernel.py",
+    "eos_reflex.py",
+    "eos_acp.py",
+    "eos_skills.py",
     "_atomic.py",
     "site_assets/replay.html",
 )
@@ -155,7 +160,7 @@ def _module_files(name: str):
     if not src.is_dir():
         return
     for source in sorted(src.rglob('*')):
-        if '__pycache__' in source.parts or source.is_symlink() or not source.is_file():
+        if _is_ignored_source_file(source) or not source.is_file():
             continue
         yield source.relative_to(src), source.read_bytes()
 

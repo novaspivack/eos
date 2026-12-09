@@ -75,10 +75,20 @@ def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
         raise
 
 
+def _is_ignored_global_source(path: Path) -> bool:
+    return (
+        "__pycache__" in path.parts
+        or path.is_symlink()
+        or path.suffix in (".pyc", ".pyo")
+        or path.name in (".DS_Store", "Thumbs.db", "desktop.ini")
+        or path.name.startswith("._")
+    )
+
+
 def _build_official_manifest(trusted_dir: Path) -> dict[str, object]:
     file_sha256: dict[str, str] = {}
     for p in sorted(trusted_dir.rglob("*")):
-        if "__pycache__" in p.parts or p.is_symlink() or not p.is_file():
+        if _is_ignored_global_source(p) or not p.is_file():
             continue
         rel = p.relative_to(trusted_dir).as_posix()
         if rel in PRESERVED_IN_REPO or rel == "OFFICIAL_MANIFEST.json" or rel == "EOS_GLOBAL_SAFETY_RULE.md":
@@ -148,7 +158,7 @@ def install_global_eos(
     bin_dir.mkdir(parents=True, exist_ok=True)
 
     for src in sorted((ROOT / "framework").rglob("*")):
-        if "__pycache__" in src.parts or src.is_symlink():
+        if _is_ignored_global_source(src):
             continue
         rel = src.relative_to(ROOT / "framework")
         dest = trusted_dir / rel
@@ -173,7 +183,7 @@ def install_global_eos(
     modules_root = ROOT / "modules"
     if modules_root.is_dir():
         for mod_src in sorted(modules_root.rglob("*")):
-            if "__pycache__" in mod_src.parts or mod_src.is_symlink():
+            if _is_ignored_global_source(mod_src):
                 continue
             rel = mod_src.relative_to(modules_root)
             dest = trusted_dir / "modules" / rel

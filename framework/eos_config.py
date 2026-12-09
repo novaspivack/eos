@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -546,7 +547,7 @@ def load_streams_config(
 
 #: Optional modules EOS knows about. A module is active only when the repo config lists it under ``modules:``
 #: (for example ``modules: [theory]``); otherwise nothing from it is imported and core behaviour is unchanged.
-KNOWN_MODULES: tuple[str, ...] = ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers")
+KNOWN_MODULES: tuple[str, ...] = ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers", "autopilot")
 
 
 def _is_trusted_runtime() -> bool:
@@ -2052,4 +2053,434 @@ def validate_orchestrator_config(cfg: dict[str, Any] | None) -> list[str]:
                         f"orchestrator.authority_matrix[{k!r}] = {v!r} is invalid "
                         f"(expected {', '.join(VALID_AUTHORITY_LEVELS)})"
                     )
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# v1.7.0 Autopilot, Reflex & Budget-Pacing Declarative Config & Clamping
+# ---------------------------------------------------------------------------
+
+DEFAULT_AUTOPILOT_PROFILE = "basic"
+DEFAULT_AUTOPILOT_MAX_WORKERS = 1
+DEFAULT_REFLEX_MAX_HOPS = 3
+MIN_REFLEX_MAX_HOPS = 1
+MAX_REFLEX_MAX_HOPS = 20
+DEFAULT_REFLEX_COOLDOWN_SECONDS = 60
+MIN_REFLEX_COOLDOWN_SECONDS = 0
+MAX_REFLEX_COOLDOWN_SECONDS = 86400
+DEFAULT_REFLEX_SLOT_CAP = 4
+MIN_REFLEX_SLOT_CAP = 1
+MAX_REFLEX_SLOT_CAP = 64
+DEFAULT_REFLEX_STALE_CLAIM_SECONDS = 1800
+DEFAULT_BUDGET_DAILY_CAP_USD = 20.0
+DEFAULT_BUDGET_AMBER_PCT = 0.60
+DEFAULT_BUDGET_ORANGE_PCT = 0.80
+DEFAULT_BUDGET_RED_PCT = 0.95
+
+
+def _clamp_int_bound(raw: Any, *, default: int, minimum: int, maximum: int) -> int:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(maximum, val))
+
+
+def _positive_finite_float(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val <= 0.0:
+        return None
+    return val
+
+
+def _fraction_float(raw: Any, *, default: float) -> float:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(val) or val <= 0.0:
+        return default
+    if val > 1.0:
+        return 1.0
+    return val
+
+
+def _raw_master_policy_path() -> Path:
+    override = os.environ.get(MASTER_POLICY_ENV_VAR, "").strip()
+    if override:
+        return Path(override).expanduser()
+    global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if global_home:
+        return Path(global_home).expanduser() / "master_policy.yaml"
+    return Path.home() / ".eos" / "master_policy.yaml"
+
+
+def _resolve_master_policy_for_clamp(master_policy: dict[str, Any] | None) -> dict[str, Any]:
+    if master_policy is not None:
+        return dict(master_policy) if isinstance(master_policy, dict) else {}
+    raw_mp = _raw_master_policy_path()
+    if os.path.islink(str(raw_mp)) or raw_mp.is_symlink():
+        raise EosConfigError(f"Refusing symlinked Master Policy at {raw_mp}")
+    return load_master_policy()
+
+
+def load_autopilot_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``autopilot:`` block with opt-in disabled defaults and monotonic clamping.
+
+    Autopilot is strictly opt-in (``enabled: False`` by default) and can only be tightened
+    by ``master_policy.yaml`` (never loosened).
+    """
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_ap = raw_cfg.get("autopilot")
+    ap = dict(raw_ap) if isinstance(raw_ap, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_ap_raw = mp.get("autopilot")
+    mp_ap = dict(mp_ap_raw) if isinstance(mp_ap_raw, dict) else {}
+
+    in_modules = "autopilot" in enabled_modules(config=raw_cfg) if raw_cfg else False
+    explicit_enabled = _coerce_opt_bool(ap.get("enabled")) if "enabled" in ap and ap.get("enabled") is not None else None
+    if explicit_enabled is False:
+        enabled = False
+    elif explicit_enabled is True or in_modules:
+        enabled = True
+    else:
+        enabled = False
+
+    # Master policy monotonic enabled clamp (can only disable)
+    mp_enabled = (
+        _coerce_opt_bool(mp_ap.get("enabled"))
+        if "enabled" in mp_ap and mp_ap.get("enabled") is not None
+        else (_coerce_opt_bool(mp.get("enabled")) if "enabled" in mp and mp.get("enabled") is not None else None)
+    )
+    if mp_enabled is False:
+        enabled = False
+
+    profile = DEFAULT_AUTOPILOT_PROFILE
+    raw_prof = ap.get("profile")
+    if isinstance(raw_prof, str):
+        clean_prof = raw_prof.strip()
+        if clean_prof and "/" not in clean_prof and "\\" not in clean_prof and ".." not in clean_prof:
+            profile = clean_prof
+
+    max_workers = _clamp_int_bound(ap.get("max_workers"), default=DEFAULT_AUTOPILOT_MAX_WORKERS, minimum=1, maximum=64)
+    for mp_src in (mp_ap, mp):
+        if "max_workers" in mp_src and mp_src["max_workers"] is not None:
+            mp_mw = _clamp_int_bound(mp_src["max_workers"], default=max_workers, minimum=1, maximum=64)
+            max_workers = min(max_workers, mp_mw)
+
+    req_wt = True
+    if "require_worktree_isolation" in ap and ap["require_worktree_isolation"] is not None:
+        coerced_wt = _coerce_opt_bool(ap["require_worktree_isolation"])
+        if coerced_wt is not None:
+            req_wt = coerced_wt
+    for mp_src in (mp_ap, mp):
+        if mp_src.get("require_worktree_isolation") is True:
+            req_wt = True
+
+    allow_spi = True
+    if "allow_spi_plugins" in ap and ap["allow_spi_plugins"] is not None:
+        coerced_spi = _coerce_opt_bool(ap["allow_spi_plugins"])
+        if coerced_spi is not None:
+            allow_spi = coerced_spi
+    for mp_src in (mp_ap, mp):
+        if mp_src.get("allow_spi_plugins") is False:
+            allow_spi = False
+
+    cap_candidates: list[float] = []
+    for src in (ap, mp_ap, mp):
+        for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+            cand = _positive_finite_float(src.get(key))
+            if cand is not None:
+                cap_candidates.append(cand)
+    daily_cap_usd = min(cap_candidates) if cap_candidates else None
+
+    deny_caps = set(
+        _normalize_str_list(
+            ap.get("deny") or ap.get("deny_capabilities") or ap.get("denied_capabilities"),
+            lowercase=True,
+        )
+    )
+    for mp_src in (mp_ap, mp):
+        deny_caps.update(
+            _normalize_str_list(
+                mp_src.get("deny") or mp_src.get("deny_capabilities") or mp_src.get("denied_capabilities"),
+                lowercase=True,
+            )
+        )
+
+    allow_caps = _normalize_str_list(
+        ap.get("allow") or ap.get("allow_capabilities") or ap.get("allowed_capabilities"),
+        lowercase=True,
+    )
+    mp_allow_list: list[str] = []
+    for mp_src in (mp_ap, mp):
+        cur_mp_allow = _normalize_str_list(
+            mp_src.get("allow") or mp_src.get("allow_capabilities") or mp_src.get("allowed_capabilities"),
+            lowercase=True,
+        )
+        if cur_mp_allow:
+            mp_allow_list = cur_mp_allow if not mp_allow_list else [c for c in mp_allow_list if c in cur_mp_allow]
+    if mp_allow_list:
+        allow_caps = [c for c in allow_caps if c in mp_allow_list] if allow_caps else mp_allow_list
+    if deny_caps:
+        allow_caps = [c for c in allow_caps if c not in deny_caps]
+
+    return {
+        "enabled": enabled,
+        "explicit_enabled": explicit_enabled,
+        "profile": profile,
+        "max_workers": max_workers,
+        "require_worktree_isolation": req_wt,
+        "allow_spi_plugins": allow_spi,
+        "daily_cap_usd": daily_cap_usd,
+        "allow_capabilities": allow_caps,
+        "deny_capabilities": sorted(deny_caps),
+    }
+
+
+def validate_autopilot_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``autopilot:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("autopilot")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["autopilot must be a mapping"]
+
+    errors: list[str] = []
+    for bk in ("enabled", "require_worktree_isolation", "allow_spi_plugins"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"autopilot.{bk} must be a boolean")
+    if "max_workers" in raw and raw["max_workers"] is not None:
+        mw = raw["max_workers"]
+        if isinstance(mw, bool) or not isinstance(mw, int) or mw < 1:
+            errors.append("autopilot.max_workers must be an integer >= 1")
+    if "profile" in raw and raw["profile"] is not None:
+        pr = raw["profile"]
+        if not isinstance(pr, str) or not pr.strip() or "/" in pr or "\\" in pr or ".." in pr:
+            errors.append("autopilot.profile must be a safe non-empty profile name string")
+    for ck in ("daily_cap_usd", "max_daily_cap_usd"):
+        if ck in raw and raw[ck] is not None:
+            cv = raw[ck]
+            if isinstance(cv, bool) or not isinstance(cv, (int, float)) or not math.isfinite(float(cv)) or float(cv) <= 0:
+                errors.append(f"autopilot.{ck} must be a positive finite number")
+    for lk in ("allow", "allow_capabilities", "allowed_capabilities", "deny", "deny_capabilities", "denied_capabilities"):
+        if lk in raw and raw[lk] is not None:
+            lv = raw[lk]
+            if not isinstance(lv, list) or not all(isinstance(x, str) and x.strip() for x in lv):
+                errors.append(f"autopilot.{lk} must be a list of non-empty strings")
+    return errors
+
+
+def load_reflex_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``reflex:`` block with safe defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_rx = raw_cfg.get("reflex")
+    rx = dict(raw_rx) if isinstance(raw_rx, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_ap = mp.get("autopilot") if isinstance(mp.get("autopilot"), dict) else {}
+    mp_rx_candidates = [
+        src for src in (mp.get("reflex"), mp_ap.get("reflex")) if isinstance(src, dict)
+    ]
+
+    max_hops = _clamp_int_bound(
+        rx.get("max_reflex_hops"),
+        default=DEFAULT_REFLEX_MAX_HOPS,
+        minimum=MIN_REFLEX_MAX_HOPS,
+        maximum=MAX_REFLEX_MAX_HOPS,
+    )
+    cooldown_seconds = _clamp_int_bound(
+        rx.get("cooldown_seconds"),
+        default=DEFAULT_REFLEX_COOLDOWN_SECONDS,
+        minimum=MIN_REFLEX_COOLDOWN_SECONDS,
+        maximum=MAX_REFLEX_COOLDOWN_SECONDS,
+    )
+    slot_cap = _clamp_int_bound(
+        rx.get("slot_cap"),
+        default=DEFAULT_REFLEX_SLOT_CAP,
+        minimum=MIN_REFLEX_SLOT_CAP,
+        maximum=MAX_REFLEX_SLOT_CAP,
+    )
+    stale_claim_seconds = _clamp_int_bound(
+        rx.get("stale_claim_seconds"),
+        default=DEFAULT_REFLEX_STALE_CLAIM_SECONDS,
+        minimum=60,
+        maximum=86400 * 7,
+    )
+
+    for mp_rx in mp_rx_candidates:
+        if "max_reflex_hops" in mp_rx and mp_rx["max_reflex_hops"] is not None:
+            mp_hops = _clamp_int_bound(
+                mp_rx["max_reflex_hops"],
+                default=max_hops,
+                minimum=MIN_REFLEX_MAX_HOPS,
+                maximum=MAX_REFLEX_MAX_HOPS,
+            )
+            max_hops = min(max_hops, mp_hops)
+        if "cooldown_seconds" in mp_rx and mp_rx["cooldown_seconds"] is not None:
+            mp_cd = _clamp_int_bound(
+                mp_rx["cooldown_seconds"],
+                default=cooldown_seconds,
+                minimum=MIN_REFLEX_COOLDOWN_SECONDS,
+                maximum=MAX_REFLEX_COOLDOWN_SECONDS,
+            )
+            cooldown_seconds = max(cooldown_seconds, mp_cd)
+        if "slot_cap" in mp_rx and mp_rx["slot_cap"] is not None:
+            mp_sc = _clamp_int_bound(
+                mp_rx["slot_cap"],
+                default=slot_cap,
+                minimum=MIN_REFLEX_SLOT_CAP,
+                maximum=MAX_REFLEX_SLOT_CAP,
+            )
+            slot_cap = min(slot_cap, mp_sc)
+        if "stale_claim_seconds" in mp_rx and mp_rx["stale_claim_seconds"] is not None:
+            mp_stale = _clamp_int_bound(
+                mp_rx["stale_claim_seconds"],
+                default=stale_claim_seconds,
+                minimum=60,
+                maximum=86400 * 7,
+            )
+            stale_claim_seconds = min(stale_claim_seconds, mp_stale)
+
+    return {
+        "max_reflex_hops": max_hops,
+        "cooldown_seconds": cooldown_seconds,
+        "slot_cap": slot_cap,
+        "stale_claim_seconds": stale_claim_seconds,
+    }
+
+
+def validate_reflex_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``reflex:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("reflex")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["reflex must be a mapping"]
+
+    errors: list[str] = []
+    for ik in ("max_reflex_hops", "cooldown_seconds", "slot_cap", "stale_claim_seconds"):
+        if ik in raw and raw[ik] is not None:
+            iv = raw[ik]
+            if isinstance(iv, bool) or not isinstance(iv, int):
+                errors.append(f"reflex.{ik} must be an integer")
+    if "rules" in raw and raw["rules"] is not None:
+        rules = raw["rules"]
+        if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+            errors.append("reflex.rules must be a list of mappings")
+    return errors
+
+
+def load_budget_pacing_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``budget_pacing:`` block with safe defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_bp = raw_cfg.get("budget_pacing")
+    bp = dict(raw_bp) if isinstance(raw_bp, dict) else {}
+    raw_ap = raw_cfg.get("autopilot")
+    ap = dict(raw_ap) if isinstance(raw_ap, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_ap = mp.get("autopilot") if isinstance(mp.get("autopilot"), dict) else {}
+    mp_bp = mp.get("budget_pacing") if isinstance(mp.get("budget_pacing"), dict) else {}
+    mp_ap_bp = mp_ap.get("budget_pacing") if isinstance(mp_ap.get("budget_pacing"), dict) else {}
+
+    cap_candidates: list[float] = []
+    for src in (bp, ap, mp_bp, mp_ap_bp, mp_ap, mp):
+        for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+            cand = _positive_finite_float(src.get(key))
+            if cand is not None:
+                cap_candidates.append(cand)
+    daily_cap_usd = min(cap_candidates) if cap_candidates else DEFAULT_BUDGET_DAILY_CAP_USD
+
+    amber_pct = _fraction_float(bp.get("amber_pct"), default=DEFAULT_BUDGET_AMBER_PCT)
+    orange_pct = _fraction_float(bp.get("orange_pct"), default=DEFAULT_BUDGET_ORANGE_PCT)
+    red_pct = _fraction_float(bp.get("red_pct"), default=DEFAULT_BUDGET_RED_PCT)
+
+    for mp_src in (mp_bp, mp_ap_bp, mp_ap):
+        if "amber_pct" in mp_src and mp_src["amber_pct"] is not None:
+            amber_pct = min(amber_pct, _fraction_float(mp_src["amber_pct"], default=amber_pct))
+        if "orange_pct" in mp_src and mp_src["orange_pct"] is not None:
+            orange_pct = min(orange_pct, _fraction_float(mp_src["orange_pct"], default=orange_pct))
+        if "red_pct" in mp_src and mp_src["red_pct"] is not None:
+            red_pct = min(red_pct, _fraction_float(mp_src["red_pct"], default=red_pct))
+
+    # Enforce monotonic threshold ordering: 0 < amber_pct <= orange_pct <= red_pct <= 1.0
+    if orange_pct > red_pct:
+        orange_pct = red_pct
+    if amber_pct > orange_pct:
+        amber_pct = orange_pct
+
+    return {
+        "daily_cap_usd": daily_cap_usd,
+        "amber_pct": amber_pct,
+        "orange_pct": orange_pct,
+        "red_pct": red_pct,
+    }
+
+
+def validate_budget_pacing_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``budget_pacing:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("budget_pacing")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["budget_pacing must be a mapping"]
+
+    errors: list[str] = []
+    for ck in ("daily_cap_usd", "max_daily_cap_usd"):
+        if ck in raw and raw[ck] is not None:
+            cv = raw[ck]
+            if isinstance(cv, bool) or not isinstance(cv, (int, float)) or not math.isfinite(float(cv)) or float(cv) <= 0:
+                errors.append(f"budget_pacing.{ck} must be a positive finite number")
+    pct_vals: dict[str, float] = {
+        "amber_pct": DEFAULT_BUDGET_AMBER_PCT,
+        "orange_pct": DEFAULT_BUDGET_ORANGE_PCT,
+        "red_pct": DEFAULT_BUDGET_RED_PCT,
+    }
+    for pk in ("amber_pct", "orange_pct", "red_pct"):
+        if pk in raw and raw[pk] is not None:
+            pv = raw[pk]
+            if (
+                isinstance(pv, bool)
+                or not isinstance(pv, (int, float))
+                or not math.isfinite(float(pv))
+                or float(pv) <= 0.0
+                or float(pv) > 1.0
+            ):
+                errors.append(f"budget_pacing.{pk} must be a finite number in (0, 1]")
+            else:
+                pct_vals[pk] = float(pv)
+    if pct_vals["amber_pct"] > pct_vals["orange_pct"] or pct_vals["orange_pct"] > pct_vals["red_pct"]:
+        errors.append("budget_pacing thresholds must satisfy amber_pct <= orange_pct <= red_pct")
     return errors

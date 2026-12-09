@@ -72,6 +72,10 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_triggers.py",
     "eos_bakeoff.py",
     "eos_sim.py",
+    "eos_autopilot_kernel.py",
+    "eos_reflex.py",
+    "eos_acp.py",
+    "eos_skills.py",
     "_atomic.py",
 )
 

@@ -57,6 +57,7 @@ import functools
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import socket
@@ -2812,6 +2813,12 @@ def validate(
             rep.errors.extend(eos_config.validate_worktree_config(repo_cfg))
         if "security" in repo_cfg and repo_cfg.get("security") is not None:
             rep.errors.extend(eos_config.validate_security_config(repo_cfg))
+        if "autopilot" in repo_cfg and repo_cfg.get("autopilot") is not None:
+            rep.errors.extend(eos_config.validate_autopilot_config(repo_cfg))
+        if "reflex" in repo_cfg and repo_cfg.get("reflex") is not None:
+            rep.errors.extend(eos_config.validate_reflex_config(repo_cfg))
+        if "budget_pacing" in repo_cfg and repo_cfg.get("budget_pacing") is not None:
+            rep.errors.extend(eos_config.validate_budget_pacing_config(repo_cfg))
         if strict and eos_config.require_signed_commits(repo_cfg):
             import eos_worktree as _eos_worktree
 
@@ -10691,6 +10698,186 @@ def _resolve_epic_and_card_for_diff(
     raise EosError(f"Card {card_id!r} not found under {repo_root}")
 
 
+def _explicit_autopilot_cap_usd(repo_cfg: dict[str, Any] | None) -> float | None:
+    """Return the tightest explicit daily USD cap declared in ``repo_cfg`` (or None)."""
+    if not isinstance(repo_cfg, dict):
+        return None
+    caps: list[float] = []
+    for sec_name in ("budget_pacing", "autopilot"):
+        sec = repo_cfg.get(sec_name)
+        if not isinstance(sec, dict):
+            continue
+        for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+            raw = sec.get(key)
+            if raw is None or isinstance(raw, bool):
+                continue
+            try:
+                val = float(raw)
+                if math.isfinite(val) and val > 0.0:
+                    caps.append(val)
+            except (TypeError, ValueError):
+                continue
+    return min(caps) if caps else None
+
+
+def _resolve_autopilot_budget_cli(
+    repo_root: Path,
+    repo_cfg: dict[str, Any] | None,
+    *,
+    cap_usd: float | None = None,
+    spent_usd: float | None = None,
+    is_new_launch: bool = True,
+) -> dict[str, Any]:
+    """Compute clamped budget band & pacing decision using only framework modules."""
+    import eos_autopilot_kernel as _eos_kernel
+
+    try:
+        mp = eos_config.load_master_policy()
+        mp_err = False
+    except eos_config.EosConfigError:
+        mp = {}
+        mp_err = True
+
+    bp_cfg = eos_config.load_budget_pacing_config(repo_cfg, master_policy=mp)
+    eff_cap: float | None = None
+    cap_candidates: list[float] = []
+    if cap_usd is not None:
+        if isinstance(cap_usd, bool) or not math.isfinite(float(cap_usd)) or float(cap_usd) <= 0.0:
+            raise ValueError(f"--cap-usd must be a positive finite number, got {cap_usd!r}")
+        cap_candidates.append(float(cap_usd))
+
+    repo_cap = _explicit_autopilot_cap_usd(repo_cfg)
+    if repo_cap is not None:
+        cap_candidates.append(repo_cap)
+
+    if cap_candidates:
+        try:
+            prof = eos_device.load_effective_device_profile(repo_root, allow_detect=False)
+            raw_dev_cap = prof.get("max_daily_cost_usd")
+            if raw_dev_cap is not None and not isinstance(raw_dev_cap, bool):
+                d_val = float(raw_dev_cap)
+                if math.isfinite(d_val) and d_val > 0.0:
+                    cap_candidates.append(d_val)
+        except Exception:  # noqa: BLE001
+            pass
+        mp_ap = _eos_kernel._extract_master_autopilot_section(mp)
+        for src in (mp_ap, mp.get("budget_pacing") if isinstance(mp, dict) else None):
+            if not isinstance(src, dict):
+                continue
+            for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+                raw = src.get(key)
+                if raw is not None and not isinstance(raw, bool):
+                    try:
+                        m_val = float(raw)
+                        if math.isfinite(m_val) and m_val > 0.0:
+                            cap_candidates.append(m_val)
+                    except (TypeError, ValueError):
+                        pass
+        eff_cap = min(cap_candidates)
+
+    res = eos_device.get_current_budget_band(
+        repo_root,
+        cap_usd=eff_cap,
+        spent_usd=spent_usd,
+        is_new_launch=bool(is_new_launch),
+    )
+    if mp_err:
+        res["spend_band"] = "red"
+        res["action"] = "hard_halt"
+        res["reason"] = "master_policy_error"
+        res["hard_cap_breached"] = True
+    elif (
+        res.get("cap_usd") is not None
+        and not res.get("kill_switch_active")
+        and not res.get("hard_cap_breached")
+        and (
+            bp_cfg["amber_pct"] != 0.60
+            or bp_cfg["orange_pct"] != 0.80
+            or bp_cfg["red_pct"] != 0.95
+        )
+    ):
+        band = _eos_kernel.classify_spend_band(
+            float(res.get("spent_usd") or 0.0),
+            float(res["cap_usd"]),
+            amber_pct=bp_cfg["amber_pct"],
+            orange_pct=bp_cfg["orange_pct"],
+            red_pct=bp_cfg["red_pct"],
+        )
+        act, rsn = _eos_kernel.evaluate_budget_pacing_gate(
+            spend_band=band,
+            is_new_launch=bool(is_new_launch),
+            is_kill_switch_active=bool(res.get("kill_switch_active")),
+            hard_cap_breached=bool(res.get("hard_cap_breached")),
+        )
+        res["spend_band"] = band
+        res["action"] = act
+        res["reason"] = rsn
+
+    res["thresholds"] = {
+        "amber_pct": bp_cfg["amber_pct"],
+        "orange_pct": bp_cfg["orange_pct"],
+        "red_pct": bp_cfg["red_pct"],
+    }
+    return res
+
+
+def _filter_presence_for_privacy(
+    repo_root: Path,
+    agents: list[dict[str, Any]],
+    *,
+    exclude_private: bool,
+) -> list[dict[str, Any]]:
+    """Filter or scrub active presence rows targeting private streams when ``exclude_private=True``."""
+    if not exclude_private:
+        return list(agents)
+    policy = eos_privacy.load_privacy_policy(repo_root)
+    priv_epics: set[str] = set()
+    priv_prefixes: list[str] = []
+    for st in eos_privacy._load_all_configured_streams(repo_root):
+        if isinstance(st, dict) and eos_privacy._is_truthy(st.get("private")):
+            raw_p = str(st.get("path") or "").strip().replace("\\", "/").strip("/")
+            if raw_p:
+                priv_prefixes.append(raw_p.lower())
+    for ep in _iter_repo_epics_for_board(repo_root):
+        if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+            priv_epics.add(ep.name)
+            priv_epics.add(ep.root.name)
+        else:
+            try:
+                rel_p = ep.root.resolve().relative_to(repo_root.resolve()).as_posix().lower()
+                if any(rel_p == pref or rel_p.startswith(pref + "/") for pref in priv_prefixes):
+                    priv_epics.add(ep.name)
+                    priv_epics.add(ep.root.name)
+            except ValueError:
+                pass
+    priv_paths = tuple(str(p).lower() for p in (policy.get("private_paths") or ()))
+
+    def _is_priv_str(val: Any) -> bool:
+        s = str(val or "").strip()
+        if not s:
+            return False
+        if s in priv_epics or any(s.startswith(ep_id + "/") for ep_id in priv_epics):
+            return True
+        low = s.replace("\\", "/").lstrip("./").lower()
+        if any(low == pref or low.startswith(pref + "/") for pref in priv_prefixes):
+            return True
+        if any(low == pp or low.startswith(pp.rstrip("/") + "/") for pp in priv_paths if pp):
+            return True
+        return False
+
+    filtered: list[dict[str, Any]] = []
+    for rec in agents:
+        if not isinstance(rec, dict):
+            continue
+        if _is_priv_str(rec.get("epic")) or _is_priv_str(rec.get("card")) or _is_priv_str(rec.get("worktree")):
+            continue
+        owns = rec.get("owns_paths") or []
+        if isinstance(owns, list) and any(_is_priv_str(p) for p in owns):
+            continue
+        filtered.append(dict(rec))
+    return filtered
+
+
 def _resolve_cli_repo_root(repo_arg: Path | None) -> Path:
     script_dir = Path(__file__).resolve().parent
     script_repo = find_repo_root(script_dir)
@@ -11810,6 +11997,154 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sim_p.add_argument("--emit-template", dest="emit_template", type=Path, default=None, help="write a portable $0 Sim-Lab template into <dir>")
     sim_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    acp_p = sub.add_parser("acp", help="run the zero-dependency native EOS ACP JSON-RPC 2.0 stdio adapter")
+    acp_sub = acp_p.add_subparsers(dest="acp_cmd", required=True)
+    acp_serve = acp_sub.add_parser("serve", help="serve EOS over ACP JSON-RPC 2.0 stdio")
+    acp_serve.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    acp_serve.add_argument(
+        "--mode",
+        default="readonly",
+        choices=("readonly", "cos", "full"),
+        help="least-privilege ACP session mode (default: readonly)",
+    )
+    acp_serve.add_argument(
+        "--exclude-private",
+        dest="exclude_private",
+        action="store_true",
+        help="filter private streams and private-policy cards from all ACP responses",
+    )
+    acp_serve.add_argument(
+        "--agent-id",
+        dest="agent_id",
+        default="acp-agent",
+        help="agent identifier used for ACP sessions (default: acp-agent)",
+    )
+
+    rx_p = sub.add_parser("reflex", help="inspect or evaluate the $0 local reactive reflex tree")
+    rx_sub = rx_p.add_subparsers(dest="reflex_cmd", required=True)
+    rx_st = rx_sub.add_parser("status", help="show $0 reflex rules, config bounds, and bounded state")
+    rx_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rx_st.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private epics and streams")
+    rx_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rx_ev = rx_sub.add_parser("eval", help="evaluate $0 reactive reflexes across repo/board/card/budget events")
+    rx_ev.add_argument("--epic", default=None, help="optional epic folder or ID")
+    rx_ev.add_argument("--dry-run", dest="dry_run", action="store_true", help="read-only evaluation without persisting reflex state")
+    rx_ev.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private epics and streams")
+    rx_ev.add_argument(
+        "--budget-band",
+        dest="budget_band",
+        default=None,
+        choices=("green", "amber", "orange", "red"),
+        help="optional explicit budget band override (defaults to live rolling 24h band)",
+    )
+    rx_ev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rx_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_p = sub.add_parser("skills", help="manage quarantined skill observations and SHA-256-pinned admitted skills")
+    sk_sub = sk_p.add_subparsers(dest="skills_cmd", required=True)
+    sk_ls = sk_sub.add_parser("list", help="list SHA-256-pinned admitted skills and quarantined observations")
+    sk_ls.add_argument("--kind", default=None, choices=("skill", "rule"), help="optional filter by kind")
+    sk_ls.add_argument("--include-revoked", dest="include_revoked", action="store_true", help="include revoked skills")
+    sk_ls.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private entries")
+    sk_ls.add_argument("--limit", type=int, default=50, help="maximum entries to return (default: 50)")
+    sk_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_obs = sk_sub.add_parser("observe", help="record a Stage-1 quarantined skill or rule observation")
+    sk_obs.add_argument("content", nargs="?", default=None, help="skill or rule observation content")
+    sk_obs.add_argument("--content", dest="content_flag", default=None, help="observation content (alternative to positional)")
+    sk_obs.add_argument("--name", default="", help="short observation name")
+    sk_obs.add_argument("--kind", default="skill", choices=("skill", "rule"), help="entry kind (default: skill)")
+    sk_obs.add_argument("--target-path", dest="target_paths", action="append", default=[], help="optional scoped target path (repeatable)")
+    sk_obs.add_argument("--epic", default="", help="optional source epic ID")
+    sk_obs.add_argument("--card", default="", help="optional source card UID")
+    sk_obs.add_argument("--author", default="", help="author handle")
+    sk_obs.add_argument(
+        "--trust-tier",
+        dest="trust_tier",
+        default="unverified_peer",
+        choices=("local_self", "verified_peer", "unverified_peer"),
+        help="origin trust tier (default: unverified_peer)",
+    )
+    sk_obs.add_argument("--tag", dest="tags", action="append", default=[], help="optional tag (repeatable)")
+    sk_obs.add_argument("--private", dest="is_private", action="store_true", help="mark observation as private")
+    sk_obs.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_obs.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_adm = sk_sub.add_parser("admit", help="promote a quarantined observation through the Layer-1 skill admission gate")
+    sk_adm.add_argument("observation_id", help="observation ID to admit (e.g. OBS-0001)")
+    sk_adm.add_argument("--verify-receipt-ok", dest="verify_receipt_ok", action="store_true", help="confirm epic.py verify receipt passed")
+    sk_adm.add_argument("--verify-receipt-id", dest="verify_receipt_id", default="", help="optional verify receipt identifier")
+    sk_adm.add_argument("--bakeoff-delta", dest="bakeoff_delta", type=float, default=None, help="positive bake-off improvement delta")
+    sk_adm.add_argument("--bakeoff-report-id", dest="bakeoff_report_id", default="", help="optional bake-off report identifier")
+    sk_adm.add_argument("--human-approved", dest="human_approved", action="store_true", help="record explicit human approval")
+    sk_adm_loc = sk_adm.add_mutually_exclusive_group()
+    sk_adm_loc.add_argument("--local-only", dest="local_only", action="store_true", default=True, help="mark skill local-only (default)")
+    sk_adm_loc.add_argument("--no-local-only", dest="local_only", action="store_false", help="require explicit human approval (non-local)")
+    sk_adm.add_argument("--admitted-by", dest="admitted_by", default="", help="actor handle admitting the skill")
+    sk_adm.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_adm.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_ver = sk_sub.add_parser("verify", help="re-hash and trap-scan all admitted skills")
+    sk_ver.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="redact private entries")
+    sk_ver.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_rev = sk_sub.add_parser("revoke", help="revoke an admitted skill by skill_id")
+    sk_rev.add_argument("skill_id", help="admitted skill ID to revoke (e.g. SKL-0001)")
+    sk_rev.add_argument("--reason", default="", help="short revocation reason")
+    sk_rev.add_argument("--revoked-by", dest="revoked_by", default="", help="actor handle revoking the skill")
+    sk_rev.add_argument("--actor", default="", help="alias for --revoked-by")
+    sk_rev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_rev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ks_p = sub.add_parser("kill-switch", help="inspect, trigger, or clear the <=5s global Autopilot kill-switch")
+    ks_sub = ks_p.add_subparsers(dest="kill_switch_cmd", required=True)
+    ks_st = ks_sub.add_parser("status", help="show current global kill-switch state")
+    ks_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ks_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ks_trg = ks_sub.add_parser("trigger", help="activate <=5s global kill-switch, pause board, and terminate managed processes")
+    ks_trg.add_argument("--actor", default=None, help="actor handle triggering the kill-switch")
+    ks_trg.add_argument("--reason", default="manual kill-switch trigger", help="reason recorded in kill_switch.json and board")
+    ks_trg.add_argument("--grace-seconds", dest="grace_seconds", type=float, default=5.0, help="SIGTERM->SIGKILL grace window (default: 5.0)")
+    ks_trg.add_argument("--no-terminate", dest="terminate_processes", action="store_false", default=True, help="pause board and set kill-switch without signaling managed PGIDs")
+    ks_trg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ks_trg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ks_clr = ks_sub.add_parser("clear", help="clear an active global kill-switch with audit fields")
+    ks_clr.add_argument("--actor", default=None, help="actor handle clearing the kill-switch")
+    ks_clr.add_argument("--reason", default="", help="optional reason for clearing")
+    ks_clr.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ks_clr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ap_p = sub.add_parser("autopilot", help="inspect Layer-1 Autopilot safety kernel status, budget band, and results ledger")
+    ap_sub = ap_p.add_subparsers(dest="autopilot_cmd", required=True)
+    ap_st = ap_sub.add_parser("status", help="show Layer-1 Autopilot kernel status, clamped profile, budget band, and agents")
+    ap_st.add_argument("--cap-usd", dest="cap_usd", type=float, default=None, help="optional explicit daily cap override in USD (clamped by policy)")
+    ap_st.add_argument("--profile", default=None, help="capability profile name to inspect")
+    ap_st.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams and private ledger entries")
+    ap_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ap_bud = ap_sub.add_parser("budget", help="show live Green/Amber/Orange/Red budget pacing band and action")
+    ap_bud.add_argument("--cap-usd", dest="cap_usd", type=float, default=None, help="optional daily USD cap override (clamped by policy)")
+    ap_bud.add_argument("--spent-usd", dest="spent_usd", type=float, default=None, help="optional explicit spend override in USD")
+    ap_bud.add_argument("--existing", dest="is_new_launch", action="store_false", default=True, help="evaluate for existing active worker instead of new launch")
+    ap_bud.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="privacy filter flag")
+    ap_bud.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_bud.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ap_ldg = ap_sub.add_parser("ledger", help="inspect symmetric Positive+Negative Autopilot ResultsLedger")
+    ap_ldg.add_argument("--outcome", default=None, choices=("win", "loss"), help="optional filter by outcome")
+    ap_ldg.add_argument("--card", default=None, help="optional filter by card UID")
+    ap_ldg.add_argument("--epic", default=None, help="optional filter by epic ID")
+    ap_ldg.add_argument("--limit", type=int, default=50, help="maximum entries to return (default: 50)")
+    ap_ldg.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private entries")
+    ap_ldg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_ldg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -11839,6 +12174,10 @@ def _prescan_repo_root(argv: list[str] | None) -> Path | None:
             for parent in (cand, *cand.parents):
                 if (parent / "eos" / "eos_repo_config.yaml").is_file() or (parent / "framework" / "eos_repo_config.yaml").is_file():
                     return parent
+    if not os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip():
+        cwd_repo = find_repo_root(Path.cwd().resolve())
+        if cwd_repo is not None:
+            return cwd_repo
     return None
 
 
@@ -14172,6 +14511,427 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(_eos_sim.format_sim_lab_report(sim_res))
             return 0 if bool(sim_res.get("all_passed")) else 1
+        if args.cmd == "acp":
+            import eos_acp as _eos_acp
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.acp_cmd == "serve":
+                return _eos_acp.serve_stdio(
+                    repo_root,
+                    mode=args.mode,
+                    exclude_private=bool(args.exclude_private),
+                    agent_id=args.agent_id,
+                )
+            return 2
+        if args.cmd == "reflex":
+            import eos_reflex as _eos_reflex
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.reflex_cmd == "status":
+                res = _eos_reflex.get_reflex_status(
+                    repo_root,
+                    exclude_private=bool(args.exclude_private),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    cfg = res.get("config") or {}
+                    cnt = res.get("counters") or {}
+                    print(
+                        f"Reflex Status ({repo_root}): ok={res.get('ok')} "
+                        f"rules={cfg.get('enabled_rules_count', 0)}/{cfg.get('rules_count', 0)} "
+                        f"max_hops={cfg.get('max_reflex_hops')} cooldown={cfg.get('cooldown_seconds')}s "
+                        f"slot_cap={cfg.get('slot_cap')}"
+                    )
+                    print(
+                        f"  kill_switch_active={res.get('kill_switch_active')} "
+                        f"board_paused={res.get('board_paused')} "
+                        f"evals={cnt.get('total_evaluations', 0)} "
+                        f"wakes={cnt.get('total_allowed_wakes', 0)} "
+                        f"suppressed={cnt.get('total_suppressed', 0)}"
+                    )
+                return 0 if res.get("ok", True) else 1
+            if args.reflex_cmd == "eval":
+                epic_dir_arg: Path | str | None = None
+                if getattr(args, "epic", None):
+                    raw_ep = str(args.epic).strip()
+                    cand_ep = Path(raw_ep).expanduser()
+                    if not cand_ep.is_absolute():
+                        cand_ep = (repo_root / cand_ep).resolve()
+                    if (cand_ep / "_eos").is_dir() or (cand_ep.name == "_eos" and cand_ep.is_dir()):
+                        epic_dir_arg = cand_ep.parent if cand_ep.name == "_eos" else cand_ep
+                    else:
+                        found_ep = find_epic_folder(repo_root, raw_ep)
+                        epic_dir_arg = found_ep if found_ep is not None else raw_ep
+                eff_band = getattr(args, "budget_band", None)
+                if not eff_band:
+                    try:
+                        repo_cfg = _effective_repo_config(repo_root)
+                    except eos_config.EosConfigError:
+                        repo_cfg = {}
+                    explicit_cap = _explicit_autopilot_cap_usd(repo_cfg)
+                    band_info = eos_device.get_current_budget_band(repo_root, cap_usd=explicit_cap)
+                    eff_band = str(band_info.get("spend_band") or "green")
+                res = _eos_reflex.evaluate_reflexes(
+                    repo_root,
+                    epic_dir=epic_dir_arg,
+                    dry_run=bool(args.dry_run),
+                    exclude_private=bool(args.exclude_private),
+                    budget_band=eff_band,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    summ = res.get("summary") or {}
+                    print(
+                        f"Reflex Eval ({repo_root}): dry_run={res.get('dry_run')} "
+                        f"band={res.get('budget_band')} events={summ.get('total_events', 0)} "
+                        f"wakes={summ.get('wake_count', 0)} suppressed={summ.get('suppressed_count', 0)} "
+                        f"llm_tokens_used={res.get('llm_tokens_used', 0)}"
+                    )
+                    for w in res.get("wake_recommendations") or []:
+                        print(f"  WAKE [{w.get('classification')}] {w.get('target_key')}: {w.get('action')}")
+                return 0 if res.get("ok", True) else 1
+            return 2
+        if args.cmd == "skills":
+            import eos_skills as _eos_skills
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.skills_cmd == "list":
+                try:
+                    ver = _eos_skills.verify_admitted_skills(repo_root, exclude_private=bool(args.exclude_private))
+                    admitted = _eos_skills.list_admitted_skills(
+                        repo_root,
+                        include_revoked=bool(args.include_revoked),
+                        kind=args.kind,
+                        exclude_private=bool(args.exclude_private),
+                        include_fenced=False,
+                        limit=args.limit,
+                    )
+                    observations = _eos_skills.list_observations(
+                        repo_root,
+                        kind=args.kind,
+                        exclude_private=bool(args.exclude_private),
+                        include_fenced=True,
+                        limit=args.limit,
+                    )
+                except (_eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                payload = {
+                    "ok": bool(ver.get("ok", True)),
+                    "repo_root": str(repo_root),
+                    "exclude_private": bool(args.exclude_private),
+                    "admitted_count": len(admitted),
+                    "observations_count": len(observations),
+                    "verified_count": int(ver.get("verified_count") or 0),
+                    "tampered_count": len(ver.get("tampered") or []),
+                    "tampered": list(ver.get("tampered") or []),
+                    "errors": list(ver.get("errors") or []),
+                    "admitted_skills": admitted,
+                    "observations": observations,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(
+                        f"EOS Skills ({repo_root}): admitted={payload['admitted_count']} "
+                        f"observations={payload['observations_count']} verified={payload['verified_count']} "
+                        f"tampered={payload['tampered_count']}"
+                    )
+                    for sk in admitted:
+                        print(f"  {sk.get('skill_id')} [{sk.get('status')}/{sk.get('kind')}] {sk.get('name')}")
+                    for ob in observations:
+                        print(f"  {ob.get('observation_id')} [{ob.get('status')}/{ob.get('kind')}] {ob.get('name')}")
+                return 0 if payload["ok"] else 1
+            if args.skills_cmd == "observe":
+                raw_content = args.content_flag if args.content_flag is not None else args.content
+                if raw_content is None or not str(raw_content).strip():
+                    raise EosError("Observation content is required (pass positional content or --content)")
+                try:
+                    entry = _eos_skills.record_observation(
+                        repo_root,
+                        str(raw_content),
+                        name=args.name,
+                        kind=args.kind,
+                        target_paths=args.target_paths,
+                        source_card_uid=args.card,
+                        epic_id=args.epic,
+                        author=args.author,
+                        trust_tier=args.trust_tier,
+                        tags=args.tags,
+                        is_private=bool(args.is_private),
+                    )
+                except (_eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(entry, indent=2))
+                else:
+                    print(
+                        f"recorded {entry['observation_id']} ({entry['kind']}, clean={entry['scan_summary']['clean']}, "
+                        f"sha256={entry['sha256'][:12]})"
+                    )
+                return 0
+            if args.skills_cmd == "admit":
+                try:
+                    admitted = _eos_skills.admit_skill(
+                        repo_root,
+                        args.observation_id,
+                        verify_receipt_ok=bool(args.verify_receipt_ok),
+                        bakeoff_delta=args.bakeoff_delta,
+                        human_approved=bool(args.human_approved),
+                        local_only=bool(args.local_only),
+                        admitted_by=args.admitted_by,
+                        verify_receipt_id=args.verify_receipt_id,
+                        bakeoff_report_id=args.bakeoff_report_id,
+                    )
+                except (_eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(admitted, indent=2))
+                else:
+                    print(
+                        f"admitted {admitted['skill_id']} from {admitted['observation_id']} "
+                        f"(sha256={admitted['sha256'][:12]}, delta={admitted['bakeoff_delta']})"
+                    )
+                return 0
+            if args.skills_cmd == "verify":
+                ver = _eos_skills.verify_admitted_skills(repo_root, exclude_private=bool(args.exclude_private))
+                if args.as_json:
+                    print(json.dumps(ver, indent=2))
+                else:
+                    print(
+                        f"skills verify ({repo_root}): ok={ver.get('ok')} "
+                        f"verified={ver.get('verified_count', 0)}/{ver.get('active_count', 0)} "
+                        f"tampered={len(ver.get('tampered') or [])}"
+                    )
+                    for err in ver.get("errors") or []:
+                        print(f"  ERROR: {err}", file=sys.stderr)
+                return 0 if ver.get("ok") else 1
+            if args.skills_cmd == "revoke":
+                revoker = str(args.revoked_by or args.actor or "").strip()
+                try:
+                    revoked = _eos_skills.revoke_admitted_skill(
+                        repo_root,
+                        args.skill_id,
+                        reason=args.reason,
+                        revoked_by=revoker,
+                    )
+                except (_eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(revoked, indent=2))
+                else:
+                    print(f"revoked {revoked['skill_id']} (reason={revoked.get('revoked_reason') or 'none'})")
+                return 0
+            return 2
+        if args.cmd == "kill-switch":
+            import eos_board as _eos_board
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.kill_switch_cmd == "status":
+                ks_state = _eos_board.get_kill_switch_state(repo_root)
+                if args.as_json:
+                    print(json.dumps(ks_state, indent=2))
+                else:
+                    st_lbl = "ACTIVE" if ks_state.get("active") else "INACTIVE"
+                    print(
+                        f"Kill-Switch ({repo_root}): {st_lbl} "
+                        f"actor={ks_state.get('actor') or '-'} "
+                        f"reason={ks_state.get('reason') or '-'}"
+                    )
+                return 0
+            eff_actor = str(getattr(args, "actor", None) or "").strip()
+            if not eff_actor:
+                try:
+                    ks_cfg = _effective_repo_config(repo_root)
+                    eff_actor = str(eos_config.resolve_local_identity(repo_root, ks_cfg).get("handle") or "").strip()
+                except eos_config.EosConfigError:
+                    eff_actor = ""
+                if not eff_actor:
+                    eff_actor = "operator"
+            if args.kill_switch_cmd == "trigger":
+                try:
+                    res = _eos_board.trigger_kill_switch(
+                        repo_root,
+                        actor=eff_actor,
+                        reason=args.reason,
+                        grace_seconds=args.grace_seconds,
+                        terminate_processes=bool(args.terminate_processes),
+                    )
+                except (_eos_board.BoardPolicyError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"KILL-SWITCH TRIGGERED by {res.get('actor')} ({res.get('elapsed_ms')}ms): "
+                        f"terminated={len(res.get('terminated') or [])} "
+                        f"sigkill={len(res.get('escalated_sigkill') or [])} "
+                        f"board_paused={res.get('board_paused')}"
+                    )
+                return 0
+            if args.kill_switch_cmd == "clear":
+                try:
+                    res = _eos_board.clear_kill_switch(
+                        repo_root,
+                        actor=eff_actor,
+                        reason=args.reason,
+                    )
+                except (_eos_board.BoardPolicyError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"KILL-SWITCH CLEARED by {res.get('cleared_by')} (reason={res.get('clear_reason') or 'none'})")
+                return 0
+            return 2
+        if args.cmd == "autopilot":
+            import eos_autopilot_kernel as _eos_kernel
+            import eos_board as _eos_board
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            try:
+                repo_cfg = _effective_repo_config(repo_root)
+            except eos_config.EosConfigError:
+                repo_cfg = {}
+            excl_priv = bool(getattr(args, "exclude_private", False))
+
+            if args.autopilot_cmd == "budget":
+                try:
+                    b_info = _resolve_autopilot_budget_cli(
+                        repo_root,
+                        repo_cfg,
+                        cap_usd=getattr(args, "cap_usd", None),
+                        spent_usd=getattr(args, "spent_usd", None),
+                        is_new_launch=bool(getattr(args, "is_new_launch", True)),
+                    )
+                except ValueError as exc:
+                    raise EosError(str(exc)) from exc
+                payload = {
+                    "ok": True,
+                    "repo_root": str(repo_root),
+                    "exclude_private": excl_priv,
+                    **b_info,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    cap_s = f"${payload['cap_usd']:g}" if payload.get("cap_usd") is not None else "unlimited"
+                    print(
+                        f"Autopilot Budget ({repo_root}): band={payload['spend_band']} "
+                        f"action={payload['action']} spent=${payload['spent_usd']:g} cap={cap_s} "
+                        f"kill_switch={payload['kill_switch_active']}"
+                    )
+                return 0
+            if args.autopilot_cmd == "ledger":
+                ledger = _eos_kernel.ResultsLedger(repo_root)
+                try:
+                    summ = ledger.summarize(exclude_private=excl_priv, limit=args.limit)
+                    entries = ledger.list_entries(
+                        outcome=args.outcome,
+                        card_uid=args.card,
+                        epic_id=args.epic,
+                        limit=args.limit,
+                        exclude_private=excl_priv,
+                    )
+                except (_eos_kernel.AutopilotKernelError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                payload = {
+                    "ok": True,
+                    "repo_root": str(repo_root),
+                    "ledger_path": str(ledger.path),
+                    "exclude_private": excl_priv,
+                    "summary": summ,
+                    "entries": entries,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(
+                        f"Autopilot ResultsLedger ({repo_root}): wins={summ['total_wins']} "
+                        f"losses={summ['total_losses']} win_rate={summ['win_rate']:.1%} "
+                        f"retained={summ['retained_count']}"
+                    )
+                    for e in entries:
+                        print(f"  #{e.get('seq')} [{e.get('outcome')}] {e.get('card_uid') or '-'}: {e.get('reason')}")
+                return 0
+            if args.autopilot_cmd == "status":
+                try:
+                    mp = eos_config.load_master_policy()
+                    policy_err = None
+                except eos_config.EosConfigError as exc:
+                    mp = {}
+                    policy_err = str(exc)
+                ap_cfg = eos_config.load_autopilot_config(repo_cfg, master_policy=mp)
+                rx_cfg = eos_config.load_reflex_config(repo_cfg, master_policy=mp)
+                bp_cfg = eos_config.load_budget_pacing_config(repo_cfg, master_policy=mp)
+                prof_name = str(getattr(args, "profile", None) or ap_cfg.get("profile") or _eos_kernel.DEFAULT_CAPABILITY_PROFILE)
+                try:
+                    prof = _eos_kernel.load_capability_profile(
+                        prof_name,
+                        repo_root=repo_root,
+                        master_policy=mp,
+                        repo_config=repo_cfg,
+                        strict_permissions=False,
+                    ).to_dict()
+                except _eos_kernel.AutopilotPolicyError as exc:
+                    raise EosError(str(exc)) from exc
+                ks_state = _eos_board.get_kill_switch_state(repo_root)
+                ctrl_state = _eos_board.get_control_state(repo_root)
+                budget_info = _resolve_autopilot_budget_cli(
+                    repo_root,
+                    repo_cfg,
+                    cap_usd=getattr(args, "cap_usd", None),
+                    is_new_launch=True,
+                )
+                if policy_err:
+                    budget_info["spend_band"] = "red"
+                    budget_info["action"] = "hard_halt"
+                    budget_info["reason"] = "master_policy_error"
+                    budget_info["hard_cap_breached"] = True
+                agents_raw = _eos_board.list_presence(repo_root, include_inactive=False)
+                agents = _filter_presence_for_privacy(repo_root, agents_raw, exclude_private=excl_priv)
+                ledger = _eos_kernel.ResultsLedger(repo_root)
+                ledger_summary = ledger.summarize(exclude_private=excl_priv, limit=10)
+                payload = {
+                    "ok": policy_err is None,
+                    "repo_root": str(repo_root),
+                    "exclude_private": excl_priv,
+                    "module_enabled": "autopilot" in eos_config.enabled_modules(config=repo_cfg),
+                    "enabled": bool(ap_cfg["enabled"]),
+                    "autopilot_config": ap_cfg,
+                    "reflex_config": rx_cfg,
+                    "budget_pacing_config": bp_cfg,
+                    "profile": prof,
+                    "kill_switch_active": bool(ks_state.get("active", False)),
+                    "kill_switch": ks_state,
+                    "board_paused": bool(ctrl_state.get("paused", False)),
+                    "budget": budget_info,
+                    "active_agents": agents,
+                    "results_ledger": ledger_summary,
+                }
+                if policy_err:
+                    payload["error"] = policy_err
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    cap_s = f"${budget_info['cap_usd']:g}" if budget_info.get("cap_usd") is not None else "unlimited"
+                    print(
+                        f"Autopilot Status ({repo_root}): enabled={payload['enabled']} "
+                        f"(module={payload['module_enabled']}) profile={prof['name']} "
+                        f"max_workers={prof['max_workers']} kill_switch={payload['kill_switch_active']} "
+                        f"board_paused={payload['board_paused']}"
+                    )
+                    print(
+                        f"  budget: band={budget_info['spend_band']} action={budget_info['action']} "
+                        f"spent=${budget_info['spent_usd']:g} cap={cap_s}"
+                    )
+                    print(
+                        f"  agents={len(agents)} ledger_wins={ledger_summary['total_wins']} "
+                        f"ledger_losses={ledger_summary['total_losses']}"
+                    )
+                return 0 if payload["ok"] else 1
+            return 2
         if args.cmd == "worktree":
             import eos_board as _eos_board  # noqa: PLC0415
 
