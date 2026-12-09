@@ -5633,7 +5633,7 @@
       const meta = epicMeta.get(epId);
       const epStatus = String((meta && meta.status) || "").toLowerCase();
       if (epStatus === "complete" || epStatus === "superseded") return;
-      if (isLedgerOnlyEpic(epId, epNodes, meta)) return;
+      if (isStandingLedgerEpic(epId, epNodes, meta)) return;
       const hasOpen = epNodes.some(
         (n) => !["done", "moved", "dropped", "deferred"].includes(String((n && n.status) || "").toLowerCase())
       );
@@ -11241,7 +11241,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                         <div class="list-row-title">${bugBadgesHtml(it)} <span class="pill pill-mono">${esc(it.id)}</span> ${esc(it.title)}</div>
                         <div class="list-row-meta">${esc(it.epic_id)} · ${esc(t("overview.claimed_by_inline", { actor: it.claimed_by }))} · ${esc(t("overview.click_follow_on_hint"))}</div>
                       </div>
-                      <span class="pill pill-claimed">${esc(t("status.claimed"))}</span>
+                      <span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">
+                        ${it.hold ? `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>` : ""}
+                        <span class="pill pill-claimed">${esc(t("status.claimed"))}</span>
+                      </span>
                     </button>`
                   )
                   .join("")}
