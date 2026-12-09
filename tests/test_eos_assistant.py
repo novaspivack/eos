@@ -210,3 +210,14 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     )
     assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_promote["reply"]
     assert "promote" in res_promote["reply"].lower()
+
+    # 9. Native /eos Slash Command Pack
+    res_slash = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "What slash commands are in the /eos pack like /eos-ship and /eos-rewind?",
+        writable=False,
+    )
+    assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_slash["reply"]
+    assert "/eos-ship" in res_slash["reply"]
+    assert "/eos-rewind" in res_slash["reply"]

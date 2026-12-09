@@ -25,6 +25,8 @@ Ships **EOS v1.5.0** (100% Free / AGPL-3.0) — **Power Fleet Pack: Native Git W
   - Added tag-triggered `.github/workflows/release.yml` automating GitHub Release creation from `CHANGELOG.md`, maintaining the floating `@v1` tag used by `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1`, and posting/pinning Discussion `#5`, paired with universal offline `DOC-13` and CI checks.
 - **4 New Lean 4 Proof Modules, `EOSWorktreeRewind.tla`, AST Ratchets & Stranger E2E Suite (`formal/`, `scripts/`, `tests/`):**
   - Added `WorktreeReleaseGateMatrix.lean` (`6`), `RewindGateMatrix.lean` (`6`), `TopControlGateMatrix.lean` (`8` public + `8` private), and `FinopsAttributionGateMatrix.lean` (`6`), plus `EOSWorktreeRewind.tla` (`Fixed` + `Buggy`), static AST ratchets (`check_v150_worktree_rewind_top_finops_ratchets`, `check_self_referenced_action_tags`), chaos fuzzers, and real-subprocess Zero-Mock Stranger CLI E2E coverage (`tests/test_stranger_cli_e2e.py`).
+- **12-Command Native `/eos` Slash Command Pack (`plugins/antigravity-eos/skills/`, `plugins/claude-eos/commands/`, `plugins/agent-plugin/skills/`, `scripts/install_plugin.py`):**
+  - Added 12 concise native slash commands (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden`) exposed as Antigravity & Portable Agent Plugin `SKILL.md` skills and installed non-destructively into `commands/` for Claude Code, Cursor, and OpenCode (respecting `--upgrade` zero-clobber semantics).
 
 ### Changed
 - **Version, Packaging, Rules, Handbooks & Assistant Knowledge Sync (`framework/eos_version.py`, `pyproject.toml`, `server.json`, `plugins/`, `instructions/`, `docs/`):**

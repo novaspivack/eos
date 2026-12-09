@@ -21,6 +21,7 @@
     "verification",
     "multi-agent"
   ],
+  "commands": "./commands",
   "skills": [
     "./skills/eos-workflow"
   ]

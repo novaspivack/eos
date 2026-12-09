@@ -2835,7 +2835,7 @@ def _local_grounded_chat(
                 "- **PyPI Package, Tracker/CRM Bridge, Fork Safety & Retry-Loop Detection (`v1.3.0`–`v1.3.1`):** `epic-operating-system` (`eos` / `eos-mcp`), Official MCP Registry `server.json`, Portable Agent Plugins (`plugins/agent-plugin/`), `--with-module trackers` (`epic.py sync`), `ForkedSessionError`, and `reclaim.retry_loop_threshold`.\n"
                 "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json`, `1,768` keys/locale + RTL + Worktree Health, Rewind Timeline, FinOps Leaderboard, Upgrade/Asset-Reload banner, Active Epics Progress & Live Swarm strips), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **29 operational handbooks**.\n"
                 "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-15`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, and **26 Lean 4 modules / 200 public machine-checked `decide` theorems** (`226` total, `0 sorry`, `0 axiom`) + **5 TLA+ models** (`10` configs).\n"
-                "- **Universal Ecosystem Bridges & MCP (`v1.2.0`–`v1.5.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `37` total tools: `19` readonly / `35` cos / `37` full, `8` `eos://` resources, and `11` `--client` presets)."
+                "- **Universal Ecosystem Bridges & MCP (`v1.2.0`–`v1.5.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), **12-command native `/eos` Slash Command Pack** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden` across Antigravity, Claude Code, Cursor, and OpenCode), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `37` total tools: `19` readonly / `35` cos / `37` full, `8` `eos://` resources, and `11` `--client` presets)."
             ),
             "proposals": [],
             "writable": writable,
@@ -2978,6 +2978,21 @@ def _local_grounded_chat(
         lines.append("- **Dashboard & MCP:** Open the **FinOps** tab (or click **Copy Anonymized Share Card**), run `epic.py usage leaderboard --share-card`, or query MCP `eos_finops_leaderboard` / `eos://finops`.")
         return {"provider": "local", "reply": "\n".join(lines), "proposals": [], "writable": writable}
 
+    if any(k in low for k in ("slash command", "/eos-", "/eos ", "slash-command", "slash pack")) or low.strip() == "/eos":
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} 12-Command `/eos` Slash Command Pack (`EOS_ASSISTANT_KNOWLEDGE.md`):**\n"
+                "- **Cockpit & Pulse:** `/eos` (smart `eos init` / rehydrate & execute) · `/eos-status` (read-only pulse: active epics `X/Y` done, worktrees, Inbox, board)\n"
+                "- **Execution & Cards:** `/eos-next` (pick top ready card, claim, verify, release, checkpoint) · `/eos-card` (scoped card / deferred idea + `render` DAG) · `/eos-bug` (file `BUG-*`, claim, fix + sweep + regression test, verify, release)\n"
+                "- **Fleet, Rewind & Ship:** `/eos-rewind` (archive-before-reset + Negative Memory) · `/eos-top` (`eos top --once` + `usage leaderboard`) · `/eos-ship` (strict pre-push gate: `check-pr`, `stale`, `check-privacy`, `validate`, `check-rules`, `board read`)\n"
+                "- **Planning, Audit & Hardening:** `/eos-plan` (numbered `EPIC_<EEE>_<XXX>` + DAG cards) · `/eos-crucible` (multi-angle adversarial review) · `/eos-audit` (cold read-only Cross-Seam + Skeptic + Align `P0`/`P1`/`P2`) · `/eos-harden` (state machines, AST ratchets, chaos fuzz, Lean 4 / TLA+)\n"
+                "- **IDE Install:** Shipped as Antigravity & Agent Plugin `SKILL.md` skills and installed into `commands/` for Claude Code, Cursor, and OpenCode via `scripts/install_plugin.py`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
     if any(k in low for k in ("rewind", "negative memory", "rollback card", "prior attempt")):
         lines = [
             f"**EOS v{EOS_VERSION} `eos rewind` & Negative Memory (`framework/eos_rewind.py`):**",
@@ -3050,7 +3065,9 @@ def _local_grounded_chat(
         "proof packet", "gh check-pr", "check-pr", "proof readiness", "eos init", "xray", "x-ray",
         "eos replay", "replay", "cross-model", "writer != auditor", "opencode", "cline", "roo",
         "openhands", "sentry", "datadog", "ci-log", "eos://", "pricing.json", "worktree_env_allowlist",
-        "release.yml", "diffstat",
+        "release.yml", "diffstat", "slash", "/eos", "eos-status", "eos-next", "eos-card",
+        "eos-bug", "eos-ship", "eos-rewind", "eos-top", "eos-plan", "eos-crucible",
+        "eos-audit", "eos-harden",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()

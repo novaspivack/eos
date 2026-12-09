@@ -6,6 +6,7 @@ Official Google Antigravity plugin for **[EOS (Epic Operating System)](https://g
 
 - **MCP Server (`mcp_config.json`):** Connects Antigravity to the local stdio EOS MCP server (`~/.eos/bin/eos mcp serve --profile cos` — 29 Chief of Staff tools; `readonly` 15 tools and `full` 31 tools are also supported).
 - **On-Demand Workflow Skill (`skills/eos-workflow/SKILL.md`):** Teaches agents the complete EOS lifecycle (state rehydration, atomic card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push gates) without bloating always-on context.
+- **12-Command `/eos` Slash Command Pack (`skills/eos*/SKILL.md`):** Exposes `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, and `/eos-harden` directly in Antigravity's `/` slash menu.
 - **Lean Always-On Pointer Rule (`rules/AGENTS.md`):** Lightweight repository pointer for EOS-managed repos (`specs/EOS_HOME.md`, `_eos/`, or `eos/epic.py`).
 - **Automatic Live Directive Push Hook (`hooks.json` + `hooks/eos_board_poll.py`):** Pure Python stdlib `<15ms` `PreInvocation` hook that surfaces unread Owner Priority Directives from `.eos-board/messages.jsonl` on every turn (worktree-aware, per-conversation deduplicated, fail-open `{}` on non-EOS workspaces).
 

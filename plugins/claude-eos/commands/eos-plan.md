@@ -1,0 +1,24 @@
+---
+description: Turn a goal into a numbered EOS Epic (EPIC_<EEE>_<XXX>) with Master Orchestration, child specs, DAG-wired cards, and validate --strict.
+---
+
+# /eos-plan — Plan Numbered EOS Epic & DAG
+
+Goal to plan: `$ARGUMENTS`
+
+1. **Allocate unique ID:** Inspect `specs/` and `specs/COMPLETE/` to select the next unused `EPIC_<EEE>_<XXX>` directory and unique 3-char `<XXX>` tag.
+2. **Bootstrap epic & specs:**
+   ```sh
+   python3 eos/epic.py init-epic --epic specs/EPIC_<EEE>_<XXX> --id EPIC_<EEE>_<XXX> --title "<title>" --scope "<1-line scope>"
+   ```
+   Author `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` and numbered child spec(s) `<EEE>_<NNN>_<XXX>_<NAME>.md`.
+3. **Create DAG-wired cards:** Add compact cards with `depends_on`, disjoint `owns_paths`, and explicit `## Acceptance` criteria (or apply a blueprint via `epic.py blueprint apply`):
+   ```sh
+   python3 eos/epic.py new <CARD_ID> --epic specs/EPIC_<EEE>_<XXX> --title "<title>" --stage <STAGE> --depends-on <IDS...> --owns-paths <PATHS...> --scope "<scope + acceptance>"
+   ```
+4. **Render & validate:**
+   ```sh
+   python3 eos/epic.py render --epic specs/EPIC_<EEE>_<XXX>
+   python3 eos/epic.py validate --strict --epic specs/EPIC_<EEE>_<XXX>
+   ```
+   Update `specs/EOS_HOME.md` with the new epic pointer and summarize the DAG and first ready cards.

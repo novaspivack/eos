@@ -880,3 +880,141 @@ def test_antigravity_preinvocation_hook_live_directives_and_dedup(tmp_path: Path
     seen_saved = json.loads((plugin_data / "seen_conv-many.json").read_text(encoding="utf-8"))
     assert len(seen_saved) == 200
     assert seen_saved[-1] == "MSG-20261208-120000-0214"
+
+
+EXPECTED_SLASH_COMMANDS: tuple[str, ...] = (
+    "eos",
+    "eos-status",
+    "eos-next",
+    "eos-card",
+    "eos-bug",
+    "eos-ship",
+    "eos-rewind",
+    "eos-top",
+    "eos-plan",
+    "eos-crucible",
+    "eos-audit",
+    "eos-harden",
+)
+
+
+def _parse_frontmatter(text: str, path: Path) -> tuple[dict, str]:
+    assert text.startswith("---\n"), f"{path} must start with YAML frontmatter"
+    fm_end = text.find("\n---\n", 4)
+    assert fm_end != -1, f"{path} missing closing frontmatter delimiter"
+    fm = yaml.safe_load(text[4:fm_end])
+    assert isinstance(fm, dict), f"{path} frontmatter must parse as a mapping"
+    return fm, text[fm_end + 5 :]
+
+
+def test_slash_command_pack_exists_and_valid_across_plugins() -> None:
+    ag_skills_dir = BUNDLE_DIR / "skills"
+    ap_skills_dir = ROOT / "plugins" / "agent-plugin" / "skills"
+    cl_dir = ROOT / "plugins" / "claude-eos"
+    cl_commands_dir = cl_dir / "commands"
+
+    # Existing eos-workflow skills remain intact
+    assert (ag_skills_dir / "eos-workflow" / "SKILL.md").is_file()
+    assert (ap_skills_dir / "eos-workflow" / "SKILL.md").is_file()
+    assert (cl_dir / "skills" / "eos-workflow" / "SKILL.md").is_file()
+
+    # Claude Code plugin.json cleanly declares commands/ and keeps skills/
+    cl_manifest = json.loads((cl_dir / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert cl_manifest["commands"] == "./commands"
+    assert (cl_dir / cl_manifest["commands"]).is_dir()
+    assert cl_manifest["skills"] == ["./skills/eos-workflow"]
+
+    for cmd in EXPECTED_SLASH_COMMANDS:
+        ag_skill = ag_skills_dir / cmd / "SKILL.md"
+        ap_skill = ap_skills_dir / cmd / "SKILL.md"
+        cl_cmd = cl_commands_dir / f"{cmd}.md"
+        assert ag_skill.is_file(), f"Missing Antigravity skill {ag_skill}"
+        assert ap_skill.is_file(), f"Missing Agent Plugin skill {ap_skill}"
+        assert cl_cmd.is_file(), f"Missing Claude Code command {cl_cmd}"
+
+        ag_text = ag_skill.read_text(encoding="utf-8")
+        ap_text = ap_skill.read_text(encoding="utf-8")
+        cl_text = cl_cmd.read_text(encoding="utf-8")
+
+        # Portable Agent Plugin mirrors Antigravity skill identically
+        assert ap_text == ag_text, f"{ap_skill} must match {ag_skill}"
+
+        ag_fm, ag_body = _parse_frontmatter(ag_text, ag_skill)
+        assert ag_fm["name"] == cmd
+        assert isinstance(ag_fm["description"], str) and ag_fm["description"].strip()
+        assert "\n" not in ag_fm["description"].strip()
+        assert len(ag_body.strip()) >= 80
+        assert "epic.py dag" not in ag_text, f"{ag_skill} references non-existent 'epic.py dag' (use render)"
+
+        cl_fm, cl_body = _parse_frontmatter(cl_text, cl_cmd)
+        assert isinstance(cl_fm["description"], str) and cl_fm["description"].strip()
+        assert "\n" not in cl_fm["description"].strip()
+        assert "$ARGUMENTS" in cl_body, f"{cl_cmd} should support $ARGUMENTS"
+        assert "epic.py dag" not in cl_text, f"{cl_cmd} references non-existent 'epic.py dag' (use render)"
+        assert _LOCAL_PATH_RE.search(cl_text) is None, f"Local path leaked in {cl_cmd}"
+
+    # Zero Python runtime files in configuration-only Agent Plugin bundle
+    assert not list((ROOT / "plugins" / "agent-plugin").rglob("*.py"))
+
+
+@pytest.mark.parametrize("target", ["antigravity", "claude", "cursor", "opencode"])
+def test_install_plugin_slash_commands_and_non_clobber_upgrade(tmp_path: Path, target: str) -> None:
+    prefix = tmp_path / f"slash_{target}"
+    eos_home = tmp_path / "eos_home"
+    (eos_home / "bin").mkdir(parents=True)
+    (eos_home / "bin" / "eos").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+    # Seed a custom user slash command (for command-dir IDEs) to guarantee zero clobbering
+    if target != "antigravity":
+        custom_cmd = prefix / "commands" / "my-custom.md"
+        custom_cmd.parent.mkdir(parents=True, exist_ok=True)
+        custom_cmd.write_text("---\ndescription: User command\n---\nKeep me.\n", encoding="utf-8")
+    else:
+        custom_cmd = None
+
+    # 1. Initial install lays down all 12 slash commands
+    inst = _run_installer(["--target", target, "--prefix", str(prefix), "--eos-home", str(eos_home), "--json"])
+    assert inst.returncode == 0, inst.stdout + inst.stderr
+    inst_data = json.loads(inst.stdout)
+    assert inst_data["ok"] is True
+    assert inst_data["status"] == "installed"
+
+    for cmd in EXPECTED_SLASH_COMMANDS:
+        if target == "antigravity":
+            dest = prefix / "plugins" / "eos" / "skills" / cmd / "SKILL.md"
+        else:
+            dest = prefix / "commands" / f"{cmd}.md"
+        assert dest.is_file(), f"Missing installed slash command {dest} for target {target}"
+
+    if target == "antigravity":
+        assert (prefix / "plugins" / "eos" / "skills" / "eos-workflow" / "SKILL.md").is_file()
+    else:
+        assert (prefix / "skills" / "eos-workflow" / "SKILL.md").is_file()
+        assert custom_cmd is not None and custom_cmd.read_text(encoding="utf-8").endswith("Keep me.\n")
+
+    # 2. Modify an installed slash command file -> re-install without --upgrade refuses to clobber
+    sentinel_dest = (
+        prefix / "plugins" / "eos" / "skills" / "eos" / "SKILL.md"
+        if target == "antigravity"
+        else prefix / "commands" / "eos.md"
+    )
+    sentinel_dest.write_text("# local-override\n", encoding="utf-8")
+
+    dup = _run_installer(["--target", target, "--prefix", str(prefix), "--eos-home", str(eos_home), "--json"])
+    assert dup.returncode != 0
+    dup_data = json.loads(dup.stdout)
+    assert dup_data["ok"] is False
+    assert dup_data["status"] == "already_installed"
+    assert sentinel_dest.read_text(encoding="utf-8") == "# local-override\n"
+
+    # 3. --upgrade refreshes EOS slash commands cleanly while keeping custom user commands intact
+    up = _run_installer(
+        ["--target", target, "--prefix", str(prefix), "--eos-home", str(eos_home), "--upgrade", "--json"]
+    )
+    assert up.returncode == 0, up.stdout + up.stderr
+    up_data = json.loads(up.stdout)
+    assert up_data["ok"] is True
+    assert up_data["status"] == "upgraded"
+    assert sentinel_dest.read_text(encoding="utf-8") != "# local-override\n"
+    if custom_cmd is not None:
+        assert custom_cmd.read_text(encoding="utf-8").endswith("Keep me.\n")

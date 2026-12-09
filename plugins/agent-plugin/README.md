@@ -5,6 +5,7 @@ Configuration-only **Agent Plugins v1.0.0** package for **[EOS (Epic Operating S
 Provides:
 - **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `eos` CLI (`eos mcp serve --profile cos` — 29 Chief of Staff tools; `readonly` 15 tools and `full` 31 tools are also supported).
 - **Workflow Skill (`skills/eos-workflow/SKILL.md`):** On-demand execution protocol for EOS state rehydration, atomic work-card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
+- **12-Command `/eos` Skill Pack (`skills/eos*/SKILL.md`):** Portable skills for `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, and `/eos-harden`.
 
 ## Prerequisites
 

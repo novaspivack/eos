@@ -4,14 +4,17 @@
 Supports seven IDE targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
 - ``antigravity``: installs ``plugins/antigravity-eos/`` into ``<prefix>/plugins/eos/``
   (default ``~/.gemini/config``).
-- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets and ``.eos-plugin.json``
-  under ``<prefix>`` (default ``~/.claude``).
-- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets and
-  ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.cursor``).
+- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets, 12 native
+  ``commands/eos*.md`` slash commands, and ``.eos-plugin.json`` under ``<prefix>``
+  (default ``~/.claude``).
+- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets, 12
+  ``commands/eos*.md`` slash commands, and ``.eos-plugin.json`` under ``<prefix>``
+  (default ``~/.cursor``).
 - ``codex``: writes dedicated non-clobbering MCP TOML+JSON, skill, AGENTS snippets, and
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.codex``).
-- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.eos`` snippet, skill,
-  ``eos-opencode.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.config/opencode``).
+- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.eos`` snippet, skill, 12
+  ``commands/eos*.md`` slash commands, ``eos-opencode.snippet.md``, and ``.eos-plugin.json``
+  under ``<prefix>`` (default ``~/.config/opencode``).
 - ``cline``: writes dedicated non-clobbering MCP/skill/``eos-cline.snippet.md`` snippets and
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.cline``).
 - ``roo``: writes dedicated non-clobbering MCP/skill/``rules/eos.md`` snippets and
@@ -43,6 +46,7 @@ if _FRAMEWORK_DIR not in sys.path:
 import eos_clients  # noqa: E402
 
 BUNDLE_DIR = ROOT / "plugins" / "antigravity-eos"
+CLAUDE_COMMANDS_DIR = ROOT / "plugins" / "claude-eos" / "commands"
 VALID_TARGETS: tuple[str, ...] = ("antigravity", "claude", "cursor", "codex", "opencode", "cline", "roo")
 CLI_TARGETS: tuple[str, ...] = (*VALID_TARGETS, "all")
 _SKIP_FILENAMES: frozenset[str] = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
@@ -117,6 +121,18 @@ def _read_bundle_text(bundle_dir: Path, rel_path: str) -> bytes:
     if not src.is_file() or src.is_symlink():
         raise FileNotFoundError(f"Missing bundled plugin asset: {src}")
     return src.read_bytes()
+
+
+def _load_slash_commands(commands_dir: Path | None = None) -> list[tuple[str, bytes]]:
+    src_dir = (commands_dir or CLAUDE_COMMANDS_DIR).expanduser().resolve()
+    if not src_dir.is_dir() or src_dir.is_symlink():
+        raise FileNotFoundError(f"Bundled slash commands directory not found: {src_dir}")
+    commands: list[tuple[str, bytes]] = []
+    for src in sorted(src_dir.glob("*.md")):
+        if not src.is_file() or src.is_symlink() or src.name in _SKIP_FILENAMES or src.name.startswith("._"):
+            continue
+        commands.append((src.name, src.read_bytes()))
+    return commands
 
 
 def _build_cursor_mdc(rules_bytes: bytes) -> bytes:
@@ -204,29 +220,35 @@ def _plan_target_files(
 
     if target == "claude":
         install_dir = prefix
+        slash_commands = _load_slash_commands()
         planned = [
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
             (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / "eos-claude.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
             f"Merge {install_dir / 'eos-mcp.snippet.json'} into your Claude MCP config (`~/.claude.json` or `~/.claude/settings.json` -> `mcpServers`).",
             f"Optionally import {install_dir / 'eos-claude.snippet.md'} into your Claude instructions without clobbering existing `CLAUDE.md`.",
+            f"{len(slash_commands)} native `/eos*` slash commands installed in `{install_dir / 'commands'}`.",
         ]
         return install_dir, planned, next_steps
 
     if target == "cursor":
         install_dir = prefix
+        slash_commands = _load_slash_commands()
         planned = [
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
             (install_dir / "rules" / "eos.mdc", _build_cursor_mdc(rules_bytes)),
             (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
             f"Merge {install_dir / 'eos-mcp.snippet.json'} into `{install_dir / 'mcp.json'}` -> `mcpServers`.",
             f"Cursor/Grok Build rule snippet written to `{install_dir / 'rules' / 'eos.mdc'}`.",
+            f"{len(slash_commands)} `/eos*` slash commands installed in `{install_dir / 'commands'}`.",
         ]
         return install_dir, planned, next_steps
 
@@ -247,15 +269,18 @@ def _plan_target_files(
 
     if target == "opencode":
         install_dir = prefix
+        slash_commands = _load_slash_commands()
         planned = [
             (install_dir / "eos-mcp.snippet.json", _build_opencode_mcp_snippet(mcp_bytes)),
             (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / "eos-opencode.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
             f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your OpenCode `opencode.json` -> `mcp`.",
             f"Optionally include `{install_dir / 'eos-opencode.snippet.md'}` or pass `--repo <path>` to wire `opencode.md` non-destructively.",
+            f"{len(slash_commands)} `/eos*` slash commands installed in `{install_dir / 'commands'}`.",
         ]
         return install_dir, planned, next_steps
 
