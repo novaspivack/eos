@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 78162091a7ae82092d812bd5477aeb917733890ff7ac640f4f8aad6e9966582c -->
-# EOS 빠른 시작 (2분 — `v1.3.2`)
+<!-- eos-i18n-source-sha256: a43d35094057f9c81337263445146ff8d1055fa326f5dfb5866434d9fcd919ae -->
+# EOS 빠른 시작 (2분 — `v1.4.0`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -58,13 +58,17 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | 설치 명령 | 설치 항목 | 가장 적합한 용도 |
 | :--- | :--- | :--- |
 | 일반 설치 (`--destination <repo>`) | 전체 EOS 런타임, 규칙, 템플릿, 블루프린트 및 대시보드 (샘플 카드 없음) | 기존 저장소 또는 실제 에픽을 스캐폴딩할 준비가 된 팀 |
+| 10초 `eos init` (`uvx epic-operating-system init`) | 안전한 읽기 전용 저장소 X-Ray (`--scan-todos` 옵트인), 9개 클라이언트에서 되돌릴 수 있는 `<!-- eos:start -->` 마커, `--trial`, `--uninstall` | PyPI / `uvx`에서 가장 빠른 제로 설정 온보딩 |
 | 스타터 설치 (`--with-starter`) | 전체 EOS 런타임 + 4개 카드 샘플 온보딩 에픽(`specs/EPIC_000_EOS`) 및 스타터 `specs/EOS_HOME.md` | 첫 탐색 또는 완전히 새로운 샌드박스 저장소 |
-| 도메인 모듈 (`--with-module <name>`) | 반복 지정 가능한 선택 모듈: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | 특화된 연구, GitHub Issues/PR 동기화, Jira/Linear/Trello/Notion/CRM 작업 세트, 증명, 릴리스 또는 운영 워크플로 |
+| 도메인 모듈 (`--with-module <name>`) | 반복 지정 가능한 선택 모듈: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | 특화된 연구, GitHub Issues/PR 동기화, Jira/Linear/Trello/Notion/CRM/Sentry/CI 작업 세트, 증명, 릴리스 또는 운영 워크플로 |
 | 전역 신뢰 CLI (`scripts/install_global.py`) | 읽기 전용 `~/.eos/trusted/` + `~/.eos/bin/eos` 런처 | 멀티 저장소 포트폴리오 모드 및 외부 저장소 제로 트러스트 검증 |
 | PyPI CLI 패키지 (`pip install epic-operating-system`) | 제로 트러스트 임포트 격리를 갖춘 `PATH` 상의 독립형 `eos` 및 `eos-mcp` 명령 | 즉시 실행 가능한 CLI, MCP 서버(`uvx` / `eos-mcp`), Hermes / MCP Registry 클라이언트 |
-| IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/eos/`) 또는 Claude/Cursor/Codex 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos`), 온디맨드 EOS 워크플로 스킬 및 경량 포인터 규칙 |
+| IDE 플러그인 번들 (`scripts/install_plugin.py`) | Antigravity 플러그인(`~/.gemini/config/plugins/eos/`) 또는 Claude/Cursor/Codex/OpenCode/Cline/Roo 스니펫(`--target all --upgrade`로 설치된 IDE 일괄 갱신) | 1-명령 MCP(`cos`), 온디맨드 EOS 워크플로 스킬 및 경량 포인터 규칙 |
 
 ```sh
+# uvx를 통한 10초 온보딩 (먼저 --dry-run으로 읽기 전용 X-Ray 미리보기)
+uvx epic-operating-system init --dry-run
+
 # 일반 설치 — 전체 EOS 런타임, 샘플 에픽 없음 (기존 저장소에 권장)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 
@@ -226,7 +230,7 @@ python3 eos/epic.py team applications --status pending
 python3 eos/epic.py site export-public --out .eos-public --with-embed
 ```
 
-네이티브 **클라우드 에이전트**(Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces)와 **탄력적 클라우드 Docker / GPU 메타스웜 워커 노드**는 루트 소유의 컨테이너 마커를 통해 자동으로 감지됩니다([클라우드 워커 및 샌드박스 핸드북](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [샌드박스 예제](../../examples/zero-trust-sandbox/README.md)).
+네이티브 **클라우드 에이전트**(Cognition Devin, OpenHands, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces)와 **탄력적 클라우드 Docker / GPU 메타스웜 워커 노드**는 루트 소유의 컨테이너 마커를 통해 자동으로 감지됩니다([클라우드 워커 및 샌드박스 핸드북](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [샌드박스 예제](../../examples/zero-trust-sandbox/README.md)).
 
 ### 런북 4 — Lean 4 증명 스웜 (`--with-module lean`)
 
@@ -255,12 +259,13 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ### 런북 6 — 메타스웜 마스터 오케스트레이터 / Chief of Staff 및 알림 브리지
 
-**OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed** 또는 커스텀 MCP 에이전트(**LangGraph**, **CrewAI**, **PydanticAI**)를 로컬 `stdio` JSON-RPC 2.0으로 연결하세요. 단조 정책 상한 및 실시간 알림과 함께 포트폴리오 모드에서 여러 저장소를 모니터링하고 스웜을 지휘합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [마스터 오케스트레이터 핸드북](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+**OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed** 또는 커스텀 MCP 에이전트(**LangGraph**, **CrewAI**, **PydanticAI**)를 로컬 `stdio` JSON-RPC 2.0으로 연결하세요. 단조 정책 상한 및 실시간 알림과 함께 포트폴리오 모드에서 여러 저장소를 모니터링하고 스웜을 지휘합니다([Chief of Staff MCP 핸드북](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [마스터 오케스트레이터 핸드북](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. 사용자 수준 MCP 설정 생성 (저장소 로컬 .mcp.json은 절대 커밋하지 마세요)
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 
@@ -277,9 +282,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 프로필 | 도구 수 | 역량 및 안전 경계 |
 | :--- | :--- | :--- |
-| **`readonly`** | `15`개 도구 | 상태, 준비 대기열, 카드 읽기, 더티 워크트리 Diff(`eos_get_card_dirty_diff`), 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태 및 PII가 마스킹된 `eos_ops_due`. |
-| **`cos`** *(기본값)* | `29`개 도구 | 카드/버그/코멘트, 원자적 백로그 승격(`eos_promote_card`), 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
-| **`full`** | `31`개 도구 | `eos_claim` 및 `eos_release` 추가; 사람 전용 보안 예외는 어떤 프로필에서도 MCP로 노출되지 않습니다. |
+| **`readonly`** | `16`개 도구 | 상태, 준비 대기열, 카드 읽기, PR 증명 게이트(`eos_check_pr_proof`), 더티 워크트리 Diff(`eos_get_card_dirty_diff`), 검색, 보드 스냅샷, 신뢰/사용량 점검, 규칙/센티널/오케스트레이터 틱, 웹훅 상태, PII가 마스킹된 `eos_ops_due` 및 프라이버시 필터링된 `7`개의 `eos://` 리소스. |
+| **`cos`** *(기본값)* | `30`개 도구 | 카드/버그/코멘트, 원자적 백로그 승격(`eos_promote_card`), 소유자 수신함 지시, 보드 게시, 일시정지/재개, 센티널, 충돌 조정, 회의론자 QA 및 체크포인트 추가. |
+| **`full`** | `32`개 도구 | `eos_claim` 및 `eos_release` 추가; 사람 전용 보안 예외는 어떤 프로필에서도 MCP로 노출되지 않습니다. |
 
 - **실시간 알림:** 대시보드 헤더에서 **`🔔 알림` (`🔔 Alerts`)**을 클릭하면 새 결정 사항, 센티널, 일시정지 및 100% 에픽 완료 시 브라우저 데스크톱 알림을 받을 수 있습니다. OpenClaw 채팅 릴레이(Telegram, WhatsApp, Slack, Discord) 또는 예약된 이메일 다이제스트를 `cos_daily_briefing` 및 `eos_ops_due`와 연동해 보세요.
 
@@ -322,8 +327,9 @@ python3 eos/epic.py site serve --writable --port 8765
 # 하나의 멀티 저장소 포트폴리오 전환기에서 여러 저장소 제공
 ~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
-# 정적 단일 파일 HTML 스냅샷 또는 허용 목록 전용 공개 진행률 포털 + 임베드 위젯 빌드
+# 단일 파일 정적 HTML 스냅샷, 제로 CDN 빌드 리플레이 + SVG 카드, 또는 허용 목록 전용 공개 진행률 포털 빌드
 python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
 python3 eos/epic.py site export-public --out ./public-status --with-embed
 ```
 
@@ -406,8 +412,9 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# 엄격한 에픽 검증, 영수증, 근거 신선도, 백로그 정합성, 프라이버시 점검 및 규칙 린터
+# 엄격한 에픽 검증, PR 증명 게이트, 영수증, 근거 신선도, 백로그 정합성, 프라이버시 점검 및 규칙 린터
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py check-pr --strict
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
@@ -416,7 +423,8 @@ python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
-# 저장소에 설치, 안전하게 업그레이드 또는 전역 신뢰 CLI (~/.eos/trusted/) 갱신
+# 10초 저장소 온보딩, 설치/안전 업그레이드 또는 전역 신뢰 CLI (~/.eos/trusted/) 갱신
+python3 eos/epic.py init --dry-run
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
 python3 /path/to/eos/scripts/install_global.py --upgrade
@@ -444,9 +452,10 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### 네이티브 MCP 서버, 마스터 오케스트레이터 및 선택 모듈
 
 ```sh
-# Claude, Antigravity, Cursor, Devin, OpenClaw 또는 VS Code용 최소 권한 MCP 설정 출력 또는 stdio 서버 실행
+# Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, OpenClaw 또는 VS Code용 최소 권한 MCP 설정 출력 또는 stdio 서버 실행
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # 마스터 오케스트레이터 외부 루프 (상태, 정책 상한, 워치독 틱, 충돌 조정, 회의론자 QA)
@@ -459,7 +468,9 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py gh check-pr --strict
 python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
 python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
