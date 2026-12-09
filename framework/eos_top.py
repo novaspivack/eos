@@ -1136,10 +1136,19 @@ def collect_portfolio_snapshot(
 
         epic_titles: list[str] = []
         try:
+            priv_scope = streams.collect_private_board_scope(root)
+            priv_epic_names = set(priv_scope.get("priv_epic_names") or ())
+            priv_rel_paths = set(priv_scope.get("priv_rel_paths") or ())
             for ep_dir in _discover_epic_dirs_for_top(root, epic_filter=epic_filter):
+                try:
+                    rel_ep = ep_dir.resolve().relative_to(root.resolve()).as_posix()
+                except ValueError:
+                    rel_ep = ""
+                if ep_dir.name in priv_epic_names or (rel_ep and rel_ep in priv_rel_paths):
+                    continue
                 ep_title = eos_config.epic_display_name(ep_dir)
                 clean_ep = sanitize_terminal_text(ep_title, max_len=80)
-                if clean_ep:
+                if clean_ep and clean_ep not in priv_epic_names:
                     epic_titles.append(clean_ep)
         except Exception:  # noqa: BLE001
             pass

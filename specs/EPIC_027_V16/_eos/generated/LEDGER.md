@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 5 |
-| S2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
+| S2 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 5 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **8** | **0** | **0** | **5** | **0** | **0** | **0** | **13** |
+| **Total** | **3** | **0** | **0** | **10** | **0** | **0** | **0** | **13** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 027_000_V16_MASTER_ORCHESTRATION | 027_000_V16_MASTER_ORCHESTRATION: 5 of 13 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S2-01, S2-02, S2-03, S2-04, S2-05, S3-01, S3-02, S3-03 |
+| 027_000_V16_MASTER_ORCHESTRATION | 027_000_V16_MASTER_ORCHESTRATION: 10 of 13 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S2-01, S2-02, S2-03, S2-04, S2-05, S3-01, S3-02, S3-03 |
 
 ## Cards
 
@@ -35,11 +35,11 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | CLI (recall, bakeoff, otlp-listen, sim-lab, --acus), wake_on Hash, brief Cap & Skeptic E2E Anti-Spoofing | todo | — | cli-and-skeptic | — | G2 | S1-01, S1-02, S1-03, S1-04 |
-| [S2-02](../work/S2-02.md) | MCP eos_recall_related (20/36/38), Wave-2 MCP_CLIENT_SPECS, eos top --portfolio & DOC-15/DOC-16 | todo | — | mcp-top-doctor | — | G2 | S1-01, S1-02, S1-03 |
-| [S2-03](../work/S2-03.md) | Wave-2 Clients (zed/goose/amp), eos_trust Manifest & Trap Scanner, Installers & Integration Recipes | todo | — | wave2-ecosystem | — | G2 | S1-01, S1-02, S1-04, S2-04 |
-| [S2-04](../work/S2-04.md) | Wheel-Packaged $0 Real-Process Sim-Lab (framework/eos_sim.py + scripts/eos_bench_sim.py + examples/sim-lab/) | todo | — | sim-lab | — | G2 | S1-01, S1-02, S1-03, S1-04 |
-| [S2-05](../work/S2-05.md) | Dashboard Multi-Repo APIs (RUNTIME.*_api), Recall/Wake/Bakeoff UI, $0 Assistant & 14-Language RTL i18n | todo | — | dashboard-ui | — | G2 | S1-01, S1-02, S1-04 |
+| [S2-01](../work/S2-01.md) | CLI (recall, bakeoff, otlp-listen, sim-lab, --acus), wake_on Hash, brief Cap & Skeptic E2E Anti-Spoofing | done | — | cli-and-skeptic | — | G2 | S1-01, S1-02, S1-03, S1-04 |
+| [S2-02](../work/S2-02.md) | MCP eos_recall_related (20/36/38), Wave-2 MCP_CLIENT_SPECS, eos top --portfolio & DOC-15/DOC-16 | done | — | mcp-top-doctor | — | G2 | S1-01, S1-02, S1-03 |
+| [S2-03](../work/S2-03.md) | Wave-2 Clients (zed/goose/amp), eos_trust Manifest & Trap Scanner, Installers & Integration Recipes | done | — | wave2-ecosystem | — | G2 | S1-01, S1-02, S1-04, S2-04 |
+| [S2-04](../work/S2-04.md) | Wheel-Packaged $0 Real-Process Sim-Lab (framework/eos_sim.py + scripts/eos_bench_sim.py + examples/sim-lab/) | done | — | sim-lab | — | G2 | S1-01, S1-02, S1-03, S1-04 |
+| [S2-05](../work/S2-05.md) | Dashboard Multi-Repo APIs (RUNTIME.*_api), Recall/Wake/Bakeoff UI, $0 Assistant & 14-Language RTL i18n | done | — | dashboard-ui | — | G2 | S1-01, S1-02, S1-04 |
 
 ### S3
 

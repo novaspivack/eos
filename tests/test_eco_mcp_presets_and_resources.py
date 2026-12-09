@@ -465,7 +465,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
     repo.mkdir()
     resolved_repo = str(repo.resolve())
 
-    # Exact client set: 8 legacy + 3 Wave 1 (opencode, cline, roo); NO Wave 2 (amp, goose, zed)
+    # Exact client set: 8 legacy + 3 Wave 1 (opencode, cline, roo) + 3 Wave 2 (zed, goose, amp)
     assert eos_mcp.VALID_MCP_CLIENTS == (
         "claude",
         "antigravity",
@@ -478,12 +478,15 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
         "opencode",
         "cline",
         "roo",
+        "zed",
+        "goose",
+        "amp",
     )
     assert set(eos_mcp.MCP_CLIENT_SPECS.keys()) == set(eos_mcp.VALID_MCP_CLIENTS)
-    for wave2_client in ("amp", "goose", "zed"):
-        assert wave2_client not in eos_mcp.VALID_MCP_CLIENTS
+    for generic_only in ("factory", "jules"):
+        assert generic_only not in eos_mcp.VALID_MCP_CLIENTS
         with pytest.raises(ValueError, match="Invalid MCP client"):
-            eos_mcp.build_mcp_client_config(repo, client=wave2_client)
+            eos_mcp.build_mcp_client_config(repo, client=generic_only)
 
     expected_serve_tail = ["--repo", resolved_repo, "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
 

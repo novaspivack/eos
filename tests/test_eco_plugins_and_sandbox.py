@@ -74,9 +74,12 @@ def test_wave1_targets_only_no_wave2_presets_in_install_plugin() -> None:
         "opencode",
         "cline",
         "roo",
+        "zed",
+        "goose",
+        "amp",
     )
-    for wave2 in ("factory", "jules", "amp", "goose", "zed"):
-        assert wave2 not in install_plugin.VALID_TARGETS
+    for generic_only in ("factory", "jules"):
+        assert generic_only not in install_plugin.VALID_TARGETS
 
 
 @pytest.mark.parametrize(

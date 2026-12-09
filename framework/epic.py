@@ -11765,6 +11765,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tp.add_argument("--status-line", dest="status_line", action="store_true", help="emit compact one-line status summary for shell prompts")
     tp.add_argument("--agent", default="operator", help="agent handle for interactive controls")
     tp.add_argument("--readonly", action="store_true", help="read-only mode (disable pause/resume/ack mutations)")
+    tp.add_argument("--portfolio", action="store_true", help="monitor multiple local repositories in portfolio mode")
+    tp.add_argument("--repos", nargs="+", type=Path, default=None, help="explicit repository paths for --portfolio mode")
 
     rc_p = sub.add_parser("recall", help="query hybrid local FTS5 anchor-and-bridge memory across EOS cards, decisions, and specs")
     rc_p.add_argument("query", help="search query string")
@@ -14042,6 +14044,8 @@ def main(argv: list[str] | None = None) -> int:
                     status_line=bool(getattr(args, "status_line", False)),
                     agent=str(getattr(args, "agent", "operator") or "operator"),
                     readonly=bool(getattr(args, "readonly", False)),
+                    portfolio=bool(getattr(args, "portfolio", False)),
+                    repos=getattr(args, "repos", None),
                 )
             )
         if args.cmd == "recall":
