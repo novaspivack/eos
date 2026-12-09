@@ -611,3 +611,38 @@ def test_spawn_worktree_epoch_2_after_epoch_1_avoids_branch_collision(tmp_path: 
 
     _git(repo, "worktree", "remove", "--force", sp1_retry["worktree"])
     _git(repo, "worktree", "remove", "--force", sp2["worktree"])
+
+
+def test_untracked_eos_pycache_ignored_while_real_dirty_files_still_block(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "non-python-repo")
+    wt = tmp_path / "wt-clean"
+    _git(repo, "worktree", "add", "-b", "feat/clean", str(wt), "main")
+
+    # Running vendored eos/epic.py in a non-Python repo without __pycache__/ in .gitignore
+    # emits untracked eos/__pycache__/*.pyc files; these must NOT trip dirty-worktree blocks.
+    pycache = wt / "eos" / "__pycache__"
+    pycache.mkdir(parents=True)
+    (pycache / "epic.cpython-312.pyc").write_bytes(b"\x00pyc")
+    nested_pycache = wt / "eos" / "modules" / "__pycache__"
+    nested_pycache.mkdir(parents=True)
+    (nested_pycache / "hooks.cpython-312.pyo").write_bytes(b"\x00pyo")
+
+    chk = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    assert chk["is_dirty"] is False
+    assert chk["merge_verified"] is True
+    assert chk["decision"] == "allow_clean_merged"
+
+    # Untracked user bytecode outside eos/ MUST still count as dirty (fail-closed).
+    user_cache = wt / "src" / "__pycache__"
+    user_cache.mkdir(parents=True)
+    (user_cache / "app.cpython-312.pyc").write_bytes(b"\x00pyc")
+    chk_user = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    assert chk_user["is_dirty"] is True
+    assert chk_user["decision"] == "block_dirty_worktree"
+
+    # Staged/tracked eos/__pycache__ file MUST also still count as dirty.
+    (user_cache / "app.cpython-312.pyc").unlink()
+    _git(wt, "add", "eos/__pycache__/epic.cpython-312.pyc")
+    chk_staged = eos_worktree.check_worktree(repo, wt, target_branch="main")
+    assert chk_staged["is_dirty"] is True
+    assert chk_staged["decision"] == "block_dirty_worktree"

@@ -32,6 +32,7 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def _init_git_repo_with_epic(tmp_path: Path, name: str = "repo", *, strict_path_locks: bool = False) -> tuple[Path, Path]:
     repo = tmp_path / name
     (repo / "app").mkdir(parents=True)
+    (repo / ".gitignore").write_text("__pycache__/\n*.pyc\n.eos-local/\n.eos-board/\n", encoding="utf-8")
     (repo / "app" / "scoring.py").write_text("def score(): return 1\n", encoding="utf-8")
     (repo / "app" / "stats.py").write_text("def stats(): return 2\n", encoding="utf-8")
     _git(repo, "init", "-b", "main")

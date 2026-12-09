@@ -79,6 +79,11 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 import yaml
 
+if __name__ == "__main__":
+    # Never pollute target repos or linked worktrees with eos/__pycache__/*.pyc
+    # when vendored eos/epic.py is executed directly as a CLI tool.
+    sys.dont_write_bytecode = True
+
 from _atomic import atomic_write_text
 import eos_config
 import eos_device

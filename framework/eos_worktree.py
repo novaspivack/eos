@@ -262,6 +262,24 @@ def _is_eos_state_relpath(rel_path: str) -> bool:
     return norm == "_eos" or norm.startswith("_eos/") or "/_eos/" in f"/{norm}" or norm.endswith("/_eos")
 
 
+def _is_untracked_eos_bytecode(code: str, rel_path: str) -> bool:
+    """Return True only for untracked Python bytecode emitted under vendored ``eos/`` by running ``eos/epic.py``."""
+    if code != "??":
+        return False
+    norm = str(rel_path or "").replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    norm = norm.lstrip("/")
+    if not norm.startswith("eos/"):
+        return False
+    parts = [p for p in norm.rstrip("/").split("/") if p]
+    if "__pycache__" not in parts:
+        return False
+    if norm.endswith("/"):
+        return parts[-1] == "__pycache__"
+    return parts[-1].endswith((".pyc", ".pyo"))
+
+
 def _inspect_porcelain_status(wt_path: Path, *, is_primary: bool) -> tuple[int, list[str]]:
     """Return ``(dirty_file_count, dirty_eos_files)`` using NUL-delimited ``git status``."""
     if not wt_path.is_dir():
@@ -283,6 +301,8 @@ def _inspect_porcelain_status(wt_path: Path, *, is_primary: bool) -> tuple[int, 
             continue
         code = entry[:2]
         rel = entry[3:]
+        if _is_untracked_eos_bytecode(code, rel):
+            continue
         dirty_count += 1
         if not is_primary and _is_eos_state_relpath(rel) and rel not in dirty_eos:
             dirty_eos.append(rel)
