@@ -471,6 +471,20 @@
     progressMapColor: "status", // "status" | "actor"
     progressMapEpic: null, // null = auto (>80 cards -> active epic, else "all")
     progressMapAutoFollow: true,
+    expandedOverviewEpics: {},
+    upstreamUpdateOptIn: (() => {
+      try {
+        return localStorage.getItem("eos-check-updates-opt-in") === "1";
+      } catch (e) {
+        return false;
+      }
+    })(),
+    upstreamUpdateResult: null,
+    upstreamUpdateLoading: false,
+    dismissedDiskUpgradeSig: "",
+    dismissedReloadVersion: "",
+    dismissedUpstreamTag: "",
+    serverVersionStatus: null,
     moduleTableSorts: {}, // key -> { col, dir: "asc" | "desc" }
     autoRefresh: (() => {
       try {
@@ -488,6 +502,9 @@
   let boardEtag = "";
   let knownBootId = RUNTIME.server_boot_id || null;
   let serverRestartFlagged = false;
+  const INITIAL_EOS_VERSION = String(
+    RUNTIME.eos_version || (SNAP && SNAP.meta && SNAP.meta.eos_version) || ""
+  ).trim();
   const docCache = new Map();
 
   let SNAP_IDX = {
@@ -928,11 +945,220 @@
     return fetchSeq;
   }
 
-  function showServerRestartBanner() {
+  function showServerRestartBanner(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
     serverRestartFlagged = true;
     if (!_HAS_DOCUMENT) return;
     const banner = document.getElementById("serverRestartBanner");
-    if (banner) banner.hidden = false;
+    if (!banner) return;
+    const titleEl = document.getElementById("serverRestartBannerTitle");
+    const bodyEl = document.getElementById("serverRestartBannerBody");
+    const reloadBtn = document.getElementById("serverReloadBtn");
+    if (o.mode === "version_mismatch" && o.serverVersion) {
+      if (state.dismissedReloadVersion === o.serverVersion) return;
+      banner.dataset.reloadVersion = o.serverVersion;
+      if (titleEl) titleEl.textContent = t("upgrade.reload_tab_title", { server: o.serverVersion });
+      if (bodyEl) bodyEl.textContent = t("upgrade.reload_tab_body", { loaded: o.loadedVersion || INITIAL_EOS_VERSION || "?" });
+      if (reloadBtn) reloadBtn.textContent = t("upgrade.reload_tab_btn");
+    } else {
+      banner.dataset.reloadVersion = "";
+      if (titleEl) titleEl.textContent = t("toast.server_restarted_title");
+      if (bodyEl) bodyEl.textContent = t("toast.server_restarted_body");
+      if (reloadBtn) reloadBtn.textContent = t("toast.reload_dashboard");
+    }
+    banner.hidden = false;
+  }
+
+  function getRestartServerCommand() {
+    let portFlag = "";
+    if (_HAS_WINDOW && window.location && window.location.port) {
+      portFlag = ` --port ${window.location.port}`;
+    }
+    const writeFlag = RUNTIME && RUNTIME.writable ? " --writable" : "";
+    return `python3 eos/epic.py site serve${writeFlag}${portFlag}`;
+  }
+
+  function renderServerUpgradeBanner(svs) {
+    if (!_HAS_DOCUMENT) return;
+    const banner = document.getElementById("serverUpgradeBanner");
+    if (!banner) return;
+    if (!svs || (!svs.server_restart_required && !svs.assets_changed)) {
+      banner.hidden = true;
+      while (banner.firstChild) banner.removeChild(banner.firstChild);
+      return;
+    }
+    const sig = `${svs.boot_version || ""}:${svs.disk_version || ""}:${svs.assets_changed ? 1 : 0}`;
+    if (state.dismissedDiskUpgradeSig === sig) {
+      banner.hidden = true;
+      return;
+    }
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+    const left = document.createElement("div");
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = t("upgrade.banner_title");
+    left.appendChild(titleEl);
+    left.appendChild(document.createTextNode(" — "));
+    const bodySpan = document.createElement("span");
+    bodySpan.textContent = svs.server_restart_required
+      ? t("upgrade.banner_body_versions", { boot: svs.boot_version || "?", disk: svs.disk_version || "?" })
+      : t("upgrade.banner_body_assets");
+    left.appendChild(bodySpan);
+    left.appendChild(document.createTextNode(" "));
+    const cmd = getRestartServerCommand();
+    const codeEl = document.createElement("code");
+    codeEl.className = "banner-cmd-code";
+    codeEl.setAttribute("dir", "ltr");
+    codeEl.textContent = cmd;
+    left.appendChild(codeEl);
+
+    const actions = document.createElement("div");
+    actions.className = "banner-actions";
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn-primary btn-sm";
+    copyBtn.id = "serverUpgradeCopyCmdBtn";
+    copyBtn.dataset.copyText = cmd;
+    copyBtn.textContent = t("upgrade.copy_restart_cmd");
+    actions.appendChild(copyBtn);
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "btn btn-sm btn-quiet";
+    dismissBtn.setAttribute("aria-label", t("upgrade.dismiss_aria"));
+    dismissBtn.textContent = "×";
+    dismissBtn.addEventListener("click", () => {
+      state.dismissedDiskUpgradeSig = sig;
+      banner.hidden = true;
+    });
+    actions.appendChild(dismissBtn);
+
+    banner.appendChild(left);
+    banner.appendChild(actions);
+    banner.hidden = false;
+  }
+
+  function renderUpstreamReleaseBanner(data) {
+    if (!_HAS_DOCUMENT) return;
+    const banner = document.getElementById("upstreamReleaseBanner");
+    if (!banner) return;
+    if (!data || !data.ok || !data.update_available || !data.latest_version) {
+      banner.hidden = true;
+      while (banner.firstChild) banner.removeChild(banner.firstChild);
+      return;
+    }
+    const relTag = String(data.tag_name || data.latest_version);
+    if (state.dismissedUpstreamTag === relTag) {
+      banner.hidden = true;
+      return;
+    }
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+    const left = document.createElement("div");
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = t("upgrade.upstream_title", { version: data.latest_version });
+    left.appendChild(titleEl);
+    left.appendChild(document.createTextNode(" — "));
+    const bodySpan = document.createElement("span");
+    bodySpan.textContent = t("upgrade.upstream_body", {
+      current: data.current_version || INITIAL_EOS_VERSION || "?",
+    });
+    left.appendChild(bodySpan);
+    const upgradeCmd = "pip install -U epic-operating-system";
+    left.appendChild(document.createTextNode(" "));
+    const codeEl = document.createElement("code");
+    codeEl.className = "banner-cmd-code";
+    codeEl.setAttribute("dir", "ltr");
+    codeEl.textContent = upgradeCmd;
+    left.appendChild(codeEl);
+
+    const actions = document.createElement("div");
+    actions.className = "banner-actions";
+    const relUrl = safeUrl(data.release_url, "local_self");
+    if (relUrl && relUrl.startsWith("https://github.com/novaspivack/eos/releases")) {
+      const link = document.createElement("a");
+      link.className = "btn btn-sm";
+      link.href = relUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = t("upgrade.upstream_notes");
+      actions.appendChild(link);
+    }
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn-primary btn-sm";
+    copyBtn.id = "upstreamUpgradeCopyBtn";
+    copyBtn.dataset.copyText = upgradeCmd;
+    copyBtn.textContent = t("upgrade.copy_upgrade_cmd");
+    actions.appendChild(copyBtn);
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "btn btn-sm btn-quiet";
+    dismissBtn.setAttribute("aria-label", t("upgrade.dismiss_aria"));
+    dismissBtn.textContent = "×";
+    dismissBtn.addEventListener("click", () => {
+      state.dismissedUpstreamTag = relTag;
+      banner.hidden = true;
+    });
+    actions.appendChild(dismissBtn);
+
+    banner.appendChild(left);
+    banner.appendChild(actions);
+    banner.hidden = false;
+  }
+
+  function handleServerVersionPayload(payload) {
+    if (!payload || typeof payload !== "object") return;
+    const svs = payload.server_version_status && typeof payload.server_version_status === "object"
+      ? payload.server_version_status
+      : null;
+    if (svs) {
+      state.serverVersionStatus = svs;
+      renderServerUpgradeBanner(svs);
+    }
+    const srvVer = String(
+      payload.eos_version || (payload.meta && payload.meta.eos_version) || ""
+    ).trim();
+    if (INITIAL_EOS_VERSION && srvVer && srvVer !== INITIAL_EOS_VERSION) {
+      showServerRestartBanner({
+        mode: "version_mismatch",
+        loadedVersion: INITIAL_EOS_VERSION,
+        serverVersion: srvVer,
+      });
+    }
+  }
+
+  function isUpstreamUpdateOptIn() {
+    return Boolean(state.upstreamUpdateOptIn);
+  }
+
+  function setUpstreamUpdateOptIn(enabled) {
+    state.upstreamUpdateOptIn = Boolean(enabled);
+    try {
+      localStorage.setItem("eos-check-updates-opt-in", state.upstreamUpdateOptIn ? "1" : "0");
+    } catch (e) {}
+    return state.upstreamUpdateOptIn;
+  }
+
+  async function checkUpstreamUpdates(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    if (!RUNTIME || !RUNTIME.check_updates_api) {
+      return { ok: false, writable_required: true };
+    }
+    state.upstreamUpdateLoading = true;
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.check_updates_api, { force: Boolean(o.force) });
+      state.upstreamUpdateResult = data || null;
+      if (res && res.ok && data && data.ok && data.update_available) {
+        renderUpstreamReleaseBanner(data);
+      }
+      return data || { ok: false, offline: true };
+    } catch (_err) {
+      const fallback = { ok: false, offline: true };
+      state.upstreamUpdateResult = fallback;
+      return fallback;
+    } finally {
+      state.upstreamUpdateLoading = false;
+    }
   }
 
   function checkResponseBootAndCsrf(res, data) {
@@ -1491,6 +1717,9 @@
 
   function getSortedEpics(list, mode) {
     const healthRank = { attention: 0, active: 1, todo: 2, deferred: 3, complete: 4 };
+    const liveSet = mode === "active" && typeof collectLiveSwarmContext === "function"
+      ? collectLiveSwarmContext(typeof SNAP !== "undefined" ? SNAP : {}, typeof state !== "undefined" && state ? state.worktreesData : null).liveSwarmEpics
+      : null;
     return (list || []).slice().sort((a, b) => {
       const da = String(a.updated_at || a.last_checkpoint || "");
       const db = String(b.updated_at || b.last_checkpoint || "");
@@ -1504,6 +1733,9 @@
         return compareDates(da, db, "desc", { num: na, key: a.id }, { num: nb, key: b.id });
       }
       if (mode === "active") {
+        const lsA = liveSet && liveSet.has(a.id) ? 0 : 1;
+        const lsB = liveSet && liveSet.has(b.id) ? 0 : 1;
+        if (lsA !== lsB) return lsA - lsB;
         const ha = healthRank[a.health] != null ? healthRank[a.health] : 9;
         const hb = healthRank[b.health] != null ? healthRank[b.health] : 9;
         return (ha - hb) || (nb - na) || compareDates(da, db, "desc", a.id, b.id);
@@ -5289,8 +5521,42 @@
     return h >>> 0;
   }
 
+  function _normalizeAgentHandle(raw) {
+    const clean = String(raw == null ? "" : raw).trim().replace(/^[.,;:()\[\]]+|[.,;:()\[\]]+$/g, "");
+    if (!clean) return "";
+    const low = clean.toLowerCase();
+    if (low === "none" || low === "null" || low === "unassigned" || low === "~") return "";
+    return clean;
+  }
+
+  function resolveNodeDisplayAgent(node, item) {
+    const n = node && typeof node === "object" ? node : {};
+    const it = item && typeof item === "object" ? item : {};
+    const statusRaw = String(n.status || it.status || "").toLowerCase();
+    const isDoneLike = statusRaw === "done" || statusRaw === "moved" || statusRaw === "dropped";
+    const activeClaim = !isDoneLike || Boolean(n.claimed || it.claimed);
+    const activeAgent = _normalizeAgentHandle(
+      (activeClaim ? (it.claimed_by || n.claimed_by) : "") ||
+      it.agent ||
+      n.agent
+    );
+    if (activeAgent) return activeAgent;
+    const completedBy = _normalizeAgentHandle(it.completed_by || n.completed_by);
+    if (completedBy) return completedBy;
+    const precomputed = _normalizeAgentHandle(it.display_agent || n.display_agent || n.actor || it.actor);
+    if (precomputed) return precomputed;
+    const owner = _normalizeAgentHandle(it.owner || n.owner);
+    if (owner) return owner;
+    return _normalizeAgentHandle(it.claimed_by || n.claimed_by);
+  }
+
+  function isActorColorMode(colorMode) {
+    const m = String(colorMode || "").trim().toLowerCase();
+    return m === "actor" || m === "agent";
+  }
+
   function getActorColorIndex(actorName) {
-    const clean = String(actorName || "").trim();
+    const clean = _normalizeAgentHandle(actorName);
     if (!clean) return -1;
     return fnv1a32(clean) % 8;
   }
@@ -5460,8 +5726,18 @@
       seenUids.add(uid);
       const it = itemByUidMap.get(uid) || null;
       const status = String(raw.status || (it && it.status) || "todo").toLowerCase();
-      const effectiveStatus = String(raw.effective_status || (it && it.effective_status) || status).toLowerCase();
-      const actor = String(raw.actor || (it && (it.claimed_by || it.agent)) || raw.claimed_by || raw.agent || "").trim();
+      const rawEffStatus = String(raw.effective_status || (it && it.effective_status) || status).toLowerCase();
+      const isHold = Boolean(
+        raw.hold === true ||
+        String(raw.hold || "").toLowerCase() === "true" ||
+        (it && (it.hold === true || String(it.hold || "").toLowerCase() === "true"))
+      );
+      const awaitingVal = String(raw.awaiting || (it && it.awaiting) || "").trim();
+      const effectiveStatus = (status !== "done" && status !== "moved" && status !== "dropped" && (isHold || awaitingVal))
+        ? "held"
+        : rawEffStatus;
+      const completedBy = _normalizeAgentHandle(raw.completed_by || (it && it.completed_by));
+      const actor = resolveNodeDisplayAgent(raw, it);
       const deps = Array.isArray(raw.depends_on)
         ? raw.depends_on
         : (it && Array.isArray(it.depends_on) ? it.depends_on : []);
@@ -5476,7 +5752,20 @@
         title: String(raw.title || (it && it.title) || raw.id || uid),
         status,
         effective_status: effectiveStatus,
-        claimed: Boolean(raw.claimed || (it && it.claimed) || effectiveStatus === "claimed" || status === "in_progress"),
+        claimed: Boolean((raw.claimed || (it && it.claimed) || rawEffStatus === "claimed" || status === "in_progress") && !isHold && !awaitingVal),
+        hold: isHold,
+        hold_reason: String(raw.hold_reason || (it && it.hold_reason) || ""),
+        awaiting: awaitingVal,
+        claimed_by: String(raw.claimed_by || (it && it.claimed_by) || ""),
+        agent: String(raw.agent || (it && it.agent) || ""),
+        completed_by: completedBy,
+        display_agent: actor,
+        owner: String(raw.owner || (it && it.owner) || ""),
+        session_tool: String(raw.session_tool || (it && it.session_tool) || ""),
+        session_id: String(raw.session_id || (it && it.session_id) || ""),
+        claimed_session_id: String(raw.claimed_session_id || (it && it.claimed_session_id) || ""),
+        worktree: String(raw.worktree || (it && it.worktree) || ""),
+        has_worktree: Boolean(raw.has_worktree || (it && it.has_worktree) || raw.worktree || (it && it.worktree)),
         actor,
         stage: String(raw.stage || (it && it.stage) || ""),
         priority: raw.priority != null ? raw.priority : (it ? it.priority : null),
@@ -5489,7 +5778,10 @@
         claimed_at: raw.claimed_at || (it && it.claimed_at) || "",
         started_at: raw.started_at || raw.started || (it && (it.started_at || it.started)) || "",
         updated_at: raw.updated_at || raw.updated || (it && (it.updated_at || it.updated)) || "",
+        declared_updated_at: raw.declared_updated_at || (it && it.declared_updated_at) || "",
         completed_at: raw.completed_at || (it && it.completed_at) || "",
+        execution_started_at: raw.execution_started_at || (it && it.execution_started_at) || "",
+        execution_finished_at: raw.execution_finished_at || (it && it.execution_finished_at) || "",
         telemetry,
       });
     });
@@ -5556,6 +5848,163 @@
   const STANDING_LEDGER_STAGES = new Set(["CRM", "WCH", "IDE", "NOT", "PAP"]);
   const STANDING_LEDGER_SUFFIX_RE = /_(?:CRM|WCH|IDE|NOT|PAP)$/i;
   const STANDING_LEDGER_STREAMS = new Set(["crm", "ideas", "watchlist", "notes", "papers"]);
+  const _HUMAN_CLAIM_HANDLES = new Set(["owner", "human", "user", "admin", "me", "self"]);
+
+  function _isHumanHandle(rawHandle) {
+    const raw = String(rawHandle || "").trim().toLowerCase();
+    if (!raw) return true;
+    if (_HUMAN_CLAIM_HANDLES.has(raw.replace(/^@/, ""))) return true;
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) return true;
+    return false;
+  }
+
+  function isCardActivelyExecutingByAgent(card, ctxState) {
+    if (!card || typeof card !== "object") return false;
+    const status = String(card.status || "").toLowerCase();
+    if (status !== "in_progress") return false;
+    if (card.hold === true || String(card.hold || "").toLowerCase() === "true") return false;
+    if (String(card.awaiting || "").trim()) return false;
+    if (String(card.effective_status || "").toLowerCase() === "held") return false;
+
+    const ctx = ctxState && typeof ctxState === "object" ? ctxState : {};
+    const _snap = ctx.snapshot || (ctx.board || ctx.items ? ctx : null) || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const _wt = ctx.worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const nowMs = typeof ctx.nowMs === "number" && Number.isFinite(ctx.nowMs) ? ctx.nowMs : Date.now();
+    const board = (_snap && _snap.board) || {};
+    const presence = Array.isArray(board.presence) ? board.presence : [];
+    const cardActor = String(card.claimed_by || card.agent || card.actor || "").trim();
+
+    // 1. Live active presence entry matching card or non-human agent
+    for (let i = 0; i < presence.length; i += 1) {
+      const p = presence[i];
+      if (!p || p.is_active === false || p.stale === true) continue;
+      const pAgent = String(p.agent || "").trim();
+      const pCard = String(p.card || "").trim();
+      const pEpic = String(p.epic || "").trim();
+      if (pCard && pCard === card.id && (!pEpic || !card.epic_id || pEpic === card.epic_id)) {
+        if (!pAgent || !_isHumanHandle(pAgent) || Boolean(p.tool)) return true;
+      }
+      if (pAgent && !_isHumanHandle(pAgent) && cardActor && pAgent === cardActor && (!pCard || pCard === card.id)) {
+        return true;
+      }
+    }
+
+    // 2. Active linked worktree binding
+    const wtRows = _wt && Array.isArray(_wt.worktrees) ? _wt.worktrees : [];
+    for (let i = 0; i < wtRows.length; i += 1) {
+      const w = wtRows[i];
+      if (!w || w.is_primary) continue;
+      const ms = String(w.merge_status || w.status || "").toLowerCase();
+      if (ms === "prunable" || ms === "clean_merged") continue;
+      const bc = w.bound_card;
+      const matchesBound = Boolean(
+        bc && (
+          (card.uid && bc.uid === card.uid) ||
+          (bc.id === card.id && (!bc.epic_id || !card.epic_id || bc.epic_id === card.epic_id))
+        )
+      );
+      const matchesWtPath = Boolean(card.worktree && w.path && w.path === card.worktree);
+      if ((matchesBound || matchesWtPath) && !_isHumanHandle(cardActor || "agent")) {
+        return true;
+      }
+      if (matchesBound && (!cardActor || !_isHumanHandle(cardActor))) {
+        return true;
+      }
+    }
+
+    // 3. Recent non-human agent handle / session_tool / claimed_session_id
+    if (_isHumanHandle(cardActor)) return false;
+    const reclaimCfg = board.reclaim_config || {};
+    const maxIdleMin = Math.max(Number(reclaimCfg.idle_timeout_minutes) || 60, 120);
+    const claimTsMs = Math.max(
+      parseRecencyEpochMs(card.claimed_at),
+      parseRecencyEpochMs(card.started_at),
+      parseRecencyEpochMs(card.execution_started_at),
+      parseRecencyEpochMs(card.updated_at)
+    );
+    if (!claimTsMs) return false;
+    const ageMin = (nowMs - claimTsMs) / 60000;
+    if (ageMin < -10 || ageMin > maxIdleMin) return false;
+    const hasSession = Boolean(
+      String(card.session_tool || "").trim() ||
+      String(card.claimed_session_id || "").trim() ||
+      String(card.session_id || "").trim()
+    );
+    return hasSession || Boolean(cardActor);
+  }
+
+  function collectLiveSwarmContext(snap, worktreesData, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const s = snap || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const wt = worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const board = (s && s.board) || {};
+    const rawPres = Array.isArray(board.presence) ? board.presence : [];
+    const activePresence = rawPres.filter((p) => p && p.is_active !== false && p.stale !== true);
+    const wtRows = wt && Array.isArray(wt.worktrees) ? wt.worktrees : [];
+    const activeLinkedWorktrees = wtRows.filter((w) => {
+      if (!w || w.is_primary) return false;
+      const ms = String(w.merge_status || w.status || "").toLowerCase();
+      if (ms === "prunable" || ms === "clean_merged") return false;
+      const br = String(w.branch || "");
+      const dp = String(w.display_path || w.path || "");
+      return Boolean(
+        w.bound_card ||
+        Number(w.dirty_files || 0) > 0 ||
+        Number(w.ahead_commits || 0) > 0 ||
+        /swarm|eos\//i.test(br) ||
+        /swarm/i.test(dp) ||
+        (w.provider && w.provider !== "manual")
+      );
+    });
+
+    const nodes = Array.isArray(o.nodes) ? o.nodes : (Array.isArray(s.items) ? s.items.filter((i) => i && i.item_kind === "card") : []);
+    const epics = Array.isArray(o.epics) ? o.epics : (Array.isArray(s.epics) ? s.epics : []);
+    const liveSwarmEpics = new Set();
+    const cardEpicById = new Map();
+    nodes.forEach((n) => {
+      if (n && n.id && n.epic_id) {
+        if (!cardEpicById.has(n.id)) cardEpicById.set(n.id, new Set());
+        cardEpicById.get(n.id).add(n.epic_id);
+      }
+      if (n && n.epic_id && isCardActivelyExecutingByAgent(n, { snapshot: s, worktreesData: wt, nowMs: o.nowMs })) {
+        liveSwarmEpics.add(n.epic_id);
+      }
+    });
+
+    activePresence.forEach((p) => {
+      const pEp = String(p.epic || "").trim();
+      if (pEp) liveSwarmEpics.add(pEp);
+      const pCard = String(p.card || "").trim();
+      if (!pEp && pCard && cardEpicById.has(pCard)) {
+        const eps = cardEpicById.get(pCard);
+        if (eps.size === 1) liveSwarmEpics.add(Array.from(eps)[0]);
+      }
+    });
+
+    const knownEpicIds = epics.map((e) => e && e.id).filter(Boolean);
+    activeLinkedWorktrees.forEach((w) => {
+      if (w.bound_card && w.bound_card.epic_id) {
+        liveSwarmEpics.add(w.bound_card.epic_id);
+      }
+      const hay = `${w.branch || ""} ${w.display_path || ""} ${w.path || ""}`.toLowerCase();
+      knownEpicIds.forEach((eid) => {
+        if (hay.includes(eid.toLowerCase())) liveSwarmEpics.add(eid);
+      });
+    });
+
+    const swarmWorktreeCount = activeLinkedWorktrees.filter((w) => {
+      const hay = `${w.branch || ""} ${w.display_path || ""} ${w.path || ""}`.toLowerCase();
+      return Boolean(w.bound_card || w.provider === "antigravity" || hay.includes("swarm"));
+    }).length;
+    const activeWorkerCount = Math.max(activePresence.length, swarmWorktreeCount);
+
+    return {
+      activePresence,
+      activeLinkedWorktrees,
+      liveSwarmEpics,
+      activeWorkerCount,
+    };
+  }
 
   function isStandingLedgerEpic(epicId, epicNodes, epicMeta) {
     const id = String(epicId || "");
@@ -5589,8 +6038,12 @@
   }
 
   function _buildEpicStatsEntries(nodes, epics, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
     const epicList = Array.isArray(epics) ? epics : [];
     const epicMeta = new Map(epicList.map((e) => [e.id, e]));
+    const _snap = o.snapshot || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const _wt = o.worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const swarmCtx = collectLiveSwarmContext(_snap, _wt, { nodes, epics: epicList, nowMs: o.nowMs });
     const statsByEpic = new Map();
     const nodesByEpic = new Map();
     const maxEpoch = (cur, ts) => {
@@ -5610,18 +6063,27 @@
           epic_id: ep,
           epic_num: epicNumOf(n) || epicNumOf(meta) || 0,
           active: 0,
+          liveAgents: 0,
           open: 0,
           total: 0,
+          deferredCount: 0,
           updatedMs: initMs,
         });
       }
       const st = statsByEpic.get(ep);
       st.total += 1;
-      const eff = n.effective_status || n.status;
+      const rawStatus = String(n.status || "").toLowerCase();
+      const eff = n.effective_status || rawStatus;
       const isPaused = Boolean(n.hold || (n.awaiting && String(n.awaiting).trim()) || eff === "held");
-      if (!isPaused && (eff === "claimed" || n.status === "in_progress" || n.claimed)) st.active += 1;
-      if (!["done", "moved", "dropped", "deferred"].includes(String(n.status || "").toLowerCase())) st.open += 1;
+      if (isCardActivelyExecutingByAgent(n, { snapshot: _snap, worktreesData: _wt, nowMs: o.nowMs })) {
+        st.liveAgents += 1;
+      }
+      if (!isPaused && (eff === "claimed" || rawStatus === "in_progress" || n.claimed)) st.active += 1;
+      if (!["done", "moved", "dropped", "deferred"].includes(rawStatus)) st.open += 1;
+      if (rawStatus === "deferred") st.deferredCount += 1;
       st.updatedMs = maxEpoch(st.updatedMs, n.completed_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.execution_finished_at);
+      st.updatedMs = maxEpoch(st.updatedMs, n.execution_started_at);
       st.updatedMs = maxEpoch(st.updatedMs, n.updated_at);
       st.updatedMs = maxEpoch(st.updatedMs, n.declared_updated_at);
       st.updatedMs = maxEpoch(st.updatedMs, n.claimed_at);
@@ -5634,23 +6096,33 @@
       const active = Number(ss.in_progress || 0);
       const open = Number(ss.todo || 0) + Number(ss.blocked || 0) + active;
       const total = Number(ss.total != null ? ss.total : e.cards_count || 0);
+      const deferredCount = Number(ss.deferred || 0);
       let ms = maxEpoch(0, e.updated_at);
       ms = maxEpoch(ms, e.last_checkpoint);
       statsByEpic.set(e.id, {
         epic_id: e.id,
         epic_num: epicNumOf(e),
         active,
+        liveAgents: 0,
         open,
         total,
+        deferredCount,
         updatedMs: ms,
       });
     });
     if (!statsByEpic.size) return [];
-    const entries = Array.from(statsByEpic.values()).map((st) => ({
-      ...st,
-      isLedger: isStandingLedgerEpic(st.epic_id, nodesByEpic.get(st.epic_id), epicMeta.get(st.epic_id)),
-    }));
-    const eligible = opts && opts.requireCards === true
+    const entries = Array.from(statsByEpic.values()).map((st) => {
+      const meta = epicMeta.get(st.epic_id);
+      const metaHealth = String((meta && (meta.health || meta.status)) || "").toLowerCase();
+      const isDeferred = metaHealth === "deferred" || (st.total > 0 && st.deferredCount >= st.total && st.open === 0);
+      return {
+        ...st,
+        isLiveSwarm: swarmCtx.liveSwarmEpics.has(st.epic_id),
+        isDeferred,
+        isLedger: isStandingLedgerEpic(st.epic_id, nodesByEpic.get(st.epic_id), meta),
+      };
+    });
+    const eligible = o.requireCards === true
       ? entries.filter((c) => c.total > 0)
       : entries;
     const nonLedger = eligible.filter((c) => !c.isLedger);
@@ -5663,6 +6135,8 @@
       return { epicId: "all", mode: "recent", updatedMs: 0 };
     }
     pool.sort((a, b) => {
+      if (a.isLiveSwarm !== b.isLiveSwarm) return b.isLiveSwarm ? 1 : -1;
+      if ((a.liveAgents > 0) !== (b.liveAgents > 0)) return b.liveAgents > 0 ? 1 : -1;
       if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
       if (a.updatedMs !== b.updatedMs) {
         if (a.updatedMs === 0 || b.updatedMs === 0) return a.updatedMs > 0 ? -1 : 1;
@@ -5675,7 +6149,7 @@
     const top = pool[0];
     return {
       epicId: (top && top.epic_id) || "all",
-      mode: top && top.active > 0 ? "active" : "recent",
+      mode: top && (top.isLiveSwarm || top.active > 0) ? "active" : "recent",
       updatedMs: (top && top.updatedMs) || 0,
     };
   }
@@ -5694,12 +6168,121 @@
     return (pool[0] && pool[0].epic_id) || "all";
   }
 
+  function pickLatestActiveEpicId(nodes, epics, opts) {
+    const pool = _buildEpicStatsEntries(nodes, epics, opts);
+    if (!pool.length) return "all";
+    const nonDeferred = pool.filter((e) => !e.isDeferred);
+    const candidates = nonDeferred.length ? nonDeferred : pool;
+    candidates.sort((a, b) => {
+      if (a.isLiveSwarm !== b.isLiveSwarm) return b.isLiveSwarm ? 1 : -1;
+      if ((a.liveAgents > 0) !== (b.liveAgents > 0)) return b.liveAgents > 0 ? 1 : -1;
+      if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
+      if (a.updatedMs !== b.updatedMs) {
+        if (a.updatedMs === 0 || b.updatedMs === 0) return a.updatedMs > 0 ? -1 : 1;
+        return b.updatedMs - a.updatedMs;
+      }
+      if (b.epic_num !== a.epic_num) return b.epic_num - a.epic_num;
+      return naturalCmp(b.epic_id, a.epic_id);
+    });
+    return (candidates[0] && candidates[0].epic_id) || "all";
+  }
+
   function pickRecentEpicId(nodes, epics, opts) {
     return pickPresentEpic(nodes, epics, opts).epicId;
   }
 
   function pickLatestEpicId(nodes, epics, opts) {
-    return pickRecentEpicId(nodes, epics, opts);
+    return pickLatestActiveEpicId(nodes, epics, opts);
+  }
+
+  function pickJumpToNowTarget(nodes, epics, ctxState) {
+    const list = Array.isArray(nodes) ? nodes : [];
+    const epicList = Array.isArray(epics) ? epics : [];
+    const ctx = ctxState && typeof ctxState === "object" ? ctxState : {};
+    const _snap = ctx.snapshot || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const _wt = ctx.worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const swarmCtx = collectLiveSwarmContext(_snap, _wt, { nodes: list, epics: epicList, nowMs: ctx.nowMs });
+    const epicMeta = new Map(epicList.map((e) => [e && e.id, e]));
+    const isPaused = (n) => Boolean(
+      n && (n.hold === true || String(n.hold || "").toLowerCase() === "true" || String(n.awaiting || "").trim() || String(n.effective_status || "").toLowerCase() === "held")
+    );
+    const isNonDeferred = (n) => {
+      if (!n) return false;
+      const st = String(n.status || "").toLowerCase();
+      if (st === "deferred" || st === "done" || st === "moved" || st === "dropped") return false;
+      const meta = epicMeta.get(n.epic_id);
+      return String((meta && (meta.health || meta.status)) || "").toLowerCase() !== "deferred";
+    };
+    const nodeRecency = (n) => Math.max(
+      parseRecencyEpochMs(n && n.execution_started_at),
+      parseRecencyEpochMs(n && n.updated_at),
+      parseRecencyEpochMs(n && n.claimed_at),
+      parseRecencyEpochMs(n && n.started_at),
+      parseRecencyEpochMs(n && n.created_at)
+    );
+    const prioVal = (n) => (n && n.priority != null && Number.isFinite(Number(n.priority)) ? Number(n.priority) : 9999);
+
+    // Tier 1: Live active agent/swarm card
+    const tier1 = list
+      .filter((n) => isCardActivelyExecutingByAgent(n, { snapshot: _snap, worktreesData: _wt, nowMs: ctx.nowMs }))
+      .sort((a, b) => (nodeRecency(b) - nodeRecency(a)) || (prioVal(a) - prioVal(b)) || naturalCmp(a.id, b.id));
+    if (tier1.length) {
+      return { kind: "card", tier: 1, card: tier1[0], epic_id: tier1[0].epic_id };
+    }
+
+    // Tier 2: Ready/todo frontier card on the most recently active swarm/non-deferred epic
+    const epicStats = _buildEpicStatsEntries(list, epicList, { requireCards: true, snapshot: _snap, worktreesData: _wt, nowMs: ctx.nowMs })
+      .filter((e) => !e.isDeferred);
+    const epicRankById = new Map();
+    epicStats
+      .slice()
+      .sort((a, b) => {
+        if (a.isLiveSwarm !== b.isLiveSwarm) return b.isLiveSwarm ? 1 : -1;
+        if ((a.active > 0) !== (b.active > 0)) return b.active > 0 ? 1 : -1;
+        if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
+        return (b.epic_num - a.epic_num) || naturalCmp(b.epic_id, a.epic_id);
+      })
+      .forEach((e, idx) => epicRankById.set(e.epic_id, idx));
+
+    const frontierCandidates = list
+      .filter((n) => {
+        if (!isNonDeferred(n) || isPaused(n)) return false;
+        const st = String(n.status || "").toLowerCase();
+        const eff = String(n.effective_status || st).toLowerCase();
+        return eff === "ready" || st === "ready" || st === "todo";
+      })
+      .sort((a, b) => {
+        const al = swarmCtx.liveSwarmEpics.has(a.epic_id) ? 0 : 1;
+        const bl = swarmCtx.liveSwarmEpics.has(b.epic_id) ? 0 : 1;
+        if (al !== bl) return al - bl;
+        const ra = epicRankById.has(a.epic_id) ? epicRankById.get(a.epic_id) : 9999;
+        const rb = epicRankById.has(b.epic_id) ? epicRankById.get(b.epic_id) : 9999;
+        if (ra !== rb) return ra - rb;
+        const ae = String(a.effective_status || a.status || "").toLowerCase() === "ready" ? 0 : 1;
+        const be = String(b.effective_status || b.status || "").toLowerCase() === "ready" ? 0 : 1;
+        if (ae !== be) return ae - be;
+        if (prioVal(a) !== prioVal(b)) return prioVal(a) - prioVal(b);
+        return naturalCmp(a.id, b.id);
+      });
+    if (frontierCandidates.length) {
+      return { kind: "card", tier: 2, card: frontierCandidates[0], epic_id: frontierCandidates[0].epic_id };
+    }
+
+    // Tier 3: Final fallback — idle/human in_progress card
+    const tier3 = list
+      .filter((n) => String((n && n.status) || "").toLowerCase() === "in_progress")
+      .sort((a, b) => {
+        const pa = isPaused(a) ? 1 : 0;
+        const pb = isPaused(b) ? 1 : 0;
+        if (pa !== pb) return pa - pb;
+        return (nodeRecency(b) - nodeRecency(a)) || naturalCmp(a.id, b.id);
+      });
+    if (tier3.length) {
+      return { kind: "card", tier: 3, card: tier3[0], epic_id: tier3[0].epic_id };
+    }
+
+    const fallbackEpic = pickPresentEpic(list, epicList, { requireCards: true, snapshot: _snap, worktreesData: _wt, nowMs: ctx.nowMs }).epicId;
+    return { kind: "lane", tier: 4, card: null, epic_id: fallbackEpic };
   }
 
   function getActiveEpicIdSet(nodes, epics) {
@@ -5716,7 +6299,7 @@
     nodesByEpic.forEach((epNodes, epId) => {
       const meta = epicMeta.get(epId);
       const epStatus = String((meta && meta.status) || "").toLowerCase();
-      if (epStatus === "complete" || epStatus === "superseded") return;
+      if (epStatus === "complete" || epStatus === "superseded" || epStatus === "deferred") return;
       if (isStandingLedgerEpic(epId, epNodes, meta)) return;
       const hasOpen = epNodes.some(
         (n) => !["done", "moved", "dropped", "deferred"].includes(String((n && n.status) || "").toLowerCase())
@@ -5737,15 +6320,17 @@
   }
 
   function progressMapNodeColor(node, colorMode) {
-    if (colorMode === "actor") {
-      return getActorColorVar(node && node.actor);
+    if (isActorColorMode(colorMode)) {
+      return getActorColorVar(resolveNodeDisplayAgent(node));
     }
+    const bucket = progressMapStatusBucket(node);
+    if (bucket === "done") return "var(--ok)";
+    if (bucket === "held") return "var(--warn)";
+    if (bucket === "active") return "var(--claimed)";
+    if (bucket === "blocked") return "var(--danger)";
+    if (bucket === "ready") return "var(--accent)";
     const eff = String((node && (node.effective_status || node.status)) || "todo").toLowerCase();
-    if (eff === "done" || eff === "moved") return "var(--ok)";
-    if (eff === "claimed" || eff === "in_progress") return "var(--claimed)";
-    if (eff === "blocked") return "var(--danger)";
-    if (eff === "held" || eff === "deferred" || eff === "sorry") return "var(--warn)";
-    if (eff === "ready") return "var(--accent)";
+    if (eff === "deferred" || eff === "sorry") return "var(--warn)";
     return "var(--text-muted)";
   }
 
@@ -5753,19 +6338,28 @@
     const eff = String((node && (node.effective_status || node.status)) || "todo").toLowerCase();
     const raw = String((node && node.status) || "todo").toLowerCase();
     if (raw === "done" || raw === "moved" || raw === "dropped") return "done";
+    if (node && (node.hold === true || String(node.hold || "").toLowerCase() === "true" || String(node.awaiting || "").trim())) return "held";
+    if (eff === "held" || raw === "held") return "held";
     if (eff === "claimed" || raw === "in_progress" || (node && node.claimed)) return "active";
     if (eff === "blocked" || raw === "blocked") return "blocked";
-    if (eff === "held" || raw === "held") return "held";
     if (eff === "ready") return "ready";
     return "todo";
   }
 
-  function _sortProgressMapEpics(epicBuckets, epics) {
+  function _sortProgressMapEpics(epicBuckets, epics, ctxState) {
+    const ctx = ctxState && typeof ctxState === "object" ? ctxState : {};
+    const _snap = ctx.snapshot || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const _wt = ctx.worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const allNodesFlat = [];
+    epicBuckets.forEach((arr) => allNodesFlat.push(...arr));
+    const swarmCtx = collectLiveSwarmContext(_snap, _wt, { nodes: allNodesFlat, epics, nowMs: ctx.nowMs });
     const epicMetaMap = new Map((Array.isArray(epics) ? epics : []).map((e) => [e && e.id, e]));
     const rows = Array.from(epicBuckets.keys()).map((ep) => {
       const epNodes = epicBuckets.get(ep) || [];
       const meta = epicMetaMap.get(ep) || null;
       const epicNum = epicNumOf(meta) || (epNodes[0] ? epicNumOf(epNodes[0]) : 0) || 0;
+      const hasLiveAgent = epNodes.some((n) => isCardActivelyExecutingByAgent(n, { snapshot: _snap, worktreesData: _wt, nowMs: ctx.nowMs }));
+      const isLiveSwarm = swarmCtx.liveSwarmEpics.has(ep) || hasLiveAgent;
       const hasActive = epNodes.some((n) => progressMapStatusBucket(n) === "active");
       const isLedger = isStandingLedgerEpic(ep, epNodes, meta);
       let updatedMs = 0;
@@ -5779,18 +6373,22 @@
       }
       epNodes.forEach((n) => {
         takeMs(n.completed_at);
+        takeMs(n.execution_finished_at);
+        takeMs(n.execution_started_at);
         takeMs(n.updated_at);
         takeMs(n.declared_updated_at);
         takeMs(n.claimed_at);
         takeMs(n.started_at);
         takeMs(n.created_at);
       });
-      return { ep, epicNum, hasActive, isLedger, updatedMs };
+      return { ep, epicNum, isLiveSwarm, hasLiveAgent, hasActive, isLedger, updatedMs };
     });
     rows.sort((a, b) => {
       // Standing ledger epics always grouped cleanly at the bottom
       if (a.isLedger !== b.isLedger) return a.isLedger ? 1 : -1;
-      // Epics with actively claimed / in_progress cards first
+      // Live-swarm epics always sorted first
+      if (a.isLiveSwarm !== b.isLiveSwarm) return b.isLiveSwarm ? 1 : -1;
+      // Epics with actively claimed / in_progress cards next
       if (a.hasActive !== b.hasActive) return b.hasActive ? 1 : -1;
       if (a.hasActive && b.hasActive) {
         if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
@@ -5807,7 +6405,7 @@
 
   function buildSubwayMapSvgString(nodes, edges, opts) {
     const options = opts || {};
-    const colorMode = options.colorMode === "actor" ? "actor" : "status";
+    const colorMode = isActorColorMode(options.colorMode) ? "actor" : "status";
     const list = Array.isArray(nodes) ? nodes : [];
     if (!list.length) {
       return `<svg id="pmSvg" class="pm-svg" viewBox="0 0 640 120" width="640" height="120" role="img" aria-label="${esc(t("progress_map.subway_aria"))}"><text x="320" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">${esc(t("progress_map.empty_scope"))}</text></svg>`;
@@ -5819,9 +6417,10 @@
       if (!epicBuckets.has(ep)) epicBuckets.set(ep, []);
       epicBuckets.get(ep).push(n);
     });
-    const sortedEpics = _sortProgressMapEpics(epicBuckets, options.epics);
+    const sortedEpics = _sortProgressMapEpics(epicBuckets, options.epics, { snapshot: options.snapshot, worktreesData: options.worktreesData, nowMs: options.nowMs });
     const epicOrder = sortedEpics.map((r) => r.ep);
     const activeByEpic = new Map(sortedEpics.map((r) => [r.ep, r.hasActive]));
+    const liveSwarmByEpic = new Map(sortedEpics.map((r) => [r.ep, r.isLiveSwarm]));
 
     const MAX_STACK_ROWS = 4;
     const SUB_COL_W = 104;
@@ -5898,6 +6497,7 @@
         done: doneCnt,
         total: epNodes.length,
         hasActive: Boolean(activeByEpic.get(ep)),
+        isLiveSwarm: Boolean(liveSwarmByEpic.get(ep)),
       });
 
       byDepth.forEach((arr, d) => {
@@ -5935,8 +6535,14 @@
       parts.push(`<rect x="10" y="${ln.railY - 14}" width="4" height="32" rx="2" fill="${ln.color}" opacity="0.72" />`);
       const epShort = ln.epic_id.length > 18 ? ln.epic_id.slice(0, 17) + "…" : ln.epic_id;
       const pct = ln.total ? Math.round((ln.done / ln.total) * 100) : 0;
-      parts.push(`<text x="20" y="${ln.railY - 2}" fill="var(--text-primary)" font-size="12" font-weight="700" font-family="var(--font-mono)">${esc(epShort)}</text>`);
+      parts.push(`<text x="20" y="${ln.railY - 2}" fill="var(--text-primary)" font-size="12" font-weight="700" font-family="var(--font-mono)" direction="ltr" unicode-bidi="isolate">${esc(epShort)}</text>`);
       parts.push(`<text x="20" y="${ln.railY + 14}" fill="var(--text-muted)" font-size="10.5">${esc(t("progress_map.done_ratio_pct", { done: ln.done, total: ln.total, pct }))}</text>`);
+      if (ln.isLiveSwarm) {
+        const badgeLbl = t("overview.live_swarm_badge");
+        const bw = Math.max(66, badgeLbl.length * 6.2 + 16);
+        parts.push(`<rect data-pm-live-swarm-badge="true" x="20" y="${ln.railY + 20}" width="${bw}" height="16" rx="8" fill="color-mix(in srgb, var(--claimed) 18%, var(--bg-surface))" stroke="var(--claimed)" stroke-width="1" />`);
+        parts.push(`<text x="${20 + bw / 2}" y="${ln.railY + 31.5}" text-anchor="middle" fill="var(--claimed)" font-size="9.5" font-weight="700">${esc(badgeLbl)}</text>`);
+      }
     });
 
     // Metro dependency curves
@@ -5962,16 +6568,25 @@
     // Metro stations
     placedNodes.forEach((n) => {
       const bucket = progressMapStatusBucket(n);
+      const isLiveAgent = isCardActivelyExecutingByAgent(n, {
+        snapshot: options.snapshot,
+        worktreesData: options.worktreesData,
+        nowMs: options.nowMs,
+      });
       const col = progressMapNodeColor(n, colorMode);
+      const displayAgent = resolveNodeDisplayAgent(n);
       const r = n.critical_path ? 11 : 10;
       const idLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
-      const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
-      parts.push(`<g class="pm-node pm-station" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+      const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${displayAgent ? " · " + displayAgent : ""}`;
+      const actorAttr = displayAgent ? ` data-actor="${esc(displayAgent)}"` : "";
+      parts.push(`<g class="pm-node pm-station" data-pm-uid="${esc(n.uid)}"${actorAttr} tabindex="0" role="button" aria-label="${esc(tipText)}">`);
       if (n.critical_path) {
         parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r + 4}" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-opacity="0.55" />`);
       }
       if (bucket === "active") {
-        parts.push(`<circle class="pm-live-halo" cx="${n.x}" cy="${n.y}" r="${r + 5}" fill="none" stroke="${col}" stroke-width="2.2" stroke-opacity="0.7" />`);
+        if (isLiveAgent) {
+          parts.push(`<circle class="pm-live-halo" cx="${n.x}" cy="${n.y}" r="${r + 5}" fill="none" stroke="${col}" stroke-width="2.2" stroke-opacity="0.7" />`);
+        }
         parts.push(`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${col}" stroke="var(--bg-surface)" stroke-width="2.2" />`);
         parts.push(`<circle cx="${n.x}" cy="${n.y}" r="3.2" fill="#ffffff" />`);
       } else if (bucket === "done") {
@@ -6001,7 +6616,7 @@
 
   function buildCompletionGridSvgString(nodes, epics, opts) {
     const options = opts || {};
-    const colorMode = options.colorMode === "actor" ? "actor" : "status";
+    const colorMode = isActorColorMode(options.colorMode) ? "actor" : "status";
     const list = Array.isArray(nodes) ? nodes : [];
     const W = 960;
     if (!list.length) {
@@ -6015,9 +6630,10 @@
       epicBuckets.get(ep).push(n);
     });
     const epicTitleMap = new Map((Array.isArray(epics) ? epics : []).map((e) => [e.id, e.title || ""]));
-    const sortedEpics = _sortProgressMapEpics(epicBuckets, epics);
+    const sortedEpics = _sortProgressMapEpics(epicBuckets, epics, { snapshot: options.snapshot, worktreesData: options.worktreesData, nowMs: options.nowMs });
     const epicOrder = sortedEpics.map((r) => r.ep);
     const activeByEpic = new Map(sortedEpics.map((r) => [r.ep, r.hasActive]));
+    const liveSwarmByEpic = new Map(sortedEpics.map((r) => [r.ep, r.isLiveSwarm]));
 
     const PAD_X = 16;
     const TILE = 18;
@@ -6052,6 +6668,14 @@
 
       parts.push(`<rect ${boxAttrs} x="8" y="${curY}" width="${W - 16}" height="${boxH}" rx="10" fill="var(--bg-elevated)" stroke="var(--border)" stroke-width="1" />`);
       parts.push(`<text x="${PAD_X + 4}" y="${curY + 21}" fill="var(--text-primary)" font-size="12.5" font-weight="700">${esc(headShort)}</text>`);
+      let rightBadgeOffset = PAD_X + pillW + 4;
+      if (liveSwarmByEpic.get(ep)) {
+        const lsLbl = t("overview.live_swarm_badge");
+        const lsW = Math.max(72, lsLbl.length * 6.5 + 16);
+        const lsX = W - rightBadgeOffset - lsW - 6;
+        parts.push(`<rect data-pm-live-swarm-badge="true" x="${lsX}" y="${curY + 7}" width="${lsW}" height="20" rx="10" fill="color-mix(in srgb, var(--claimed) 16%, var(--bg-surface))" stroke="var(--claimed)" stroke-width="1" />`);
+        parts.push(`<text x="${lsX + lsW / 2}" y="${curY + 20.5}" text-anchor="middle" fill="var(--claimed)" font-size="10.5" font-weight="700">${esc(lsLbl)}</text>`);
+      }
       parts.push(`<rect x="${W - PAD_X - pillW - 4}" y="${curY + 7}" width="${pillW}" height="20" rx="10" fill="var(--bg-subtle)" stroke="${pillColor}" stroke-width="1" stroke-opacity="0.55" />`);
       parts.push(`<text x="${W - PAD_X - pillW / 2 - 4}" y="${curY + 20.5}" text-anchor="middle" fill="${pillColor}" font-size="11" font-weight="700" font-family="var(--font-mono)">${esc(pillText)}</text>`);
 
@@ -6062,12 +6686,21 @@
         const tx = PAD_X + 4 + colIdx * STRIDE;
         const ty = gridTop + rowIdx * STRIDE;
         const bucket = progressMapStatusBucket(n);
+        const isLiveAgent = isCardActivelyExecutingByAgent(n, {
+          snapshot: options.snapshot,
+          worktreesData: options.worktreesData,
+          nowMs: options.nowMs,
+        });
         const col = progressMapNodeColor(n, colorMode);
+        const displayAgent = resolveNodeDisplayAgent(n);
         const isOpen = bucket === "todo" || bucket === "ready";
-        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
-        parts.push(`<g class="pm-node pm-tile" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${displayAgent ? " · " + displayAgent : ""}`;
+        const actorAttr = displayAgent ? ` data-actor="${esc(displayAgent)}"` : "";
+        parts.push(`<g class="pm-node pm-tile" data-pm-uid="${esc(n.uid)}"${actorAttr} tabindex="0" role="button" aria-label="${esc(tipText)}">`);
         if (bucket === "active") {
-          parts.push(`<rect class="pm-live-tile" x="${tx - 1.5}" y="${ty - 1.5}" width="${TILE + 3}" height="${TILE + 3}" rx="5" fill="none" stroke="${col}" stroke-width="1.8" />`);
+          if (isLiveAgent) {
+            parts.push(`<rect class="pm-live-tile" x="${tx - 1.5}" y="${ty - 1.5}" width="${TILE + 3}" height="${TILE + 3}" rx="5" fill="none" stroke="${col}" stroke-width="1.8" />`);
+          }
           parts.push(`<rect x="${tx}" y="${ty}" width="${TILE}" height="${TILE}" rx="4" fill="${col}" />`);
           parts.push(`<circle cx="${tx + TILE / 2}" cy="${ty + TILE / 2}" r="3" fill="#ffffff" />`);
         } else if (bucket === "blocked") {
@@ -6091,16 +6724,38 @@
   function formatGanttAxisLabel(ms, spanMs) {
     const d = new Date(ms);
     if (Number.isNaN(d.getTime())) return "";
-    const iso = d.toISOString();
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    const mm = pad2(d.getMonth() + 1);
+    const dd = pad2(d.getDate());
+    const hh = pad2(d.getHours());
+    const min = pad2(d.getMinutes());
     if (spanMs < 48 * 3600 * 1000) {
-      return `${iso.slice(5, 10)} ${iso.slice(11, 16)}`;
+      return `${mm}-${dd} ${hh}:${min}`;
     }
-    return iso.slice(0, 10);
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function _parseGanttTsMs(raw) {
+    if (raw == null || raw === "" || typeof raw === "boolean") return null;
+    if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? raw : null;
+    const s = String(raw).trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const ms = parseRecencyEpochMs(s);
+      return ms > 0 ? ms : null;
+    }
+    return parseRealTimestampMs(s);
+  }
+
+  function _ganttStageRank(stage) {
+    const idx = QUEUE_STAGES.indexOf(String(stage || "").trim().toUpperCase());
+    return idx === -1 ? 999 : idx;
   }
 
   function buildGanttTimelineSvgString(nodes, edges, opts) {
     const options = opts || {};
-    const colorMode = options.colorMode === "actor" ? "actor" : "status";
+    const colorMode = isActorColorMode(options.colorMode) ? "actor" : "status";
     const nowMs = typeof options.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
     const list = Array.isArray(nodes) ? nodes : [];
     const W = 980;
@@ -6108,49 +6763,90 @@
       return `<svg id="pmSvg" class="pm-svg pm-svg-gantt" viewBox="0 0 ${W} 120" width="${W}" height="120" role="img" aria-label="${esc(t("progress_map.gantt_aria"))}"><text x="${W / 2}" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="13">${esc(t("progress_map.empty_scope"))}</text></svg>`;
     }
 
+    const _snap = options.snapshot || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const _wt = options.worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const swarmCtx = collectLiveSwarmContext(_snap, _wt, { nodes: list, epics: options.epics, nowMs });
+
     const scheduled = [];
     const unscheduled = [];
 
     list.forEach((n) => {
-      const cMs = parseRealTimestampMs(n.created_at);
-      const clMs = parseRealTimestampMs(n.claimed_at);
-      const stMs = parseRealTimestampMs(n.started_at);
-      const uMs = parseRealTimestampMs(n.updated_at);
-      const compMs = parseRealTimestampMs(n.completed_at);
-      const allTs = [cMs, clMs, stMs, uMs, compMs].filter((v) => v !== null);
+      const exStartMs = _parseGanttTsMs(n.execution_started_at);
+      const stMs = _parseGanttTsMs(n.started_at);
+      const clMs = _parseGanttTsMs(n.claimed_at);
+      const uMs = _parseGanttTsMs(n.updated_at);
+      const cMs = _parseGanttTsMs(n.created_at);
+      const exEndMs = _parseGanttTsMs(n.execution_finished_at);
+      const compMs = _parseGanttTsMs(n.completed_at);
+      const allTs = [exStartMs, stMs, clMs, uMs, cMs, exEndMs, compMs].filter((v) => v !== null);
       if (!allTs.length) {
         unscheduled.push(n);
         return;
       }
       const bucket = progressMapStatusBucket(n);
+      const isLiveAgent = isCardActivelyExecutingByAgent(n, { snapshot: _snap, worktreesData: _wt, nowMs });
       const isActive = bucket === "active";
       const isDone = bucket === "done";
-      const startMs = Math.min(...allTs);
+      const execStart = exStartMs !== null ? exStartMs : (stMs !== null ? stMs : clMs);
+      const startMs = execStart !== null
+        ? execStart
+        : (uMs !== null ? uMs : (cMs !== null ? cMs : compMs));
       const recentMs = Math.max(...allTs, parseRecencyEpochMs(n.updated_at || n.updated || "") || 0);
       let endMs = startMs;
       if (isActive) {
         endMs = Math.max(startMs, nowMs);
       } else if (isDone) {
-        endMs = Math.max(startMs, compMs !== null ? compMs : (uMs !== null ? uMs : startMs));
+        const fin = exEndMs !== null ? exEndMs : (compMs !== null ? compMs : uMs);
+        endMs = Math.max(startMs, fin !== null ? fin : startMs);
       } else {
-        endMs = Math.max(startMs, uMs !== null ? uMs : startMs);
+        const fin = exEndMs !== null ? exEndMs : uMs;
+        endMs = Math.max(startMs, fin !== null ? fin : startMs);
       }
-      scheduled.push({ node: n, startMs, endMs, recentMs, isActive, bucket });
+      scheduled.push({ node: n, startMs, endMs, recentMs, isActive, isLiveAgent, bucket });
     });
 
-    scheduled.sort((a, b) => {
-      if (a.isActive !== b.isActive) return b.isActive ? 1 : -1;
-      if (b.recentMs !== a.recentMs) return b.recentMs - a.recentMs;
-      if (b.endMs !== a.endMs) return b.endMs - a.endMs;
-      const na = a.node.epic_num || epicNumOf(a.node) || 0;
-      const nb = b.node.epic_num || epicNumOf(b.node) || 0;
-      if (nb !== na) return nb - na;
-      const epCmp = NATURAL_COLLATOR.compare(b.node.epic_id, a.node.epic_id);
-      if (epCmp !== 0) return epCmp;
-      return NATURAL_COLLATOR.compare(a.node.id, b.node.id);
+    const schedByEpic = new Map();
+    scheduled.forEach((row) => {
+      const ep = row.node.epic_id || "EPIC";
+      if (!schedByEpic.has(ep)) schedByEpic.set(ep, []);
+      schedByEpic.get(ep).push(row);
     });
+    const epicGroupMeta = Array.from(schedByEpic.entries()).map(([ep, rows]) => ({
+      ep,
+      epicNum: rows[0] ? (rows[0].node.epic_num || epicNumOf(rows[0].node) || 0) : 0,
+      isLiveSwarm: swarmCtx.liveSwarmEpics.has(ep) || rows.some((r) => r.isLiveAgent),
+      hasLiveAgent: rows.some((r) => r.isLiveAgent),
+      hasActive: rows.some((r) => r.isActive),
+      maxRecentMs: Math.max(...rows.map((r) => r.recentMs || 0)),
+    }));
+    epicGroupMeta.sort((a, b) => {
+      if (a.isLiveSwarm !== b.isLiveSwarm) return b.isLiveSwarm ? 1 : -1;
+      if (a.hasLiveAgent !== b.hasLiveAgent) return b.hasLiveAgent ? 1 : -1;
+      if (a.hasActive !== b.hasActive) return b.hasActive ? 1 : -1;
+      if (b.maxRecentMs !== a.maxRecentMs) return b.maxRecentMs - a.maxRecentMs;
+      if (b.epicNum !== a.epicNum) return b.epicNum - a.epicNum;
+      return NATURAL_COLLATOR.compare(b.ep, a.ep);
+    });
+    const orderedScheduled = [];
+    epicGroupMeta.forEach((eg) => {
+      const rows = schedByEpic.get(eg.ep) || [];
+      rows.sort((a, b) => {
+        const sa = _ganttStageRank(a.node.stage);
+        const sb = _ganttStageRank(b.node.stage);
+        if (sa !== sb) return sa - sb;
+        if (a.startMs !== b.startMs) return a.startMs - b.startMs;
+        const pa = a.node.priority == null ? 9999 : Number(a.node.priority);
+        const pb = b.node.priority == null ? 9999 : Number(b.node.priority);
+        if (pa !== pb) return pa - pb;
+        return NATURAL_COLLATOR.compare(a.node.id, b.node.id);
+      });
+      orderedScheduled.push(...rows);
+    });
+    scheduled.length = 0;
+    scheduled.push(...orderedScheduled);
 
-    const LABEL_W = 216;
+    const isMultiEpic = schedByEpic.size > 1 || new Set(list.map((n) => n.epic_id || "EPIC")).size > 1;
+    const LABEL_W = isMultiEpic ? 268 : 216;
     const TRACK_X = LABEL_W + 10;
     const TRACK_W = W - TRACK_X - 24;
     const HEADER_H = 44;
@@ -6202,14 +6898,22 @@
           const rowOpacity = idx % 2 === 1 ? "0.55" : "1";
           const rowAttrs = [
             `class="pm-gantt-row${isPresent ? " pm-present-lane" : ""}"`,
+            `data-pm-epic="${esc(n.epic_id)}"`,
             isPresent ? `data-pm-present="true"` : "",
-            row.isActive ? `data-pm-active="true"` : "",
+            row.isLiveAgent ? `data-pm-active="true"` : "",
           ].filter(Boolean).join(" ");
           parts.push(`<rect ${rowAttrs} x="8" y="${ry}" width="${W - 16}" height="${ROW_H}" rx="4" fill="${rowFill}" opacity="${rowOpacity}" />`);
         }
-        const lblText = `${n.id} · ${n.title}`;
-        const lblShort = lblText.length > 27 ? lblText.slice(0, 26) + "…" : lblText;
-        parts.push(`<text x="16" y="${ry + 19}" fill="var(--text-primary)" font-size="11.5" font-weight="600">${esc(lblShort)}</text>`);
+        if (isMultiEpic) {
+          const prefixTxt = `${n.epic_id} · ${n.id}`;
+          const maxTitleLen = Math.max(8, 36 - prefixTxt.length);
+          const titleShort = n.title.length > maxTitleLen ? n.title.slice(0, maxTitleLen - 1) + "…" : n.title;
+          parts.push(`<text x="16" y="${ry + 19}" fill="var(--text-primary)" font-size="11" font-weight="600"><tspan font-family="var(--font-mono)" direction="ltr" unicode-bidi="isolate">${esc(prefixTxt)}</tspan><tspan fill="var(--text-secondary)"> · ${esc(titleShort)}</tspan></text>`);
+        } else {
+          const lblText = `${n.id} · ${n.title}`;
+          const lblShort = lblText.length > 27 ? lblText.slice(0, 26) + "…" : lblText;
+          parts.push(`<text x="16" y="${ry + 19}" fill="var(--text-primary)" font-size="11.5" font-weight="600">${esc(lblShort)}</text>`);
+        }
 
         const bx = timeToX(row.startMs);
         const rawBw = timeToX(row.endMs) - bx;
@@ -6219,20 +6923,40 @@
         const by = ry + (ROW_H - BAR_H) / 2;
         barRectByUid.set(n.uid, { x: clampedBx, y: by, w: clampedBw, h: BAR_H, cy: by + BAR_H / 2 });
 
-        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${n.actor ? " · " + n.actor : ""}`;
-        parts.push(`<g class="pm-node pm-gantt-item" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
-        if (row.isActive) {
+        const displayAgent = resolveNodeDisplayAgent(n);
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${displayAgent ? " · " + displayAgent : ""}`;
+        const actorAttr = displayAgent ? ` data-actor="${esc(displayAgent)}"` : "";
+        parts.push(`<g class="pm-node pm-gantt-item" data-pm-uid="${esc(n.uid)}"${actorAttr} tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        if (row.isActive && row.isLiveAgent) {
           parts.push(`<rect class="pm-gantt-inflight" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" stroke="var(--claimed)" stroke-width="1.6" />`);
           parts.push(`<circle class="pm-live-halo" cx="${(clampedBx + clampedBw).toFixed(1)}" cy="${(by + BAR_H / 2).toFixed(1)}" r="5" fill="${col}" stroke="#ffffff" stroke-width="1.5" />`);
+        } else if (row.bucket === "held") {
+          const heldFill = colorMode === "actor" ? col : "var(--warn)";
+          parts.push(`<rect class="pm-gantt-held" x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${heldFill}" fill-opacity="0.72" stroke="var(--warn)" stroke-width="1.4" stroke-dasharray="4 2" />`);
         } else if (row.bucket === "todo" || row.bucket === "ready") {
           parts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" fill-opacity="0.24" stroke="${col}" stroke-width="1.4" stroke-dasharray="${row.bucket === "todo" ? "3 2" : "none"}" />`);
         } else {
           parts.push(`<rect x="${clampedBx.toFixed(1)}" y="${by}" width="${clampedBw.toFixed(1)}" height="${BAR_H}" rx="5" fill="${col}" />`);
         }
-        if (clampedBw >= 42) {
+        const rawBarLabel = (colorMode === "actor" && displayAgent) ? `${n.id} · ${displayAgent}` : n.id;
+        const maxChars = clampedBw >= 42 ? Math.max(3, Math.floor((clampedBw - 8) / 6.0)) : 0;
+        if (clampedBw >= 42 && (colorMode !== "actor" || !displayAgent || rawBarLabel.length <= maxChars)) {
           const barTxtColor = (row.bucket === "todo" || row.bucket === "ready") ? "var(--text-primary)" : "#ffffff";
-          const idTag = n.id.length > Math.floor(clampedBw / 7) ? n.id.slice(0, Math.max(3, Math.floor(clampedBw / 7) - 1)) + "…" : n.id;
+          const idTag = rawBarLabel.length > maxChars ? rawBarLabel.slice(0, Math.max(3, maxChars - 1)) + "…" : rawBarLabel;
           parts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
+        } else if (colorMode === "actor" && displayAgent) {
+          const extLabel = clampedBw >= 42 ? `· ${displayAgent}` : rawBarLabel;
+          const extPx = extLabel.length * 5.8 + 8;
+          if (clampedBw >= 42) {
+            const barTxtColor = (row.bucket === "todo" || row.bucket === "ready") ? "var(--text-primary)" : "#ffffff";
+            const idTag = n.id.length > maxChars ? n.id.slice(0, Math.max(3, maxChars - 1)) + "…" : n.id;
+            parts.push(`<text x="${(clampedBx + 6).toFixed(1)}" y="${by + 12.5}" fill="${barTxtColor}" font-size="10" font-weight="700" font-family="var(--font-mono)">${esc(idTag)}</text>`);
+          }
+          if (clampedBx + clampedBw + extPx <= TRACK_X + TRACK_W) {
+            parts.push(`<text x="${(clampedBx + clampedBw + 6).toFixed(1)}" y="${by + 12.5}" fill="var(--text-secondary)" font-size="10" font-weight="600" font-family="var(--font-mono)">${esc(extLabel)}</text>`);
+          } else if (clampedBx - extPx >= TRACK_X) {
+            parts.push(`<text x="${(clampedBx - 6).toFixed(1)}" y="${by + 12.5}" text-anchor="end" fill="var(--text-secondary)" font-size="10" font-weight="600" font-family="var(--font-mono)">${esc(extLabel)}</text>`);
+          }
         }
         parts.push(`</g>`);
       });
@@ -6297,9 +7021,11 @@
         const cx = 24 + colIdx * (CHIP_W + CHIP_GAP);
         const cy = chipStartY + rowIdx * (CHIP_H + CHIP_GAP);
         const col = progressMapNodeColor(n, colorMode);
+        const displayAgent = resolveNodeDisplayAgent(n);
         const chipLbl = n.id.length > 13 ? n.id.slice(0, 12) + "…" : n.id;
-        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}] · ${t("progress_map.unscheduled_short")}`;
-        parts.push(`<g class="pm-node pm-unscheduled-chip" data-pm-uid="${esc(n.uid)}" tabindex="0" role="button" aria-label="${esc(tipText)}">`);
+        const tipText = `${n.id} (${n.epic_id}) — ${n.title} [${statusLabel(n.effective_status)}]${displayAgent ? " · " + displayAgent : ""} · ${t("progress_map.unscheduled_short")}`;
+        const actorAttr = displayAgent ? ` data-actor="${esc(displayAgent)}"` : "";
+        parts.push(`<g class="pm-node pm-unscheduled-chip" data-pm-uid="${esc(n.uid)}"${actorAttr} tabindex="0" role="button" aria-label="${esc(tipText)}">`);
         parts.push(`<rect x="${cx}" y="${cy}" width="${CHIP_W}" height="${CHIP_H}" rx="6" fill="var(--bg-surface)" stroke="${col}" stroke-width="1.5" />`);
         parts.push(`<circle cx="${cx + 12}" cy="${cy + CHIP_H / 2}" r="4" fill="${col}" />`);
         parts.push(`<text x="${cx + 22}" y="${cy + 15.5}" fill="var(--text-primary)" font-size="10.5" font-weight="700" font-family="var(--font-mono)">${esc(chipLbl)}</text>`);
@@ -6314,11 +7040,11 @@
   }
 
   function renderProgressMapLegendHtml(nodes, colorMode) {
-    if (colorMode === "actor") {
+    if (isActorColorMode(colorMode)) {
       const actors = new Map();
       let unassignedCount = 0;
       (Array.isArray(nodes) ? nodes : []).forEach((n) => {
-        const a = String((n && n.actor) || "").trim();
+        const a = resolveNodeDisplayAgent(n);
         if (!a) {
           unassignedCount += 1;
         } else {
@@ -7055,9 +7781,9 @@
     const activeEpicIds = getActiveEpicIdSet(allNodes, epics);
     const activeEpicNodes = allNodes.filter((n) => activeEpicIds.has(n.epic_id));
     const hasActiveGroupOption = activeEpicIds.size >= 2 && activeEpicNodes.length > 0;
-    const presentInfo = pickPresentEpic(allNodes, epics, { requireCards: true });
+    const presentInfo = pickPresentEpic(allNodes, epics, { requireCards: true, snapshot: s, worktreesData: state.worktreesData });
     const latestEpicId = presentInfo.epicId;
-    const highestEpicId = pickHighestNumberEpicId(allNodes, epics, { requireCards: true });
+    const highestEpicId = pickLatestActiveEpicId(allNodes, epics, { requireCards: true, snapshot: s, worktreesData: state.worktreesData });
     const isValidScope = (sc) => sc === "all" || (sc === "__active__" && hasActiveGroupOption) || epicIdsInMap.includes(sc);
     let selectedEpic = state.progressMapEpic;
     let autoScoped = false;
@@ -7088,10 +7814,10 @@
     const mode = state.progressMapMode || "subway";
     const colorMode = state.progressMapColor || "status";
     const svgHtml = mode === "grid"
-      ? buildCompletionGridSvgString(filteredNodes, epics, { colorMode })
+      ? buildCompletionGridSvgString(filteredNodes, epics, { colorMode, snapshot: s, worktreesData: state.worktreesData })
       : mode === "gantt"
-      ? buildGanttTimelineSvgString(filteredNodes, filteredEdges, { colorMode })
-      : buildSubwayMapSvgString(filteredNodes, filteredEdges, { colorMode, epics });
+      ? buildGanttTimelineSvgString(filteredNodes, filteredEdges, { colorMode, epics, snapshot: s, worktreesData: state.worktreesData })
+      : buildSubwayMapSvgString(filteredNodes, filteredEdges, { colorMode, epics, snapshot: s, worktreesData: state.worktreesData });
 
     const doneCount = filteredNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
     const epicOptionsHtml = [
@@ -7194,6 +7920,17 @@
     const pmJumpNowBtn = host.querySelector("#pmJumpNowBtn");
     if (pmJumpNowBtn) {
       pmJumpNowBtn.addEventListener("click", () => {
+        const target = pickJumpToNowTarget(allNodes, epics, { snapshot: s, worktreesData: state.worktreesData });
+        if (target && target.epic_id && target.epic_id !== "all") {
+          const targetInView = target.card
+            ? filteredNodes.some((n) => n.uid === target.card.uid)
+            : filteredNodes.some((n) => n.epic_id === target.epic_id);
+          if (!targetInView) {
+            state.progressMapAutoFollow = false;
+            state.progressMapEpic = target.epic_id;
+            renderProgressMap(host, s, h);
+          }
+        }
         const canvas = host.querySelector("#pmCanvasWrap");
         const svgEl = host.querySelector("#pmSvg");
         if (!canvas || !svgEl) return;
@@ -7214,13 +7951,20 @@
             if (el && el.classList) el.classList.remove("pm-focus-flash");
           }, 1150);
         };
-        const presentLane = svgEl.querySelector('[data-pm-present="true"]');
+        const targetUid = target && target.card ? target.card.uid : "";
+        const safeUidAttr = targetUid
+          ? (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function" ? CSS.escape(targetUid) : targetUid.replace(/["\\]/g, "\\$&"))
+          : "";
+        const targetNodeEl = safeUidAttr ? svgEl.querySelector(`[data-pm-uid="${safeUidAttr}"]`) : null;
+        const targetLane = target && target.epic_id ? svgEl.querySelector(`[data-pm-epic="${target.epic_id}"]`) : null;
+        const presentLane = targetLane || svgEl.querySelector('[data-pm-present="true"]');
         if (mode === "gantt") {
           const nowLine = svgEl.querySelector('[data-gantt-now="true"], .pm-gantt-now-line');
           const nowBadge = svgEl.querySelector('[data-gantt-now-badge="true"]');
-          if (nowLine && typeof canvas.getBoundingClientRect === "function" && typeof nowLine.getBoundingClientRect === "function") {
+          const scrollAnchor = targetNodeEl || nowLine;
+          if (scrollAnchor && typeof canvas.getBoundingClientRect === "function" && typeof scrollAnchor.getBoundingClientRect === "function") {
             const wrapRect = canvas.getBoundingClientRect();
-            const lineRect = nowLine.getBoundingClientRect();
+            const lineRect = scrollAnchor.getBoundingClientRect();
             const targetLeft = Math.max(0, (canvas.scrollLeft || 0) + (lineRect.left - wrapRect.left) - (canvas.clientWidth || wrapRect.width || 0) / 2);
             if (typeof canvas.scrollTo === "function") {
               canvas.scrollTo({ left: targetLeft, top: 0, behavior });
@@ -7234,11 +7978,11 @@
             canvas.scrollLeft = 0;
             canvas.scrollTop = 0;
           }
-          const scrollTarget = nowBadge || nowLine || presentLane || canvas;
+          const scrollTarget = targetNodeEl || nowBadge || nowLine || presentLane || canvas;
           if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {
             scrollTarget.scrollIntoView({ behavior, block: "nearest", inline: "center" });
           }
-          flashTarget(presentLane);
+          flashTarget(targetNodeEl || presentLane);
           flashTarget(nowLine);
         } else {
           if (typeof canvas.scrollTo === "function") {
@@ -7247,11 +7991,11 @@
             canvas.scrollLeft = 0;
             canvas.scrollTop = 0;
           }
-          const scrollTarget = presentLane || canvas;
+          const scrollTarget = targetNodeEl || presentLane || canvas;
           if (scrollTarget && typeof scrollTarget.scrollIntoView === "function") {
             scrollTarget.scrollIntoView({ behavior, block: "nearest", inline: "nearest" });
           }
-          flashTarget(presentLane);
+          flashTarget(targetNodeEl || presentLane);
         }
       });
     }
@@ -11167,6 +11911,224 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   // --- Tab 1: Overview ---
+  function buildActiveEpicsProgressModel(snap, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const s = snap || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const wt = o.worktreesData || (typeof state !== "undefined" && state ? state.worktreesData : null);
+    const allEpics = Array.isArray(s.epics) ? s.epics : [];
+    const allItems = Array.isArray(s.items) ? s.items : [];
+    const cards = allItems.filter((it) => it && it.item_kind === "card");
+    const cardsByEpic = new Map();
+    cards.forEach((c) => {
+      const eid = String(c.epic_id || "").trim();
+      if (!eid) return;
+      if (!cardsByEpic.has(eid)) cardsByEpic.set(eid, []);
+      cardsByEpic.get(eid).push(c);
+    });
+    const swarmCtx = collectLiveSwarmContext(s, wt, { nodes: cards, epics: allEpics, nowMs: o.nowMs });
+    const rows = [];
+
+    allEpics.forEach((ep) => {
+      if (!ep || !ep.id) return;
+      const epCards = cardsByEpic.get(ep.id) || [];
+      if (isStandingLedgerEpic(ep.id, epCards, ep)) return;
+      const health = String(ep.health || ep.status || "").toLowerCase();
+      if (health === "complete" || health === "superseded" || health === "deferred") return;
+
+      const openCards = epCards.filter((c) => {
+        const st = String(c.status || "todo").toLowerCase();
+        return !["done", "moved", "dropped", "deferred"].includes(st);
+      });
+      if (!openCards.length) return;
+
+      const st = ep.status_summary || {};
+      const total = epCards.length || Number(st.total || ep.cards_count || 0);
+      const done = epCards.length
+        ? epCards.filter((c) => ["done", "moved"].includes(String(c.status || "").toLowerCase())).length
+        : (Number(st.done || 0) + Number(st.moved || 0));
+      if (total > 0 && done >= total) return;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+
+      const isLiveSwarm = swarmCtx.liveSwarmEpics.has(ep.id);
+      let activelyClaimedCount = 0;
+      const enrichedOpen = openCards.map((c) => {
+        const isLiveAgent = isCardActivelyExecutingByAgent(c, { snapshot: s, worktreesData: wt, nowMs: o.nowMs });
+        if (isLiveAgent) activelyClaimedCount += 1;
+        const isPaused = Boolean(
+          c.hold === true ||
+          String(c.hold || "").toLowerCase() === "true" ||
+          String(c.awaiting || "").trim() ||
+          String(c.effective_status || "").toLowerCase() === "held"
+        );
+        const rawStatus = String(c.status || "todo").toLowerCase();
+        const effStatus = String(c.effective_status || rawStatus).toLowerCase();
+        let displayBucket = "queued";
+        if (isLiveAgent) displayBucket = "claimed";
+        else if (isPaused) displayBucket = "held";
+        else if (rawStatus === "blocked" || effStatus === "blocked") displayBucket = "blocked";
+        else if (effStatus === "ready" || rawStatus === "ready") displayBucket = "ready";
+        else if (rawStatus === "in_progress") displayBucket = "in_progress";
+        return {
+          ...c,
+          _isLiveAgent: isLiveAgent,
+          _isPaused: isPaused,
+          _displayBucket: displayBucket,
+          _activeHandle: isLiveAgent ? String(c.claimed_by || c.agent || "").trim() : "",
+        };
+      });
+
+      const bucketOrder = { claimed: 0, ready: 1, in_progress: 2, held: 3, blocked: 4, queued: 5 };
+      enrichedOpen.sort((a, b) => {
+        const ba = bucketOrder[a._displayBucket] != null ? bucketOrder[a._displayBucket] : 9;
+        const bb = bucketOrder[b._displayBucket] != null ? bucketOrder[b._displayBucket] : 9;
+        if (ba !== bb) return ba - bb;
+        const pa = a.priority != null && Number.isFinite(Number(a.priority)) ? Number(a.priority) : 9999;
+        const pb = b.priority != null && Number.isFinite(Number(b.priority)) ? Number(b.priority) : 9999;
+        if (pa !== pb) return pa - pb;
+        return naturalCmp(a.id, b.id);
+      });
+
+      let updatedMs = Math.max(
+        parseRecencyEpochMs(ep.updated_at),
+        parseRecencyEpochMs(ep.last_checkpoint)
+      );
+      epCards.forEach((c) => {
+        updatedMs = Math.max(
+          updatedMs,
+          parseRecencyEpochMs(c.execution_finished_at),
+          parseRecencyEpochMs(c.execution_started_at),
+          parseRecencyEpochMs(c.updated_at),
+          parseRecencyEpochMs(c.claimed_at)
+        );
+      });
+
+      rows.push({
+        epic: ep,
+        id: ep.id,
+        title: String(ep.title || ep.id),
+        epic_num: epicNumOf(ep),
+        isLiveSwarm,
+        activelyClaimedCount,
+        openBugs: Number(st.open_bugs || 0),
+        done,
+        total,
+        pct,
+        remaining: enrichedOpen.length,
+        openCards: enrichedOpen,
+        updatedMs,
+      });
+    });
+
+    rows.sort((a, b) => {
+      if (a.isLiveSwarm !== b.isLiveSwarm) return b.isLiveSwarm ? 1 : -1;
+      if ((a.activelyClaimedCount > 0) !== (b.activelyClaimedCount > 0)) return b.activelyClaimedCount > 0 ? 1 : -1;
+      if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
+      if (b.epic_num !== a.epic_num) return b.epic_num - a.epic_num;
+      return naturalCmp(b.id, a.id);
+    });
+
+    return { epics: rows, swarmCtx };
+  }
+
+  function renderActiveEpicsProgressPanelHtml(snap, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const s = snap || (typeof SNAP !== "undefined" ? SNAP : {}) || {};
+    const expandedMap = o.expandedEpics || (typeof state !== "undefined" && state && state.expandedOverviewEpics) || {};
+    const model = buildActiveEpicsProgressModel(s, o);
+    const rows = model.epics;
+    const swarmCtx = model.swarmCtx;
+    const totalEpicsCount = (s.meta && s.meta.counts && s.meta.counts.epics) || (Array.isArray(s.epics) ? s.epics.length : 0);
+
+    const liveStripHtml = swarmCtx.activeWorkerCount > 0
+      ? `<div class="live-swarm-strip" id="overviewLiveSwarmStrip">
+          <div class="live-swarm-strip-left">
+            <span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>
+            <strong>${esc(t("overview.live_workers_strip", { workers: swarmCtx.activeWorkerCount }))}</strong>
+          </div>
+          ${hasBoardTab() ? `<button type="button" class="btn btn-sm" data-kpi-jump="board">${esc(t("overview.open_board_arrow"))}</button>` : ""}
+        </div>`
+      : "";
+
+    if (!rows.length) return liveStripHtml;
+
+    const cardsHtml = rows.map((row) => {
+      const isExpanded = Boolean(expandedMap[row.id]);
+      const visibleCards = isExpanded ? row.openCards : row.openCards.slice(0, 6);
+      const hiddenCount = Math.max(0, row.openCards.length - 6);
+      const summaryText = t("overview.epic_progress_summary", {
+        done: row.done,
+        total: row.total,
+        pct: row.pct,
+        remaining: row.remaining,
+      });
+      const openListHtml = visibleCards.map((c) => {
+        let statusPillHtml = "";
+        if (c._displayBucket === "claimed") {
+          statusPillHtml = `<span class="pill pill-claimed">${esc(t("status.claimed"))}</span>${c._activeHandle ? `<span class="pill pill-mono" dir="ltr">@${esc(c._activeHandle)}</span>` : ""}`;
+        } else if (c._displayBucket === "held") {
+          statusPillHtml = `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>`;
+        } else if (c._displayBucket === "blocked") {
+          statusPillHtml = `<span class="pill pill-danger">${esc(t("status.blocked"))}</span>`;
+        } else if (c._displayBucket === "ready") {
+          statusPillHtml = `<span class="pill pill-ready">${esc(t("status.ready"))}</span>`;
+        } else if (c._displayBucket === "in_progress") {
+          statusPillHtml = `<span class="pill pill-mono">${esc(t("status.in_progress"))}</span>`;
+        } else {
+          statusPillHtml = `<span class="pill">${esc(t("overview.status_queued"))}</span>`;
+        }
+        return `<button type="button" class="epic-open-card-row" data-open-item="${esc(c.uid)}">
+          <span class="epic-open-card-main">
+            <code class="pill pill-mono" dir="ltr">${esc(c.id)}</code>
+            <span class="epic-open-card-title">${esc(c.title)}</span>
+          </span>
+          <span class="epic-open-card-badges">${statusPillHtml}</span>
+        </button>`;
+      }).join("");
+
+      const toggleBtnHtml = hiddenCount > 0
+        ? `<button type="button" class="btn btn-sm btn-quiet" data-toggle-epic-cards="${esc(row.id)}" aria-expanded="${isExpanded}">${esc(isExpanded ? t("overview.show_less") : t("overview.more_cards", { count: hiddenCount }))}</button>`
+        : "";
+
+      return `<div class="epic-progress-card ${row.isLiveSwarm ? "is-live-swarm" : ""}" data-epic-progress-id="${esc(row.id)}">
+        <div class="epic-progress-head">
+          <div style="min-width:0;flex:1 1 auto">
+            <div class="k-card-meta" style="margin-bottom:4px">
+              <span class="pill pill-mono" dir="ltr">${esc(row.id)}</span>
+              ${row.isLiveSwarm ? `<span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>` : ""}
+              ${row.openBugs ? `<span class="pill pill-bug">${esc(t("overview.bugs_count", { count: row.openBugs }))}</span>` : ""}
+            </div>
+            <div class="epic-progress-title">${esc(row.title)}</div>
+          </div>
+          <div style="display:flex;gap:4px;flex-shrink:0">
+            <button type="button" class="btn btn-sm" data-jump-epic="${esc(row.id)}">${esc(t("overview.btn_specs"))}</button>
+            <button type="button" class="btn btn-sm" data-jump-dag="${esc(row.id)}">DAG</button>
+            <button type="button" class="btn btn-sm" data-jump-kanban-epic="${esc(row.id)}">${esc(t("overview.btn_board"))}</button>
+          </div>
+        </div>
+        <div class="epic-progress-meta">
+          <span>${esc(summaryText)}</span>
+        </div>
+        <div class="progress-bar" style="margin:0"><div class="progress-fill" style="width:${row.pct}%"></div></div>
+        <div class="epic-open-cards-list">${openListHtml}</div>
+        ${toggleBtnHtml ? `<div style="display:flex;justify-content:flex-start">${toggleBtnHtml}</div>` : ""}
+      </div>`;
+    }).join("");
+
+    return `
+      ${liveStripHtml}
+      <div class="panel epic-progress-panel" id="overviewActiveEpicsPanel" data-collapse-key="overview:active_epics_progress">
+        <h2 class="section-heading">
+          <span>${esc(t("overview.active_epics_progress_heading"))}</span>
+          <span class="toolbar-group">
+            <span class="pill pill-mono">${rows.length}</span>
+            <button type="button" class="btn btn-sm" data-kpi-jump="epics">${esc(t("overview.all_epics_btn", { count: totalEpicsCount }))}</button>
+          </span>
+        </h2>
+        <div class="epic-progress-grid">${cardsHtml}</div>
+      </div>
+    `;
+  }
+
   function renderOverview() {
     const el = document.getElementById("panel-overview");
     const c = (SNAP.meta && SNAP.meta.counts) || {};
@@ -11174,8 +12136,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const items = SNAP.items || [];
     const q = (state.globalQuery || "").trim();
     const claimedItems = items
-      .filter((i) => i.item_kind === "card" && i.claimed)
+      .filter((i) => i.item_kind === "card" && isCardActivelyExecutingByAgent(i, { snapshot: SNAP, worktreesData: state.worktreesData }))
       .sort((a, b) => compareDates(a.updated_at, b.updated_at, "desc", { num: epicNumOf(a), key: a.id }, { num: epicNumOf(b), key: b.id }));
+    const effectiveHeldCount = items.filter((i) =>
+      i.item_kind === "card" &&
+      !["done", "moved", "dropped", "deferred"].includes(String(i.status || "").toLowerCase()) &&
+      Boolean(i.hold || (i.awaiting && String(i.awaiting).trim()) || i.effective_status === "held")
+    ).length;
     const readyItems = items
       .filter((i) => i.item_kind === "card" && i.effective_status === "ready")
       .sort(compareQueueCards);
@@ -11305,12 +12272,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     const kpis = [
       { label: t("overview.streams"), val: c.streams || 0, sub: t("overview.kpi_streams_sub", { epics: c.epics || 0, specs: c.specs || 0 }), jump: "epics" },
-      { label: t("overview.kpi_claimed"), val: c.claimed || 0, sub: t("overview.kpi_claimed_sub", { held: c.held || 0 }), color: c.claimed ? "var(--claimed)" : "", jump: "kanban-status" },
+      { label: t("overview.kpi_claimed"), val: claimedItems.length, sub: t("overview.kpi_claimed_sub", { held: effectiveHeldCount || c.held || 0 }), color: claimedItems.length ? "var(--claimed)" : "", jump: "kanban-status" },
       { label: t("overview.kpi_ready_now"), val: c.ready_now || 0, sub: t("overview.kpi_blocked_sub", { blocked: c.blocked || 0 }) + (openBugs.length ? ` · ${t("overview.open_bugs_count", { count: openBugs.length })}` : ` · ${t("overview.priority_ordered")}`), color: "var(--ok)", jump: "kanban-ready" },
       { label: t("overview.kpi_completed"), val: c.done || 0, sub: t("overview.kpi_completed_sub", { total: c.cards || 0 }) + (repoTelText ? " · " + repoTelText : ""), jump: "kanban-status" },
       { label: t("overview.kpi_awaiting_inbox"), val: (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0), sub: t("overview.kpi_awaiting_sub", { inbox: c.owner_inbox_pending || 0, due: c.overdue_ledger || 0 }), color: (c.awaiting_owner || c.owner_inbox_pending) ? "var(--warn)" : "", jump: "audit" },
       { label: t("tabs.knowledge"), val: c.knowledge_nodes || 0, sub: t("overview.kpi_kg_sub", { edges: c.knowledge_edges || 0, stale: c.stale_evidence || 0 }), color: c.stale_evidence ? "var(--danger)" : "", jump: "knowledge" },
     ];
+
+    const activeEpicsProgressHtml = renderActiveEpicsProgressPanelHtml(SNAP, {
+      worktreesData: state.worktreesData,
+      expandedEpics: state.expandedOverviewEpics,
+    });
 
     el.innerHTML = `
       ${renderPauseBannerHtml((SNAP.board && SNAP.board.control) || null)}
@@ -11329,6 +12301,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${overviewSentinelPillHtml}
       ${postUpgradePillHtml}
       <section id="overviewProgressMapHost"></section>
+      <section id="overviewActiveEpicsHost">${activeEpicsProgressHtml}</section>
       <section id="overviewWorktreeHost" class="wt-health-panel"></section>
 
       ${
@@ -11376,7 +12349,6 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                         <div class="list-row-meta">${esc(it.epic_id)} · ${esc(t("overview.claimed_by_inline", { actor: it.claimed_by }))} · ${esc(t("overview.click_follow_on_hint"))}</div>
                       </div>
                       <span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">
-                        ${it.hold ? `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>` : ""}
                         <span class="pill pill-claimed">${esc(t("status.claimed"))}</span>
                       </span>
                     </button>`
@@ -11441,24 +12413,32 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
 
       ${
-        activeRadarEpics.length
-          ? `<h2 class="section-heading">
+        (() => {
+          const liveSwarmSet = collectLiveSwarmContext(SNAP, state.worktreesData).liveSwarmEpics;
+          const sortedRadar = activeRadarEpics.slice().sort((a, b) => {
+            const al = liveSwarmSet.has(a.id) ? 0 : 1;
+            const bl = liveSwarmSet.has(b.id) ? 0 : 1;
+            return al - bl;
+          });
+          return sortedRadar.length
+            ? `<h2 class="section-heading">
               <span>${esc(t("overview.active_epics"))}</span>
               <button type="button" class="btn btn-sm" data-kpi-jump="epics">${esc(t("overview.all_epics_btn", { count: c.epics || 0 }))}</button>
             </h2>
             <div class="radar-grid">
-              ${activeRadarEpics
+              ${sortedRadar
                 .map((e) => {
                   const st = e.status_summary || {};
                   const tot = st.total || 0;
                   const done = (st.done || 0) + (st.moved || 0);
                   const pct = tot ? Math.round((done / tot) * 100) : 0;
-                  const hasClaimed = (st.in_progress || 0) > 0;
+                  const isSwarm = liveSwarmSet.has(e.id);
+                  const hasClaimed = isSwarm || (st.in_progress || 0) > 0;
                   return `<div class="radar-card ${hasClaimed ? "has-claimed" : ""}">
                     <div class="radar-card-head">
                       <span class="k-card-meta">
-                        <span class="pill pill-mono">${esc(e.id)}</span>
-                        ${hasClaimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("board.active_count", { count: st.in_progress }))}</span>` : `<span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>`}
+                        <span class="pill pill-mono" dir="ltr">${esc(e.id)}</span>
+                        ${isSwarm ? `<span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>` : (hasClaimed ? `<span class="pill pill-claimed">${esc(t("board.active_count", { count: st.in_progress }))}</span>` : `<span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>`)}
                         ${st.open_bugs ? `<span class="pill pill-bug">${esc(t("overview.bugs_count", { count: st.open_bugs }))}</span>` : ""}
                       </span>
                       <span style="font-size:11.5px;font-weight:700;color:var(--text-secondary)">${done}/${tot} (${pct}%)</span>
@@ -11477,7 +12457,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 })
                 .join("")}
             </div>`
-          : ""
+            : "";
+        })()
       }
 
       ${
@@ -11600,6 +12581,22 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
       </div>
     `;
+    const overviewActiveEpicsHost = document.getElementById("overviewActiveEpicsHost");
+    if (overviewActiveEpicsHost) {
+      overviewActiveEpicsHost.addEventListener("click", (ev) => {
+        const toggleBtn = ev.target && ev.target.closest ? ev.target.closest("[data-toggle-epic-cards]") : null;
+        if (!toggleBtn) return;
+        const eid = toggleBtn.getAttribute("data-toggle-epic-cards");
+        if (!eid) return;
+        if (!state.expandedOverviewEpics) state.expandedOverviewEpics = {};
+        state.expandedOverviewEpics[eid] = !state.expandedOverviewEpics[eid];
+        overviewActiveEpicsHost.innerHTML = renderActiveEpicsProgressPanelHtml(SNAP, {
+          worktreesData: state.worktreesData,
+          expandedEpics: state.expandedOverviewEpics,
+        });
+        applyCollapsiblePanes(el);
+      });
+    }
     const progressHost = document.getElementById("overviewProgressMapHost");
     if (progressHost && _HAS_WINDOW && typeof window.__EOS_RENDER_PROGRESS_MAP__ === "function") {
       try {
@@ -11668,9 +12665,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           ${liveness.stalled ? `<span class="pill stalled-badge" title="${esc(liveness.reason)}">⚠ ${esc(liveness.longLock ? t("kanban.long_lock_badge") : t("kanban.stalled_badge"))}</span>` : ""}
         </span>
         ${
-          it.claimed
-            ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))}</span>`
-            : `<span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>`
+          (() => {
+            const isPausedCard = Boolean(it.hold || (it.awaiting && String(it.awaiting).trim()) || it.effective_status === "held");
+            const isLiveAgent = isCardActivelyExecutingByAgent(it, { snapshot: SNAP, worktreesData: state.worktreesData });
+            if (isLiveAgent) {
+              return `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))}</span>`;
+            }
+            if (isPausedCard) {
+              return `<span class="pill pill-held">${esc(it.hold ? t("card.paused_on_hold") : t("status.awaiting"))}</span>`;
+            }
+            if (it.claimed) {
+              return `<span class="pill pill-mono">${esc(t("status.in_progress"))}</span>`;
+            }
+            return `<span class="pill ${pillClass(it.effective_status)}">${esc(statusLabel(it.effective_status))}</span>`;
+          })()
         }
       </div>
       <div class="k-card-title">${esc(it.title)}</div>
@@ -11999,9 +13007,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const streams = SNAP.streams || [];
     const epics = getSortedEpics(SNAP.epics || [], "newest");
     const allItems = SNAP.items || [];
-    const presentKanban = pickPresentEpic(allItems, epics, { requireCards: true });
+    const presentKanban = pickPresentEpic(allItems, epics, { requireCards: true, snapshot: SNAP, worktreesData: state.worktreesData });
     const latestKanbanEpicId = presentKanban.epicId;
-    const highestKanbanEpicId = pickHighestNumberEpicId(allItems, epics, { requireCards: true });
+    const highestKanbanEpicId = pickLatestActiveEpicId(allItems, epics, { requireCards: true, snapshot: SNAP, worktreesData: state.worktreesData });
     const kTooltip = formatPresentEpicTooltip(presentKanban, epics);
     const showKanbanHighest = Boolean(highestKanbanEpicId && highestKanbanEpicId !== "all" && highestKanbanEpicId !== latestKanbanEpicId);
     const kQuickBtnHtml = latestKanbanEpicId && latestKanbanEpicId !== "all"
@@ -12520,9 +13528,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const visibleEpics = epics.slice(0, state.epicLimit || 25);
     const remainingEpics = Math.max(0, epics.length - visibleEpics.length);
 
-    const presentSidebar = pickPresentEpic(SNAP.items || [], allSortedEpics, { requireCards: false });
+    const presentSidebar = pickPresentEpic(SNAP.items || [], allSortedEpics, { requireCards: false, snapshot: SNAP, worktreesData: state.worktreesData });
     const latestSidebarEpicId = presentSidebar.epicId;
-    const highestSidebarEpicId = pickHighestNumberEpicId(SNAP.items || [], allSortedEpics, { requireCards: false });
+    const highestSidebarEpicId = pickLatestActiveEpicId(SNAP.items || [], allSortedEpics, { requireCards: false, snapshot: SNAP, worktreesData: state.worktreesData });
+    const liveSwarmEpicsSet = collectLiveSwarmContext(SNAP, state.worktreesData).liveSwarmEpics;
     const hasLatestInFiltered = Boolean(latestSidebarEpicId && latestSidebarEpicId !== "all" && epics.some((e) => e.id === latestSidebarEpicId));
     if (epics.length) {
       if (state.epicsAutoFollow && hasLatestInFiltered) {
@@ -12590,7 +13599,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 <td><span class="pill pill-mono">${esc(c.id)}</span> ${c.priority != null ? `<span class="pill pill-prio">P${esc(c.priority)}</span>` : ""}</td>
                 <td><strong>${esc(c.title)}</strong></td>
                 <td>${esc(c.stage)}</td>
-                <td>${c.claimed ? `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))}</span>` : `<span class="pill ${pillClass(c.effective_status)}">${esc(statusLabel(c.effective_status))}</span>`}</td>
+                <td>${
+                  (() => {
+                    const isPausedC = Boolean(c.hold || (c.awaiting && String(c.awaiting).trim()) || c.effective_status === "held");
+                    const isLiveC = isCardActivelyExecutingByAgent(c, { snapshot: SNAP, worktreesData: state.worktreesData });
+                    if (isLiveC) return `<span class="pill pill-claimed"><span class="pulse-dot"></span> ${esc(t("status.claimed"))}</span>`;
+                    if (isPausedC) return `<span class="pill pill-held">${esc(c.hold ? t("card.paused_on_hold") : t("status.awaiting"))}</span>`;
+                    if (c.claimed) return `<span class="pill pill-mono">${esc(t("status.in_progress"))}</span>`;
+                    return `<span class="pill ${pillClass(c.effective_status)}">${esc(statusLabel(c.effective_status))}</span>`;
+                  })()
+                }</td>
                 <td>${c.claimed ? esc(c.claimed_by) : esc(c.owner || "—")}${c.depends_on.length ? ` · ${esc(t("epics.deps_suffix", { count: c.depends_on.length }))}` : ""}</td>
               </tr>`
                 )
@@ -12662,10 +13680,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     const shortDate = state.epicSort === "updated"
                       ? formatTimestamp(e.updated_at || e.last_checkpoint || "")
                       : String(e.updated_at || e.last_checkpoint || "").slice(0, 10);
+                    const isLiveSwarmEp = liveSwarmEpicsSet.has(e.id);
                     return `<button type="button" class="epic-nav-item ${active && e.id === active.id ? "active" : ""}" data-select-epic="${esc(e.id)}">
-                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                        <span class="pill pill-mono">${esc(e.id)}</span>
-                        <span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                        <span class="pill pill-mono" dir="ltr">${esc(e.id)}</span>
+                        <span style="display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap">
+                          ${isLiveSwarmEp ? `<span class="pill pill-live-swarm"><span class="pulse-dot"></span> ${esc(t("overview.live_swarm_badge"))}</span>` : ""}
+                          <span class="pill ${pillClass(e.health)}">${esc(statusLabel(e.health))}</span>
+                        </span>
                       </div>
                       <div style="font-weight:600;font-size:13px;margin-top:4px">${esc(e.title)}</div>
                       <div style="font-size:11px;color:var(--text-secondary);margin-top:2px">
@@ -12833,9 +13855,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const allNodes = (SNAP.dag && SNAP.dag.nodes) || [];
     const allEdges = (SNAP.dag && SNAP.dag.edges) || [];
 
-    const presentDag = pickPresentEpic(allNodes, sortedEpics, { requireCards: true });
+    const presentDag = pickPresentEpic(allNodes, sortedEpics, { requireCards: true, snapshot: SNAP, worktreesData: state.worktreesData });
     const latestEpicId = presentDag.epicId;
-    const highestDagEpicId = pickHighestNumberEpicId(allNodes, sortedEpics, { requireCards: true });
+    const highestDagEpicId = pickLatestActiveEpicId(allNodes, sortedEpics, { requireCards: true, snapshot: SNAP, worktreesData: state.worktreesData });
 
     if (state.dagAutoFollow) {
       if (state.dagEpic === null) {
@@ -15718,6 +16740,32 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <span>${esc(t("settings.fab_show"))}</span>
         </label>
       </div>
+      <div class="panel" style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <strong style="font-size:13.5px">🔄 ${esc(t("settings.updates_title"))}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.updates_desc"))}</div>
+          </div>
+          <button type="button" id="settingsCheckUpdatesBtn" class="btn btn-sm" ${RUNTIME.check_updates_api ? "" : "disabled"}>${esc(t("settings.updates_check_btn"))}</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <label class="checkbox-label">
+            <input type="checkbox" id="settingsUpdatesOptInChk" ${isUpstreamUpdateOptIn() ? "checked" : ""}>
+            <span>${esc(t("settings.updates_opt_in_label"))}</span>
+          </label>
+          <span id="settingsUpdatesStatus" style="font-size:12px;color:var(--text-secondary)">${
+            !RUNTIME.check_updates_api
+              ? esc(t("settings.updates_writable_hint"))
+              : state.upstreamUpdateResult
+              ? (state.upstreamUpdateResult.ok
+                  ? (state.upstreamUpdateResult.update_available
+                      ? esc(t("settings.updates_available_status", { version: state.upstreamUpdateResult.latest_version }))
+                      : esc(t("settings.updates_up_to_date", { version: state.upstreamUpdateResult.current_version || INITIAL_EOS_VERSION || "?" })))
+                  : esc(t("settings.updates_offline")))
+              : ""
+          }</span>
+        </div>
+      </div>
       ${aiSectionHtml}
     `;
 
@@ -15748,6 +16796,40 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (settingsFabChk) {
       settingsFabChk.addEventListener("change", () => {
         setChatFabHidden(!settingsFabChk.checked);
+      });
+    }
+    const settingsUpdatesOptInChk = document.getElementById("settingsUpdatesOptInChk");
+    const settingsCheckUpdatesBtn = document.getElementById("settingsCheckUpdatesBtn");
+    const settingsUpdatesStatus = document.getElementById("settingsUpdatesStatus");
+    const runSettingsUpdateCheck = async (forceCheck) => {
+      if (!RUNTIME.check_updates_api) {
+        if (settingsUpdatesStatus) settingsUpdatesStatus.textContent = t("settings.updates_writable_hint");
+        return;
+      }
+      if (settingsUpdatesStatus) settingsUpdatesStatus.textContent = t("settings.updates_checking");
+      if (settingsCheckUpdatesBtn) settingsCheckUpdatesBtn.disabled = true;
+      const res = await checkUpstreamUpdates({ force: Boolean(forceCheck) });
+      if (settingsCheckUpdatesBtn) settingsCheckUpdatesBtn.disabled = false;
+      if (!settingsUpdatesStatus) return;
+      if (res && res.ok) {
+        settingsUpdatesStatus.textContent = res.update_available
+          ? t("settings.updates_available_status", { version: res.latest_version })
+          : t("settings.updates_up_to_date", { version: res.current_version || INITIAL_EOS_VERSION || "?" });
+      } else {
+        settingsUpdatesStatus.textContent = t("settings.updates_offline");
+      }
+    };
+    if (settingsUpdatesOptInChk) {
+      settingsUpdatesOptInChk.addEventListener("change", () => {
+        const enabled = setUpstreamUpdateOptIn(settingsUpdatesOptInChk.checked);
+        if (enabled && RUNTIME.check_updates_api) {
+          void runSettingsUpdateCheck(false);
+        }
+      });
+    }
+    if (settingsCheckUpdatesBtn) {
+      settingsCheckUpdatesBtn.addEventListener("click", () => {
+        void runSettingsUpdateCheck(true);
       });
     }
 
@@ -16529,6 +17611,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (nextEtag) snapshotEtag = nextEtag;
       const next = await res.json();
       if (!force && (reqSeq !== getFetchSeq() || state.isDragging)) return;
+      handleServerVersionPayload(next);
       const prevHash = SNAP.meta && SNAP.meta.snapshot_hash;
       const nextHash = next.meta && next.meta.snapshot_hash;
       const prevBoardHash = SNAP.board && SNAP.board.board_hash;
@@ -16770,6 +17853,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const serverReloadBtn = document.getElementById("serverReloadBtn");
     if (serverReloadBtn) {
       serverReloadBtn.addEventListener("click", () => window.location.reload());
+    }
+    const serverRestartDismissBtn = document.getElementById("serverRestartDismissBtn");
+    if (serverRestartDismissBtn) {
+      serverRestartDismissBtn.addEventListener("click", () => {
+        const banner = document.getElementById("serverRestartBanner");
+        if (banner) {
+          if (banner.dataset.reloadVersion) {
+            state.dismissedReloadVersion = banner.dataset.reloadVersion;
+          }
+          banner.hidden = true;
+        }
+      });
     }
 
     document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -17021,6 +18116,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       state.worktreesLoading = false;
       const oHost = _HAS_DOCUMENT ? document.getElementById("overviewWorktreeHost") : null;
       if (oHost && state.tab === "overview") mountWorktreeHealthSection(oHost, { defaultOpen: false, skipFetch: true });
+      if (_HAS_DOCUMENT && state.tab === "overview") {
+        const aeHost = document.getElementById("overviewActiveEpicsHost");
+        if (aeHost) {
+          aeHost.innerHTML = renderActiveEpicsProgressPanelHtml(SNAP, {
+            worktreesData: state.worktreesData,
+            expandedEpics: state.expandedOverviewEpics,
+          });
+          applyCollapsiblePanes(document.getElementById("panel-overview"));
+        }
+        const pmHost = document.getElementById("overviewProgressMapHost");
+        if (pmHost && _HAS_WINDOW && typeof window.__EOS_RENDER_PROGRESS_MAP__ === "function") {
+          try {
+            window.__EOS_RENDER_PROGRESS_MAP__(pmHost, SNAP, {
+              esc,
+              openItemInspector,
+              setTab,
+            });
+          } catch (e) {}
+        }
+      }
       const bHost = _HAS_DOCUMENT ? document.getElementById("boardWorktreeHost") : null;
       if (bHost && state.tab === "board") mountWorktreeHealthSection(bHost, { defaultOpen: true, skipFetch: true });
     }
@@ -17923,6 +19038,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       formatTelemetrySummary,
       isActionableBoardMessage,
       fnv1a32,
+      resolveNodeDisplayAgent,
+      renderProgressMapLegendHtml,
       getActorColorIndex,
       getActorColorVar,
       validateEmbedHttpsUrl,
@@ -17930,9 +19047,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       parseRecencyEpochMs,
       pickPresentEpic,
       pickHighestNumberEpicId,
+      pickLatestActiveEpicId,
       pickRecentEpicId,
       pickLatestEpicId,
+      pickJumpToNowTarget,
       pickDefaultProgressMapEpic,
+      isCardActivelyExecutingByAgent,
+      collectLiveSwarmContext,
+      buildActiveEpicsProgressModel,
+      renderActiveEpicsProgressPanelHtml,
+      formatGanttAxisLabel,
+      handleServerVersionPayload,
+      renderUpstreamReleaseBanner,
+      isUpstreamUpdateOptIn,
+      setUpstreamUpdateOptIn,
+      checkUpstreamUpdates,
       resetRepoFocusState,
       parseRealTimestampMs,
       buildSubwayMapSvgString,

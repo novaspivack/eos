@@ -26,7 +26,9 @@ import shutil
 import socketserver
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,6 +38,7 @@ from typing import Any
 import yaml
 
 from _atomic import atomic_write_json, atomic_write_text
+from eos_version import EOS_VERSION
 import eos_board
 import eos_chat_store
 import eos_config
@@ -177,6 +180,32 @@ def _extract_host_port(host_header: str) -> int | None:
 
 ASSETS_DIR = Path(__file__).resolve().parent / "site_assets"
 I18N_DIR = ASSETS_DIR / "i18n"
+EOS_VERSION_PATH = Path(__file__).resolve().parent / "eos_version.py"
+APP_JS_PATH = ASSETS_DIR / "app.js"
+UPSTREAM_LATEST_RELEASE_URL = "https://api.github.com/repos/novaspivack/eos/releases/latest"
+UPSTREAM_UPDATE_CACHE_TTL_SECONDS = 86400
+_EOS_VERSION_RE = re.compile(r'EOS_VERSION\s*=\s*["\']([^"\']+)["\']')
+_HIST_ANY_TS_LINE_RE = re.compile(
+    r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:ET|EST|EDT|UTC|GMT|Z|[+-]\d{2}:?\d{2}))?)?)\s*(?:—|--|-|:)\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_HISTORY_EXEC_START_RE = re.compile(
+    r"(?:\bclaimed\b|\bre-?claimed\b|\bstarted\b|\bresumed\b|(?:→|->)\s*in_progress\b)",
+    re.IGNORECASE,
+)
+_HISTORY_EXEC_DONE_RE = re.compile(
+    r"(?:(?:→|->)\s*(?:done|moved|dropped)\b|\b(?:completed|verified|marked\s+done)\b)",
+    re.IGNORECASE,
+)
+_NONE_AGENT_TOKENS = frozenset({"", "none", "null", "unassigned", "~"})
+_HISTORY_AGENT_RES = (
+    re.compile(r";\s*agent\s+\S+\s+replaced\s+by\s+([A-Za-z0-9_@.-]+)", re.IGNORECASE),
+    re.compile(r";\s*agent\s+([A-Za-z0-9_@.-]+)\s+assigned\b", re.IGNORECASE),
+    re.compile(r";\s*cleared\s+agent\s+(?!\()([A-Za-z0-9_@.-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:claimed|completed|released|reclaimed)\s+by\s+([A-Za-z0-9_@.-]+)", re.IGNORECASE),
+    re.compile(r"\[rewound\s+by\s+([A-Za-z0-9_@.-]+)\]", re.IGNORECASE),
+    re.compile(r"\breleased\b[^()\n]*\(([A-Za-z0-9_@.-]+)\)", re.IGNORECASE),
+)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 CONTENT_SECURITY_POLICY = (
     "default-src 'self' 'unsafe-inline' data: blob:; "
@@ -185,6 +214,154 @@ CONTENT_SECURITY_POLICY = (
 )
 MAX_POST_BYTES = 256 * 1024
 GZIP_MIN_BYTES = 65536
+
+
+def _read_disk_eos_version(version_file: Path | None = None) -> str:
+    """Read ``EOS_VERSION`` directly from disk without module caching (<1ms, zero network)."""
+    target = version_file if version_file is not None else EOS_VERSION_PATH
+    try:
+        raw = target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return EOS_VERSION
+    m = _EOS_VERSION_RE.search(raw)
+    return m.group(1).strip() if m else EOS_VERSION
+
+
+def _compute_assets_sig(
+    version_file: Path | None = None,
+    app_js_file: Path | None = None,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Return fast ``(mtime_ns, size)`` signatures for ``eos_version.py`` and ``app.js``."""
+    v_path = version_file if version_file is not None else EOS_VERSION_PATH
+    a_path = app_js_file if app_js_file is not None else APP_JS_PATH
+    sigs: list[tuple[int, int]] = []
+    for p in (v_path, a_path):
+        try:
+            st = p.stat()
+            sigs.append((int(st.st_mtime_ns), int(st.st_size)))
+        except OSError:
+            sigs.append((0, 0))
+    return (sigs[0], sigs[1])
+
+
+def _compute_server_version_status(
+    boot_version: str,
+    boot_assets_sig: tuple[tuple[int, int], tuple[int, int]],
+    *,
+    version_file: Path | None = None,
+    app_js_file: Path | None = None,
+) -> dict[str, Any]:
+    """Compare live server boot version/assets against current files on disk (zero network)."""
+    disk_version = _read_disk_eos_version(version_file)
+    cur_sig = _compute_assets_sig(version_file, app_js_file)
+    return {
+        "boot_version": boot_version,
+        "disk_version": disk_version,
+        "server_restart_required": bool(disk_version and disk_version != boot_version),
+        "assets_changed": bool(cur_sig != boot_assets_sig),
+    }
+
+
+def _parse_semver_tuple(ver: str) -> tuple[int, ...]:
+    raw = str(ver or "").strip().lstrip("vV")
+    core = raw.split("-", 1)[0].split("+", 1)[0].strip()
+    if not core:
+        return ()
+    parts: list[int] = []
+    for seg in core.split("."):
+        m = re.match(r"^(\d+)", seg.strip())
+        if not m:
+            break
+        parts.append(int(m.group(1)))
+    return tuple(parts)
+
+
+def check_upstream_latest_release(
+    repo_root: Path | str,
+    *,
+    force: bool = False,
+    opener: Any = None,
+    now_ts: float | None = None,
+    current_version: str | None = None,
+) -> dict[str, Any]:
+    """Opt-in check against ``UPSTREAM_LATEST_RELEASE_URL`` with 24h local cache and offline fallback."""
+    resolved_root = Path(repo_root).expanduser().resolve()
+    cache_path = resolved_root / ".eos-local" / "update_check_cache.json"
+    now = time.time() if now_ts is None else float(now_ts)
+    cur_ver = str(current_version or _read_disk_eos_version() or EOS_VERSION).strip()
+
+    if not force and cache_path.is_file() and not cache_path.is_symlink():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(cached, dict)
+                and cached.get("ok") is True
+                and isinstance(cached.get("checked_at_epoch"), (int, float))
+                and (now - float(cached["checked_at_epoch"])) < UPSTREAM_UPDATE_CACHE_TTL_SECONDS
+            ):
+                latest_ver = str(cached.get("latest_version") or "").strip()
+                upd = bool(latest_ver and _parse_semver_tuple(latest_ver) > _parse_semver_tuple(cur_ver))
+                return {
+                    **cached,
+                    "current_version": cur_ver,
+                    "update_available": upd,
+                    "cached": True,
+                }
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass
+
+    req = urllib.request.Request(
+        UPSTREAM_LATEST_RELEASE_URL,
+        headers={
+            "User-Agent": f"EOS/{cur_ver}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    try:
+        open_fn = opener if opener is not None else urllib.request.urlopen
+        with open_fn(req, timeout=5) as resp:
+            raw_bytes = resp.read(512 * 1024)
+        payload = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid release response payload")
+        tag_name = str(payload.get("tag_name") or payload.get("name") or "").strip()
+        latest_ver = tag_name.lstrip("vV").strip()
+        raw_html_url = str(payload.get("html_url") or "").strip()
+        if raw_html_url.startswith("https://github.com/novaspivack/eos/releases"):
+            release_url = raw_html_url
+        elif tag_name:
+            release_url = f"https://github.com/novaspivack/eos/releases/tag/{urllib.parse.quote(tag_name)}"
+        else:
+            release_url = "https://github.com/novaspivack/eos/releases"
+        upd = bool(latest_ver and _parse_semver_tuple(latest_ver) > _parse_semver_tuple(cur_ver))
+        record = {
+            "ok": True,
+            "offline": False,
+            "current_version": cur_ver,
+            "latest_version": latest_ver,
+            "tag_name": tag_name,
+            "release_name": str(payload.get("name") or tag_name),
+            "published_at": str(payload.get("published_at") or ""),
+            "release_url": release_url,
+            "update_available": upd,
+            "checked_at_epoch": now,
+            "checked_at": datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(cache_path, record, indent=2, ensure_ascii=False, mode=0o600)
+        return {**record, "cached": False}
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
+        return {
+            "ok": False,
+            "offline": True,
+            "cached": False,
+            "current_version": cur_ver,
+            "latest_version": "",
+            "tag_name": "",
+            "release_url": "",
+            "update_available": False,
+            "error": str(exc)[:240],
+        }
 
 
 def is_allowed_loopback_host(host_header: str) -> bool:
@@ -471,6 +648,184 @@ def _attach_proof_readiness(
     return snapshot
 
 
+def _normalize_agent_handle(raw: Any) -> str:
+    """Normalize agent/owner handles and map ``none``/``null`` sentinels to empty string."""
+    val = str(raw or "").strip().strip(".,;:()[]")
+    if val.lower() in _NONE_AGENT_TOKENS:
+        return ""
+    return val
+
+
+def _extract_last_history_agent(body: str) -> str:
+    """Return the most recent non-empty agent handle recorded in ``## History``."""
+    hist_lines_fn = getattr(streams, "_extract_section_lines", None)
+    lines = hist_lines_fn(body, "History") if callable(hist_lines_fn) else []
+    last_agent = ""
+    for ln in lines:
+        hits: list[tuple[int, str]] = []
+        for rx in _HISTORY_AGENT_RES:
+            for m in rx.finditer(ln):
+                cand = _normalize_agent_handle(m.group(1))
+                if cand:
+                    hits.append((m.start(1), cand))
+        if hits:
+            hits.sort(key=lambda pair: pair[0])
+            last_agent = hits[-1][1]
+    return last_agent
+
+
+def _extract_card_history_ts(body: str) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    hist_lines_fn = getattr(streams, "_extract_section_lines", None)
+    lines = hist_lines_fn(body, "History") if callable(hist_lines_fn) else []
+    for ln in lines:
+        m = _HIST_ANY_TS_LINE_RE.match(ln)
+        if not m:
+            continue
+        ts_raw = m.group(1).strip()
+        note = m.group(2).strip()
+        ts_utc = streams.normalize_et_to_utc(ts_raw)
+        if ts_utc:
+            entries.append({"ts_raw": ts_raw, "ts_utc": ts_utc, "text": note})
+    return entries
+
+
+def _enrich_snapshot_execution_metadata(
+    snapshot: dict[str, Any],
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Attach accurate ``execution_started_at``, ``execution_finished_at``, and claim metadata."""
+    if epic_mod is None:
+        import epic as epic_mod
+
+    items = snapshot.get("items") if isinstance(snapshot.get("items"), list) else []
+    enriched_by_uid: dict[str, dict[str, Any]] = {}
+
+    for it in items:
+        if not isinstance(it, dict) or it.get("item_kind") != "card":
+            continue
+        uid = str(it.get("uid") or "").strip()
+        status = str(it.get("status") or "todo").strip().lower()
+        start_cands: list[str] = []
+        done_cands: list[str] = []
+
+        for k in ("started_at", "claimed_at"):
+            val = str(it.get(k) or "").strip()
+            if val:
+                norm_v = streams.normalize_et_to_utc(val) or val
+                start_cands.append(norm_v)
+
+        comp_val = str(it.get("completed_at") or "").strip()
+        if comp_val:
+            done_cands.append(streams.normalize_et_to_utc(comp_val) or comp_val)
+
+        claimed_session_id = str(it.get("claimed_session_id") or "").strip()
+        worktree_val = str(it.get("worktree") or "").strip()
+        completed_by_val = _normalize_agent_handle(it.get("completed_by"))
+        active_agent_val = _normalize_agent_handle(it.get("agent"))
+        claimed_by_val = _normalize_agent_handle(it.get("claimed_by"))
+        owner_val = _normalize_agent_handle(it.get("owner"))
+        history_agent = ""
+
+        p_str = str(it.get("path") or "").strip()
+        if p_str:
+            p_obj = Path(p_str)
+            if p_obj.is_file():
+                try:
+                    c_obj = epic_mod.parse_card(p_obj)
+                    if not claimed_session_id:
+                        claimed_session_id = str(c_obj.opt("claimed_session_id") or "").strip()
+                    if not worktree_val:
+                        worktree_val = str(c_obj.opt("worktree") or "").strip()
+                    if not completed_by_val:
+                        completed_by_val = _normalize_agent_handle(c_obj.opt("completed_by"))
+                    if not active_agent_val:
+                        active_agent_val = _normalize_agent_handle(c_obj.opt("agent"))
+                    if not owner_val:
+                        owner_val = _normalize_agent_handle(c_obj.opt("owner"))
+                    history_agent = _extract_last_history_agent(c_obj.body)
+                    for h in _extract_card_history_ts(c_obj.body):
+                        txt = h["text"]
+                        ts_u = h["ts_utc"]
+                        if _HISTORY_EXEC_START_RE.search(txt):
+                            start_cands.append(ts_u)
+                        if _HISTORY_EXEC_DONE_RE.search(txt):
+                            done_cands.append(ts_u)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        exec_started = min(start_cands) if start_cands else ""
+        if not exec_started:
+            exec_started = str(
+                it.get("declared_updated_at")
+                or it.get("updated_at")
+                or it.get("created_at")
+                or ""
+            ).strip()
+
+        exec_finished = ""
+        if status in ("done", "moved", "dropped"):
+            if done_cands:
+                exec_finished = max(done_cands)
+            else:
+                exec_finished = str(it.get("declared_updated_at") or it.get("updated_at") or "").strip()
+            if exec_started and exec_finished and exec_finished < exec_started:
+                exec_finished = exec_started
+
+        live_agent_cand = active_agent_val or (
+            claimed_by_val if (bool(it.get("claimed", False)) or status in ("in_progress", "claimed")) else ""
+        )
+        display_agent = live_agent_cand or completed_by_val or history_agent or owner_val or ""
+
+        it["execution_started_at"] = exec_started
+        it["execution_finished_at"] = exec_finished
+        it["claimed_session_id"] = claimed_session_id
+        it["display_agent"] = display_agent
+        if completed_by_val:
+            it["completed_by"] = completed_by_val
+        it["has_worktree"] = bool(worktree_val)
+        if worktree_val:
+            it["worktree"] = worktree_val
+
+        if uid:
+            enriched_by_uid[uid] = {
+                "execution_started_at": exec_started,
+                "execution_finished_at": exec_finished,
+                "claimed_session_id": claimed_session_id,
+                "display_agent": display_agent,
+                "completed_by": completed_by_val,
+                "owner": owner_val,
+                "has_worktree": bool(worktree_val),
+                "hold": bool(it.get("hold", False)),
+                "hold_reason": str(it.get("hold_reason") or ""),
+                "awaiting": str(it.get("awaiting") or ""),
+                "claimed": bool(it.get("claimed", False)),
+                "claimed_by": str(it.get("claimed_by") or ""),
+                "session_tool": str(it.get("session_tool") or ""),
+            }
+
+    for container_key in ("progress_map", "dag"):
+        container = snapshot.get(container_key)
+        nodes = container.get("nodes") if isinstance(container, dict) else None
+        if isinstance(nodes, list):
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                extra = enriched_by_uid.get(str(node.get("uid") or "").strip())
+                if extra:
+                    for ek, ev in extra.items():
+                        node.setdefault(ek, ev)
+                    node["execution_started_at"] = extra["execution_started_at"]
+                    node["execution_finished_at"] = extra["execution_finished_at"]
+                    node["display_agent"] = extra["display_agent"]
+                    if extra["completed_by"]:
+                        node["completed_by"] = extra["completed_by"]
+                    if extra["display_agent"]:
+                        node["actor"] = extra["display_agent"]
+
+    return snapshot
+
+
 def site_snapshot(
     repo_root: Path | str,
     *,
@@ -480,7 +835,7 @@ def site_snapshot(
     epic_mod: Any | None = None,
     lite: bool = True,
 ) -> dict[str, Any]:
-    """Collect a Dashboard snapshot enriched with sanitized ``proof_readiness``."""
+    """Collect a Dashboard snapshot enriched with sanitized ``proof_readiness`` and execution timestamps."""
     snapshot = streams.collect_repo_snapshot(
         repo_root,
         config_path=config_path,
@@ -489,7 +844,8 @@ def site_snapshot(
         epic_mod=epic_mod,
         lite=lite,
     )
-    return _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
+    snapshot = _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
+    return _enrich_snapshot_execution_metadata(snapshot, epic_mod=epic_mod)
 
 
 def render_site_html(
@@ -505,6 +861,7 @@ def render_site_html(
     api_base: str = "",
     untrusted_forced_readonly: bool = False,
     trust_warnings: list[str] | None = None,
+    eos_version: str | None = None,
 ) -> str:
     """Render the self-contained EOS Dashboard HTML document."""
     template = (ASSETS_DIR / "index.html").read_text(encoding="utf-8")
@@ -518,6 +875,7 @@ def render_site_html(
     eff_forced_ro = bool(untrusted_forced_readonly or meta.get("untrusted_forced_readonly", False))
     is_write = bool(writable and live_api_url and not eff_forced_ro)
     eff_repo_id = str(repo_id or meta.get("repo_id") or "")
+    eff_eos_version = str(eos_version or meta.get("eos_version") or EOS_VERSION)
     eff_trust_warnings = list(
         trust_warnings if trust_warnings is not None else (meta.get("trust_warnings") or [])
     )
@@ -528,6 +886,9 @@ def render_site_html(
         "writable": is_write,
         "csrf_token": csrf_token if is_live else None,
         "server_boot_id": server_boot_id if is_live else None,
+        "eos_version": eff_eos_version,
+        "state_api": f"{prefix}/state" if is_live else None,
+        "check_updates_api": f"{prefix}/check-updates" if is_write else None,
         "repo_id": eff_repo_id,
         "is_multi_repo": bool(is_multi_repo),
         "portfolio": list(portfolio or []),
@@ -2674,6 +3035,8 @@ def create_live_server(
 
     boot_secret = secrets.token_bytes(32)
     server_boot_id = secrets.token_hex(8)
+    boot_eos_version = _read_disk_eos_version()
+    boot_assets_sig = _compute_assets_sig()
     resolved_primary = Path(repo_root).expanduser().resolve()
 
     raw_repo_roots: list[Path] = []
@@ -3589,6 +3952,7 @@ def create_live_server(
                 api_base=api_base,
                 untrusted_forced_readonly=ctx.forced_readonly,
                 trust_warnings=ctx.trust_warnings,
+                eos_version=boot_eos_version,
             ).encode("utf-8")
             self._send(200, "text/html; charset=utf-8", doc, head_only=head_only)
 
@@ -3725,16 +4089,41 @@ def create_live_server(
                 return
             if route_path == "/api/snapshot.json":
                 snap_entry = ctx.get_snapshot_entry(force=force, lite=not full_mode)
+                svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
                 etag = snap_entry["etag"]
+                if svs["server_restart_required"] or svs["assets_changed"]:
+                    etag_suffix = hashlib.sha256(json.dumps(svs, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+                    etag = f'{etag[:-1]}-{etag_suffix}"'
                 if _etag_matches(self.headers.get("If-None-Match"), etag):
                     self._send_304(etag)
                     return
+                snap_payload = {
+                    **snap_entry["snapshot"],
+                    "eos_version": boot_eos_version,
+                    "server_version_status": svs,
+                }
+                live_bytes = json.dumps(snap_payload, ensure_ascii=False).encode("utf-8")
                 self._send(
                     200,
                     "application/json; charset=utf-8",
-                    snap_entry["json_bytes"],
+                    live_bytes,
                     head_only=head_only,
                     etag=etag,
+                )
+                return
+            if route_path == "/api/state":
+                snap = ctx.get_snapshot(force=force, lite=not full_mode)
+                svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "eos_version": boot_eos_version,
+                        "server_boot_id": server_boot_id,
+                        "server_version_status": svs,
+                        **snap,
+                    },
+                    head_only=head_only,
                 )
                 return
             if route_path == "/api/board":
@@ -4025,6 +4414,20 @@ def create_live_server(
                     head_only=head_only,
                 )
                 return
+            if route_path == "/api/check-updates":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "check for upstream updates")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                force_check = bool(body.get("force", False))
+                res = check_upstream_latest_release(ctx.repo_root, force=force_check)
+                self._send_json(200, res)
+                return
+
             if route_path == "/api/rules-check":
                 if eos_rules_lint is None:
                     self._send_json(503, {"error": "rules_lint_unavailable"}, head_only=head_only)
@@ -4326,6 +4729,7 @@ def create_live_server(
                 return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
+                svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
                 self._send_json(
                     200,
                     {
@@ -4338,6 +4742,8 @@ def create_live_server(
                         "trust_warnings": list(ctx.trust_warnings),
                         "repo_id": (snap.get("meta") or {}).get("repo_id") or ctx.repo_id,
                         "snapshot_hash": (snap.get("meta") or {}).get("snapshot_hash"),
+                        "eos_version": boot_eos_version,
+                        "server_version_status": svs,
                     },
                     head_only=head_only,
                 )
@@ -4374,6 +4780,20 @@ def create_live_server(
             else:
                 ctx = primary_ctx
                 route_path = parsed.path
+
+            if route_path == "/api/check-updates":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "check for upstream updates")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                force_check = bool(body.get("force", False))
+                res = check_upstream_latest_release(ctx.repo_root, force=force_check)
+                self._send_json(200, res)
+                return
 
             if route_path == "/api/rules-check":
                 if not self._check_csrf(ctx, endpoint_class="read_post"):

@@ -6285,8 +6285,180 @@ dialog.rewind-dialog {
 [dir="rtl"] .wt-health-summary,
 [dir="rtl"] .wt-health-body,
 [dir="rtl"] .attempt-card,
-[dir="rtl"] .finops-advisory-banner {
+[dir="rtl"] .finops-advisory-banner,
+[dir="rtl"] .epic-progress-card,
+[dir="rtl"] .epic-open-card-row,
+[dir="rtl"] .live-swarm-strip {
   text-align: right;
+}
+
+/* Dashboard Upgrade, Live Swarm & Active Epics Progress UX (v1.5.0) */
+.banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.server-upgrade-banner {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--bg-surface));
+}
+
+.upstream-release-banner {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 11%, var(--bg-surface));
+}
+
+.banner-cmd-code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  direction: ltr;
+  unicode-bidi: isolate;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pill-live-swarm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: color-mix(in srgb, var(--claimed) 15%, var(--bg-surface));
+  color: var(--claimed);
+  border: 1px solid color-mix(in srgb, var(--claimed) 48%, var(--border));
+  font-weight: 700;
+}
+
+.live-swarm-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--claimed) 45%, var(--border));
+  background: color-mix(in srgb, var(--claimed) 8%, var(--bg-surface));
+  font-size: 12.5px;
+}
+
+.live-swarm-strip-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.epic-progress-panel {
+  margin-bottom: 18px;
+}
+
+.epic-progress-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 12px;
+}
+
+.epic-progress-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.epic-progress-card.is-live-swarm {
+  border-color: color-mix(in srgb, var(--claimed) 55%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--claimed) 18%, transparent);
+}
+
+.epic-progress-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.epic-progress-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.epic-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.epic-open-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.epic-open-card-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.epic-open-card-row:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
+}
+
+.epic-open-card-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.epic-open-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.epic-open-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 560px) {
@@ -6302,6 +6474,12 @@ dialog.rewind-dialog {
   }
   .finops-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .epic-progress-grid {
+    grid-template-columns: 1fr;
+  }
+  .epic-open-card-row {
+    flex-wrap: wrap;
   }
 }
 
