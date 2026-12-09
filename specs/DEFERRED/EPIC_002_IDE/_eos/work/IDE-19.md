@@ -4,7 +4,8 @@ title: "Universal Coding-Agent Ecosystem Expansion (OpenCode, OpenHands, Cline/R
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_025_ECO/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -48,6 +49,7 @@ Expand EOS's zero-dependency plugin, MCP preset, container detection, and zero-n
 ## History
 
 - 2026-12-08 17:30 ET — created (deferred) during post-`v1.3.1` viral adoption & ecosystem expansion planning.
+- 2026-12-08 19:43 ET — status deferred → moved. Promoted into EPIC_025_ECO/S1-01 (EOS v1.4.0 Viral Growth Pack Wave 1, 100% AGPL-3.0; Wave 2 CLI presets deferred to thin examples/integrations/ recipes).
 
 ## Remaining
 

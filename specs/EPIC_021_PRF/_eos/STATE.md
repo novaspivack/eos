@@ -1,6 +1,6 @@
 # EOS Proof Packets & 1-Line `Verified by EOS` GitHub PR Check: live state
 
-Last checkpoint: **2026-12-08 18:27 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-08 19:43 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 
@@ -14,7 +14,7 @@ Last checkpoint: **2026-12-08 18:27 ET** (`_eos/` created). `epic.py checkpoint`
 
 <!-- A freeze, an approved architecture, or a spending line Project Owner ruled. A lane or a delegated ruling that contradicts one needs Project Owner's explicit yes. List each as `- **D-YYYYMMDD-NN**: what it freezes or approves.` Write "none yet" when there are none. `epic.py validate` warns when a decision marked `standing: true` is missing here. -->
 
-none yet
+- **D-20261208-01**: Ship full `EPIC_021_PRF` in EOS v1.4.0 (100% Free / AGPL-3.0) with pure `framework/eos_proof.py`, `DOC-13`, `eos_check_pr_proof`, 5-line reusable Action + safe `workflow_run` fork commenter, `PrProofGateMatrix.lean`, and 14-language RTL Dashboard PR Proof Readiness panel.
 
 ## Rulings made under delegation, for your review
 

@@ -1,6 +1,6 @@
 # 10-Second Onboarding (uvx/eos init Repo X-Ray) & Shareable eos replay Animated Build Movies: live state
 
-Last checkpoint: **2026-12-08 18:27 ET** (`_eos/` scaffolded). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-08 19:43 ET** (`_eos/` scaffolded). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 
@@ -14,7 +14,7 @@ Last checkpoint: **2026-12-08 18:27 ET** (`_eos/` scaffolded). `epic.py checkpoi
 
 <!-- A freeze, an approved architecture, or a spending line Project Owner ruled. A lane or a delegated ruling that contradicts one needs Project Owner's explicit yes. List each as `- **D-YYYYMMDD-NN**: what it freezes or approves.` Write "none yet" when there are none. `epic.py validate` warns when a decision marked `standing: true` is missing here. -->
 
-none yet
+- **D-20261208-01**: Ship scoped `EPIC_022_ONB` in EOS v1.4.0 (100% Free / AGPL-3.0): wheel-safe `framework/eos_clients.py` + `pyproject.toml` `_instructions`, `framework/eos_init.py` (default X-Ray = docs/IDEs/lint only, `--scan-todos` strictly opt-in, interactive Cross-Model opt-in), `DOC-14`, `framework/eos_replay.py` (zero-CDN SVG + HTML), `InitSafetyGateMatrix.lean` + `ReplayExportFilterMatrix.lean`, and 14-language RTL Dashboard Replay modal.
 
 ## Rulings made under delegation, for your review
 

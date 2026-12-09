@@ -42,17 +42,17 @@ Longest open chain (1 cards): S1-01 (todo)
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
-Longest open chain (3 cards): S1-01 (todo) → S2-01 (todo) → S2-02 (todo)
+Longest open chain (2 cards): S1-01 (todo) → S2-01 (deferred)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 5.
+Open cards on this gate: 2 of 2; open cards upstream of them: 4.
 
-Longest open chain (5 cards): S1-01 (todo) → S2-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (4 cards): S1-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S2-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+4 cards: S1-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -68,7 +68,7 @@ graph TD
     S1_03["S1-03 · Zero-Network Observability & CI Failure Intake (sentry, dat…"]:::todo
   end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::todo
+    S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::deferred
     S2_02["S2-02 · Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), General…"]:::todo
   end
   subgraph stage_S3 [S3]
@@ -80,8 +80,6 @@ graph TD
   S1_01 --> S2_02
   S1_02 --> S2_02
   S1_03 --> S2_02
-  S2_01 --> S2_02
-  S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02
 ```

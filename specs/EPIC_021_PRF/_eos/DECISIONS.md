@@ -20,3 +20,17 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+
+## D-20261208-01 — Ship Full EPIC_021_PRF in EOS v1.4.0 (100% AGPL-3.0) with Pure Core `framework/eos_proof.py`
+
+- **date/time (ET):** 2026-12-08 19:43
+- **by:** Project Owner
+- **decision:** Promote `IDE-15` and ship full `EPIC_021_PRF` in **EOS v1.4.0** (100% Free / AGPL-3.0): pure `framework/eos_proof.py` (`evaluate_pr_proof_gate()`, blast-radius `owns_paths` + `protected_paths`, receipt/`Git HEAD` drift, `DOC-13`), `epic.py gh check-pr --strict`, MCP `eos_check_pr_proof`, 5-line reusable GitHub Action / workflow + safe two-stage `workflow_run` fork-PR commenter, `PrProofGateMatrix.lean`, and 14-language RTL-safe Dashboard PR Proof Readiness panel. Protected-path creep fails by default; non-protected unowned edits warn unless `strict_scope: true`.
+- **verbatim:** "Scope & Project Owner Rulings (All 100% Free / AGPL-3.0) ... EPIC_021_PRF (full): Pure `framework/eos_proof.py` (`evaluate_pr_proof_gate()`, blast-radius `owns_paths` + `protected_paths`, receipt/`Git HEAD` drift, `DOC-13`), `epic.py gh check-pr --strict`, MCP `eos_check_pr_proof`, 5-line reusable GitHub Action / workflow + safe two-stage `workflow_run` fork-PR commenter, `PrProofGateMatrix.lean`, and Dashboard PR Proof Readiness panel (14 languages + RTL)."
+- **rationale:** Maximum viral developer adoption with zero SaaS tax, clean `framework/` vs. `modules/` separation, and zero `pull_request_target` RCE exposure.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner v1.4.0 Viral Growth Pack launch prompt (2026-12-08 19:28 ET).

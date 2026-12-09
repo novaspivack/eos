@@ -4,7 +4,8 @@ title: "Opt-In EOS Autopilot (eos dispatch Multi-Agent Factory) & Mechanical Cro
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_026_AUT/S1-01"
 owner: null
 depends_on: [IDE-15, IDE-18]
 decisions: []
@@ -45,6 +46,7 @@ Provide an **opt-in** composable execution dispatcher and a **mechanically enfor
 ## History
 
 - 2026-12-08 17:30 ET — created (deferred) during post-`v1.3.1` viral adoption & roadmap planning.
+- 2026-12-08 19:43 ET — status deferred → moved. Promoted Part A (Mechanical Cross-Model Writer != Auditor gate) into EPIC_026_AUT/S1-01 (EOS v1.4.0, 100% AGPL-3.0); Part B (modules/autopilot/) split cleanly into deferred IDE-20-B pending EPIC_024_WKT.
 
 ## Remaining
 

@@ -4,7 +4,8 @@ title: "EOS Proof Packets & 1-Line Verified-by-EOS GitHub PR Check (Blast-Radius
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_021_PRF/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -52,6 +53,7 @@ Upgrade EOS's existing informational `modules/github_bridge/` PR summary comment
 ## History
 
 - 2026-12-08 17:30 ET — created (deferred) during post-`v1.3.1` viral adoption & roadmap planning.
+- 2026-12-08 19:43 ET — status deferred → moved. Promoted into EPIC_021_PRF/S1-01 (EOS v1.4.0 Viral Growth Pack, 100% AGPL-3.0).
 
 ## Remaining
 

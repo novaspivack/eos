@@ -20,3 +20,17 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+
+## D-20261208-01 — Ship Scoped EPIC_022_ONB in EOS v1.4.0 (100% AGPL-3.0, Safe X-Ray Defaults & Wheel-Safe Bundling)
+
+- **date/time (ET):** 2026-12-08 19:43
+- **by:** Project Owner
+- **decision:** Promote `IDE-16` and ship `EPIC_022_ONB` in **EOS v1.4.0** (100% Free / AGPL-3.0) with shared wheel-safe `framework/eos_clients.py` + `pyproject.toml` bundling `"instructions" = "eos_pkg/_instructions"`, `framework/eos_init.py` (`uvx epic-operating-system init`, reversible `<!-- eos:start -->` markers, default X-Ray = docs/IDEs/lint only with `--scan-todos` strictly opt-in, interactive opt-in prompt for Cross-Model `Writer != Auditor`), `DOC-14`, `framework/eos_replay.py` (crisp SVG summary card + single-file zero-CDN step-through HTML replay, strict CSP, zero `innerHTML`), `InitSafetyGateMatrix.lean` + `ReplayExportFilterMatrix.lean`, and 14-language RTL-safe Dashboard Replay modal (`GET /api/replay/download` read-only + `POST /api/replay/export` `ctx.writable`).
+- **verbatim:** "Shared wheel-safe `framework/eos_clients.py` + `pyproject.toml` bundling `\"instructions\" = \"eos_pkg/_instructions\"`, `framework/eos_init.py` (`uvx epic-operating-system init`, reversible `<!-- eos:start -->` markers, default X-Ray = docs/IDEs/lint only with `--scan-todos` strictly opt-in, interactive opt-in prompt for Cross-Model `Writer != Auditor`), `DOC-14`, `framework/eos_replay.py` (crisp SVG summary card + single-file zero-CDN step-through HTML replay, strict CSP, zero `innerHTML`), `InitSafetyGateMatrix.lean` + `ReplayExportFilterMatrix.lean`, and Dashboard Replay modal (`GET /api/replay/download` read-only + `POST /api/replay/export` `ctx.writable`, 14 languages + RTL)."
+- **rationale:** Fast, zero-surprise 10-second onboarding with wheel-safe packaging and fail-closed zero-PII/XSS replay exports.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner v1.4.0 Viral Growth Pack launch prompt (2026-12-08 19:28 ET).

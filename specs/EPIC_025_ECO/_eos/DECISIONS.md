@@ -20,3 +20,17 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+
+## D-20261208-01 — Ship EPIC_025_ECO Wave 1 + Live `eos://overview` Privacy Fix in v1.4.0 (100% AGPL-3.0); Defer Wave 2 to Recipes Only
+
+- **date/time (ET):** 2026-12-08 19:43
+- **by:** Project Owner
+- **decision:** Promote `IDE-19` and ship `EPIC_025_ECO` Wave 1 in **EOS v1.4.0** (100% Free / AGPL-3.0): fix live `eos://overview` privacy leak in `framework/eos_mcp.py` (`exclude_private=False` & host `repo_root`), add privacy-filtered `eos://decisions`, `eos://proof-packets`, `eos://active-scope` + `McpResourcePrivacyMatrix.lean`, ship Wave 1 targets (`OpenCode`, `Cline`, `Roo`, `OpenHands` cloud hint) + zero-network Sentry/Datadog/CI log -> quarantined `BUG-*` card intake (`modules/trackers/observability.py`). Defer Wave 2 (`Factory`, `Jules`, `Amp`, `Goose`, `Zed`, card `S2-01`) to thin `examples/integrations/` recipes only (no full CLI config printers/parsers). Also encode the Sentinel-Chained Program Orchestrator rule (live board directive `MSG-20261209-003029-194b49`) into rules/skills/handbooks/Assistant Knowledge during the v1.4.0 docs pass.
+- **verbatim:** "Priority bugfix: Fix live `eos://overview` privacy leak in `framework/eos_mcp.py:2864` (`exclude_private=False` & host `repo_root` at `:704`) + add privacy-filtered `eos://decisions`, `eos://proof-packets`, `eos://active-scope` + `McpResourcePrivacyMatrix.lean`. Ship Wave 1 targets (`OpenCode`, `Cline`, `Roo`, `OpenHands` cloud hint) + zero-network Sentry/Datadog/CI log -> quarantined `BUG-*` card intake (`modules/trackers/observability.py`). Defer Wave 2 (`Factory`, `Jules`, `Amp`, `Goose`, `Zed`) to thin `examples/integrations/` recipes only (do not build full CLI config printers/parsers for them)."
+- **rationale:** Closes a live privacy leak immediately and delivers high-momentum OSS agent adapters + CI/Sentry bug intake cleanly without long-tail CLI maintenance bloat.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner v1.4.0 Viral Growth Pack launch prompt (2026-12-08 19:28 ET) & `MSG-20261209-003029-194b49`.

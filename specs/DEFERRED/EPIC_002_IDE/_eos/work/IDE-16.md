@@ -4,7 +4,8 @@ title: "10-Second Onboarding (uvx/eos init Repo X-Ray) & Shareable eos replay An
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_022_ONB/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -49,6 +50,7 @@ Pair **10-second zero-friction repository onboarding** with **shareable visual b
 ## History
 
 - 2026-12-08 17:30 ET — created (deferred) during post-`v1.3.1` viral adoption & roadmap planning.
+- 2026-12-08 19:43 ET — status deferred → moved. Promoted into EPIC_022_ONB/S1-01 (EOS v1.4.0 Viral Growth Pack, 100% AGPL-3.0).
 
 ## Remaining
 

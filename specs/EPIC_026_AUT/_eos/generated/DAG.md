@@ -4,12 +4,6 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane autopilot-module
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — Part B: Opt-In modules/autopilot/ Dispatcher, Declarative Runners, Process-Group Watchdog & Rewind Hook · gate G1
-
 ### Lane cross-model-gate
 
 #### Stream (no stream)
@@ -30,23 +24,23 @@ _None._
 
 Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-01 (todo) → S1-03 (todo)
+Longest open chain (2 cards): S1-01 (todo) → S1-03 (deferred)
 
 ### G2
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
-Longest open chain (3 cards): S1-01 (todo) → S1-03 (todo) → S2-02 (todo)
+Longest open chain (3 cards): S1-01 (todo) → S1-03 (deferred) → S2-02 (deferred)
 
 ### G3
 
 Open cards on this gate: 2 of 2; open cards upstream of them: 5.
 
-Longest open chain (5 cards): S1-01 (todo) → S1-03 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (5 cards): S1-01 (todo) → S1-03 (deferred) → S2-02 (deferred) → S3-01 (deferred) → S3-02 (deferred)
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S1-03 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+5 cards: S1-01 (todo) → S1-03 (deferred) → S2-02 (deferred) → S3-01 (deferred) → S3-02 (deferred)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -58,21 +52,20 @@ graph TD
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
     S1_01["S1-01 · Part A: Core Cross-Model Writer != Auditor Gate, Model-Fami…"]:::todo
-    S1_02["S1-02 · Part B: Opt-In modules/autopilot/ Dispatcher, Declarative R…"]:::todo
-    S1_03["S1-03 · Register Opt-In autopilot Module in KNOWN_MODULES, Installe…"]:::todo
+    S1_02["S1-02 · Part B: Opt-In modules/autopilot/ Dispatcher, Declarative R…"]:::deferred
+    S1_03["S1-03 · Register Opt-In autopilot Module in KNOWN_MODULES, Installe…"]:::deferred
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Formal Lean 4 Proofs (CrossModelAuditGateMatrix & Autopilot…"]:::todo
-    S2_02["S2-02 · Dashboard Cross-Model Audit Badge & Autopilot Panel (14-Lan…"]:::todo
+    S2_02["S2-02 · Dashboard Cross-Model Audit Badge & Autopilot Panel (14-Lan…"]:::deferred
   end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · Canonical Docs, Rules, Assistant Knowledge, Autopilot Handb…"]:::todo
-    S3_02["S3-02 · 8-Language docs/i18n/ Sync, Live Chrome @2x Visual QA, Cold…"]:::todo
+    S3_01["S3-01 · Canonical Docs, Rules, Assistant Knowledge, Autopilot Handb…"]:::deferred
+    S3_02["S3-02 · 8-Language docs/i18n/ Sync, Live Chrome @2x Visual QA, Cold…"]:::deferred
   end
   S1_01 --> S1_03
   S1_02 --> S1_03
   S1_01 --> S2_01
-  S1_02 --> S2_01
   S1_03 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01

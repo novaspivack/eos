@@ -20,3 +20,17 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+
+## D-20261208-01 — Ship Part A Core Cross-Model Gate in v1.4.0 (100% AGPL-3.0, Default OFF, Configurable Pairings); Defer Part B Autopilot
+
+- **date/time (ET):** 2026-12-08 19:43
+- **by:** Project Owner
+- **decision:** Ship `EPIC_026_AUT` Part A (`S1-01` + `CrossModelAuditGateMatrix.lean`) in **EOS v1.4.0** (100% Free / AGPL-3.0). Keep `skeptic.require_different_model_family: false` by default so single-provider developers have zero first-run friction, with 1-line opt-in `true`, user-configurable `allowed_writer_models`, `allowed_auditor_models`, and `recommended_auditor_model` / recommended pairings (e.g., Gemini <-> Claude / OpenAI <-> Claude), and optional non-blocking `Same-Model Self-Audit` notice in Proof Packets. Keep Part B (`modules/autopilot/`, `S1-02`..`S3-02`, split to `IDE-20-B`) deferred cleanly until after `EPIC_024_WKT`.
+- **verbatim:** "Default OFF (`skeptic.require_different_model_family: false`) so single-provider devs have zero first-run friction, with user-configurable `allowed_writer_models`, `allowed_auditor_models`, and `recommended_auditor_model` / recommended pairings (e.g., Gemini <-> Claude / OpenAI <-> Claude), optional non-blocking `Same-Model Self-Audit` notice in Proof Packets, and 1-line opt-in `true`. Defer Part B (`modules/autopilot/`)."
+- **rationale:** Unlocks immediate cross-model verification and PR Proof Packet sign-off without breaking solo/single-provider users or introducing parallel worktree risk before `EPIC_024_WKT`.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Project Owner v1.4.0 Viral Growth Pack launch prompt (2026-12-08 19:28 ET).
