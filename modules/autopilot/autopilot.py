@@ -22,6 +22,7 @@ import concurrent.futures
 import json
 import math
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -93,32 +94,18 @@ def _is_module_enabled(
     *,
     repo_config: dict[str, Any] | None = None,
     override: bool | None = None,
+    master_policy: dict[str, Any] | None = None,
 ) -> bool:
     if override is not None:
         return bool(override)
     cfg = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=repo_root)
     if not isinstance(cfg, dict):
         return False
-
-    ap_cfg = cfg.get("autopilot")
-    if isinstance(ap_cfg, dict) and ap_cfg.get("enabled") is False:
+    try:
+        ap_cfg = eos_config.load_autopilot_config(cfg, master_policy=master_policy)
+        return bool(ap_cfg.get("enabled", False))
+    except eos_config.EosConfigError:
         return False
-
-    raw_mods = cfg.get("modules")
-    in_modules = False
-    if isinstance(raw_mods, (list, tuple)):
-        in_modules = MODULE_NAME in [str(x).strip() for x in raw_mods]
-    elif isinstance(raw_mods, dict):
-        if isinstance(raw_mods.get("enabled"), (list, tuple)):
-            in_modules = MODULE_NAME in [str(x).strip() for x in raw_mods["enabled"]]
-        else:
-            in_modules = bool(raw_mods.get(MODULE_NAME))
-
-    if in_modules:
-        return True
-    if isinstance(ap_cfg, dict) and ap_cfg.get("enabled") is True:
-        return True
-    return False
 
 
 def is_kill_switch_active(repo_root: Path | str) -> bool:
@@ -486,9 +473,11 @@ def _execute_claimed_card_worker(
     poll_halt_fn: Callable[[], Any] | None,
     base_env: Mapping[str, str] | None,
     exclude_private: bool,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     card_uid = f"{ep.name}/{card.id}"
     owns_paths = card.lst("owns_paths")
+    worker_session_id = session_id or f"autopilot-{os.getpid()}-{ep.name}-{card.id}-e{claim_epoch}-{secrets.token_hex(3)}"
 
     startup_ctx = ctx_mw.build_context(
         active_card={
@@ -549,6 +538,7 @@ def _execute_claimed_card_worker(
             card.id,
             status="todo",
             agent=agent_name,
+            session_id=worker_session_id,
             force=True,
             expected_claim_epoch=claim_epoch,
             note=f"Autopilot before_tool denied ({before_dec.reason}); rewound",
@@ -611,6 +601,7 @@ def _execute_claimed_card_worker(
             status="active",
             role="worker",
             tool=runner_spec.name,
+            session_id=worker_session_id,
             epic=ep.name,
             card=card.id,
             owns_paths=owns_paths,
@@ -647,6 +638,7 @@ def _execute_claimed_card_worker(
                     status="released",
                     role="worker",
                     tool=runner_spec.name,
+                    session_id=worker_session_id,
                     epic=ep.name,
                     card=card.id,
                     worktree=str(worktree_path),
@@ -749,6 +741,7 @@ def _execute_claimed_card_worker(
         card.id,
         status="todo",
         agent=agent_name,
+        session_id=worker_session_id,
         force=True,
         expected_claim_epoch=claim_epoch,
         note=f"Autopilot failed/halted ({fail_reason}); archived & rewound",
@@ -811,7 +804,12 @@ def dispatch_epic(
     eff_rc = repo_config if repo_config is not None else eos_config.load_repo_config(repo_root=primary_root)
     eff_mp = eos_autopilot_kernel._effective_master_policy_dict(master_policy=master_policy)
 
-    mod_enabled = _is_module_enabled(primary_root, repo_config=eff_rc, override=module_enabled)
+    mod_enabled = _is_module_enabled(
+        primary_root,
+        repo_config=eff_rc,
+        override=module_enabled,
+        master_policy=eff_mp,
+    )
     profile = eos_autopilot_kernel.load_capability_profile(
         profile_name,
         repo_root=primary_root,
@@ -843,12 +841,19 @@ def dispatch_epic(
     worktree_isolated = bool(use_worktree and has_git) if requires_isolation else bool(use_worktree)
 
     active_managed = 0
+    used_agent_names: set[str] = set()
     try:
         for rec in eos_board.list_presence(primary_root, include_inactive=False):
-            if isinstance(rec, dict) and bool(rec.get("managed_by_autopilot", False)):
+            if not isinstance(rec, dict):
+                continue
+            ag_name = str(rec.get("agent") or "").strip()
+            if ag_name:
+                used_agent_names.add(ag_name)
+            if bool(rec.get("managed_by_autopilot", False)):
                 active_managed += 1
     except Exception:  # noqa: BLE001
         active_managed = 0
+        used_agent_names = set()
     available_slots = max(0, clamped_workers - active_managed)
     within_cap = active_managed < clamped_workers
 
@@ -978,8 +983,17 @@ def dispatch_epic(
         return base_summary
 
     # Sequential claim & worktree spawn to eliminate epic_lock contention and cross-lock risk.
+    try:
+        for rec in eos_board.list_presence(primary_root, include_inactive=False):
+            if isinstance(rec, dict):
+                ag_name = str(rec.get("agent") or "").strip()
+                if ag_name:
+                    used_agent_names.add(ag_name)
+    except Exception:  # noqa: BLE001
+        pass
+
     claimed_jobs: list[dict[str, Any]] = []
-    for idx, (ep, card, is_priv) in enumerate(candidates[:available_slots]):
+    for ep, card, is_priv in candidates[:available_slots]:
         card_ok, c_reason = eos_autopilot_kernel.check_capability(
             profile,
             required_cap,
@@ -989,11 +1003,18 @@ def dispatch_epic(
         )
         if not card_ok:
             continue
-        worker_agent = f"{agent_prefix}-{idx + 1}"
+        slot = 1
+        while f"{agent_prefix}-{slot}" in used_agent_names:
+            slot += 1
+        worker_agent = f"{agent_prefix}-{slot}"
+        used_agent_names.add(worker_agent)
+        next_epoch = epic_mod.card_claim_epoch(card) + 1
+        worker_session_id = f"autopilot-{os.getpid()}-{ep.name}-{card.id}-e{next_epoch}-{secrets.token_hex(3)}"
         epic_mod.claim_card(
             ep,
             card.id,
             agent=worker_agent,
+            session_id=worker_session_id,
             note=f"Autopilot dispatch ({profile.name}/{runner_spec.name})",
             worktree="auto" if has_git else None,
             owns_paths=card.lst("owns_paths") or None,
@@ -1015,6 +1036,7 @@ def dispatch_epic(
                 "branch_name": claimed_card.opt("branch"),
                 "is_private": is_priv,
                 "agent_name": worker_agent,
+                "session_id": worker_session_id,
             }
         )
 
@@ -1046,6 +1068,7 @@ def dispatch_epic(
                 poll_halt_fn=poll_halt_fn,
                 base_env=base_env,
                 exclude_private=exclude_private,
+                session_id=job["session_id"],
             )
         )
     elif len(claimed_jobs) > 1:
@@ -1076,6 +1099,7 @@ def dispatch_epic(
                     poll_halt_fn=poll_halt_fn,
                     base_env=base_env,
                     exclude_private=exclude_private,
+                    session_id=job["session_id"],
                 )
                 for job in claimed_jobs
             ]
@@ -1139,7 +1163,10 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
         }
     ledger = eos_autopilot_kernel.ResultsLedger(root)
     summary = ledger.summarize(exclude_private=True, limit=10)
-    budget = evaluate_budget_state(root, repo_config=rc, is_new_launch=False, kill_switch_active=ks_active)
+    try:
+        budget = evaluate_budget_state(root, repo_config=rc, is_new_launch=False, kill_switch_active=ks_active)
+    except eos_autopilot_kernel.AutopilotPolicyError:
+        budget = eos_device.get_current_budget_band(root, repo_config=rc, is_new_launch=False)
     return {
         "enabled": _is_module_enabled(root, repo_config=rc),
         "exclude_private": False,

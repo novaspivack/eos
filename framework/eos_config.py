@@ -2159,14 +2159,11 @@ def load_autopilot_config(
     else:
         enabled = False
 
-    # Master policy monotonic enabled clamp (can only disable)
-    mp_enabled = (
-        _coerce_opt_bool(mp_ap.get("enabled"))
-        if "enabled" in mp_ap and mp_ap.get("enabled") is not None
-        else (_coerce_opt_bool(mp.get("enabled")) if "enabled" in mp and mp.get("enabled") is not None else None)
-    )
-    if mp_enabled is False:
-        enabled = False
+    # Master policy monotonic enabled clamp (can only disable; neither nested nor top-level shadows)
+    for mp_src in (mp_ap, mp):
+        if "enabled" in mp_src and mp_src.get("enabled") is not None:
+            if _coerce_opt_bool(mp_src.get("enabled")) is False:
+                enabled = False
 
     profile = DEFAULT_AUTOPILOT_PROFILE
     raw_prof = ap.get("profile")
@@ -2207,19 +2204,12 @@ def load_autopilot_config(
                 cap_candidates.append(cand)
     daily_cap_usd = min(cap_candidates) if cap_candidates else None
 
-    deny_caps = set(
-        _normalize_str_list(
-            ap.get("deny") or ap.get("deny_capabilities") or ap.get("denied_capabilities"),
-            lowercase=True,
-        )
-    )
-    for mp_src in (mp_ap, mp):
-        deny_caps.update(
-            _normalize_str_list(
-                mp_src.get("deny") or mp_src.get("deny_capabilities") or mp_src.get("denied_capabilities"),
-                lowercase=True,
-            )
-        )
+    _DENY_KEYS = ("deny", "denied_capabilities", "deny_capabilities")
+    deny_caps: set[str] = set()
+    for src in (ap, mp_ap, mp):
+        for _k in _DENY_KEYS:
+            if _k in src and src[_k] is not None:
+                deny_caps.update(_normalize_str_list(src[_k], lowercase=True))
 
     _ALLOW_KEYS = ("allow", "allow_capabilities", "allowed_capabilities")
     ap_has_allow = False

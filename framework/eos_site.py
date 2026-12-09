@@ -2088,7 +2088,12 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
     }
     if eos_dev_mod is not None:
         try:
-            raw_budget = eos_dev_mod.get_current_budget_band(repo_root)
+            site_repo_cfg = (
+                eos_config.load_repo_config(path=ctx.config_path, repo_root=repo_root)
+                if getattr(ctx, "config_path", None) is not None
+                else None
+            )
+            raw_budget = eos_dev_mod.get_current_budget_band(repo_root, repo_config=site_repo_cfg)
             ratio_val = float(raw_budget.get("ratio") or 0.0)
             budget = {
                 **raw_budget,

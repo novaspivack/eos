@@ -1002,8 +1002,10 @@ def _extract_master_autopilot_section(master_policy: dict[str, Any] | None) -> d
     for top_key in (
         "enabled",
         "max_workers",
+        "allow",
         "allow_capabilities",
         "allowed_capabilities",
+        "deny",
         "deny_capabilities",
         "denied_capabilities",
         "require_worktree_isolation",
@@ -1014,6 +1016,48 @@ def _extract_master_autopilot_section(master_policy: dict[str, Any] | None) -> d
         if top_key in master_policy and top_key not in out:
             out[top_key] = master_policy[top_key]
     return out
+
+
+_POLICY_DENY_KEYS: tuple[str, ...] = ("deny", "denied_capabilities", "deny_capabilities")
+_POLICY_ALLOW_KEYS: tuple[str, ...] = ("allow", "allowed_capabilities", "allow_capabilities")
+
+
+def _master_policy_sources(master_policy: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Return both nested ``master_policy['autopilot']`` and top-level ``master_policy`` mappings."""
+    if not isinstance(master_policy, dict) or not master_policy:
+        return []
+    sources: list[dict[str, Any]] = []
+    nested = master_policy.get("autopilot")
+    if isinstance(nested, dict):
+        sources.append(nested)
+    sources.append(master_policy)
+    return sources
+
+
+def _collect_cap_policy_constraints(
+    sources: Sequence[Mapping[str, Any]],
+    *,
+    field_prefix: str,
+) -> tuple[frozenset[str], bool, frozenset[str]]:
+    """Union all non-None deny keys and intersect all non-None allow keys across ``sources``."""
+    deny_union: set[str] = set()
+    has_allow = False
+    allow_intersection: set[str] = set()
+
+    for src in sources:
+        for dk in _POLICY_DENY_KEYS:
+            if dk in src and src[dk] is not None:
+                deny_union |= _normalize_cap_set(src[dk], field_name=f"{field_prefix}.{dk}")
+        for ak in _POLICY_ALLOW_KEYS:
+            if ak in src and src[ak] is not None:
+                cur_allow = _normalize_cap_set(src[ak], field_name=f"{field_prefix}.{ak}")
+                if not has_allow:
+                    allow_intersection = set(cur_allow)
+                    has_allow = True
+                else:
+                    allow_intersection &= cur_allow
+
+    return frozenset(deny_union), has_allow, frozenset(allow_intersection)
 
 
 def _effective_master_policy_dict(
@@ -1102,14 +1146,21 @@ def clamp_capability_profile(
             if repo_ap.get("enabled") is False:
                 enabled = False
                 notes.append("repo_config_autopilot_disabled")
-            repo_deny = _normalize_cap_set(
-                repo_ap.get("deny") or repo_ap.get("denied_capabilities"),
-                field_name="repo_config.autopilot.deny",
+            repo_deny, has_repo_allow, repo_allow = _collect_cap_policy_constraints(
+                [repo_ap],
+                field_prefix="repo_config.autopilot",
             )
             if repo_deny:
                 deny |= repo_deny
                 allow -= repo_deny
                 notes.append(f"repo_config_denied:{','.join(sorted(repo_deny))}")
+            if has_repo_allow:
+                dropped_repo = sorted(allow - repo_allow)
+                if dropped_repo:
+                    notes.append(f"repo_config_allowlist_clamped:{','.join(dropped_repo)}")
+                if not repo_allow:
+                    notes.append("repo_config_allowlist_empty")
+                allow &= repo_allow
             if "max_workers" in repo_ap and repo_ap["max_workers"] is not None:
                 try:
                     rw = int(repo_ap["max_workers"])
@@ -1126,61 +1177,41 @@ def clamp_capability_profile(
                 notes.append("repo_config_disabled_spi_plugins")
 
     # 4. Master policy ceiling (highest precedence, strictly monotonic tightening).
-    mp_ap = _extract_master_autopilot_section(master_policy)
-    if mp_ap:
-        if mp_ap.get("enabled") is False:
+    mp_sources = _master_policy_sources(master_policy)
+    if mp_sources:
+        if any(src.get("enabled") is False for src in mp_sources):
             enabled = False
             notes.append("master_policy_disabled_autopilot")
-        mp_deny_raw = next(
-            (
-                mp_ap[k]
-                for k in ("deny", "denied_capabilities", "deny_capabilities")
-                if k in mp_ap and mp_ap[k] is not None
-            ),
-            None,
-        )
-        mp_deny = _normalize_cap_set(
-            mp_deny_raw,
-            field_name="master_policy.deny",
+        mp_deny, has_mp_allow, mp_allow = _collect_cap_policy_constraints(
+            mp_sources,
+            field_prefix="master_policy",
         )
         if mp_deny:
             deny |= mp_deny
             allow -= mp_deny
             notes.append(f"master_policy_denied:{','.join(sorted(mp_deny))}")
-        has_mp_allow = any(
-            k in mp_ap and mp_ap.get(k) is not None
-            for k in ("allow", "allowed_capabilities", "allow_capabilities")
-        )
         if has_mp_allow:
-            mp_allow_raw = next(
-                mp_ap[k]
-                for k in ("allow", "allowed_capabilities", "allow_capabilities")
-                if k in mp_ap and mp_ap[k] is not None
-            )
-            mp_allow = _normalize_cap_set(
-                mp_allow_raw,
-                field_name="master_policy.allow",
-            )
             dropped = sorted(allow - mp_allow)
             if dropped:
                 notes.append(f"master_policy_allowlist_clamped:{','.join(dropped)}")
             if not mp_allow:
                 notes.append("master_policy_allowlist_empty")
             allow &= mp_allow
-        if "max_workers" in mp_ap and mp_ap["max_workers"] is not None:
-            try:
-                mw = int(mp_ap["max_workers"])
-                if mw >= 1 and mw < max_workers:
-                    max_workers = mw
-                    notes.append(f"master_policy_clamped_max_workers:{mw}")
-            except (TypeError, ValueError):
-                pass
-        if mp_ap.get("require_worktree_isolation") is True and not require_wt:
-            require_wt = True
-            notes.append("master_policy_required_worktree_isolation")
-        if mp_ap.get("allow_spi_plugins") is False and allow_spi:
-            allow_spi = False
-            notes.append("master_policy_disabled_spi_plugins")
+        for mp_src in mp_sources:
+            if "max_workers" in mp_src and mp_src["max_workers"] is not None:
+                try:
+                    mw = int(mp_src["max_workers"])
+                    if mw >= 1 and mw < max_workers:
+                        max_workers = mw
+                        notes.append(f"master_policy_clamped_max_workers:{mw}")
+                except (TypeError, ValueError):
+                    pass
+            if mp_src.get("require_worktree_isolation") is True and not require_wt:
+                require_wt = True
+                notes.append("master_policy_required_worktree_isolation")
+            if mp_src.get("allow_spi_plugins") is False and allow_spi:
+                allow_spi = False
+                notes.append("master_policy_disabled_spi_plugins")
 
     # Enforce worktree isolation as mandatory default unless explicitly valid & safe.
     return CapabilityProfile(
@@ -1395,40 +1426,18 @@ def check_capability(
     )
 
     mp_allows = True
-    mp_ap = _extract_master_policy_safe(master_policy)
-    if mp_ap:
-        if mp_ap.get("enabled") is False:
+    mp_sources = _master_policy_sources(master_policy)
+    if mp_sources:
+        if any(src.get("enabled") is False for src in mp_sources):
             mp_allows = False
-        mp_deny_raw = next(
-            (
-                mp_ap[k]
-                for k in ("deny", "denied_capabilities", "deny_capabilities")
-                if k in mp_ap and mp_ap[k] is not None
-            ),
-            None,
-        )
-        mp_deny = _normalize_cap_set(
-            mp_deny_raw,
-            field_name="master_policy.deny",
+        mp_deny, has_mp_allow, mp_allow = _collect_cap_policy_constraints(
+            mp_sources,
+            field_prefix="master_policy",
         )
         if cap in mp_deny:
             mp_allows = False
-        has_mp_allow = any(
-            k in mp_ap and mp_ap.get(k) is not None
-            for k in ("allow", "allowed_capabilities", "allow_capabilities")
-        )
-        if has_mp_allow:
-            mp_allow_raw = next(
-                mp_ap[k]
-                for k in ("allow", "allowed_capabilities", "allow_capabilities")
-                if k in mp_ap and mp_ap[k] is not None
-            )
-            mp_allow = _normalize_cap_set(
-                mp_allow_raw,
-                field_name="master_policy.allow",
-            )
-            if cap not in mp_allow:
-                mp_allows = False
+        if has_mp_allow and cap not in mp_allow:
+            mp_allows = False
 
     in_denylist = cap in profile.deny
     in_allowlist = cap in profile.allow
@@ -2091,21 +2100,13 @@ class MiddlewareDecision:
 
 
 def _validate_spi_command(raw_cmd: Any, *, name: str) -> tuple[str, ...]:
-    if not isinstance(raw_cmd, (list, tuple)) or not raw_cmd:
-        raise AutopilotSpiError(f"SPI plugin {name!r} command must be a non-empty list of strings")
-    parts: list[str] = []
-    for item in raw_cmd:
-        if not isinstance(item, str):
-            raise AutopilotSpiError(f"SPI plugin {name!r} command entries must be strings")
-        if "\x00" in item or _has_control_chars(item):
-            raise AutopilotSpiError(f"SPI plugin {name!r} command contains unsafe control chars")
-        if not item:
-            raise AutopilotSpiError(f"SPI plugin {name!r} command contains empty argument")
-        parts.append(item)
+    ok, parts, err = validate_command_argv_safety(raw_cmd)
+    if not ok:
+        raise AutopilotSpiError(f"SPI plugin {name!r} command rejected: {err}")
     joined = " ".join(parts).lower()
     if "git push" in joined or any(tok in parts for tok in _FORBIDDEN_SPI_ARGV_TOKENS):
         raise AutopilotSpiError(f"SPI plugin {name!r} command contains forbidden token")
-    return tuple(parts)
+    return parts
 
 
 def build_spi_plugin_env(
@@ -2341,6 +2342,18 @@ def invoke_spi_plugin(
             phase="spi_plugin",
             payload=dict(payload),
         )
+    try:
+        validated_cmd = _validate_spi_command(plugin.command, name=plugin.name)
+    except AutopilotSpiError as exc:
+        return MiddlewareDecision(
+            allow=False,
+            halt=True,
+            action="deny",
+            reason=f"spi_unsafe_command:{scrub_secrets(str(exc))}",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
 
     req_obj = {
         "jsonrpc": "2.0",
@@ -2373,7 +2386,7 @@ def invoke_spi_plugin(
 
     try:
         proc = subprocess.Popen(
-            list(plugin.command),
+            list(validated_cmd),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

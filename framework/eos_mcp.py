@@ -5215,7 +5215,7 @@ def _tool_autopilot_status(server: "EosMcpServer", args: dict[str, Any]) -> dict
             except eos_autopilot_kernel.AutopilotPolicyError as exc:
                 profiles_out[pname] = {"name": pname, "valid": False, "error": str(exc)}
 
-    budget_band = eos_device.get_current_budget_band(server.repo_root)
+    budget_band = eos_device.get_current_budget_band(server.repo_root, repo_config=eff_cfg)
     raw_ks = dict(eos_board.get_kill_switch_state(server.repo_root))
     raw_ks["path"] = _sanitize_repo_relative_path(raw_ks.get("path"), server.repo_root)
     if sec_ctx["multi_user"] and isinstance(raw_ks.get("reason"), str) and raw_ks["reason"]:
@@ -5379,7 +5379,7 @@ def _tool_reflex_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
             epic_root = ep.root
 
     status_res = eos_reflex.get_reflex_status(server.repo_root, exclude_private=exclude_private)
-    budget_band = eos_device.get_current_budget_band(server.repo_root)
+    budget_band = eos_device.get_current_budget_band(server.repo_root, repo_config=sec_ctx["cfg"])
     ctrl = eos_board.get_control_state(server.repo_root)
     eval_res = eos_reflex.evaluate_reflexes(
         server.repo_root,

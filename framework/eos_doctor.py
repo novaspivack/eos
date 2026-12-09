@@ -1933,11 +1933,15 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
     try:
         agents = eos_board.list_agent_registry(root, include_inactive=True, exclude_private=False)
         orphans: list[dict[str, Any]] = []
+        local_host = eos_board._current_host()
         for rec in agents:
             if rec.get("managed_by_autopilot") is not True:
                 continue
             st = str(rec.get("status") or "").strip().lower()
             if st not in ("active", "paused"):
+                continue
+            rec_host = str(rec.get("host") or "").strip()
+            if rec_host and rec_host != local_host:
                 continue
             pid = rec.get("pid")
             if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:

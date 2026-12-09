@@ -1680,6 +1680,7 @@ def get_current_budget_band(
     *,
     spent_usd: float | None = None,
     is_new_launch: bool = True,
+    repo_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return canonical live budget band and pacing decision from ``eos_autopilot_kernel``.
 
@@ -1691,6 +1692,10 @@ def get_current_budget_band(
         import eos_autopilot_kernel as _kernel
     except ImportError:  # pragma: no cover - package-relative fallback
         from . import eos_autopilot_kernel as _kernel
+    try:
+        import eos_config as _eos_config
+    except ImportError:  # pragma: no cover - pure-stdlib / standalone fallback
+        _eos_config = None  # type: ignore[assignment]
 
     root = Path(repo_root).expanduser().resolve()
 
@@ -1718,22 +1723,62 @@ def get_current_budget_band(
     if local_cap is not None:
         cap_candidates.append(local_cap)
 
-    raw_mp_env = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
-    raw_mp_path = Path(raw_mp_env).expanduser() if raw_mp_env else (_kernel._global_eos_dir() / "master_policy.yaml")
-    if os.path.islink(str(raw_mp_path)) or raw_mp_path.is_symlink():
-        policy_corrupt = True
-    else:
-        try:
+    mp: dict[str, Any] = {}
+    try:
+        raw_mp_env = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
+        raw_mp_path = Path(raw_mp_env).expanduser() if raw_mp_env else (_kernel._global_eos_dir() / "master_policy.yaml")
+        if os.path.islink(str(raw_mp_path)) or raw_mp_path.is_symlink():
+            policy_corrupt = True
+        else:
             mp = _kernel._effective_master_policy_dict()
             mp_auto = _kernel._extract_master_autopilot_section(mp)
             mp_bp = mp.get("budget_pacing") if isinstance(mp, dict) and isinstance(mp.get("budget_pacing"), dict) else {}
-            for src in (mp_auto, mp_bp, mp if isinstance(mp, dict) else {}):
+            mp_ap_bp = mp_auto.get("budget_pacing") if isinstance(mp_auto.get("budget_pacing"), dict) else {}
+            for src in (mp_auto, mp_bp, mp_ap_bp, mp if isinstance(mp, dict) else {}):
                 for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
                     cand = _positive_float_or_none(src.get(key))
                     if cand is not None:
                         cap_candidates.append(cand)
-        except _kernel.AutopilotPolicyError:
+    except _kernel.AutopilotPolicyError:
+        policy_corrupt = True
+
+    if repo_config is not None:
+        eff_rc: dict[str, Any] = dict(repo_config) if isinstance(repo_config, dict) else {}
+    elif _eos_config is not None:
+        eff_rc = _eos_config.load_repo_config(repo_root=root)
+    else:
+        eff_rc = _kernel._load_repo_config_safe(root)
+
+    amber_pct = 0.60
+    orange_pct = 0.80
+    red_pct = 0.95
+    if _eos_config is not None:
+        try:
+            ap_cfg = _eos_config.load_autopilot_config(eff_rc, master_policy=mp)
+            ap_cap = _positive_float_or_none(ap_cfg.get("daily_cap_usd"))
+            if ap_cap is not None:
+                cap_candidates.append(ap_cap)
+            bp_cfg = _eos_config.load_budget_pacing_config(eff_rc, master_policy=mp)
+            amber_pct = float(bp_cfg.get("amber_pct", 0.60))
+            orange_pct = float(bp_cfg.get("orange_pct", 0.80))
+            red_pct = float(bp_cfg.get("red_pct", 0.95))
+            for sec_name in ("budget_pacing", "autopilot"):
+                sec = eff_rc.get(sec_name)
+                if isinstance(sec, dict):
+                    for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+                        cand = _positive_float_or_none(sec.get(key))
+                        if cand is not None:
+                            cap_candidates.append(cand)
+        except _eos_config.EosConfigError:
             policy_corrupt = True
+    else:
+        for sec_name in ("budget_pacing", "autopilot"):
+            sec = eff_rc.get(sec_name)
+            if isinstance(sec, dict):
+                for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
+                    cand = _positive_float_or_none(sec.get(key))
+                    if cand is not None:
+                        cap_candidates.append(cand)
 
     if explicit_cap is not None and math.isnan(explicit_cap):
         eff_cap: float | None = explicit_cap
@@ -1776,7 +1821,13 @@ def get_current_budget_band(
             ratio = 0.0
             hard_cap_breached = False
     else:
-        spend_band = _kernel.classify_spend_band(eff_spent, eff_cap)
+        spend_band = _kernel.classify_spend_band(
+            eff_spent,
+            eff_cap,
+            amber_pct=amber_pct,
+            orange_pct=orange_pct,
+            red_pct=red_pct,
+        )
         if not math.isfinite(eff_spent) or math.isnan(eff_cap):
             ratio = 1.0
             hard_cap_breached = True
