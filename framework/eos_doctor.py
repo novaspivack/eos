@@ -15,12 +15,16 @@ Universal per-machine watermark:
 
 from __future__ import annotations
 
+import errno
 import inspect
 import json
 import os
 import re
+import socket
+import stat
 import subprocess
 import sys
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -1182,7 +1186,7 @@ def _scan_card_worktree_metadata_light(root: Path) -> tuple[dict[str, str], dict
             if not lines or lines[0].strip() != "---":
                 continue
             meta: dict[str, str] = {}
-            for ln in lines[1:80]:
+            for ln in lines[1:400]:
                 if ln.strip() == "---":
                     break
                 if ":" not in ln or ln.startswith((" ", "\t", "-")):
@@ -1974,6 +1978,1148 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
     return findings, summary
 
 
+STALE_LOCK_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_unlink_stale_lock",
+    "deny_missing_explicit_fix_flag",
+    "deny_not_in_lock_allowlist",
+    "deny_symlink_or_hardlink",
+    "deny_lock_too_fresh",
+    "deny_active_writer_or_probe_error",
+    "deny_inode_changed_toctou",
+)
+
+_DOC18_TOP_ALLOWLIST_LOCKS: frozenset[str] = frozenset(
+    {
+        "index.lock",
+        "HEAD.lock",
+        "packed-refs.lock",
+        "shallow.lock",
+        "config.lock",
+    }
+)
+_DOC18_WORKTREE_ALLOWLIST_LOCKS: frozenset[str] = frozenset({"index.lock", "HEAD.lock"})
+_DOC18_STALE_LOCK_SECONDS: float = 120.0
+_DOC18_MID_OP_MARKERS: tuple[tuple[str, str], ...] = (
+    ("MERGE_HEAD", "file"),
+    ("CHERRY_PICK_HEAD", "file"),
+    ("REBASE_HEAD", "file"),
+    ("rebase-merge", "dir"),
+    ("rebase-apply", "dir"),
+)
+_DOC18_GIT_MUTATING_SUBCOMMANDS: frozenset[str] = frozenset(
+    {
+        "add",
+        "am",
+        "apply",
+        "checkout",
+        "cherry-pick",
+        "commit",
+        "fetch",
+        "fsck",
+        "gc",
+        "index-pack",
+        "merge",
+        "pack-refs",
+        "pull",
+        "push",
+        "rebase",
+        "reset",
+        "stash",
+        "switch",
+        "unpack-objects",
+        "update-ref",
+        "worktree",
+    }
+)
+
+
+def evaluate_stale_lock_gate(
+    explicit_fix_flag: bool,
+    in_lock_allowlist: bool,
+    no_symlink_or_hardlink: bool,
+    age_ge_120s: bool,
+    no_active_writer: bool,
+    inode_matched: bool,
+) -> str:
+    """Pure 64-state finite gate for DOC-18 stale Git lockfile removal (Lean 4 decidable).
+
+    Returns ``"allow_unlink_stale_lock"`` iff ALL 6 booleans are ``True``;
+    otherwise returns the exact fail-closed denial reason.
+    """
+    if not bool(explicit_fix_flag):
+        return "deny_missing_explicit_fix_flag"
+    if not bool(in_lock_allowlist):
+        return "deny_not_in_lock_allowlist"
+    if not bool(no_symlink_or_hardlink):
+        return "deny_symlink_or_hardlink"
+    if not bool(age_ge_120s):
+        return "deny_lock_too_fresh"
+    if not bool(no_active_writer):
+        return "deny_active_writer_or_probe_error"
+    if not bool(inode_matched):
+        return "deny_inode_changed_toctou"
+    return "allow_unlink_stale_lock"
+
+
+def _is_allowlisted_git_lock_rel(rel_posix: str) -> bool:
+    """Return True iff ``rel_posix`` (relative to a Git admin dir) is an allowlisted lockfile."""
+    norm = str(rel_posix or "").strip().replace("\\", "/").lstrip("/")
+    if not norm or ".." in norm.split("/"):
+        return False
+    if norm in _DOC18_TOP_ALLOWLIST_LOCKS:
+        return True
+    parts = norm.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return False
+    if len(parts) == 3 and parts[0] == "worktrees" and parts[2] in _DOC18_WORKTREE_ALLOWLIST_LOCKS:
+        return True
+    if (
+        len(parts) >= 2
+        and parts[0] == "refs"
+        and parts[-1].endswith(".lock")
+        and len(parts[-1]) > len(".lock")
+    ):
+        return True
+    return False
+
+
+def _check_no_symlink_components_doc18(base_dir: Path, rel_path: Path) -> bool:
+    """Return True iff ``base_dir`` and every component of ``rel_path`` under it are symlink-free."""
+    if ".." in rel_path.parts:
+        return False
+    try:
+        base_st = os.lstat(base_dir)
+    except OSError:
+        return False
+    if stat.S_ISLNK(base_st.st_mode) or not stat.S_ISDIR(base_st.st_mode):
+        return False
+    cur = base_dir
+    parts = [p for p in rel_path.parts if p not in ("", ".")]
+    for idx, part in enumerate(parts):
+        cur = cur / part
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            return False
+        if stat.S_ISLNK(st.st_mode):
+            return False
+        if idx < len(parts) - 1 and not stat.S_ISDIR(st.st_mode):
+            return False
+    try:
+        base_real = Path(os.path.realpath(str(base_dir)))
+        target_real = Path(os.path.realpath(str(cur)))
+        return target_real.is_relative_to(base_real)
+    except OSError:
+        return False
+
+
+def _resolve_git_dirs_doc18(root: Path) -> tuple[Path | None, Path | None, list[dict[str, Any]]]:
+    """Safely resolve ``(current_git_dir, common_git_dir, findings)`` without following symlinks."""
+    findings: list[dict[str, Any]] = []
+    dot_git = root / ".git"
+    try:
+        dot_st = os.lstat(dot_git)
+    except OSError:
+        return None, None, findings
+
+    if stat.S_ISLNK(dot_st.st_mode):
+        findings.append(
+            {
+                "code": "DOC-18",
+                "category": "unsafe_git_dir_symlink",
+                "severity": "warning",
+                "path": ".git",
+                "summary": "Repository `.git` entry is a symlink; DOC-18 refuses to follow symlinked Git admin dirs.",
+                "recommendation": "Replace symlinked `.git` with a real `.git` directory or linked-worktree `gitdir:` file.",
+                "auto_fixable": False,
+            }
+        )
+        return None, None, findings
+
+    if stat.S_ISDIR(dot_st.st_mode):
+        return dot_git, dot_git, findings
+
+    if not stat.S_ISREG(dot_st.st_mode):
+        return None, None, findings
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(dot_git), flags)
+    except OSError as exc:
+        findings.append(
+            {
+                "code": "DOC-18",
+                "category": "broken_worktree_gitdir",
+                "severity": "warning",
+                "path": ".git",
+                "summary": f"Linked worktree `.git` file is unreadable ({exc}).",
+                "recommendation": "Run `git worktree repair` from the primary checkout or inspect `.git`.",
+                "auto_fixable": False,
+            }
+        )
+        return None, None, findings
+    try:
+        raw_bytes = os.read(fd, 4096)
+    finally:
+        os.close(fd)
+
+    text = raw_bytes.decode("utf-8", errors="replace")
+    raw_gd = ""
+    for ln in text.splitlines():
+        if ln.lower().startswith("gitdir:"):
+            raw_gd = ln.split(":", 1)[1].strip()
+            break
+    if not raw_gd:
+        findings.append(
+            {
+                "code": "DOC-18",
+                "category": "broken_worktree_gitdir",
+                "severity": "warning",
+                "path": ".git",
+                "summary": "`.git` file is missing a `gitdir:` pointer.",
+                "recommendation": "Run `git worktree repair` from the primary checkout.",
+                "auto_fixable": False,
+            }
+        )
+        return None, None, findings
+
+    cand = Path(raw_gd)
+    if not cand.is_absolute():
+        cand = root / cand
+    current_git_dir = Path(os.path.normpath(str(cand)))
+    try:
+        cur_st = os.lstat(current_git_dir)
+    except OSError:
+        findings.append(
+            {
+                "code": "DOC-18",
+                "category": "broken_worktree_gitdir",
+                "severity": "warning",
+                "path": ".git",
+                "summary": f"Linked worktree `.git` gitdir points to missing path `{current_git_dir}`.",
+                "recommendation": "Run `git worktree repair` or `git worktree prune` from the primary checkout.",
+                "auto_fixable": False,
+                "details": {"gitdir": str(current_git_dir)},
+            }
+        )
+        return None, None, findings
+
+    if stat.S_ISLNK(cur_st.st_mode) or not stat.S_ISDIR(cur_st.st_mode):
+        findings.append(
+            {
+                "code": "DOC-18",
+                "category": "broken_worktree_gitdir",
+                "severity": "warning",
+                "path": ".git",
+                "summary": f"Linked worktree `.git` gitdir `{current_git_dir}` is not a regular directory.",
+                "recommendation": "Inspect `.git` and run `git worktree repair`.",
+                "auto_fixable": False,
+                "details": {"gitdir": str(current_git_dir)},
+            }
+        )
+        return None, None, findings
+
+    common_git_dir = current_git_dir
+    commondir_file = current_git_dir / "commondir"
+    try:
+        cd_st = os.lstat(commondir_file)
+        if stat.S_ISREG(cd_st.st_mode) and not stat.S_ISLNK(cd_st.st_mode):
+            cd_fd = os.open(str(commondir_file), flags)
+            try:
+                cd_raw = os.read(cd_fd, 4096).decode("utf-8", errors="replace").strip()
+            finally:
+                os.close(cd_fd)
+            if cd_raw:
+                cd_path = Path(cd_raw)
+                if not cd_path.is_absolute():
+                    cd_path = current_git_dir / cd_path
+                cand_common = Path(os.path.normpath(str(cd_path)))
+                try:
+                    c_st = os.lstat(cand_common)
+                    if stat.S_ISDIR(c_st.st_mode) and not stat.S_ISLNK(c_st.st_mode):
+                        common_git_dir = cand_common
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+    return current_git_dir, common_git_dir, findings
+
+
+def _probe_no_active_git_writer_doc18(
+    lock_path: Path,
+    git_dir: Path,
+    repo_root: Path,
+    *,
+    ignore_pids: frozenset[int] = frozenset(),
+) -> tuple[bool, str]:
+    """Fail-closed active-writer probe combining ``lsof`` and ``ps``.
+
+    Returns ``(True, reason)`` ONLY when open-handle and process probes confirm
+    no live writer holds or targets ``lock_path``. Any probe error or ambiguity
+    returns ``(False, reason)``.
+    """
+    lsof_confirmed = False
+    lsof_reason = "lsof_unconfirmed"
+    try:
+        lsof_proc = subprocess.run(
+            ["lsof", "-n", "-P", "-w", "-F", "pc", "--", str(lock_path)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if lsof_proc.returncode == 0:
+            open_pids: list[int] = []
+            for ln in (lsof_proc.stdout or "").splitlines():
+                if ln.startswith("p"):
+                    try:
+                        pid_val = int(ln[1:].strip())
+                    except ValueError:
+                        return False, "lsof_unparseable_pid"
+                    if pid_val not in ignore_pids:
+                        open_pids.append(pid_val)
+            if open_pids:
+                return False, f"lsof_active_writer:pids={open_pids[:5]}"
+            if not (lsof_proc.stdout or "").strip():
+                return False, "lsof_empty_rc0_ambiguous"
+            lsof_confirmed = True
+            lsof_reason = "lsof_clean"
+        elif lsof_proc.returncode == 1:
+            err_lines = [
+                ln.strip()
+                for ln in (lsof_proc.stderr or "").splitlines()
+                if ln.strip() and "WARNING:" not in ln
+            ]
+            if err_lines:
+                return False, f"lsof_probe_error:{err_lines[0][:120]}"
+            lsof_confirmed = True
+            lsof_reason = "lsof_clean"
+        else:
+            return False, f"lsof_exit_{lsof_proc.returncode}"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"lsof_probe_error:{type(exc).__name__}"
+
+    ps_confirmed = False
+    ps_reason = "ps_unconfirmed"
+    try:
+        ps_proc = subprocess.run(
+            ["ps", "-eo", "pid=,comm=,args="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if ps_proc.returncode != 0:
+            return False, f"ps_exit_{ps_proc.returncode}"
+        target_tokens = tuple(
+            dict.fromkeys(
+                [
+                    str(lock_path),
+                    os.path.realpath(str(lock_path)),
+                    str(git_dir),
+                    os.path.realpath(str(git_dir)),
+                    str(repo_root),
+                    os.path.realpath(str(repo_root)),
+                ]
+            )
+        )
+        self_pid = os.getpid()
+        for raw_ln in (ps_proc.stdout or "").splitlines():
+            line = raw_ln.strip()
+            if not line:
+                continue
+            parts = line.split(None, 2)
+            if len(parts) < 2:
+                continue
+            try:
+                pid_val = int(parts[0])
+            except ValueError:
+                continue
+            if pid_val == self_pid or pid_val in ignore_pids:
+                continue
+            comm_base = Path(parts[1]).name.lower()
+            args_str = parts[2] if len(parts) > 2 else ""
+            if comm_base == "git" or comm_base.startswith("git-"):
+                if any(tok and tok in args_str for tok in target_tokens):
+                    return False, f"ps_active_git_repo_writer:pid={pid_val}"
+                arg_words = args_str.split()
+                has_explicit_c = "-C" in arg_words or any(w.startswith("--git-dir") for w in arg_words)
+                if not has_explicit_c and any(w in _DOC18_GIT_MUTATING_SUBCOMMANDS for w in arg_words[1:4]):
+                    return False, f"ps_active_git_writer:pid={pid_val}"
+        ps_confirmed = True
+        ps_reason = "ps_clean"
+    except PermissionError as exc:
+        # macOS Seatbelt sandboxes block setuid /bin/ps with EPERM; allow ONLY if lsof already confirmed.
+        if sys.platform == "darwin" and exc.errno == errno.EPERM and lsof_confirmed:
+            ps_confirmed = True
+            ps_reason = "ps_sandbox_eperm_lsof_confirmed"
+        else:
+            return False, f"ps_probe_error:PermissionError"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"ps_probe_error:{type(exc).__name__}"
+
+    if lsof_confirmed and ps_confirmed:
+        return True, f"{lsof_reason}+{ps_reason}"
+    return False, f"{lsof_reason}+{ps_reason}"
+
+
+def _collect_allowlisted_lock_candidates_doc18(
+    current_git_dir: Path,
+    common_git_dir: Path,
+) -> list[tuple[Path, Path, str]]:
+    """Return sorted ``(base_git_dir, lock_path, rel_posix)`` candidates inside allowlisted paths."""
+    candidates: list[tuple[Path, Path, str]] = []
+    seen_real: set[str] = set()
+
+    def _add_candidate(base_dir: Path, rel_posix: str) -> None:
+        if not _is_allowlisted_git_lock_rel(rel_posix):
+            return
+        cand = base_dir.joinpath(*rel_posix.split("/"))
+        try:
+            os.lstat(cand)
+        except OSError:
+            return
+        key = os.path.normpath(str(cand))
+        if key in seen_real:
+            return
+        seen_real.add(key)
+        candidates.append((base_dir, cand, rel_posix))
+
+    for rel in sorted(_DOC18_TOP_ALLOWLIST_LOCKS):
+        _add_candidate(common_git_dir, rel)
+
+    if os.path.normpath(str(current_git_dir)) != os.path.normpath(str(common_git_dir)):
+        for rel in ("index.lock", "HEAD.lock"):
+            _add_candidate(current_git_dir, rel)
+
+    wt_dir = common_git_dir / "worktrees"
+    try:
+        if not os.path.islink(str(wt_dir)) and wt_dir.is_dir():
+            for child in sorted(wt_dir.iterdir()):
+                if child.is_symlink() or not child.is_dir():
+                    continue
+                for leaf in sorted(_DOC18_WORKTREE_ALLOWLIST_LOCKS):
+                    _add_candidate(common_git_dir, f"worktrees/{child.name}/{leaf}")
+    except OSError:
+        pass
+
+    refs_dir = common_git_dir / "refs"
+    try:
+        if not os.path.islink(str(refs_dir)) and refs_dir.is_dir():
+            for dirpath, dirnames, filenames in os.walk(refs_dir, followlinks=False):
+                dp = Path(dirpath)
+                dirnames[:] = sorted(d for d in dirnames if not (dp / d).is_symlink())
+                for fname in sorted(filenames):
+                    if not fname.endswith(".lock"):
+                        continue
+                    rel_sub = (dp / fname).relative_to(common_git_dir).as_posix()
+                    _add_candidate(common_git_dir, rel_sub)
+    except OSError:
+        pass
+
+    return candidates
+
+
+def _scan_broken_worktree_gitdirs_doc18(
+    root: Path,
+    current_git_dir: Path | None,
+    common_git_dir: Path | None,
+) -> list[dict[str, Any]]:
+    """Detect broken linked-worktree ``gitdir`` back-pointers without mutating anything."""
+    findings: list[dict[str, Any]] = []
+    if common_git_dir is None:
+        return findings
+
+    def _read_gitdir_line(path: Path) -> str | None:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(str(path), flags)
+        except OSError:
+            return None
+        try:
+            raw = os.read(fd, 4096).decode("utf-8", errors="replace").strip()
+        finally:
+            os.close(fd)
+        return raw or None
+
+    # 1. If invoked inside a linked worktree, verify its .git <-> admin_dir back-pointer symmetry
+    dot_git = root / ".git"
+    if current_git_dir is not None and os.path.normpath(str(current_git_dir)) != os.path.normpath(str(common_git_dir)):
+        back_file = current_git_dir / "gitdir"
+        back_raw = _read_gitdir_line(back_file) if not back_file.is_symlink() else None
+        if not back_raw:
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": ".git",
+                    "summary": f"Linked worktree admin dir `{current_git_dir}` is missing a valid `gitdir` back-pointer.",
+                    "recommendation": "Run `git worktree repair` from the primary checkout.",
+                    "auto_fixable": False,
+                    "details": {"admin_dir": str(current_git_dir)},
+                }
+            )
+        else:
+            bp = Path(back_raw)
+            if not bp.is_absolute():
+                bp = current_git_dir / bp
+            if os.path.realpath(str(bp)) != os.path.realpath(str(dot_git)):
+                findings.append(
+                    {
+                        "code": "DOC-18",
+                        "category": "broken_worktree_gitdir",
+                        "severity": "warning",
+                        "path": ".git",
+                        "summary": f"Linked worktree back-pointer `{back_file}` points to `{bp}` instead of `{dot_git}`.",
+                        "recommendation": "Run `git worktree repair` from the primary checkout.",
+                        "auto_fixable": False,
+                        "details": {"admin_dir": str(current_git_dir), "expected": str(dot_git), "actual": str(bp)},
+                    }
+                )
+
+    # 2. Scan all registered .git/worktrees/<name>/gitdir back-pointers
+    wt_root = common_git_dir / "worktrees"
+    try:
+        if os.path.islink(str(wt_root)) or not wt_root.is_dir():
+            return findings
+        entries = sorted(wt_root.iterdir())
+    except OSError:
+        return findings
+
+    for wt_admin in entries:
+        if wt_admin.is_symlink():
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": f".git/worktrees/{wt_admin.name}",
+                    "summary": f"Worktree admin entry `.git/worktrees/{wt_admin.name}` is a symlink.",
+                    "recommendation": "Inspect `.git/worktrees/` and prune invalid entries with `git worktree prune`.",
+                    "auto_fixable": False,
+                }
+            )
+            continue
+        if not wt_admin.is_dir():
+            continue
+        rel_admin = f".git/worktrees/{wt_admin.name}/gitdir"
+        gitdir_file = wt_admin / "gitdir"
+        try:
+            gd_st = os.lstat(gitdir_file)
+        except OSError:
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": f"Linked worktree admin dir `.git/worktrees/{wt_admin.name}` is missing its `gitdir` file.",
+                    "recommendation": "Run `git worktree prune` (or `python3 eos/epic.py worktree gc --dry-run`) to inspect and clean orphaned metadata.",
+                    "auto_fixable": False,
+                    "details": {"worktree_name": wt_admin.name},
+                }
+            )
+            continue
+        if stat.S_ISLNK(gd_st.st_mode) or not stat.S_ISREG(gd_st.st_mode):
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": f"Linked worktree `gitdir` file `{rel_admin}` is a symlink or non-regular file.",
+                    "recommendation": "Run `git worktree repair` or `git worktree prune`.",
+                    "auto_fixable": False,
+                    "details": {"worktree_name": wt_admin.name},
+                }
+            )
+            continue
+
+        raw_target = _read_gitdir_line(gitdir_file)
+        if not raw_target:
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": f"Linked worktree `gitdir` file `{rel_admin}` is empty.",
+                    "recommendation": "Run `git worktree prune` or `git worktree repair`.",
+                    "auto_fixable": False,
+                    "details": {"worktree_name": wt_admin.name},
+                }
+            )
+            continue
+
+        wt_dot_git = Path(raw_target)
+        if not wt_dot_git.is_absolute():
+            wt_dot_git = wt_admin / wt_dot_git
+        try:
+            wt_st = os.lstat(wt_dot_git)
+        except OSError:
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": (
+                        f"Linked worktree `{wt_admin.name}` points to missing `{wt_dot_git}` "
+                        "(worktree checkout removed without `git worktree remove`)."
+                    ),
+                    "recommendation": "Run `git worktree prune` or `python3 eos/epic.py worktree gc --dry-run`.",
+                    "auto_fixable": False,
+                    "details": {"worktree_name": wt_admin.name, "target": str(wt_dot_git)},
+                }
+            )
+            continue
+
+        if stat.S_ISLNK(wt_st.st_mode) or not stat.S_ISREG(wt_st.st_mode):
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": f"Linked worktree `.git` at `{wt_dot_git}` is not a regular `gitdir:` file.",
+                    "recommendation": "Run `git worktree repair` from the primary checkout.",
+                    "auto_fixable": False,
+                    "details": {"worktree_name": wt_admin.name, "target": str(wt_dot_git)},
+                }
+            )
+            continue
+
+        wt_back_text = _read_gitdir_line(wt_dot_git) or ""
+        back_target = ""
+        for ln in wt_back_text.splitlines():
+            if ln.lower().startswith("gitdir:"):
+                back_target = ln.split(":", 1)[1].strip()
+                break
+        if not back_target:
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": f"Worktree file `{wt_dot_git}` is missing its `gitdir:` back-pointer to `{wt_admin}`.",
+                    "recommendation": "Run `git worktree repair` from the primary checkout.",
+                    "auto_fixable": False,
+                    "details": {"worktree_name": wt_admin.name, "target": str(wt_dot_git)},
+                }
+            )
+            continue
+        resolved_back = Path(back_target)
+        if not resolved_back.is_absolute():
+            resolved_back = wt_dot_git.parent / resolved_back
+        if os.path.realpath(str(resolved_back)) != os.path.realpath(str(wt_admin)):
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "broken_worktree_gitdir",
+                    "severity": "warning",
+                    "path": rel_admin,
+                    "summary": (
+                        f"Worktree back-pointer mismatch for `{wt_admin.name}`: "
+                        f"`{wt_dot_git}` points to `{resolved_back}` instead of `{wt_admin}`."
+                    ),
+                    "recommendation": "Run `git worktree repair` from the primary checkout.",
+                    "auto_fixable": False,
+                    "details": {
+                        "worktree_name": wt_admin.name,
+                        "target": str(wt_dot_git),
+                        "points_to": str(resolved_back),
+                    },
+                }
+            )
+
+    return findings
+
+
+def _scan_dead_in_progress_claim_pids_doc18(
+    root: Path,
+    *,
+    epic_mod: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Detect ``in_progress`` EOS cards whose same-host ``owner_pid`` has exited."""
+    findings: list[dict[str, Any]] = []
+    local_host_short = socket.gethostname().split(".")[0].lower()
+
+    pres_by_agent: dict[str, dict[str, Any]] = {}
+    try:
+        for p in eos_board.list_presence(root, include_inactive=True):
+            if isinstance(p, dict) and p.get("agent"):
+                pres_by_agent[str(p["agent"])] = p
+    except Exception:  # noqa: BLE001
+        pres_by_agent = {}
+
+    def _check_card_entry(
+        epic_name: str,
+        card_id: str,
+        rel_path: str,
+        status: str,
+        agent: str,
+        raw_pid: Any,
+        raw_host: str,
+    ) -> None:
+        if str(status or "").strip().lower() != "in_progress":
+            return
+        if isinstance(raw_pid, bool) or not isinstance(raw_pid, int) or raw_pid <= 1:
+            return
+        card_host = str(raw_host or "").strip()
+        if card_host and card_host.split(".")[0].lower() != local_host_short:
+            return
+        pres = pres_by_agent.get(agent) or {}
+        pres_host = str(pres.get("host") or "").strip()
+        if pres_host and pres_host.split(".")[0].lower() != local_host_short:
+            return
+        if not _is_pid_alive_doc17(raw_pid):
+            findings.append(
+                {
+                    "code": "DOC-18",
+                    "category": "dead_claim_pid",
+                    "severity": "warning",
+                    "path": rel_path,
+                    "summary": (
+                        f"In-progress card `{epic_name}/{card_id}` (agent `{agent or 'unknown'}`) "
+                        f"has dead same-host claim PID {raw_pid}."
+                    ),
+                    "recommendation": (
+                        f"Inspect working tree and reclaim or release with "
+                        f"`python3 eos/epic.py top --check-stalls` or "
+                        f"`python3 eos/epic.py release {card_id} --agent {agent or '<agent>'} --status todo --force`."
+                    ),
+                    "auto_fixable": False,
+                    "details": {
+                        "epic": epic_name,
+                        "card_id": card_id,
+                        "agent": agent or None,
+                        "owner_pid": raw_pid,
+                    },
+                }
+            )
+
+    if epic_mod is not None:
+        try:
+            epics = list(epic_mod._iter_repo_epics_for_board(root))
+            if (root / "_eos" / "work").is_dir():
+                root_ep = epic_mod.load_epic(root)
+                if all(ep.root.resolve() != root_ep.root.resolve() for ep in epics):
+                    epics.insert(0, root_ep)
+            for ep in epics:
+                try:
+                    cards, _ = epic_mod.load_cards(ep)
+                except Exception:  # noqa: BLE001
+                    continue
+                for cid, card in cards.items():
+                    if card.error:
+                        continue
+                    try:
+                        rel_p = card.path.relative_to(root).as_posix()
+                    except ValueError:
+                        rel_p = str(card.path)
+                    _check_card_entry(
+                        ep.name,
+                        cid,
+                        rel_p,
+                        card.status,
+                        card.opt("agent") or "",
+                        card.meta.get("owner_pid"),
+                        card.opt("host") or card.opt("owner_host") or "",
+                    )
+            return findings
+        except Exception:  # noqa: BLE001
+            pass
+
+    epic_dirs: list[Path] = []
+    for cur_raw, dirnames, filenames in os.walk(root):
+        cur = Path(cur_raw)
+        rel_parts = cur.relative_to(root).parts if cur != root else ()
+        if rel_parts and any(p in _CARD_SKIP_DIRS for p in rel_parts):
+            dirnames[:] = []
+            continue
+        if cur != root and (cur / ".git").exists():
+            dirnames[:] = []
+            continue
+        if cur.name == "_eos" and "EPIC.md" in filenames:
+            epic_dirs.append(cur.parent)
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(d for d in dirnames if d not in _CARD_SKIP_DIRS)
+
+    for ep_dir in sorted(epic_dirs):
+        work_dir = ep_dir / "_eos" / "work"
+        if not work_dir.is_dir():
+            continue
+        for cf in sorted(work_dir.glob("*.md")):
+            if cf.is_symlink():
+                continue
+            try:
+                lines = cf.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            if not lines or lines[0].strip() != "---":
+                continue
+            meta: dict[str, Any] = {}
+            for ln in lines[1:400]:
+                if ln.strip() == "---":
+                    break
+                if ":" not in ln or ln.startswith((" ", "\t", "-")):
+                    continue
+                k, v = ln.split(":", 1)
+                key = k.strip().lower()
+                if key in ("id", "status", "agent", "owner_pid", "host", "owner_host"):
+                    raw_val = v.strip().strip('"').strip("'").strip()
+                    if raw_val.lower() in ("null", "none", "~", ""):
+                        continue
+                    if key == "owner_pid":
+                        try:
+                            meta[key] = int(raw_val)
+                        except ValueError:
+                            continue
+                    else:
+                        meta[key] = raw_val
+            _check_card_entry(
+                ep_dir.name,
+                str(meta.get("id") or cf.stem),
+                cf.relative_to(root).as_posix(),
+                str(meta.get("status") or ""),
+                str(meta.get("agent") or ""),
+                meta.get("owner_pid"),
+                str(meta.get("host") or meta.get("owner_host") or ""),
+            )
+
+    return findings
+
+
+def _scan_workspace_friction_doc18(
+    root: Path,
+    *,
+    fix_stale_locks: bool = False,
+    epic_mod: Any | None = None,
+) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Run DOC-18 stale Git lockfile, stuck mid-op, broken worktree gitdir, and dead PID checks.
+
+    Never auto-removes lockfiles unless ``fix_stale_locks=True`` AND every check in
+    ``evaluate_stale_lock_gate`` plus the TOCTOU ``O_NOFOLLOW`` + ``fstat`` guard passes.
+    """
+    findings: list[dict[str, Any]] = []
+    applied: list[str] = []
+    summary: dict[str, Any] = {
+        "stale_locks_found": 0,
+        "locks_removed": 0,
+        "locks_refused": 0,
+        "stuck_mid_ops": 0,
+        "broken_worktree_gitdirs": 0,
+        "dead_claim_pids": 0,
+    }
+
+    current_git_dir, common_git_dir, git_dir_findings = _resolve_git_dirs_doc18(root)
+    findings.extend(git_dir_findings)
+    summary["broken_worktree_gitdirs"] += sum(
+        1 for f in git_dir_findings if f.get("category") == "broken_worktree_gitdir"
+    )
+
+    if current_git_dir is not None and common_git_dir is not None:
+        # 1. Stale allowlisted Git lockfiles (TOCTOU-safe remediation ONLY with fix_stale_locks=True)
+        for base_git_dir, lock_path, rel_posix in _collect_allowlisted_lock_candidates_doc18(
+            current_git_dir, common_git_dir
+        ):
+            rel_display = (
+                f".git/{rel_posix}"
+                if os.path.normpath(str(base_git_dir)) == os.path.normpath(str(common_git_dir))
+                else str(lock_path)
+            )
+            in_allowlist = _is_allowlisted_git_lock_rel(rel_posix)
+            no_symlinks = _check_no_symlink_components_doc18(base_git_dir, Path(rel_posix))
+            try:
+                lstat_1 = os.lstat(lock_path)
+            except OSError:
+                continue
+
+            is_regular = stat.S_ISREG(lstat_1.st_mode)
+            is_single_link = lstat_1.st_nlink == 1
+            no_sym_or_hard = bool(no_symlinks and is_regular and is_single_link)
+
+            if not no_sym_or_hard:
+                gate_dec = evaluate_stale_lock_gate(
+                    explicit_fix_flag=bool(fix_stale_locks),
+                    in_lock_allowlist=in_allowlist,
+                    no_symlink_or_hardlink=False,
+                    age_ge_120s=False,
+                    no_active_writer=False,
+                    inode_matched=False,
+                )
+                summary["stale_locks_found"] += 1
+                summary["locks_refused"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-18",
+                        "category": "unsafe_git_lock",
+                        "severity": "warning",
+                        "path": rel_display,
+                        "summary": (
+                            f"Git lock path `{rel_display}` is a symlink, hardlink (nlink={lstat_1.st_nlink}), "
+                            "or non-regular file (auto-removal refused)."
+                        ),
+                        "recommendation": f"Inspect `{rel_display}` manually and remove only after verifying safety.",
+                        "auto_fixable": False,
+                        "details": {"gate_decision": gate_dec, "nlink": int(lstat_1.st_nlink)},
+                    }
+                )
+                continue
+
+            age_seconds = max(0.0, time.time() - (lstat_1.st_mtime_ns / 1e9))
+            age_ok = age_seconds >= _DOC18_STALE_LOCK_SECONDS
+            no_writer_1, writer_reason_1 = _probe_no_active_git_writer_doc18(
+                lock_path, base_git_dir, root
+            )
+
+            if not age_ok:
+                if fix_stale_locks:
+                    summary["locks_refused"] += 1
+                continue
+
+            if not no_writer_1:
+                if writer_reason_1.startswith("lsof_active_writer") or writer_reason_1.startswith("ps_active_git"):
+                    if fix_stale_locks:
+                        summary["locks_refused"] += 1
+                    continue
+                summary["stale_locks_found"] += 1
+                summary["locks_refused"] += 1
+                gate_dec = evaluate_stale_lock_gate(
+                    explicit_fix_flag=bool(fix_stale_locks),
+                    in_lock_allowlist=in_allowlist,
+                    no_symlink_or_hardlink=no_sym_or_hard,
+                    age_ge_120s=age_ok,
+                    no_active_writer=False,
+                    inode_matched=True,
+                )
+                findings.append(
+                    {
+                        "code": "DOC-18",
+                        "category": "stale_git_lock_unverified",
+                        "severity": "warning",
+                        "path": rel_display,
+                        "summary": (
+                            f"Stale-aged Git lockfile `{rel_display}` (age {int(age_seconds)}s) could not be "
+                            f"verified free of active writers ({writer_reason_1}); removal refused."
+                        ),
+                        "recommendation": f"Verify no git process is active and inspect `{rel_display}` manually.",
+                        "auto_fixable": False,
+                        "details": {
+                            "age_seconds": round(age_seconds, 1),
+                            "probe_reason": writer_reason_1,
+                            "gate_decision": gate_dec,
+                        },
+                    }
+                )
+                continue
+
+            summary["stale_locks_found"] += 1
+            pre_decision = evaluate_stale_lock_gate(
+                explicit_fix_flag=bool(fix_stale_locks),
+                in_lock_allowlist=in_allowlist,
+                no_symlink_or_hardlink=no_sym_or_hard,
+                age_ge_120s=age_ok,
+                no_active_writer=no_writer_1,
+                inode_matched=True,
+            )
+
+            if pre_decision != "allow_unlink_stale_lock":
+                findings.append(
+                    {
+                        "code": "DOC-18",
+                        "category": "stale_git_lock",
+                        "severity": "warning",
+                        "path": rel_display,
+                        "summary": (
+                            f"Stale Git lockfile `{rel_display}` detected (age {int(age_seconds)}s >= 120s, "
+                            "no active git writer)."
+                        ),
+                        "recommendation": (
+                            "Verify no git process is running, then run "
+                            "`python3 eos/epic.py doctor --fix-stale-locks` (not removed by generic `--fix`)."
+                        ),
+                        "auto_fixable": False,
+                        "details": {
+                            "age_seconds": round(age_seconds, 1),
+                            "gate_decision": pre_decision,
+                        },
+                    }
+                )
+                continue
+
+            # TOCTOU-safe remediation: O_RDONLY | O_NOFOLLOW -> fstat -> 2nd writer check -> lstat -> unlink
+            open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(str(lock_path), open_flags)
+            except OSError as exc:
+                toctou_dec = evaluate_stale_lock_gate(
+                    explicit_fix_flag=True,
+                    in_lock_allowlist=in_allowlist,
+                    no_symlink_or_hardlink=False if exc.errno == errno.ELOOP else no_sym_or_hard,
+                    age_ge_120s=age_ok,
+                    no_active_writer=no_writer_1,
+                    inode_matched=False,
+                )
+                summary["locks_refused"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-18",
+                        "category": "stale_git_lock",
+                        "severity": "warning",
+                        "path": rel_display,
+                        "summary": f"Refused stale lockfile removal for `{rel_display}` during open ({exc}).",
+                        "recommendation": f"Inspect `{rel_display}` manually.",
+                        "auto_fixable": False,
+                        "details": {"gate_decision": toctou_dec},
+                    }
+                )
+                continue
+
+            try:
+                fstat_2 = os.fstat(fd)
+                no_sym_or_hard_2 = (
+                    _check_no_symlink_components_doc18(base_git_dir, Path(rel_posix))
+                    and stat.S_ISREG(fstat_2.st_mode)
+                    and fstat_2.st_nlink == 1
+                )
+                inode_matched = (
+                    fstat_2.st_dev == lstat_1.st_dev
+                    and fstat_2.st_ino == lstat_1.st_ino
+                    and fstat_2.st_mtime_ns == lstat_1.st_mtime_ns
+                )
+                no_writer_2, writer_reason_2 = _probe_no_active_git_writer_doc18(
+                    lock_path,
+                    base_git_dir,
+                    root,
+                    ignore_pids=frozenset({os.getpid()}),
+                )
+                try:
+                    lstat_3 = os.lstat(lock_path)
+                    inode_matched = inode_matched and (
+                        lstat_3.st_dev == lstat_1.st_dev
+                        and lstat_3.st_ino == lstat_1.st_ino
+                        and lstat_3.st_mtime_ns == lstat_1.st_mtime_ns
+                    )
+                    no_sym_or_hard_2 = (
+                        no_sym_or_hard_2
+                        and stat.S_ISREG(lstat_3.st_mode)
+                        and lstat_3.st_nlink == 1
+                    )
+                except OSError:
+                    inode_matched = False
+
+                final_decision = evaluate_stale_lock_gate(
+                    explicit_fix_flag=bool(fix_stale_locks),
+                    in_lock_allowlist=in_allowlist,
+                    no_symlink_or_hardlink=no_sym_or_hard_2,
+                    age_ge_120s=age_ok,
+                    no_active_writer=no_writer_2,
+                    inode_matched=inode_matched,
+                )
+                if final_decision == "allow_unlink_stale_lock":
+                    os.unlink(lock_path)
+                    summary["locks_removed"] += 1
+                    applied.append(
+                        f"Removed stale Git lockfile {rel_display} (age {int(age_seconds)}s)"
+                    )
+                else:
+                    summary["locks_refused"] += 1
+                    findings.append(
+                        {
+                            "code": "DOC-18",
+                            "category": "stale_git_lock",
+                            "severity": "warning",
+                            "path": rel_display,
+                            "summary": (
+                                f"Refused stale Git lockfile removal for `{rel_display}` "
+                                f"({final_decision}: {writer_reason_2})."
+                            ),
+                            "recommendation": f"Inspect `{rel_display}` manually before retrying.",
+                            "auto_fixable": False,
+                            "details": {
+                                "age_seconds": round(age_seconds, 1),
+                                "gate_decision": final_decision,
+                                "probe_reason": writer_reason_2,
+                            },
+                        }
+                    )
+            finally:
+                os.close(fd)
+
+        # 2. Stuck mid-operation markers (WARN ONLY — NEVER auto-delete!)
+        admin_dirs: list[tuple[Path, str]] = [(common_git_dir, ".git")]
+        if os.path.normpath(str(current_git_dir)) != os.path.normpath(str(common_git_dir)):
+            admin_dirs.append((current_git_dir, f".git/worktrees/{current_git_dir.name}"))
+        wt_admin_root = common_git_dir / "worktrees"
+        try:
+            if not os.path.islink(str(wt_admin_root)) and wt_admin_root.is_dir():
+                for child in sorted(wt_admin_root.iterdir()):
+                    if child.is_symlink() or not child.is_dir():
+                        continue
+                    if os.path.normpath(str(child)) == os.path.normpath(str(current_git_dir)):
+                        continue
+                    admin_dirs.append((child, f".git/worktrees/{child.name}"))
+        except OSError:
+            pass
+
+        for admin_dir, prefix_label in admin_dirs:
+            for marker, kind in _DOC18_MID_OP_MARKERS:
+                cand = admin_dir / marker
+                try:
+                    m_st = os.lstat(cand)
+                except OSError:
+                    continue
+                exists_ok = (
+                    (kind == "dir" and stat.S_ISDIR(m_st.st_mode))
+                    or (kind == "file" and stat.S_ISREG(m_st.st_mode))
+                    or stat.S_ISLNK(m_st.st_mode)
+                )
+                if not exists_ok:
+                    continue
+                summary["stuck_mid_ops"] += 1
+                rel_marker = f"{prefix_label}/{marker}"
+                if marker == "MERGE_HEAD":
+                    abort_hint = "`git merge --abort`"
+                elif marker == "CHERRY_PICK_HEAD":
+                    abort_hint = "`git cherry-pick --abort`"
+                else:
+                    abort_hint = "`git rebase --abort`"
+                findings.append(
+                    {
+                        "code": "DOC-18",
+                        "category": "stuck_git_mid_op",
+                        "severity": "warning",
+                        "path": rel_marker,
+                        "summary": f"Git mid-operation marker `{rel_marker}` is present (warn-only; never auto-deleted).",
+                        "recommendation": (
+                            f"Complete the in-progress Git operation or abort cleanly with {abort_hint} "
+                            "(never delete mid-op Git state automatically)."
+                        ),
+                        "auto_fixable": False,
+                        "details": {"marker": marker, "admin_dir": str(admin_dir)},
+                    }
+                )
+
+        # 3. Broken linked-worktree gitdir back-pointers
+        wt_gitdir_findings = _scan_broken_worktree_gitdirs_doc18(
+            root, current_git_dir, common_git_dir
+        )
+        findings.extend(wt_gitdir_findings)
+        summary["broken_worktree_gitdirs"] += len(wt_gitdir_findings)
+
+    # 4. Dead same-host in_progress claim PIDs
+    pid_findings = _scan_dead_in_progress_claim_pids_doc18(root, epic_mod=epic_mod)
+    findings.extend(pid_findings)
+    summary["dead_claim_pids"] += len(pid_findings)
+
+    return findings, applied, summary
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -1983,6 +3129,7 @@ def run_doctor(
     clean_junk: bool = False,
     fix: bool = False,
     fix_finops: bool = False,
+    fix_stale_locks: bool = False,
     from_version: str | None = None,
     global_home: Path | None = None,
     home_dir: Path | None = None,
@@ -2599,9 +3746,29 @@ def run_doctor(
             details=ap_finding.get("details") if isinstance(ap_finding.get("details"), dict) else None,
         )
 
+    # 17. Stale Git lockfiles, stuck mid-op markers, broken worktree gitdirs, dead claim PIDs (DOC-18)
+    #     NOTE: fix_stale_locks MUST NEVER be enabled by generic fix=True.
+    doc18_findings, doc18_fixes, workspace_friction_summary = _scan_workspace_friction_doc18(
+        root,
+        fix_stale_locks=bool(fix_stale_locks),
+        epic_mod=epic_mod,
+    )
+    applied_fixes.extend(doc18_fixes)
+    for wf18 in doc18_findings:
+        _add(
+            code=str(wf18.get("code") or "DOC-18"),
+            category=str(wf18.get("category") or "workspace_friction"),
+            severity=str(wf18.get("severity") or "warning"),
+            path=str(wf18.get("path") or ".git"),
+            summary=str(wf18.get("summary") or ""),
+            recommendation=str(wf18.get("recommendation") or ""),
+            auto_fixable=bool(wf18.get("auto_fixable", False)),
+            details=wf18.get("details") if isinstance(wf18.get("details"), dict) else None,
+        )
+
     checks_executed = [
         f"DOC-{idx:02d}"
-        for idx in range(1, 18)
+        for idx in range(1, 19)
         if check_epics or idx not in (5, 6, 7, 12)
     ]
 
@@ -2632,6 +3799,7 @@ def run_doctor(
         "finops_pricing_status": finops_pricing_status,
         "wake_on_summary": wake_on_summary,
         "autopilot_summary": autopilot_summary,
+        "workspace_friction_summary": workspace_friction_summary,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }
@@ -2752,10 +3920,12 @@ def format_doctor_report(report: dict[str, Any]) -> str:
 __all__ = [
     "OPTIONAL_AUTOMATION_TIP",
     "REQUIRED_GITIGNORE_ENTRIES",
+    "STALE_LOCK_GATE_DECISIONS",
     "WATERMARK_FILENAME",
     "ack_doctor_version",
     "check_post_upgrade_notice",
     "detect_installed_eos_version",
+    "evaluate_stale_lock_gate",
     "format_doctor_report",
     "load_seen_version",
     "parse_semver",
