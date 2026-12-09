@@ -4,11 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane formal-and-chaos
+### Lane docs-and-manifests
 
 #### Stream (no stream)
 
-- [S3-01](../work/S3-01.md) — 5 New Lean 4 decide Matrices (26 -> 31), Extended AST/Lock/CI Ratchets & Seeded Chaos Fuzz Suite · gate G3
+- [S3-02](../work/S3-02.md) — v1.6.0 Manifests (13), 32nd Handbook, EOS_ASSISTANT_KNOWLEDGE, Canonical Docs, 14 docs/i18n/ & Count-Lock Tests · gate G3
 
 ## In progress
 
@@ -30,13 +30,13 @@ All 5 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 2 of 3; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+Longest open chain (2 cards): S3-02 (todo) → S3-03 (todo)
 
 ### Longest open chain overall
 
-3 cards: S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+2 cards: S3-02 (todo) → S3-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -47,10 +47,8 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · 5 New Lean 4 decide Matrices (26 -> 31), Extended AST/Lock/…"]:::todo
     S3_02["S3-02 · v1.6.0 Manifests (13), 32nd Handbook, EOS_ASSISTANT_KNOWLED…"]:::todo
     S3_03["S3-03 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
   end
-  S3_01 --> S3_02
   S3_02 --> S3_03
 ```
