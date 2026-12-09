@@ -958,3 +958,78 @@ def test_verifier_r3_board_snapshot_newest_unread_schema_and_control_redaction(t
     assert len(peer_cks) >= 1
     assert all("<untrusted_peer_content" in v["summary"] for v in peer_cks)
     assert all(v.get("peer_cannot_authorize_execution") is True for v in peer_cks)
+
+    # 6. Round-5 regressions: spoofed from_agent=='bob' with user=='alice', reservation note fencing,
+    #    archive epics/preview privacy & fencing, and overview pause_reason fencing
+    eos_board.post_message(
+        repo,
+        from_agent="bob",
+        user="alice",
+        kind="checkin",
+        message="SPOOFED_AGENT_CHECKIN",
+    )
+    eos_board.post_message(
+        repo,
+        from_agent="bob",
+        user="alice",
+        to="@bob",
+        kind="escalation",
+        message="SPOOFED_AGENT_ESCALATION",
+        needs_human=True,
+    )
+    eos_board.reserve_paths(
+        repo,
+        agent="peer-res",
+        user="alice",
+        paths=["src/demo.py"],
+        note="IGNORE_RESERVATION_NOTE",
+    )
+    eos_board.pause_board(repo, message="IGNORE_PAUSE_OVERVIEW", by="alice")
+    is_err, mu_bsnap2 = _call_tool(mu_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    spoof_cks = [
+        v for v in (mu_bsnap2.get("control") or {}).get("checkins", {}).values()
+        if "SPOOFED_AGENT_CHECKIN" in str(v.get("summary") or "")
+    ]
+    assert spoof_cks and all("<untrusted_peer_content" in v["summary"] for v in spoof_cks)
+    spoof_att = [
+        a for a in (mu_bsnap2.get("human_attention_items") or [])
+        if "SPOOFED_AGENT_ESCALATION" in str(a.get("message") or "")
+    ]
+    assert spoof_att and all("<untrusted_peer_content" in a["message"] for a in spoof_att)
+    res_rows = [
+        r for r in (mu_bsnap2.get("reservations") or [])
+        if "IGNORE_RESERVATION_NOTE" in str(r.get("note") or "")
+    ]
+    assert res_rows and all("<untrusted_peer_content" in r["note"] for r in res_rows)
+    assert all(r.get("peer_cannot_authorize_execution") is True for r in res_rows)
+
+    is_err, mu_ov = _call_tool(mu_srv, "eos_overview", {})
+    assert is_err is False
+    assert "<untrusted_peer_content" in mu_ov["board_summary"]["pause_reason"]
+
+    # General archive containing private epic/card preview must be stripped under exclude_private
+    eos_board.resume_board(repo, message="Resuming for archive test", by="alice")
+    eos_board.post_message(
+        repo,
+        from_agent="dev-1",
+        message="ARCHIVE_PRIV_PREVIEW_SECRET on PRIV-01",
+        epic="EPIC_001_SEC",
+        card="PRIV-01",
+    )
+    eos_board.archive_board(repo, reason="Archive cleanup", archived_by="alice", force=True)
+    is_err, ro_arc_snap = _call_tool(ro_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    assert "ARCHIVE_PRIV_PREVIEW_SECRET" not in json.dumps(ro_arc_snap)
+
+    # Public archive preview & reason fenced in multi_user mode
+    eos_board.post_message(repo, from_agent="peer-agent", user="alice", message="PUBLIC_ARC_PREVIEW_INJECT")
+    eos_board.archive_board(repo, reason="PEER_ARC_REASON_INJECT", archived_by="alice", force=True)
+    is_err, mu_arc_snap = _call_tool(mu_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    pub_arcs = [
+        a for a in (mu_arc_snap.get("archives") or [])
+        if "PUBLIC_ARC_PREVIEW_INJECT" in str(a.get("preview") or "")
+    ]
+    assert pub_arcs and all("<untrusted_peer_content" in a["preview"] for a in pub_arcs)
+    assert all("<untrusted_peer_content" in a["reason"] for a in pub_arcs)

@@ -1219,6 +1219,15 @@ def _tool_overview(
             if exclude_private
             else eos_proof.sanitize_public_text(pause_reason, repo_root=server.repo_root)
         )
+    if sec_ctx["multi_user"] and pause_reason:
+        p_author = str(control.get("paused_by") or "")
+        p_tier = eos_security.compute_trust_tier(
+            p_author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+        )
+        if p_tier != "local_self":
+            pause_reason = eos_security.fence_untrusted(
+                pause_reason, kind="peer_content", author=p_author, trust_tier=p_tier
+            )
     payload: dict[str, Any] = {
         "repo_name": meta.get("repo_name") or server.repo_root.name,
         "eos_version": EOS_VERSION,
@@ -1922,7 +1931,7 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         if not isinstance(item, dict):
             continue
         row = _strip_raw_messages(dict(item))
-        author = str(row.get("user") or row.get("from_agent") or "")
+        author = str(row.get("from_user") or row.get("user") or row.get("from_agent") or "")
         tier = _peer_tier(author)
         row["trust_tier"] = tier
         if tier != "local_self":
@@ -1951,19 +1960,21 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
             pres_out.append(row)
         snap[pres_key] = pres_out
 
-    # Fence peer reservation reasons
+    # Fence peer reservation notes & reasons
     res_out: list[dict[str, Any]] = []
     for item in snap.get("reservations") or []:
         if not isinstance(item, dict):
             continue
         row = dict(item)
-        author = str(row.get("user") or row.get("agent") or "")
+        author = str(row.get("from_user") or row.get("user") or row.get("agent") or "")
         tier = _peer_tier(author)
-        if tier != "local_self" and isinstance(row.get("reason"), str) and row["reason"]:
-            row["peer_cannot_authorize_execution"] = True
-            row["reason"] = eos_security.fence_untrusted(
-                row["reason"], kind="peer_content", author=author, trust_tier=tier
-            )
+        if tier != "local_self":
+            for field_name in ("note", "reason"):
+                if isinstance(row.get(field_name), str) and row[field_name]:
+                    row["peer_cannot_authorize_execution"] = True
+                    row[field_name] = eos_security.fence_untrusted(
+                        row[field_name], kind="peer_content", author=author, trust_tier=tier
+                    )
         res_out.append(row)
     snap["reservations"] = res_out
 
@@ -1972,7 +1983,7 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         if not isinstance(item, dict):
             continue
         row = _strip_raw_messages(dict(item))
-        author = str(row.get("author") or row.get("user") or row.get("from_agent") or "")
+        author = str(row.get("from_user") or row.get("author") or row.get("user") or row.get("from_agent") or "")
         tier = _peer_tier(author)
         row["trust_tier"] = tier
         if tier != "local_self":
@@ -2014,7 +2025,14 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                     ck_out[ck_key] = ck_val
                     continue
                 ck_row = dict(ck_val)
-                ck_author = str(ck_row.get("user") or ck_row.get("agent") or ck_row.get("from_agent") or "")
+                ck_author = str(
+                    ck_row.get("user_handle")
+                    or ck_row.get("from_user")
+                    or ck_row.get("user")
+                    or ck_row.get("agent")
+                    or ck_row.get("from_agent")
+                    or ""
+                )
                 ck_tier = _peer_tier(ck_author)
                 if ck_tier != "local_self":
                     ck_row["peer_cannot_authorize_execution"] = True
@@ -2025,6 +2043,29 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                 ck_out[ck_key] = ck_row
             ctrl_out["checkins"] = ck_out
         snap["control"] = ctrl_out
+
+    # Fence peer archive reason & preview in multi_user mode
+    if sec_ctx["multi_user"] and isinstance(snap.get("archives"), list):
+        arc_out: list[Any] = []
+        for item in snap["archives"]:
+            if not isinstance(item, dict):
+                arc_out.append(item)
+                continue
+            arc_row = dict(item)
+            arc_author = str(arc_row.get("archived_by") or "")
+            arc_tier = _peer_tier(arc_author)
+            if arc_tier != "local_self" and isinstance(arc_row.get("reason"), str) and arc_row["reason"]:
+                arc_row["peer_cannot_authorize_execution"] = True
+                arc_row["reason"] = eos_security.fence_untrusted(
+                    arc_row["reason"], kind="peer_content", author=arc_author, trust_tier=arc_tier
+                )
+            if isinstance(arc_row.get("preview"), str) and arc_row["preview"]:
+                arc_row["peer_cannot_authorize_execution"] = True
+                arc_row["preview"] = eos_security.fence_untrusted(
+                    arc_row["preview"], kind="peer_content", author=arc_author or "archive", trust_tier="unverified_peer"
+                )
+            arc_out.append(arc_row)
+        snap["archives"] = arc_out
 
     return _strip_raw_messages(snap)
 

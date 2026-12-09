@@ -1224,6 +1224,12 @@ def is_board_record_private(row: Any, scope: dict[str, Any]) -> bool:
         str(row.get(k) or "").strip()
         for k in ("epic", "from_epic", "to_epic", "epic_id")
     ]
+    raw_epics_list = row.get("epics")
+    if isinstance(raw_epics_list, (list, tuple)):
+        for ep_item in raw_epics_list:
+            ev_s = str(ep_item or "").strip()
+            if ev_s:
+                epic_vals.append(ev_s)
     non_empty_epics = [ev for ev in epic_vals if ev]
     if any(ev in priv_epics for ev in non_empty_epics):
         return True
@@ -1255,7 +1261,7 @@ def is_board_record_private(row: Any, scope: dict[str, Any]) -> bool:
         if _path_matches_private_scope(row.get(spk), scope):
             return True
 
-    for tk in ("message", "note", "reason", "summary", "title"):
+    for tk in ("message", "note", "reason", "resume_message", "summary", "title", "preview"):
         tv = str(row.get(tk) or "")
         if not tv:
             continue
