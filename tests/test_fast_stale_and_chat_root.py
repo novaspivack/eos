@@ -230,7 +230,8 @@ def test_fast_scan_repo_stale_evidence_50_epics_no_snapshot(tmp_path, monkeypatc
 def test_fast_scan_repo_stale_evidence_respects_exclude_private(tmp_path, monkeypatch):
     repo = tmp_path / "priv_repo"
     repo.mkdir()
-    (repo / ".git").mkdir()
+    _git(repo, "init")
+    (repo / ".gitignore").write_text("private/\ninternal/\n.eos-local/\n", encoding="utf-8")
     eos_dir = repo / "eos"
     eos_dir.mkdir()
     cfg_path = eos_dir / "eos_repo_config.yaml"

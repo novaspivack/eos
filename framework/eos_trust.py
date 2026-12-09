@@ -740,7 +740,7 @@ def _verify_eos_manifest_and_files(
                     if m_ver:
                         vendored_ver = m_ver.group(1).strip()
                 if isinstance(ref_hashes, dict) and (not vendored_ver or vendored_ver == ref_ver):
-                    for core_file in ("epic.py", "eos_security.py", "eos_board.py", "eos_config.py", "eos_trust.py", "eos_sandbox.py", "eos_device.py", "_atomic.py"):
+                    for core_file in ("epic.py", "eos_security.py", "eos_board.py", "eos_config.py", "eos_trust.py", "eos_sandbox.py", "eos_device.py", "eos_privacy.py", "eos_diff.py", "eos_backlog.py", "_atomic.py"):
                         target = eos_dir / core_file
                         ref_sha = ref_hashes.get(core_file)
                         if target.is_file() and not target.is_symlink() and isinstance(ref_sha, str):

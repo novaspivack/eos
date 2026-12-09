@@ -196,7 +196,13 @@ def _normalize_repo_rel_dir(raw: Any, *, field_name: str) -> str:
 
 
 def _load_yaml_mapping(path: Path, *, label: str) -> dict[str, Any]:
-    if not path.is_file() or path.is_symlink():
+    if path.is_symlink():
+        raise PrivacyPolicyError(
+            f"Refusing symlinked {label} at {path}",
+            decision="block_private_in_tracked_path",
+            details={"path": str(path)},
+        )
+    if not path.is_file():
         return {}
     try:
         raw_text = path.read_text(encoding="utf-8")
@@ -233,7 +239,7 @@ def _find_shared_repo_config_path(root: Path) -> Path | None:
         root / "framework" / "eos_repo_config.yaml",
         root / "eos_repo_config.yaml",
     ):
-        if cand.is_file() and not cand.is_symlink():
+        if cand.is_symlink() or cand.is_file():
             return cand
     return None
 
@@ -373,7 +379,7 @@ def _load_all_configured_streams(root: Path) -> list[dict[str, Any]]:
 
     for local_rel in ("eos/eos_local_streams.yaml", ".eos-local/eos_local_streams.yaml"):
         local_p = root / local_rel
-        if local_p.is_file() and not local_p.is_symlink():
+        if local_p.is_symlink() or local_p.is_file():
             doc = _load_yaml_mapping(local_p, label=local_rel)
             _merge(doc.get("streams"), default_private=True, source=str(local_p))
 
@@ -437,6 +443,18 @@ def _resolve_stream_for_epic(
             if resolved_ep == target or resolved_ep.is_relative_to(target):
                 return s
     return None
+
+
+def is_epic_in_private_stream(repo_root: Path | str, epic_root: Path | str) -> bool:
+    """Return True if ``epic_root`` belongs to a ``private: true`` stream or private storage root."""
+    root = Path(repo_root).expanduser().resolve()
+    ep_dir = Path(epic_root).expanduser().resolve()
+    policy = load_privacy_policy(root)
+    configured_streams = _load_all_configured_streams(root)
+    owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
+    return bool((owning_stream or {}).get("private", False)) or _is_under_private_storage(
+        ep_dir, root, policy
+    )
 
 
 def _run_git(root: Path, args: list[str], *, input_bytes: bytes | None = None, timeout: int = 10) -> subprocess.CompletedProcess[bytes]:
@@ -1382,6 +1400,26 @@ def _rewrite_card_visibility_and_stream(raw_text: str, *, stream_id: str) -> str
     return "\n".join(["---", *fm_lines, "---", *lines[end_idx + 1 :]])
 
 
+def _validate_no_symlink_components(base: Path, rel: Path, *, label: str) -> None:
+    if ".." in rel.parts:
+        raise PrivacyPolicyError(
+            f"Refusing path traversal ('..') in {label}",
+            decision="block_private_in_tracked_path",
+            details={"path": rel.as_posix()},
+        )
+    cur = base
+    for part in rel.parts:
+        if part in ("", "."):
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            raise PrivacyPolicyError(
+                f"Refusing symlinked path component in {label}: {cur}",
+                decision="block_private_in_tracked_path",
+                details={"path": rel.as_posix(), "symlink": str(cur)},
+            )
+
+
 def move_card_to_private_stream(
     repo_root: Path | str,
     *,
@@ -1391,14 +1429,66 @@ def move_card_to_private_stream(
     """Physically move a card into a verified gitignored ``private: true`` stream.
 
     Refuses:
+      - Symlinks at ``card_path``, any intermediate path component, or destination path (including dangling symlinks).
       - In-place ``visibility: private`` flag flips inside tracked or same directories.
       - Non-private or unknown destination streams.
       - Destination streams not ignored by ``git check-ignore`` or staged/tracked in Git.
       - Overwriting an existing file at the destination path.
     """
-    root = Path(repo_root).expanduser().resolve()
+    raw_repo = Path(repo_root).expanduser()
+    root = raw_repo.resolve()
     raw_cp = Path(card_path).expanduser()
-    src_path = raw_cp.resolve() if raw_cp.is_absolute() else (root / raw_cp).resolve()
+
+    if raw_cp.is_symlink():
+        raise PrivacyPolicyError(
+            f"Refusing symlinked card path {card_path!r}",
+            decision="block_private_in_tracked_path",
+            details={"card_path": str(card_path)},
+        )
+
+    rel_from_root: Path | None = None
+    if raw_cp.is_absolute():
+        for base in (root, raw_repo.absolute()):
+            try:
+                rel_from_root = raw_cp.relative_to(base)
+                break
+            except ValueError:
+                continue
+        if rel_from_root is None:
+            # Handle outer OS symlink prefixes above repo_root (e.g., /var -> /private/var)
+            # by finding the outermost ancestor resolving to root.
+            cur = raw_cp
+            matched_parts: list[str] = []
+            best_rel: Path | None = None
+            while True:
+                try:
+                    if cur.resolve() == root:
+                        best_rel = Path(*reversed(matched_parts)) if matched_parts else Path(".")
+                except OSError:
+                    pass
+                if cur == cur.parent:
+                    break
+                matched_parts.append(cur.name)
+                cur = cur.parent
+            rel_from_root = best_rel
+        if rel_from_root is None:
+            raise PrivacyPolicyError(
+                f"Card path {card_path!r} resolves outside repository root {root}",
+                decision="block_private_in_tracked_path",
+                details={"card_path": str(card_path)},
+            )
+    else:
+        rel_from_root = raw_cp
+
+    _validate_no_symlink_components(root, rel_from_root, label=f"card path {card_path!r}")
+    raw_candidate = root / rel_from_root
+    if raw_candidate.is_symlink():
+        raise PrivacyPolicyError(
+            f"Refusing symlinked card path {card_path!r}",
+            decision="block_private_in_tracked_path",
+            details={"card_path": str(card_path)},
+        )
+    src_path = raw_candidate.resolve()
 
     if not src_path.is_relative_to(root):
         raise PrivacyPolicyError(
@@ -1471,10 +1561,12 @@ def move_card_to_private_stream(
             details={"target_stream_id": clean_sid},
         )
 
-    dest_work_dir = (root / str(epic_rel) / "_eos" / "work").resolve()
+    dest_work_rel = Path(str(epic_rel)) / "_eos" / "work"
+    _validate_no_symlink_components(root, dest_work_rel, label="destination work directory")
+    dest_work_dir = (root / dest_work_rel).resolve()
     if not dest_work_dir.is_relative_to(root):
         raise PrivacyPolicyError(
-            f"Destination directory escapes repository root",
+            "Destination directory escapes repository root",
             decision="block_private_in_tracked_path",
         )
     if src_path.parent.resolve() == dest_work_dir:
@@ -1484,7 +1576,19 @@ def move_card_to_private_stream(
             details={"card_path": _rel_posix(src_path, root), "target_stream_id": clean_sid},
         )
 
-    dest_path = (dest_work_dir / src_path.name).resolve()
+    raw_dest_path = dest_work_dir / src_path.name
+    if raw_dest_path.is_symlink():
+        raise PrivacyPolicyError(
+            f"Destination card path {_rel_posix(raw_dest_path, root)!r} is a symlink; refusing move.",
+            decision="block_private_in_tracked_path",
+            details={"dest_path": _rel_posix(raw_dest_path, root)},
+        )
+    dest_path = raw_dest_path.resolve()
+    if not dest_path.is_relative_to(root):
+        raise PrivacyPolicyError(
+            "Destination card path escapes repository root",
+            decision="block_private_in_tracked_path",
+        )
     if dest_path.exists():
         raise PrivacyPolicyError(
             f"Destination card already exists at {_rel_posix(dest_path, root)!r}; refusing to overwrite.",
@@ -1506,6 +1610,15 @@ def move_card_to_private_stream(
             decision="block_private_not_gitignored",
             details={"dest_path": rel_dest},
         )
+
+    src_epic_dir: Path | None = None
+    if (
+        src_path.parent.name == "work"
+        and src_path.parent.parent.name == "_eos"
+        and (src_path.parent.parent / "EPIC.md").is_file()
+    ):
+        src_epic_dir = src_path.parent.parent.parent.resolve()
+    dest_epic_dir = dest_work_dir.parent.parent.resolve()
 
     raw_text = src_path.read_text(encoding="utf-8")
     updated_text = _rewrite_card_visibility_and_stream(raw_text, stream_id=dest_info["id"])
@@ -1532,6 +1645,8 @@ def move_card_to_private_stream(
         "ok": True,
         "old_path": _rel_posix(src_path, root),
         "new_path": rel_dest,
+        "src_epic_dir": _rel_posix(src_epic_dir, root) if src_epic_dir is not None else None,
+        "dest_epic_dir": _rel_posix(dest_epic_dir, root),
         "stream_id": dest_info["id"],
         "card_id": str(meta.get("id") or dest_path.stem),
         "verified_gitignored": True,
@@ -1551,6 +1666,7 @@ __all__ = [
     "evaluate_card_privacy_gate",
     "format_privacy_report",
     "install_privacy_hooks",
+    "is_epic_in_private_stream",
     "list_private_streams",
     "load_privacy_policy",
     "move_card_to_private_stream",

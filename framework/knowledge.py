@@ -17,7 +17,7 @@ def dump(p,d):
 def inventory(root,out,include):
     root=Path(root).resolve();out=Path(out);out.mkdir(parents=True,exist_ok=True)
     rows=[];links=[];errors=[];start=time.monotonic();suffixes={'.tex','.md','.lean','.py','.bib','.mdc'}
-    skip={'.git','.lake','.venv','venv','node_modules','__pycache__','_private','_build','build','generated','generations'}
+    skip={'.git','.lake','.venv','venv','node_modules','__pycache__','_private','_build','build','generated','generations','.eos-local','.eos-board','.eos-chat','.private-provenance'}
     for name in include:
         source=root/name
         if source.is_symlink():errors.append({'path':name,'reason':'external/symlink root excluded; requires explicit audited source registration'});continue

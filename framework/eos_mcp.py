@@ -1435,11 +1435,13 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
         visibility=args.get("visibility"),
         auto_approve_dangerous=False,
     )
+    created_ep_dir = path.parent.parent.parent.resolve()
+    actual_ep = ep if created_ep_dir == ep.root.resolve() else epic_mod.load_epic(created_ep_dir)
     return {
         "ok": True,
-        "epic": ep.name,
+        "epic": actual_ep.name,
         "card_id": card_id,
-        "path": ep.display(path),
+        "path": actual_ep.display(path),
     }
 
 
@@ -1465,6 +1467,24 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     severity = str(args.get("severity") or "P1")
     stage = str(args.get("stage") or "BUG")
     status = str(args.get("status") or "todo")
+    raw_tags = args.get("tags") or []
+    probe_tags = list(dict.fromkeys(str(t).strip() for t in raw_tags if t and str(t).strip()))
+    if not any(t.lower() == "bug" for t in probe_tags):
+        probe_tags.insert(0, "bug")
+    privacy_probe = eos_privacy.enforce_card_write_privacy(
+        server.repo_root,
+        epic_root=ep.root,
+        card_id=card_id or "BUG-00",
+        visibility=args.get("visibility"),
+        tags=probe_tags,
+    )
+    target_stream: str | None = None
+    if privacy_probe.get("decision") == "redirect_to_private_stream" and privacy_probe.get("target_epic_dir"):
+        target_dir = Path(privacy_probe["target_epic_dir"]).resolve()
+        if target_dir != ep.root.resolve():
+            ep = epic_mod.load_epic(target_dir)
+            if privacy_probe.get("redirected_stream_id"):
+                target_stream = str(privacy_probe["redirected_stream_id"])
 
     with epic_mod.epic_lock(ep):
         if not card_id:
@@ -1480,7 +1500,7 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             card_id,
             args["title"],
             stage,
-            None,
+            target_stream,
             None,
             None,
             args.get("owner"),
@@ -1500,13 +1520,15 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             _locked=True,
             auto_approve_dangerous=False,
         )
+        created_ep_dir = path.parent.parent.parent.resolve()
+        actual_ep = ep if created_ep_dir == ep.root.resolve() else epic_mod.load_epic(created_ep_dir)
         actual_id = epic_mod.parse_card(path).id
     return {
         "ok": True,
-        "epic": ep.name,
+        "epic": actual_ep.name,
         "card_id": actual_id,
         "severity": severity,
-        "path": ep.display(path),
+        "path": actual_ep.display(path),
     }
 
 
@@ -1618,11 +1640,40 @@ def _tool_promote_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
     import eos_backlog as _eos_backlog
 
     dry_run = bool(args.get("dry_run", False))
+    clean_src_id = str(args.get("src_card_id") or "").strip()
+    if not clean_src_id or "\x00" in clean_src_id or "/" in clean_src_id or "\\" in clean_src_id or ".." in clean_src_id:
+        raise epic_mod.EosError(f"Invalid source card ID {args.get('src_card_id')!r}")
     if not dry_run:
-        _check_new_card_pause_gate(server.repo_root, f"promote card {args['src_card_id']}")
+        _check_new_card_pause_gate(server.repo_root, f"promote card {clean_src_id}")
+
+    sec_ctx = _security_context(server.repo_root)
+    src_ep = _eos_backlog._resolve_epic_arg(server.repo_root, args["from_epic"], epic_mod)
+    src_path = src_ep.work / f"{clean_src_id}.md"
+    src_tier = "local_self"
+    src_author = ""
+    if src_path.is_file() and not src_path.is_symlink():
+        src_card = epic_mod.parse_card(src_path)
+        if not src_card.error:
+            prot_hits, risk_hits = eos_trust.check_peer_card_safety(
+                src_card.meta,
+                src_card.body,
+                protected_paths=sec_ctx["protected_paths"],
+            )
+            if prot_hits or risk_hits:
+                raise eos_trust.DangerousCardError(
+                    f"{src_ep.name}/{src_card.id}",
+                    protected_hits=prot_hits,
+                    risk_hits=risk_hits,
+                    epic_hint=src_ep.display(src_ep.root),
+                    card_id=src_card.id,
+                )
+            src_tier, src_author, _sha, _approved = _compute_card_trust(
+                src_card, src_ep, server.repo_root, sec_ctx
+            )
+
     res = _eos_backlog.promote_card(
         server.repo_root,
-        src_card_id=args["src_card_id"],
+        src_card_id=clean_src_id,
         from_epic=args["from_epic"],
         to_epic=args["to_epic"],
         new_id=args.get("new_id"),
@@ -1633,7 +1684,17 @@ def _tool_promote_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
         dry_run=dry_run,
         epic_mod=epic_mod,
     )
-    return {"ok": True, **res}
+    out: dict[str, Any] = {"ok": True, **res}
+    if src_tier != "local_self":
+        out["title"] = eos_security.fence_untrusted(
+            out.get("title"),
+            kind="card_content",
+            author=src_author,
+            trust_tier=src_tier,
+        )
+        out["trust_tier"] = src_tier
+        out["peer_cannot_authorize_execution"] = True
+    return out
 
 
 def _tool_checkpoint(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -2168,7 +2229,7 @@ def _tool_get_card_dirty_diff(server: "EosMcpServer", args: dict[str, Any]) -> d
 
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (14 tools) ----
+        # ---- Tier: read (15 tools) ----
         McpToolSpec(
             name="eos_overview",
             tier="read",
@@ -2366,7 +2427,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_get_card_dirty_diff,
         ),
-        # ---- Tier: cos_write (13 tools) ----
+        # ---- Tier: cos_write (14 tools) ----
         McpToolSpec(
             name="eos_new_card",
             tier="cos_write",

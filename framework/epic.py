@@ -3134,6 +3134,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
              key_facts: str | None = None,
              extra_meta: dict[str, Any] | None = None,
              visibility: str | None = None,
+             allow_redirect: bool = True,
              _locked: bool = False,
              auto_approve_dangerous: bool = True) -> Path:
     def _resolve_card_repo_root(ep_obj: Epic) -> Path:
@@ -3220,13 +3221,30 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         stream_id=stream,
         tags=merged_tags,
     )
-    if privacy_res.get("decision") == "redirect_to_private_stream" and privacy_res.get("target_epic_dir"):
-        target_dir = Path(privacy_res["target_epic_dir"]).resolve()
-        if target_dir != epic.root.resolve():
-            epic = load_epic(target_dir)
-            if not stream and privacy_res.get("redirected_stream_id"):
-                stream = str(privacy_res["redirected_stream_id"])
-            _locked = False
+    if privacy_res.get("decision") == "redirect_to_private_stream":
+        if not allow_redirect:
+            raise eos_privacy.PrivacyPolicyError(
+                f"Privacy guardrail blocked private card {card_id!r} in tracked epic {epic.name!r}: "
+                f"auto-redirect is disabled for this operation.",
+                decision="block_private_in_tracked_path",
+                details={
+                    "card_id": card_id,
+                    "epic": epic.name,
+                    "reasons": privacy_res.get("reasons") or [],
+                },
+            )
+        if privacy_res.get("target_epic_dir"):
+            target_dir = Path(privacy_res["target_epic_dir"]).resolve()
+            if target_dir != epic.root.resolve():
+                if _locked or _held_epic_locks():
+                    raise EosError(
+                        f"Cannot auto-redirect card {card_id!r} across epics ({epic.name} -> {target_dir.name}) "
+                        f"while holding an epic lock; resolve privacy redirect before acquiring epic_lock."
+                    )
+                epic = load_epic(target_dir)
+                if not stream and privacy_res.get("redirected_stream_id"):
+                    stream = str(privacy_res["redirected_stream_id"])
+                _locked = False
 
     path = epic.work / f"{card_id}.md"
     if path.exists():
@@ -10684,12 +10702,16 @@ def main(argv: list[str] | None = None) -> int:
 
                 raw_card = str(args.card or "").strip()
                 cand_path = Path(raw_card).expanduser()
-                resolved_card: Path | None = None
-                if cand_path.is_file():
-                    resolved_card = cand_path.resolve()
-                elif (repo_root / raw_card).is_file():
-                    resolved_card = (repo_root / raw_card).resolve()
-                else:
+                card_target: Path | None = None
+                if cand_path.is_absolute():
+                    if cand_path.is_symlink() or cand_path.is_file():
+                        card_target = cand_path
+                elif (repo_root / raw_card).is_symlink() or (repo_root / raw_card).is_file():
+                    card_target = repo_root / raw_card
+                elif cand_path.is_symlink() or cand_path.is_file():
+                    card_target = Path.cwd() / cand_path
+
+                if card_target is None:
                     target_ep_arg = getattr(args, "epic", None)
                     target_cid = raw_card
                     if "/" in raw_card:
@@ -10711,15 +10733,15 @@ def main(argv: list[str] | None = None) -> int:
                             )
                         )
                         cand = ep_obj.work / f"{target_cid}.md"
-                        if cand.is_file():
+                        if cand.is_symlink() or cand.is_file():
                             matches.append(cand)
                     else:
                         for ep_obj in _iter_repo_epics_for_board(repo_root):
                             cand = ep_obj.work / f"{target_cid}.md"
-                            if cand.is_file():
+                            if cand.is_symlink() or cand.is_file():
                                 matches.append(cand)
                     if len(matches) == 1:
-                        resolved_card = matches[0]
+                        card_target = matches[0]
                     elif len(matches) > 1:
                         raise EosError(
                             f"Multiple cards match {raw_card!r}; pass --epic or full card path"
@@ -10729,9 +10751,31 @@ def main(argv: list[str] | None = None) -> int:
 
                 res = eos_privacy.move_card_to_private_stream(
                     repo_root,
-                    card_path=resolved_card,
+                    card_path=card_target,
                     target_stream_id=args.to_stream,
                 )
+                epics_to_render: list[Epic] = []
+                seen_ep_roots: set[Path] = set()
+                for ep_rel in (res.get("src_epic_dir"), res.get("dest_epic_dir")):
+                    if not ep_rel:
+                        continue
+                    ep_cand = (repo_root / str(ep_rel)).resolve()
+                    if (
+                        ep_cand not in seen_ep_roots
+                        and ep_cand.is_relative_to(repo_root.resolve())
+                        and (ep_cand / "_eos" / "EPIC.md").is_file()
+                    ):
+                        seen_ep_roots.add(ep_cand)
+                        epics_to_render.append(load_epic(ep_cand))
+                epics_to_render.sort(key=lambda e: str(e.root.resolve()))
+                rendered_info: dict[str, list[str]] = {}
+                if epics_to_render:
+                    with contextlib.ExitStack() as lock_stack:
+                        for ep_item in epics_to_render:
+                            lock_stack.enter_context(epic_lock(ep_item))
+                        for ep_item in epics_to_render:
+                            rendered_info[ep_item.name] = render_epic(ep_item)
+                res["rendered"] = rendered_info
                 if args.as_json:
                     print(json.dumps(res, indent=2))
                 else:
@@ -12342,6 +12386,23 @@ def main(argv: list[str] | None = None) -> int:
                     if eos_config.is_multi_user_mode(eff_cfg)
                     else None
                 )
+            probe_tags = list(dict.fromkeys(str(t).strip() for t in (args.tags or []) if t and str(t).strip()))
+            if not any(t.lower() == "bug" for t in probe_tags):
+                probe_tags.insert(0, "bug")
+            privacy_probe = eos_privacy.enforce_card_write_privacy(
+                repo_root,
+                epic_root=epic.root,
+                card_id=args.id or "BUG-00",
+                visibility=getattr(args, "visibility", None),
+                tags=probe_tags,
+            )
+            target_stream: str | None = None
+            if privacy_probe.get("decision") == "redirect_to_private_stream" and privacy_probe.get("target_epic_dir"):
+                target_dir = Path(privacy_probe["target_epic_dir"]).resolve()
+                if target_dir != epic.root.resolve():
+                    epic = load_epic(target_dir)
+                    if privacy_probe.get("redirected_stream_id"):
+                        target_stream = str(privacy_probe["redirected_stream_id"])
             with epic_lock(epic):
                 bug_id = args.id
                 if not bug_id:
@@ -12358,7 +12419,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     eff_suffix_pass = eff_suffix
                 path = new_card(
-                    epic, bug_id, args.title, args.stage, None, None, None, args.owner,
+                    epic, bug_id, args.title, args.stage, target_stream, None, None, args.owner,
                     args.depends_on, [], [], [], args.scope,
                     status=args.status, tags=args.tags, kind="bug", severity=args.severity,
                     owns_paths=args.owns_paths,

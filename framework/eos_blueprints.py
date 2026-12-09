@@ -17,6 +17,10 @@ from typing import Any
 
 from _atomic import atomic_write_text
 import eos_config
+try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
 
 BUILTIN_TEMPLATES_ROOT = Path(__file__).resolve().parent / "eos_templates"
 SAFE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -288,6 +292,10 @@ def render_card_from_template(
         dict(tpl.get("extra_meta") or {}) if isinstance(tpl.get("extra_meta"), dict) else {},
         resolved_vars,
     )
+    if tpl.get("visibility") is not None:
+        raw_extra.setdefault("visibility", _substitute_value(tpl.get("visibility"), resolved_vars))
+    if tpl.get("stream") is not None:
+        raw_extra.setdefault("stream", _substitute_value(tpl.get("stream"), resolved_vars))
     try:
         mod_schema = eos_config.module_card_schema(repo_root=repo_root)
     except eos_config.EosConfigError:
@@ -490,6 +498,10 @@ def apply_blueprint(
             extra_meta = dict(base.get("extra_meta") or {})
             if isinstance(entry.get("extra_meta"), dict):
                 extra_meta.update(_substitute_value(entry["extra_meta"], resolved_vars))
+            if entry.get("visibility") is not None:
+                extra_meta["visibility"] = _substitute_value(entry.get("visibility"), resolved_vars)
+            if entry.get("stream") is not None:
+                extra_meta["stream"] = _substitute_value(entry.get("stream"), resolved_vars)
 
             # Keep only extra_meta keys allowed by core or enabled modules, never lock/provenance keys
             forbidden_extra = getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", frozenset({
@@ -554,6 +566,27 @@ def apply_blueprint(
     if dry_run:
         existing_cards, _ = epic_mod.load_cards(epic)
         plan = _plan_cards(set(existing_cards.keys()))
+        for c in plan:
+            c_extra = c.get("extra_meta") or {}
+            privacy_res = eos_privacy.enforce_card_write_privacy(
+                repo_root,
+                epic_root=epic.root,
+                card_id=c["id"],
+                visibility=c_extra.get("visibility"),
+                stream_id=c_extra.get("stream"),
+                tags=c.get("tags"),
+            )
+            if privacy_res.get("decision") == "redirect_to_private_stream":
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Privacy guardrail blocked blueprint card {c['id']!r} in non-private epic {epic.name!r}: "
+                    f"blueprints cannot silently redirect individual cards across epics.",
+                    decision="block_private_in_tracked_path",
+                    details={
+                        "card_id": c["id"],
+                        "epic": epic.name,
+                        "reasons": privacy_res.get("reasons") or [],
+                    },
+                )
         return {
             "ok": True,
             "dry_run": True,
@@ -628,13 +661,32 @@ def apply_blueprint(
             dest = epic.work / f"{c['id']}.md"
             if dest.exists():
                 raise BlueprintError(f"Card file {dest.name} already exists")
-            # Validate staged card schema before touching disk
+            # Validate staged card schema and write-time privacy policy before touching disk
             fm_text, parsed_body, _body_line = epic_mod.split_front_matter(md_text)
             parsed_fm = eos_config.yaml_safe_load(fm_text or "") or {}
             probe_card = epic_mod.Card(path=dest, meta=parsed_fm, body=parsed_body)
             schema_errs = epic_mod.validate_card_schema(probe_card, repo_root=repo_root)
             if schema_errs:
                 raise BlueprintError(f"Staged card {c['id']} failed schema validation: {'; '.join(schema_errs)}")
+            privacy_res = eos_privacy.enforce_card_write_privacy(
+                repo_root,
+                epic_root=epic.root,
+                card_id=c["id"],
+                visibility=meta.get("visibility"),
+                stream_id=meta.get("stream"),
+                tags=c.get("tags"),
+            )
+            if privacy_res.get("decision") == "redirect_to_private_stream":
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Privacy guardrail blocked blueprint card {c['id']!r} in non-private epic {epic.name!r}: "
+                    f"blueprints cannot silently redirect individual cards across epics.",
+                    decision="block_private_in_tracked_path",
+                    details={
+                        "card_id": c["id"],
+                        "epic": epic.name,
+                        "reasons": privacy_res.get("reasons") or [],
+                    },
+                )
             staged.append((dest, md_text, c))
 
         epic.work.mkdir(parents=True, exist_ok=True)

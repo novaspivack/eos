@@ -1774,7 +1774,8 @@ def test_moved_to_resolves_internal_specs_and_high_stage_card_ids(tmp_path: Path
 def test_standing_ledger_crm_watchlist_cards_and_ledger_query(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / ".git").mkdir()
+    subprocess.run(["git", "-C", str(tmp_path), "init"], check=True, capture_output=True)
+    (tmp_path / ".gitignore").write_text("private/\ninternal/\n.eos-local/\n", encoding="utf-8")
     crm_root = tmp_path / "internal" / "founder-private" / "CRM" / "EPIC_001_CRM"
     crm_root.mkdir(parents=True)
     assert eos.main(["init", "--epic", str(crm_root), "--id", "EPIC_001_CRM", "--title", "Founder CRM"]) == 0

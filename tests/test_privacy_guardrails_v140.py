@@ -609,3 +609,213 @@ def test_rewrite_card_visibility_and_stream_quotes_special_stream_ids() -> None:
     rewritten = eos_privacy._rewrite_card_visibility_and_stream(sample, stream_id="crm: private #1")
     assert "visibility: private" in rewritten
     assert 'stream: "crm: private #1"' in rewritten
+
+
+def test_move_card_to_private_stream_rejects_symlinks_and_dangling_dest_and_rerenders(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, name="symlink_rerender")
+    priv_epic_dir = _setup_private_stream(repo, stream_id="crm", category="crm")
+    pub_epic_dir = repo / "specs" / "EPIC_010_PUB"
+    epic_mod.init_epic(pub_epic_dir, "EPIC_010_PUB", "Public Epic", light=False, scope="Public epic")
+    pub_epic = epic_mod.load_epic(pub_epic_dir)
+    priv_epic = epic_mod.load_epic(priv_epic_dir)
+
+    real_card = epic_mod.new_card(
+        pub_epic,
+        "S1-41",
+        "Confidential Acquisition Target",
+        "S1",
+        status="in_progress",
+        scope="Sensitive acquisition details.",
+    )
+    epic_mod.render_epic(pub_epic)
+    epic_mod.render_epic(priv_epic)
+    assert "Confidential Acquisition Target" in (pub_epic.eos / "STATE.md").read_text(encoding="utf-8")
+    assert "Confidential Acquisition Target" in (pub_epic.generated / "LEDGER.md").read_text(encoding="utf-8")
+    assert "Confidential Acquisition Target" in (pub_epic.generated / "DAG.md").read_text(encoding="utf-8")
+
+    # 1. Leaf symlink pointing to real_card must be rejected WITHOUT deleting real_card
+    leaf_link = pub_epic.work / "S1-41-link.md"
+    leaf_link.symlink_to(real_card)
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_privacy.move_card_to_private_stream(repo, card_path=leaf_link, target_stream_id="crm")
+    assert real_card.is_file()
+
+    # CLI privacy move must also pass unresolved path and reject leaf symlink
+    cli_leaf = _run_epic(repo, "privacy", "move", str(leaf_link.relative_to(repo)), "--to-stream", "crm")
+    assert cli_leaf.returncode != 0
+    assert real_card.is_file()
+    leaf_link.unlink()
+
+    # 2. Intermediate symlinked directory must be rejected WITHOUT deleting real_card
+    dir_link = repo / "specs" / "symlink_dir"
+    dir_link.symlink_to(pub_epic.work)
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_privacy.move_card_to_private_stream(
+            repo,
+            card_path=dir_link / "S1-41.md",
+            target_stream_id="crm",
+        )
+    assert real_card.is_file()
+    dir_link.unlink()
+
+    # 3. Dangling symlink at destination must be rejected
+    dest_dangling = priv_epic.work / "S1-41.md"
+    dest_dangling.parent.mkdir(parents=True, exist_ok=True)
+    dest_dangling.symlink_to(tmp_path / "does_not_exist.md")
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_privacy.move_card_to_private_stream(repo, card_path=real_card, target_stream_id="crm")
+    assert real_card.is_file()
+    dest_dangling.unlink()
+
+    # 4. Real CLI `privacy move` scrubs tracked STATE/LEDGER/DAG & validates both epics strictly
+    mv_proc = _run_epic(repo, "privacy", "move", str(real_card.relative_to(repo)), "--to-stream", "crm", "--json")
+    assert mv_proc.returncode == 0, mv_proc.stderr
+    mv_res = json.loads(mv_proc.stdout)
+    assert mv_res["src_epic_dir"] == "specs/EPIC_010_PUB"
+    assert mv_res["dest_epic_dir"] == ".eos-local/streams/crm/EPIC_001_CRM"
+    assert not real_card.exists()
+    for fname in (
+        pub_epic.eos / "STATE.md",
+        pub_epic.generated / "LEDGER.md",
+        pub_epic.generated / "DAG.md",
+    ):
+        assert "Confidential Acquisition Target" not in fname.read_text(encoding="utf-8")
+    assert "Confidential Acquisition Target" in (priv_epic.eos / "STATE.md").read_text(encoding="utf-8")
+    assert _run_epic(repo, "validate", "--strict", "--epic", str(pub_epic.root)).returncode == 0
+    assert _run_epic(repo, "validate", "--strict", "--epic", str(priv_epic.root)).returncode == 0
+
+
+def test_symlinked_privacy_policy_fails_closed(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, name="symlink_policy")
+    real_pol = tmp_path / "external_policy.yaml"
+    real_pol.write_text("force_private_tags: [pii]\n", encoding="utf-8")
+    local_pol = repo / ".eos-local" / "privacy_policy.yaml"
+    local_pol.parent.mkdir(parents=True, exist_ok=True)
+    local_pol.symlink_to(real_pol)
+
+    with pytest.raises(eos_privacy.PrivacyPolicyError, match="symlinked"):
+        eos_privacy.load_privacy_policy(repo)
+
+
+def test_apply_blueprint_enforces_write_time_privacy_atomically(tmp_path: Path) -> None:
+    import eos_blueprints
+
+    repo = _init_repo(tmp_path, name="bp_privacy")
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8") + "\nprivacy:\n  force_private_tags: [pii]\n  auto_redirect_enabled: true\n",
+        encoding="utf-8",
+    )
+    _setup_private_stream(repo, stream_id="crm", category="crm")
+    bp_dir = repo / "eos" / "templates" / "blueprints"
+    bp_dir.mkdir(parents=True, exist_ok=True)
+    (bp_dir / "leak-bp.yaml").write_text(
+        "name: leak-bp\n"
+        "title: Leak Blueprint\n"
+        "cards:\n"
+        "  - key: ok_card\n"
+        "    stage: S1\n"
+        "    title: Public Card\n"
+        "  - key: priv_card\n"
+        "    stage: S1\n"
+        "    title: Private Card\n"
+        "    extra_meta:\n"
+        "      visibility: private\n"
+        "    tags: [pii]\n",
+        encoding="utf-8",
+    )
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    before_cards = sorted(pub_epic.work.glob("*.md"))
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_blueprints.apply_blueprint(pub_epic, "leak-bp", epic_mod=epic_mod, dry_run=True)
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_blueprints.apply_blueprint(pub_epic, "leak-bp", epic_mod=epic_mod, dry_run=False)
+    assert sorted(pub_epic.work.glob("*.md")) == before_cards
+
+
+def test_bug_and_mcp_new_card_redirect_lock_safe_and_return_actual_epic(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, name="bug_redirect")
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8") + "\nprivacy:\n  force_private_tags: [pii]\n  auto_redirect_enabled: true\n",
+        encoding="utf-8",
+    )
+    priv_epic_dir = _setup_private_stream(repo, stream_id="crm", category="crm")
+    pub_epic = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+
+    # allow_redirect=False fails closed even when auto_redirect_enabled is true
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        epic_mod.new_card(pub_epic, "S1-99", "No Redirect", "S1", tags=["pii"], allow_redirect=False)
+
+    # CLI bug P0 with force_private_tags resolves redirect before lock and writes to priv_epic
+    proc = _run_epic(
+        repo, "bug", "--epic", str(pub_epic.root), "--title", "Secret P0 bug", "--severity", "P0", "--tags", "pii"
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert (priv_epic_dir / "_eos" / "work" / "BUG-01.md").is_file()
+    assert not (pub_epic.work / "BUG-01.md").exists()
+
+    # MCP eos_bug & eos_new_card return redirected epic name
+    srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="cos-chief")
+    bug_res = srv._handle_tools_call({
+        "name": "eos_bug",
+        "arguments": {
+            "epic": "EPIC_000_EOS",
+            "title": "MCP secret P0 bug",
+            "severity": "P0",
+            "tags": ["pii"],
+        },
+    })
+    assert bug_res["isError"] is False, bug_res
+    bug_payload = json.loads(bug_res["content"][0]["text"])
+    assert bug_payload["epic"] == "EPIC_001_CRM"
+    assert ".eos-local/streams/crm/EPIC_001_CRM" in bug_payload["path"]
+
+    nc_res = srv._handle_tools_call({
+        "name": "eos_new_card",
+        "arguments": {
+            "epic": "EPIC_000_EOS",
+            "card_id": "S1-97",
+            "title": "MCP redirected card",
+            "stage": "S1",
+            "tags": ["pii"],
+        },
+    })
+    assert nc_res["isError"] is False, nc_res
+    nc_payload = json.loads(nc_res["content"][0]["text"])
+    assert nc_payload["epic"] == "EPIC_001_CRM"
+    assert ".eos-local/streams/crm/EPIC_001_CRM" in nc_payload["path"]
+
+
+def test_knowledge_inventory_skips_private_dirs_and_trust_fallback_checks_privacy_py(tmp_path: Path) -> None:
+    import eos_trust
+    import knowledge
+
+    repo = _init_repo(tmp_path, name="know_trust")
+    priv_epic_dir = _setup_private_stream(repo, stream_id="crm", category="crm")
+    epic_mod.new_card(epic_mod.load_epic(priv_epic_dir), "CRM-01", "Secret", "CRM", visibility="private")
+    for rel in (".eos-board/msg.md", ".eos-chat/chat.md", ".private-provenance/prov.md"):
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# secret\n", encoding="utf-8")
+
+    out_dir = tmp_path / "inv_out"
+    manifest = knowledge.inventory(repo, out_dir, include=["."])
+    node_paths: list[str] = []
+    for shard in manifest["shards"]:
+        if "/nodes-" in shard["path"]:
+            for line in (out_dir / shard["path"]).read_text(encoding="utf-8").splitlines():
+                node_paths.append(json.loads(line)["path"])
+    assert not any(
+        p.startswith((".eos-local", ".eos-board", ".eos-chat", ".private-provenance"))
+        for p in node_paths
+    )
+
+    # Manifest-deletion fallback in eos_trust checks eos_privacy.py against OFFICIAL_MANIFEST.json
+    ref_manifest = json.loads((repo / "eos" / "EOS_MANIFEST.json").read_text(encoding="utf-8"))
+    trusted_path = tmp_path / "OFFICIAL_MANIFEST.json"
+    trusted_path.write_text(json.dumps(ref_manifest), encoding="utf-8")
+    (repo / "eos" / "EOS_MANIFEST.json").unlink()
+    (repo / "eos" / "eos_privacy.py").write_text("# tampered\n", encoding="utf-8")
+    vrep = eos_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
+    assert any("eos/eos_privacy.py SHA-256 differs" in c for c in vrep["critical_findings"])

@@ -22,6 +22,11 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_config
 
+try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
+
 
 BACKLOG_PROMOTION_GATE_VERDICTS: tuple[str, ...] = (
     "ok",
@@ -443,6 +448,41 @@ def promote_card(
         eff_lane = lane if lane is not None else src_card.opt("lane")
         eff_tags = list(dict.fromkeys(src_card.lst("tags")))
 
+        raw_src_vis = src_card.opt("visibility")
+        norm_src_vis = str(raw_src_vis or "").strip().lower() or None
+        src_in_private_stream = eos_privacy.is_epic_in_private_stream(root, src_ep.root)
+        src_matches_private = (
+            norm_src_vis == "private"
+            or src_in_private_stream
+            or eos_privacy.card_matches_private_policy(
+                visibility=norm_src_vis,
+                stream_id=src_card.opt("stream"),
+                tags=eff_tags,
+                repo_root=root,
+            )
+        )
+        eff_visibility = "private" if src_matches_private else norm_src_vis
+
+        privacy_res = eos_privacy.enforce_card_write_privacy(
+            root,
+            epic_root=dest_ep.root,
+            card_id=target_id,
+            visibility=eff_visibility,
+            tags=eff_tags,
+        )
+        if privacy_res.get("decision") == "redirect_to_private_stream":
+            raise eos_privacy.PrivacyPolicyError(
+                f"Privacy guardrail blocked promoting private card {src_uid!r} into non-private epic "
+                f"{dest_ep.name!r}: cross-epic promotion cannot silently redirect across epics.",
+                decision="block_private_in_tracked_path",
+                details={
+                    "src_uid": src_uid,
+                    "dest_epic": dest_ep.name,
+                    "target_id": target_id,
+                    "reasons": privacy_res.get("reasons") or [],
+                },
+            )
+
         plan = {
             "src_uid": src_uid,
             "dest_uid": f"{dest_ep.name}/{target_id}",
@@ -452,6 +492,7 @@ def promote_card(
             "gate": eff_gate,
             "lane": eff_lane,
             "tags": eff_tags,
+            "visibility": eff_visibility,
             "kind": src_card.opt("kind"),
             "severity": src_card.opt("severity"),
             "external_refs": src_card.lst("external_refs") or None,
@@ -479,6 +520,7 @@ def promote_card(
             "gate": plan["gate"],
             "lane": plan["lane"],
             "tags": plan["tags"],
+            "visibility": plan["visibility"],
             "title": src_card.title,
             "lock_order": [str(e.root.resolve()) for e in lock_epics],
         }
@@ -518,8 +560,10 @@ def promote_card(
                 acceptance=plan["acceptance"],
                 key_facts=plan["key_facts"],
                 extra_meta={"promoted_from": plan["src_uid"]},
+                visibility=plan["visibility"],
+                allow_redirect=False,
                 _locked=True,
-                auto_approve_dangerous=True,
+                auto_approve_dangerous=False,
             )
             _update_created_card_history(created_path, src_uid=plan["src_uid"], note=note)
 
@@ -556,6 +600,7 @@ def promote_card(
         "gate": plan["gate"],
         "lane": plan["lane"],
         "tags": plan["tags"],
+        "visibility": plan["visibility"],
         "title": src_card.title,
         "lock_order": [str(e.root.resolve()) for e in lock_epics],
         "rendered": {
