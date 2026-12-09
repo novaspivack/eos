@@ -744,7 +744,7 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
                 seen_urls[norm] = c.id
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, exclude_private: bool = True) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection under ``snapshot['modules']['github_bridge']``."""
     root = Path(repo_root).expanduser().resolve()
     epics = _discover_epics(root)
@@ -778,6 +778,9 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
             created_by = str(c.opt("created_by") or "").strip() or None
             if not gh_urls and created_by != EXTERNAL_ISSUE_AUTHOR:
                 continue
+            is_priv = eos_proof._is_card_or_epic_private(root, ep, c)
+            if exclude_private and is_priv:
+                continue
             epics_with_links.add(ep.name)
             if c.status in _CLOSED_EOS_STATUSES:
                 if c.status == "done":
@@ -786,7 +789,6 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
                 open_linked += 1
             if created_by == EXTERNAL_ISSUE_AUTHOR:
                 external_created += 1
-            is_priv = eos_proof._is_card_or_epic_private(root, ep, c)
             linked_rows.append(
                 {
                     "epic": "[REDACTED PRIVATE EPIC]" if is_priv else ep.name,
@@ -803,6 +805,29 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
                 }
             )
 
+    pr_snap = eos_proof.compute_proof_readiness_snapshot(root)
+    if exclude_private and isinstance(pr_snap, dict):
+        public_cards = [
+            row for row in (pr_snap.get("cards") or [])
+            if isinstance(row, dict) and not bool(row.get("is_private"))
+        ]
+        pr_snap = {
+            **pr_snap,
+            "total_cards": len(public_cards),
+            "done_cards": sum(1 for row in public_cards if row.get("status") == "done"),
+            "ready_cards": sum(1 for row in public_cards if row.get("proof_ready")),
+            "blocked_cards": sum(1 for row in public_cards if not row.get("proof_ready")),
+            "missing_receipts": sum(
+                1 for row in public_cards if "missing_verify_receipt" in (row.get("issues") or [])
+            ),
+            "stale_or_invalid_receipts": sum(
+                1 for row in public_cards if "invalid_or_unhashed_receipt" in (row.get("issues") or [])
+            ),
+            "cross_model_cards": sum(1 for row in public_cards if row.get("cross_model_distinct")),
+            "self_audit_cards": sum(1 for row in public_cards if row.get("same_model_self_audit")),
+            "cards": public_cards,
+        }
+
     return {
         "summary": {
             "epics_with_links": len(epics_with_links),
@@ -812,7 +837,7 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
             "external_github_created": external_created,
         },
         "linked_cards": linked_rows,
-        "proof_readiness": eos_proof.compute_proof_readiness_snapshot(root),
+        "proof_readiness": pr_snap,
     }
 
 

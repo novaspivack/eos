@@ -182,17 +182,63 @@ runs:
                 base_ref = base_sha or f"origin/{base_branch}"
             elif event_name == "push":
                 if event_before and event_before != zero_sha:
-                    base_ref = event_before
-                else:
-                    parent_proc = subprocess.run(
-                        ["git", "rev-parse", "--verify", "HEAD~1"],
+                    chk_before = subprocess.run(
+                        ["git", "cat-file", "-e", f"{event_before}^{{commit}}"],
                         cwd=str(repo_root),
                         capture_output=True,
                         text=True,
                         check=False,
                     )
-                    if parent_proc.returncode == 0 and parent_proc.stdout.strip():
-                        base_ref = parent_proc.stdout.strip()
+                    if chk_before.returncode == 0:
+                        base_ref = event_before
+                if not base_ref:
+                    default_candidates: list[str] = []
+                    sym_proc = subprocess.run(
+                        ["git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+                        cwd=str(repo_root),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    if sym_proc.returncode == 0 and sym_proc.stdout.strip():
+                        ref_full = sym_proc.stdout.strip()
+                        prefix = "refs/remotes/"
+                        default_candidates.append(ref_full[len(prefix):] if ref_full.startswith(prefix) else ref_full)
+                    for fallback_ref in ("origin/main", "origin/master"):
+                        if fallback_ref not in default_candidates:
+                            default_candidates.append(fallback_ref)
+                    target_head = head_ref or gh_sha or "HEAD"
+                    head_sha_proc = subprocess.run(
+                        ["git", "rev-parse", "--verify", target_head],
+                        cwd=str(repo_root),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    resolved_head_sha = head_sha_proc.stdout.strip() if head_sha_proc.returncode == 0 else ""
+                    for cand_ref in default_candidates:
+                        mb_proc = subprocess.run(
+                            ["git", "merge-base", cand_ref, target_head],
+                            cwd=str(repo_root),
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+                            mb_sha = mb_proc.stdout.strip()
+                            if not resolved_head_sha or mb_sha != resolved_head_sha:
+                                base_ref = mb_sha
+                                break
+                    if not base_ref:
+                        parent_proc = subprocess.run(
+                            ["git", "rev-parse", "--verify", "HEAD~1"],
+                            cwd=str(repo_root),
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if parent_proc.returncode == 0 and parent_proc.stdout.strip():
+                            base_ref = parent_proc.stdout.strip()
         if not head_ref:
             head_sha = str((pr_obj.get("head") or {}).get("sha") or "").strip()
             head_ref = head_sha or gh_sha or "HEAD"

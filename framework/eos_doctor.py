@@ -1641,33 +1641,36 @@ def run_doctor(
                 )
 
     # Check global trusted runtime (~/.eos/trusted/OFFICIAL_MANIFEST.json) staleness
-    eff_trusted = (
-        Path(trusted_manifest_path)
-        if trusted_manifest_path is not None
-        else eos_trust.trusted_manifest_default_path()
-    )
-    if eff_trusted.is_file():
-        try:
-            ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
-            ref_ver = str(ref_manifest.get("eos_version") or "").strip()
-            ref_sv = parse_semver(ref_ver)
-            cur_sv = parse_semver(installed_ver)
-            if ref_sv is not None and cur_sv is not None and ref_sv < cur_sv:
-                _add(
-                    code="DOC-03",
-                    category="stale_global_trusted",
-                    severity="warning",
-                    path=str(eff_trusted),
-                    summary=f"Global trusted CLI (~/.eos/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
-                    recommendation="Run `python3 /path/to/eos/scripts/install_global.py --upgrade` to refresh `~/.eos/trusted/`.",
-                )
-        except (OSError, json.JSONDecodeError):
-            pass
+    if include_global:
+        if trusted_manifest_path is not None:
+            eff_trusted = Path(trusted_manifest_path)
+        elif eff_global_home is not None:
+            eff_trusted = Path(eff_global_home).expanduser() / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json"
+        else:
+            eff_trusted = eos_trust.trusted_manifest_default_path()
+        if not eff_trusted.is_symlink() and eff_trusted.is_file():
+            try:
+                ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+                ref_ver = str(ref_manifest.get("eos_version") or "").strip()
+                ref_sv = parse_semver(ref_ver)
+                cur_sv = parse_semver(installed_ver)
+                if ref_sv is not None and cur_sv is not None and ref_sv < cur_sv:
+                    _add(
+                        code="DOC-03",
+                        category="stale_global_trusted",
+                        severity="warning",
+                        path=str(eff_trusted),
+                        summary=f"Global trusted CLI (~/.eos/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
+                        recommendation="Run `python3 /path/to/eos/scripts/install_global.py --upgrade` to refresh `~/.eos/trusted/`.",
+                    )
+            except (OSError, json.JSONDecodeError):
+                pass
 
     # 3. Un-manifested files, OS junk, and supply-chain verification inside eos/ (DOC-04)
     sec_report = eos_trust.verify_repo_security(
         root,
         trusted_manifest_path=trusted_manifest_path,
+        include_global=include_global,
     )
     eos_dir = root / "eos"
     os_junk_files = list(sec_report.get("os_junk_files") or [])
@@ -1897,55 +1900,55 @@ def run_doctor(
         except Exception:  # noqa: BLE001
             pass
 
-        # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
-        try:
-            ls_wh = subprocess.run(
-                ["git", "-C", str(root), "ls-files"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if ls_wh.returncode == 0:
-                tracked_wh = [
-                    rel.strip()
-                    for rel in ls_wh.stdout.splitlines()
-                    if Path(rel.strip()).name == "webhooks.yaml"
-                ]
-                if tracked_wh:
-                    _add(
-                        code="DOC-09",
-                        category="webhook_secret_tracked",
-                        severity="error",
-                        path=", ".join(tracked_wh[:5]),
-                        summary=(
-                            f"Webhook config file(s) are tracked in Git ({', '.join(tracked_wh[:5])}), "
-                            f"which exposes webhook URLs/tokens in repository history."
-                        ),
-                        recommendation=(
-                            "Move webhook configuration into gitignored `.eos-local/webhooks.yaml` (mode 0600) "
-                            "or `~/.eos/webhooks.yaml`, rotate exposed webhook URLs, and untrack the file with `git rm --cached`."
-                        ),
-                        details={"tracked_files": tracked_wh[:10]},
-                    )
-            local_wh = root / ".eos-local" / "webhooks.yaml"
-            if local_wh.is_file() and not local_wh.is_symlink() and os.name != "nt":
-                mode_bits = local_wh.stat().st_mode & 0o777
-                if mode_bits & 0o077:
-                    _add(
-                        code="DOC-09",
-                        category="webhook_config_permissions",
-                        severity="warning",
-                        path=".eos-local/webhooks.yaml",
-                        summary=(
-                            f"Local webhook config `.eos-local/webhooks.yaml` has broad permissions "
-                            f"(0o{mode_bits:03o}; recommended 0o600)."
-                        ),
-                        recommendation="Tighten permissions with `chmod 600 .eos-local/webhooks.yaml`.",
-                        details={"mode_octal": f"0o{mode_bits:03o}"},
-                    )
-        except Exception:  # noqa: BLE001
-            pass
+    # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
+    try:
+        ls_wh = subprocess.run(
+            ["git", "-C", str(root), "ls-files"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if ls_wh.returncode == 0:
+            tracked_wh = [
+                rel.strip()
+                for rel in ls_wh.stdout.splitlines()
+                if Path(rel.strip()).name == "webhooks.yaml"
+            ]
+            if tracked_wh:
+                _add(
+                    code="DOC-09",
+                    category="webhook_secret_tracked",
+                    severity="error",
+                    path=", ".join(tracked_wh[:5]),
+                    summary=(
+                        f"Webhook config file(s) are tracked in Git ({', '.join(tracked_wh[:5])}), "
+                        f"which exposes webhook URLs/tokens in repository history."
+                    ),
+                    recommendation=(
+                        "Move webhook configuration into gitignored `.eos-local/webhooks.yaml` (mode 0600) "
+                        "or `~/.eos/webhooks.yaml`, rotate exposed webhook URLs, and untrack the file with `git rm --cached`."
+                    ),
+                    details={"tracked_files": tracked_wh[:10]},
+                )
+        local_wh = root / ".eos-local" / "webhooks.yaml"
+        if local_wh.is_file() and not local_wh.is_symlink() and os.name != "nt":
+            mode_bits = local_wh.stat().st_mode & 0o777
+            if mode_bits & 0o077:
+                _add(
+                    code="DOC-09",
+                    category="webhook_config_permissions",
+                    severity="warning",
+                    path=".eos-local/webhooks.yaml",
+                    summary=(
+                        f"Local webhook config `.eos-local/webhooks.yaml` has broad permissions "
+                        f"(0o{mode_bits:03o}; recommended 0o600)."
+                    ),
+                    recommendation="Tighten permissions with `chmod 600 .eos-local/webhooks.yaml`.",
+                    details={"mode_octal": f"0o{mode_bits:03o}"},
+                )
+    except Exception:  # noqa: BLE001
+        pass
 
     # 7. Unmerged/dirty/split-brain/stale linked git worktrees (DOC-08)
     try:
@@ -2103,7 +2106,7 @@ def run_doctor(
     checks_executed = [
         f"DOC-{idx:02d}"
         for idx in range(1, 16)
-        if check_epics or idx not in (5, 6, 7, 9, 12)
+        if check_epics or idx not in (5, 6, 7, 12)
     ]
 
     errors = [f for f in findings if f["severity"] == "error"]

@@ -1262,6 +1262,44 @@ def _tool_overview(
     return payload
 
 
+def _fence_peer_meta_value(
+    val: Any,
+    *,
+    kind: str = "card_content",
+    author: str = "",
+    trust_tier: str = "unverified_peer",
+) -> Any:
+    """Recursively sanitize and fence peer-controlled string/list/dict metadata values."""
+    if trust_tier == "local_self" or val is None or isinstance(val, (bool, int, float)):
+        return val
+    if isinstance(val, str):
+        if not val:
+            return ""
+        if val.startswith("<untrusted_"):
+            return val
+        return eos_security.fence_untrusted(
+            val, kind=kind, author=author, trust_tier=trust_tier
+        )
+    if isinstance(val, list):
+        return [
+            _fence_peer_meta_value(item, kind=kind, author=author, trust_tier=trust_tier)
+            for item in val
+        ]
+    if isinstance(val, tuple):
+        return [
+            _fence_peer_meta_value(item, kind=kind, author=author, trust_tier=trust_tier)
+            for item in val
+        ]
+    if isinstance(val, dict):
+        return {
+            str(k): _fence_peer_meta_value(v, kind=kind, author=author, trust_tier=trust_tier)
+            for k, v in val.items()
+        }
+    return eos_security.fence_untrusted(
+        str(val), kind=kind, author=author, trust_tier=trust_tier
+    )
+
+
 def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     epic_arg = args.get("epic")
     lane = args.get("lane")
@@ -1275,11 +1313,25 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
         target_epics = _discover_repo_epics(server.repo_root)
 
     sec_ctx = _security_context(server.repo_root)
+    private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
     profile_dev = eos_device.load_effective_device_profile(server.repo_root, allow_detect=False)
     cards_out: list[dict[str, Any]] = []
     queue_revs: dict[str, str] = {}
 
     for ep in target_epics:
+        ep_private = (
+            eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root)
+            or _is_private_path_or_epic_ref(ep.name, private_epic_ids, private_rel_prefixes)
+            or _is_private_path_or_epic_ref(ep.display(ep.root), private_epic_ids, private_rel_prefixes)
+        )
+        ep_gate = evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+            is_multi_user=sec_ctx["multi_user"],
+            is_private_stream=ep_private,
+            exclude_private_requested=False,
+        )
+        if ep_gate == "filter_private":
+            continue
         cards, _ = epic_mod.load_cards(ep)
         valid_cards = {k: c for k, c in cards.items() if not c.error}
         follow = epic_mod.moved_follow(ep, valid_cards)
@@ -1294,6 +1346,17 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
         )
         queue_revs[ep.name] = epic_mod.compute_queue_rev(ep, valid_cards, repo_root=server.repo_root)
         for c in rc:
+            card_private = ep_private or eos_rewind.is_private_card_context(
+                c.meta, repo_root=server.repo_root, epic_root=ep.root
+            )
+            card_gate = evaluate_mcp_resource_gate(
+                profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                is_multi_user=sec_ctx["multi_user"],
+                is_private_stream=card_private,
+                exclude_private_requested=False,
+            )
+            if card_gate == "filter_private":
+                continue
             if epic_mod._has_resources(c.resources) and not fit_local:
                 fits, reasons = eos_device.check_card_capacity(c.resources, profile_dev)
             else:
@@ -1304,14 +1367,20 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
                 if tier != "local_self"
                 else c.title
             )
+            lane_out = _fence_peer_meta_value(
+                c.opt("lane"), kind="card_content", author=author, trust_tier=tier
+            )
+            stream_out = _fence_peer_meta_value(
+                c.opt("stream"), kind="card_content", author=author, trust_tier=tier
+            )
             row: dict[str, Any] = {
                 "epic": ep.name,
                 "epic_path": ep.display(ep.root),
                 "id": c.id,
                 "uid": f"{ep.name}/{c.id}",
                 "title": title_out,
-                "lane": c.opt("lane"),
-                "stream": c.opt("stream"),
+                "lane": lane_out,
+                "stream": stream_out,
                 "priority": epic_mod.card_priority(c),
                 "resources": c.resources,
                 "fits_local": fits,
@@ -1383,6 +1452,20 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         raise epic_mod.EosError(f"{path.name}: {card.error}")
 
     sec_ctx = _security_context(server.repo_root)
+    is_priv_card = eos_rewind.is_private_card_context(
+        card.meta, repo_root=server.repo_root, epic_root=ep.root
+    )
+    priv_gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=is_priv_card,
+        exclude_private_requested=False,
+    )
+    if priv_gate == "filter_private":
+        raise eos_privacy.PrivacyPolicyError(
+            f"Access to private card {ep.name}/{card.id} is blocked under MCP profile={server.profile!r}"
+            + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
+        )
     tier, author, canonical_sha, approved_locally = _compute_card_trust(card, ep, server.repo_root, sec_ctx)
 
     comments_raw = epic_mod.parse_card_comments(card.body)
@@ -1466,6 +1549,20 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         meta_out["awaiting"] = awaiting_out
     if question_out is not None:
         meta_out["question"] = question_out
+    if tier != "local_self":
+        sanitized_meta: dict[str, Any] = {}
+        for mk, mv in meta_out.items():
+            if mk == "id" and isinstance(mv, str) and epic_mod.CARD_ID_RE.match(mv):
+                sanitized_meta[mk] = mv
+            elif mk == "stage" and isinstance(mv, str) and mv in epic_mod.STAGES:
+                sanitized_meta[mk] = mv
+            elif mk == "status" and isinstance(mv, str) and mv in epic_mod.STATUSES:
+                sanitized_meta[mk] = mv
+            else:
+                sanitized_meta[mk] = _fence_peer_meta_value(
+                    mv, kind="card_content", author=author, trust_tier=tier
+                )
+        meta_out = sanitized_meta
 
     result: dict[str, Any] = {
         "epic": ep.name,
@@ -1514,12 +1611,20 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
         raise ValueError("query must not be empty")
     scope = str(args.get("scope") or "all")
     epic_filter = str(args.get("epic") or "").strip() or None
-    exclude_private = bool(args.get("exclude_private", False))
+    exclude_private_req = bool(args.get("exclude_private", False))
     include_archive = bool(args.get("include_archive", True))
     limit = int(args.get("limit") or 20)
     terms = [t for t in re.findall(r"[a-z0-9_./:-]+", query.lower()) if t]
 
     sec_ctx = _security_context(server.repo_root)
+    top_gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = top_gate == "filter_private"
+    private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
     results: dict[str, Any] = {"query": query, "scope": scope}
 
     if scope in ("all", "cards", "decisions", "inbox"):
@@ -1546,6 +1651,42 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             for it in snap.get("items") or []:
                 if not _matches_epic(it):
                     continue
+                ep_obj = epics_by_name.get(str(it.get("epic_id") or ""))
+                cid_str = str(it.get("id") or "")
+                parsed_c = None
+                if ep_obj is not None and cid_str and epic_mod.CARD_ID_RE.match(cid_str):
+                    c_path = ep_obj.work / f"{cid_str}.md"
+                    if c_path.is_file():
+                        cand_c = epic_mod.parse_card(c_path)
+                        if not cand_c.error:
+                            parsed_c = cand_c
+                is_priv_item = (
+                    bool(it.get("private"))
+                    or str(it.get("visibility") or "").strip().lower() == "private"
+                    or _is_private_path_or_epic_ref(it.get("epic_id"), private_epic_ids, private_rel_prefixes)
+                    or _is_private_path_or_epic_ref(it.get("rel_path"), private_epic_ids, private_rel_prefixes)
+                    or eos_privacy.card_matches_private_policy(
+                        visibility=it.get("visibility"),
+                        tags=it.get("tags") if isinstance(it.get("tags"), list) else None,
+                        repo_root=server.repo_root,
+                    )
+                    or (
+                        parsed_c is not None
+                        and eos_rewind.is_private_card_context(
+                            parsed_c.meta,
+                            repo_root=server.repo_root,
+                            epic_root=ep_obj.root if ep_obj is not None else None,
+                        )
+                    )
+                )
+                item_gate = evaluate_mcp_resource_gate(
+                    profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                    is_multi_user=sec_ctx["multi_user"],
+                    is_private_stream=is_priv_item,
+                    exclude_private_requested=exclude_private_req,
+                )
+                if item_gate == "filter_private":
+                    continue
                 hay = " ".join(
                     str(it.get(k) or "")
                     for k in ("uid", "id", "title", "status", "lane", "tags", "owner", "agent", "contact", "org")
@@ -1554,16 +1695,10 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                     author = str(it.get("created_by") or "")
                     tier = "local_self"
                     if sec_ctx["multi_user"]:
-                        ep_obj = epics_by_name.get(str(it.get("epic_id") or ""))
-                        cid_str = str(it.get("id") or "")
-                        if ep_obj is not None and cid_str and epic_mod.CARD_ID_RE.match(cid_str):
-                            c_path = ep_obj.work / f"{cid_str}.md"
-                            if c_path.is_file():
-                                parsed_c = epic_mod.parse_card(c_path)
-                                if not parsed_c.error:
-                                    tier, author, _, _ = _compute_card_trust(
-                                        parsed_c, ep_obj, server.repo_root, sec_ctx
-                                    )
+                        if parsed_c is not None and ep_obj is not None:
+                            tier, author, _, _ = _compute_card_trust(
+                                parsed_c, ep_obj, server.repo_root, sec_ctx
+                            )
                         else:
                             tier = eos_security.compute_trust_tier(
                                 author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
@@ -1601,6 +1736,19 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             for d in snap.get("decisions") or []:
                 if not _matches_epic(d):
                     continue
+                is_priv_dec = (
+                    bool(d.get("private"))
+                    or _is_private_path_or_epic_ref(d.get("epic_id"), private_epic_ids, private_rel_prefixes)
+                    or _is_private_path_or_epic_ref(d.get("rel_path"), private_epic_ids, private_rel_prefixes)
+                )
+                dec_gate = evaluate_mcp_resource_gate(
+                    profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                    is_multi_user=sec_ctx["multi_user"],
+                    is_private_stream=is_priv_dec,
+                    exclude_private_requested=exclude_private_req,
+                )
+                if dec_gate == "filter_private":
+                    continue
                 hay = " ".join(
                     str(d.get(k) or "") for k in ("uid", "id", "title", "decision", "rationale")
                 ).lower()
@@ -1615,6 +1763,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                             d_tier = "unverified_peer"
                     d_title = str(d.get("title") or "")
                     d_body = str(d.get("decision") or "")
+                    d_by = d.get("by")
                     if d_tier != "local_self":
                         d_title = eos_security.fence_untrusted(
                             d_title, kind="decision_content", author=d_author, trust_tier=d_tier
@@ -1622,12 +1771,15 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                         d_body = eos_security.fence_untrusted(
                             d_body, kind="decision_content", author=d_author, trust_tier=d_tier
                         )
+                        d_by = _fence_peer_meta_value(
+                            d_by, kind="decision_content", author=d_author, trust_tier=d_tier
+                        )
                     dec_row: dict[str, Any] = {
                         "uid": d.get("uid"),
                         "epic": d.get("epic_id"),
                         "id": d.get("id"),
                         "title": d_title,
-                        "by": d.get("by"),
+                        "by": d_by,
                         "decision": d_body,
                         "trust_tier": d_tier,
                     }
@@ -1643,6 +1795,20 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             for ib in snap.get("owner_inbox") or []:
                 if not _matches_epic(ib):
                     continue
+                is_priv_ib = (
+                    bool(ib.get("private"))
+                    or _is_private_path_or_epic_ref(ib.get("epic_id"), private_epic_ids, private_rel_prefixes)
+                    or _is_private_path_or_epic_ref(ib.get("rel_path"), private_epic_ids, private_rel_prefixes)
+                    or _is_private_path_or_epic_ref(ib.get("message"), private_epic_ids, private_rel_prefixes)
+                )
+                ib_gate = evaluate_mcp_resource_gate(
+                    profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                    is_multi_user=sec_ctx["multi_user"],
+                    is_private_stream=is_priv_ib,
+                    exclude_private_requested=exclude_private_req,
+                )
+                if ib_gate == "filter_private":
+                    continue
                 hay = " ".join(
                     str(ib.get(k) or "") for k in ("id", "epic_id", "card", "author", "message", "kind")
                 ).lower()
@@ -1653,15 +1819,24 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             results["inbox"] = inbox_hits
 
     if scope in ("all", "board"):
-        results["board"] = _strip_raw_messages(
-            eos_board.search_messages(
-                server.repo_root,
-                query,
-                include_archive=include_archive,
-                limit=limit,
-                fence=True,
-            )
+        raw_board_hits = eos_board.search_messages(
+            server.repo_root,
+            query,
+            include_archive=include_archive,
+            limit=limit,
+            fence=True,
         )
+        if exclude_private:
+            filtered_board_hits: list[Any] = []
+            for bh in raw_board_hits:
+                if isinstance(bh, dict) and any(
+                    _is_private_path_or_epic_ref(bh.get(k), private_epic_ids, private_rel_prefixes)
+                    for k in ("epic", "card", "message", "raw_message", "target", "rel_path")
+                ):
+                    continue
+                filtered_board_hits.append(bh)
+            raw_board_hits = filtered_board_hits
+        results["board"] = _strip_raw_messages(raw_board_hits)
 
     return results
 
@@ -2086,6 +2261,7 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             [],
             str(args.get("scope") or ""),
             status=status,
+            visibility=args.get("visibility"),
             tags=args.get("tags"),
             kind="bug",
             severity=severity,
@@ -2852,6 +3028,22 @@ def _tool_get_card_dirty_diff(server: "EosMcpServer", args: dict[str, Any]) -> d
     card = epic_mod.parse_card(path)
     if card.error:
         raise epic_mod.EosError(f"{path.name}: {card.error}")
+
+    sec_ctx = _security_context(server.repo_root)
+    is_priv_card = eos_rewind.is_private_card_context(
+        card.meta, repo_root=server.repo_root, epic_root=ep.root
+    )
+    priv_gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=is_priv_card,
+        exclude_private_requested=False,
+    )
+    if priv_gate == "filter_private":
+        raise eos_privacy.PrivacyPolicyError(
+            f"Access to dirty diff for private card {ep.name}/{card.id} is blocked under MCP profile={server.profile!r}"
+            + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
+        )
 
     card_meta = dict(card.meta)
     holder = epic_mod.claimed_by(card)
@@ -4691,6 +4883,11 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "severity": {"type": "string", "enum": list(epic_mod.SEVERITIES), "description": "Severity P0..P3 (default: P1)."},
                     "stage": {"type": "string", "enum": list(epic_mod.STAGES), "description": "Stage (default: BUG)."},
                     "status": {"type": "string", "enum": list(epic_mod.STATUSES), "description": "Status (default: todo)."},
+                    "visibility": {
+                        "type": "string",
+                        "enum": ["public", "private"],
+                        "description": "Optional card visibility ('public' or 'private').",
+                    },
                     "owner": {"type": "string"},
                     "depends_on": {"type": "array", "items": {"type": "string"}},
                     "related": {"type": "array", "items": {"type": "string"}},

@@ -437,12 +437,17 @@ def _resolve_stream_for_epic(
 ) -> dict[str, Any] | None:
     resolved_ep = epic_dir.resolve()
     resolved_root = root.resolve()
+    best_stream: dict[str, Any] | None = None
+    best_key: tuple[int, int] = (-1, -1)
     for s in configured_streams:
         for rel_p in _stream_paths(s, resolved_root):
             target = (resolved_root / rel_p).resolve()
             if resolved_ep == target or resolved_ep.is_relative_to(target):
-                return s
-    return None
+                cand_key = (len(target.parts), 1 if bool(s.get("private", False)) else 0)
+                if cand_key > best_key:
+                    best_key = cand_key
+                    best_stream = s
+    return best_stream
 
 
 def is_epic_in_private_stream(repo_root: Path | str, epic_root: Path | str) -> bool:
@@ -650,12 +655,30 @@ def _discover_epic_dirs_for_privacy(root: Path, configured_streams: list[dict[st
                 kept.append(d)
             dirnames[:] = kept
 
+    root_res = root.resolve()
     _walk_root(root, allow_eos_local=False)
     for rel_extra in (".eos-local/streams", str(policy.get("private_storage_root") or DEFAULT_PRIVATE_STORAGE_ROOT)):
-        _walk_root((root / rel_extra).resolve(), allow_eos_local=True)
+        raw_extra = root / rel_extra
+        if raw_extra.is_symlink():
+            continue
+        try:
+            res_extra = raw_extra.resolve()
+        except OSError:
+            continue
+        if not res_extra.is_relative_to(root_res):
+            continue
+        _walk_root(res_extra, allow_eos_local=True)
     for s in configured_streams:
         for rel_p in _stream_paths(s, root):
-            cand = (root / rel_p).resolve()
+            raw_cand = root / rel_p
+            if raw_cand.is_symlink():
+                continue
+            try:
+                cand = raw_cand.resolve()
+            except OSError:
+                continue
+            if not cand.is_relative_to(root_res):
+                continue
             if (cand / "_eos" / "EPIC.md").is_file() and (cand / "_eos" / "work").is_dir():
                 if cand not in seen:
                     seen.add(cand)

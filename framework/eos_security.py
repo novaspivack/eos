@@ -284,11 +284,38 @@ def _normalize_rel_path(raw: str) -> str:
     return s
 
 
-def _matches_protected_pattern(path_str: str, pattern: str) -> bool:
+_DEFAULT_PROTECTED_PATHS_LOWER: frozenset[str] = frozenset(p.lower() for p in DEFAULT_PROTECTED_PATHS)
+_GLOB_META_CHARS: frozenset[str] = frozenset("*?[")
+
+
+def is_broad_wildcard_pattern(pat: str) -> bool:
+    """Return True if ``pat`` is a root/wildcard pattern with zero literal path segments."""
+    norm = _normalize_rel_path(pat)
+    if norm in ("", ".", "/"):
+        return True
+    segments = [seg for seg in norm.split("/") if seg]
+    if not segments:
+        return True
+    has_literal_segment = any(
+        seg not in (".", "..") and not any(ch in _GLOB_META_CHARS for ch in seg)
+        for seg in segments
+    )
+    return not has_literal_segment
+
+
+def _matches_protected_pattern(
+    path_str: str,
+    pattern: str,
+    *,
+    case_insensitive: bool = False,
+) -> bool:
     norm_path = _normalize_rel_path(path_str)
     norm_pat = _normalize_rel_path(pattern)
     if not norm_path or not norm_pat:
         return False
+    if case_insensitive or norm_pat.lower() in _DEFAULT_PROTECTED_PATHS_LOWER:
+        norm_path = norm_path.lower()
+        norm_pat = norm_pat.lower()
     if norm_pat.endswith("/**"):
         prefix = norm_pat[:-3]
         if prefix and (norm_path == prefix or norm_path.startswith(prefix + "/")):
@@ -327,7 +354,7 @@ def scan_suspicious_content(
         if not norm_p:
             continue
         for pat in effective_protected:
-            if _matches_protected_pattern(norm_p, str(pat)):
+            if _matches_protected_pattern(norm_p, str(pat), case_insensitive=True):
                 _add(f"References protected path {norm_p!r} (matches {pat!r})")
                 break
 
@@ -341,7 +368,7 @@ def scan_suspicious_content(
             if PurePosixPath(_normalize_rel_path(cleaned_tok)).name.lower() in _SAFE_ENV_TEMPLATES:
                 continue
             for pat in effective_protected:
-                if _matches_protected_pattern(cleaned_tok, str(pat)):
+                if _matches_protected_pattern(cleaned_tok, str(pat), case_insensitive=True):
                     _add(f"References protected path {_normalize_rel_path(cleaned_tok)!r} (matches {pat!r})")
                     break
 
@@ -629,6 +656,7 @@ __all__ = [
     "canonical_card_execution_hash",
     "compute_trust_tier",
     "fence_untrusted",
+    "is_broad_wildcard_pattern",
     "is_card_approved",
     "load_local_approvals",
     "record_card_approval",

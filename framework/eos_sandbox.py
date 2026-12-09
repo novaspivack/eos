@@ -364,6 +364,38 @@ def write_safe_devcontainer(
     }
     container_env.update(build_resource_throttle_env(eff_profile))
 
+    eos_local_dir = resolved_root / ".eos-local"
+    dc_dir = eos_local_dir / "devcontainer"
+    dc_dir.mkdir(parents=True, exist_ok=True)
+    sandbox_home = eos_local_dir / "sandbox-home"
+    if not sandbox_home.exists() and not sandbox_home.is_symlink():
+        sandbox_home.mkdir(parents=True, exist_ok=True)
+
+    devcontainer_mounts: list[str] = [
+        "source=${localWorkspaceFolder}/.eos-local,target=/workspace/.eos-local,type=bind,readonly",
+    ]
+    if sandbox_home.is_dir() and not sandbox_home.is_symlink():
+        devcontainer_mounts.append(
+            "source=${localWorkspaceFolder}/.eos-local/sandbox-home,target=/workspace/.eos-local/sandbox-home,type=bind"
+        )
+    usage_ledger = eos_local_dir / "usage_ledger.json"
+    if usage_ledger.is_file() and not usage_ledger.is_symlink():
+        devcontainer_mounts.append(
+            "source=${localWorkspaceFolder}/.eos-local/usage_ledger.json,target=/workspace/.eos-local/usage_ledger.json,type=bind"
+        )
+    for protected_name in (
+        "policy.json",
+        "approvals.json",
+        "identity.json",
+        "device_profile.json",
+        "devcontainer",
+    ):
+        protected_path = eos_local_dir / protected_name
+        if protected_path.exists() and not protected_path.is_symlink():
+            devcontainer_mounts.append(
+                f"source=${{localWorkspaceFolder}}/.eos-local/{protected_name},target=/workspace/.eos-local/{protected_name},type=bind,readonly"
+            )
+
     devcontainer_payload: dict[str, Any] = {
         "name": "EOS Zero-Trust Metaswarm Sandbox",
         "build": {
@@ -378,10 +410,9 @@ def write_safe_devcontainer(
         "securityOpt": ["no-new-privileges:true"],
         "runArgs": run_args,
         "containerEnv": container_env,
-        "mounts": [],
+        "mounts": devcontainer_mounts,
     }
 
-    dc_dir = resolved_root / ".eos-local" / "devcontainer"
     dc_json_path = dc_dir / "devcontainer.json"
     dockerfile_path = dc_dir / "Dockerfile"
 

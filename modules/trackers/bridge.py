@@ -36,6 +36,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
         break
 
 import eos_config  # noqa: E402
+import eos_privacy  # noqa: E402
 import eos_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
@@ -1864,6 +1865,8 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
         for cid in sorted(cards.keys()):
             c = cards[cid]
             if getattr(c, "error", None):
+                continue
+            if eos_privacy.card_matches_private_policy(card_meta=c.meta, repo_root=root):
                 continue
             ptags = _card_provider_tags(c)
             norm_refs = [_normalize_url(r) for r in c.lst("external_refs")]

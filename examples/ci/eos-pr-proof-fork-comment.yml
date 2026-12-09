@@ -52,6 +52,8 @@ jobs:
           import zipfile
 
           MAX_COMMENT_CHARS = 65000
+          MAX_ZIP_BYTES = 10_000_000
+          MAX_ENTRY_BYTES = 2_000_000
           MARKER = "<!-- eos-pr-summary -->"
 
           def sanitize_artifact_markdown(raw: str) -> str:
@@ -148,19 +150,28 @@ jobs:
 
           dl_req = urllib.request.Request(target["archive_download_url"], headers=headers)
           with urllib.request.urlopen(dl_req, timeout=30) as resp:
-              zip_bytes = resp.read()
+              zip_bytes = resp.read(MAX_ZIP_BYTES + 1)
+          if len(zip_bytes) > MAX_ZIP_BYTES:
+              print(f"Artifact zip exceeds {MAX_ZIP_BYTES} bytes; refusing to process.", file=sys.stderr)
+              sys.exit(1)
 
           packet = None
           md_raw = ""
           with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
               for info in zf.infolist():
                   name = os.path.basename(info.filename)
-                  if ".." in info.filename or info.file_size > 2_000_000:
+                  if ".." in info.filename or info.file_size > MAX_ENTRY_BYTES:
                       continue
-                  if name == "eos-proof-packet.json":
-                      packet = json.loads(zf.read(info.filename).decode("utf-8"))
-                  elif name == "eos-proof-packet.md":
-                      md_raw = zf.read(info.filename).decode("utf-8")
+                  if name in ("eos-proof-packet.json", "eos-proof-packet.md"):
+                      with zf.open(info) as entry_fh:
+                          raw_entry = entry_fh.read(MAX_ENTRY_BYTES + 1)
+                      if len(raw_entry) > MAX_ENTRY_BYTES:
+                          print(f"Artifact entry {name!r} exceeds {MAX_ENTRY_BYTES} bytes; skipping.", file=sys.stderr)
+                          continue
+                      if name == "eos-proof-packet.json":
+                          packet = json.loads(raw_entry.decode("utf-8"))
+                      elif name == "eos-proof-packet.md":
+                          md_raw = raw_entry.decode("utf-8")
 
           if not isinstance(packet, dict) or packet.get("schema_version") != 1:
               print("Invalid or missing eos-proof-packet.json schema; refusing to post.", file=sys.stderr)

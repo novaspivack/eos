@@ -246,11 +246,48 @@ def _resolve_repo_git_dir(repo_root: Path, critical: list[str]) -> Path | None:
     if git_entry.is_file():
         try:
             txt = git_entry.read_text(encoding="utf-8", errors="replace").strip()
-            if txt.startswith("gitdir:"):
-                cand = Path(txt[len("gitdir:"):].strip())
-                resolved = (cand if cand.is_absolute() else (repo_root / cand)).resolve()
-                return resolved if resolved.is_dir() else None
         except OSError:
+            return None
+        if txt.startswith("gitdir:"):
+            raw_target = txt[len("gitdir:"):].strip()
+            if not raw_target:
+                critical.append(".git file contains empty gitdir: target")
+                return None
+            cand = Path(raw_target)
+            try:
+                repo_res = repo_root.resolve()
+                resolved = (cand if cand.is_absolute() else (repo_root / cand)).resolve()
+            except OSError:
+                critical.append(f".git file gitdir: {raw_target!r} could not be resolved safely")
+                return None
+            if resolved.is_relative_to(repo_res):
+                return resolved if resolved.is_dir() else None
+            # Allow valid linked worktree pointing to <parent>/.git/worktrees/<name>
+            # whose `gitdir` back-pointer resolves back to this repo's .git file.
+            is_valid_linked_worktree = False
+            if (
+                resolved.is_dir()
+                and resolved.parent.name == "worktrees"
+                and resolved.parent.parent.name == ".git"
+                and resolved.parent.parent.is_dir()
+                and not resolved.parent.parent.is_symlink()
+            ):
+                back_file = resolved / "gitdir"
+                if back_file.is_file() and not back_file.is_symlink():
+                    try:
+                        back_raw = back_file.read_text(encoding="utf-8", errors="replace").strip()
+                        if back_raw:
+                            back_cand = Path(back_raw)
+                            back_res = (back_cand if back_cand.is_absolute() else (resolved / back_cand)).resolve()
+                            if back_res == (repo_res / ".git"):
+                                is_valid_linked_worktree = True
+                    except OSError:
+                        pass
+            if is_valid_linked_worktree:
+                return resolved
+            critical.append(
+                f".git file gitdir: {raw_target!r} resolves outside repository boundary ({resolved})"
+            )
             return None
     return None
 
@@ -740,6 +777,7 @@ def _verify_eos_manifest_and_files(
     repo_root: Path,
     *,
     trusted_manifest_path: Path | None,
+    include_global: bool = True,
     check_signature: bool,
     critical: list[str],
     warnings: list[str],
@@ -753,7 +791,11 @@ def _verify_eos_manifest_and_files(
         return (False, "")
 
     manifest_path = eos_dir / MANIFEST_FILENAME
-    eff_trusted = Path(trusted_manifest_path) if trusted_manifest_path is not None else trusted_manifest_default_path()
+    eff_trusted = (
+        Path(trusted_manifest_path)
+        if trusted_manifest_path is not None
+        else (trusted_manifest_default_path() if include_global else None)
+    )
     if not manifest_path.is_file():
         warnings.append("eos/EOS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
         # Fail-closed against manifest-deletion attacks: still check for symlinks in eos/
@@ -763,7 +805,7 @@ def _verify_eos_manifest_and_files(
                 continue
             if disk_file.is_symlink():
                 critical.append(f"{disk_file.relative_to(repo_root).as_posix()} is an unexpected symlink inside eos/")
-        if eff_trusted.is_file():
+        if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
             try:
                 ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
                 ref_ver = str(ref_manifest.get("eos_version") or "").strip()
@@ -873,8 +915,7 @@ def _verify_eos_manifest_and_files(
                 warnings.append(f"Un-manifested file eos/{rel_in_eos} present inside eos/")
 
     # 3. Cross-verify against out-of-repo ~/.eos/trusted/OFFICIAL_MANIFEST.json when available!
-    eff_trusted = Path(trusted_manifest_path) if trusted_manifest_path is not None else trusted_manifest_default_path()
-    if eff_trusted.is_file():
+    if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
         try:
             ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
             ref_ver = str(ref_manifest.get("eos_version") or "").strip()
@@ -899,8 +940,9 @@ def _verify_eos_manifest_and_files(
 
     # 4. Optional SSH detached signature verification (EOS_MANIFEST.json.sig + OFFICIAL_SIGNERS)
     sig_path = eos_dir / MANIFEST_SIG_FILENAME
-    signers_candidates = [
-        global_eos_home() / "trusted" / OFFICIAL_SIGNERS_FILENAME,
+    signers_candidates = (
+        [global_eos_home() / "trusted" / OFFICIAL_SIGNERS_FILENAME] if include_global else []
+    ) + [
         eos_dir / OFFICIAL_SIGNERS_FILENAME,
     ]
     signers_file = next((p for p in signers_candidates if p.is_file()), None)
@@ -1117,7 +1159,7 @@ def _scan_lean_traps(repo_root: Path, critical: list[str], warnings: list[str]) 
             continue
         dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
         for fn in sorted(filenames):
-            if fn in ("lakefile.lean", "lakefile.toml"):
+            if fn.lower() in ("lakefile.lean", "lakefile.toml"):
                 rel = (cur / fn).relative_to(repo_root).as_posix()
                 lakefile_rels.append(rel)
 
@@ -1130,7 +1172,7 @@ def _scan_lean_traps(repo_root: Path, critical: list[str], warnings: list[str]) 
         except OSError:
             continue
 
-        if rel.endswith(".lean"):
+        if rel.lower().endswith(".lean"):
             cleaned = _strip_lean_comments_only(raw)
             for label, pat in _LAKE_LEAN_TRAP_PATTERNS:
                 if pat.search(cleaned):
@@ -1218,6 +1260,7 @@ def verify_repo_security(
     *,
     trusted_manifest_path: Path | None = None,
     check_signature: bool = True,
+    include_global: bool = True,
 ) -> dict[str, Any]:
     """Run full supply-chain, Git-config, IDE-trap, Lean Lakefile, and instruction-poisoning audit on ``repo_root``."""
     root = Path(repo_root).expanduser().resolve()
@@ -1228,6 +1271,7 @@ def verify_repo_security(
     manifest_ok, eos_ver = _verify_eos_manifest_and_files(
         root,
         trusted_manifest_path=trusted_manifest_path,
+        include_global=include_global,
         check_signature=check_signature,
         critical=critical,
         warnings=warnings,
@@ -1303,8 +1347,11 @@ def check_peer_card_safety(
         ):
             protected_hits.append(f"owns_paths escapes repository boundary ({s!r})")
             continue
+        if eos_security.is_broad_wildcard_pattern(s):
+            protected_hits.append(f"owns_paths uses overly broad wildcard pattern {s!r}")
+            continue
         for pat in eff_protected:
-            if eos_security._matches_protected_pattern(s, str(pat)):
+            if eos_security._matches_protected_pattern(s, str(pat), case_insensitive=True):
                 protected_hits.append(f"owns_paths targets protected path {s!r} (matches {pat!r})")
                 break
 

@@ -90,6 +90,37 @@ _IP_ASSIGN_RE = re.compile(
     r"(?!\[REDACTED_)([0-9a-fA-F:.]{3,})"
 )
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_PHONE_US_RE = re.compile(
+    r"(?<![\d-])(?:\+?1[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?![\d-])"
+)
+_PHONE_INTL_RE = re.compile(
+    r"(?<![\w-])\+[1-9]\d{0,2}[-.\s]\d{2,4}[-.\s]\d{3,4}[-.\s]\d{3,4}(?![\w-])"
+)
+_ADDRESS_RE = re.compile(
+    r"(?i)\b\d{1,5}\s+(?:[A-Za-z0-9.]+\s+){1,3}"
+    r"(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|Way|Court|Ct\.?|Parkway|Pkwy\.?|Terrace|Ter\.?)\b"
+)
+_CREDIT_CARD_RE = re.compile(
+    r"(?<![\dA-Fa-f-])(?:4\d{3}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}"
+    r"|5[1-5]\d{2}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}"
+    r"|2(?:2[2-9]\d|[3-6]\d{2}|7[01]\d|720)[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}"
+    r"|3[47]\d{2}[ -]?\d{6}[ -]?\d{5}"
+    r"|6(?:011|5\d{2})[ -]?\d{4}[ -]?\d{4}[ -]?\d{4})(?![\dA-Fa-f-])"
+)
+
+
+def _luhn_ok(raw_digits: str) -> bool:
+    digits = [int(ch) for ch in raw_digits if ch.isdigit()]
+    if not (13 <= len(digits) <= 19):
+        return False
+    total = 0
+    for idx, val in enumerate(reversed(digits)):
+        if idx % 2 == 1:
+            doubled = val * 2
+            total += doubled - 9 if doubled > 9 else doubled
+        else:
+            total += val
+    return total % 10 == 0
 _GENERIC_SECRET_RES: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bsk-(?:proj-|ant-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\b(?:sk|pk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b"),
@@ -266,6 +297,13 @@ def scrub_observability_text(text: str | None, *, scrub_pii: bool = True) -> str
         )
         out = _EMAIL_RE.sub("[REDACTED_EMAIL]", out)
         out = _SSN_RE.sub("[REDACTED_SSN]", out)
+        out = _CREDIT_CARD_RE.sub(
+            lambda m: "[REDACTED_CARD]" if _luhn_ok(m.group(0)) else m.group(0),
+            out,
+        )
+        out = _PHONE_US_RE.sub("[REDACTED_PHONE]", out)
+        out = _PHONE_INTL_RE.sub("[REDACTED_PHONE]", out)
+        out = _ADDRESS_RE.sub("[REDACTED_ADDRESS]", out)
         for pat in _GENERIC_SECRET_RES:
             out = pat.sub("[REDACTED_TOKEN]", out)
     return out
