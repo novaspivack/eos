@@ -2543,11 +2543,15 @@ class OtlpLoopbackServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
+                if status >= 400:
+                    self.close_connection = True
+                    self.send_header("Connection", "close")
                 if extra_headers:
                     for hk, hv in extra_headers.items():
                         self.send_header(hk, hv)
                 self.end_headers()
                 self.wfile.write(body)
+                self.wfile.flush()
 
             def _check_loopback_headers(self) -> bool:
                 host_header = self.headers.get("Host") or ""

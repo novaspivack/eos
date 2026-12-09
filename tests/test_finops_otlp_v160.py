@@ -123,7 +123,12 @@ def _http_post(
 ) -> tuple[int, dict[str, Any]]:
     conn = http.client.HTTPConnection(host, port, timeout=5.0)
     try:
-        conn.request("POST", path, body=body, headers=headers)
+        try:
+            conn.request("POST", path, body=body, headers=headers)
+        except (BrokenPipeError, ConnectionResetError):
+            # Server may intentionally reply 413/415/401/403 and close early
+            # without draining an oversized request body; still read its status.
+            pass
         resp = conn.getresponse()
         raw = resp.read().decode("utf-8")
         return resp.status, json.loads(raw) if raw else {}
