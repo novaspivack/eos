@@ -4,7 +4,8 @@ title: "First-Class Native Git Worktree Engine, IDE Worktree Interop (Antigravit
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_024_WKT/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -50,6 +51,7 @@ Replace EOS's legacy disabled worktree stub (`worktree.enabled: false` / legacy 
 ## History
 
 - 2026-12-08 17:30 ET — created (deferred) during post-`v1.3.1` roadmap planning, incorporating native Antigravity/IDE worktree interop and `eos rewind` negative memory.
+- 2026-12-08 22:36 ET — status deferred → moved. Promoted into EPIC_024_WKT/S1-01 (EOS v1.5.0 Power Fleet Pack, 100% Free / AGPL-3.0).
 
 ## Remaining
 

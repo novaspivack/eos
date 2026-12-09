@@ -20,3 +20,16 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+## D-20261208-01 — EOS v1.5.0 Power Fleet Pack Scope Trim & Rulings
+
+- **date/time (ET):** 2026-12-08 22:36
+- **by:** Project Owner
+- **decision:** Ship `EPIC_023_TOP` (promoted from `IDE-17`) together with `EPIC_024_WKT` as **EOS `v1.5.0`** (100% Free / AGPL-3.0). Honor scope trims: (1) limit `framework/eos_finops_parsers.py` v1 strictly to **Claude Code + Codex JSONL + explicit `eos usage record`** (defer OpenCode SQLite and Antigravity `.pb` parsers); (2) keep `eos usage ingest` strictly opt-in; (3) in `framework/eos_top.py`, keep 1-keystroke `p`/`r`/`d`/`l`/`q` controls and drop any inline multi-line curses text editor for `m` in favor of a simple 1-line prompt or CLI handoff.
+- **verbatim:** `Limit framework/eos_finops_parsers.py v1 strictly to Claude Code + Codex JSONL + explicit eos usage record (defer OpenCode SQLite & Antigravity .pb). Drop inline curses multi-line text editor for m, using simple 1-line prompt or CLI handoff.`
+- **rationale:** Keeps v1.5.0 FinOps parsers and pure-stdlib TUI razor-sharp, deterministic, and low-risk with zero external dependencies.
+- **supersedes:** []
+- **amends:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Initial v1.5.0 swarm prompt.

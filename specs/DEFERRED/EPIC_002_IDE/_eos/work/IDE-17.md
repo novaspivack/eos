@@ -4,7 +4,8 @@ title: "eos top Live Terminal Control Room (htop/k9s for Agent Fleets) & Empiric
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_023_TOP/S1-01"
 owner: null
 depends_on: []
 decisions: []
@@ -52,6 +53,7 @@ Give terminal-first developers and engineering leads real-time live fleet visibi
 ## History
 
 - 2026-12-08 17:30 ET — created (deferred) during post-`v1.3.1` viral adoption & roadmap planning.
+- 2026-12-08 22:36 ET — status deferred → moved. Promoted into EPIC_023_TOP/S1-01 (EOS v1.5.0 Power Fleet Pack, 100% Free / AGPL-3.0).
 
 ## Remaining
 

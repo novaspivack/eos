@@ -1,6 +1,6 @@
 # `eos top` Live Terminal Control Room & Empirical Multi-Agent FinOps Leaderboard: live state
 
-Last checkpoint: **2026-12-08 18:27 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
+Last checkpoint: **2026-12-08 22:37 ET** (`_eos/` created). `epic.py checkpoint` rewrites this stamp with the current ET time after render and `validate --strict` succeed; history is in `LOG/`.
 
 ## Read in this order
 

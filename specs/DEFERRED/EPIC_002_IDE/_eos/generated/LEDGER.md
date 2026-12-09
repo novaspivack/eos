@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 4 | 0 | 17 | 21 |
-| **Total** | **0** | **0** | **0** | **0** | **4** | **0** | **17** | **21** |
+| IDE | 0 | 0 | 0 | 0 | 2 | 0 | 19 | 21 |
+| **Total** | **0** | **0** | **0** | **0** | **2** | **0** | **19** | **21** |
 
 ## Spec coverage
 
@@ -39,8 +39,8 @@
 | [IDE-14](../work/IDE-14.md) | First-Class Cognition Devin Integration (devin-cloud Sandbox Hint, --client devin MCP Preset, Playbook/Hooks Recipe, Bidirectional Dispatch & Cross-Agent Zero-Collision Demo) | moved | — | — | — | — | — |
 | [IDE-15](../work/IDE-15.md) | EOS Proof Packets & 1-Line Verified-by-EOS GitHub PR Check (Blast-Radius Scope Audit, Tamper Merge Gate & Cross-Model Sign-Off) | moved | — | — | — | — | — |
 | [IDE-16](../work/IDE-16.md) | 10-Second Onboarding (uvx/eos init Repo X-Ray) & Shareable eos replay Animated Build Movies | moved | — | — | — | — | — |
-| [IDE-17](../work/IDE-17.md) | eos top Live Terminal Control Room (htop/k9s for Agent Fleets) & Empirical Multi-Agent FinOps Leaderboard | deferred | — | — | — | — | — |
-| [IDE-18](../work/IDE-18.md) | First-Class Native Git Worktree Engine, IDE Worktree Interop (Antigravity/Claude/Cursor/Devin) & eos rewind Negative-Memory Time-Travel | deferred | — | — | — | — | — |
+| [IDE-17](../work/IDE-17.md) | eos top Live Terminal Control Room (htop/k9s for Agent Fleets) & Empirical Multi-Agent FinOps Leaderboard | moved | — | — | — | — | — |
+| [IDE-18](../work/IDE-18.md) | First-Class Native Git Worktree Engine, IDE Worktree Interop (Antigravity/Claude/Cursor/Devin) & eos rewind Negative-Memory Time-Travel | moved | — | — | — | — | — |
 | [IDE-19](../work/IDE-19.md) | Universal Coding-Agent Ecosystem Expansion (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp, Goose, Zed, Sentry/CI Bug Intake & Code-Graph Bridges) | moved | — | — | — | — | — |
 | [IDE-20](../work/IDE-20.md) | Opt-In EOS Autopilot (eos dispatch Multi-Agent Factory) & Mechanical Cross-Model Adversarial Verification Gate (Writer != Auditor) | moved | — | — | — | — | IDE-15, IDE-18 |
 | [IDE-20-B](../work/IDE-20-B.md) | Opt-In EOS Autopilot Dispatcher (modules/autopilot/) — Deferred Part B of IDE-20 | deferred | — | — | — | — | IDE-18 |
