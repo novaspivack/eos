@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane docs-and-packaging
-
-#### Stream (no stream)
-
-- [S3-01](../work/S3-01.md) — Sync Canonical EOS v1.4.0 Version Surfaces, Handbooks, Packaging Manifests & Built-in Assistant Knowledge · gate G3
+_None._
 
 ## In progress
 
@@ -30,25 +26,12 @@ All 2 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S3-01 (todo) → S3-02 (todo)
+All 2 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-2 cards: S3-01 (todo) → S3-02 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Sync Canonical EOS v1.4.0 Version Surfaces, Handbooks, Pack…"]:::todo
-    S3_02["S3-02 · 7-Language docs/i18n/ SHA-256 Sync, Cold Cross-Model @verif…"]:::todo
-  end
-  S3_01 --> S3_02
-```
+_No open cards._

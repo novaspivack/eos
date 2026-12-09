@@ -1,7 +1,7 @@
 ---
 id: EPIC_020_GRD
-title: "EOS v1.4.0 — Privacy Leak-Prevention Guardrails, Reclaimed Dirty Diff Viewer & First-Class Cognition Devin Integration"
-status: active
+title: "EOS v1.3.2 — Privacy Leak-Prevention Guardrails, Reclaimed Dirty Diff Viewer, First-Class Cognition Devin Integration & Atomic Card Promotion"
+status: complete
 scope: "Ship EOS v1.4.0 with strictly private stream leak-prevention guardrails (IDE-12), live bounded secret-redacted reclaimed dirty worktree diff viewer across Dashboard/CLI/MCP (IDE-13), first-class Cognition Devin integration (IDE-14), atomic card promotion & cross-epic backlog reconciliation gate (S1-04), 3 new zero-sorry Lean 4 proof modules, full 14-language Dashboard UI localization, and 8-language front-door docs sync."
 supersedes: []
 superseded_by: []

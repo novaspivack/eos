@@ -1,0 +1,18 @@
+EOS Verification Receipt (v1.3.2)
+Card: S3-01
+Epic: EPIC_020_GRD
+Agent: coordinator-s3-01
+Git HEAD: 946084639c2b0f46c1668ba72c52a254d6fcffcf
+Command: /usr/bin/python3 -m pytest -q tests/test_eos_assistant.py tests/test_ide_plugins_v120.py -k 'not test_http'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-08T23:36:41Z
+Finished (UTC): 2026-12-08T23:36:44Z
+Duration (s): 2.575
+
+--- STDOUT ---
+..................                                                       [100%]
+18 passed in 2.16s
+
+--- STDERR ---
+

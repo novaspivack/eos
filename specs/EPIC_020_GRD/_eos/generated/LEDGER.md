@@ -10,8 +10,8 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **6** | **0** | **0** | **0** | **8** |
+| S3 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **0** | **0** | **8** | **0** | **0** | **0** | **8** |
 
 ## Spec coverage
 
@@ -39,5 +39,5 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Sync Canonical EOS v1.4.0 Version Surfaces, Handbooks, Packaging Manifests & Built-in Assistant Knowledge | todo | — | docs-and-packaging | — | G3 | S2-01, S2-02 |
-| [S3-02](../work/S3-02.md) | 7-Language docs/i18n/ SHA-256 Sync, Cold Cross-Model @verifier Audit, Full Verification Suite & EOS v1.4.0 Release | todo | — | release-gate | — | G3 | S3-01 |
+| [S3-01](../work/S3-01.md) | Sync Canonical EOS v1.4.0 Version Surfaces, Handbooks, Packaging Manifests & Built-in Assistant Knowledge | done | — | docs-and-packaging | — | G3 | S2-01, S2-02 |
+| [S3-02](../work/S3-02.md) | 7-Language docs/i18n/ SHA-256 Sync, Cold Cross-Model @verifier Audit, Full Verification Suite & EOS v1.4.0 Release | done | — | release-gate | — | G3 | S3-01 |
