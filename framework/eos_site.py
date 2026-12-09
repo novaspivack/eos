@@ -84,6 +84,30 @@ except ImportError:  # pragma: no cover
     eos_trust = None  # type: ignore[assignment]
 import streams
 
+
+def _load_eos_recall() -> Any | None:
+    try:
+        import eos_recall as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_eos_triggers() -> Any | None:
+    try:
+        import eos_triggers as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_eos_bakeoff() -> Any | None:
+    try:
+        import eos_bakeoff as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
 class LocalActorError(Exception):
     """Raised when a POST body's actor handle mismatches local_handle in multi_user mode."""
 
@@ -748,6 +772,14 @@ def _enrich_snapshot_execution_metadata(
                         active_agent_val = _normalize_agent_handle(c_obj.opt("agent"))
                     if not owner_val:
                         owner_val = _normalize_agent_handle(c_obj.opt("owner"))
+                    raw_wake_on = c_obj.meta.get("wake_on")
+                    if isinstance(raw_wake_on, dict) and raw_wake_on:
+                        norm_wo: dict[str, Any] = {}
+                        for wk, wv in raw_wake_on.items():
+                            if isinstance(wk, str):
+                                norm_wo[wk] = wv.isoformat()[:10] if hasattr(wv, "isoformat") and callable(getattr(wv, "isoformat")) else wv
+                        if norm_wo:
+                            it["wake_on"] = norm_wo
                     history_agent = _extract_last_history_agent(c_obj.body)
                     for h in _extract_card_history_ts(c_obj.body):
                         txt = h["text"]
@@ -928,6 +960,11 @@ def render_site_html(
         "worktrees_api": f"{prefix}/worktrees" if is_live else None,
         "worktrees_gc_api": f"{prefix}/worktrees/gc" if is_write else None,
         "finops_leaderboard_api": f"{prefix}/finops/leaderboard" if is_live else None,
+        "recall_api": f"{prefix}/recall" if is_live else None,
+        "wake_triggers_api": f"{prefix}/wake-triggers" if is_live else None,
+        "card_wake_api": f"{prefix}/card/wake" if is_write else None,
+        "card_snooze_api": f"{prefix}/card/snooze" if is_write else None,
+        "bakeoffs_api": f"{prefix}/bakeoffs" if is_live else None,
         "privacy_streams_api": f"{prefix}/privacy/streams" if is_live else None,
         "card_move_private_api": f"{prefix}/card/move-to-private" if is_write else None,
         "replay_download_api": f"{prefix}/replay/download" if is_live else None,
@@ -4826,6 +4863,139 @@ def create_live_server(
                     )
                 self._send_json(200, payload_out, head_only=head_only)
                 return
+            if route_path == "/api/recall":
+                eos_recall_mod = _load_eos_recall()
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if eos_recall_mod is None:
+                    self._send_json(503, {"error": "recall_module_unavailable"}, head_only=head_only)
+                    return
+                q_param = (qs.get("q") or [""])[0]
+                epic_param = (qs.get("epic") or qs.get("epic_id") or [""])[0].strip() or None
+                no_decay = (qs.get("no_decay") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+                raw_limit = (qs.get("limit") or ["12"])[0].strip()
+                try:
+                    limit_val = max(1, min(100, int(raw_limit)))
+                except ValueError:
+                    self._send_json(400, {"error": "invalid_limit", "message": "limit must be an integer."}, head_only=head_only)
+                    return
+                try:
+                    recall_res = eos_recall_mod.query_recall(
+                        target_ctx.repo_root,
+                        q_param,
+                        epic=epic_param,
+                        no_decay=no_decay,
+                        limit=limit_val,
+                        exclude_private=target_ctx.exclude_private,
+                        is_static_export=False,
+                    )
+                except (eos_recall_mod.RecallError, ValueError) as exc:
+                    self._send_json(400, {"error": "recall_failed", "message": str(exc)}, head_only=head_only)
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "repo_id": target_ctx.repo_id,
+                        "exclude_private": target_ctx.exclude_private,
+                        **recall_res,
+                    },
+                    head_only=head_only,
+                )
+                return
+            if route_path == "/api/wake-triggers":
+                eos_triggers_mod = _load_eos_triggers()
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if eos_triggers_mod is None:
+                    self._send_json(503, {"error": "triggers_module_unavailable"}, head_only=head_only)
+                    return
+                epic_param = (qs.get("epic") or qs.get("epic_id") or [""])[0].strip() or None
+                trig_res = eos_triggers_mod.scan_repo_wake_triggers(
+                    target_ctx.repo_root,
+                    epic_filter=epic_param,
+                    exclude_private=target_ctx.exclude_private,
+                )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "repo_id": target_ctx.repo_id,
+                        "writable": target_ctx.writable,
+                        **trig_res,
+                    },
+                    head_only=head_only,
+                )
+                return
+            if route_path == "/api/bakeoffs":
+                eos_bakeoff_mod = _load_eos_bakeoff()
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                if eos_bakeoff_mod is None:
+                    self._send_json(503, {"error": "bakeoff_module_unavailable"}, head_only=head_only)
+                    return
+                raw_limit = (qs.get("limit") or ["20"])[0].strip()
+                try:
+                    limit_val = max(1, min(50, int(raw_limit)))
+                except ValueError:
+                    self._send_json(400, {"error": "invalid_limit", "message": "limit must be an integer."}, head_only=head_only)
+                    return
+                raw_reports = eos_bakeoff_mod.list_bakeoff_reports(target_ctx.repo_root, limit=limit_val)
+                safe_reports: list[dict[str, Any]] = []
+                for rep in raw_reports:
+                    if not isinstance(rep, dict):
+                        continue
+                    c_uid = str(rep.get("card_uid") or "").strip()
+                    if target_ctx.exclude_private:
+                        if rep.get("card_is_private"):
+                            continue
+                        if "/" in c_uid:
+                            c_ep, c_id = c_uid.split("/", 1)
+                            if _card_access_forbidden_reason(target_ctx, c_ep, c_id):
+                                continue
+                    clean_rep = dict(rep)
+                    clean_rep.pop("report_path", None)
+                    for st_k in ("stack_a", "stack_b"):
+                        st_obj = clean_rep.get(st_k)
+                        if isinstance(st_obj, dict):
+                            st_copy = dict(st_obj)
+                            st_copy.pop("worktree_path", None)
+                            st_copy.pop("worktree", None)
+                            clean_rep[st_k] = st_copy
+                    clean_rep["scorecard_svg"] = eos_bakeoff_mod.render_bakeoff_scorecard_svg(
+                        clean_rep, repo_root=target_ctx.repo_root
+                    )
+                    safe_reports.append(clean_rep)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "repo_id": target_ctx.repo_id,
+                        "exclude_private": target_ctx.exclude_private,
+                        "count": len(safe_reports),
+                        "reports": safe_reports,
+                    },
+                    head_only=head_only,
+                )
+                return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
                 svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
@@ -5212,6 +5382,13 @@ def create_live_server(
                     eff_user = str(body.get("user") or local_ident.get("handle") or actor_handle).strip() or actor_handle
                     eff_uid = str(body.get("uid") or local_uid_str).strip() or None
                     eff_sender_type = str(body.get("sender_type") or default_sender_type).strip() or default_sender_type
+                post_epic = str(body.get("epic") or body.get("to_epic") or "").strip()
+                post_card = str(body.get("card") or "").strip()
+                if post_epic or post_card:
+                    priv_reason = _card_access_forbidden_reason(ctx, post_epic, post_card)
+                    if priv_reason:
+                        self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                        return
                 post_kwargs: dict[str, Any] = {
                     "from_agent": actor_handle,
                     "user": eff_user,
@@ -5224,9 +5401,15 @@ def create_live_server(
                     "role": str(body.get("role") or "").strip() or None,
                     "tool": "dashboard",
                     "epic": str(body.get("epic") or "").strip() or None,
-                    "card": str(body.get("card") or "").strip() or None,
+                    "card": post_card or None,
                     "sender_type": eff_sender_type,
                 }
+                raw_to_epic = str(body.get("to_epic") or "").strip() or None
+                if raw_to_epic and post_kwargs["to"] == "@all":
+                    post_kwargs["to_epic"] = raw_to_epic
+                    post_kwargs["allow_offline"] = bool(body.get("allow_offline", True))
+                    if not post_kwargs.get("epic"):
+                        post_kwargs["epic"] = raw_to_epic
                 if body.get("priority") not in (None, ""):
                     post_kwargs["priority"] = str(body.get("priority")).strip()
                 if "needs_human" in body:
@@ -5873,6 +6056,138 @@ def create_live_server(
                 ctx.invalidate_cache()
                 fresh = ctx.get_snapshot(force=True)
                 self._send_json(200, {"ok": True, "result": move_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/card/wake":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "wake cards")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                body_repo = str(body.get("repo") or "").strip()
+                qs_wake = urllib.parse.parse_qs(parsed.query)
+                if body_repo and not parsed.path.startswith("/api/repos/") and not (qs_wake.get("repo") or [""])[0].strip():
+                    found_ctx = repo_registry.get(body_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": body_repo})
+                        return
+                    if found_ctx is not ctx:
+                        ctx = found_ctx
+                        if not ctx.writable:
+                            self._send_readonly_error(ctx, "wake cards")
+                            return
+                        if not self._check_csrf(ctx):
+                            return
+                epic_id = str(body.get("epic_id") or body.get("epic") or "").strip()
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                if not epic_id or not card_id:
+                    self._send_json(400, {"error": "missing_card_selector", "message": "epic_id and card_id are required."})
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in epic_id for ch in ("/", "\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_card_selector", "message": "Invalid epic or card selector."})
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+                try:
+                    snap_hint = ctx.get_snapshot(force=False, lite=True)
+                    wake_res = eos_control.wake_card(
+                        ctx.repo_root,
+                        epic_id,
+                        card_id,
+                        confirm=bool(body.get("confirm", True)),
+                        clear_wake_on=bool(body.get("clear_wake_on", True)),
+                        by_handle=actor_handle,
+                        note=str(body.get("note") or ""),
+                        epic_mod=epic_mod,
+                        snapshot=snap_hint,
+                        exclude_private=ctx.exclude_private,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except (epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "wake_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": wake_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/card/snooze":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "snooze cards")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                body_repo = str(body.get("repo") or "").strip()
+                qs_snz = urllib.parse.parse_qs(parsed.query)
+                if body_repo and not parsed.path.startswith("/api/repos/") and not (qs_snz.get("repo") or [""])[0].strip():
+                    found_ctx = repo_registry.get(body_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": body_repo})
+                        return
+                    if found_ctx is not ctx:
+                        ctx = found_ctx
+                        if not ctx.writable:
+                            self._send_readonly_error(ctx, "snooze cards")
+                            return
+                        if not self._check_csrf(ctx):
+                            return
+                epic_id = str(body.get("epic_id") or body.get("epic") or "").strip()
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                if not epic_id or not card_id:
+                    self._send_json(400, {"error": "missing_card_selector", "message": "epic_id and card_id are required."})
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in epic_id for ch in ("/", "\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_card_selector", "message": "Invalid epic or card selector."})
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, epic_id, card_id)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                clear_flag = bool(body.get("clear", False))
+                raw_days = body.get("days", 7)
+                if isinstance(raw_days, bool):
+                    self._send_json(400, {"error": "invalid_snooze_days", "message": "days must be an integer."})
+                    return
+                try:
+                    days_val = int(raw_days) if raw_days not in (None, "") else 7
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "invalid_snooze_days", "message": "days must be an integer."})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+                try:
+                    snap_hint = ctx.get_snapshot(force=False, lite=True)
+                    snooze_res = eos_control.snooze_card(
+                        ctx.repo_root,
+                        epic_id,
+                        card_id,
+                        days=days_val,
+                        clear=clear_flag,
+                        by_handle=actor_handle,
+                        note=str(body.get("note") or ""),
+                        epic_mod=epic_mod,
+                        snapshot=snap_hint,
+                        exclude_private=ctx.exclude_private,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except (epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "snooze_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": snooze_res, "snapshot": fresh})
                 return
 
             if route_path == "/api/card/edit":
