@@ -94,6 +94,21 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_webhooks
 
 try:
+    import eos_autopilot_kernel
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_autopilot_kernel
+
+try:
+    import eos_reflex
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_reflex
+
+try:
+    import eos_skills
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_skills
+
+try:
     import eos_worktree
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_worktree
@@ -5054,9 +5069,436 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
     }
 
 
+def _resolve_mcp_exclude_private(
+    server: "EosMcpServer",
+    args: dict[str, Any],
+    sec_ctx: dict[str, Any] | None = None,
+) -> tuple[bool, str, dict[str, Any]]:
+    ctx = sec_ctx if sec_ctx is not None else _security_context(server.repo_root)
+    exclude_private_req = bool(args.get("exclude_private", False))
+    gate_verdict = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        is_multi_user=ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    return (gate_verdict == "filter_private"), gate_verdict, ctx
+
+
+def _serialize_capability_profile(prof: Any) -> dict[str, Any]:
+    return dict(prof.to_dict())
+
+
+def _tool_autopilot_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    limit = int(args.get("limit") or 10)
+    include_inactive = bool(args.get("include_inactive", False))
+    requested_profile = str(args.get("profile") or "").strip() or None
+
+    eff_cfg = sec_ctx["cfg"]
+    enabled_modules = [
+        str(m).strip().lower()
+        for m in (eff_cfg.get("modules") or [])
+        if str(m or "").strip()
+    ]
+    autopilot_enabled = "autopilot" in enabled_modules
+
+    profiles_out: dict[str, Any] = {}
+    if requested_profile is not None:
+        prof = eos_autopilot_kernel.load_capability_profile(
+            requested_profile,
+            repo_root=server.repo_root,
+            repo_config=eff_cfg,
+            strict_permissions=False,
+        )
+        profiles_out[prof.name] = _serialize_capability_profile(prof)
+    else:
+        for pname in ("basic", "engineer"):
+            try:
+                prof = eos_autopilot_kernel.load_capability_profile(
+                    pname,
+                    repo_root=server.repo_root,
+                    repo_config=eff_cfg,
+                    strict_permissions=False,
+                )
+                profiles_out[pname] = _serialize_capability_profile(prof)
+            except eos_autopilot_kernel.AutopilotPolicyError as exc:
+                profiles_out[pname] = {"name": pname, "valid": False, "error": str(exc)}
+
+    budget_band = eos_device.get_current_budget_band(server.repo_root)
+    raw_ks = dict(eos_board.get_kill_switch_state(server.repo_root))
+    raw_ks["path"] = _sanitize_repo_relative_path(raw_ks.get("path"), server.repo_root)
+    if sec_ctx["multi_user"] and isinstance(raw_ks.get("reason"), str) and raw_ks["reason"]:
+        ks_actor = str(raw_ks.get("actor") or "")
+        ks_tier = eos_security.compute_trust_tier(
+            ks_actor or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+        )
+        if ks_tier != "local_self":
+            raw_ks["peer_cannot_authorize_execution"] = True
+            raw_ks["reason"] = eos_security.fence_untrusted(
+                raw_ks["reason"], kind="peer_content", author=ks_actor, trust_tier=ks_tier
+            )
+
+    raw_agents = eos_board.list_agent_registry(
+        server.repo_root,
+        include_inactive=include_inactive,
+        exclude_private=exclude_private,
+    )
+    agents_out: list[dict[str, Any]] = []
+    for row in raw_agents[:limit]:
+        item = dict(row)
+        if item.get("worktree"):
+            item["worktree"] = _sanitize_repo_relative_path(item["worktree"], server.repo_root)
+        if sec_ctx["multi_user"] and isinstance(item.get("note"), str) and item["note"]:
+            ag_author = str(item.get("user") or item.get("agent") or "")
+            ag_tier = eos_security.compute_trust_tier(
+                ag_author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+            )
+            if ag_tier != "local_self":
+                item["peer_cannot_authorize_execution"] = True
+                item["note"] = eos_security.fence_untrusted(
+                    item["note"], kind="peer_content", author=ag_author, trust_tier=ag_tier
+                )
+        agents_out.append(item)
+
+    private_epic_names, private_rel_prefixes, _ = (
+        _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
+    ledger_ok = True
+    ledger_error: str | None = None
+    try:
+        ledger_summary = eos_autopilot_kernel.ResultsLedger(server.repo_root).summarize(
+            exclude_private=exclude_private,
+            limit=limit,
+        )
+        if exclude_private or sec_ctx["multi_user"]:
+            clean_recent: list[dict[str, Any]] = []
+            for entry in ledger_summary.get("recent") or []:
+                e_out = dict(entry)
+                for txt_key in ("summary", "reason"):
+                    if isinstance(e_out.get(txt_key), str) and e_out[txt_key]:
+                        val = _scrub_private_refs(
+                            e_out[txt_key],
+                            server.repo_root,
+                            private_epic_names,
+                            private_rel_prefixes,
+                        )
+                        if sec_ctx["multi_user"]:
+                            e_out["peer_cannot_authorize_execution"] = True
+                            val = eos_security.fence_untrusted(
+                                val,
+                                kind="results_ledger_hint",
+                                author=str(e_out.get("runner") or "results_ledger"),
+                                trust_tier="verified_peer",
+                            )
+                        e_out[txt_key] = val
+                clean_recent.append(e_out)
+            ledger_summary["recent"] = clean_recent
+    except eos_autopilot_kernel.AutopilotLedgerError as exc:
+        ledger_ok = False
+        ledger_error = str(exc)
+        ledger_summary = {
+            "total_wins": 0,
+            "total_losses": 0,
+            "total_outcomes": 0,
+            "win_rate": 0.0,
+            "retained_count": 0,
+            "max_entries": eos_autopilot_kernel.DEFAULT_MAX_LEDGER_ENTRIES,
+            "exclude_private": exclude_private,
+            "recent": [],
+        }
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "profile": server.profile,
+        "exclude_private": exclude_private,
+        "gate_verdict": gate_verdict,
+        "autopilot_module_enabled": autopilot_enabled,
+        "capability_profiles": profiles_out,
+        "budget": budget_band,
+        "kill_switch": raw_ks,
+        "agents": agents_out,
+        "agent_count": len(raw_agents),
+        "ledger_ok": ledger_ok,
+        "ledger": ledger_summary,
+    }
+    if ledger_error is not None:
+        payload["ledger_error"] = ledger_error
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_reflex_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    include_events = bool(args.get("include_events", False))
+    epic_arg = str(args.get("epic") or "").strip() or None
+    epic_root: Path | None = None
+    if epic_arg is not None:
+        priv_names, priv_rels, priv_dirs = _collect_private_epic_scope(server.repo_root)
+        matched_priv = next(
+            (
+                pdir
+                for pdir in priv_dirs
+                if pdir.name == epic_arg.rstrip("/")
+                or _sanitize_repo_relative_path(pdir, server.repo_root) == epic_arg.rstrip("/")
+            ),
+            None,
+        )
+        if matched_priv is not None or _is_private_path_or_epic_ref(epic_arg, priv_names, priv_rels):
+            if exclude_private:
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Epic {epic_arg!r} belongs to a private stream and cannot be inspected with exclude_private=True",
+                    decision="deny_private_epic",
+                )
+            if matched_priv is not None:
+                epic_root = matched_priv
+        if epic_root is None:
+            ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
+            if exclude_private and eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root):
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Epic {ep.name!r} belongs to a private stream and cannot be inspected with exclude_private=True",
+                    decision="deny_private_epic",
+                )
+            epic_root = ep.root
+
+    status_res = eos_reflex.get_reflex_status(server.repo_root, exclude_private=exclude_private)
+    budget_band = eos_device.get_current_budget_band(server.repo_root)
+    ctrl = eos_board.get_control_state(server.repo_root)
+    eval_res = eos_reflex.evaluate_reflexes(
+        server.repo_root,
+        epic_dir=epic_root,
+        dry_run=True,
+        exclude_private=exclude_private,
+        budget_band=str(budget_band.get("spend_band") or "green"),
+        kill_switch_active=bool(budget_band.get("kill_switch_active", False)),
+        board_paused=bool(ctrl.get("paused", False)),
+        trust_tier="local_self" if not sec_ctx["multi_user"] else "verified_peer",
+    )
+
+    private_epic_names, private_rel_prefixes, _ = (
+        _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
+
+    def _sanitize_reflex_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            row = dict(item)
+            author = str(row.get("author") or row.get("from_agent") or "")
+            tier = (
+                "local_self"
+                if not sec_ctx["multi_user"]
+                else eos_security.compute_trust_tier(
+                    author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+                )
+            )
+            for txt_key in ("summary", "title", "reason", "message"):
+                if isinstance(row.get(txt_key), str) and row[txt_key]:
+                    val = (
+                        _scrub_private_refs(
+                            row[txt_key], server.repo_root, private_epic_names, private_rel_prefixes
+                        )
+                        if exclude_private
+                        else row[txt_key]
+                    )
+                    if tier != "local_self":
+                        row["peer_cannot_authorize_execution"] = True
+                        val = eos_security.fence_untrusted(
+                            val, kind="peer_content", author=author, trust_tier=tier
+                        )
+                    row[txt_key] = val
+            out.append(row)
+        return out
+
+    wake_recs = _sanitize_reflex_items(list(eval_res.get("wake_recommendations") or []))
+    recent_events = _sanitize_reflex_items(list(status_res.get("recent_events") or []))
+
+    payload: dict[str, Any] = {
+        "ok": bool(status_res.get("ok", True)) and bool(eval_res.get("ok", True)),
+        "dry_run": True,
+        "exclude_private": exclude_private,
+        "gate_verdict": gate_verdict,
+        "budget_band": eval_res.get("budget_band"),
+        "budget_band_allows": bool(eval_res.get("budget_band_allows")),
+        "kill_switch_active": bool(eval_res.get("kill_switch_active")),
+        "board_paused": bool(eval_res.get("board_paused")),
+        "active_slots": int(eval_res.get("active_slots") or 0),
+        "slot_cap": int(eval_res.get("slot_cap") or 0),
+        "within_slot_cap": bool(eval_res.get("within_slot_cap")),
+        "llm_tokens_used": 0,
+        "state_exists": bool(status_res.get("state_exists")),
+        "state_corrupt": bool(status_res.get("state_corrupt")),
+        "state_mode_ok": bool(status_res.get("state_mode_ok")),
+        "config": status_res.get("config"),
+        "hop_counts": status_res.get("hop_counts"),
+        "last_fired_at": status_res.get("last_fired_at"),
+        "dedup_history_count": int(status_res.get("dedup_history_count") or 0),
+        "counters": status_res.get("counters"),
+        "rules": status_res.get("rules"),
+        "recent_events": recent_events,
+        "wake_recommendations": wake_recs,
+        "evaluation_summary": eval_res.get("summary"),
+        "config_warnings": status_res.get("config_warnings"),
+    }
+    if include_events:
+        payload["events"] = _sanitize_reflex_items(list(eval_res.get("events") or []))
+    if any(r.get("peer_cannot_authorize_execution") for r in wake_recs + recent_events):
+        payload["peer_cannot_authorize_execution"] = True
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_skills_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    limit = int(args.get("limit") or 20)
+
+    status = eos_skills.get_skills_status(
+        server.repo_root,
+        exclude_private=exclude_private,
+        limit=limit,
+    )
+    verification = eos_skills.verify_admitted_skills(
+        server.repo_root,
+        exclude_private=exclude_private,
+    )
+
+    obs_out: list[dict[str, Any]] = []
+    any_untrusted_peer = False
+    for raw_obs in status.get("observations") or []:
+        if not isinstance(raw_obs, dict):
+            continue
+        obs = dict(raw_obs)
+        fenced = str(obs.get("fenced_content") or "")
+        if not fenced:
+            fenced = eos_skills.fence_skill_observation(
+                str(obs.get("content") or ""),
+                author=str(obs.get("author") or ""),
+                trust_tier=str(obs.get("trust_tier") or "unverified_peer"),
+                observation_id=str(obs.get("observation_id") or ""),
+                kind="skill_observation",
+            )
+            obs["fenced_content"] = fenced
+        # Never expose unfenced quarantined skill observation content over MCP
+        obs["content"] = fenced
+        if sec_ctx["multi_user"] or str(obs.get("status") or "").lower() == "quarantined":
+            obs["peer_cannot_authorize_execution"] = True
+            any_untrusted_peer = True
+        if sec_ctx["multi_user"] and isinstance(obs.get("name"), str) and obs["name"]:
+            obs_author = str(obs.get("author") or "")
+            obs_tier = str(obs.get("trust_tier") or "unverified_peer")
+            if obs_tier != "local_self":
+                obs["name"] = eos_security.fence_untrusted(
+                    obs["name"], kind="skill_observation", author=obs_author, trust_tier=obs_tier
+                )
+        obs_out.append(obs)
+
+    skills_out: list[dict[str, Any]] = []
+    for raw_sk in status.get("admitted_skills") or []:
+        if not isinstance(raw_sk, dict):
+            continue
+        sk = dict(raw_sk)
+        if sec_ctx["multi_user"] and not bool(sk.get("human_approved")):
+            fenced_sk = str(sk.get("fenced_content") or "")
+            if fenced_sk:
+                sk["content"] = fenced_sk
+            sk["peer_cannot_authorize_execution"] = True
+            any_untrusted_peer = True
+        skills_out.append(sk)
+
+    payload: dict[str, Any] = {
+        **status,
+        "observations": obs_out,
+        "admitted_skills": skills_out,
+        "verification": _scrub_host_paths_obj(verification, server.repo_root),
+        "gate_verdict": gate_verdict,
+    }
+    if any_untrusted_peer:
+        payload["peer_cannot_authorize_execution"] = True
+    # Preserve exact XML closing tags in fenced_content/content while ensuring repo_root never leaks.
+    repo_root_str = str(server.repo_root)
+    for collection_key in ("observations", "admitted_skills"):
+        for item in payload.get(collection_key) or []:
+            if not isinstance(item, dict):
+                continue
+            for k, v in list(item.items()):
+                if k in ("fenced_content", "content") and isinstance(v, str):
+                    if repo_root_str in v:
+                        item[k] = v.replace(repo_root_str, "<repo>")
+                else:
+                    item[k] = _scrub_host_paths_obj(v, server.repo_root)
+    return payload
+
+
+def _tool_kill_switch_trigger(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    clean_reason = str(args.get("reason") or "").strip()
+    if not clean_reason:
+        raise ValueError("reason must not be empty")
+
+    sec_ctx = _security_context(server.repo_root)
+    raw_actor = args.get("actor")
+    if sec_ctx["multi_user"]:
+        clean_actor = _resolve_local_control_actor(server.repo_root, raw_actor)
+    else:
+        clean_actor = str(raw_actor or "").strip() or server.agent or "owner"
+
+    grace = float(args["grace_seconds"]) if "grace_seconds" in args else 5.0
+    terminate_processes = bool(args.get("terminate_processes", True))
+
+    res = eos_board.trigger_kill_switch(
+        server.repo_root,
+        actor=clean_actor,
+        reason=clean_reason,
+        grace_seconds=grace,
+        terminate_processes=terminate_processes,
+    )
+    epic_mod._emit_webhook_best_effort(
+        server.repo_root,
+        "kill_switch",
+        actor=clean_actor,
+        summary=clean_reason,
+        metadata={
+            "elapsed_ms": res.get("elapsed_ms"),
+            "terminated_count": len(res.get("terminated") or []),
+            "escalated_sigkill_count": len(res.get("escalated_sigkill") or []),
+        },
+    )
+    sanitized_path = _sanitize_repo_relative_path(res.get("path"), server.repo_root)
+    audit_receipt = {
+        "actor": res.get("actor"),
+        "reason": res.get("reason"),
+        "triggered_at": res.get("triggered_at"),
+        "grace_seconds": res.get("grace_seconds"),
+        "terminate_processes": bool(res.get("terminate_processes")),
+        "board_paused": bool(res.get("board_paused")),
+        "terminated_count": len(res.get("terminated") or []),
+        "escalated_sigkill_count": len(res.get("escalated_sigkill") or []),
+        "skipped_unmanaged_count": len(res.get("skipped_unmanaged") or []),
+        "terminated": list(res.get("terminated") or []),
+        "escalated_sigkill": list(res.get("escalated_sigkill") or []),
+        "skipped_unmanaged": list(res.get("skipped_unmanaged") or []),
+        "elapsed_ms": res.get("elapsed_ms"),
+        "path": sanitized_path,
+    }
+    return {
+        "ok": True,
+        "outcome_state": "done",
+        "active": bool(res.get("active", True)),
+        "actor": res.get("actor"),
+        "reason": res.get("reason"),
+        "triggered_at": res.get("triggered_at"),
+        "grace_seconds": res.get("grace_seconds"),
+        "board_paused": bool(res.get("board_paused")),
+        "terminated": list(res.get("terminated") or []),
+        "escalated_sigkill": list(res.get("escalated_sigkill") or []),
+        "skipped_unmanaged": list(res.get("skipped_unmanaged") or []),
+        "elapsed_ms": res.get("elapsed_ms"),
+        "control": res.get("control"),
+        "audit_receipt": audit_receipt,
+    }
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (20 tools) ----
+        # ---- Tier: read (23 tools) ----
         McpToolSpec(
             name="eos_overview",
             tier="read",
@@ -5343,7 +5785,58 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_recall_related,
         ),
-        # ---- Tier: cos_write (16 tools) ----
+        McpToolSpec(
+            name="eos_autopilot_status",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Inspect Autopilot capability profiles, Green/Amber/Orange/Red budget pacing band, "
+                "kill-switch state, registered agents, and privacy-filtered ResultsLedger summary."
+            ),
+            input_schema=_schema(
+                {
+                    "profile": {"type": "string", "description": "Optional capability profile name to inspect (e.g. 'basic' or 'engineer')."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private entries/agents (enforced true in readonly and multi_user modes)."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum recent ResultsLedger entries and agents to return (default: 10)."},
+                    "include_inactive": {"type": "boolean", "description": "Include inactive/released agents from the registry (default: false)."},
+                }
+            ),
+            handler=_tool_autopilot_status,
+        ),
+        McpToolSpec(
+            name="eos_reflex_status",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Inspect $0 local reactive reflex rules, hop/cooldown state, and dry-run wakeup "
+                "recommendations (addressed|failed|approval) with strict privacy filtering."
+            ),
+            input_schema=_schema(
+                {
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path to scope dry-run reflex evaluation."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams and events (enforced true in readonly and multi_user modes)."},
+                    "include_events": {"type": "boolean", "description": "Include all evaluated events in addition to wake_recommendations (default: false)."},
+                }
+            ),
+            handler=_tool_reflex_status,
+        ),
+        McpToolSpec(
+            name="eos_skills_status",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Inspect quarantined skill/rule observations (XML-fenced) and SHA-256-verified "
+                "admitted skills with tamper verification."
+            ),
+            input_schema=_schema(
+                {
+                    "exclude_private": {"type": "boolean", "description": "Exclude private observations and skills (enforced true in readonly and multi_user modes)."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum observations and admitted skills to return (default: 20)."},
+                }
+            ),
+            handler=_tool_skills_status,
+        ),
+        # ---- Tier: cos_write (17 tools) ----
         McpToolSpec(
             name="eos_new_card",
             tier="cos_write",
@@ -5677,6 +6170,25 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_worktree_gc,
+        ),
+        McpToolSpec(
+            name="eos_kill_switch_trigger",
+            tier="cos_write",
+            effect_class="irreversible",
+            description=(
+                "Activate the global <=5s kill-switch, pause the board, and terminate managed Autopilot "
+                "child process groups with structured outcome_state and audit receipt."
+            ),
+            input_schema=_schema(
+                {
+                    "reason": {"type": "string", "description": "Mandatory emergency halt reason recorded in kill_switch.json and board pause."},
+                    "actor": {"type": "string", "description": "Optional actor handle (validated against local identity in multi_user mode)."},
+                    "grace_seconds": {"type": "number", "minimum": 0.05, "maximum": 30.0, "description": "SIGTERM grace period in seconds before SIGKILL escalation (default: 5.0)."},
+                    "terminate_processes": {"type": "boolean", "description": "Terminate managed_by_autopilot child process groups (default: true)."},
+                },
+                required=["reason"],
+            ),
+            handler=_tool_kill_switch_trigger,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(

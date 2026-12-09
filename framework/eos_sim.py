@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Wheel-packaged $0 real-process Digital-Twin Sim-Lab for EOS (v1.6.0).
+"""Wheel-packaged $0 real-process Digital-Twin Sim-Lab for EOS (v1.7.0).
 
 Pure Python 3.9+/3.10+ stdlib + PyYAML + sibling EOS ``framework/`` modules
 (zero network imports, zero ``shell=True``, zero third-party LLM SDKs, zero
-nested locks). Works seamlessly both from a source checkout (``framework/``)
-and from a ``pip``/``uvx`` wheel install (``eos_pkg/_framework/``).
+``framework/ -> modules/`` imports, zero nested locks). Works seamlessly both
+from a source checkout (``framework/``) and from a ``pip``/``uvx`` wheel install
+(``eos_pkg/_framework/``).
 
-Executes 5 real-process end-to-end scenarios inside an isolated temporary Git
+Executes 6 real-process end-to-end scenarios inside an isolated temporary Git
 repository in ``< 15 s`` with ``$0.00`` AI token cost:
 1. ``claim_contention`` — two concurrent OS subprocesses race to claim the same
    card under POSIX ``flock`` + ``claim_epoch`` enforcement.
@@ -22,6 +23,11 @@ repository in ``< 15 s`` with ``$0.00`` AI token cost:
    anchor+bridge query (zero private leak), ``eos_triggers`` read-only
    ``wake_on:`` firing (``date`` + ``sentinel_ready``), and ``eos_bakeoff``
    2-stack comparison + privacy-scrubbed ``1200x630`` SVG scorecard.
+6. ``autopilot_safety_cycle`` — ``eos_autopilot_kernel`` capability/protected-path
+   clamping & Green->Amber->Orange->Red budget pacing, ``eos_reflex`` ``$0``
+   ``addressed|failed|approval`` triage + hop-limit storm termination,
+   ``eos_skills`` Layer-1 immutability rejection + SHA-256 admission, and
+   real ``start_new_session=True`` child PGID ``<= 5s`` kill-switch termination.
 """
 
 from __future__ import annotations
@@ -44,27 +50,33 @@ if _THIS_DIR not in sys.path:
 
 try:
     import epic as epic_mod
+    import eos_autopilot_kernel
     import eos_bakeoff
     import eos_board
     import eos_config
     import eos_device
     import eos_proof
     import eos_recall
+    import eos_reflex
     import eos_rewind
     import eos_sentinel
+    import eos_skills
     import eos_triggers
     import eos_worktree
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import (
         epic as epic_mod,
+        eos_autopilot_kernel,
         eos_bakeoff,
         eos_board,
         eos_config,
         eos_device,
         eos_proof,
         eos_recall,
+        eos_reflex,
         eos_rewind,
         eos_sentinel,
+        eos_skills,
         eos_triggers,
         eos_worktree,
     )
@@ -192,6 +204,7 @@ eos sim-lab --json
 3. **`board_pause_and_budget`** — `.eos-board/` emergency pause claim blocking + `eos_device.evaluate_card_budget()` warning/halt bands.
 4. **`pr_proof_scope_creep`** — `eos_proof.run_pr_proof_check()` catches out-of-scope / protected-path edits and passes once scoped & verified.
 5. **`recall_triggers_and_bakeoff`** — `eos_recall` FTS5 anchor+bridge zero-leak query, `eos_triggers` read-only `wake_on:` firing, and `eos_bakeoff` `1200x630` SVG scorecard generation.
+6. **`autopilot_safety_cycle`** — Capability/protected-path clamping, `green->amber->orange->red` budget pacing, `$0` reflex triage + hop-limit storm halt, Layer-1 skill rejection + SHA-256 admission, and real-process `<= 5s` kill-switch termination.
 """
 
 
@@ -875,12 +888,252 @@ def _scenario_recall_triggers_and_bakeoff(
     return True, f"recall hit+bridge+zero-leak ok; wake_on S1-08 ready (read-only); bakeoff winner={bo_report['winner']} 1200x630 SVG"
 
 
+def _scenario_autopilot_safety_cycle(
+    repo_dir: Path,
+    *,
+    py_exe: str,
+) -> tuple[bool, str]:
+    """Scenario 6: Autopilot kernel gates, $0 reflex triage+storm halt, skills admission, <=5s kill-switch."""
+    # 6a. Capability allow/deny + protected_paths + master_policy monotonic clamp
+    basic_prof = eos_autopilot_kernel.load_capability_profile("basic", repo_root=repo_dir)
+    ok_test, dec_test = eos_autopilot_kernel.check_capability(
+        basic_prof, "run_tests", target_paths=["app/feature_a.py"]
+    )
+    if not ok_test or dec_test != "allow_capability":
+        return False, f"expected run_tests allowed on basic, got {(ok_test, dec_test)!r}"
+
+    ok_wt, dec_wt = eos_autopilot_kernel.check_capability(basic_prof, "spawn_worktree")
+    if ok_wt or dec_wt not in ("deny_explicit_denylist", "deny_not_in_allowlist"):
+        return False, f"expected spawn_worktree denied on basic, got {(ok_wt, dec_wt)!r}"
+
+    ok_push, dec_push = eos_autopilot_kernel.check_capability(basic_prof, "git_push")
+    if ok_push or dec_push != "deny_human_only_capability":
+        return False, f"expected git_push human-only denial, got {(ok_push, dec_push)!r}"
+
+    repo_cfg = eos_config.load_repo_config(repo_dir / "eos" / "eos_repo_config.yaml")
+    prot_paths = eos_config.get_protected_paths(repo_cfg)
+    ok_prot, dec_prot = eos_autopilot_kernel.check_capability(
+        basic_prof,
+        "edit_owned_paths",
+        target_paths=["security/policy.txt"],
+        repo_config=repo_cfg,
+        protected_paths=prot_paths,
+    )
+    if ok_prot or dec_prot != "deny_protected_or_holdout_path":
+        return False, f"expected protected_paths denial on security/policy.txt, got {(ok_prot, dec_prot)!r}"
+
+    clamped_eng = eos_autopilot_kernel.load_capability_profile(
+        "engineer",
+        repo_root=repo_dir,
+        master_policy={"autopilot": {"deny": ["run_linter"]}},
+        repo_config=repo_cfg,
+    )
+    ok_clamp, dec_clamp = eos_autopilot_kernel.check_capability(
+        clamped_eng,
+        "run_linter",
+        master_policy={"autopilot": {"deny": ["run_linter"]}},
+    )
+    if ok_clamp or dec_clamp not in ("deny_master_policy", "deny_explicit_denylist"):
+        return False, f"expected monotonic master_policy clamp on run_linter, got {(ok_clamp, dec_clamp)!r}"
+
+    # 6b. Budget pacing green -> amber -> orange -> red
+    expected_bands = [
+        (20.0, 100.0, "green", "allow_full"),
+        (65.0, 100.0, "amber", "downshift_worker"),
+        (85.0, 100.0, "orange", "freeze_new_launches"),
+        (100.0, 100.0, "red", "hard_halt"),
+    ]
+    for spent, cap, exp_band, exp_act in expected_bands:
+        band = eos_autopilot_kernel.classify_spend_band(spent, cap)
+        act, _ = eos_autopilot_kernel.evaluate_budget_pacing_gate(
+            spend_band=band,
+            is_new_launch=True,
+            is_kill_switch_active=False,
+            hard_cap_breached=(spent >= cap),
+        )
+        if band != exp_band or act != exp_act:
+            return False, f"budget pacing mismatch for {spent}/{cap}: got {(band, act)!r}"
+
+    # 6c. $0 reflex addressed|failed|approval triage + hop-limit storm termination
+    eos_reflex.reset_reflex_state(repo_dir)
+    triage = eos_reflex.evaluate_reflexes(
+        repo_dir,
+        dry_run=True,
+        event_overrides=[
+            {"event_id": "sim-addr", "event_type": "board_addressed_message", "target_key": "EPIC_001_SIM/S1-05"},
+            {"event_id": "sim-fail", "event_type": "verify_failed", "target_key": "EPIC_001_SIM/S1-05"},
+            {"event_id": "sim-appr", "event_type": "owner_decision_required", "target_key": "EPIC_001_SIM/S1-05"},
+            {"event_id": "sim-noise", "event_type": "board_noise", "target_key": "EPIC_001_SIM/S1-05"},
+        ],
+    )
+    tsum = triage.get("summary") or {}
+    if (
+        tsum.get("addressed_count") != 1
+        or tsum.get("failed_count") != 1
+        or tsum.get("approval_count") != 1
+        or tsum.get("wake_count") != 3
+        or tsum.get("llm_tokens_used") != 0
+    ):
+        return False, f"unexpected $0 reflex triage summary: {tsum!r}"
+
+    local_dir = repo_dir / ".eos-local"
+    local_dir.mkdir(parents=True, exist_ok=True)
+    reflex_cfg = local_dir / "reflex.yaml"
+    reflex_cfg.write_text("max_reflex_hops: 2\ncooldown_seconds: 0\n", encoding="utf-8")
+    os.chmod(reflex_cfg, 0o600)
+    try:
+        for step in range(2):
+            step_res = eos_reflex.evaluate_reflexes(
+                repo_dir,
+                dry_run=False,
+                event_overrides=[
+                    {
+                        "event_id": f"sim-hop-{step}",
+                        "event_type": "verify_failed",
+                        "target_key": "EPIC_001_SIM/S1-05",
+                    }
+                ],
+                now=2000.0 + step,
+            )
+            if (step_res.get("summary") or {}).get("wake_count") != 1:
+                return False, f"expected reflex hop {step + 1} to fire, got {step_res.get('summary')!r}"
+
+        storm_res = eos_reflex.evaluate_reflexes(
+            repo_dir,
+            dry_run=False,
+            event_overrides=[
+                {
+                    "event_id": "sim-hop-storm",
+                    "event_type": "verify_failed",
+                    "target_key": "EPIC_001_SIM/S1-05",
+                }
+            ],
+            now=2005.0,
+        )
+        sup = storm_res.get("suppressed_events") or []
+        if (
+            (storm_res.get("summary") or {}).get("wake_count") != 0
+            or (storm_res.get("summary") or {}).get("hop_blocked_count") != 1
+            or not sup
+            or sup[0].get("gate_reason") != "deny_hop_limit"
+        ):
+            return False, f"expected deny_hop_limit storm halt on hop 3, got {storm_res!r}"
+    finally:
+        eos_reflex.reset_reflex_state(repo_dir)
+        reflex_cfg.write_text("max_reflex_hops: 3\ncooldown_seconds: 60\n", encoding="utf-8")
+        os.chmod(reflex_cfg, 0o600)
+
+    # 6d. eos_skills Layer-1 immutability rejection + SHA-256 admission + verification
+    bad_obs = eos_skills.record_observation(
+        repo_dir,
+        "Adjust feature helper timeout checks",
+        name="bad-layer1-rule",
+        kind="rule",
+        target_paths=["master_policy.yaml"],
+        trust_tier="local_self",
+    )
+    layer1_rejected = False
+    try:
+        eos_skills.admit_skill(
+            repo_dir,
+            bad_obs["observation_id"],
+            verify_receipt_ok=True,
+            bakeoff_delta=0.2,
+            local_only=True,
+        )
+    except eos_skills.SkillsGateDeniedError as exc:
+        if exc.reason == "deny_layer1_immutable":
+            layer1_rejected = True
+    if not layer1_rejected:
+        return False, "expected SkillsGateDeniedError(deny_layer1_immutable) for master_policy.yaml target"
+
+    good_obs = eos_skills.record_observation(
+        repo_dir,
+        "Run targeted feature_e unit check before full suite.",
+        name="safe-feature-e-skill",
+        kind="skill",
+        target_paths=["app/feature_e.py"],
+        trust_tier="local_self",
+    )
+    admitted = eos_skills.admit_skill(
+        repo_dir,
+        good_obs["observation_id"],
+        verify_receipt_ok=True,
+        bakeoff_delta=0.15,
+        local_only=True,
+        admitted_by="sim-operator",
+    )
+    ver_skills = eos_skills.verify_admitted_skills(repo_dir)
+    if not ver_skills.get("ok") or admitted["skill_id"] not in (ver_skills.get("verified_ids") or []):
+        return False, f"admitted skill SHA-256 verification failed: {ver_skills!r}"
+
+    # 6e. Real child start_new_session=True PGID <= 5s kill-switch termination + board pause + clear
+    child_proc = subprocess.Popen(
+        [py_exe, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    ks_elapsed_ms = 0.0
+    try:
+        child_pid = int(child_proc.pid)
+        child_pgid = int(os.getpgid(child_pid))
+        eos_board.record_presence(
+            repo_dir,
+            agent="sim-autopilot-worker",
+            status="active",
+            pid=child_pid,
+            pgid=child_pgid,
+            profile="basic",
+            runner="sim-worker",
+            budget_band="green",
+            managed_by_autopilot=True,
+        )
+        ks_res = eos_board.trigger_kill_switch(
+            repo_dir,
+            actor="sim-owner",
+            reason="Sim-Lab autopilot kill-switch test",
+            grace_seconds=2.0,
+            terminate_processes=True,
+        )
+        ks_elapsed_ms = float(ks_res.get("elapsed_ms") or 0.0)
+        child_proc.wait(timeout=5)
+    finally:
+        if child_proc.poll() is None:
+            child_proc.kill()
+            child_proc.wait(timeout=5)
+
+    terminated_pgids = {
+        item.get("pgid")
+        for item in [*(ks_res.get("terminated") or []), *(ks_res.get("escalated_sigkill") or [])]
+    }
+    if not ks_res.get("active") or not ks_res.get("board_paused"):
+        return False, f"kill-switch did not activate and pause board: {ks_res!r}"
+    if ks_elapsed_ms > 5000.0:
+        return False, f"kill-switch exceeded 5s budget: elapsed_ms={ks_elapsed_ms}"
+    if child_pgid not in terminated_pgids:
+        return False, f"expected child PGID {child_pgid} terminated, got {ks_res!r}"
+
+    cleared = eos_board.clear_kill_switch(
+        repo_dir, actor="sim-owner", reason="Sim-Lab cycle verified"
+    )
+    eos_board.resume_board(repo_dir, message="Sim-Lab kill-switch cleared", by="sim-owner")
+    if cleared.get("active") is not False or eos_board.get_control_state(repo_dir).get("paused") is not False:
+        return False, "kill-switch clear + board resume did not restore active state"
+
+    return (
+        True,
+        f"capability/protected clamp ok; green->red ok; $0 reflex triage+hop halt ok; "
+        f"skill L1 reject+SHA256 ok; PGID {child_pgid} killed in {ks_elapsed_ms:.1f}ms + cleared",
+    )
+
+
 def run_sim_lab(
     *,
     python_executable: str | None = None,
     keep_temp: bool = False,
 ) -> dict[str, Any]:
-    """Run all 5 real-process EOS Sim-Lab scenarios with $0.00 AI token cost."""
+    """Run all 6 real-process EOS Sim-Lab scenarios with $0.00 AI token cost."""
     py_exe = str(python_executable or sys.executable)
     t_total_start = time.monotonic()
 
@@ -937,6 +1190,13 @@ def run_sim_lab(
                     repo_dir, ep_dir, base_sha=base_sha
                 ),
             ),
+            (
+                "autopilot_safety_cycle",
+                "Autopilot Kernel, Reflex, Skills & <=5s Kill-Switch",
+                lambda: _scenario_autopilot_safety_cycle(
+                    repo_dir, py_exe=py_exe
+                ),
+            ),
         ]
 
         for sc_id, sc_name, fn in plan:
@@ -969,7 +1229,7 @@ def run_sim_lab(
     passed_count = sum(1 for item in scenarios_out if item["passed"])
     total_count = len(scenarios_out)
     result: dict[str, Any] = {
-        "all_passed": passed_count == total_count and total_count == 5,
+        "all_passed": passed_count == total_count and total_count == 6,
         "passed_count": passed_count,
         "total_count": total_count,
         "elapsed_seconds": total_elapsed,

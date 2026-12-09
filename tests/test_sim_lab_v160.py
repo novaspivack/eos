@@ -25,6 +25,7 @@ EXPECTED_SCENARIO_IDS = [
     "board_pause_and_budget",
     "pr_proof_scope_creep",
     "recall_triggers_and_bakeoff",
+    "autopilot_safety_cycle",
 ]
 
 
@@ -42,8 +43,8 @@ def test_run_sim_lab_all_five_scenarios_pass_and_cleanup() -> None:
     assert after_dirs - before_dirs == set()
 
     assert res["all_passed"] is True, res
-    assert res["passed_count"] == 5
-    assert res["total_count"] == 5
+    assert res["passed_count"] == 6
+    assert res["total_count"] == 6
     assert res["token_cost_usd"] == 0.0
     assert res["elapsed_seconds"] < 30.0  # generous upper bound for slow CI VMs
     assert [sc["id"] for sc in res["scenarios"]] == EXPECTED_SCENARIO_IDS
@@ -53,7 +54,7 @@ def test_run_sim_lab_all_five_scenarios_pass_and_cleanup() -> None:
         assert sc["elapsed_seconds"] >= 0.0
 
     report = eos_sim.format_sim_lab_report(res)
-    assert "PASS (5/5 scenarios" in report
+    assert "PASS (6/6 scenarios" in report
     for sid in EXPECTED_SCENARIO_IDS:
         assert f"`{sid}`" in report
 
@@ -77,7 +78,7 @@ def test_emit_sim_template_and_security_guards(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["all_passed"] is True
-    assert payload["passed_count"] == 5
+    assert payload["passed_count"] == 6
 
     # Refuses to clobber existing non-empty files
     with pytest.raises(eos_sim.SimLabError, match="clobber"):
@@ -109,7 +110,7 @@ def test_scripts_eos_bench_sim_cli_json_and_emit(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["all_passed"] is True
-    assert payload["passed_count"] == 5
+    assert payload["passed_count"] == 6
     assert payload["token_cost_usd"] == 0.0
 
     # Also verify --emit-template CLI mode
@@ -141,7 +142,7 @@ def test_examples_sim_lab_runner_cli() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["all_passed"] is True
-    assert payload["passed_count"] == 5
+    assert payload["passed_count"] == 6
 
 
 def test_wheel_layout_eos_sim_works_without_repo_checkout(tmp_path: Path) -> None:
@@ -179,5 +180,5 @@ def test_wheel_layout_eos_sim_works_without_repo_checkout(tmp_path: Path) -> Non
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["all_passed"] is True
-    assert payload["passed_count"] == 5
+    assert payload["passed_count"] == 6
     assert payload["token_cost_usd"] == 0.0
