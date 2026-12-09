@@ -483,17 +483,35 @@ def test_r1_p1_9_presence_registration_slot_slicing_and_post_hook_denial(
     (repo / ".eos-local").mkdir(exist_ok=True)
     presence_seen_path = tmp_path / "observed_presence.json"
 
-    # Script reads presence.json while running to confirm live managed_by_autopilot + pid/pgid!
-    probe_script = (
-        "import json, os; from pathlib import Path; "
-        f"p = Path({str(repo / '.eos-board' / 'presence.json')!r}); "
-        "data = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}; "
-        f"Path({str(presence_seen_path)!r}).write_text(json.dumps({{'pid': os.getpid(), 'sessions': data}}), encoding='utf-8'); "
-        "Path('src/alpha.txt').write_text('updated\\n', encoding='utf-8')"
+    # Script polls presence.json briefly (up to 2s) so parent on_spawn() can finish writing
+    # live managed_by_autopilot + pid/pgid under high CI CPU load.
+    probe_py = tmp_path / "probe_presence.py"
+    probe_py.write_text(
+        "import json, os, time\n"
+        "from pathlib import Path\n"
+        f"p = Path({str(repo / '.eos-board' / 'presence.json')!r})\n"
+        "pid = os.getpid()\n"
+        "data = {}\n"
+        "deadline = time.monotonic() + 2.0\n"
+        "while time.monotonic() < deadline:\n"
+        "    if p.is_file():\n"
+        "        try:\n"
+        "            cand = json.loads(p.read_text(encoding='utf-8'))\n"
+        "        except Exception:\n"
+        "            cand = {}\n"
+        "        smap = cand.get('sessions') if isinstance(cand.get('sessions'), dict) else cand\n"
+        "        if any(isinstance(r, dict) and r.get('pid') == pid and r.get('status') == 'active' for r in (smap.values() if isinstance(smap, dict) else [])):\n"
+        "            data = cand\n"
+        "            break\n"
+        "        data = cand\n"
+        "    time.sleep(0.02)\n"
+        f"Path({str(presence_seen_path)!r}).write_text(json.dumps({{'pid': pid, 'sessions': data}}), encoding='utf-8')\n"
+        "Path('src/alpha.txt').write_text('updated\\n', encoding='utf-8')\n",
+        encoding="utf-8",
     )
     cfg_path = repo / ".eos-local" / "autopilot_runners.json"
     cfg_path.write_text(
-        json.dumps({"runners": {"custom-local": {"command": [sys.executable, "-c", probe_script], "prompt_mode": "stdin"}}}),
+        json.dumps({"runners": {"custom-local": {"command": [sys.executable, str(probe_py)], "prompt_mode": "stdin"}}}),
         encoding="utf-8",
     )
     os.chmod(cfg_path, 0o600)
