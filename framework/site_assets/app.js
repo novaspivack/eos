@@ -407,6 +407,7 @@
     boardThreadId: "",
     boardAgentOnly: false,
     humanAttentionCollapsed: null,
+    humanAttentionFilter: "unread", // "unread" | "read" | "all"
     editingModItemId: null,
     editingModText: "",
     boardArchiveSelected: "", // "" = active board | "board-NNN" = viewing archive
@@ -9870,7 +9871,9 @@
         ${(msg.paths || []).length ? `<div class="meta-chip-list" style="margin-bottom:14px">${msg.paths.map((p) => `<span class="pill pill-mono">${esc(p)}</span>`).join("")}</div>` : ""}
         <div class="toolbar-group" style="margin-bottom:14px;flex-wrap:wrap">
           ${linkedUid ? `<button type="button" class="btn btn-primary btn-sm" id="drawerOpenLinkedCardBtn">${esc(t("board.open_card_btn", { card: msg.card }))}</button>` : ""}
-          ${isEffectiveUnread ? `<button type="button" class="btn btn-sm" id="drawerAckMsgBtn" title="${esc(RUNTIME.writable ? t("board.mark_read_writable_title") : t("board.mark_read_ro_title"))}">✓ ${esc(t("board.mark_read"))}</button>` : ""}
+          ${isEffectiveUnread
+            ? `<button type="button" class="btn btn-sm" id="drawerAckMsgBtn" title="${esc(RUNTIME.writable ? t("board.mark_read_writable_title") : t("board.mark_read_ro_title"))}">✓ ${esc(t("board.mark_read"))}</button>`
+            : `<span class="pill pill-read-stamp" data-read-stamp="true">✓ ${esc(t("board.read_stamp"))}</span>`}
         </div>
         ${threadHtml}
         ${replyFormHtml}
@@ -11447,21 +11450,17 @@
       const sortedAtt = humanAttItems
         .slice()
         .sort((a, b2) => compareDates(a.ts, b2.ts, "desc", a.id, b2.id));
-      humanAttentionHtml = `<div class="panel board-attention-panel ${unreadHumanCount > 0 ? "has-unread" : ""} ${hasEscalation ? "has-escalation" : ""}" id="boardHumanAttentionPanel">
-        <h2 class="section-heading">
-          <span>${esc(t("board.direct_inbox"))} (<code>@${esc(ident.handle)}</code>)</span>
-          <span class="toolbar-group">
-            ${unreadHumanCount > 0 ? `<span class="pill pill-held">${esc(t("board.unread_count", { count: unreadHumanCount }))}</span>` : `<span class="pill">${esc(t("board.zero_unread_short"))}</span>`}
-            ${
-              unreadHumanCount > 0
-                ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn" title="${esc(RUNTIME.writable ? t("board.ack_all_writable_title") : t("board.ack_all_ro_title"))}">${esc(t("board.mark_all_read"))}</button>`
-                : ""
-            }
-            ${unreadHumanCount === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">${esc(t("board.collapse_btn"))}</button>` : ""}
-          </span>
-        </h2>
-        <div class="list-stack" style="max-height:320px;overflow-y:auto">
-          ${sortedAtt
+      const readHumanCount = Math.max(0, sortedAtt.length - unreadHumanCount);
+      const activeAttFilter = ["unread", "read", "all"].includes(state.humanAttentionFilter)
+        ? state.humanAttentionFilter
+        : "unread";
+      const filteredAtt = sortedAtt.filter((it) => {
+        if (activeAttFilter === "unread") return Boolean(it._effectiveUnread);
+        if (activeAttFilter === "read") return !it._effectiveUnread;
+        return true;
+      });
+      const attListHtml = filteredAtt.length > 0
+        ? filteredAtt
             .map((it) => {
               const reasons = Array.isArray(it.attention_reasons) ? it.attention_reasons : [];
               const isEsc = reasons.includes("escalation") || reasons.includes("needs_human") || it.kind === "escalation";
@@ -11470,14 +11469,16 @@
                 ? `<span class="pill pill-intent-action">${esc(t("board.intent_action"))}</span>`
                 : `<span class="pill pill-intent-fyi">${esc(t("board.intent_fyi"))}</span>`;
               const tid = it.thread_id || it.id;
-              return `<div class="attention-item ${it._effectiveUnread ? "is-unread" : ""} ${actionable ? "is-action-needed" : "is-fyi"} ${isEsc ? "is-escalation" : ""}" data-open-board-msg="${esc(it.id)}" title="${esc(t("board.open_mark_read_title"))}">
+              return `<div class="attention-item ${it._effectiveUnread ? "is-unread" : "is-read"} ${actionable ? "is-action-needed" : "is-fyi"} ${isEsc ? "is-escalation" : ""}" data-open-board-msg="${esc(it.id)}" title="${esc(t("board.open_mark_read_title"))}">
                 <div class="attention-item-head">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <strong>${esc(it.from_agent || "agent")}</strong>
                     <span class="pill pill-kind-${esc(String(it.kind || "note").toLowerCase())}">${esc(it.kind || "note")}</span>
                     ${intentPill}
                     ${reasons.map((r) => `<span class="pill ${r === "escalation" || r === "needs_human" ? "pill-danger" : "pill-mono"}">${esc(r)}</span>`).join("")}
-                    ${it._effectiveUnread ? `<span class="pill pill-held">${esc(t("board.unread"))}</span>` : ""}
+                    ${it._effectiveUnread
+                      ? `<span class="pill pill-held">${esc(t("board.unread"))}</span>`
+                      : `<span class="pill pill-read-stamp" data-read-stamp="true">✓ ${esc(t("board.read_stamp"))}</span>`}
                   </div>
                   <span style="color:var(--text-muted)">${esc(it.ts || "")}</span>
                 </div>
@@ -11491,13 +11492,39 @@
                   ${
                     it._effectiveUnread
                       ? `<button type="button" class="btn btn-sm" data-ack-human-id="${esc(it.id)}" title="${esc(RUNTIME.writable ? t("board.mark_read_on_board_title") : t("board.mark_read_ro_title"))}">✓ ${esc(t("board.mark_read"))}</button>`
-                      : ""
+                      : `<span class="pill pill-read-stamp" data-read-stamp="true">✓ ${esc(t("board.read_stamp"))}</span>`
                   }
                   ${it.card && findItemUidByCardRef(it.epic, it.card) ? `<button type="button" class="btn btn-sm" data-open-item="${esc(findItemUidByCardRef(it.epic, it.card))}">${esc(it.card)}</button>` : ""}
                 </div>
               </div>`;
             })
-            .join("")}
+            .join("")
+        : activeAttFilter === "unread"
+          ? `<div class="attention-empty-caught-up">
+              <span>✓ ${esc(t("board.all_caught_up"))} — ${esc(t("board.zero_unread_short"))}</span>
+              ${readHumanCount > 0 ? `<button type="button" class="btn btn-sm" data-human-att-filter="read">${esc(t("board.view_read_btn", { count: readHumanCount }))}</button>` : ""}
+            </div>`
+          : `<div class="empty-state">${esc(t("board.no_read_messages"))}</div>`;
+      humanAttentionHtml = `<div class="panel board-attention-panel ${unreadHumanCount > 0 ? "has-unread" : ""} ${hasEscalation ? "has-escalation" : ""}" id="boardHumanAttentionPanel">
+        <h2 class="section-heading">
+          <span>${esc(t("board.direct_inbox"))} (<code>@${esc(ident.handle)}</code>)</span>
+          <span class="toolbar-group">
+            ${unreadHumanCount > 0 ? `<span class="pill pill-held">${esc(t("board.unread_count", { count: unreadHumanCount }))}</span>` : `<span class="pill">${esc(t("board.zero_unread_short"))}</span>`}
+            ${
+              unreadHumanCount > 0
+                ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn" title="${esc(RUNTIME.writable ? t("board.ack_all_writable_title") : t("board.ack_all_ro_title"))}">${esc(t("board.mark_all_read"))}</button>`
+                : ""
+            }
+            ${unreadHumanCount === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">${esc(t("board.collapse_btn"))}</button>` : ""}
+          </span>
+        </h2>
+        <div class="attention-filter-bar" role="tablist" aria-label="${esc(t("board.direct_inbox"))}">
+          <button type="button" class="btn btn-sm ${activeAttFilter === "unread" ? "is-active" : ""}" data-human-att-filter="unread" aria-pressed="${String(activeAttFilter === "unread")}">${esc(t("board.filter_unread_count", { count: unreadHumanCount }))}</button>
+          <button type="button" class="btn btn-sm ${activeAttFilter === "read" ? "is-active" : ""}" data-human-att-filter="read" aria-pressed="${String(activeAttFilter === "read")}">${esc(t("board.filter_read_count", { count: readHumanCount }))}</button>
+          <button type="button" class="btn btn-sm ${activeAttFilter === "all" ? "is-active" : ""}" data-human-att-filter="all" aria-pressed="${String(activeAttFilter === "all")}">${esc(t("board.filter_all_count", { count: sortedAtt.length }))}</button>
+        </div>
+        <div class="list-stack" style="max-height:320px;overflow-y:auto">
+          ${attListHtml}
         </div>
       </div>`;
     }
@@ -12152,6 +12179,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (boardWtHost) {
       mountWorktreeHealthSection(boardWtHost, { defaultOpen: false });
     }
+
+    el.querySelectorAll("[data-human-att-filter]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const nextFilter = String(btn.dataset.humanAttFilter || "unread");
+        if (["unread", "read", "all"].includes(nextFilter)) {
+          state.humanAttentionFilter = nextFilter;
+          renderBoard();
+        }
+      });
+    });
 
     el.querySelectorAll("[data-ack-human-id]").forEach((btn) => {
       btn.addEventListener("click", async (ev) => {

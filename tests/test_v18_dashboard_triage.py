@@ -858,3 +858,42 @@ const app = sandbox.module.exports;
 '''
     )
     assert "NODE_V18_DASHBOARD_TRIAGE_OK" in out
+
+
+def test_direct_to_you_read_stamp_and_unread_read_all_filters() -> None:
+    """Direct-to-You mailbox clearly stamps read messages and separates Unread / Read / All."""
+    assets_dir = Path(__file__).resolve().parents[1] / "framework" / "site_assets"
+    app_js = (assets_dir / "app.js").read_text(encoding="utf-8")
+    styles_css = (assets_dir / "styles.css").read_text(encoding="utf-8")
+
+    # Filter state & UI wiring
+    assert 'humanAttentionFilter: "unread"' in app_js
+    assert 'data-human-att-filter="unread"' in app_js
+    assert 'data-human-att-filter="read"' in app_js
+    assert 'data-human-att-filter="all"' in app_js
+    assert 't("board.read_stamp")' in app_js
+    assert 't("board.view_read_btn"' in app_js
+    assert 'data-read-stamp="true"' in app_js
+    assert 'it._effectiveUnread ? "is-unread" : "is-read"' in app_js
+
+    # CSS visual distinction (including RTL-safe border-inline-start)
+    assert ".attention-item.is-read" in styles_css
+    assert ".pill-read-stamp" in styles_css
+    assert ".attention-filter-bar" in styles_css
+    assert ".attention-empty-caught-up" in styles_css
+
+    # All 14 locales translate every new Direct-to-You filter & read-stamp key
+    locales = json.loads((assets_dir / "i18n" / "locales.json").read_text(encoding="utf-8"))
+    required_keys = (
+        "board.read_stamp",
+        "board.filter_unread_count",
+        "board.filter_read_count",
+        "board.filter_all_count",
+        "board.view_read_btn",
+        "board.no_read_messages",
+    )
+    for entry in locales:
+        cat = json.loads((assets_dir / "i18n" / f"{entry['code']}.json").read_text(encoding="utf-8"))
+        for key in required_keys:
+            assert key in cat and isinstance(cat[key], str) and cat[key].strip()
+
