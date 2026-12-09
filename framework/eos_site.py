@@ -7229,6 +7229,21 @@ def create_live_server(
                 if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in to_epic for ch in ("\\", "..", "\x00")):
                     self._send_json(400, {"error": "invalid_selector", "message": "Invalid card_id or to_epic selector."})
                     return
+                raw_new_id = body.get("new_id")
+                clean_new_id: str | None = None
+                if raw_new_id is not None:
+                    if not isinstance(raw_new_id, str):
+                        self._send_json(400, {"error": "invalid_selector", "message": "Invalid new_id selector."})
+                        return
+                    clean_new_id = raw_new_id.strip() or None
+                    if clean_new_id is not None:
+                        if (
+                            any(ch in clean_new_id for ch in ("/", "\\", "..", "\x00"))
+                            or not epic_mod._effective_card_id_re(ctx.repo_root).match(clean_new_id)
+                            or epic_mod.D_ID_RE.match(clean_new_id)
+                        ):
+                            self._send_json(400, {"error": "invalid_selector", "message": "Invalid new_id selector."})
+                            return
                 raw_confirm = body.get("confirm", False)
                 if not isinstance(raw_confirm, bool):
                     self._send_json(400, {"error": "invalid_confirm", "message": "confirm must be a boolean."})
@@ -7240,7 +7255,7 @@ def create_live_server(
                         card_id=card_id,
                         to_epic=to_epic,
                         stage=str(body.get("stage") or "S1").strip() or "S1",
-                        new_id=str(body.get("new_id") or "").strip() or None,
+                        new_id=clean_new_id,
                         lane=str(body.get("lane") or "").strip() or None,
                         gate=str(body.get("gate") or "").strip() or None,
                         visibility=str(body.get("visibility") or "").strip() or None,

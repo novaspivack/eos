@@ -4492,7 +4492,7 @@
     const isUntrusted = String(it.trust_tier || "").toLowerCase() === "untrusted_external" || Boolean(it.quarantine);
     const epics = getEligibleInboxPromoteEpics(snap);
     const routeStreams = getEligibleInboxRouteStreams(snap);
-    const stages = ["S1", "S2", "BUG", "S0"];
+    const stages = ["S1", "S2", "S3", "BUG"];
     const chips = [
       t("inbox.chip_duplicate"),
       t("inbox.chip_out_of_scope"),

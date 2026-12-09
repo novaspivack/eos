@@ -6649,6 +6649,20 @@ class EosMcpServer:
                 )
         return out
 
+    def _scrub_inbox_only_text(self, text: str) -> str:
+        """Scrub ``repo_root`` and absolute host paths from errors returned under ``inbox_only``."""
+        out = str(text or "")
+        for root_cand in (str(self.repo_root), self.repo_root.as_posix()):
+            if root_cand and root_cand != "/":
+                out = out.replace(root_cand, "<redacted-path>")
+        out = re.sub(
+            r"(?<![:\w/])/(?:Users|home|tmp|var|private|etc|opt|usr|srv|mnt|Volumes|root|[A-Za-z0-9._~+-]+/[A-Za-z0-9._~+-]+)[^\s'\"`),;]*",
+            "<redacted-path>",
+            out,
+        )
+        out = re.sub(r"\b[A-Za-z]:\\[^\s'\"`),;]+", "<redacted-path>", out)
+        return out
+
     def _error_tool_result(
         self,
         error_type: str,
@@ -6662,14 +6676,29 @@ class EosMcpServer:
             if outcome_state in VALID_MCP_OUTCOME_STATES
             else _classify_mcp_outcome_state(error_type, is_error=True)
         )
+        eff_message = self._scrub_inbox_only_text(message) if self.profile == "inbox_only" else message
         payload: dict[str, Any] = {
             "ok": False,
             "error_type": error_type,
-            "message": message,
+            "message": eff_message,
             "outcome_state": eff_outcome,
         }
         if extra:
-            payload.update(extra)
+            if self.profile == "inbox_only":
+                for k, v in extra.items():
+                    if k == "details":
+                        continue
+                    if isinstance(v, str):
+                        payload[k] = self._scrub_inbox_only_text(v)
+                    elif isinstance(v, list):
+                        payload[k] = [
+                            self._scrub_inbox_only_text(item) if isinstance(item, str) else item
+                            for item in v
+                        ]
+                    else:
+                        payload[k] = v
+            else:
+                payload.update(extra)
         return {
             "content": [
                 {
@@ -6740,7 +6769,7 @@ class EosMcpServer:
                 extra["remediation"] = hint
             if isinstance(exc, eos_privacy.PrivacyPolicyError):
                 extra["decision"] = exc.decision
-                if exc.details:
+                if exc.details and self.profile != "inbox_only":
                     extra["details"] = exc.details
             return self._error_tool_result(type(exc).__name__, str(exc), extra=extra)
 
@@ -7037,10 +7066,13 @@ class EosMcpServer:
         except Exception as exc:  # noqa: BLE001
             if not has_id:
                 return None
+            err_msg = f"Internal error: {exc}"
+            if self.profile == "inbox_only":
+                err_msg = self._scrub_inbox_only_text(err_msg)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "error": {"code": -32603, "message": f"Internal error: {exc}"},
+                "error": {"code": -32603, "message": err_msg},
             }
 
         if not has_id:

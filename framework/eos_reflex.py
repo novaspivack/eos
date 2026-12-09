@@ -1278,7 +1278,7 @@ def _is_non_code_allowlisted_intel_stream(stream_rec: dict[str, Any] | None) -> 
         return False
     if sid not in ALLOWLISTED_INTEL_STREAMS and cat not in ALLOWLISTED_INTEL_STREAMS:
         return False
-    if bool(stream_rec.get("auto_dispatch", False)) is True:
+    if stream_rec.get("auto_dispatch") is not False:
         return False
     if kind in ("epics_dir", "epics_list"):
         return False
@@ -2102,6 +2102,7 @@ def evaluate_reflexes(
             existing_titles=ev.get("_existing_titles") if isinstance(ev.get("_existing_titles"), list) else None,
         )
         if not dry_run and cfg.get("auto_route_allowlisted_intel") is True:
+            source_channel = str(ev.get("source_channel") or "").strip().lower()
             target_sid = str(sug.get("suggested_stream") or "").strip().lower()
             target_stream = next(
                 (
@@ -2111,12 +2112,15 @@ def evaluate_reflexes(
                 ),
                 None,
             )
-            if _is_non_code_allowlisted_intel_stream(target_stream):
+            if (
+                source_channel in ("email_gmail", "email_cloudflare")
+                and _is_non_code_allowlisted_intel_stream(target_stream)
+            ):
                 sender = str(ev.get("sender") or "").strip().lower()
                 allowlist = list(cfg.get("intel_sender_allowlist") or [])
                 if not allowlist:
                     try:
-                        bridge_cfg = eos_intake.load_inbox_bridge_config(root, require_0600=False)
+                        bridge_cfg = eos_intake.load_inbox_bridge_config(root, require_0600=True)
                         allowlist = list(bridge_cfg.get("sender_allowlist") or [])
                     except Exception:
                         allowlist = []

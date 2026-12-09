@@ -1252,19 +1252,23 @@ def parse_authentication_results(header_values: Sequence[str] | str | None) -> d
                 dmarc_vals.append(r_low)
         break
 
-    def _pick(vals: list[str], *, fail_closed_on_any_fail: bool = False) -> str:
+    def _pick(vals: list[str], *, fail_closed_on_any_fail: bool = True) -> str:
         if not vals:
             return "none"
-        if fail_closed_on_any_fail and any(v in ("fail", "permerror", "temperror") for v in vals):
-            return next(v for v in vals if v in ("fail", "permerror", "temperror"))
+        if fail_closed_on_any_fail and any(
+            v in ("fail", "softfail", "permerror", "temperror") for v in vals
+        ):
+            return next(
+                v for v in vals if v in ("fail", "softfail", "permerror", "temperror")
+            )
         if "pass" in vals:
             return "pass"
         return vals[0]
 
     return {
         "dkim": _pick(dkim_vals, fail_closed_on_any_fail=True),
-        "spf": _pick(spf_vals),
-        "dmarc": _pick(dmarc_vals),
+        "spf": _pick(spf_vals, fail_closed_on_any_fail=True),
+        "dmarc": _pick(dmarc_vals, fail_closed_on_any_fail=True),
     }
 
 
@@ -1524,6 +1528,63 @@ def _parse_json_records(raw_text: str) -> list[dict[str, Any]]:
     return out
 
 
+def resolve_verified_email_record(
+    raw_rec: Mapping[str, Any],
+    cfg: Mapping[str, Any],
+    *,
+    now_ts: float | None = None,
+) -> tuple[dict[str, Any], bool, str | None, str | None]:
+    """Verify Cloudflare HMAC envelope (when required or present) and bind to signed payload.
+
+    Returns ``(effective_record, auth_passed, nonce_key, hmac_reason)``.
+    Whenever ``cfg["hmac_secret_env"]`` is configured and ``source_channel == "email_cloudflare"``,
+    a valid ``hmac_envelope`` is required (missing or null fails closed with ``auth_passed=False``).
+    When ``hmac_envelope`` succeeds, fields are parsed strictly from ``json.loads(payload)``
+    so unsigned outer JSON fields cannot substitute values.
+    """
+    eff_rec = dict(raw_rec)
+    source_channel = str(eff_rec.get("source_channel") or "email_cloudflare").strip().lower()
+    secret_env = str(cfg.get("hmac_secret_env") or "").strip()
+    env_check = eff_rec.get("hmac_envelope")
+
+    nonce_key: str | None = None
+    if isinstance(env_check, Mapping):
+        raw_nonce = str(env_check.get("nonce") or "").strip()
+        if raw_nonce:
+            nonce_key = f"nonce:{hashlib.sha256(raw_nonce.encode('utf-8')).hexdigest()}"
+        raw_payload = env_check.get("payload")
+        if not isinstance(raw_payload, str) or not raw_payload.strip():
+            return eff_rec, False, nonce_key, "invalid_hmac_payload"
+        secret = os.environ.get(secret_env, "") if secret_env else ""
+        ok_hmac, hmac_reason = verify_cloudflare_hmac_envelope(
+            raw_payload.encode("utf-8"),
+            signature_header=str(env_check.get("signature") or ""),
+            timestamp_header=env_check.get("timestamp") or 0,
+            nonce=raw_nonce,
+            secret=secret,
+            replay_window_seconds=int(cfg.get("replay_window_seconds") or DEFAULT_REPLAY_WINDOW_SECONDS),
+            now_ts=now_ts,
+        )
+        if not ok_hmac:
+            return eff_rec, False, nonce_key, hmac_reason
+        try:
+            signed_obj = json.loads(raw_payload)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return eff_rec, False, nonce_key, "invalid_hmac_payload_json"
+        if not isinstance(signed_obj, Mapping):
+            return eff_rec, False, nonce_key, "invalid_hmac_payload_type"
+        signed_rec = _normalize_json_email_record(signed_obj)
+        return signed_rec, bool(signed_rec.get("auth_passed", False)), nonce_key, "ok"
+
+    if env_check is not None:
+        return eff_rec, False, None, "invalid_hmac_envelope"
+
+    if secret_env and source_channel == "email_cloudflare":
+        return eff_rec, False, None, "missing_hmac_envelope"
+
+    return eff_rec, bool(eff_rec.get("auth_passed", False)), None, None
+
+
 def _check_triage_dest_gitignored_private(root: Path) -> bool:
     """Verify the configured ``triage_inbox`` destination passes privacy/gitignore checks."""
     try:
@@ -1630,14 +1691,17 @@ def sync_email_inbox(
     ingested: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
 
-    for idx, rec in enumerate(records):
+    for idx, raw_rec in enumerate(records):
+        rec, auth_passed, nonce_key, _hmac_reason = resolve_verified_email_record(
+            raw_rec, cfg, now_ts=now_ts
+        )
         sender = str(rec.get("sender") or "")
         subject = str(rec.get("subject") or "(no subject)")
         raw_body = str(rec.get("body") or "")
         raw_html = str(rec.get("html_body") or "")
         primary_body_bytes = len((raw_body if raw_body.strip() else raw_html).encode("utf-8"))
 
-        # Compute deterministic dedup key
+        # Compute deterministic dedup key from verified record
         raw_mid = str(rec.get("message_id") or "").strip()
         if raw_mid:
             dedup_key = f"mid:{hashlib.sha256(raw_mid.encode('utf-8')).hexdigest()}"
@@ -1645,27 +1709,8 @@ def sync_email_inbox(
             fp_src = f"{sender}\x00{subject}\x00{raw_body[:512]}".encode("utf-8")
             dedup_key = f"fp:{hashlib.sha256(fp_src).hexdigest()}"
 
-        auth_passed = bool(rec.get("auth_passed", False))
-        # Optional Cloudflare HMAC envelope check when provided
-        env_check = rec.get("hmac_envelope")
-        if isinstance(env_check, Mapping):
-            secret_env = str(cfg.get("hmac_secret_env") or "").strip()
-            secret = os.environ.get(secret_env, "") if secret_env else ""
-            raw_payload = str(env_check.get("payload") or "").encode("utf-8")
-            ok_hmac, _hmac_reason = verify_cloudflare_hmac_envelope(
-                raw_payload,
-                signature_header=str(env_check.get("signature") or ""),
-                timestamp_header=env_check.get("timestamp") or 0,
-                nonce=str(env_check.get("nonce") or ""),
-                secret=secret,
-                replay_window_seconds=int(cfg["replay_window_seconds"]),
-                now_ts=now_ts,
-            )
-            auth_passed = auth_passed and ok_hmac
-            if env_check.get("nonce"):
-                nonce_key = f"nonce:{hashlib.sha256(str(env_check['nonce']).encode('utf-8')).hexdigest()}"
-                if nonce_key in dedup_set:
-                    dedup_key = nonce_key
+        if nonce_key and nonce_key in dedup_set:
+            dedup_key = nonce_key
 
         sender_ok = _sender_is_allowlisted(sender, cfg["sender_allowlist"])
         acct_ok, matched_alias = _match_account_and_repo(
@@ -1712,11 +1757,9 @@ def sync_email_inbox(
         )
         dedup_ids.append(dedup_key)
         dedup_set.add(dedup_key)
-        if isinstance(env_check, Mapping) and env_check.get("nonce"):
-            n_key = f"nonce:{hashlib.sha256(str(env_check['nonce']).encode('utf-8')).hexdigest()}"
-            if n_key not in dedup_set:
-                dedup_ids.append(n_key)
-                dedup_set.add(n_key)
+        if nonce_key and nonce_key not in dedup_set:
+            dedup_ids.append(nonce_key)
+            dedup_set.add(nonce_key)
         ingested.append({
             "index": idx,
             "card_id": drop["card_id"],
@@ -1898,8 +1941,19 @@ def _write_transition_card(
         "- Review and execute according to target stream policy.",
         "",
     ]
+    if (
+        not isinstance(target_id, str)
+        or not target_id.strip()
+        or target_id != target_id.strip()
+        or any(ch in target_id for ch in ("/", "\\", "..", "\x00"))
+        or Path(target_id).name != target_id
+    ):
+        raise IntakeValidationError(f"Invalid target card ID {target_id!r}")
     dest_ep.work.mkdir(parents=True, exist_ok=True)
+    dest_work_resolved = dest_ep.work.resolve()
     dest_path = dest_ep.work / f"{target_id}.md"
+    if dest_path.resolve().parent != dest_work_resolved:
+        raise IntakeValidationError(f"Target card path escapes work directory: {target_id!r}")
     mode = 0o600 if str(visibility or "").strip().lower() == "private" else None
     atomic_write_text(dest_path, "\n".join(lines), encoding="utf-8", mode=mode)
     return dest_path
@@ -1974,6 +2028,20 @@ def promote_intake_card(
     if clean_stage not in eff_stages:
         raise IntakeValidationError(f"Invalid target stage {stage!r}")
 
+    clean_new_id: str | None = None
+    if new_id is not None:
+        if not isinstance(new_id, str):
+            raise IntakeValidationError(f"Invalid target card ID {new_id!r}")
+        stripped_new_id = new_id.strip()
+        if stripped_new_id:
+            if (
+                any(ch in stripped_new_id for ch in ("/", "\\", "..", "\x00"))
+                or not epic_mod._effective_card_id_re(root).match(stripped_new_id)
+                or epic_mod.D_ID_RE.match(stripped_new_id)
+            ):
+                raise IntakeValidationError(f"Invalid target card ID {new_id!r}")
+            clean_new_id = stripped_new_id
+
     eff_vis = str(visibility).strip().lower() if visibility is not None else (src_card.opt("visibility") or "private")
     eff_tags = [t for t in src_card.lst("tags") if t]
     scope_txt = _extract_section_text(src_card.body, "Scope")
@@ -2000,12 +2068,17 @@ def promote_intake_card(
         if dest_errs:
             raise IntakeError(f"Cannot load target epic {dest_ep.name}: {'; '.join(dest_errs[:3])}")
 
-        if new_id is not None and str(new_id).strip():
-            target_id = str(new_id).strip()
+        if clean_new_id is not None:
+            target_id = clean_new_id
         else:
             target_id = epic_mod._next_card_id_unlocked(dest_ep, clean_stage, cards=dest_cards, repo_root=root)
 
-        if target_id in dest_cards or (dest_ep.work / f"{target_id}.md").exists():
+        dest_work_resolved = dest_ep.work.resolve()
+        dest_card_path = dest_ep.work / f"{target_id}.md"
+        if dest_card_path.resolve().parent != dest_work_resolved:
+            raise IntakeValidationError(f"Target card path escapes work directory: {target_id!r}")
+        _assert_safe_repo_subpath(root, dest_card_path, label=f"target card {target_id}")
+        if target_id in dest_cards or dest_card_path.exists():
             raise IntakeValidationError(f"Target card {dest_ep.name}/{target_id} already exists")
 
         privacy_res = eos_privacy.enforce_card_write_privacy(
@@ -2153,6 +2226,12 @@ def route_intake_card(
                     seen_roots.add(res_ep)
                     stack.enter_context(epic_mod.epic_lock(ep_item))
 
+            fresh_src = epic_mod.parse_card(src_ep.work / f"{src_card.id}.md")
+            if fresh_src.status in ("done", "moved", "dropped"):
+                raise IntakeValidationError(f"Intake card {fresh_src.id} is no longer open ({fresh_src.status})")
+            if epic_mod.is_card_claimed(fresh_src):
+                raise epic_mod.CardClaimedError(fresh_src.id, epic_mod.claimed_by(fresh_src) or "active worker")
+
             dest_cards, _errs = epic_mod.load_cards(dest_ep)
             target_id = epic_mod._next_card_id_unlocked(dest_ep, dest_stage, cards=dest_cards, repo_root=root)
             privacy_res = eos_privacy.enforce_card_write_privacy(
@@ -2219,43 +2298,94 @@ def route_intake_card(
         }
 
     # Markdown directory stream fallback
-    if eos_privacy.card_matches_private_policy(visibility=eff_vis, stream_id=dest_sid, tags=eff_tags, repo_root=root):
-        if not bool(dest_stream.get("private", False)):
+    dest_file = _assert_safe_repo_subpath(root, dest_dir / f"{src_card.id}.md", label=f"routed note {src_card.id}")
+    policy = eos_privacy.load_privacy_policy(root)
+    stream_cat = str(dest_stream.get("category") or "").strip() or None
+    matches_policy = eos_privacy.card_matches_private_policy(
+        visibility=eff_vis,
+        stream_id=dest_sid,
+        stream_category=stream_cat,
+        tags=eff_tags,
+        policy=policy,
+        repo_root=root,
+    )
+    target_is_private_stream = bool(dest_stream.get("private", False)) or eos_privacy._is_under_private_storage(
+        dest_dir, root, policy
+    )
+    if matches_policy or target_is_private_stream:
+        if not target_is_private_stream:
             raise eos_privacy.PrivacyPolicyError(
                 f"Privacy guardrail blocked routing private card {src_card.id} to non-private stream {dest_sid}",
                 decision="block_private_in_tracked_path",
+                details={"card_id": src_card.id, "stream": dest_sid},
             )
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest_file = _assert_safe_repo_subpath(root, dest_dir / f"{src_card.id}.md", label=f"routed note {src_card.id}")
-    if dest_file.exists():
-        raise IntakeValidationError(f"Destination note {dest_file} already exists")
-    fm_yaml = yaml.safe_dump(
-        {
-            "id": src_card.id,
-            "title": src_card.title,
-            "stream": dest_sid,
-            "status": "active",
-            "visibility": eff_vis,
-            "trust_tier": trust_tier,
-            "auto_dispatch": False,
-            "routed_from": src_card.id,
-            "tags": eff_tags,
-            "created": _utc_date(),
-        },
-        sort_keys=False,
-        allow_unicode=True,
-    ).strip()
-    atomic_write_text(dest_file, f"---\n{fm_yaml}\n---\n\n# {src_card.title}\n\n{scope_txt}\n", mode=0o600)
+        rel_dir = eos_privacy._rel_posix(dest_dir, root)
+        rel_file = eos_privacy._rel_posix(dest_file, root)
+        is_git, tracked, staged = eos_privacy._git_tracked_and_staged_files(root)
+        combined_git = tracked | staged
+        is_staged_or_tracked = (
+            rel_file in combined_git
+            or bool(eos_privacy._path_has_tracked_or_staged_files(rel_file, combined_git))
+            or bool(eos_privacy._path_has_tracked_or_staged_files(rel_dir, combined_git))
+        )
+        if is_git:
+            ignored = eos_privacy._git_check_ignored(root, [rel_file, rel_dir])
+            target_is_gitignored = rel_file in ignored or (target_is_private_stream and rel_dir in ignored)
+        else:
+            target_is_gitignored = False
+        decision = eos_privacy.evaluate_card_privacy_gate(
+            matches_policy,
+            target_is_private_stream,
+            target_is_gitignored,
+            is_staged_or_tracked,
+            False,
+        )
+        if decision not in ("allow_tracked", "allow_private_gitignored"):
+            raise eos_privacy.PrivacyPolicyError(
+                f"Privacy guardrail blocked routing private card {src_card.id} to stream {dest_sid} ({decision})",
+                decision=decision,
+                details={"card_id": src_card.id, "stream": dest_sid, "path": rel_file},
+            )
+
     with epic_mod.epic_lock(src_ep):
+        fresh_src = epic_mod.parse_card(src_ep.work / f"{src_card.id}.md")
+        if fresh_src.status in ("done", "moved", "dropped"):
+            raise IntakeValidationError(f"Intake card {fresh_src.id} is no longer open ({fresh_src.status})")
+        if epic_mod.is_card_claimed(fresh_src):
+            raise epic_mod.CardClaimedError(fresh_src.id, epic_mod.claimed_by(fresh_src) or "active worker")
+
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_file = _assert_safe_repo_subpath(root, dest_dir / f"{fresh_src.id}.md", label=f"routed note {fresh_src.id}")
+        if dest_file.exists():
+            raise IntakeValidationError(f"Destination note {dest_file} already exists")
+        fm_yaml = yaml.safe_dump(
+            {
+                "id": fresh_src.id,
+                "title": fresh_src.title,
+                "stream": dest_sid,
+                "status": "active",
+                "visibility": eff_vis,
+                "trust_tier": trust_tier,
+                "auto_dispatch": False,
+                "routed_from": fresh_src.id,
+                "tags": eff_tags,
+                "created": _utc_date(),
+            },
+            sort_keys=False,
+            allow_unicode=True,
+        ).strip()
+        mode = 0o600 if eff_vis == "private" or target_is_private_stream else None
+        atomic_write_text(dest_file, f"---\n{fm_yaml}\n---\n\n# {fresh_src.title}\n\n{scope_txt}\n", mode=mode)
         hist_note = f"Routed to stream {dest_sid} ({dest_file.name})" + (f" — {note.strip()}" if note and note.strip() else "")
-        epic_mod._set_status_unlocked(src_ep, src_card.id, "dropped", hist_note)
+        epic_mod._set_status_unlocked(src_ep, fresh_src.id, "dropped", hist_note)
+        epic_mod.render_epic(src_ep)
     return {
         "ok": True,
         "action": "route",
-        "src_card_id": src_card.id,
+        "src_card_id": fresh_src.id,
         "to_stream": dest_sid,
-        "dest_card_id": src_card.id,
-        "dest_uid": f"{dest_sid}/{src_card.id}",
+        "dest_card_id": fresh_src.id,
+        "dest_uid": f"{dest_sid}/{fresh_src.id}",
         "dest_path": str(dest_file),
         "trust_tier": trust_tier,
     }
@@ -2331,6 +2461,7 @@ __all__ = [
     "parse_recipient_alias",
     "promote_intake_card",
     "resolve_triage_inbox_epic_dir",
+    "resolve_verified_email_record",
     "route_intake_card",
     "sanitize_intake_body",
     "sanitize_intake_title",

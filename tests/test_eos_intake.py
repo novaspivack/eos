@@ -549,64 +549,88 @@ def test_sync_email_inbox_json_eml_mbox_stdin_pull_and_dedup(tmp_path: Path, mon
     )
 
     now_ts = 1765280000.0
-    env_payload = '{"msg":"ok"}'
-    env_nonce = "n-001"
-    env_sig = "sha256=" + hmac.new(
-        secret.encode("utf-8"),
-        f"{int(now_ts)}.{env_nonce}.{env_payload}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+
+    def _signed_cf(payload_obj: dict[str, Any], nonce_val: str) -> dict[str, Any]:
+        payload_str = json.dumps(payload_obj, separators=(",", ":"))
+        sig = "sha256=" + hmac.new(
+            secret.encode("utf-8"),
+            f"{int(now_ts)}.{nonce_val}.{payload_str}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        return {
+            **payload_obj,
+            "hmac_envelope": {
+                "payload": payload_str,
+                "signature": sig,
+                "timestamp": int(now_ts),
+                "nonce": nonce_val,
+            },
+        }
 
     # 1. --from-json (1 valid, 1 bad auth, 1 unallowlisted, 1 wrong alias, 1 oversize)
     json_path = tmp_path / "emails.json"
     json_path.write_text(
         json.dumps([
-            {
-                "sender": "trusted@example.com",
-                "recipient": "nova+eos-inbox-eos@example.com",
-                "subject": "JSON Valid Drop",
-                "message_id": "<m1@example.com>",
-                "authentication_results": "dkim=pass; dmarc=pass",
-                "body": "Valid JSON body",
-                "hmac_envelope": {
-                    "payload": env_payload,
-                    "signature": env_sig,
-                    "timestamp": int(now_ts),
-                    "nonce": env_nonce,
+            _signed_cf(
+                {
+                    "sender": "trusted@example.com",
+                    "recipient": "nova+eos-inbox-eos@example.com",
+                    "subject": "JSON Valid Drop",
+                    "message_id": "<m1@example.com>",
+                    "authentication_results": "dkim=pass; dmarc=pass",
+                    "body": "Valid JSON body",
+                    "source_channel": "email_cloudflare",
                 },
-            },
-            {
-                "sender": "trusted@example.com",
-                "recipient": "nova+eos-inbox-eos@example.com",
-                "subject": "Bad DKIM",
-                "message_id": "<m2@example.com>",
-                "authentication_results": "dkim=fail; spf=pass",
-                "body": "Should fail auth",
-            },
-            {
-                "sender": "stranger@evil.com",
-                "recipient": "nova+eos-inbox-eos@example.com",
-                "subject": "Unallowlisted",
-                "message_id": "<m3@evil.com>",
-                "authentication_results": "dkim=pass; spf=pass",
-                "body": "Should fail allowlist",
-            },
-            {
-                "sender": "trusted@example.com",
-                "recipient": "nova+eos-inbox-other@example.com",
-                "subject": "Wrong Repo Alias",
-                "message_id": "<m4@example.com>",
-                "authentication_results": "dkim=pass; spf=pass",
-                "body": "Should fail alias",
-            },
-            {
-                "sender": "trusted@example.com",
-                "recipient": "nova+eos-inbox-eos@example.com",
-                "subject": "Oversized Body",
-                "message_id": "<m5@example.com>",
-                "authentication_results": "dkim=pass; spf=pass",
-                "body": "X" * 40_000,
-            },
+                "n-001",
+            ),
+            _signed_cf(
+                {
+                    "sender": "trusted@example.com",
+                    "recipient": "nova+eos-inbox-eos@example.com",
+                    "subject": "Bad DKIM",
+                    "message_id": "<m2@example.com>",
+                    "authentication_results": "dkim=fail; spf=pass",
+                    "body": "Should fail auth",
+                    "source_channel": "email_cloudflare",
+                },
+                "n-002",
+            ),
+            _signed_cf(
+                {
+                    "sender": "stranger@evil.com",
+                    "recipient": "nova+eos-inbox-eos@example.com",
+                    "subject": "Unallowlisted",
+                    "message_id": "<m3@evil.com>",
+                    "authentication_results": "dkim=pass; spf=pass",
+                    "body": "Should fail allowlist",
+                    "source_channel": "email_cloudflare",
+                },
+                "n-003",
+            ),
+            _signed_cf(
+                {
+                    "sender": "trusted@example.com",
+                    "recipient": "nova+eos-inbox-other@example.com",
+                    "subject": "Wrong Repo Alias",
+                    "message_id": "<m4@example.com>",
+                    "authentication_results": "dkim=pass; spf=pass",
+                    "body": "Should fail alias",
+                    "source_channel": "email_cloudflare",
+                },
+                "n-004",
+            ),
+            _signed_cf(
+                {
+                    "sender": "trusted@example.com",
+                    "recipient": "nova+eos-inbox-eos@example.com",
+                    "subject": "Oversized Body",
+                    "message_id": "<m5@example.com>",
+                    "authentication_results": "dkim=pass; spf=pass",
+                    "body": "X" * 40_000,
+                    "source_channel": "email_cloudflare",
+                },
+                "n-005",
+            ),
         ]),
         encoding="utf-8",
     )
@@ -663,7 +687,7 @@ def test_sync_email_inbox_json_eml_mbox_stdin_pull_and_dedup(tmp_path: Path, mon
     res_mbox = eos_intake.sync_email_inbox(repo, from_mbox=mbox_path, now_ts=now_ts)
     assert res_mbox["counts"]["ingested"] == 1
 
-    # 4. --stdin
+    # 4. --stdin (explicit Gmail-pull source_channel)
     stdin_payload = json.dumps({
         "sender": "agent@trusted.org",
         "recipient": "nova+eos-inbox-eos@example.com",
@@ -671,6 +695,7 @@ def test_sync_email_inbox_json_eml_mbox_stdin_pull_and_dedup(tmp_path: Path, mon
         "message_id": "<stdin-1@trusted.org>",
         "authentication_results": "dkim=pass; spf=pass",
         "body": "Hello from stdin",
+        "source_channel": "email_gmail",
     })
     res_stdin = eos_intake.sync_email_inbox(repo, stdin_text=stdin_payload, now_ts=now_ts)
     assert res_stdin["counts"]["ingested"] == 1

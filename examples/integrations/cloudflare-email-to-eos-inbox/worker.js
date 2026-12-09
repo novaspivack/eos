@@ -150,7 +150,7 @@ function extractHeadersAndBody(rawBytes) {
     }
   }
   return {
-    authResults: authResults.join("; "),
+    authResults,
     bodyRaw: rawText.slice(bodyStart),
   };
 }
