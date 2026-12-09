@@ -558,7 +558,10 @@ def _sanitize_proof_readiness_payload(
     ready_cards = sum(1 for c in cards_out if c.get("proof_ready"))
     blocked_cards = sum(1 for c in cards_out if not c.get("proof_ready"))
     missing_receipts = sum(1 for c in cards_out if "missing_verify_receipt" in (c.get("issues") or []))
-    stale_or_invalid = sum(1 for c in cards_out if "invalid_or_unhashed_receipt" in (c.get("issues") or []))
+    stale_or_invalid = sum(
+        1 for c in cards_out
+        if any(iss in (c.get("issues") or []) for iss in ("invalid_or_unhashed_receipt", "missing_evidence_file"))
+    )
     cross_model_cards = sum(1 for c in cards_out if c.get("cross_model_distinct"))
     self_audit_cards = sum(1 for c in cards_out if c.get("same_model_self_audit"))
     cfg_raw = raw.get("config") if isinstance(raw.get("config"), dict) else {}

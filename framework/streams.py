@@ -1308,7 +1308,11 @@ def redact_board_snapshot_for_private(
                 if not is_board_record_private(row, scope)
             ]
     if isinstance(redacted.get("moderation_queue"), list):
-        redacted["moderation_queue_count"] = len(redacted["moderation_queue"])
+        redacted["moderation_queue_count"] = sum(
+            1 for row in redacted["moderation_queue"]
+            if isinstance(row, dict)
+            and str(row.get("approval_state") or "pending_moderation").strip().lower() == "pending_moderation"
+        )
     if isinstance(redacted.get("human_attention_items"), list):
         redacted["unread_human_count"] = sum(
             1 for row in redacted["human_attention_items"]

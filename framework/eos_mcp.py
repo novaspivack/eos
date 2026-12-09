@@ -1856,18 +1856,50 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     message_limit = int(args.get("message_limit") or 50)
     for_agent = str(args.get("for_agent") or "").strip() or None
     unread_only = bool(args.get("unread_only", False))
+    exclude_private_req = bool(args.get("exclude_private", False))
     sec_ctx = _security_context(server.repo_root)
+    gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = gate == "filter_private"
+    fetch_limit = min(200, max(message_limit, message_limit * 4)) if exclude_private else message_limit
 
-    snap = eos_board.collect_board_snapshot(server.repo_root, message_limit=message_limit)
+    snap = eos_board.collect_board_snapshot(server.repo_root, message_limit=fetch_limit)
     fenced_messages = _strip_raw_messages(
         eos_board.read_messages(
             server.repo_root,
             for_agent=for_agent,
             unread_only=unread_only,
-            limit=message_limit,
+            limit=fetch_limit,
             fence=True,
         )
     )
+    if exclude_private:
+        cfg_path = _resolve_repo_cfg_path(server.repo_root)
+        private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
+        fenced_messages = streams_mod.filter_board_records_for_private(
+            server.repo_root,
+            fenced_messages,
+            config_path=cfg_path,
+        )
+        fenced_messages = [
+            row for row in fenced_messages
+            if not (
+                isinstance(row, dict)
+                and any(
+                    _is_private_path_or_epic_ref(row.get(k), private_epic_ids, private_rel_prefixes)
+                    for k in ("epic", "card", "message", "raw_message", "target", "rel_path")
+                )
+            )
+        ][:message_limit]
+        snap = streams_mod.redact_board_snapshot_for_private(
+            server.repo_root,
+            snap,
+            config_path=cfg_path,
+        )
     snap["messages"] = fenced_messages
     snap["messages_fenced"] = True
 
@@ -3552,7 +3584,7 @@ def _read_resource_proof_packets(
         issues = list(row.get("issues") or [])
         if "missing_verify_receipt" in issues:
             missing_receipts += 1
-        elif "invalid_or_unhashed_receipt" in issues:
+        elif any(iss in issues for iss in ("invalid_or_unhashed_receipt", "missing_evidence_file")):
             stale_or_invalid += 1
         if row.get("cross_model_distinct"):
             cross_model_cards += 1
@@ -5395,7 +5427,7 @@ class EosMcpServer:
             "eos://overview": lambda: _tool_overview(
                 self, {"exclude_private": exclude_private_req}, _for_resource=True
             ),
-            "eos://board": lambda: _tool_board_snapshot(self, {}),
+            "eos://board": lambda: _tool_board_snapshot(self, {"exclude_private": exclude_private_req}),
             "eos://trust": lambda: _tool_trust_status(self, {}),
             "eos://usage": lambda: _tool_usage_show(self, {}),
             "eos://decisions": lambda: _read_resource_decisions(

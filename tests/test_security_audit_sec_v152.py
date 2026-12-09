@@ -689,7 +689,7 @@ def test_verifier_r1_security_privacy_proof_and_presence_remediations(tmp_path: 
     assert fenced.startswith("<untrusted_card_content ")
     assert fenced.endswith("</untrusted_card_content>")
 
-    # 2. P1: eos_search(scope="board") must filter private-card messages inside public epics
+    # 2. P1: eos_search(scope="board"), eos_board_snapshot & eos://board must filter private-card messages inside public epics
     repo, ep_dir = _init_clean_repo(tmp_path, "r1_board_priv", with_epic=True)
     assert ep_dir is not None
     ep = epic_mod.load_epic(ep_dir)
@@ -709,6 +709,11 @@ def test_verifier_r1_security_privacy_proof_and_presence_remediations(tmp_path: 
     is_err, board_search = _call_tool(ro_srv, "eos_search", {"query": "Salary", "scope": "board"})
     assert is_err is False
     assert board_search["board"] == []
+    is_err, board_snap = _call_tool(ro_srv, "eos_board_snapshot", {})
+    assert is_err is False
+    assert "Salary update for PRIV-01" not in json.dumps(board_snap)
+    res_board = ro_srv._handle_resources_read({"uri": "eos://board"})
+    assert "Salary update for PRIV-01" not in json.dumps(res_board)
 
     # 3. P1: EPIC.md private: true honored across MCP, rewind, proof, github_bridge & trackers
     meta_priv_dir = repo / "specs" / "EPIC_002_MPR"
@@ -734,7 +739,7 @@ def test_verifier_r1_security_privacy_proof_and_presence_remediations(tmp_path: 
     trk_snap = trackers_bridge.site_snapshot(repo)
     assert all(row.get("epic") != "EPIC_002_MPR" for row in trk_snap["linked_cards"])
 
-    # 4. P1: redact_board_snapshot_for_private filters moderation_queue and recomputes unread_human_count
+    # 4. P1/P2: redact_board_snapshot_for_private filters moderation_queue, counts only pending_moderation, and recomputes unread_human_count
     fake_bsnap = {
         "presence": [],
         "recently_completed": [],
@@ -743,11 +748,15 @@ def test_verifier_r1_security_privacy_proof_and_presence_remediations(tmp_path: 
         "archives": [],
         "human_attention_items": [{"epic": "EPIC_001_SEC", "card": "PRIV-01", "read": False}],
         "unread_human_count": 1,
-        "moderation_queue": [{"epic": "EPIC_001_SEC", "card": "PRIV-01", "message": "secret"}],
+        "moderation_queue": [
+            {"epic": "EPIC_001_SEC", "card": "PRIV-01", "message": "secret", "approval_state": "pending_moderation"},
+            {"epic": "EPIC_001_SEC", "card": "S1-01", "message": "ok", "approval_state": "approved"},
+            {"epic": "EPIC_001_SEC", "card": "S1-01", "message": "no", "approval_state": "rejected"},
+        ],
         "moderation_queue_count": 1,
     }
     redacted = streams_mod.redact_board_snapshot_for_private(repo, fake_bsnap)
-    assert redacted["moderation_queue"] == []
+    assert len(redacted["moderation_queue"]) == 2
     assert redacted["moderation_queue_count"] == 0
     assert redacted["human_attention_items"] == []
     assert redacted["unread_human_count"] == 0
@@ -783,23 +792,30 @@ def test_verifier_r1_security_privacy_proof_and_presence_remediations(tmp_path: 
         prot_hits, _ = eos_trust.check_peer_card_safety({"owns_paths": [pat]}, "")
         assert prot_hits, f"Expected broad/protected hit for {pat!r}"
 
-    # 7. P2: github_bridge.site_snapshot counts missing_evidence_file in stale_or_invalid_receipts
+    # 7. P2: eos_proof, github_bridge, eos_site, and eos_mcp ALL count missing_evidence_file in stale_or_invalid_receipts
+    import eos_site
+
     pub_ep = epic_mod.load_epic(ep_dir)
-    (pub_ep.work / "S1-MISS.md").write_text(
-        "---\nid: S1-MISS\ntitle: Missing Ev\nstage: S1\nstatus: done\n"
-        "owns_paths: [README.md]\n"
-        "evidence: [evidence/deleted-artifact.txt]\n"
-        "created: 2026-12-09\nupdated: 2026-12-09\n---\n\n## Scope\nTest\n",
-        encoding="utf-8",
+    epic_mod.new_card(pub_ep, "S1-MISS", "Missing Ev", "S1", owns_paths=["README.md"])
+    epic_mod.claim_card(pub_ep, "S1-MISS", agent="dev-1")
+    epic_mod.run_card_verification(pub_ep, "S1-MISS", [sys.executable, "-c", "print('ok')"])
+    # Append a deleted/missing evidence file alongside the valid verify receipt
+    miss_path = pub_ep.work / "S1-MISS.md"
+    miss_raw = miss_path.read_text(encoding="utf-8")
+    miss_raw = miss_raw.replace(
+        "evidence/verify-S1-MISS.log",
+        "evidence/verify-S1-MISS.log\n  - evidence/deleted-artifact.txt",
+        1,
     )
-    gh_snap2 = gh_bridge.site_snapshot(repo, exclude_private=True)
+    miss_path.write_text(miss_raw, encoding="utf-8")
     full_pr = eos_proof.compute_proof_readiness_snapshot(repo)
-    assert gh_snap2["proof_readiness"]["stale_or_invalid_receipts"] == sum(
-        1 for c in full_pr["cards"]
-        if not c.get("is_private") and any(
-            i in (c.get("issues") or []) for i in ("invalid_or_unhashed_receipt", "missing_evidence_file")
-        )
-    )
+    assert full_pr["stale_or_invalid_receipts"] == 1
+    gh_snap2 = gh_bridge.site_snapshot(repo, exclude_private=True)
+    assert gh_snap2["proof_readiness"]["stale_or_invalid_receipts"] == 1
+    site_pr = eos_site._sanitize_proof_readiness_payload(full_pr, repo_root=repo, exclude_private=True)
+    assert site_pr["stale_or_invalid_receipts"] == 1
+    mcp_pr = eos_mcp._read_resource_proof_packets(ro_srv, exclude_private_requested=True)
+    assert mcp_pr["stale_or_invalid_receipts"] == 1
 
     # 8. P2: run_doctor honors global_home for DOC-04 without consulting real host ~/.eos/trusted/
     fake_home = tmp_path / "fake_global_home"
