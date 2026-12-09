@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.3.x capabilities."""
-    assert EOS_VERSION == "1.3.2"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.4.0 capabilities."""
+    assert EOS_VERSION == "1.4.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -36,22 +36,38 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "17 Lean 4 modules with 131 public machine-checked `decide` theorems",
+        "22 Lean 4 modules with 174 public machine-checked `decide` theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
         "CardPrivacyGateMatrix.lean",
         "DirtyDiffGateMatrix.lean",
         "BacklogPromotionGateMatrix.lean",
+        "CrossModelAuditGateMatrix.lean",
+        "PrProofGateMatrix.lean",
+        "InitSafetyGateMatrix.lean",
+        "ReplayExportFilterMatrix.lean",
+        "McpResourcePrivacyMatrix.lean",
         "framework/eos_privacy.py",
         "framework/eos_diff.py",
         "framework/eos_backlog.py",
+        "framework/eos_proof.py",
+        "framework/eos_init.py",
+        "framework/eos_replay.py",
+        "framework/eos_clients.py",
+        "modules/trackers/observability.py",
         "examples/integrations/devin-eos-integration.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-12",
+        "DOC-01`..`DOC-14",
         "eos_get_card_dirty_diff",
         "eos_promote_card",
+        "eos_check_pr_proof",
+        "eos://proof-packets",
+        "eos://decisions",
+        "eos://active-scope",
         "--client devin",
+        "--client opencode",
+        "Default (Recommended)",
         "check_dashboard_i18n_parity()",
         "26` step-by-step operational handbooks",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
@@ -60,7 +76,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
 
 
 def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_path: Path) -> None:
-    """Local $0 EOS Chat Assistant answers v1.3.0 what's-new, trackers, fork-safety, and retry-loop queries."""
+    """Local $0 EOS Chat Assistant answers v1.4.0 what's-new, proof, init, replay, trackers, fork-safety, and retry-loop queries."""
     repo = tmp_path / "assistant_v130_repo"
     repo.mkdir()
     _git(repo, "init")
@@ -70,18 +86,25 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.3.2?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.4.0?", writable=False)
     for needle in (
         EOS_VERSION,
         "check-privacy",
         "eos_get_card_dirty_diff",
         "devin-cloud",
         "eos_promote_card",
+        "eos_check_pr_proof",
+        "eos init",
+        "eos replay",
+        "eos://proof-packets",
+        "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-12",
-        "`15` readonly / `29` cos / `31` full",
-        "17 Lean 4",
-        "131",
+        "DOC-01`..`DOC-14",
+        "`16` readonly / `30` cos / `32` full",
+        "22 Lean 4",
+        "174",
+        "11` `--client` presets",
+        "7` `eos://` resources",
         "epic-operating-system",
         "plugins/agent-plugin/",
         "modules/trackers/",

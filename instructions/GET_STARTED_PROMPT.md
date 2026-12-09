@@ -18,6 +18,8 @@ You are helping the user set up (or verify/upgrade) **EOS (Epic Operating System
 
 Follow this exact 4-phase process and **STOP after Phase 2** to get the user's explicit approval before editing any files:
 
+- **Or use the 1-command CLI (`uvx epic-operating-system init` / `eos init`):** Preview with `eos init --dry-run` (runs a safe read-only repo X-Ray over docs, IDE configs, and rule lints; source `TODO` scanning is strictly opt-in via `--scan-todos`), auto-wires reversible `<!-- eos:start --> ... <!-- eos:end -->` markers across Antigravity, Claude Code, Cursor, Codex, OpenCode (`opencode.md`), Cline (`.clinerules`), Roo Code (`.roo/rules/eos.md`), Windsurf (`.windsurfrules`), and Devin, offers interactive Cross-Model (`Writer != Auditor`) opt-in, and supports `--uninstall` for clean removal while keeping `specs/` intact.
+
 ### Step 0 — Read EOS Documentation First
 1. Locate the user's local EOS checkout (for example, `../eos` or a path the user provides). If EOS is not cloned locally yet, ask the user where to clone `https://github.com/novaspivack/eos.git` before running `git clone`.
 2. Read EOS's `README.md`, `QUICKSTART.md`, `docs/INSTALLATION.md`, and `instructions/EOS_AGENT_RULES.md`. If this is an existing repository with prior code or docs, also read `instructions/ADOPT_EXISTING_REPO_PROMPT.md`.
@@ -27,7 +29,7 @@ Follow this exact 4-phase process and **STOP after Phase 2** to get the user's e
 2. Check whether `eos/epic.py` is already installed here (fresh install vs. `--upgrade` + `doctor` check).
 3. Determine whether this is a **new repository** or an **existing repository** by scanning:
    - Existing code, `README.md`, `ROADMAP.md`, `TODO.md`, PRDs, RFCs, ADRs, design docs, and open GitHub Issues (if available)
-   - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.gemini/`, `.github/copilot-instructions.md`) and any external memory or task-tracker rules
+   - Existing agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `opencode.md`, `.clinerules`, `.roo/rules/`, `.windsurfrules`, `.gemini/`, `.github/copilot-instructions.md`) and any external memory or task-tracker rules
 4. Check whether any optional zero-dependency EOS domain modules fit the user's repo (`experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers`).
 5. **Check for Rule Conflicts & Setup Issues:** Run EOS's read-only rule-conflict linter (`check-rules --repo .` via the EOS checkout, or `eos/epic.py check-rules` + `eos/epic.py doctor` if EOS is already installed) and semantically compare any existing agent instructions against `EOS_AGENT_RULES.md` to catch contradictions, competing live status trackers, duplicate spec names, or `.gitignore` gaps.
 
@@ -37,7 +39,7 @@ Present a concise, plain-English setup plan with clear **recommendations** and a
    - **Plain install** (`install.py --destination .`) — full EOS runtime without sample cards (best for existing repos or when scaffolding real epics right away)
    - **Starter install** (`install.py --destination . --with-starter`) — adds a 4-card onboarding example epic (`specs/EPIC_000_EOS`) + starter `specs/EOS_HOME.md`
    - **Upgrade** (`install.py --destination . --upgrade`) if `eos/` is already installed
-   - Any fitting **optional modules** (`--with-module <name>`), whether to install the optional **Global Trusted CLI** (`scripts/install_global.py` → `~/.eos/bin/eos`) and **IDE Plugin Bundle** (`scripts/install_plugin.py --target antigravity|claude|cursor|codex`), and whether the user wants to **opt in to read-only upgrade checks** (`updates.check_enabled: true` in `eos/eos_repo_config.yaml` — zero telemetry, strictly off by default unless the user says yes, enabling `eos/epic.py upgrade-check` to notify them when a newer EOS release ships).
+   - Any fitting **optional modules** (`--with-module <name>`), whether to install the optional **Global Trusted CLI** (`scripts/install_global.py` → `~/.eos/bin/eos`) and **IDE Plugin Bundle** (`scripts/install_plugin.py --target antigravity|claude|cursor|codex|opencode|cline|roo`), whether to enable optional **Cross-Model Adversarial Verification** (`skeptic.require_different_model_family: true`, default `false`), and whether the user wants to **opt in to read-only upgrade checks** (`updates.check_enabled: true` in `eos/eos_repo_config.yaml` — zero telemetry, strictly off by default unless the user says yes, enabling `eos/epic.py upgrade-check` to notify them when a newer EOS release ships).
 2. **`.gitignore` Additions & Privacy Guardrails:** `.eos-site/`, `.eos-chat/`, `.eos-board/`, `.eos-local/`, `**/.eos.lock`, and `eos/eos_local_streams.yaml` (plus optional `eos/epic.py privacy install-hook` if the repo uses `private: true` streams or `visibility: private` cards).
 3. **Agent Rules Wiring, Conflict Resolution & Reversibility:**
    - Show the short EOS pointer you will merge into `AGENTS.md` / `CLAUDE.md` wrapped in explicit `<!-- eos:start --> ... <!-- eos:end -->` markers (or a standalone `.cursor/rules/eos.mdc` file) — never overwriting the user's existing instructions, so removing EOS later is always clean and reversible.

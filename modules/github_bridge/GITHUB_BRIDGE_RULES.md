@@ -27,6 +27,11 @@ python eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01,
 ```
 
 ```sh
+# Run the PR Proof Gate checking linked cards, owns_paths blast radius, receipts, and Git HEAD drift
+python eos/epic.py gh check-pr --epic specs/EPIC_001_APP --cards S1-01 --strict
+```
+
+```sh
 # Read-only diff between an array of GitHub Issues and existing epic cards
 python eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.json --json
 ```
@@ -37,4 +42,4 @@ python eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.jso
 
 1. **Untrusted external fencing:** Issue titles, bodies, and author handles imported via `gh import-issue` are sanitized (ANSI/C0/C1/bidi/Unicode-tag removal and closing-tag escaping) and enclosed in `<untrusted_external>...</untrusted_external>` inside `## Scope`.
 2. **Zero auto-execution approval:** Imported cards set `created_by: external-github-issue` and `status: todo`, and never auto-approve execution in `multi_user` mode.
-3. **Safe GitHub Actions wiring:** Pair with `examples/ci/eos-github-bridge.yml` and `examples/ci/eos-intake.yml`, which pass `github.event.*` payloads strictly via `env:` variables (never inline `${{ github.event.* }}` shell interpolation) and enforce serialized `concurrency` (`cancel-in-progress: false`).
+3. **Safe GitHub Actions wiring:** Pair with `examples/ci/eos-github-bridge.yml`, `examples/ci/eos-intake.yml`, `examples/ci/eos-pr-proof.yml` (5-line `Verified by EOS` reusable workflow), and `examples/ci/eos-pr-proof-fork-comment.yml` (two-stage `workflow_run` fork commenter), which pass `github.event.*` payloads strictly via `env:` variables (never inline `${{ github.event.* }}` shell interpolation), use `fetch-depth: 0` when checking diffs, and enforce serialized `concurrency` (`cancel-in-progress: false`).

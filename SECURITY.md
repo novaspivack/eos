@@ -44,10 +44,10 @@ Only active release lines receive security fixes and manifest updates.
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.3.x` | Yes | Current active release line (`v1.3.2`) |
-| `1.2.x` | Yes | Security fixes backported while `1.2.x` is active |
-| `1.1.x` | No | Upgrade to `1.3.x` |
-| `<= 1.0.x` | No | Please upgrade to `1.3.x` |
+| `1.4.x` | Yes | Current active release line (`v1.4.0`) |
+| `1.3.x` | Yes | Security fixes backported while `1.3.x` is active |
+| `1.2.x` | No | Upgrade to `1.4.x` |
+| `<= 1.1.x` | No | Please upgrade to `1.4.x` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -161,7 +161,7 @@ Before opening a third-party checkout or joining a team, `framework/eos_trust.py
 ```
 
 - **Tamper-resistant sandbox detection:** `framework/eos_sandbox.py` inspects root-owned (`st_uid == 0`) OS and kernel markers (`/.eos-sandbox-verified`, `/.dockerenv`, `/run/.containerenv`, Linux cgroups) and never trusts spoofable environment variables such as `DEVCONTAINER=1` or `DEVIN_SESSION_ID=1`.
-- **Native Cloud Agent support:** **Cognition Devin** (`devin-cloud`), **Grok Build (Cursor Cloud)**, **OpenAI Codex Cloud**, and **GitHub Codespaces** (plus elastic cloud Docker or GPU worker pods) are reported as informational `cloud_agent_hints` only after kernel/root-owned containment is verified ([Cloud Workers & Sandbox Handbook](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)).
+- **Native Cloud Agent support:** **Cognition Devin** (`devin-cloud`), **OpenHands** (`openhands-cloud`), **Grok Build (Cursor Cloud)**, **OpenAI Codex Cloud**, and **GitHub Codespaces** (plus elastic cloud Docker or GPU worker pods) are reported as informational `cloud_agent_hints` only after kernel/root-owned containment is verified ([Cloud Workers & Sandbox Handbook](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)).
 - **Human-only bare-metal opt-out:** A human who fully trusts a repository may opt out on bare metal (and reverse it at any time), whereas AI agents must never invoke these flags autonomously:
 
 ```sh
@@ -205,9 +205,9 @@ Three additional runtime guards stop malicious peer content and runaway spend:
 
 | Profile | Tool Count | Permitted Tools & Resources | Enforcement Notes |
 | :--- | :--- | :--- | :--- |
-| **`readonly`** | `15` tools | `eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due` (PII-redacted), `eos_notify_status`, `eos_get_card_dirty_diff` (bounded & secret-redacted), plus read-only resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`). | Zero writes; `eos_search` excludes private streams when requested. |
-| **`cos`** *(default)* | `29` tools | All `readonly` tools plus `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, and `eos_promote_card`. | Cannot claim code locks; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
-| **`full`** | `31` tools | All `cos` tools plus `eos_claim` and `eos_release`. | Enforces `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError`, with `override_quota=False` and `accept_remote_card=False`. |
+| **`readonly`** | `16` tools | `eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due` (PII-redacted), `eos_notify_status`, `eos_get_card_dirty_diff` (bounded & secret-redacted), `eos_check_pr_proof`, plus `7` privacy-filtered read-only resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, `eos://active-scope`). | Zero writes; `eos_search` and `eos://` resources exclude private streams and redact host paths. |
+| **`cos`** *(default)* | `30` tools | All `readonly` tools plus `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, and `eos_promote_card`. | Cannot claim code locks; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
+| **`full`** | `32` tools | All `cos` tools plus `eos_claim` and `eos_release`. | Enforces `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError`, with `override_quota=False` and `accept_remote_card=False`. |
 
 ### User Client Registration & Human-Only Security Escapes
 
@@ -261,6 +261,9 @@ EOS enforces fail-closed boundaries so sensitive private cards and dirty worktre
 - **Private-stream leak prevention (`CardPrivacyGateMatrix.lean`):** `evaluate_card_privacy_gate()` merges repository `privacy:` policy with gitignored `.eos-local/privacy_policy.yaml` (`0600`), verifies `.gitignore` isolation for `private: true` streams, blocks tracked or staged `visibility: private` cards via `epic.py check-privacy --strict`, optional Git `pre-commit`/`pre-push` hooks (`epic.py privacy install-hook`), and Doctor `DOC-11`, and safely moves misfiled cards via `epic.py privacy move`.
 - **Bounded, redacted local-only dirty diffs (`DirtyDiffGateMatrix.lean`):** `framework/eos_diff.py` caps diff capture (`25` files, `200` lines, `24 KB`), redacts sensitive files (`.env*`, private keys, keystores) and inline secret patterns (`[REDACTED_SECRET]`), stores reclaim snapshots strictly under gitignored `.eos-local/reclaim-diffs/` (`0600`), and serves `GET /api/card/dirty-diff` strictly on the local loopback server (AST-verified never to emit raw diff hunks into `reclaim_card`, `eos_community.py`, `site build`, or `site export-public`).
 
-**Related Reading:** See [Architecture & Operating Limits](docs/ARCHITECTURE.md) for concurrency boundaries and [Verification Report](docs/VERIFICATION.md) for all 17 Lean 4 modules (`131` public `decide` theorems) and 4 TLA+ models (`8` configs).
+- **PR Proof Packets & Cross-Model Gate (`PrProofGateMatrix.lean`, `CrossModelAuditGateMatrix.lean`, `DOC-13`):** `epic.py check-pr --strict` (and `gh check-pr --strict` / `actions/eos-proof-check`) enforce `owns_paths` vs. non-bypassable `security.protected_paths`, verify SHA-256 `verify-*.log` receipts and post-verify `Git HEAD` drift, scrub private streams/cards and host paths, and support opt-in `Writer != Auditor` sign-off (`skeptic.require_different_model_family: true`) while `DOC-13` flags `pull_request_target` + head checkout, inline `${{ github.event.* }}`, and shallow checkouts.
+- **Safe Onboarding, Build Replays & Privacy-Filtered MCP Resources (`InitSafetyGateMatrix.lean`, `ReplayExportFilterMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `DOC-14`):** `eos init` scans docs/IDEs/lint read-only by default (`--scan-todos` strictly opt-in) with reversible `<!-- eos:start -->` markers (`DOC-14`), `eos replay` excludes private streams/cards, `ops` streams, `.eos-local/`, and Git emails fail-closed, and all 7 `eos://` MCP resources filter private epics and host paths.
+
+**Related Reading:** See [Architecture & Operating Limits](docs/ARCHITECTURE.md) for concurrency boundaries and [Verification Report](docs/VERIFICATION.md) for all 22 Lean 4 modules (`174` public `decide` theorems) and 4 TLA+ models (`8` configs).
 
 [↑ Back to Top](#table-of-contents)

@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.3.2`)
+# EOS Quick Start (2 Minutes — `v1.4.0`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -53,13 +53,17 @@ Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_
 | Install Command | What It Installs | Best For |
 | :--- | :--- | :--- |
 | Plain install (`--destination <repo>`) | Full EOS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
+| 10-second `eos init` (`uvx epic-operating-system init`) | Safe read-only repo X-Ray (`--scan-todos` opt-in), reversible `<!-- eos:start -->` markers across 9 clients, `--trial`, `--uninstall` | Fastest zero-config onboarding from PyPI / `uvx` |
 | Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
-| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM working sets, proof, release, or ops workflows |
+| Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM/Sentry/CI working sets, proof, release, or ops workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
 | PyPI CLI Package (`pip install epic-operating-system`) | Standalone `eos` and `eos-mcp` commands on `PATH` with zero-trust import isolation | Instant CLI, MCP server (`uvx` / `eos-mcp`), and Hermes / MCP Registry clients |
-| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`), on-demand EOS workflow skill & lean pointer rule |
+| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex/OpenCode/Cline/Roo snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`), on-demand EOS workflow skill & lean pointer rule |
 
 ```sh
+# 10-second onboarding via uvx (preview read-only X-Ray first with --dry-run)
+uvx epic-operating-system init --dry-run
+
 # Plain install — full EOS runtime, no sample epic (recommended for existing repos)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 
@@ -221,7 +225,7 @@ python3 eos/epic.py team applications --status pending
 python3 eos/epic.py site export-public --out .eos-public --with-embed
 ```
 
-Native **Cloud Agents** (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are detected automatically via root-owned container markers ([Cloud Workers & Sandbox Handbook](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Sandbox Examples](examples/zero-trust-sandbox/README.md)).
+Native **Cloud Agents** (Cognition Devin, OpenHands, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and **Elastic Cloud Docker / GPU Metaswarm Worker Nodes** are detected automatically via root-owned container markers ([Cloud Workers & Sandbox Handbook](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Sandbox Examples](examples/zero-trust-sandbox/README.md)).
 
 ### Runbook 4 — Lean 4 Proof Swarm (`--with-module lean`)
 
@@ -250,12 +254,13 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ### Runbook 6 — Metaswarm Master Orchestrator / Chief of Staff & Alert Bridges
 
-Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed**, or custom MCP agents (**LangGraph**, **CrewAI**, **PydanticAI**) over local `stdio` JSON-RPC 2.0. Monitor multiple repositories in Portfolio mode and steer swarms with monotonic policy ceilings and real-time alerts ([Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master Orchestrator Handbook](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, or custom MCP agents (**LangGraph**, **CrewAI**, **PydanticAI**) over local `stdio` JSON-RPC 2.0. Monitor multiple repositories in Portfolio mode and steer swarms with monotonic policy ceilings and real-time alerts ([Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master Orchestrator Handbook](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. Generate user-level MCP config (never commit a repo-local .mcp.json)
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 
@@ -272,9 +277,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP Profile | Tool Count | Capabilities & Safety Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `15` tools | Status, ready queue, card reads, dirty worktree diffs (`eos_get_card_dirty_diff`), search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, and PII-redacted `eos_ops_due`. |
-| **`cos`** *(default)* | `29` tools | Adds cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
-| **`full`** | `31` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
+| **`readonly`** | `16` tools | Status, ready queue, card reads, PR Proof Gate (`eos_check_pr_proof`), dirty worktree diffs (`eos_get_card_dirty_diff`), search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `eos_ops_due`, and `7` privacy-filtered `eos://` resources. |
+| **`cos`** *(default)* | `30` tools | Adds cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
+| **`full`** | `32` tools | Adds `eos_claim` and `eos_release`; human-only security escapes never appear over MCP in any profile. |
 
 - **Real-time alerts:** Click **`🔔 Alerts`** in the Dashboard header for browser desktop notifications on new decisions, sentinels, pauses, and 100% epic completions. Pair OpenClaw chat relays (Telegram, WhatsApp, Slack, Discord) or scheduled email digests with `cos_daily_briefing` and `eos_ops_due`.
 
@@ -317,8 +322,9 @@ python3 eos/epic.py site serve --writable --port 8765
 # Serve multiple repositories in one Multi-Repo Portfolio switcher
 ~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
-# Build a static single-file HTML snapshot or allowlist-only Public Progress Portal + embed widgets
+# Build a static single-file HTML snapshot, zero-CDN build replay + SVG card, or allowlist-only Public Progress Portal
 python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
 python3 eos/epic.py site export-public --out ./public-status --with-embed
 ```
 
@@ -401,8 +407,9 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, receipts, evidence freshness, backlog reconciliation, privacy checks & rule linter
+# Strict epic validation, PR Proof Gate, receipts, evidence freshness, backlog reconciliation, privacy checks & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py check-pr --strict
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
@@ -411,7 +418,8 @@ python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
-# Install into a repo, upgrade safely, or refresh your global trusted CLI (~/.eos/trusted/)
+# 10-second repo onboarding, install/upgrade, or refresh your global trusted CLI (~/.eos/trusted/)
+python3 eos/epic.py init --dry-run
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
 python3 /path/to/eos/scripts/install_global.py --upgrade
@@ -439,9 +447,10 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### Native MCP Server, Master Orchestrator & Optional Modules
 
 ```sh
-# Print least-privilege MCP config for Claude, Antigravity, Cursor, Devin, OpenClaw, or VS Code, or serve stdio
+# Print least-privilege MCP config for Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, OpenClaw, or VS Code, or serve stdio
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # Master Orchestrator outer loop (status, policy ceiling, watchdog tick, adjudication, Skeptic QA)
@@ -454,7 +463,9 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py gh check-pr --strict
 python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
 python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN

@@ -1,6 +1,6 @@
 # EOS IDE Plugins & Two-Way GitHub Bridge Handbook
 
-Install official **EOS (Epic Operating System)** plugin and skill bundles across Antigravity, Claude Code, Grok Build (Cursor), and OpenAI Codex in one command, and connect GitHub Issues and Pull Requests directly to EOS cards and SHA-256 verification receipts. This guide is for developers, team leads, and repository maintainers standardizing IDE setup and GitHub CI integration.
+Install official **EOS (Epic Operating System)** plugin and skill bundles across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, and Roo Code in one command, and connect GitHub Issues and Pull Requests directly to EOS cards, PR Proof Packets (`Verified by EOS`), and SHA-256 verification receipts. This guide is for developers, team leads, and repository maintainers standardizing IDE setup and GitHub CI integration.
 
 ## Table of Contents
 
@@ -26,6 +26,9 @@ Configuring MCP servers, workflow skills, and always-on rules manually across mu
 | **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md` |
 | **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules |
 | **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
+| **`opencode`** | `~/.config/opencode` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json` or `opencode.md` |
+| **`cline`** | `~/.cline` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-clinerules.snippet.md`, `.eos-plugin.json` | Existing `.clinerules` or MCP settings |
+| **`roo`** | `~/.roo` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-roo-rules.snippet.md`, `.eos-plugin.json` | Existing `.roo/rules/` or MCP settings |
 
 The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill so everyday non-EOS chats stay fast.
 
@@ -85,17 +88,16 @@ python3 scripts/install_plugin.py --target antigravity --upgrade
 
 After installing, open Antigravity Customizations to inspect or toggle the `eos` plugin, including its three built-in starter prompts (`Check the active EOS epic status...`, `Claim the next ready EOS card...`, `Run EOS strict validation...`).
 
-### Claude Code, Grok Build (Cursor) & OpenAI Codex
+### Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline & Roo Code
 
 ```sh
-# Install non-clobbering snippets for Claude Code (~/.claude)
+# Install non-clobbering snippets for Claude Code, Cursor, Codex, OpenCode, Cline, or Roo Code
 python3 scripts/install_plugin.py --target claude
-
-# Install non-clobbering snippets for Cursor / Grok Build (~/.cursor)
 python3 scripts/install_plugin.py --target cursor
-
-# Install non-clobbering snippets for OpenAI Codex (~/.codex)
 python3 scripts/install_plugin.py --target codex
+python3 scripts/install_plugin.py --target opencode
+python3 scripts/install_plugin.py --target cline
+python3 scripts/install_plugin.py --target roo
 ```
 
 Because `install_plugin.py` never edits your existing global config files automatically, finish wiring the MCP snippet in one quick copy-paste:
@@ -103,10 +105,11 @@ Because `install_plugin.py` never edits your existing global config files automa
 - **Claude Code:** Merge `eos-mcp.snippet.json` into `~/.claude.json` (or `~/.claude/settings.json` under `mcpServers`), and optionally import `eos-claude.snippet.md` into your Claude instructions.
 - **Grok Build / Cursor:** Merge `eos-mcp.snippet.json` into `~/.cursor/mcp.json` under `mcpServers`; `rules/eos.mdc` and `skills/eos-workflow/SKILL.md` are active immediately.
 - **OpenAI Codex:** Append `eos-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`, and optionally merge `eos-agents.snippet.md` into `~/.codex/AGENTS.md`.
+- **OpenCode / Cline / Roo Code:** Merge `eos-mcp.snippet.json` into your client's user MCP config (or run `eos init` in any repo to wire reversible `<!-- eos:start -->` markers into `opencode.md`, `.clinerules`, or `.roo/rules/eos.md`).
 
 ### Upgrading Installed IDE Plugins & Staleness Detection (`DOC-10`)
 
-Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, and Codex). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all four default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current EOS version.
+Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, Codex, OpenCode, Cline, and Roo Code). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all supported default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current EOS version.
 
 Refresh every already-installed IDE plugin in a single command without ever creating directories for IDEs you do not use:
 
@@ -127,7 +130,7 @@ Running `--target all` without `--upgrade` fails closed with exit code `2` so fr
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
-| `--target` | *(required)* | Target client: `antigravity`, `claude`, `cursor`, `codex`, or `all` *(requires `--upgrade`)*. |
+| `--target` | *(required)* | Target client: `antigravity`, `claude`, `cursor`, `codex`, `opencode`, `cline`, `roo`, or `all` *(requires `--upgrade`)*. |
 | `--prefix <DIR>` | Client user dir | Override target root directory instead of `~/.gemini/config`, `~/.claude`, `~/.cursor`, or `~/.codex` *(cannot be combined with `--target all`)*. |
 | `--eos-home <DIR>` | `~/.eos` | Override Global Trusted EOS home directory when checking for `bin/eos`. |
 | `--home-dir <DIR>` | `~` | Override user home directory when scanning installed plugins with `--target all`. |
@@ -150,7 +153,7 @@ In addition to the local `install_plugin.py` installer, EOS ships ready-to-insta
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 15 tools / `cos` 29 tools / `full` 31 tools) |
+| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 16 tools / `cos` 30 tools / `full` 32 tools, `7` `eos://` resources) |
 
 ```sh
 # Claude Code marketplace registration (inside Claude Code)
@@ -243,6 +246,19 @@ python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.js
 | `epic.py gh import-issue` | `--epic <DIR>`, (`--from-file <JSON>` \| `--stdin`) | `--stage <STAGE>`, `--dry-run`, `--json` | Yes *(unless `--dry-run`)* |
 | `epic.py gh format-pr-comment` | `--epic <DIR>`, `--cards <ID1,ID2,...>` | `--json` | No |
 | `epic.py gh sync-plan` | `--epic <DIR>`, (`--from-file <JSON>` \| `--stdin`) | `--json` | No |
+| `epic.py gh check-pr` *(or core `epic.py check-pr`)* | `--base <REF>`, `--head <REF>` *(or `--diff-file` / `--stdin`)* | `--cards`, `--auto-discover`, `--strict`, `--strict-scope`, `--require-cross-model`, `--format md\|json\|check-run`, `--json-out` | No |
+
+### 4. `epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub PR Check
+
+Verify every PR against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`):
+
+```sh
+# Local PR Proof Gate (core check-pr works even without github_bridge enabled)
+python3 eos/epic.py check-pr --strict
+python3 eos/epic.py gh check-pr --epic specs/EPIC_001_APP --cards S1-01 --strict
+```
+
+In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, and inline `${{ github.event.* }}` shell interpolation.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -287,7 +303,7 @@ git push origin main
 ## 9. Related Documentation
 
 - **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete 29-tool MCP matrix, profiles (`readonly`/`cos`/`full`), and CoS prompts.
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete 32-tool MCP matrix, profiles (`readonly`/`cos`/`full`), `7` `eos://` resources, and CoS prompts.
 - **[Installation & Upgrade Guide](../INSTALLATION.md)** — Global Trusted CLI setup, `.gitignore` rules, and CI validation templates.
 - **[Agent Terminal Permissions](../AGENT_PERMISSIONS.md)** — Defensive Allow/Deny presets for Antigravity, Claude Code, Codex, Grok Build, and Grok Bot.
 - **[GitHub Actions CI Templates](../../examples/ci/README.md)** — Overview of `eos-validate.yml`, `eos-intake.yml`, and `eos-github-bridge.yml`.

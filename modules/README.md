@@ -99,7 +99,7 @@ python3 eos/epic.py ops pii-scan --strict
 
 ### `github_bridge` — GitHub Issues & PR Two-Way Bridge
 
-- **Offline-deterministic CLI (`epic.py gh`):** Registers `epic.py gh import-issue`, `epic.py gh format-pr-comment`, and `epic.py gh sync-plan` operating strictly on local/stdin JSON payloads (zero network module imports in core).
+- **Offline-deterministic CLI (`epic.py gh`):** Registers `epic.py gh import-issue`, `epic.py gh format-pr-comment`, `epic.py gh check-pr`, and `epic.py gh sync-plan` operating strictly on local/stdin JSON payloads (zero network module imports in core). Note that core EOS also includes standalone `epic.py check-pr` so repositories without `github_bridge` enabled can enforce PR Proof Packets.
 - **Idempotency & prompt-injection fencing:** Deduplicates imported GitHub Issues by canonical `html_url` in `external_refs`, marks cards `created_by: external-github-issue` (never auto-approved in `multi_user` mode), and fences untrusted issue text inside `<untrusted_external>`.
 - **GitHub Actions pairing:** Pairs with [examples/ci/eos-github-bridge.yml](../examples/ci/eos-github-bridge.yml) for least-privilege, branch-serialized issue imports and idempotent PR verification comments (`<!-- eos-pr-summary -->`).
 
@@ -111,8 +111,8 @@ python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
 
 ### `trackers` — Selective Tracker & CRM Working-Set Bridge
 
-- **Zero-network offline CLI (`epic.py sync`):** Registers `epic.py sync plan`, `epic.py sync import`, and `epic.py sync export-status` across **6 providers** (`jira` including ADF, `linear`, `trello`, `notion`, `salesforce`, and `generic`), reading strictly from `--from-file` or `--stdin` with zero network module imports (AST-enforced).
-- **Anti-bloat & zero-trust guardrails (`evaluate_tracker_import_gate`):** Enforces hard batch caps (`--limit 25` default, `100` max), `<= 4096`-character thin-card projection (ignoring comments and attachments), `<untrusted_external>` prompt-injection fencing with reserved-heading neutralization + `created_by: external-sync`, idempotent `external_refs` / `<provider>:<external_id>` dedup, and fail-closed PII/secret blocking (public tracked streams deny raw PII/secrets; private gitignored streams require explicit `--allow-pii-private`).
+- **Zero-network offline CLI (`epic.py sync`):** Registers `epic.py sync plan`, `epic.py sync import`, and `epic.py sync export-status` across **6 tracker/CRM providers** (`jira` including ADF, `linear`, `trello`, `notion`, `salesforce`, and `generic`) plus **3 observability intake providers** (`sentry`, `datadog`, and `ci-log` via `modules/trackers/observability.py`), reading strictly from `--from-file` or `--stdin` with zero network module imports (AST-enforced).
+- **Anti-bloat, secret scrubbing & zero-trust guardrails (`evaluate_tracker_import_gate`):** Enforces hard batch caps (`--limit 25` default, `100` max), `<= 4096`-character thin-card projection (ignoring comments and attachments), `<untrusted_external>` prompt-injection fencing with reserved-heading neutralization + `created_by: external-sync`, idempotent `external_refs` / `<provider>:<external_id>` dedup, DSN/cookie/auth-header/stack-trace scrubbing + scrubbed `eos snapshot` pinning on observability bug cards (`BUG-*`), and fail-closed PII/secret blocking (public tracked streams deny raw PII/secrets; private gitignored streams require explicit `--allow-pii-private`).
 - **Compact receipt export:** `epic.py sync export-status` emits a compact Markdown table and JSON report citing `external_refs`, card `status`, SHA-256 `evidence_hashes`, and `epic.py verify` PASS/FAIL exit-code receipts.
 
 ```sh

@@ -3,7 +3,7 @@
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
   "description": "Git-native coordination, Metaswarm messaging, and Chief of Staff MCP tools for AI agents.",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {
     "url": "https://github.com/novaspivack/eos",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "epic-operating-system",
-      "version": "1.3.2",
+      "version": "1.4.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -30,7 +30,7 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: readonly (15 tools), cos (29 tools), or full (31 tools).",
+          "description": "Least-privilege MCP profile: readonly (16 tools), cos (30 tools), or full (32 tools).",
           "default": "cos",
           "choices": [
             "readonly",
@@ -49,15 +49,15 @@
         ],
         "profiles": {
           "readonly": {
-            "tools": 15,
+            "tools": 16,
             "description": "Read-only portfolio, epic, board, and doctor inspection."
           },
           "cos": {
-            "tools": 29,
+            "tools": 30,
             "description": "Chief of Staff triage, carding, board steering, and verification."
           },
           "full": {
-            "tools": 31,
+            "tools": 32,
             "description": "Full local operator surface; human-only security escapes remain excluded."
           }
         }

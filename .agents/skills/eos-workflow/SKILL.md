@@ -69,8 +69,9 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
 Immediately before every `git push`, release tag, or epic close:
 
 1. Check for late directives (`board read --for coordinator --unread`, plus `board sync --pull-only` in multi-user repos) and reply to any open directive (`--kind answer --reply-to <MSG-ID>`).
-2. Run strict verification, backlog reconciliation, and privacy gates (exit `0` required):
+2. Run strict verification, PR Proof blast-radius checks, backlog reconciliation, and privacy gates (exit `0` required):
    ```sh
+   python3 eos/epic.py check-pr --strict
    python3 eos/epic.py stale --strict --check-backlog
    python3 eos/epic.py check-privacy --strict
    python3 eos/epic.py validate --strict --epic <EPIC_DIR>
@@ -80,6 +81,9 @@ Immediately before every `git push`, release tag, or epic close:
 ## 5. Optional Interactive Program Orchestrator (`--role program-lead`)
 
 - Offer `--role program-lead` only when **2 or more concurrent or Sentinel-chained swarms** are active without an existing `program-lead` in `.eos-board/presence.json` (never on a single standalone swarm).
+- **Sentinel-Chained Program Orchestrator Rule:** Whenever delivering `2+` Sentinel-chained `/swarm` prompts for separate chats, offer the user a choice between:
+  1. **Default (Recommended):** the current planning chat stays on as the strictly read-only Program Orchestrator (`--role program-lead`, zero file/git edits, steering via `.eos-board/`) — defaulting to this if the user does not specify otherwise; or
+  2. **Optional:** emitting a ready-to-paste prompt to start a dedicated Program Orchestrator in a separate chat (plus an option to skip).
 - On first turn, announce live oversight with `board post --from program-lead --role program-lead --to @all --priority high --kind directive --message "..."` and provide Dashboard/Portfolio launch commands.
 - Maintain the **Strict Non-Collision Contract**: never edit, commit, or push repository files while execution swarms hold active cards; steer via `board post --to-epic <EPIC_ID>` and sweep `ready-to-commit` handoffs only after execution swarms push.
 

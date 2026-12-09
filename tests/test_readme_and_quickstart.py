@@ -200,7 +200,12 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "CardPrivacyGateMatrix.lean",
         "DirtyDiffGateMatrix.lean",
         "BacklogPromotionGateMatrix.lean",
-        "131 public machine-checked `decide` theorems",
+        "CrossModelAuditGateMatrix.lean",
+        "PrProofGateMatrix.lean",
+        "InitSafetyGateMatrix.lean",
+        "ReplayExportFilterMatrix.lean",
+        "McpResourcePrivacyMatrix.lean",
+        "174 public machine-checked `decide` theorems",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
@@ -404,7 +409,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # README readonly MCP profile table must enumerate every read-tier tool (15 total, including eos_ops_due, eos_notify_status & eos_get_card_dirty_diff)
+    # README readonly MCP profile table must enumerate every read-tier tool (16 total, including eos_ops_due, eos_notify_status, eos_get_card_dirty_diff & eos_check_pr_proof)
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     readonly_row = next(
         (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
@@ -412,7 +417,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "README.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 15
+    assert len(read_tools) == 16
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
 

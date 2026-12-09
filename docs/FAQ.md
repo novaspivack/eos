@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 46 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce tracker sync, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 50 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, PR Proof Packets, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -58,6 +58,10 @@ Practical, code-grounded answers to the 46 most common questions about **EOS (Ep
   44. [How does EOS prevent private cards or local CRM streams from leaking into Git?](#44-how-does-eos-prevent-private-cards-or-local-crm-streams-from-leaking-into-git)
   45. [How do I inspect uncommitted work left behind when a card is reclaimed (`epic.py diff`)?](#45-how-do-i-inspect-uncommitted-work-left-behind-when-a-card-is-reclaimed-epicpy-diff)
   46. [How does EOS integrate with Cognition Devin and keep promoted backlog cards in sync?](#46-how-does-eos-integrate-with-cognition-devin-and-keep-promoted-backlog-cards-in-sync)
+  47. [How do EOS Proof Packets and the 5-line `Verified by EOS` GitHub PR Check work?](#47-how-do-eos-proof-packets-and-the-5-line-verified-by-eos-github-pr-check-work)
+  48. [How does 10-second onboarding (`eos init`) work safely without clobbering existing files?](#48-how-does-10-second-onboarding-eos-init-work-safely-without-clobbering-existing-files)
+  49. [How do Zero-CDN Animated Build Replays (`eos replay`) and privacy-filtered `eos://` MCP resources protect sensitive data?](#49-how-do-zero-cdn-animated-build-replays-eos-replay-and-privacy-filtered-eos-mcp-resources-protect-sensitive-data)
+  50. [How does Cross-Model Adversarial Verification (`Writer != Auditor`) work, and how do I import Sentry, Datadog, or CI logs?](#50-how-does-cross-model-adversarial-verification-writer--auditor-work-and-how-do-i-import-sentry-datadog-or-ci-logs)
 
 ---
 
@@ -246,7 +250,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (131 public zero-sorry, zero-axiom theorems across 17 modules)
+# 3. Lean 4 formal proof sync & build (174 public zero-sorry, zero-axiom theorems across 22 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -270,7 +274,7 @@ Recorded results and untested limits live in [Verification Report](VERIFICATION.
 
 A **Chief of Staff (CoS) agent** is a persistent executive-orchestrator agent sitting *above* your coding sessions — delivering morning briefings, triaging ideas and bugs ("card it"), dropping Owner Inbox directives, and steering priorities across tools rather than editing low-level code itself.
 
-EOS ships a **zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0 compatible with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Cognition Devin** (`--client devin`), **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline**, **Zed**, and custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**). Pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or daily email digests (`cos_daily_briefing`, `eos_ops_due`) with the Dashboard's **`🔔 Alerts`** desktop notification toggle for instant alerts on decisions, sentinels, pauses, and 100% epic completions.
+EOS ships a **zero-dependency local MCP server** (`eos mcp serve`) over `stdio` JSON-RPC 2.0 compatible with **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Cognition Devin** (`--client devin`), **OpenCode** (`--client opencode`), **Cline** (`--client cline`), **Roo Code** (`--client roo`), **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, and custom frameworks (**LangGraph**, **CrewAI**, **PydanticAI**). Pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays or daily email digests (`cos_daily_briefing`, `eos_ops_due`) with the Dashboard's **`🔔 Alerts`** desktop notification toggle for instant alerts on decisions, sentinels, pauses, and 100% epic completions.
 
 ```sh
 # OpenClaw (~/.openclaw/openclaw.json -> mcp.servers)
@@ -316,9 +320,9 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `15` tools | Status, ready queue, card/brief reads, bounded dirty diffs (`eos_get_card_dirty_diff`), search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, and PII-redacted `eos_ops_due`. Zero writes. |
-| **`cos`** *(default)* | `29` tools | Adds creating cards/bugs/comments, atomic card promotion (`eos_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
-| **`full`** | `31` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
+| **`readonly`** | `16` tools | Status, ready queue, card/brief reads, PR Proof Gate (`eos_check_pr_proof`), bounded dirty diffs (`eos_get_card_dirty_diff`), search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, PII-redacted `eos_ops_due`, and `7` privacy-filtered `eos://` resources. Zero writes. |
+| **`cos`** *(default)* | `30` tools | Adds creating cards/bugs/comments, atomic card promotion (`eos_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
+| **`full`** | `32` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
 
 **Human-only security escapes are never exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
 
@@ -551,7 +555,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 
 ### 30. Does EOS work with Cloud Agents (Cursor Cloud, Codex Cloud, Codespaces) and cloud GPU/Docker nodes?
 
-**Yes.** EOS detects native Cloud Agents (**Cognition Devin** `devin-cloud`, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker or GPU worker containers automatically via root-owned container markers — satisfying the multi-user joiner sandbox requirement while enforcing `verify-repo`, `DangerousCardError`, and local quotas. See [examples/integrations/devin-eos-integration.md](../examples/integrations/devin-eos-integration.md), [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md), the [Cloud Workers & Sandbox Handbook](handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md), and the [Autonomous Bot Fleet & Company Ops Handbook](handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) for distributed multi-bot sync (`pull -> claim -> commit -> push + board sync`) and external DB/SaaS patterns.
+**Yes.** EOS detects native Cloud Agents (**Cognition Devin** `devin-cloud`, **OpenHands** `openhands-cloud`, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) and hardened cloud Docker or GPU worker containers automatically via root-owned container markers — satisfying the multi-user joiner sandbox requirement while enforcing `verify-repo`, `DangerousCardError`, and local quotas. See [examples/integrations/devin-eos-integration.md](../examples/integrations/devin-eos-integration.md), [examples/zero-trust-sandbox/README.md](../examples/zero-trust-sandbox/README.md), the [Cloud Workers & Sandbox Handbook](handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md), and the [Autonomous Bot Fleet & Company Ops Handbook](handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) for distributed multi-bot sync (`pull -> claim -> commit -> push + board sync`) and external DB/SaaS patterns.
 
 ---
 
@@ -783,6 +787,60 @@ python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
 # Atomically promote a deferred idea and verify cross-epic backlog reconciliation
 python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
 python3 eos/epic.py stale --strict --check-backlog
+```
+
+---
+
+### 47. How do EOS Proof Packets and the 5-line `Verified by EOS` GitHub PR Check work?
+
+`framework/eos_proof.py` (`evaluate_pr_proof_gate()`, formally verified in `PrProofGateMatrix.lean` across 256 states) checks every Pull Request against linked EOS cards, declared `owns_paths`, non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, and optional `Writer != Auditor` sign-off:
+
+- **Local CLI, `github_bridge` & MCP:** Run `epic.py check-pr --strict` (available in core EOS even without `github_bridge`), `epic.py gh check-pr --strict`, or read-only MCP `eos_check_pr_proof` (`readonly` tier).
+- **5-line GitHub Actions workflow:** Call `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` (backed by `actions/eos-proof-check/action.yml` and safe two-stage `workflow_run` fork-PR comments in [`examples/ci/eos-pr-proof-fork-comment.yml`](../examples/ci/eos-pr-proof-fork-comment.yml)) while Doctor `DOC-13` audits workflows for shallow checkouts (`fetch-depth: 0` missing) or unsafe `pull_request_target` patterns.
+
+```sh
+# Run the PR Proof Gate locally before pushing or opening a PR
+python3 eos/epic.py check-pr --strict
+```
+
+---
+
+### 48. How does 10-second onboarding (`eos init`) work safely without clobbering existing files?
+
+Run `uvx epic-operating-system init` (or `eos init`, backed by `framework/eos_init.py` and `InitSafetyGateMatrix.lean`) to inspect your repository and wire EOS in one step:
+
+- **Read-only X-Ray by default:** `eos init --dry-run` inspects project docs, existing IDE configurations, and `check-rules` hygiene without modifying disk; scanning source `TODO`/`FIXME` comments is strictly opt-in (`--scan-todos`) and secret-redacted.
+- **Reversible markers & `--uninstall`:** Injected rule blocks are wrapped in `<!-- eos:start --> ... <!-- eos:end -->` across Antigravity, Claude Code, Cursor, Codex, OpenCode (`opencode.md`), Cline (`.clinerules`), Roo Code (`.roo/rules/eos.md`), Windsurf (`.windsurfrules`), and Devin without clobbering existing instructions, checked by Doctor `DOC-14`, and cleanly removable via `eos init --uninstall` (while preserving `specs/`).
+
+```sh
+# Preview safe repo X-Ray and planned reversible rule markers without writing files
+python3 eos/epic.py init --dry-run
+```
+
+---
+
+### 49. How do Zero-CDN Animated Build Replays (`eos replay`) and privacy-filtered `eos://` MCP resources protect sensitive data?
+
+Both public build artifacts and read-only MCP resources enforce fail-closed privacy filters (`ReplayExportFilterMatrix.lean` and `McpResourcePrivacyMatrix.lean`):
+
+- **Zero-CDN Build Replays (`framework/eos_replay.py`):** Run `epic.py replay --out build-replay.html --svg-out build-replay.svg` (or use the Dashboard **Export Replay** modal) to generate a single-file strict-CSP interactive build movie and crisp 1200×630 summary SVG card — automatically excluding `visibility: private` cards, private streams, `ops` streams, `.eos-local/`, and Git emails (and keeping token/USD totals opt-in via `--include-cost`).
+- **7 privacy-filtered `eos://` MCP resources:** Read `eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, and `eos://active-scope` safely without exposing private streams or host `repo_root` paths.
+
+```sh
+# Export a zero-CDN interactive build replay HTML movie and 1200x630 summary SVG card
+python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
+```
+
+---
+
+### 50. How does Cross-Model Adversarial Verification (`Writer != Auditor`) work, and how do I import Sentry, Datadog, or CI logs?
+
+- **Opt-in Cross-Model Verification (`CrossModelAuditGateMatrix.lean`):** Defaults to `skeptic.require_different_model_family: false` for zero single-provider friction (surfacing a non-blocking `Same-Model Self-Audit` notice in Proof Packets). Enable `skeptic.require_different_model_family: true` in `eos/eos_repo_config.yaml` (or during `eos init --cross-model`, and lockable via Master/Parent Policy) with optional `allowed_writer_models`, `allowed_auditor_models`, and `recommended_auditor_model` / `recommended_pairings` to require distinct writer and auditor model families mechanically.
+- **Zero-network Observability Intake (`modules/trackers/observability.py`):** Enable `--with-module trackers` and run `epic.py sync plan|import --provider sentry|datadog|ci-log` to convert crash dumps or failed CI logs into quarantined `BUG-*` cards with DSN/cookie/auth-header/stack-trace scrubbing and scrubbed `eos snapshot` evidence pinning.
+
+```sh
+# Preview quarantined BUG-* card creation from a Sentry export or CI log
+python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
 ```
 
 [↑ Back to Top](#table-of-contents)

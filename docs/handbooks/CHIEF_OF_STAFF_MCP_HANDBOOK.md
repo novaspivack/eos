@@ -70,10 +70,13 @@ Choose the `--client` preset that matches your assistant or IDE:
 | `antigravity` | `mcpServers` | Antigravity |
 | `cursor` | `mcpServers` | Grok Build / Cursor |
 | `devin` | `mcpServers` (`"type": "stdio"`) | Cognition Devin (Devin Cloud, Desktop, CLI, Outposts) |
+| `opencode` | `mcp` (`"type": "local"`, `"command": [...]`) | OpenCode |
+| `cline` | `mcpServers` (`"disabled": false`) | Cline |
+| `roo` | `mcpServers` (`"disabled": false`) | Roo Code |
 | `windsurf` | `mcpServers` | Windsurf |
 | `openclaw` | `mcp.servers` (`"transport": "stdio"`, `"disabled": false`) | OpenClaw |
 | `vscode` | `servers` (`"type": "stdio"`) | VS Code / GitHub Copilot |
-| `generic` | `mcpServers` | Cline, Zed, and custom `stdio` MCP tools |
+| `generic` | `mcpServers` | Zed, Repomix, DeepWiki, Agent Beacon, and custom `stdio` MCP tools |
 
 To launch the server directly for manual testing or custom process supervisors:
 
@@ -144,14 +147,16 @@ Generate the config with `--client antigravity` and add it to your Antigravity u
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ```
 
-### 4. Claude Code, Grok Build (Cursor), Windsurf, Cline, and Zed
+### 4. Claude Code, Grok Build (Cursor), OpenCode, Cline, Roo Code, Windsurf, and Zed
 
-All five read standard `mcpServers` JSON in their **user-level** settings (`~/.claude.json`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, or your client's user MCP config) — never commit it inside the repository:
+Use dedicated presets `--client opencode`, `--client cline`, and `--client roo` (or `--client cursor` / `--client windsurf` / `--client generic` for standard `mcpServers` JSON in user-level settings) — never commit it inside the repository:
 
 ```sh
-# Generate user-global mcpServers JSON for Cursor or Windsurf
+# Generate user-global MCP configs for Cursor, Windsurf, OpenCode, Cline, or Roo Code
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client cursor
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client windsurf
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client cline
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client roo
 ```
 
 ### 5. VS Code and GitHub Copilot
@@ -260,9 +265,9 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `15` tools | Executive briefings, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | `29` tools | Chief of Staff orchestration — carding work, atomic card promotion, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | `31` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`readonly`** | `read` | `16` tools | Executive briefings, PR Proof Readiness, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`cos`** *(default)* | `read` + `cos_write` | `30` tools | Chief of Staff orchestration — carding work, atomic card promotion, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints |
+| **`full`** | `read` + `cos_write` + `execution_claim` | `32` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 
@@ -283,6 +288,7 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 | `eos_ops_due` | `read` | Yes | Yes | Yes | `days`, `include_closed`, `exclude_private` (CRM/outreach due radar; PII-masked in `readonly`) |
 | `eos_notify_status` | `read` | Yes | Yes | Yes | `{}` (redacted local webhook target & delivery status; zero network calls) |
 | `eos_get_card_dirty_diff` | `read` | Yes | Yes | Yes | `card_id` *(required)*, `epic` (bounded, secret-redacted local dirty worktree diff) |
+| `eos_check_pr_proof` | `read` | Yes | Yes | Yes | `epic`, `cards`, `diff_paths`, `diff_file`, `base`, `head`, `auto_discover`, `strict`, `strict_scope`, `require_cross_model`, `require_head_match`, `allow_unlinked_prs`, `include_markdown` |
 | `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
@@ -306,16 +312,19 @@ EOS splits MCP access into three progressive privilege tiers so monitoring agent
 
 ## Built-In Resources and Chief of Staff Prompts
 
-Instead of asking your assistant to piece together raw CLI flags, EOS exposes four read-only MCP resources and four ready-to-use Chief of Staff prompts.
+Instead of asking your assistant to piece together raw CLI flags, EOS exposes **7 privacy-filtered read-only MCP resources** (formally verified in `McpResourcePrivacyMatrix.lean`) and **4 ready-to-use Chief of Staff prompts**.
 
 ### MCP Resources (`resources/list` & `resources/read`)
 
-| Resource URI | What It Exposes |
+| Resource URI | What It Exposes (Privacy-Filtered, Host Paths Scrubbed) |
 | :--- | :--- |
-| `eos://overview` | Repository epics, card counts, ready counts, pending Owner Inbox items, and board summary |
+| `eos://overview` | Public repository epics, card counts, ready counts, pending Owner Inbox items, and board summary (omits private streams and `repo_root`) |
 | `eos://board` | Live Cross-Session Board presence, pause control state, reservations, and fenced messages |
 | `eos://trust` | Repository verification status, local trust policy, sandbox detection, and approved card count |
 | `eos://usage` | Rolling 24-hour claims, tokens, USD cost, and configured SETI@home quota caps |
+| `eos://decisions` | Sanitized append-only `DECISIONS.md` ledger entries across public epics |
+| `eos://proof-packets` | Sanitized PR Proof readiness & verification receipts (private epics redacted) |
+| `eos://active-scope` | Claimed cards, declared `owns_paths`, and active path reservations |
 
 ### Built-In CoS Prompts (`prompts/list` & `prompts/get`)
 

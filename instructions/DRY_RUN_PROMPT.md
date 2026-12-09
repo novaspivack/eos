@@ -12,7 +12,7 @@ Do a zero-risk, reversible EOS dry run on this repo by reading and following htt
 
 - **Fully working, not hobbled:** The agent creates a disposable sibling clone of your repo (`../<repo>-eos-trial`) and wires the **full** EOS runtime (`eos/`), **real repo-local agent rules** (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/eos.mdc` inside `<!-- eos:start --> ... <!-- eos:end -->` markers), your real epics/specs/cards, and the live writable Dashboard inside that trial folder. If you open `../<repo>-eos-trial` in your coding IDE, EOS works 100% for real.
 - **Zero changes to your real repo or global IDE files:** Your original repository, `main` branch, Git history, remote (`git push` is strictly forbidden during a dry run), and global IDE/home files (`~/.eos/`, `~/.gemini/`, `~/.claude/`, `~/.cursor/`) are **never modified**.
-- **Clean 1-step Promote or Discard:** When you finish exploring, either promote the trial cleanly into your real repo or delete the trial folder to leave zero trace.
+- **Clean 1-step Promote or Discard:** When you finish exploring, either promote the trial cleanly into your real repo (or run `eos init --trial` directly from the CLI) or delete the trial folder to leave zero trace.
 
 ---
 
@@ -33,7 +33,7 @@ You are running a **100% reversible EOS dry run** on the user's current reposito
 ### Phase 1 — Read-Only Inspection & Conflict Audit (On Original Repo — DO NOT EDIT ANYTHING)
 1. Confirm the original directory is a Git repository (`git status`) and note its repo name `<repo>` and current branch.
 2. Check whether the repo is large enough that a sibling clone (`git clone --local . ../<repo>-eos-trial`) would be slow or oversized; if so, offer an isolated local `git worktree` / `eos-trial` branch alternative instead, otherwise default to the sibling clone `../<repo>-eos-trial`.
-3. Scan the original repo (read-only) for existing code, `README.md`, `ROADMAP.md`, `TODO.md`, PRDs/RFCs/ADRs, and existing agent instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.gemini/`).
+3. Scan the original repo (read-only) for existing code, `README.md`, `ROADMAP.md`, `TODO.md`, PRDs/RFCs/ADRs, and existing agent instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `opencode.md`, `.clinerules`, `.roo/rules/`, `.windsurfrules`, `.gemini/`). Note that `eos init --dry-run` performs the same safe read-only X-Ray without scanning source `TODO`s unless `--scan-todos` is explicitly passed.
 4. Run EOS's read-only rule-conflict linter (`check-rules --repo . --include-global` via the EOS checkout) to spot any **repo-local** AND **global IDE** rule conflicts upfront. Note any global rule conflicts clearly (you will NOT edit global files during the dry run, only report them so the user knows).
 
 ### Phase 2 — Present Dry-Run Plan & Ask the User's Approval (STOP HERE)

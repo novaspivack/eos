@@ -32,11 +32,12 @@ Using a Program Orchestrator is **explicitly optional**. You can start one upfro
 
 ### Proactive Multi-Swarm Offer Rules
 
-Whenever an agent creates, launches, or detects two or more concurrent or Sentinel-chained swarms on the same program or epic chain, and `.eos-board/presence.json` has no active `--role program-lead` session, it proactively offers three choices under `## Decisions for you`:
+Whenever an agent creates, launches, or detects two or more concurrent or Sentinel-chained swarms on the same program or epic chain, and `.eos-board/presence.json` has no active `--role program-lead` session, it proactively offers clear options under `## Decisions for you`:
 
-1. **Stay in this chat as Program Orchestrator:** Register `--role program-lead`, start reactive or periodic monitoring, obey the strict non-collision contract, and steer live swarms via `epic.py board post --to-epic <EPIC_ID>`.
-2. **Open a fresh Program Orchestrator chat:** Generate a tailored, copy-ready `--role program-lead` launch prompt naming the active epics, specs, and Sentinels.
-3. **Skip orchestrator:** Let the execution swarms run standalone with peer-to-peer coordination.
+- **Sentinel-Chained Program Orchestrator Default Rule:** Whenever an agent delivers **2 or more Sentinel-chained `/swarm` prompts for separate chats**, offer the user a choice between:
+  1. **Default (Recommended) — Stay in this planning chat as Program Orchestrator (`--role program-lead`):** Keep the current planning chat on as the strictly read-only Program Orchestrator (zero file/git edits, steering via `.eos-board/` `epic.py board post --to-epic <EPIC_ID>`, calm recurring or reactive monitoring) — **defaulting to this automatically if the user does not specify otherwise**.
+  2. **Optional — Separate Program Orchestrator chat:** Emit a ready-to-paste prompt to start a dedicated `--role program-lead` Program Orchestrator in a separate chat tailored to the active epics, specs, and Sentinels.
+  3. **Skip orchestrator:** Let the execution swarms run standalone with peer-to-peer coordination.
 
 ### Interactive Program Orchestrator vs. Automated Master Orchestrator
 
