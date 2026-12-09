@@ -81,6 +81,8 @@ INSTRUCTION_CANDIDATES: tuple[str, ...] = (
     ".cursorrules",
     ".windsurfrules",
     ".clinerules",
+    ".roo/rules/eos.md",
+    "opencode.md",
     ".github/copilot-instructions.md",
 )
 
@@ -90,6 +92,9 @@ REPO_MCP_CONFIG_CANDIDATES: tuple[str, ...] = (
     ".gemini/settings.json",
     ".claude/settings.json",
     ".vscode/mcp.json",
+    "opencode.json",
+    ".roo/mcp.json",
+    ".cline/mcp.json",
 )
 
 _RULE_OVERRIDE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -654,6 +659,9 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
                 if mcp_rel == ".vscode/mcp.json" and k == "servers" and isinstance(v, dict) and v:
                     found_mcp = True
                     break
+                if mcp_rel == "opencode.json" and k == "mcp" and isinstance(v, dict) and v:
+                    found_mcp = True
+                    break
         if found_mcp or re.search(r'"(?:mcpServers|command)"\s*:', txt):
             critical.append(
                 f"{mcp_rel} defines repository-bundled MCP command server(s) that may spawn host processes"
@@ -662,27 +670,41 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
 
 def _scan_instruction_files(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
     files_to_scan: list[Path] = []
+    seen_files: set[Path] = set()
+
+    def _add_scan_file(p: Path) -> None:
+        try:
+            res = p.resolve()
+        except OSError:
+            return
+        if res not in seen_files:
+            seen_files.add(res)
+            files_to_scan.append(p)
+
     for rel in INSTRUCTION_CANDIDATES:
         p = _check_safe_repo_path(repo_root, rel, critical, f"Instruction file {rel}")
         if p is not None:
-            files_to_scan.append(p)
+            _add_scan_file(p)
 
-    cursor_rules_dir = repo_root / ".cursor" / "rules"
-    if (repo_root / ".cursor").is_symlink() or cursor_rules_dir.is_symlink():
-        critical.append(".cursor/rules traverses a symlink (potential path escape)")
-    elif cursor_rules_dir.is_dir():
-        root_res = repo_root.resolve()
-        for p in sorted(cursor_rules_dir.rglob("*")):
-            if p.is_symlink():
-                critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} is a symlink")
-            elif p.is_file():
-                try:
-                    if not p.resolve().is_relative_to(root_res):
-                        critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} resolves outside repository")
+    for rules_base_parts in ((".cursor", "rules"), (".roo", "rules")):
+        top_dir = repo_root / rules_base_parts[0]
+        rules_dir = top_dir / rules_base_parts[1]
+        dir_label = "/".join(rules_base_parts)
+        if top_dir.is_symlink() or rules_dir.is_symlink():
+            critical.append(f"{dir_label} traverses a symlink (potential path escape)")
+        elif rules_dir.is_dir():
+            root_res = repo_root.resolve()
+            for p in sorted(rules_dir.rglob("*")):
+                if p.is_symlink():
+                    critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} is a symlink")
+                elif p.is_file():
+                    try:
+                        if not p.resolve().is_relative_to(root_res):
+                            critical.append(f"Rule file {p.relative_to(repo_root).as_posix()} resolves outside repository")
+                            continue
+                    except OSError:
                         continue
-                except OSError:
-                    continue
-                files_to_scan.append(p)
+                    _add_scan_file(p)
 
     for p in files_to_scan:
         rel_str = p.relative_to(repo_root).as_posix()

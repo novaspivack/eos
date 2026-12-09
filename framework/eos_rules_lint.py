@@ -30,6 +30,9 @@ REPO_RULE_FILES: tuple[str, ...] = (
     "CLAUDE.md",
     "GEMINI.md",
     ".cursorrules",
+    ".clinerules",
+    ".roo/rules/eos.md",
+    "opencode.md",
     ".github/copilot-instructions.md",
 )
 
@@ -180,11 +183,11 @@ def _discover_repo_rule_files(repo_root: Path) -> list[Path]:
     for rel in REPO_RULE_FILES:
         _add(repo_root / rel)
 
-    cursor_rules = repo_root / ".cursor" / "rules"
-    if cursor_rules.is_dir() and not cursor_rules.is_symlink():
-        for p in sorted(cursor_rules.rglob("*")):
-            if p.suffix.lower() in (".md", ".mdc", ".txt"):
-                _add(p)
+    for rules_dir in (repo_root / ".cursor" / "rules", repo_root / ".roo" / "rules"):
+        if rules_dir.is_dir() and not rules_dir.is_symlink():
+            for p in sorted(rules_dir.rglob("*")):
+                if p.suffix.lower() in (".md", ".mdc", ".txt"):
+                    _add(p)
 
     docs_dir = repo_root / "docs"
     if docs_dir.is_dir() and not docs_dir.is_symlink():
@@ -251,22 +254,18 @@ def _excerpt(line: str, limit: int = 120) -> str:
     return clean if len(clean) <= limit else clean[: limit - 3] + "..."
 
 
-def _lint_single_file(
-    path: Path,
+def _lint_rule_text_into(
+    text: str,
     *,
     display_path: str,
     is_global: bool,
     findings: list[RuleLintFinding],
 ) -> tuple[bool, int]:
-    """Scan one instruction/rule file. Returns (mentions_eos, char_count)."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False, 0
-
+    """Scan instruction/rule text in memory. Returns (mentions_eos, char_count)."""
     mentions_eos = bool(_EOS_WIRING_CUE_RE.search(text))
     char_count = len(text)
     file_has_eos_boundary = bool(_EOS_BOUNDARY_CUE_RE.search(text))
+    file_name = Path(display_path).name
 
     # RL-08: Always-on context budget check (skip files explicitly marked on-demand in frontmatter)
     has_on_demand_fm = False
@@ -278,8 +277,9 @@ def _lint_single_file(
         not has_on_demand_fm
         and (
             is_global
-            or path.name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules")
-            or path.suffix.lower() == ".mdc"
+            or file_name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".clinerules", "opencode.md")
+            or display_path.endswith(".mdc")
+            or display_path.startswith(".roo/rules/")
         )
     )
     if is_always_on and char_count > ALWAYS_ON_BUDGET_WARN_CHARS:
@@ -444,6 +444,57 @@ def _lint_single_file(
             )
 
     return mentions_eos, char_count
+
+
+def _lint_single_file(
+    path: Path,
+    *,
+    display_path: str,
+    is_global: bool,
+    findings: list[RuleLintFinding],
+) -> tuple[bool, int]:
+    """Scan one instruction/rule file. Returns (mentions_eos, char_count)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False, 0
+    return _lint_rule_text_into(
+        text,
+        display_path=display_path,
+        is_global=is_global,
+        findings=findings,
+    )
+
+
+def lint_rule_text(
+    text: str,
+    *,
+    display_path: str = "AGENTS.md",
+    is_global: bool = False,
+) -> dict[str, Any]:
+    """Run in-memory rule-conflict checks on proposed instruction text without touching disk."""
+    findings: list[RuleLintFinding] = []
+    mentions_eos, char_count = _lint_rule_text_into(
+        text,
+        display_path=display_path,
+        is_global=is_global,
+        findings=findings,
+    )
+    errors = [f for f in findings if f.severity == "error"]
+    warnings = [f for f in findings if f.severity == "warning"]
+    infos = [f for f in findings if f.severity == "info"]
+    return {
+        "ok": len(errors) == 0,
+        "strict_ok": len(errors) == 0 and len(warnings) == 0,
+        "mentions_eos": mentions_eos,
+        "char_count": char_count,
+        "counts": {
+            "errors": len(errors),
+            "warnings": len(warnings),
+            "info": len(infos),
+        },
+        "findings": [f.to_dict() for f in findings],
+    }
 
 
 def _git_ignored_paths(repo_root: Path, rel_paths: list[str]) -> set[str]:
@@ -684,7 +735,9 @@ def format_lint_report(report: dict[str, Any]) -> str:
 
 __all__ = [
     "ALWAYS_ON_BUDGET_WARN_CHARS",
+    "REPO_RULE_FILES",
     "RuleLintFinding",
     "format_lint_report",
     "lint_repo_rules",
+    "lint_rule_text",
 ]

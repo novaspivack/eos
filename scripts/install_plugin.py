@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install official EOS IDE plugin bundles and non-destructive MCP/skill snippets.
 
-Supports four IDE targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
+Supports seven IDE targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
 - ``antigravity``: installs ``plugins/antigravity-eos/`` into ``<prefix>/plugins/eos/``
   (default ``~/.gemini/config``).
 - ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets and ``.eos-plugin.json``
@@ -10,12 +10,18 @@ Supports four IDE targets (plus ``all --upgrade``) using pure Python 3.10+ stdli
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.cursor``).
 - ``codex``: writes dedicated non-clobbering MCP TOML+JSON, skill, AGENTS snippets, and
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.codex``).
+- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.eos`` snippet, skill,
+  ``eos-opencode.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.config/opencode``).
+- ``cline``: writes dedicated non-clobbering MCP/skill/``eos-cline.snippet.md`` snippets and
+  ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.cline``).
+- ``roo``: writes dedicated non-clobbering MCP/skill/``rules/eos.md`` snippets and
+  ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.roo``).
 - ``all`` (with ``--upgrade``): detects and upgrades every already-installed IDE plugin
   without creating directories or files for unused IDEs.
 
 Existing EOS plugin files are never overwritten unless ``--upgrade`` is passed, and
-existing user files (``settings.json``, ``CLAUDE.md``, ``AGENTS.md``, ``mcp.json``,
-``config.toml``) are never modified.
+existing user files (``settings.json``, ``CLAUDE.md``, ``AGENTS.md``, ``.clinerules``,
+``opencode.md``, ``mcp.json``, ``config.toml``) are never clobbered.
 """
 
 from __future__ import annotations
@@ -30,22 +36,22 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+_FRAMEWORK_DIR = str(ROOT / "framework")
+if _FRAMEWORK_DIR not in sys.path:
+    sys.path.insert(0, _FRAMEWORK_DIR)
+
+import eos_clients  # noqa: E402
+
 BUNDLE_DIR = ROOT / "plugins" / "antigravity-eos"
-VALID_TARGETS: tuple[str, ...] = ("antigravity", "claude", "cursor", "codex")
+VALID_TARGETS: tuple[str, ...] = ("antigravity", "claude", "cursor", "codex", "opencode", "cline", "roo")
 CLI_TARGETS: tuple[str, ...] = (*VALID_TARGETS, "all")
 _SKIP_FILENAMES: frozenset[str] = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 
 def _default_prefix(target: str) -> Path:
-    home = Path.home()
-    if target == "antigravity":
-        return home / ".gemini" / "config"
-    if target == "claude":
-        return home / ".claude"
-    if target == "cursor":
-        return home / ".cursor"
-    if target == "codex":
-        return home / ".codex"
+    spec = eos_clients.CLIENT_SPECS_BY_ID.get(target)
+    if spec is not None and spec.plugin_target == target and spec.plugin_prefix_rel:
+        return Path.home().joinpath(*Path(spec.plugin_prefix_rel).parts)
     raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
 
 
@@ -140,6 +146,28 @@ def _build_codex_toml_snippet(mcp_bytes: bytes) -> bytes:
     return text.encode("utf-8")
 
 
+def _build_opencode_mcp_snippet(mcp_bytes: bytes) -> bytes:
+    cfg = json.loads(mcp_bytes.decode("utf-8"))
+    eos_cfg = cfg.get("mcpServers", {}).get("eos", {})
+    command = str(eos_cfg.get("command", "~/.eos/bin/eos"))
+    args = [str(a) for a in eos_cfg.get("args", ["mcp", "serve", "--profile", "cos"])]
+    payload = {
+        "mcp": {
+            "eos": {
+                "type": "local",
+                "command": [command, *args],
+                "enabled": True,
+            }
+        }
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
+def _build_marker_rule_bytes(rules_bytes: bytes, existing_text: str = "") -> bytes:
+    body = rules_bytes.decode("utf-8").strip("\n")
+    return eos_clients.apply_marker_rule(existing_text, body).encode("utf-8")
+
+
 def _plan_target_files(
     target: str,
     prefix: Path,
@@ -217,7 +245,99 @@ def _plan_target_files(
         ]
         return install_dir, planned, next_steps
 
+    if target == "opencode":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", _build_opencode_mcp_snippet(mcp_bytes)),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-opencode.snippet.md", rules_bytes),
+            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+        ]
+        next_steps = [
+            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your OpenCode `opencode.json` -> `mcp`.",
+            f"Optionally include `{install_dir / 'eos-opencode.snippet.md'}` or pass `--repo <path>` to wire `opencode.md` non-destructively.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "cline":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-cline.snippet.md", rules_bytes),
+            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+        ]
+        next_steps = [
+            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your Cline `cline_mcp_settings.json` -> `mcpServers`.",
+            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `.clinerules` without touching existing rules.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "roo":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", mcp_bytes),
+            (install_dir / "rules" / "eos.md", _build_marker_rule_bytes(rules_bytes)),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+        ]
+        next_steps = [
+            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your Roo Code `.roo/mcp.json` / `mcp_settings.json` -> `mcpServers`.",
+            f"Roo Code dedicated rule written to `{install_dir / 'rules' / 'eos.md'}` (pass `--repo <path>` to write `.roo/rules/eos.md`).",
+        ]
+        return install_dir, planned, next_steps
+
     raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
+
+
+def apply_repo_rule_for_target(
+    target: str,
+    repo_root: Path | str,
+    *,
+    dry_run: bool = False,
+    bundle_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Safely wire repo-local EOS pointer rules for ``target`` without clobbering existing user prose."""
+    if target not in VALID_TARGETS:
+        raise ValueError(f"Unsupported target {target!r}; expected one of {', '.join(VALID_TARGETS)}")
+    spec = eos_clients.CLIENT_SPECS_BY_ID[target]
+    raw_repo = Path(repo_root).expanduser()
+    if raw_repo.is_symlink():
+        raise ValueError(f"Refusing symlinked repository root: {raw_repo}")
+    resolved_repo = raw_repo.resolve()
+    src_bundle = (bundle_dir or BUNDLE_DIR).expanduser().resolve()
+    rules_bytes = _read_bundle_text(src_bundle, "rules/AGENTS.md")
+    rules_text = rules_bytes.decode("utf-8").strip("\n")
+
+    rule_rel = spec.repo_rule_path
+    cur = resolved_repo
+    for part in Path(rule_rel).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"Refusing symlinked rule path: {cur}")
+    dest = resolved_repo / rule_rel
+    if not dest.resolve().is_relative_to(resolved_repo):
+        raise ValueError(f"Rule path escapes repository root: {dest}")
+
+    if spec.rule_mode == "dedicated" and target == "cursor":
+        existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
+        if existing:
+            new_text = eos_clients.apply_marker_rule(existing, rules_text)
+        else:
+            new_text = _build_cursor_mdc(_build_marker_rule_bytes(rules_bytes)).decode("utf-8")
+    else:
+        existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
+        new_text = eos_clients.apply_marker_rule(existing, rules_text)
+
+    if not dry_run:
+        _atomic_write_bytes(dest, new_text.encode("utf-8"), mode=0o644)
+    return {
+        "ok": True,
+        "target": target,
+        "rule_file": str(dest),
+        "rel_path": rule_rel,
+        "dry_run": bool(dry_run),
+    }
 
 
 def _target_file_mode(target: str, bundle_dir: Path, install_dir: Path, dest: Path) -> int:
@@ -410,8 +530,11 @@ def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any
             }
         )
 
-    for target, rel_dir in (("claude", ".claude"), ("cursor", ".cursor"), ("codex", ".codex")):
-        prefix = eff_home / rel_dir
+    for spec in eos_clients.CLIENT_DETECTION_SPECS:
+        target = spec.plugin_target
+        if not target or target == "antigravity" or not spec.plugin_prefix_rel:
+            continue
+        prefix = eff_home.joinpath(*Path(spec.plugin_prefix_rel).parts)
         stamp_path = prefix / ".eos-plugin.json"
         has_stamp, ver = _read_json_version(stamp_path)
         if has_stamp:
@@ -501,13 +624,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "--target",
         required=True,
         choices=CLI_TARGETS,
-        help="IDE or agent client target (antigravity, claude, cursor, codex, or 'all' with --upgrade)",
+        help="IDE or agent client target (antigravity, claude, cursor, codex, opencode, cline, roo, or 'all' with --upgrade)",
     )
     ap.add_argument(
         "--prefix",
         type=Path,
         default=None,
-        help="override target user config directory (defaults to ~/.gemini/config, ~/.claude, ~/.cursor, or ~/.codex)",
+        help="override target user config directory (defaults to ~/.gemini/config, ~/.claude, ~/.cursor, ~/.codex, ~/.config/opencode, ~/.cline, or ~/.roo)",
+    )
+    ap.add_argument(
+        "--repo",
+        type=Path,
+        default=None,
+        help="optional repository root to also wire reversible repo-local EOS rule markers (e.g. .clinerules, .roo/rules/eos.md, opencode.md)",
     )
     ap.add_argument(
         "--eos-home",
@@ -573,6 +702,23 @@ def main(argv: list[str] | None = None) -> int:
         upgrade=args.upgrade,
         eos_home=args.eos_home,
     )
+    if args.repo is not None and result.get("ok"):
+        try:
+            repo_rule_res = apply_repo_rule_for_target(args.target, args.repo, dry_run=args.dry_run)
+            result["repo_rule"] = repo_rule_res
+            result.setdefault("files", []).append(repo_rule_res["rule_file"])
+        except (OSError, ValueError) as exc:
+            result = {
+                "ok": False,
+                "status": "error",
+                "target": args.target,
+                "error": str(exc),
+                "message": f"Failed to wire repo rule for {args.target}: {exc}",
+                "files": result.get("files", []),
+                "install_dir": result.get("install_dir", ""),
+                "global_cli_hint": result.get("global_cli_hint", ""),
+                "next_steps": [],
+            }
     if args.as_json:
         print(json.dumps(result, indent=2))
     else:
