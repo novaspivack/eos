@@ -2756,7 +2756,9 @@
           by: getLocalHandle(),
         });
         if (ok) {
-          showToast(t("inspector.unblock_success", { card: it.id }), "ok");
+          if (!(ok && (ok.message || (ok.result && ok.result.message)))) {
+            showToast(t("inspector.unblock_success", { card: it.id }), "ok");
+          }
           openItemInspector(it.uid);
         } else {
           confirmBtn.disabled = false;
@@ -3391,7 +3393,7 @@
             }
             await _applyControlResponse(data, it.epic_id);
             state.activeInspectorForm = null;
-            if (!(data && data.message)) {
+            if (!(data && (data.message || (data.result && data.result.message)))) {
               showToast(t("privacy.move_success", { card: it.id, stream: targetStreamId }), "ok");
             }
             const newUid = (data && data.result && data.result.uid) || "";

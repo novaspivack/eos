@@ -40,6 +40,7 @@ import eos_board
 import eos_chat_store
 import eos_config
 import eos_control
+import eos_privacy
 try:
     import eos_blueprints
 except ImportError:  # pragma: no cover
@@ -116,6 +117,38 @@ def _is_forbidden_doc_path(rel_parts: tuple[str, ...], *, allow_private_stream_m
         ):
             return True
     return False
+
+
+def _is_private_visibility_card_file(path: Path) -> bool:
+    """Return True if a Markdown file's YAML front matter declares ``visibility: private``."""
+    if path.suffix.lower() != ".md" or not path.is_file():
+        return False
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            head = fh.read(65536)
+    except OSError:
+        return False
+    if not head.startswith("---"):
+        return False
+    lines = head.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    fm_lines: list[str] = []
+    closed = False
+    for ln in lines[1:]:
+        if ln.strip() in ("---", "..."):
+            closed = True
+            break
+        fm_lines.append(ln)
+    if not closed:
+        return False
+    try:
+        parsed = eos_config.yaml_safe_load("\n".join(fm_lines)) or {}
+    except Exception:  # noqa: BLE001
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    return str(parsed.get("visibility") or "").strip().lower() == "private"
 
 
 def _extract_host_port(host_header: str) -> int | None:
@@ -809,9 +842,11 @@ def export_public_progress(
         sid = str(item.get("stream_id") or "").strip()
         cat = str(item.get("category") or "").strip().lower()
         stage = str(item.get("stage") or "").strip()
+        raw_vis = str(item.get("visibility") or "").strip().lower()
+        is_item_private = bool(item.get("private")) or raw_vis == "private"
         item_vis = (
             "private"
-            if (item.get("private") or ep_id in excluded_epic_ids or sid in excluded_stream_ids)
+            if (is_item_private or ep_id in excluded_epic_ids or sid in excluded_stream_ids)
             else ("ops" if (cat == "ops" or stage.upper() == "CRM") else "public")
         )
         item_mod_t = "ops" if (cat == "ops" or stage.upper() == "CRM") else "core"
@@ -2614,6 +2649,16 @@ def create_live_server(
                 },
             )
             return None
+        except eos_privacy.PrivacyPolicyError as exc:
+            handler._send_json(
+                400,
+                {
+                    "error": exc.decision,
+                    "message": str(exc),
+                    "details": exc.details,
+                },
+            )
+            return None
         except epic_mod.EosError as exc:
             handler._send_json(400, {"error": "eos_error", "message": str(exc)})
             return None
@@ -2955,6 +3000,7 @@ def create_live_server(
                         force=force,
                         full_mode=full_mode,
                         head_only=head_only,
+                        repo_scoped=True,
                     )
                     return
                 if rest.endswith("/index.html"):
@@ -2994,11 +3040,21 @@ def create_live_server(
                     self._send_json(404, {"error": "not_found"}, head_only=head_only)
                     return
                 route_path = "/api/" + subpath
+                repo_scoped = True
             else:
                 ctx = primary_ctx
                 route_path = parsed.path
+                repo_scoped = False
 
-            self._dispatch_repo_get(ctx, route_path, qs, force=force, full_mode=full_mode, head_only=head_only)
+            self._dispatch_repo_get(
+                ctx,
+                route_path,
+                qs,
+                force=force,
+                full_mode=full_mode,
+                head_only=head_only,
+                repo_scoped=repo_scoped,
+            )
 
         def _dispatch_repo_get(
             self,
@@ -3009,6 +3065,7 @@ def create_live_server(
             force: bool,
             full_mode: bool,
             head_only: bool,
+            repo_scoped: bool = False,
         ) -> None:
             if route_path.startswith("/api/i18n/"):
                 suffix = route_path[len("/api/i18n/"):]
@@ -3207,6 +3264,13 @@ def create_live_server(
                                     return
                     except Exception:
                         pass
+                    if _is_private_visibility_card_file(resolved_doc):
+                        self._send_json(
+                            403,
+                            {"error": "forbidden_path", "message": "Access to private card document refused."},
+                            head_only=head_only,
+                        )
+                        return
                 if not resolved_doc.is_file():
                     self._send_json(404, {"error": "doc_not_found", "message": "Document file not found."}, head_only=head_only)
                     return
@@ -3405,7 +3469,7 @@ def create_live_server(
             if route_path == "/api/card/dirty-diff":
                 req_repo = (qs.get("repo") or [""])[0].strip()
                 target_ctx = ctx
-                if req_repo:
+                if req_repo and not repo_scoped:
                     found_ctx = repo_registry.get(req_repo)
                     if found_ctx is None:
                         self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
@@ -3432,7 +3496,7 @@ def create_live_server(
                             repo_root=target_ctx.repo_root,
                         )
                         all_priv_streams = list(scfg.get("streams") or []) + list(
-                            eos_control.eos_privacy.list_private_streams(target_ctx.repo_root)
+                            eos_privacy.list_private_streams(target_ctx.repo_root)
                         )
                         for st_entry in all_priv_streams:
                             if not isinstance(st_entry, dict) or not st_entry.get("private"):
@@ -3440,6 +3504,8 @@ def create_live_server(
                             cand_paths: list[str] = []
                             if st_entry.get("path"):
                                 cand_paths.append(str(st_entry["path"]))
+                            if isinstance(st_entry.get("paths"), list):
+                                cand_paths.extend(str(x) for x in st_entry["paths"] if str(x or "").strip())
                             if st_entry.get("epic_dir"):
                                 cand_paths.append(str(st_entry["epic_dir"]))
                             for raw_sp in cand_paths:
@@ -3460,6 +3526,15 @@ def create_live_server(
                                         head_only=head_only,
                                     )
                                     return
+                        if "/" not in card_id and "\\" not in card_id and ".." not in card_id:
+                            card_file = (ep_obj.work / f"{card_id}.md").resolve()
+                            if card_file.is_relative_to(ep_obj.work.resolve()) and _is_private_visibility_card_file(card_file):
+                                self._send_json(
+                                    403,
+                                    {"error": "forbidden_path", "message": "Access to private card diff refused."},
+                                    head_only=head_only,
+                                )
+                                return
                     except eos_control.ControlError:
                         pass
                 snap = target_ctx.get_snapshot(force=False, lite=True)
@@ -3479,7 +3554,7 @@ def create_live_server(
             if route_path == "/api/privacy/streams":
                 req_repo = (qs.get("repo") or [""])[0].strip()
                 target_ctx = ctx
-                if req_repo:
+                if req_repo and not repo_scoped:
                     found_ctx = repo_registry.get(req_repo)
                     if found_ctx is None:
                         self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
@@ -4465,11 +4540,20 @@ def create_live_server(
                     return
                 if not self._check_csrf(ctx):
                     return
+                if ctx.exclude_private:
+                    self._send_json(
+                        403,
+                        {
+                            "error": "forbidden_path",
+                            "message": "Moving cards to private streams is disabled when exclude_private is active.",
+                        },
+                    )
+                    return
                 body = self._read_json_body()
                 if body is None:
                     return
                 _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "author"))
-                if body.get("confirm") is False:
+                if body.get("confirm") is not True:
                     self._send_json(
                         400,
                         {
@@ -4519,7 +4603,7 @@ def create_live_server(
                     "card_id": str(body.get("card_id") or "").strip(),
                     "by_handle": actor_handle,
                 }
-                for key in ("title", "scope", "priority", "stage", "tags", "depends_on", "owns_paths", "hold", "hold_reason"):
+                for key in ("title", "scope", "priority", "stage", "tags", "depends_on", "owns_paths", "hold", "hold_reason", "visibility"):
                     if key in body:
                         edit_kwargs[key] = body[key]
                 _invoke_control_endpoint(

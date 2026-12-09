@@ -16,6 +16,7 @@ Google Gemini, or any OpenAI-compatible server configured in EOS Dashboard Setti
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import hashlib
 import inspect
@@ -1157,6 +1158,33 @@ def _normalize_str_tokens(raw: Any, *, split_re: str = r"[,;\n]+") -> list[str]:
     return out
 
 
+def _privacy_policy_control_error(exc: eos_privacy.PrivacyPolicyError) -> ControlError:
+    return ControlError(
+        str(exc),
+        status=400,
+        code=exc.decision,
+        extra={"decision": exc.decision, **exc.details},
+    )
+
+
+def _is_private_epic_dir(repo_root: Path, ep_dir: Path) -> bool:
+    resolved_ep = ep_dir.resolve()
+    try:
+        policy = eos_privacy.load_privacy_policy(repo_root)
+        if eos_privacy._is_under_private_storage(resolved_ep, repo_root, policy):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for ps in eos_privacy.list_private_streams(repo_root):
+            ep_rel = str(ps.get("epic_dir") or "").strip()
+            if ep_rel and (repo_root / ep_rel).resolve() == resolved_ep:
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def edit_card(
     repo_root: Path | str,
     epic_id: str,
@@ -1171,6 +1199,7 @@ def edit_card(
     owns_paths: list[str] | str | None = None,
     hold: bool | None = None,
     hold_reason: str | None = None,
+    visibility: str | None = None,
     by_handle: str | None = None,
     epic_mod: Any | None = None,
     snapshot: dict[str, Any] | None = None,
@@ -1258,6 +1287,18 @@ def edit_card(
         updates["hold_reason"] = str(hold_reason).strip() or None
         changed_fields.append("hold_reason")
 
+    if visibility is not None:
+        norm_vis = str(visibility).strip().lower()
+        valid_vis = getattr(em, "VALID_VISIBILITIES", eos_privacy.VALID_VISIBILITIES)
+        if norm_vis not in valid_vis:
+            raise ControlError(
+                f"Invalid visibility {visibility!r} (allowed: {', '.join(valid_vis)})",
+                status=400,
+                code="invalid_visibility",
+            )
+        updates["visibility"] = norm_vis
+        changed_fields.append("visibility")
+
     if not changed_fields:
         raise ControlError("Provide at least one field to edit", status=400, code="empty_edit")
 
@@ -1265,6 +1306,31 @@ def edit_card(
     history_note = f"updated {fields_desc} [edited by {actor}]"
 
     with em.epic_lock(ep):
+        cur_cards, _ = em.load_cards(ep)
+        cur_card = cur_cards.get(clean_cid)
+        if cur_card is None:
+            raise ControlError(f"Card {clean_cid!r} not found in {ep.name}", status=404, code="card_not_found")
+        eff_visibility = updates["visibility"] if "visibility" in updates else cur_card.opt("visibility")
+        eff_tags = updates["tags"] if "tags" in updates else cur_card.lst("tags")
+        try:
+            priv_res = eos_privacy.enforce_card_write_privacy(
+                root,
+                epic_root=ep.root,
+                card_id=clean_cid,
+                visibility=eff_visibility,
+                stream_id=cur_card.opt("stream"),
+                tags=eff_tags,
+            )
+        except eos_privacy.PrivacyPolicyError as exc:
+            raise _privacy_policy_control_error(exc) from exc
+        if priv_res.get("decision") == "redirect_to_private_stream":
+            raise ControlError(
+                f"Cannot apply private tags or visibility to tracked card {ep.name}/{clean_cid} via edit; "
+                f"move it to a private stream instead.",
+                status=400,
+                code="block_private_in_tracked_path",
+                extra={"decision": "redirect_to_private_stream", "card_id": clean_cid},
+            )
         path = _mutate_unclaimed_card_front_matter_unlocked(
             ep,
             clean_cid,
@@ -1369,6 +1435,7 @@ def add_follow_on(
     acceptance: str | None = None,
     key_facts: str | None = None,
     extra_meta: dict[str, Any] | None = None,
+    visibility: str | None = None,
     epic_mod: Any | None = None,
     snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1383,6 +1450,7 @@ def add_follow_on(
     clean_scope = str(scope or f"Follow-on task queued after `{after_id}`.").strip()
     clean_tags = [str(t).strip() for t in (tags or ["follow-on"]) if str(t).strip()]
     requested_id = str(card_id or "").strip()
+    raw_vis = visibility if visibility is not None else (extra_meta.get("visibility") if isinstance(extra_meta, dict) else None)
 
     with em.epic_lock(ep):
         cards, _ = em.load_cards(ep)
@@ -1393,8 +1461,36 @@ def add_follow_on(
         eff_stage = str(stage or parent_card.stage or "S1").strip().upper()
         if eff_stage not in eff_stages:
             eff_stage = parent_card.stage if parent_card.stage in eff_stages else "S1"
-        new_id = requested_id or _next_card_id_unlocked(ep, eff_stage, em, cards=cards, repo_root=root)
+        parent_stream = parent_card.opt("stream")
+        parent_lane = parent_card.opt("lane")
+        parent_gate = parent_card.opt("gate")
+
+    try:
+        pre_priv = eos_privacy.enforce_card_write_privacy(
+            root,
+            epic_root=ep.root,
+            card_id=requested_id or f"{eff_stage}-999999",
+            visibility=raw_vis,
+            stream_id=parent_stream,
+            tags=clean_tags,
+        )
+    except eos_privacy.PrivacyPolicyError as exc:
+        raise _privacy_policy_control_error(exc) from exc
+
+    target_ep = ep
+    if pre_priv.get("decision") == "redirect_to_private_stream" and pre_priv.get("target_epic_dir"):
+        redir_dir = Path(pre_priv["target_epic_dir"]).resolve()
+        if redir_dir != ep.root.resolve():
+            target_ep = em.load_epic(redir_dir)
+
+    redirected = target_ep.root.resolve() != ep.root.resolve()
+    inbox_entry: dict[str, Any] | None = None
+
+    with em.epic_lock(target_ep):
+        target_cards, _ = em.load_cards(target_ep)
+        new_id = requested_id or _next_card_id_unlocked(target_ep, eff_stage, em, cards=target_cards, repo_root=root)
         new_card_sig = inspect.signature(em.new_card).parameters
+        dep_ref = f"{ep.name}/{after_id}" if redirected else after_id
         new_card_kwargs: dict[str, Any] = {
             "status": "todo",
             "tags": clean_tags,
@@ -1409,51 +1505,81 @@ def add_follow_on(
             new_card_kwargs["key_facts"] = str(key_facts).strip()
         if "extra_meta" in new_card_sig and isinstance(extra_meta, dict) and extra_meta:
             new_card_kwargs["extra_meta"] = dict(extra_meta)
-        path = em.new_card(
-            ep,
-            new_id,
-            clean_title,
-            eff_stage,
-            parent_card.opt("stream"),
-            parent_card.opt("lane"),
-            parent_card.opt("gate"),
-            None,
-            [after_id],
-            [],
-            [],
-            [],
-            clean_scope,
-            **new_card_kwargs,
+        if "visibility" in new_card_sig and raw_vis is not None and str(raw_vis).strip():
+            new_card_kwargs["visibility"] = str(raw_vis).strip()
+        if "_locked" in new_card_sig:
+            new_card_kwargs["_locked"] = True
+        try:
+            path = em.new_card(
+                target_ep,
+                new_id,
+                clean_title,
+                eff_stage,
+                parent_stream,
+                parent_lane,
+                parent_gate,
+                None,
+                [dep_ref],
+                [],
+                [],
+                [],
+                clean_scope,
+                **new_card_kwargs,
+            )
+        except eos_privacy.PrivacyPolicyError as exc:
+            raise _privacy_policy_control_error(exc) from exc
+
+        created_epic_dir = path.parent.parent.parent.resolve()
+        if created_epic_dir != target_ep.root.resolve():
+            target_ep = em.load_epic(created_epic_dir)
+            redirected = target_ep.root.resolve() != ep.root.resolve()
+        is_private_target = (
+            redirected
+            or str(raw_vis or "").strip().lower() == "private"
+            or _is_private_epic_dir(root, target_ep.root)
         )
-        inbox_entry = _upsert_owner_inbox_unlocked(
-            ep,
-            message=f"Queued follow-on card {new_id} ({clean_title}) depending on {after_id}.",
-            kind="follow_on",
+        if not redirected and not is_private_target:
+            inbox_entry = _upsert_owner_inbox_unlocked(
+                target_ep,
+                message=f"Queued follow-on card {new_id} ({clean_title}) depending on {after_id}.",
+                kind="follow_on",
+                card_id=new_id,
+                coalesce_seconds=0.0,
+                epic_mod=em,
+            )
+        cards_after, _ = em.load_cards(target_ep)
+
+    if not redirected and not is_private_target:
+        new_rev, _ = _emit_queue_board_signal_unlocked(
+            root,
+            target_ep,
+            cards_after,
+            summary=f"Follow-on card {target_ep.name}/{new_id} queued after {after_id}: {clean_title}",
             card_id=new_id,
-            coalesce_seconds=0.0,
             epic_mod=em,
         )
-        cards_after, _ = em.load_cards(ep)
+    else:
+        new_rev = compute_queue_rev_unlocked(target_ep, cards_after, root, epic_mod=em)
 
-    new_rev, _ = _emit_queue_board_signal_unlocked(
-        root,
-        ep,
-        cards_after,
-        summary=f"Follow-on card {ep.name}/{new_id} queued after {after_id}: {clean_title}",
-        card_id=new_id,
-        epic_mod=em,
-    )
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "action": "add_follow_on",
-        "epic_id": ep.name,
+        "epic_id": target_ep.name,
         "card_id": new_id,
         "after_card_id": after_id,
         "inbox_entry": inbox_entry,
         "queue_rev": new_rev,
         "path": str(path),
-        "message": f"Created follow-on card {ep.name}/{new_id} (depends_on: [{after_id}]) and notified Owner Inbox.",
+        "message": (
+            f"Created follow-on card {target_ep.name}/{new_id} (depends_on: [{dep_ref}])."
+            if (redirected or is_private_target)
+            else f"Created follow-on card {target_ep.name}/{new_id} (depends_on: [{after_id}]) and notified Owner Inbox."
+        ),
     }
+    if redirected:
+        out["redirected_from"] = ep.name
+        out["redirected_to_private"] = True
+    return out
 
 
 def _collect_transitive_deps(cards: dict[str, Any], seed_deps: list[str]) -> set[str]:
@@ -1497,6 +1623,7 @@ def quick_capture_card(
     acceptance: str | None = None,
     key_facts: str | None = None,
     extra_meta: dict[str, Any] | None = None,
+    visibility: str | None = None,
     epic_mod: Any | None = None,
     snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1507,7 +1634,8 @@ def quick_capture_card(
         raise ControlError("title is required", status=400, code="missing_title")
 
     root = Path(repo_root).expanduser().resolve()
-    ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    orig_ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
+    ep = orig_ep
     ep_upper = ep.name.upper()
     default_stage = (
         "IDE" if "_IDE" in ep_upper else
@@ -1569,11 +1697,31 @@ def quick_capture_card(
     deps_list = [str(d).strip() for d in (depends_on or []) if str(d).strip()]
     rel_list = [str(r).strip() for r in (related or []) if str(r).strip()]
     requested_id = str(card_id or "").strip()
+    raw_vis = visibility if visibility is not None else (extra_meta.get("visibility") if isinstance(extra_meta, dict) else None)
+
+    try:
+        pre_priv = eos_privacy.enforce_card_write_privacy(
+            root,
+            epic_root=ep.root,
+            card_id=requested_id or f"{eff_stage}-999999",
+            visibility=raw_vis,
+            tags=clean_tags,
+        )
+    except eos_privacy.PrivacyPolicyError as exc:
+        raise _privacy_policy_control_error(exc) from exc
+
+    if pre_priv.get("decision") == "redirect_to_private_stream" and pre_priv.get("target_epic_dir"):
+        redir_dir = Path(pre_priv["target_epic_dir"]).resolve()
+        if redir_dir != ep.root.resolve():
+            ep = em.load_epic(redir_dir)
 
     assigned_priority: int | None = priority
     rebalanced_ids: list[str] = []
     overlap_warnings: list[str] = []
     inbox_entry: dict[str, Any] | None = None
+    target_ep = ep
+    redirected = ep.root.resolve() != orig_ep.root.resolve()
+    is_private_target = False
 
     with em.epic_lock(ep):
         cards, _ = em.load_cards(ep)
@@ -1659,33 +1807,52 @@ def quick_capture_card(
             new_card_kwargs["key_facts"] = str(key_facts).strip()
         if "extra_meta" in new_card_sig and isinstance(extra_meta, dict) and extra_meta:
             new_card_kwargs["extra_meta"] = dict(extra_meta)
+        if "visibility" in new_card_sig and raw_vis is not None and str(raw_vis).strip():
+            new_card_kwargs["visibility"] = str(raw_vis).strip()
+        if "_locked" in new_card_sig:
+            new_card_kwargs["_locked"] = True
 
-        path = em.new_card(
-            ep,
-            new_id,
-            clean_title,
-            eff_stage,
-            None,
-            None,
-            None,
-            None,
-            deps_list,
-            [],
-            [],
-            [],
-            clean_scope,
-            **new_card_kwargs,
+        try:
+            path = em.new_card(
+                ep,
+                new_id,
+                clean_title,
+                eff_stage,
+                None,
+                None,
+                None,
+                None,
+                deps_list,
+                [],
+                [],
+                [],
+                clean_scope,
+                **new_card_kwargs,
+            )
+        except eos_privacy.PrivacyPolicyError as exc:
+            raise _privacy_policy_control_error(exc) from exc
+
+        created_epic_dir = path.parent.parent.parent.resolve()
+        if created_epic_dir != ep.root.resolve():
+            target_ep = em.load_epic(created_epic_dir)
+        else:
+            target_ep = ep
+        redirected = target_ep.root.resolve() != orig_ep.root.resolve()
+        is_private_target = (
+            redirected
+            or str(raw_vis or "").strip().lower() == "private"
+            or _is_private_epic_dir(root, target_ep.root)
         )
         if "priority" not in new_card_sig and assigned_priority is not None:
             _mutate_unclaimed_card_front_matter_unlocked(
-                ep,
+                target_ep,
                 new_id,
                 {"priority": assigned_priority},
                 "",
                 epic_mod=em,
             )
 
-        if eff_stage not in em.LEDGER_STAGES:
+        if eff_stage not in em.LEDGER_STAGES and not redirected and not is_private_target:
             sev_prefix = (
                 f"[BUG {raw_sev}] "
                 if (raw_kind == "bug" or eff_stage == "BUG") and raw_sev
@@ -1693,31 +1860,31 @@ def quick_capture_card(
             )
             pos_note = f" [{eff_pos}, priority={assigned_priority}]" if assigned_priority is not None else ""
             inbox_entry = _upsert_owner_inbox_unlocked(
-                ep,
+                target_ep,
                 message=f"Added {sev_prefix}{new_id} ({clean_title}){pos_note} from EOS Dashboard.",
                 kind="new_card",
                 card_id=new_id,
                 coalesce_seconds=0.0,
                 epic_mod=em,
             )
-        cards_after, _ = em.load_cards(ep)
+        cards_after, _ = em.load_cards(target_ep)
 
-    if eff_stage not in em.LEDGER_STAGES and eff_status == "todo":
+    if eff_stage not in em.LEDGER_STAGES and eff_status == "todo" and not redirected and not is_private_target:
         new_rev, _ = _emit_queue_board_signal_unlocked(
             root,
-            ep,
+            target_ep,
             cards_after,
-            summary=f"New todo card {ep.name}/{new_id} ({eff_pos}): {clean_title}",
+            summary=f"New todo card {target_ep.name}/{new_id} ({eff_pos}): {clean_title}",
             card_id=new_id,
             epic_mod=em,
         )
     else:
-        new_rev = compute_queue_rev_unlocked(ep, cards_after, root, epic_mod=em)
+        new_rev = compute_queue_rev_unlocked(target_ep, cards_after, root, epic_mod=em)
 
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "action": "quick_capture_card",
-        "epic_id": ep.name,
+        "epic_id": target_ep.name,
         "card_id": new_id,
         "priority": assigned_priority,
         "insert_position": eff_pos,
@@ -1726,8 +1893,12 @@ def quick_capture_card(
         "inbox_entry": inbox_entry,
         "queue_rev": new_rev,
         "path": str(path),
-        "message": f"Created {ep.name}/{new_id}: {clean_title}.",
+        "message": f"Created {target_ep.name}/{new_id}: {clean_title}.",
     }
+    if redirected:
+        out["redirected_from"] = orig_ep.name
+        out["redirected_to_private"] = True
+    return out
 
 
 def _escape_md_table_cell(text: str) -> str:
@@ -1857,7 +2028,24 @@ def move_card_to_private(
     ep = _resolve_epic_including_private(root, epic_id, em, snapshot=snapshot)
     actor = _resolve_local_actor_handle(root, by_handle)
 
-    with em.epic_lock(ep):
+    dest_ep: Any | None = None
+    for ps in eos_privacy.list_private_streams(root):
+        if str(ps.get("id") or "").strip().lower() == clean_target.lower() and ps.get("epic_dir"):
+            dest_ep_dir = (root / str(ps["epic_dir"])).resolve()
+            if (dest_ep_dir / "_eos").is_dir() and dest_ep_dir != ep.root.resolve():
+                try:
+                    dest_ep = em.load_epic(dest_ep_dir)
+                except Exception:  # noqa: BLE001
+                    dest_ep = None
+            break
+
+    lock_targets = sorted(
+        [ep, dest_ep] if dest_ep is not None else [ep],
+        key=lambda e: str(e.root.resolve()),
+    )
+    with contextlib.ExitStack() as lock_stack:
+        for lock_ep in lock_targets:
+            lock_stack.enter_context(em.epic_lock(lock_ep))
         cards, _ = em.load_cards(ep)
         card = cards.get(clean_cid)
         if card is None:
@@ -1879,12 +2067,10 @@ def move_card_to_private(
                 target_stream_id=clean_target,
             )
         except eos_privacy.PrivacyPolicyError as exc:
-            raise ControlError(
-                str(exc),
-                status=400,
-                code=exc.decision,
-                extra={"decision": exc.decision, **exc.details},
-            ) from exc
+            raise _privacy_policy_control_error(exc) from exc
+        em.render_epic(ep)
+        if dest_ep is not None:
+            em.render_epic(dest_ep)
 
     try:
         import streams as _streams_mod  # noqa: PLC0415
@@ -2087,6 +2273,7 @@ def execute_action(
                 acceptance=str(payload.get("acceptance") or "").strip() or None,
                 key_facts=str(payload.get("key_facts") or "").strip() or None,
                 extra_meta=payload.get("extra_meta") if isinstance(payload.get("extra_meta"), dict) else None,
+                visibility=str(payload.get("visibility") or "").strip() or None,
                 epic_mod=epic_mod,
                 snapshot=snapshot,
             )
@@ -2141,6 +2328,7 @@ def execute_action(
                 acceptance=str(payload.get("acceptance") or "").strip() or None,
                 key_facts=str(payload.get("key_facts") or "").strip() or None,
                 extra_meta=payload.get("extra_meta") if isinstance(payload.get("extra_meta"), dict) else None,
+                visibility=str(payload.get("visibility") or "").strip() or None,
                 entity_type=str(payload.get("entity_type") or "").strip() or None,
                 contact=str(payload.get("contact") or "").strip() or None,
                 org=str(payload.get("org") or "").strip() or None,
@@ -2291,6 +2479,8 @@ def execute_action(
             code="card_claimed_by_agent",
             extra={"card_id": exc.card_id, "claimed_by": exc.agent},
         ) from exc
+    except eos_privacy.PrivacyPolicyError as exc:
+        raise _privacy_policy_control_error(exc) from exc
     except epic_mod.EosError as exc:
         raise ControlError(str(exc), status=400, code="eos_error") from exc
 

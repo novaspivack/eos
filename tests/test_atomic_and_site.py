@@ -42,7 +42,8 @@ def _make_synthetic_repo(tmp_path: Path) -> tuple[Path, Path]:
     """Build a multi-stream synthetic EOS repository (epics, specs, ideas, private CRM, watchlist, notes, KG)."""
     repo = tmp_path / "demo_repo"
     repo.mkdir()
-    (repo / ".git").mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    (repo / ".gitignore").write_text("private/\n.eos-local/\n", encoding="utf-8")
 
     eos_dir = repo / "eos"
     eos_dir.mkdir()

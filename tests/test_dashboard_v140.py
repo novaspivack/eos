@@ -33,6 +33,7 @@ import eos_config  # noqa: E402
 import eos_control  # noqa: E402
 import eos_diff  # noqa: E402
 import eos_doctor  # noqa: E402
+import eos_privacy  # noqa: E402
 import eos_site  # noqa: E402
 import epic as epic_mod  # noqa: E402
 import install as install_mod  # noqa: E402
@@ -874,3 +875,398 @@ run().catch((e) => { console.error(e); process.exit(1); });
     proc = subprocess.run([node_bin, "-"], input=node_script, cwd=str(ROOT), capture_output=True, text=True)
     assert proc.returncode == 0, f"Node failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "NODE_S2_01_SAFE_DOM_AND_RTL_OK" in proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# 6. Cross-Seam Privacy, Control-Plane, Multi-Repo Isolation & Re-render Tests
+# ---------------------------------------------------------------------------
+
+
+def test_card_visibility_private_excluded_across_snapshot_site_public_doc_and_dirty_diff(
+    tmp_path: Path,
+) -> None:
+    repo, ep = _setup_repo(tmp_path, "vis_priv_repo")
+    # Create a card directly on disk inside a tracked epic with visibility: private
+    # (simulating legacy/imported card or manual YAML edit) and a multi-path private stream.
+    priv_title = "TOP_SECRET_TRACKED_CARD_TITLE_XYZ"
+    priv_card_path = ep.work / "S1-99.md"
+    priv_card_path.write_text(
+        "---\n"
+        "id: S1-99\n"
+        f"title: {priv_title}\n"
+        "stage: S1\n"
+        "status: blocked\n"
+        "visibility: private\n"
+        "owner: owner\n"
+        "depends_on: []\n"
+        "decisions: []\n"
+        "spec: []\n"
+        "evidence: []\n"
+        "created: 2026-12-08\n"
+        "updated: 2026-12-08\n"
+        "---\n\n"
+        "## Scope\n\nSecret scope text.\n",
+        encoding="utf-8",
+    )
+
+    # Also configure a multi-path (`paths:`) private stream
+    mp_dir = repo / ".eos-local" / "streams" / "mp-priv" / "EPIC_091_MPS"
+    epic_mod.init_epic(mp_dir, "EPIC_091_MPS", "Multi-path Private", light=False, scope="Multi-path secret")
+    mp_ep = epic_mod.load_epic(mp_dir)
+    epic_mod.new_card(
+        mp_ep,
+        "S1-01",
+        "MULTI_PATH_PRIV_CARD_TITLE",
+        "S1",
+        None,
+        None,
+        None,
+        None,
+        [],
+        [],
+        [],
+        [],
+        "Multi-path private scope.",
+        status="blocked",
+    )
+    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg.parent.mkdir(parents=True, exist_ok=True)
+    local_cfg.write_text(
+        "streams:\n"
+        "  - id: mp-priv\n"
+        "    title: Multi-path Private\n"
+        "    kind: epics_dir\n"
+        "    category: crm\n"
+        "    paths:\n"
+        "      - .eos-local/streams/other-empty\n"
+        "      - .eos-local/streams/mp-priv\n"
+        "    private: true\n",
+        encoding="utf-8",
+    )
+
+    # 1. Snapshot with exclude_private=False exposes visibility & private=True
+    snap_full = streams.collect_repo_snapshot(repo, exclude_private=False, epic_mod=epic_mod)
+    s1_99_full = next((it for it in snap_full["items"] if it.get("uid") == "EPIC_001_TST/S1-99"), None)
+    assert s1_99_full is not None
+    assert s1_99_full["visibility"] == "private"
+    assert s1_99_full["private"] is True
+
+    # 2. Snapshot with exclude_private=True completely excludes S1-99 and EPIC_091_MPS
+    snap_pub = streams.collect_repo_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    assert all(it.get("id") != "S1-99" for it in snap_pub["items"])
+    assert all(n.get("id") != "S1-99" for n in snap_pub["progress_map"]["nodes"])
+    assert priv_title not in json.dumps(snap_pub)
+
+    # 3. Static build_site(exclude_private=True) and export_public_progress() exclude S1-99
+    site_out = tmp_path / "static_site"
+    eos_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
+    assert priv_title not in (site_out / "index.html").read_text(encoding="utf-8")
+    assert priv_title not in (site_out / "snapshot.json").read_text(encoding="utf-8")
+
+    pub_out = tmp_path / "public_export"
+    eos_site.export_public_progress(repo, pub_out, epic_mod=epic_mod)
+    pub_json = json.loads((pub_out / "public-status.json").read_text(encoding="utf-8"))
+    assert priv_title not in json.dumps(pub_json)
+    assert all(c.get("id") != "S1-99" for c in pub_json.get("cards", []))
+
+    # 4. GET /api/doc and GET /api/card/dirty-diff refuse under exclude_private=True
+    srv = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=False, epic_mod=epic_mod)
+    try:
+        st_doc, doc_body = _dispatch(srv, "GET", "/api/doc?path=specs/EPIC_001_TST/_eos/work/S1-99.md")
+        assert st_doc == 403 and doc_body["error"] == "forbidden_path"
+
+        st_dd_card, dd_card_body = _dispatch(srv, "GET", "/api/card/dirty-diff?epic=EPIC_001_TST&card=S1-99")
+        assert st_dd_card == 403 and dd_card_body["error"] == "forbidden_path"
+
+        st_dd_mp, dd_mp_body = _dispatch(srv, "GET", "/api/card/dirty-diff?epic=EPIC_091_MPS&card=S1-01")
+        assert st_dd_mp == 403 and dd_mp_body["error"] == "forbidden_path"
+    finally:
+        srv.server_close()
+
+
+def test_quick_add_follow_on_and_edit_privacy_enforcement_and_redirect(tmp_path: Path) -> None:
+    repo, ep = _setup_repo(tmp_path, "ctrl_priv_repo")
+    priv_ep_dir = _add_private_stream(repo, stream_id="crm-private", epic_id="EPIC_090_CRM")
+
+    # Configure privacy policy with force_private_tags and auto_redirect_enabled: false first
+    policy_path = repo / ".eos-local" / "privacy_policy.yaml"
+    policy_path.parent.mkdir(parents=True, exist_ok=True)
+    policy_path.write_text(
+        "auto_redirect_enabled: false\n"
+        "force_private_tags:\n"
+        "  - confidential\n",
+        encoding="utf-8",
+    )
+
+    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    try:
+        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+
+        # 1. POST /api/card/quick-add with visibility=private -> clean HTTP 400 JSON (never 500 or stripped)
+        st, qa_vis = _dispatch(
+            srv,
+            "POST",
+            "/api/card/quick-add",
+            body={"epic_id": ep.name, "title": "Secret Quick Card", "visibility": "private"},
+            headers=hdrs,
+        )
+        assert st == 400, qa_vis
+        assert qa_vis["error"] == "block_private_in_tracked_path"
+
+        # 2. POST /api/card/quick-add with force_private_tags -> clean HTTP 400 JSON (never 500)
+        st, qa_tag = _dispatch(
+            srv,
+            "POST",
+            "/api/card/quick-add",
+            body={"epic_id": ep.name, "title": "Tagged Secret", "tags": ["confidential"]},
+            headers=hdrs,
+        )
+        assert st == 400, qa_tag
+        assert qa_tag["error"] == "block_private_in_tracked_path"
+
+        # 3. POST /api/action (quick_capture_card & add_follow_on) -> clean HTTP 400 JSON
+        st, act_qc = _dispatch(
+            srv,
+            "POST",
+            "/api/action",
+            body={
+                "action": "quick_capture_card",
+                "payload": {"epic_id": ep.name, "title": "Action Secret", "visibility": "private"},
+            },
+            headers=hdrs,
+        )
+        assert st == 400, act_qc
+        assert act_qc["error"] == "block_private_in_tracked_path"
+
+        st, act_fo = _dispatch(
+            srv,
+            "POST",
+            "/api/action",
+            body={
+                "action": "add_follow_on",
+                "payload": {
+                    "epic_id": ep.name,
+                    "after_card_id": "S1-01",
+                    "title": "Follow-on Secret",
+                    "visibility": "private",
+                },
+            },
+            headers=hdrs,
+        )
+        assert st == 400, act_fo
+        assert act_fo["error"] == "block_private_in_tracked_path"
+
+        # 4. POST /api/card/edit refuses adding force_private_tags or visibility: private onto a tracked card
+        st, ed_tag = _dispatch(
+            srv,
+            "POST",
+            "/api/card/edit",
+            body={"epic_id": ep.name, "card_id": "S1-01", "tags": ["confidential"]},
+            headers=hdrs,
+        )
+        assert st == 400, ed_tag
+        assert ed_tag["error"] in ("block_private_in_tracked_path", "block_private_staged_or_tracked")
+
+        st, ed_vis = _dispatch(
+            srv,
+            "POST",
+            "/api/card/edit",
+            body={"epic_id": ep.name, "card_id": "S1-01", "visibility": "private"},
+            headers=hdrs,
+        )
+        assert st == 400, ed_vis
+        assert ed_vis["error"] in ("block_private_in_tracked_path", "block_private_staged_or_tracked")
+
+        # 5. Enable auto_redirect_enabled: true -> quick-add & add_follow_on redirect cleanly without leaking title
+        policy_path.write_text(
+            "auto_redirect_enabled: true\n"
+            "force_private_tags:\n"
+            "  - confidential\n",
+            encoding="utf-8",
+        )
+        # Edit must STILL refuse even with auto_redirect_enabled: true
+        st, ed_redir = _dispatch(
+            srv,
+            "POST",
+            "/api/card/edit",
+            body={"epic_id": ep.name, "card_id": "S1-01", "tags": ["confidential"]},
+            headers=hdrs,
+        )
+        assert st == 400 and ed_redir["error"] in ("block_private_in_tracked_path", "block_private_staged_or_tracked")
+
+        leak_title = "PRIVATE_REDIRECT_SECRET_TITLE_777"
+        st, qa_redir = _dispatch(
+            srv,
+            "POST",
+            "/api/card/quick-add",
+            body={"epic_id": ep.name, "title": leak_title, "visibility": "private"},
+            headers=hdrs,
+        )
+        assert st == 200, qa_redir
+        assert qa_redir["result"]["epic_id"] == "EPIC_090_CRM"
+        assert qa_redir["result"]["redirected_to_private"] is True
+        assert (priv_ep_dir / "_eos" / "work" / f"{qa_redir['result']['card_id']}.md").is_file()
+
+        fo_leak_title = "PRIVATE_FOLLOWON_SECRET_TITLE_888"
+        st, fo_redir = _dispatch(
+            srv,
+            "POST",
+            "/api/action",
+            body={
+                "action": "add_follow_on",
+                "payload": {
+                    "epic_id": ep.name,
+                    "after_card_id": "S1-01",
+                    "title": fo_leak_title,
+                    "tags": ["confidential"],
+                },
+            },
+            headers=hdrs,
+        )
+        assert st == 200, fo_redir
+        assert fo_redir["result"]["epic_id"] == "EPIC_090_CRM"
+        assert fo_redir["result"]["redirected_to_private"] is True
+
+        inbox_file = ep.eos / "OWNER_INBOX.md"
+        if inbox_file.is_file():
+            inbox_txt = inbox_file.read_text(encoding="utf-8")
+            assert leak_title not in inbox_txt
+            assert fo_leak_title not in inbox_txt
+        board_msgs = repo / ".eos-board" / "messages.jsonl"
+        if board_msgs.is_file():
+            board_txt = board_msgs.read_text(encoding="utf-8")
+            assert leak_title not in board_txt
+            assert fo_leak_title not in board_txt
+    finally:
+        srv.server_close()
+
+
+def test_move_to_private_confirm_gate_exclude_private_and_rerender_both_epics(
+    tmp_path: Path,
+) -> None:
+    repo, ep = _setup_repo(tmp_path, "move_rerender_repo")
+    priv_ep_dir = _add_private_stream(repo, stream_id="crm-private", epic_id="EPIC_090_CRM")
+    priv_ep = epic_mod.load_epic(priv_ep_dir)
+    epic_mod.set_status(ep, "S1-02", "blocked", "Blocked before moving private")
+    for target_ep in (ep, priv_ep):
+        st_p = target_ep.eos / "STATE.md"
+        st_txt = st_p.read_text(encoding="utf-8")
+        if epic_mod.STATE_AUTO_START not in st_txt:
+            st_p.write_text(
+                st_txt.rstrip() + f"\n\n{epic_mod.STATE_AUTO_START}\n{epic_mod.STATE_AUTO_END}\n",
+                encoding="utf-8",
+            )
+    epic_mod.render_epic(ep)
+    epic_mod.render_epic(priv_ep)
+    assert "Card To Move Private" in (ep.eos / "STATE.md").read_text(encoding="utf-8")
+    assert "Card To Move Private" in (ep.generated / "LEDGER.md").read_text(encoding="utf-8")
+    assert "Card To Move Private" in (ep.generated / "DAG.md").read_text(encoding="utf-8")
+
+    # 1. Under exclude_private=True, POST /api/card/move-to-private returns 403 forbidden_path
+    srv_pub = eos_site.create_live_server(repo, port=0, exclude_private=True, writable=True, epic_mod=epic_mod)
+    try:
+        hdrs_pub = {"X-EOS-CSRF": srv_pub.eos_csrf_token}
+        st, res = _dispatch(
+            srv_pub,
+            "POST",
+            "/api/card/move-to-private",
+            body={
+                "epic_id": ep.name,
+                "card_id": "S1-02",
+                "target_stream_id": "crm-private",
+                "confirm": True,
+            },
+            headers=hdrs_pub,
+        )
+        assert st == 403 and res["error"] == "forbidden_path"
+    finally:
+        srv_pub.server_close()
+
+    # 2. Strict confirm boolean gate & re-render of both epics
+    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    try:
+        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        for bad_confirm in (None, False, 0, "false", "true", 1):
+            body: dict[str, Any] = {
+                "epic_id": ep.name,
+                "card_id": "S1-02",
+                "target_stream_id": "crm-private",
+            }
+            if bad_confirm is not None:
+                body["confirm"] = bad_confirm
+            st, bad_res = _dispatch(srv, "POST", "/api/card/move-to-private", body=body, headers=hdrs)
+            assert st == 400 and bad_res["error"] == "confirmation_required", (bad_confirm, st, bad_res)
+
+        st, ok_res = _dispatch(
+            srv,
+            "POST",
+            "/api/card/move-to-private",
+            body={
+                "epic_id": ep.name,
+                "card_id": "S1-02",
+                "target_stream_id": "crm-private",
+                "confirm": True,
+            },
+            headers=hdrs,
+        )
+        assert st == 200, ok_res
+        assert ok_res["result"]["target_epic_id"] == "EPIC_090_CRM"
+
+        # Moved title must be scrubbed from tracked STATE.md, LEDGER.md, and DAG.md
+        for gen_path in (ep.eos / "STATE.md", ep.generated / "LEDGER.md", ep.generated / "DAG.md"):
+            assert "Card To Move Private" not in gen_path.read_text(encoding="utf-8")
+
+        # Destination epic generated views must reflect the moved card
+        assert "Card To Move Private" in (priv_ep.generated / "LEDGER.md").read_text(encoding="utf-8")
+
+        # validate --strict must pass cleanly on both source and destination epics
+        assert epic_mod.validate(ep, strict=True).errors == []
+        assert epic_mod.validate(priv_ep, strict=True).errors == []
+    finally:
+        srv.server_close()
+
+
+def test_multirepo_portfolio_path_scoped_dirty_diff_and_privacy_streams_isolation(
+    tmp_path: Path,
+) -> None:
+    repo_a, ep_a = _setup_repo(tmp_path, "repo_a")
+    repo_b, ep_b = _setup_repo(tmp_path, "repo_b")
+    _add_private_stream(repo_a, stream_id="priv-a", epic_id="EPIC_090_CRM")
+    _add_private_stream(
+        repo_b,
+        stream_id="priv-b-only",
+        epic_id="EPIC_092_CRM",
+        rel_epic_dir=".eos-local/streams/crm-private/EPIC_092_CRM",
+    )
+
+    # Dirty file in repo_b on S1-01
+    (repo_b / "src" / "app.py").write_text("GREETING = 'SECRET_FROM_REPO_B'\n", encoding="utf-8")
+    with epic_mod.epic_lock(ep_b):
+        epic_mod._set_status_unlocked(ep_b, "S1-01", "blocked", "Dirty in repo_b")
+
+    srv = eos_site.create_live_server(
+        repo_a,
+        port=0,
+        writable=False,
+        epic_mod=epic_mod,
+        repos=[repo_a, repo_b],
+    )
+    try:
+        # Path-scoped /api/repos/repo_a/privacy/streams?repo=repo_b stays strictly scoped to repo_a
+        st_ps, ps_body = _dispatch(srv, "GET", "/api/repos/repo_a/privacy/streams?repo=repo_b")
+        assert st_ps == 200, ps_body
+        ps_ids = {s["id"] for s in ps_body["private_streams"]}
+        assert "priv-a" in ps_ids
+        assert "priv-b-only" not in ps_ids
+
+        # Path-scoped /api/repos/repo_a/card/dirty-diff?repo=repo_b stays strictly scoped to repo_a
+        st_dd, dd_body = _dispatch(
+            srv,
+            "GET",
+            "/api/repos/repo_a/card/dirty-diff?repo=repo_b&epic=EPIC_001_TST&card=S1-01",
+        )
+        assert st_dd == 200, dd_body
+        assert "SECRET_FROM_REPO_B" not in json.dumps(dd_body)
+        assert dd_body["total_files"] == 0
+    finally:
+        srv.server_close()

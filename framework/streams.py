@@ -1414,6 +1414,7 @@ def collect_repo_snapshot(
             stream_title,
             category,
             is_private,
+            bool(exclude_private),
             lite,
             tracked_only,
             cfg_sig,
@@ -1497,8 +1498,23 @@ def collect_repo_snapshot(
             parse_errors.append(f"{ep.name}: {err}")
 
         valid_cards = {cid: c for cid, c in cards.items() if not c.error}
+        excluded_private_cids: set[str] = set()
+        if exclude_private:
+            excluded_private_cids = {
+                cid
+                for cid, c in valid_cards.items()
+                if bool(is_private) or str(c.opt("visibility") or "").strip().lower() == "private"
+            }
+            if excluded_private_cids:
+                valid_cards = {
+                    cid: c for cid, c in valid_cards.items() if cid not in excluded_private_cids
+                }
         for cid, c in cards.items():
             if c.error:
+                if exclude_private and (
+                    bool(is_private) or str(c.opt("visibility") or "").strip().lower() == "private"
+                ):
+                    continue
                 parse_errors.append(f"{ep.name}/{cid}: {c.error}")
 
         try:
@@ -1659,6 +1675,8 @@ def collect_repo_snapshot(
 
         for cid, card in valid_cards.items():
             uid = f"{ep.name}/{cid}"
+            card_visibility = str(card.opt("visibility") or "").strip().lower()
+            item_private = bool(is_private) or (card_visibility == "private")
             is_claimed = bool(epic_mod.is_card_claimed(card))
             claimer = epic_mod.claimed_by(card) or ""
             prio = epic_mod.card_priority(card)
@@ -1812,7 +1830,7 @@ def collect_repo_snapshot(
                     "summary": h_entry.get("text", ""),
                     "status": card.status,
                     "rel_path": _rel_display(card.path, root),
-                    "private": is_private,
+                    "private": item_private,
                 })
             card_is_bug = bool(epic_mod.is_bug_card(card))
             card_kind = (card.opt("kind") or ("bug" if card_is_bug else "task")).strip().lower()
@@ -1866,7 +1884,8 @@ def collect_repo_snapshot(
                 "stream_id": stream_id,
                 "stream_title": stream_title,
                 "category": category,
-                "private": is_private,
+                "visibility": card_visibility,
+                "private": item_private,
                 "title": card.title,
                 "status": card.status,
                 "effective_status": effective_status,
@@ -1950,7 +1969,8 @@ def collect_repo_snapshot(
                 "owner": card.opt("owner") or "",
                 "awaiting": awaiting_who or "",
                 "stale_evidence": is_stale,
-                "private": is_private,
+                "visibility": card_visibility,
+                "private": item_private,
             })
 
             card_updated_at = item_record["updated_at"]
@@ -1967,7 +1987,7 @@ def collect_repo_snapshot(
                 "updated_at": card_updated_at,
                 "stale": is_stale,
                 "summary": scope_excerpt,
-                "private": is_private,
+                "private": item_private,
                 "item_uid": uid,
             })
             kg_edges.append({"from": f"card/{uid}", "to": epic_node_id, "rel": "card_of"})
@@ -1980,6 +2000,9 @@ def collect_repo_snapshot(
             else epic_mod.load_owner_inbox(ep)
         )
         for ib in inbox_entries:
+            ib_card = str(ib.get("card") or "").strip()
+            if exclude_private and ib_card and ib_card in excluded_private_cids:
+                continue
             ib_src = ib.get("source") or "shared"
             ib_path = (
                 epic_mod.local_owner_inbox_path(root)
@@ -2353,6 +2376,10 @@ def collect_repo_snapshot(
                 for idx, md_file in enumerate(md_files, start=1):
                     text, _ = _safe_read_text(md_file)
                     fm, body = _split_front_matter(text)
+                    note_vis = str(fm.get("visibility") or "").strip().lower()
+                    note_private = bool(is_private) or (note_vis == "private")
+                    if exclude_private and note_private:
+                        continue
                     doc_title, headings, excerpt = _extract_title_and_headings(body, md_file.stem)
                     doc_title = str(fm.get("title") or doc_title)
                     raw_tags = fm.get("tags")
@@ -2370,7 +2397,8 @@ def collect_repo_snapshot(
                         "stream_id": sid,
                         "stream_title": title,
                         "category": category,
-                        "private": is_private,
+                        "visibility": note_vis,
+                        "private": note_private,
                         "title": doc_title,
                         "status": status_val,
                         "effective_status": status_val,
@@ -2419,7 +2447,7 @@ def collect_repo_snapshot(
                         "rel_path": _rel_display(md_file, root),
                         "stale": False,
                         "summary": excerpt,
-                        "private": is_private,
+                        "private": note_private,
                         "item_uid": uid,
                     })
                     item_count += 1
@@ -3147,6 +3175,8 @@ def scan_repo_stale_evidence(
                 pass
 
         for cid, card in valid_cards.items():
+            if exclude_private and str(card.opt("visibility") or "").strip().lower() == "private":
+                continue
             if not card.lst("evidence"):
                 continue
             if not tracked_only:
