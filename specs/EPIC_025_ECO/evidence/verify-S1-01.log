@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.3.2)
+Card: S1-01
+Epic: EPIC_025_ECO
+Agent: w1b-mcp
+Git HEAD: 67cf20ec03b8037c1b70ddfa2c7a40bf19120980
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_eco_mcp_presets_and_resources.py tests/test_eos_mcp.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T01:11:12Z
+Finished (UTC): 2026-12-09T01:11:25Z
+Duration (s): 13.352
+
+--- STDOUT ---
+...............                                                          [100%]
+15 passed in 13.08s
+
+--- STDERR ---
+

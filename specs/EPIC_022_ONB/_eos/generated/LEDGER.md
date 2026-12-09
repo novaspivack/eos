@@ -8,17 +8,17 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 1 | 0 | 0 | 2 | 0 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **5** | **0** | **0** | **2** | **0** | **0** | **0** | **7** |
+| **Total** | **4** | **0** | **0** | **3** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 022_000_ONB_MASTER_ORCHESTRATION | 022_000_ONB_MASTER_ORCHESTRATION: 2 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
-| 022_001_ONB_CRUCIBLE_AND_SPEC | 022_001_ONB_CRUCIBLE_AND_SPEC: 2 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 022_000_ONB_MASTER_ORCHESTRATION | 022_000_ONB_MASTER_ORCHESTRATION: 3 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 022_001_ONB_CRUCIBLE_AND_SPEC | 022_001_ONB_CRUCIBLE_AND_SPEC: 3 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | 10-Second Repo X-Ray & Reversible Onboarding Engine (framework/eos_init.py) | done | — | onboarding-init | — | G1 | — |
 | [S1-02](../work/S1-02.md) | Zero-CDN Time-Lapse Build Movie & SVG Summary Compiler (framework/eos_replay.py) | done | — | replay-compiler | — | G1 | — |
-| [S1-03](../work/S1-03.md) | CLI Disambiguation, PyPI uvx Bundling & Doctor Migration Checks (epic.py, eos_pkg, eos_doctor, install.py) | todo | — | cli-packaging | — | G1 | S1-01, S1-02 |
+| [S1-03](../work/S1-03.md) | CLI Disambiguation, PyPI uvx Bundling & Doctor Migration Checks (epic.py, eos_pkg, eos_doctor, install.py) | done | — | cli-packaging | — | G1 | S1-01, S1-02 |
 
 ### S2
 

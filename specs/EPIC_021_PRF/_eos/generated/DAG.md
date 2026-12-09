@@ -4,11 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane core-hardening-mcp
+### Lane dashboard-ui
 
 #### Stream (no stream)
 
-- [S1-02](../work/S1-02.md) — Core stale/verify Git-HEAD & Gitignored-Evidence Hardening, eos_check_pr_proof MCP Tool & Doctor DOC-13 · gate G1
+- [S2-02](../work/S2-02.md) — Dashboard PR Proof Readiness Preview & 14-Language Localization (incl. RTL) · gate G2
+
+### Lane formal-verification
+
+#### Stream (no stream)
+
+- [S2-01](../work/S2-01.md) — Lean 4 PrProofGateMatrix (Zero-Sorry), AST/Workflow Security Ratchets & Seeded Chaos Fuzz Suite · gate G2
 
 ## In progress
 
@@ -22,25 +28,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 1 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-02 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 1.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-02 (todo) → S2-01 (todo)
+Longest open chain (1 cards): S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
-Longest open chain (4 cards): S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (3 cards): S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-4 cards: S1-02 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+3 cards: S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,9 +54,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_02["S1-02 · Core stale/verify Git-HEAD & Gitignored-Evidence Hardening,…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Lean 4 PrProofGateMatrix (Zero-Sorry), AST/Workflow Securit…"]:::todo
     S2_02["S2-02 · Dashboard PR Proof Readiness Preview & 14-Language Localiza…"]:::todo
@@ -61,8 +62,6 @@ graph TD
     S3_01["S3-01 · Canonical Docs, Installer Packaging, Rules, Handbooks & EOS…"]:::todo
     S3_02["S3-02 · 7-Language docs/i18n/ SHA-256 Sync, Chrome Visual QA, Cold…"]:::todo
   end
-  S1_02 --> S2_01
-  S1_02 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02

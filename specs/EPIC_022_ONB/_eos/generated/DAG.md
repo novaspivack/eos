@@ -4,11 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane cli-packaging
+### Lane dashboard-ui
 
 #### Stream (no stream)
 
-- [S1-03](../work/S1-03.md) — CLI Disambiguation, PyPI uvx Bundling & Doctor Migration Checks (epic.py, eos_pkg, eos_doctor, install.py) · gate G1
+- [S2-01](../work/S2-01.md) — Dashboard Replay Modal, Export Actions & 14-Language RTL-Safe Localization · gate G2
+
+### Lane formal-ratchets
+
+#### Stream (no stream)
+
+- [S2-02](../work/S2-02.md) — Lean 4 Safety Matrices, AST/XSS/Leak Ratchets & Chaos Fuzz Suite · gate G2
 
 ## In progress
 
@@ -22,25 +28,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 1 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-03 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 1.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-03 (todo) → S2-01 (todo)
+Longest open chain (1 cards): S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
-Longest open chain (4 cards): S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (3 cards): S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-4 cards: S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+3 cards: S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,9 +54,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_03["S1-03 · CLI Disambiguation, PyPI uvx Bundling & Doctor Migration Ch…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Dashboard Replay Modal, Export Actions & 14-Language RTL-Sa…"]:::todo
     S2_02["S2-02 · Lean 4 Safety Matrices, AST/XSS/Leak Ratchets & Chaos Fuzz…"]:::todo
@@ -61,8 +62,6 @@ graph TD
     S3_01["S3-01 · Canonical Docs, Onboarding Playbooks, Assistant Knowledge &…"]:::todo
     S3_02["S3-02 · Cold Verifier Audit, Full Verification Suite & Post-EPIC_02…"]:::todo
   end
-  S1_03 --> S2_01
-  S1_03 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02

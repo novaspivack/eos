@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 1 | 0 | 0 | 0 | 2 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 1 | 2 | 0 | 0 | 3 |
 | S2 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 2 |
 | S3 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **0** | **5** | **0** | **0** | **7** |
+| **Total** | **1** | **0** | **0** | **1** | **5** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 026_001_AUT_CRUCIBLE_AND_SPEC | 026_001_AUT_CRUCIBLE_AND_SPEC: 0 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 026_001_AUT_CRUCIBLE_AND_SPEC | 026_001_AUT_CRUCIBLE_AND_SPEC: 1 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -25,7 +25,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Part A: Core Cross-Model Writer != Auditor Gate, Model-Family Normalization & Master Policy Lock-In | todo | — | cross-model-gate | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Part A: Core Cross-Model Writer != Auditor Gate, Model-Family Normalization & Master Policy Lock-In | done | — | cross-model-gate | — | G1 | — |
 | [S1-02](../work/S1-02.md) | Part B: Opt-In modules/autopilot/ Dispatcher, Declarative Runners, Process-Group Watchdog & Rewind Hook | deferred | — | autopilot-module | — | G1 | — |
 | [S1-03](../work/S1-03.md) | Register Opt-In autopilot Module in KNOWN_MODULES, Installer Packaging, Base 14-Lang i18n Key & Doctor Check | deferred | — | autopilot-integration | — | G1 | S1-01, S1-02 |
 

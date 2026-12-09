@@ -4,15 +4,15 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane mcp-ecosystem
+### Lane formal-and-ratchets
 
 #### Stream (no stream)
 
-- [S1-01](../work/S1-01.md) — Declarative MCP Client Registry, Wave 1 Presets (opencode, cline, roo) & Privacy-Filtered Read-Only Resources (eos://decisions, eos://proof-packets, eos://active-scope) · gate G1
+- [S2-02](../work/S2-02.md) — Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), Generalized Cloud Anti-Spoof & Secret-Scrubbing AST Ratchets, and Seeded Chaos Fuzzing · gate G2
 
 ## In progress
 
-- [S1-02](../work/S1-02.md) — Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo), Cloud Sandbox Hints (openhands-cloud, factory-cloud, jules-cloud), Trust/Rule-Lint & DOC-10 Expansion · gate G1
+_None._
 
 ## Blocked
 
@@ -22,25 +22,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 2 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 2.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-01 (todo) → S2-01 (deferred)
+Longest open chain (1 cards): S2-01 (deferred)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 1.
 
-Longest open chain (4 cards): S1-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (3 cards): S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-4 cards: S1-01 (todo) → S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
+3 cards: S2-02 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -50,10 +48,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Declarative MCP Client Registry, Wave 1 Presets (opencode,…"]:::todo
-    S1_02["S1-02 · Non-Clobbering Wave 1 Plugin Targets (opencode, cline, roo)…"]:::in_progress
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::deferred
     S2_02["S2-02 · Lean 4 McpResourcePrivacyMatrix (0 sorry, 0 axiom), General…"]:::todo
@@ -62,10 +56,6 @@ graph TD
     S3_01["S3-01 · Ecosystem Integration Recipes (OpenCode, OpenHands, Cline/R…"]:::todo
     S3_02["S3-02 · 8-Language docs/i18n/ Front-Door Sync, Full Verification Su…"]:::todo
   end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
   S2_02 --> S3_01
   S3_01 --> S3_02
 ```

@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.3.2)
+Card: S1-02
+Epic: EPIC_025_ECO
+Agent: w1-clients-init
+Git HEAD: 67cf20ec03b8037c1b70ddfa2c7a40bf19120980
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_eco_plugins_and_sandbox.py tests/test_doctor_v140.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T01:11:25Z
+Finished (UTC): 2026-12-09T01:11:31Z
+Duration (s): 5.927
+
+--- STDOUT ---
+....................                                                     [100%]
+20 passed in 5.39s
+
+--- STDERR ---
+
