@@ -11629,6 +11629,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.boardReplyTo = "";
         state.boardThreadId = "";
         state.boardReplyEpic = "";
+        if (activeRoomChannel === "all") {
+          state.roomChannel = "all";
+        }
+        const liveDmRoom = String(state.roomChannel || "all").trim() || "all";
+        const dmRoomHost = el.querySelector("#boardRoomChannelsHost");
+        if (dmRoomHost) {
+          renderFactoryRoomChannelsDom(dmRoomHost, roomChannelState, liveDmRoom);
+        }
+        const dmRoomNote = el.querySelector("#boardRoomChannelNote");
+        if (dmRoomNote) {
+          const dmEffEpic = liveDmRoom !== "all" ? liveDmRoom : "";
+          if (dmEffEpic) {
+            dmRoomNote.textContent = t("board.room_to_epic_hint", { epic: dmEffEpic });
+            dmRoomNote.style.display = "";
+          } else {
+            dmRoomNote.textContent = "";
+            dmRoomNote.style.display = "none";
+          }
+        }
         const toInput = el.querySelector("#boardComposeTo");
         const replyInput = el.querySelector("#boardComposeReplyTo");
         const threadInput = el.querySelector("#boardComposeThreadId");
@@ -11983,27 +12002,28 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.boardThreadId = btn.dataset.boardThreadId || state.boardReplyTo || "";
         const replyEpic = String(btn.getAttribute("data-board-reply-epic") || "").trim();
         const curRoomChannel = String(state.roomChannel || "all").trim() || "all";
-        if (replyEpic && curRoomChannel === "all") {
-          if (roomChannelState.validIds.has(replyEpic)) {
-            state.roomChannel = replyEpic;
-          }
+        const prevReplyEpic = String(state.boardReplyEpic || "").trim();
+        let nextRoom = curRoomChannel;
+        if (activeRoomChannel === "all") {
+          nextRoom = (replyEpic && roomChannelState.validIds.has(replyEpic)) ? replyEpic : "all";
+          state.roomChannel = nextRoom;
           state.boardReplyEpic = replyEpic;
-        } else if (!replyEpic && curRoomChannel === "all") {
-          state.boardReplyEpic = "";
         }
         const liveRoom = String(state.roomChannel || "all").trim() || "all";
         const effectiveEpic = liveRoom !== "all" ? liveRoom : String(state.boardReplyEpic || "").trim();
-        if (roomHost && liveRoom !== curRoomChannel) {
-          renderFactoryRoomChannelsDom(roomHost, roomChannelState, liveRoom);
-        }
-        const roomNoteEl = el.querySelector("#boardRoomChannelNote");
-        if (roomNoteEl) {
-          if (effectiveEpic) {
-            roomNoteEl.textContent = t("board.room_to_epic_hint", { epic: effectiveEpic });
-            roomNoteEl.style.display = "";
-          } else {
-            roomNoteEl.textContent = "";
-            roomNoteEl.style.display = "none";
+        if (nextRoom !== curRoomChannel || replyEpic !== prevReplyEpic) {
+          if (roomHost) {
+            renderFactoryRoomChannelsDom(roomHost, roomChannelState, liveRoom);
+          }
+          const roomNoteEl = el.querySelector("#boardRoomChannelNote");
+          if (roomNoteEl) {
+            if (effectiveEpic) {
+              roomNoteEl.textContent = t("board.room_to_epic_hint", { epic: effectiveEpic });
+              roomNoteEl.style.display = "";
+            } else {
+              roomNoteEl.textContent = "";
+              roomNoteEl.style.display = "none";
+            }
           }
         }
         const replyIn = el.querySelector("#boardComposeReplyTo");

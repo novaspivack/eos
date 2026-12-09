@@ -1249,7 +1249,7 @@ def check_receipt_head_drift(
             continue
 
         diff_proc = subprocess.run(
-            ["git", "-C", str(eff_root), "-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{rec_head}..{head_ref}"],
+            ["git", "-C", str(eff_root), "-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{rec_head}..{head_ref}"],
             capture_output=True,
             timeout=10,
             check=False,

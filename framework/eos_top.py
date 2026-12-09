@@ -380,11 +380,16 @@ def _compute_top_stat_signature(root: Path, epic_dirs: list[Path]) -> tuple[Any,
         root / "streams.yaml",
         root / "eos" / "streams.yaml",
         local_dir / "streams.yaml",
+        local_dir / "eos_local_streams.yaml",
+        root / "eos" / "eos_local_streams.yaml",
+        local_dir / "privacy_policy.yaml",
+        root / "eos" / "privacy_policy.yaml",
     )
     file_sigs = tuple((str(p), _stat_sig(p)) for p in watch_files)
     epic_sigs = tuple(
         (
             str(ep),
+            _stat_sig(ep / "_eos" / "EPIC.md"),
             _stat_sig(ep / "_eos" / "STATE.md"),
             _stat_sig(ep / "_eos" / "OWNER_INBOX.md"),
             _dir_md_sig(ep / "_eos" / "work"),

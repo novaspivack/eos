@@ -620,7 +620,7 @@ def collect_git_diff_paths(
     try:
         diff_proc = _run_git(
             root,
-            ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{base_ref}...{head_ref}"],
+            ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{base_ref}...{head_ref}"],
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ProofDiffError(f"Failed executing git diff: {exc}", code="git_diff_failed") from exc
@@ -1234,7 +1234,7 @@ def _check_git_head_drift(
 
     diff_proc = _run_git(
         repo_root,
-        ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{rec_sha}..{resolved_head_sha}"],
+        ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{rec_sha}..{resolved_head_sha}"],
         timeout=10.0,
     )
     if diff_proc.returncode != 0:
@@ -1294,7 +1294,7 @@ def _check_git_head_drift(
             if parent_sha and parent_sha == rec_sha:
                 after_proc = _run_git(
                     repo_root,
-                    ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{receipt_commit}..{resolved_head_sha}"],
+                    ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{receipt_commit}..{resolved_head_sha}"],
                     timeout=10.0,
                 )
                 if after_proc.returncode != 0:
