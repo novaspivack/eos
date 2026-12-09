@@ -2099,6 +2099,85 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         if gkey in groups_out:
             groups_out[gkey].append(item_out)
 
+    node_trust_cache: dict[str, tuple[str, str]] = dict(anchor_trust_by_doc)
+    decisions_by_epic_cache: dict[str, dict[str, str]] = {}
+
+    def _resolve_bridge_node_trust(nid_raw: str) -> tuple[str, str]:
+        nid_str = str(nid_raw or "").strip()
+        if not nid_str:
+            return ("unverified_peer", "")
+        if nid_str in node_trust_cache:
+            return node_trust_cache[nid_str]
+
+        resolved: tuple[str, str] = ("unverified_peer", "")
+        try:
+            kind_part, rest = nid_str.split(":", 1) if ":" in nid_str else ("", nid_str)
+            if kind_part in ("card", "ledger", "") and "/" in rest:
+                ep_id, cid = rest.split("/", 1)
+                ep_obj = epics_by_name.get(ep_id.strip())
+                cid_clean = cid.strip()
+                if ep_obj is not None and epic_mod.CARD_ID_RE.match(cid_clean):
+                    c_path = ep_obj.work / f"{cid_clean}.md"
+                    if c_path.is_file() and not c_path.is_symlink():
+                        cand_c = epic_mod.parse_card(c_path)
+                        if not cand_c.error:
+                            tier_c, auth_c, _, _ = _compute_card_trust(
+                                cand_c, ep_obj, server.repo_root, sec_ctx
+                            )
+                            resolved = (tier_c or "unverified_peer", auth_c)
+            elif kind_part == "decision" and "/" in rest:
+                ep_id, dec_id = rest.split("/", 1)
+                ep_key = ep_id.strip()
+                ep_obj = epics_by_name.get(ep_key)
+                if ep_obj is not None:
+                    if ep_key not in decisions_by_epic_cache:
+                        dec_authors: dict[str, str] = {}
+                        dec_path = ep_obj.eos / "DECISIONS.md"
+                        if dec_path.is_file() and not dec_path.is_symlink():
+                            for dec in recall_mod._parse_decisions(dec_path):
+                                dec_authors[dec.id] = dec.field_norm("by").strip()
+                        decisions_by_epic_cache[ep_key] = dec_authors
+                    dec_auth = decisions_by_epic_cache[ep_key].get(dec_id.strip())
+                    if dec_auth is not None:
+                        tier_d = eos_security.compute_trust_tier(
+                            dec_auth or None,
+                            sec_ctx["local_handle"] or None,
+                            sec_ctx["team_cfg"],
+                        )
+                        if sec_ctx["strict_authorship"] and tier_d == "local_self":
+                            tier_d = "unverified_peer"
+                        resolved = (tier_d or "unverified_peer", dec_auth)
+            elif kind_part in ("spec", "watchlist", "ledger", "doc") and rest:
+                repo_res = server.repo_root.resolve()
+                cand_path = (repo_res / rest).resolve()
+                if (
+                    cand_path.is_relative_to(repo_res)
+                    and cand_path.is_file()
+                    and not cand_path.is_symlink()
+                ):
+                    fm_meta, _, _ = recall_mod._extract_md_frontmatter_and_heading(cand_path)
+                    doc_auth = str(
+                        fm_meta.get("created_by")
+                        or fm_meta.get("author")
+                        or fm_meta.get("owner")
+                        or ""
+                    ).strip()
+                    tier_m = eos_security.compute_trust_tier(
+                        doc_auth or None,
+                        sec_ctx["local_handle"] or None,
+                        sec_ctx["team_cfg"],
+                    )
+                    if sec_ctx["strict_authorship"] and tier_m == "local_self":
+                        tier_m = "unverified_peer"
+                    resolved = (tier_m or "unverified_peer", doc_auth)
+        except Exception:  # noqa: BLE001 — fail closed on malformed node or parse errors
+            resolved = ("unverified_peer", "")
+
+        if resolved[0] != "local_self" and not resolved[0]:
+            resolved = ("unverified_peer", resolved[1])
+        node_trust_cache[nid_str] = resolved
+        return resolved
+
     bridges_out: list[dict[str, Any]] = []
     for br in raw_res.get("bridges") or []:
         if not isinstance(br, dict):
@@ -2108,11 +2187,13 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         br_author = ""
         if sec_ctx["multi_user"]:
             for nid in br.get("nodes") or []:
-                ntier, nauth = anchor_trust_by_doc.get(str(nid), ("local_self", ""))
+                ntier, nauth = _resolve_bridge_node_trust(str(nid))
                 if ntier != "local_self":
-                    br_tier = ntier
-                    br_author = nauth
-                    break
+                    if br_tier == "local_self" or ntier == "unverified_peer":
+                        br_tier = ntier
+                        br_author = nauth
+                    if br_tier == "unverified_peer":
+                        break
         raw_path_text = eos_proof.sanitize_public_text(
             str(br.get("path_text") or ""), repo_root=server.repo_root
         )
@@ -2129,7 +2210,9 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     meta_out = _scrub_host_paths_obj(dict(raw_res.get("meta") or {}), server.repo_root)
     meta_out["exclude_private"] = exclude_private
     meta_out["resource_gate_verdict"] = gate_verdict
-    if any(a.get("trust_tier") != "local_self" for a in anchors_out):
+    if any(a.get("trust_tier") != "local_self" for a in anchors_out) or any(
+        b.get("trust_tier") != "local_self" for b in bridges_out
+    ):
         meta_out["peer_cannot_authorize_execution"] = True
 
     return {

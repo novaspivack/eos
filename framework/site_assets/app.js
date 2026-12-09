@@ -452,6 +452,7 @@
     bakeoffsRepo: null,
     bakeoffSelectedId: "",
     roomChannel: "all",
+    boardReplyEpic: "",
     templatesCatalog: null,
     templatesLoading: false,
     boardApplicationsData: null,
@@ -4830,6 +4831,7 @@
     state.bakeoffsRepo = null;
     state.bakeoffSelectedId = "";
     state.roomChannel = "all";
+    state.boardReplyEpic = "";
   }
 
   function navigateToRepo(slug) {
@@ -10950,7 +10952,7 @@
                   ${m.from_host ? `<span>${esc(m.from_host)}</span>` : ""}
                   ${
                     RUNTIME.writable && RUNTIME.board_post_api && !viewingArchive
-                      ? `<button type="button" class="btn btn-sm" data-board-reply-id="${esc(m.id)}" data-board-reply-to="@${esc(m.from_agent)}" data-board-thread-id="${esc(tid)}" data-board-reply-epic="${esc(m.epic || "")}">${esc(t("board.reply_btn"))}</button>`
+                      ? `<button type="button" class="btn btn-sm" data-board-reply-id="${esc(m.id)}" data-board-reply-to="@${esc(m.from_agent)}" data-board-thread-id="${esc(tid)}" data-board-reply-epic="${esc(m.epic || m.to_epic || "")}">${esc(t("board.reply_btn"))}</button>`
                       : ""
                   }
                 </div>
@@ -11024,7 +11026,7 @@
                 <div class="attention-item-actions">
                   ${
                     RUNTIME.writable && RUNTIME.board_post_api
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-board-reply-id="${esc(it.id)}" data-board-reply-to="@${esc(it.from_agent)}" data-board-thread-id="${esc(tid)}">${esc(t("board.reply_btn"))}</button>`
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-board-reply-id="${esc(it.id)}" data-board-reply-to="@${esc(it.from_agent)}" data-board-thread-id="${esc(tid)}" data-board-reply-epic="${esc(it.epic || it.to_epic || "")}">${esc(t("board.reply_btn"))}</button>`
                       : ""
                   }
                   ${
@@ -11175,6 +11177,7 @@
         </div>`
       : "";
 
+    const composeEpicBanner = activeRoomChannel !== "all" ? activeRoomChannel : String(state.boardReplyEpic || "").trim();
     const composeHtml =
       RUNTIME.writable && RUNTIME.board_post_api
         ? `<div class="panel">
@@ -11183,7 +11186,7 @@
               <span class="pill pill-writable">${esc(t("board.as_handle", { handle: ident.handle }))}</span>
             </h2>
             ${pausedComposeBanner}
-            ${activeRoomChannel !== "all" ? `<div class="room-channel-badge-note" style="margin-bottom:6px">${esc(t("board.room_to_epic_hint", { epic: activeRoomChannel }))}</div>` : ""}
+            <div id="boardRoomChannelNote" class="room-channel-badge-note" style="margin-bottom:6px;${composeEpicBanner ? "" : "display:none"}">${composeEpicBanner ? esc(t("board.room_to_epic_hint", { epic: composeEpicBanner })) : ""}</div>
             ${roomMentionsBarHtml}
             <form id="boardTabPostForm" class="board-compose-form">
               <input id="boardComposeThreadId" name="thread_id" type="hidden" value="${esc(state.boardThreadId || "")}">
@@ -11625,6 +11628,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.boardComposeTo = `@${targetHandle}`;
         state.boardReplyTo = "";
         state.boardThreadId = "";
+        state.boardReplyEpic = "";
         const toInput = el.querySelector("#boardComposeTo");
         const replyInput = el.querySelector("#boardComposeReplyTo");
         const threadInput = el.querySelector("#boardComposeThreadId");
@@ -11978,8 +11982,29 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.boardComposeTo = btn.dataset.boardReplyTo || "@all";
         state.boardThreadId = btn.dataset.boardThreadId || state.boardReplyTo || "";
         const replyEpic = String(btn.getAttribute("data-board-reply-epic") || "").trim();
-        if (replyEpic && activeRoomChannel === "all" && roomChannelState.validIds.has(replyEpic)) {
-          state.roomChannel = replyEpic;
+        const curRoomChannel = String(state.roomChannel || "all").trim() || "all";
+        if (replyEpic && curRoomChannel === "all") {
+          if (roomChannelState.validIds.has(replyEpic)) {
+            state.roomChannel = replyEpic;
+          }
+          state.boardReplyEpic = replyEpic;
+        } else if (!replyEpic && curRoomChannel === "all") {
+          state.boardReplyEpic = "";
+        }
+        const liveRoom = String(state.roomChannel || "all").trim() || "all";
+        const effectiveEpic = liveRoom !== "all" ? liveRoom : String(state.boardReplyEpic || "").trim();
+        if (roomHost && liveRoom !== curRoomChannel) {
+          renderFactoryRoomChannelsDom(roomHost, roomChannelState, liveRoom);
+        }
+        const roomNoteEl = el.querySelector("#boardRoomChannelNote");
+        if (roomNoteEl) {
+          if (effectiveEpic) {
+            roomNoteEl.textContent = t("board.room_to_epic_hint", { epic: effectiveEpic });
+            roomNoteEl.style.display = "";
+          } else {
+            roomNoteEl.textContent = "";
+            roomNoteEl.style.display = "none";
+          }
         }
         const replyIn = el.querySelector("#boardComposeReplyTo");
         const threadIn = el.querySelector("#boardComposeThreadId");
@@ -12018,10 +12043,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           sender_type: ident.role === "leader" ? "human_owner" : "human_collaborator",
           message: text,
         };
-        if (activeRoomChannel && activeRoomChannel !== "all") {
-          postBody.epic = activeRoomChannel;
+        const liveRoomChannel = String(state.roomChannel || "all").trim() || "all";
+        const targetEpic = liveRoomChannel !== "all"
+          ? liveRoomChannel
+          : String(state.boardReplyEpic || "").trim();
+        if (targetEpic) {
+          postBody.epic = targetEpic;
           if (toVal === "@all") {
-            postBody.to_epic = activeRoomChannel;
+            postBody.to_epic = targetEpic;
             postBody.allow_offline = true;
           }
         }
@@ -12037,6 +12066,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           }
           state.boardReplyTo = "";
           state.boardThreadId = "";
+          state.boardReplyEpic = "";
           state.boardComposeTo = "@all";
           state.boardComposeKind = "note";
           state.boardDraftMessage = "";
@@ -19862,6 +19892,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
       btn.addEventListener("click", () => {
         state.roomChannel = id;
+        state.boardReplyEpic = "";
         renderBoard();
       });
       return btn;
@@ -20027,6 +20058,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       sanitizeSvgDataUri,
       getCardWakeTriggerInfo,
       buildFactoryRoomChannels,
+      renderBoard,
       __EOS_I18N_API__,
       __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {

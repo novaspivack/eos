@@ -975,11 +975,15 @@ def _collect_attempt_diff_stats(
     lines_deleted = 0
 
     if wt_path is not None and wt_path.is_dir():
-        ns_proc = _run_git(wt_path, ["-c", "core.quotepath=false", "diff", "--numstat", "-z", base_commit], text=False)
+        ns_proc = _run_git(
+            wt_path,
+            ["-c", "core.quotepath=false", "diff", "--no-renames", "--numstat", "-z", base_commit],
+            text=False,
+        )
     else:
         ns_proc = _run_git(
             primary,
-            ["-c", "core.quotepath=false", "diff", "--numstat", "-z", f"{base_commit}..{head_sha}"],
+            ["-c", "core.quotepath=false", "diff", "--no-renames", "--numstat", "-z", f"{base_commit}..{head_sha}"],
             text=False,
         )
 
@@ -995,16 +999,20 @@ def _collect_attempt_diff_stats(
             if len(parts) != 3:
                 continue
             add_s, del_s, path_s = parts
+            paths_to_add: list[str] = []
             if path_s == "":
                 if idx + 1 < len(tokens):
-                    path_s = tokens[idx + 1]
+                    paths_to_add.extend([tokens[idx], tokens[idx + 1]])
                     idx += 2
                 else:
                     continue
-            norm = eos_security._normalize_rel_path(path_s)
-            if norm and norm not in seen_files:
-                seen_files.add(norm)
-                changed_files.append(norm)
+            else:
+                paths_to_add.append(path_s)
+            for raw_p in paths_to_add:
+                norm = eos_security._normalize_rel_path(raw_p)
+                if norm and norm not in seen_files:
+                    seen_files.add(norm)
+                    changed_files.append(norm)
             if add_s.isdigit():
                 lines_added += int(add_s)
             if del_s.isdigit():

@@ -3418,11 +3418,35 @@ def create_live_server(
     ) -> str | None:
         if not target_ctx.exclude_private:
             return None
+        clean_epic = str(epic_id or "").strip()
+        clean_card = str(card_id or "").strip()
+        if not clean_epic and "/" in clean_card:
+            ep_part, card_part = clean_card.split("/", 1)
+            return _card_access_forbidden_reason(target_ctx, ep_part.strip(), card_part.strip())
+        try:
+            priv_scope = streams.collect_private_board_scope(target_ctx.repo_root)
+            priv_epics = set(priv_scope.get("priv_epic_names") or ())
+            priv_rels = {
+                str(p).strip().replace("\\", "/").lstrip("./").rstrip("/")
+                for p in (priv_scope.get("priv_rel_paths") or ())
+                if str(p).strip()
+            }
+            if clean_epic:
+                norm_ep = clean_epic.replace("\\", "/").lstrip("./").rstrip("/")
+                if clean_epic in priv_epics or (norm_ep and norm_ep in priv_rels):
+                    return "Access to private stream card refused."
+            elif clean_card:
+                priv_uids = set(priv_scope.get("priv_card_uids") or ())
+                priv_cids = set(priv_scope.get("priv_card_ids") or ())
+                if clean_card in priv_uids or clean_card in priv_cids:
+                    return "Access to private card refused."
+        except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+            return "Access to private card refused."
         ep_obj = None
         try:
             snap_hint = target_ctx.get_snapshot(force=False, lite=True)
             ep_obj = eos_control._resolve_epic_including_private(
-                target_ctx.repo_root, epic_id, epic_mod, snapshot=snap_hint
+                target_ctx.repo_root, clean_epic, epic_mod, snapshot=snap_hint
             )
         except eos_control.ControlError:
             try:
@@ -3431,7 +3455,7 @@ def create_live_server(
                 for cand_ep in eos_privacy._discover_epic_dirs_for_privacy(
                     target_ctx.repo_root, all_streams, policy
                 ):
-                    if cand_ep.name == str(epic_id or "").strip():
+                    if cand_ep.name == clean_epic:
                         ep_obj = epic_mod.load_epic(cand_ep)
                         break
             except Exception:  # noqa: BLE001
@@ -3441,8 +3465,8 @@ def create_live_server(
         ep_res = ep_obj.root.resolve()
         if _is_path_in_private_scope(target_ctx, ep_res):
             return "Access to private stream card refused."
-        if card_id and "/" not in card_id and "\\" not in card_id and ".." not in card_id:
-            card_file = (ep_obj.work / f"{card_id}.md").resolve()
+        if clean_card and "/" not in clean_card and "\\" not in clean_card and ".." not in clean_card:
+            card_file = (ep_obj.work / f"{clean_card}.md").resolve()
             if card_file.is_relative_to(ep_obj.work.resolve()) and _is_path_in_private_scope(target_ctx, card_file):
                 return "Access to private card refused."
         return None
@@ -5382,13 +5406,25 @@ def create_live_server(
                     eff_user = str(body.get("user") or local_ident.get("handle") or actor_handle).strip() or actor_handle
                     eff_uid = str(body.get("uid") or local_uid_str).strip() or None
                     eff_sender_type = str(body.get("sender_type") or default_sender_type).strip() or default_sender_type
-                post_epic = str(body.get("epic") or body.get("to_epic") or "").strip()
+                raw_epic = str(body.get("epic") or "").strip()
+                raw_to_epic = str(body.get("to_epic") or "").strip()
                 post_card = str(body.get("card") or "").strip()
-                if post_epic or post_card:
-                    priv_reason = _card_access_forbidden_reason(ctx, post_epic, post_card)
-                    if priv_reason:
-                        self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
-                        return
+                if ctx.exclude_private:
+                    epic_candidates: list[str] = []
+                    for ep_cand in (raw_epic, raw_to_epic):
+                        if ep_cand and ep_cand not in epic_candidates:
+                            epic_candidates.append(ep_cand)
+                    if epic_candidates:
+                        for ep_cand in epic_candidates:
+                            priv_reason = _card_access_forbidden_reason(ctx, ep_cand, post_card)
+                            if priv_reason:
+                                self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                                return
+                    elif post_card:
+                        priv_reason = _card_access_forbidden_reason(ctx, "", post_card)
+                        if priv_reason:
+                            self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                            return
                 post_kwargs: dict[str, Any] = {
                     "from_agent": actor_handle,
                     "user": eff_user,

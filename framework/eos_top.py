@@ -74,6 +74,7 @@ try:
     import eos_device
     import eos_diff
     import eos_finops
+    import eos_privacy
     import eos_triggers
     import eos_trust
     import eos_version
@@ -86,6 +87,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
         eos_device,
         eos_diff,
         eos_finops,
+        eos_privacy,
         eos_triggers,
         eos_trust,
         eos_version,
@@ -241,6 +243,7 @@ class TopSnapshotCache:
 
     repo_root: str = ""
     epic_filter: str | None = None
+    exclude_private: bool = False
     signature: tuple[Any, ...] | None = None
     snapshot: dict[str, Any] | None = None
     last_built_monotonic: float = 0.0
@@ -526,6 +529,7 @@ def _build_snapshot_uncached(
     *,
     epic_filter: str | None,
     now_epoch: float,
+    exclude_private: bool = False,
 ) -> dict[str, Any]:
     epic_mod = _load_epic_mod()
     bdir = eos_board.board_dir(root)
@@ -534,6 +538,38 @@ def _build_snapshot_uncached(
     pause_reason = str(ctrl.get("reason") or "")
     pause_epoch = int(ctrl.get("pause_epoch") or 0)
     paused_by = str(ctrl.get("paused_by") or "")
+
+    priv_scope: dict[str, Any] = {}
+    priv_epic_names: set[str] = set()
+    priv_rel_paths: set[str] = set()
+    priv_card_uids: set[str] = set()
+    priv_policy: dict[str, Any] = {}
+    if exclude_private:
+        priv_scope = streams.collect_private_board_scope(root)
+        priv_epic_names = set(priv_scope.get("priv_epic_names") or ())
+        priv_rel_paths = {
+            str(p).strip().replace("\\", "/").lstrip("./").rstrip("/")
+            for p in (priv_scope.get("priv_rel_paths") or ())
+            if str(p).strip()
+        }
+        priv_card_uids = set(priv_scope.get("priv_card_uids") or ())
+        priv_policy = eos_privacy.load_privacy_policy(root)
+
+    def _is_card_private(card_obj: Any, epic_name: str) -> bool:
+        if not exclude_private:
+            return False
+        if f"{epic_name}/{card_obj.id}" in priv_card_uids:
+            return True
+        return bool(
+            eos_privacy.card_matches_private_policy(
+                visibility=card_obj.opt("visibility"),
+                stream_id=card_obj.opt("stream"),
+                tags=card_obj.lst("tags"),
+                card_meta=getattr(card_obj, "meta", None),
+                policy=priv_policy,
+                repo_root=root,
+            )
+        )
 
     repo_cfg = eos_config.load_repo_config(repo_root=root)
     repo_quotas = repo_cfg.get("quotas") if isinstance(repo_cfg.get("quotas"), dict) else {}
@@ -563,6 +599,10 @@ def _build_snapshot_uncached(
     active_presence = eos_board.list_presence(root, include_inactive=False)
     all_presence = eos_board.list_presence(root, include_inactive=True)
     completed_presence = eos_board.list_completed_presence(root, limit=10)
+    if exclude_private:
+        active_presence = [p for p in active_presence if not streams.is_board_record_private(p, priv_scope)]
+        all_presence = [p for p in all_presence if not streams.is_board_record_private(p, priv_scope)]
+        completed_presence = [p for p in completed_presence if not streams.is_board_record_private(p, priv_scope)]
     pres_by_agent: dict[str, dict[str, Any]] = {}
     for p in all_presence:
         ag = str(p.get("agent") or "").strip()
@@ -588,6 +628,22 @@ def _build_snapshot_uncached(
     now_dt = datetime.fromtimestamp(now_epoch, tz=timezone.utc)
 
     for ep_dir in epic_dirs:
+        if exclude_private:
+            try:
+                rel_ep = ep_dir.resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                rel_ep = ""
+            if (
+                ep_dir.name in priv_epic_names
+                or (rel_ep and rel_ep in priv_rel_paths)
+                or eos_privacy.is_epic_in_private_stream(root, ep_dir)
+            ):
+                continue
+            epic_md = ep_dir / "_eos" / "EPIC.md"
+            if epic_md.is_file():
+                ep_fm, _ = eos_privacy._split_card_front_matter(epic_md)
+                if streams._is_epic_meta_private(ep_fm):
+                    continue
         try:
             ep_obj = epic_mod.Epic(ep_dir)
             cards_map, _errs = epic_mod.load_cards(ep_obj)
@@ -595,6 +651,8 @@ def _build_snapshot_uncached(
             continue
 
         work_map = epic_mod.work_cards({k: c for k, c in cards_map.items() if not c.error})
+        if exclude_private:
+            work_map = {k: c for k, c in work_map.items() if not _is_card_private(c, ep_obj.name)}
         if not work_map and epic_filter is None:
             # Skip pure ledger epics from queue counts when scanning all epics
             continue
@@ -606,6 +664,8 @@ def _build_snapshot_uncached(
             )
         except Exception:  # noqa: BLE001
             ready_list = []
+        if exclude_private:
+            ready_list = [c for c in ready_list if not _is_card_private(c, ep_obj.name)]
 
         ready_ids = {c.id for c in ready_list}
         for c in ready_list:
@@ -792,6 +852,15 @@ def _build_snapshot_uncached(
             status_val = str(entry.get("status") or entry.get("approval") or "pending").strip().lower()
             if status_val in ("resolved", "done", "acknowledged", "archived"):
                 continue
+            if exclude_private and streams.is_board_record_private(
+                {
+                    "epic_id": ep_obj.name,
+                    "card": str(entry.get("card") or ""),
+                    "message": str(entry.get("text") or entry.get("message") or ""),
+                },
+                priv_scope,
+            ):
+                continue
             owner_inbox_items.append(
                 {
                     "epic_id": ep_obj.name,
@@ -816,6 +885,11 @@ def _build_snapshot_uncached(
             provider = eos_worktree.classify_worktree_provider(wt_hint, br_hint)
         ep_name = str(pres.get("epic") or "").strip()
         c_name = str(pres.get("card") or "").strip()
+        if exclude_private and (
+            ep_name in priv_epic_names
+            or (ep_name and c_name and f"{ep_name}/{c_name}" in priv_card_uids)
+        ):
+            continue
         if epic_filter and ep_name and _normalize_epic_token(epic_filter) not in (ep_name, _normalize_epic_token(ep_name)):
             continue
         active_fleet.append(
@@ -886,7 +960,9 @@ def _build_snapshot_uncached(
         )
 
     try:
-        raw_msgs = eos_board.read_messages(root, limit=12, fence=False)
+        raw_msgs = eos_board.read_messages(root, limit=50 if exclude_private else 12, fence=False)
+        if exclude_private:
+            raw_msgs = streams.filter_board_records_for_private(root, raw_msgs, scope=priv_scope)[-12:]
     except Exception:  # noqa: BLE001
         raw_msgs = []
     board_msgs: list[dict[str, Any]] = []
@@ -906,7 +982,11 @@ def _build_snapshot_uncached(
         )
 
     try:
-        leaderboard = eos_finops.compute_finops_leaderboard(root, epic_filter=epic_filter)
+        leaderboard = eos_finops.compute_finops_leaderboard(
+            root,
+            epic_filter=epic_filter,
+            include_private=not exclude_private,
+        )
     except Exception as exc:  # noqa: BLE001
         leaderboard = {
             "version": 1,
@@ -1114,6 +1194,7 @@ def collect_portfolio_snapshot(
                 epic_filter=epic_filter,
                 force=True,
                 now_epoch=cur_epoch,
+                exclude_private=True,
             )
         except Exception:  # noqa: BLE001
             snap = {
@@ -1146,6 +1227,13 @@ def collect_portfolio_snapshot(
                     rel_ep = ""
                 if ep_dir.name in priv_epic_names or (rel_ep and rel_ep in priv_rel_paths):
                     continue
+                if eos_privacy.is_epic_in_private_stream(root, ep_dir):
+                    continue
+                epic_md = ep_dir / "_eos" / "EPIC.md"
+                if epic_md.is_file():
+                    ep_fm, _ = eos_privacy._split_card_front_matter(epic_md)
+                    if streams._is_epic_meta_private(ep_fm):
+                        continue
                 ep_title = eos_config.epic_display_name(ep_dir)
                 clean_ep = sanitize_terminal_text(ep_title, max_len=80)
                 if clean_ep and clean_ep not in priv_epic_names:
@@ -1438,6 +1526,7 @@ def collect_top_snapshot(
     liveness_interval: float | None = None,
     now_monotonic: float | None = None,
     now_epoch: float | None = None,
+    exclude_private: bool = False,
 ) -> dict[str, Any]:
     """Collect a ``stat()``-gated ``eos top`` snapshot with zero subprocess calls on cache hits."""
     root = eos_board.resolve_primary_repo_root(repo_root)
@@ -1457,6 +1546,7 @@ def collect_top_snapshot(
         if (
             cache.repo_root == str(root)
             and cache.epic_filter == epic_filter
+            and cache.exclude_private == bool(exclude_private)
             and cache.signature == sig
             and liveness_fresh
         ):
@@ -1468,10 +1558,12 @@ def collect_top_snapshot(
         epic_dirs,
         epic_filter=epic_filter,
         now_epoch=cur_epoch,
+        exclude_private=bool(exclude_private),
     )
     if cache is not None:
         cache.repo_root = str(root)
         cache.epic_filter = epic_filter
+        cache.exclude_private = bool(exclude_private)
         cache.signature = sig
         cache.snapshot = snapshot
         cache.last_built_monotonic = cur_mono

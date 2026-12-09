@@ -806,7 +806,18 @@ def find_modified_holdout_paths(
                     mb_sha = mb.stdout.strip()
                     if mb_sha != head_sha:
                         dp = subprocess.run(
-                            ["git", "-C", str(root), "-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{mb_sha}..HEAD"],
+                            [
+                                "git",
+                                "-C",
+                                str(root),
+                                "-c",
+                                "core.quotepath=false",
+                                "diff",
+                                "--no-renames",
+                                "--name-only",
+                                "-z",
+                                f"{mb_sha}..HEAD",
+                            ],
                             capture_output=True,
                             timeout=10,
                             check=False,
