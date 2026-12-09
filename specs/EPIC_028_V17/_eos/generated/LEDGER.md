@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| S2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **6** | **0** | **0** | **6** | **0** | **0** | **0** | **12** |
+| **Total** | **3** | **0** | **0** | **9** | **0** | **0** | **0** | **12** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 028_000_V17_MASTER_ORCHESTRATION | 028_000_V17_MASTER_ORCHESTRATION: 6 of 12 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03 |
+| 028_000_V17_MASTER_ORCHESTRATION | 028_000_V17_MASTER_ORCHESTRATION: 9 of 12 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S3-01, S3-02, S3-03 |
 
 ## Cards
 
@@ -36,9 +36,9 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | CLI (acp serve, reflex, skills, kill-switch), KNOWN_MODULES += autopilot, eos_trust & Installer Manifests | todo | — | cli-config-trust | — | G2 | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 |
-| [S2-02](../work/S2-02.md) | MCP Autopilot/Kill-Switch/Reflex Tools + DOC-17 + $0 Sim-Lab Autopilot Cycle | todo | — | mcp-doctor-simlab | — | G2 | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 |
-| [S2-03](../work/S2-03.md) | Dashboard Autopilot Panel, Budget Pacing Gauge, Agent Registry + 1-Click Kill-Switch, Reflex/Skills View, $0 Assistant & 14-Language RTL i18n | todo | — | dashboard-ui | — | G2 | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 |
+| [S2-01](../work/S2-01.md) | CLI (acp serve, reflex, skills, kill-switch), KNOWN_MODULES += autopilot, eos_trust & Installer Manifests | done | — | cli-config-trust | — | G2 | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 |
+| [S2-02](../work/S2-02.md) | MCP Autopilot/Kill-Switch/Reflex Tools + DOC-17 + $0 Sim-Lab Autopilot Cycle | done | — | mcp-doctor-simlab | — | G2 | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 |
+| [S2-03](../work/S2-03.md) | Dashboard Autopilot Panel, Budget Pacing Gauge, Agent Registry + 1-Click Kill-Switch, Reflex/Skills View, $0 Assistant & 14-Language RTL i18n | done | — | dashboard-ui | — | G2 | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06 |
 
 ### S3
 
