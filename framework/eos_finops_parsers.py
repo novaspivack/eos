@@ -1,30 +1,37 @@
 """Strictly opt-in, read-only, bounded local CLI session parsers & FinOps helpers.
 
-EOS v1.5.0 scopes local session-log ingestion strictly to:
+EOS v1.6.0 scopes local session-log & telemetry ingestion strictly to:
 - Claude Code JSONL (``claude`` under ``~/.claude/projects``)
 - OpenAI Codex JSONL (``codex`` under ``~/.codex/sessions``)
-- Explicit ``eos usage record`` helpers (``record_explicit_usage``)
-
-OpenCode SQLite and Antigravity ``.pb`` parsers are explicitly deferred in v1:
-requesting them emits a structured ``parse_warnings`` notice recommending
-explicit ``eos usage record`` without touching ``.pb`` or SQLite files.
+- Antigravity ``2.39.0+`` Dual Opt-In OTLP (JSONL + ``127.0.0.1``/``::1`` loopback receiver; both OFF by default)
+- OpenCode isolated read-only SQLite helper (``ingest_opencode_sqlite``; keeping ``.sqlite``/``.db`` blocked in ``BINARY_LOG_SUFFIXES``)
+- Explicit ``eos usage record`` helpers (``record_explicit_usage``, including Devin ``--acus``)
 
 Pure Python 3.10+ stdlib + sibling EOS modules (``_atomic``, ``eos_board``,
-``eos_device``, ``eos_finops``, ``eos_privacy``). Zero third-party runtime
-dependencies, zero network imports, zero ``shell=True``, and zero nested
-``epic_lock`` + ``board_lock``.
+``eos_device``, ``eos_finops``, ``eos_privacy``, ``eos_site``). Zero third-party
+runtime dependencies, zero ``shell=True``, and zero nested ``epic_lock`` +
+``board_lock``.
 """
 
 from __future__ import annotations
 
+import collections
 import hashlib
+import http.server
 import inspect
 import json
 import math
 import os
+import secrets
+import socket
+import socketserver
+import sqlite3
 import stat
+import threading
 import time
+import urllib.parse
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
@@ -58,15 +65,51 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
 
+try:
+    import eos_site
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_site
 
-SUPPORTED_INGEST_TOOLS: tuple[str, ...] = ("claude", "codex")
-DEFERRED_INGEST_TOOLS: tuple[str, ...] = ("opencode", "antigravity")
+
+SUPPORTED_INGEST_TOOLS: tuple[str, ...] = ("claude", "codex", "antigravity", "opencode")
+DEFERRED_INGEST_TOOLS: tuple[str, ...] = ()
 EXPLICIT_ONLY_TOOLS: tuple[str, ...] = ("devin",)
 
 DEFAULT_MAX_FILE_BYTES: int = 16 * 1024 * 1024
 DEFAULT_MAX_LINES_PER_FILE: int = 50_000
 DEFAULT_MAX_FILES_PER_TOOL: int = 2000
 DEFAULT_MAX_CURSOR_HASHES: int = 512
+MAX_JSONL_LINE_BYTES: int = 256 * 1024
+
+OTLP_MAX_PAYLOAD_BYTES: int = 512 * 1024
+OTLP_MAX_SPANS_PER_REQUEST: int = 500
+OTLP_RATE_LIMIT_PER_SEC: int = 60
+OTLP_ALLOWED_PATHS: frozenset[str] = frozenset({"/v1/traces", "/v1/metrics"})
+
+OTLP_RECEIVER_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_ingest_metrics",
+    "deny_non_loopback_bind",
+    "deny_invalid_bearer_token",
+    "deny_unsupported_media_type",
+    "deny_payload_too_large",
+    "deny_span_limit_exceeded",
+    "deny_rate_limited",
+)
+
+ALLOWLISTED_OTLP_FIELDS: tuple[str, ...] = (
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "duration_ms",
+    "model",
+    "tool_name",
+    "acus",
+    "timestamp_utc",
+    "session_id",
+)
+
+OPENCODE_DB_SUFFIXES: frozenset[str] = frozenset({".sqlite", ".sqlite3", ".db"})
 
 ALLOWED_LOG_SUFFIXES: frozenset[str] = frozenset({".jsonl", ".ndjson"})
 BINARY_LOG_SUFFIXES: frozenset[str] = frozenset({
@@ -106,9 +149,43 @@ _CODEX_NON_USAGE_EVENT_MSG_TYPES: frozenset[str] = frozenset({
 })
 
 
+def evaluate_otlp_receiver_gate(
+    bind_is_loopback: bool,
+    bearer_token_valid: bool,
+    content_type_json: bool,
+    payload_within_limit: bool,
+    spans_within_limit: bool,
+    rate_ok: bool,
+) -> str:
+    """Pure 64-state fail-closed security gate for the OTLP loopback receiver."""
+    if not bind_is_loopback:
+        return "deny_non_loopback_bind"
+    if not bearer_token_valid:
+        return "deny_invalid_bearer_token"
+    if not content_type_json:
+        return "deny_unsupported_media_type"
+    if not payload_within_limit:
+        return "deny_payload_too_large"
+    if not spans_within_limit:
+        return "deny_span_limit_exceeded"
+    if not rate_ok:
+        return "deny_rate_limited"
+    return "allow_ingest_metrics"
+
+
 def ingest_state_path(repo_root: Path | str) -> Path:
     """Return the gitignored cursor state path (``.eos-local/ingest_state.json``)."""
     return Path(repo_root).expanduser().resolve() / ".eos-local" / "ingest_state.json"
+
+
+def otlp_ingest_path(repo_root: Path | str) -> Path:
+    """Return the gitignored OTLP metric-only JSONL sink (``.eos-local/otlp_ingest.jsonl``)."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "otlp_ingest.jsonl"
+
+
+def otlp_token_path(repo_root: Path | str) -> Path:
+    """Return the gitignored per-boot OTLP receiver bearer token path (``.eos-local/otlp_receiver.token``)."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "otlp_receiver.token"
 
 
 def default_search_roots() -> dict[str, list[Path]]:
@@ -151,11 +228,22 @@ def _write_json_0600(path: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
+def _ensure_eos_local_safe(repo_root: Path | str) -> Path:
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = root / ".eos-local"
+    if local_dir.is_symlink():
+        raise ValueError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    local_dir.mkdir(parents=True, exist_ok=True)
+    if not _is_within_real_root(local_dir, Path(os.path.realpath(str(root)))):
+        raise ValueError(f".eos-local resolves outside repo_root: {local_dir}")
+    return local_dir
+
+
 @contextmanager
-def _ingest_state_lock(repo_root: Path | str) -> Iterator[None]:
-    """Serialize read-modify-write updates on ``.eos-local/ingest_state.json``."""
-    lock_path = ingest_state_path(repo_root).parent / "ingest_state.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
+def ingest_state_lock(repo_root: Path | str) -> Iterator[None]:
+    """Serialize read-modify-write updates on ``.eos-local/ingest_state.json`` (never nested with epic/board locks)."""
+    local_dir = _ensure_eos_local_safe(repo_root)
+    lock_path = local_dir / "ingest_state.lock"
     if fcntl is None:
         yield
         return
@@ -165,6 +253,64 @@ def _ingest_state_lock(repo_root: Path | str) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+_ingest_state_lock = ingest_state_lock
+
+
+@contextmanager
+def otlp_lock(repo_root: Path | str) -> Iterator[None]:
+    """Serialize appends to ``.eos-local/otlp_ingest.jsonl`` via ``.eos-local/otlp.lock``."""
+    local_dir = _ensure_eos_local_safe(repo_root)
+    lock_path = local_dir / "otlp.lock"
+    if fcntl is None:
+        yield
+        return
+    with lock_path.open("a+b") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _write_secret_0600_nofollow(path: Path, content: str) -> Path:
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlinked secret file: {path}")
+    flags = os.O_CREAT | os.O_WRONLY | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(path), flags, 0o600)
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        os.write(fd, content.encode("utf-8"))
+    finally:
+        os.close(fd)
+    return path
+
+
+def _append_jsonl_0600_nofollow(path: Path, lines: Sequence[str]) -> Path:
+    if not lines:
+        return path
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlinked OTLP ingest file: {path}")
+    flags = os.O_CREAT | os.O_WRONLY | os.O_APPEND
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(path), flags, 0o600)
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        payload = "".join(f"{ln.rstrip(chr(10))}\n" for ln in lines).encode("utf-8")
+        os.write(fd, payload)
+    finally:
+        os.close(fd)
+    return path
 
 
 def load_ingest_state(repo_root: Path | str) -> dict[str, Any]:
@@ -1265,6 +1411,1826 @@ def _resolve_tool_roots(
     return defaults.get(tool, [])
 
 
+_OTLP_SENSITIVE_DROPPED_KEYS: frozenset[str] = frozenset({
+    "gen_ai.prompt",
+    "gen_ai.completion",
+    "tool.arguments",
+    "http.url",
+    "user.email",
+    "process.command_line",
+})
+
+_OTLP_ALLOWED_ATTR_KEYS: frozenset[str] = frozenset({
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.prompt_tokens",
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.completion_tokens",
+    "gen_ai.usage.cache_read_input_tokens",
+    "gen_ai.usage.cache_read_tokens",
+    "gen_ai.usage.cache_creation_input_tokens",
+    "gen_ai.usage.cache_write_tokens",
+    "gen_ai.usage.acus",
+    "gen_ai.token.type",
+    "gen_ai.request.model",
+    "gen_ai.response.model",
+    "gen_ai.system",
+    "gen_ai.tool.name",
+    "gen_ai.conversation.id",
+    "gen_ai.client.operation.duration",
+    "gen_ai.duration_ms",
+    "session.id",
+    "session_id",
+    "sessionId",
+    "conversation.id",
+    "model",
+    "tool_name",
+    "tool.name",
+    "service.name",
+    "duration_ms",
+    "acus",
+    "devin.acus",
+    "eos.acus",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+})
+
+
+def _hash_session_id(raw_sid: Any) -> str:
+    clean = str(raw_sid or "").strip()
+    if not clean:
+        return ""
+    return hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16]
+
+
+def _otlp_any_value(raw_val: Any) -> Any:
+    if not isinstance(raw_val, dict):
+        return raw_val
+    for key in ("stringValue", "intValue", "doubleValue", "boolValue"):
+        if key in raw_val:
+            return raw_val[key]
+    return None
+
+
+def _decode_otlp_allowlisted_attrs(raw_attrs: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if isinstance(raw_attrs, dict):
+        for k, v in raw_attrs.items():
+            ks = str(k or "").strip()
+            if ks in _OTLP_ALLOWED_ATTR_KEYS and ks not in _OTLP_SENSITIVE_DROPPED_KEYS:
+                out[ks] = _otlp_any_value(v)
+    elif isinstance(raw_attrs, list):
+        for item in raw_attrs:
+            if not isinstance(item, dict):
+                continue
+            ks = str(item.get("key") or "").strip()
+            if ks in _OTLP_ALLOWED_ATTR_KEYS and ks not in _OTLP_SENSITIVE_DROPPED_KEYS:
+                out[ks] = _otlp_any_value(item.get("value"))
+    return out
+
+
+def _otlp_nonneg_int(val: Any) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return int(val) if val >= 0 else None
+    if isinstance(val, float):
+        if math.isfinite(val) and val >= 0.0 and val.is_integer():
+            return int(val)
+        return None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isdigit():
+            return int(s)
+    return None
+
+
+def _otlp_nonneg_float(val: Any) -> float | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, (int, float)):
+        fval = float(val)
+        return fval if (math.isfinite(fval) and fval >= 0.0) else None
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return None
+        try:
+            fval = float(s)
+        except ValueError:
+            return None
+        return fval if (math.isfinite(fval) and fval >= 0.0) else None
+    return None
+
+
+def _otlp_unix_nano_to_epoch(raw_ns: Any) -> float | None:
+    ns_int = _otlp_nonneg_int(raw_ns)
+    if ns_int is None or ns_int <= 0:
+        return None
+    return ns_int / 1_000_000_000.0
+
+
+def project_otlp_metric_record(
+    record: dict[str, Any],
+    *,
+    resource_attributes: Any = None,
+    default_tool_name: str = "antigravity",
+    metric_name: str = "",
+    metric_unit: str = "",
+) -> dict[str, Any]:
+    """Project an OTLP span, metric dataPoint, or flat record through a strict metric-only allowlist.
+
+    Drops ``gen_ai.prompt``, ``gen_ai.completion``, ``tool.arguments``, ``http.url``,
+    ``user.email``, ``process.command_line``, and all non-allowlisted raw attributes
+    in-memory before any disk persistence.
+    """
+    if not isinstance(record, dict):
+        raise ValueError("OTLP record must be a JSON object.")
+
+    res_obj = record.get("resource") if isinstance(record.get("resource"), dict) else {}
+    res_attrs = _decode_otlp_allowlisted_attrs(
+        resource_attributes if resource_attributes is not None else (record.get("resource_attributes") or res_obj.get("attributes"))
+    )
+    span_attrs = _decode_otlp_allowlisted_attrs(record.get("attributes"))
+
+    # Also allow top-level allowlisted keys on flat records
+    merged: dict[str, Any] = dict(res_attrs)
+    merged.update(span_attrs)
+    for k in _OTLP_ALLOWED_ATTR_KEYS:
+        if k in record and k not in _OTLP_SENSITIVE_DROPPED_KEYS and k not in span_attrs:
+            merged[k] = _otlp_any_value(record[k])
+
+    raw_acus_present = any(k in merged for k in ("acus", "gen_ai.usage.acus", "devin.acus", "eos.acus"))
+    acus_val = 0.0
+    if raw_acus_present:
+        raw_acus = next(
+            (merged[k] for k in ("acus", "gen_ai.usage.acus", "devin.acus", "eos.acus") if k in merged),
+            None,
+        )
+        parsed_acus = _otlp_nonneg_float(raw_acus)
+        if parsed_acus is None:
+            raise ValueError("OTLP acus field must be a finite non-negative number.")
+        acus_val = round(parsed_acus, 6)
+
+    in_tok = (
+        _otlp_nonneg_int(merged.get("gen_ai.usage.input_tokens"))
+        or _otlp_nonneg_int(merged.get("gen_ai.usage.prompt_tokens"))
+        or _otlp_nonneg_int(merged.get("input_tokens"))
+        or 0
+    )
+    out_tok = (
+        _otlp_nonneg_int(merged.get("gen_ai.usage.output_tokens"))
+        or _otlp_nonneg_int(merged.get("gen_ai.usage.completion_tokens"))
+        or _otlp_nonneg_int(merged.get("output_tokens"))
+        or 0
+    )
+    cr_tok = (
+        _otlp_nonneg_int(merged.get("gen_ai.usage.cache_read_input_tokens"))
+        or _otlp_nonneg_int(merged.get("gen_ai.usage.cache_read_tokens"))
+        or _otlp_nonneg_int(merged.get("cache_read_tokens"))
+        or _otlp_nonneg_int(merged.get("cache_read_input_tokens"))
+        or 0
+    )
+    cw_tok = (
+        _otlp_nonneg_int(merged.get("gen_ai.usage.cache_creation_input_tokens"))
+        or _otlp_nonneg_int(merged.get("gen_ai.usage.cache_write_tokens"))
+        or _otlp_nonneg_int(merged.get("cache_write_tokens"))
+        or _otlp_nonneg_int(merged.get("cache_creation_input_tokens"))
+        or 0
+    )
+
+    dp_numeric = (
+        _otlp_nonneg_float(record.get("asInt"))
+        if "asInt" in record
+        else _otlp_nonneg_float(record.get("asDouble"))
+        if "asDouble" in record
+        else _otlp_nonneg_float(record.get("sum"))
+    )
+    tok_type = str(merged.get("gen_ai.token.type") or "").strip().lower()
+    m_name_low = str(metric_name or record.get("metric_name") or "").strip().lower()
+    if dp_numeric is not None and (tok_type or "token" in m_name_low):
+        dp_int = int(dp_numeric)
+        if tok_type in ("input", "prompt"):
+            in_tok = max(in_tok, dp_int)
+        elif tok_type in ("output", "completion"):
+            out_tok = max(out_tok, dp_int)
+        elif tok_type in ("cache_read", "cached"):
+            cr_tok = max(cr_tok, dp_int)
+        elif tok_type in ("cache_creation", "cache_write"):
+            cw_tok = max(cw_tok, dp_int)
+
+    duration_ms = 0.0
+    explicit_dur_ms = _otlp_nonneg_float(
+        merged.get("duration_ms") if "duration_ms" in merged else merged.get("gen_ai.duration_ms")
+    )
+    if explicit_dur_ms is not None:
+        duration_ms = round(explicit_dur_ms, 3)
+    elif "gen_ai.client.operation.duration" in merged:
+        op_dur = _otlp_nonneg_float(merged.get("gen_ai.client.operation.duration"))
+        if op_dur is not None:
+            duration_ms = round(op_dur * 1000.0, 3)
+    elif "operation.duration" in m_name_low and dp_numeric is not None:
+        unit_low = str(metric_unit or "").strip().lower()
+        duration_ms = round(dp_numeric if unit_low == "ms" else dp_numeric * 1000.0, 3)
+    else:
+        start_ns = _otlp_nonneg_int(record.get("startTimeUnixNano"))
+        end_ns = _otlp_nonneg_int(record.get("endTimeUnixNano"))
+        if start_ns is not None and end_ns is not None and end_ns >= start_ns:
+            duration_ms = round((end_ns - start_ns) / 1_000_000.0, 3)
+
+    model = str(
+        merged.get("gen_ai.response.model")
+        or merged.get("gen_ai.request.model")
+        or merged.get("model")
+        or ""
+    ).strip()[:128]
+
+    tool_name = str(
+        merged.get("tool_name")
+        or merged.get("tool.name")
+        or res_attrs.get("service.name")
+        or merged.get("service.name")
+        or merged.get("gen_ai.system")
+        or default_tool_name
+        or "antigravity"
+    ).strip()[:64]
+
+    raw_ts_ep = (
+        _otlp_unix_nano_to_epoch(record.get("endTimeUnixNano"))
+        or _otlp_unix_nano_to_epoch(record.get("timeUnixNano"))
+        or _otlp_unix_nano_to_epoch(record.get("startTimeUnixNano"))
+    )
+    if raw_ts_ep is not None:
+        ts_utc = eos_finops._utc_iso(raw_ts_ep)
+    else:
+        raw_ts = (
+            record.get("timestamp_utc")
+            or record.get("timestamp")
+            or record.get("ts")
+            or record.get("ts_epoch")
+        )
+        ts_iso, _ep = _parse_timestamp_fields(raw_ts)
+        ts_utc = ts_iso if ts_iso else eos_finops._utc_iso()
+
+    raw_sid = (
+        merged.get("gen_ai.conversation.id")
+        or merged.get("session.id")
+        or merged.get("session_id")
+        or merged.get("sessionId")
+        or merged.get("conversation.id")
+        or ""
+    )
+    hashed_sid = _hash_session_id(raw_sid)
+
+    return {
+        "input_tokens": int(in_tok),
+        "output_tokens": int(out_tok),
+        "cache_read_tokens": int(cr_tok),
+        "cache_write_tokens": int(cw_tok),
+        "duration_ms": float(duration_ms),
+        "model": model,
+        "tool_name": tool_name,
+        "acus": float(acus_val),
+        "timestamp_utc": ts_utc,
+        "session_id": hashed_sid,
+    }
+
+
+def _count_and_extract_otlp_items(
+    payload: dict[str, Any],
+    *,
+    default_tool_name: str = "antigravity",
+) -> tuple[int, list[tuple[dict[str, Any], Any, str, str]]]:
+    """Return ``(item_count, [(item_dict, resource_attrs, metric_name, metric_unit), ...])``."""
+    if not isinstance(payload, dict):
+        return 0, []
+
+    items: list[tuple[dict[str, Any], Any, str, str]] = []
+    has_otlp_envelope = False
+
+    res_spans = payload.get("resourceSpans")
+    if isinstance(res_spans, list):
+        has_otlp_envelope = True
+        for rs in res_spans:
+            if not isinstance(rs, dict):
+                continue
+            r_attrs = (rs.get("resource") or {}).get("attributes") if isinstance(rs.get("resource"), dict) else None
+            scope_spans = rs.get("scopeSpans") if isinstance(rs.get("scopeSpans"), list) else []
+            for ss in scope_spans:
+                if not isinstance(ss, dict):
+                    continue
+                spans = ss.get("spans") if isinstance(ss.get("spans"), list) else []
+                for sp in spans:
+                    if isinstance(sp, dict):
+                        items.append((sp, r_attrs, "", ""))
+
+    res_metrics = payload.get("resourceMetrics")
+    if isinstance(res_metrics, list):
+        has_otlp_envelope = True
+        for rm in res_metrics:
+            if not isinstance(rm, dict):
+                continue
+            r_attrs = (rm.get("resource") or {}).get("attributes") if isinstance(rm.get("resource"), dict) else None
+            scope_metrics = rm.get("scopeMetrics") if isinstance(rm.get("scopeMetrics"), list) else []
+            for sm in scope_metrics:
+                if not isinstance(sm, dict):
+                    continue
+                metrics = sm.get("metrics") if isinstance(sm.get("metrics"), list) else []
+                for metric in metrics:
+                    if not isinstance(metric, dict):
+                        continue
+                    m_name = str(metric.get("name") or "")
+                    m_unit = str(metric.get("unit") or "")
+                    for agg_key in ("sum", "gauge", "histogram", "exponentialHistogram", "summary"):
+                        agg = metric.get(agg_key)
+                        if isinstance(agg, dict) and isinstance(agg.get("dataPoints"), list):
+                            for dp in agg["dataPoints"]:
+                                if isinstance(dp, dict):
+                                    items.append((dp, r_attrs, m_name, m_unit))
+
+    if has_otlp_envelope:
+        return len(items), items
+
+    # Flat single-record OTLP JSONL entry
+    return 1, [(payload, payload.get("resource_attributes"), "", "")]
+
+
+def _project_otlp_payload(
+    payload: dict[str, Any],
+    *,
+    default_tool_name: str = "antigravity",
+) -> tuple[int, list[dict[str, Any]]]:
+    item_count, items = _count_and_extract_otlp_items(payload, default_tool_name=default_tool_name)
+    projected: list[dict[str, Any]] = []
+    for rec, res_attrs, m_name, m_unit in items:
+        projected.append(
+            project_otlp_metric_record(
+                rec,
+                resource_attributes=res_attrs,
+                default_tool_name=default_tool_name,
+                metric_name=m_name,
+                metric_unit=m_unit,
+            )
+        )
+    return item_count, projected
+
+
+def parse_otlp_jsonl(
+    path: Path | str,
+    offset: int = 0,
+    *,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_lines_per_file: int = DEFAULT_MAX_LINES_PER_FILE,
+    max_line_bytes: int = MAX_JSONL_LINE_BYTES,
+    allowed_root: Path | str | None = None,
+    tool_name: str = "antigravity",
+    initial_session_id: str = "",
+    initial_model: str = "",
+) -> dict[str, Any]:
+    """Bounded OTLP JSONL scanner enforcing ``MAX_JSONL_LINE_BYTES`` BEFORE ``json.loads()``."""
+    target = Path(path)
+    warnings: list[dict[str, Any]] = []
+
+    if target.suffix.lower() in BINARY_LOG_SUFFIXES:
+        warnings.append(
+            _make_warning(
+                tool=tool_name,
+                code="binary_file_skipped",
+                message=f"Skipped binary file {target.name}",
+                path=str(target),
+            )
+        )
+        return {
+            "tool": tool_name,
+            "path": str(target),
+            "events": [],
+            "new_offset": max(0, int(offset)),
+            "inode": 0,
+            "mtime_ns": 0,
+            "size": 0,
+            "lines_read": 0,
+            "rejected_lines": 0,
+            "parse_warnings": warnings,
+            "context_session_id": "",
+            "context_model": "",
+        }
+
+    if target.is_symlink():
+        warnings.append(
+            _make_warning(
+                tool=tool_name,
+                code="symlink_rejected",
+                message=f"Rejected symlinked {tool_name} OTLP file: {target.name}",
+                path=str(target),
+            )
+        )
+        return {
+            "tool": tool_name,
+            "path": str(target),
+            "events": [],
+            "new_offset": max(0, int(offset)),
+            "inode": 0,
+            "mtime_ns": 0,
+            "size": 0,
+            "lines_read": 0,
+            "rejected_lines": 0,
+            "parse_warnings": warnings,
+            "context_session_id": "",
+            "context_model": "",
+        }
+
+    if allowed_root is not None:
+        ok, real_path, reason = _validate_contained_path(target, Path(allowed_root))
+        if not ok or real_path is None:
+            warnings.append(
+                _make_warning(
+                    tool=tool_name,
+                    code="symlink_rejected",
+                    message=f"Rejected {tool_name} OTLP file ({reason}): {target.name}",
+                    path=str(target),
+                )
+            )
+            return {
+                "tool": tool_name,
+                "path": str(target),
+                "events": [],
+                "new_offset": max(0, int(offset)),
+                "inode": 0,
+                "mtime_ns": 0,
+                "size": 0,
+                "lines_read": 0,
+                "rejected_lines": 0,
+                "parse_warnings": warnings,
+                "context_session_id": "",
+                "context_model": "",
+            }
+    else:
+        real_path = Path(os.path.realpath(str(target)))
+        if not real_path.is_file():
+            return {
+                "tool": tool_name,
+                "path": str(real_path),
+                "events": [],
+                "new_offset": max(0, int(offset)),
+                "inode": 0,
+                "mtime_ns": 0,
+                "size": 0,
+                "lines_read": 0,
+                "rejected_lines": 0,
+                "parse_warnings": warnings,
+                "context_session_id": "",
+                "context_model": "",
+            }
+
+    eff_offset = max(0, int(offset))
+    eff_max_bytes = max(1, int(max_file_bytes))
+    eff_max_lines = max(1, int(max_lines_per_file))
+    eff_max_line_bytes = max(1, int(max_line_bytes))
+
+    events: list[dict[str, Any]] = []
+    lines_read = 0
+    rejected_lines = 0
+    bytes_scanned = 0
+    cur_offset = eff_offset
+    real_path_str = str(real_path)
+
+    with real_path.open("rb") as fh:
+        st = os.fstat(fh.fileno())
+        file_size = int(st.st_size)
+        inode = int(st.st_ino)
+        mtime_ns = int(st.st_mtime_ns)
+        if eff_offset >= file_size:
+            return {
+                "tool": tool_name,
+                "path": real_path_str,
+                "events": [],
+                "new_offset": file_size,
+                "inode": inode,
+                "mtime_ns": mtime_ns,
+                "size": file_size,
+                "lines_read": 0,
+                "rejected_lines": 0,
+                "parse_warnings": warnings,
+                "context_session_id": "",
+                "context_model": "",
+            }
+        fh.seek(eff_offset)
+
+        while lines_read < eff_max_lines and bytes_scanned < eff_max_bytes:
+            line_start_offset = cur_offset
+            raw_line = fh.readline(eff_max_line_bytes + 1)
+            if not raw_line:
+                break
+
+            # Enforce MAX_JSONL_LINE_BYTES BEFORE json.loads()
+            body_len = len(raw_line.rstrip(b"\r\n"))
+            hit_line_cap = (len(raw_line) > eff_max_line_bytes and not raw_line.endswith(b"\n")) or (
+                body_len > eff_max_line_bytes
+            )
+            if hit_line_cap:
+                drained_bytes = len(raw_line)
+                ended_nl = raw_line.endswith(b"\n")
+                while not ended_nl:
+                    chunk = fh.readline(65536)
+                    if not chunk:
+                        break
+                    drained_bytes += len(chunk)
+                    if chunk.endswith(b"\n"):
+                        ended_nl = True
+                    if bytes_scanned + drained_bytes >= eff_max_bytes:
+                        break
+                bytes_scanned += drained_bytes
+                cur_offset += drained_bytes
+                lines_read += 1
+                rejected_lines += 1
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="line_too_large",
+                        message=(
+                            f"Rejected oversized line {lines_read} in {real_path.name} "
+                            f"(exceeded max_line_bytes={eff_max_line_bytes}) before json.loads()"
+                        ),
+                        path=real_path_str,
+                        line=lines_read,
+                    )
+                )
+                continue
+
+            if bytes_scanned + len(raw_line) > eff_max_bytes:
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="max_file_bytes_reached",
+                        message=f"Stopped reading {real_path.name} at max_file_bytes={eff_max_bytes}",
+                        path=real_path_str,
+                        line=lines_read + 1,
+                    )
+                )
+                break
+
+            if b"\x00" in raw_line:
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="binary_content_skipped",
+                        message=f"Skipped binary NUL bytes in {real_path.name}",
+                        path=real_path_str,
+                        line=lines_read + 1,
+                    )
+                )
+                break
+
+            # Partial trailing line without newline at EOF
+            is_eof_partial = (not raw_line.endswith(b"\n")) and (cur_offset + len(raw_line) >= file_size)
+            bytes_scanned += len(raw_line)
+            line_no = lines_read + 1
+
+            if not raw_line.strip():
+                cur_offset += len(raw_line)
+                lines_read += 1
+                continue
+
+            try:
+                text = raw_line.decode("utf-8", errors="strict")
+            except UnicodeDecodeError:
+                if is_eof_partial:
+                    break
+                cur_offset += len(raw_line)
+                lines_read += 1
+                rejected_lines += 1
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="invalid_utf8",
+                        message=f"Skipped invalid UTF-8 line {line_no} in {real_path.name}",
+                        path=real_path_str,
+                        line=line_no,
+                    )
+                )
+                continue
+
+            try:
+                obj = json.loads(text)
+            except json.JSONDecodeError:
+                if is_eof_partial:
+                    break
+                cur_offset += len(raw_line)
+                lines_read += 1
+                rejected_lines += 1
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="invalid_json",
+                        message=f"Skipped malformed JSON on line {line_no} of {real_path.name}",
+                        path=real_path_str,
+                        line=line_no,
+                    )
+                )
+                continue
+
+            cur_offset += len(raw_line)
+            lines_read += 1
+
+            if not isinstance(obj, dict):
+                rejected_lines += 1
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="non_object_json",
+                        message=f"Skipped non-object JSON entry on line {line_no} of {real_path.name}",
+                        path=real_path_str,
+                        line=line_no,
+                    )
+                )
+                continue
+
+            try:
+                _count, projected_list = _project_otlp_payload(obj, default_tool_name=tool_name)
+            except ValueError as exc:
+                rejected_lines += 1
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="invalid_otlp_record",
+                        message=f"Rejected OTLP record on line {line_no} of {real_path.name}: {exc}",
+                        path=real_path_str,
+                        line=line_no,
+                    )
+                )
+                continue
+
+            base_fp = _line_fingerprint(tool_name, real_path_str, line_start_offset, raw_line.rstrip(b"\r\n"))
+            for sub_idx, proj in enumerate(projected_list):
+                _ts_iso, ts_epoch = _parse_timestamp_fields(proj.get("timestamp_utc"))
+                ev_fp = base_fp if sub_idx == 0 else f"{base_fp}#{sub_idx}"
+                events.append({
+                    **proj,
+                    "tool": proj["tool_name"] or tool_name,
+                    "model_family": eos_finops._normalize_model_family(proj["model"] or proj["tool_name"] or tool_name),
+                    "cache_creation_tokens": proj["cache_write_tokens"],
+                    "tokens": (
+                        proj["input_tokens"]
+                        + proj["output_tokens"]
+                        + proj["cache_read_tokens"]
+                        + proj["cache_write_tokens"]
+                    ),
+                    "wall_seconds": round(proj["duration_ms"] / 1000.0, 6),
+                    "timestamp": proj["timestamp_utc"],
+                    "ts_epoch": ts_epoch,
+                    "line_number": line_no,
+                    "byte_offset": line_start_offset,
+                    "source_fingerprint": ev_fp,
+                })
+
+        if lines_read >= eff_max_lines and cur_offset < file_size:
+            warnings.append(
+                _make_warning(
+                    tool=tool_name,
+                    code="max_lines_reached",
+                    message=f"Stopped reading {real_path.name} at max_lines_per_file={eff_max_lines}",
+                    path=real_path_str,
+                    line=lines_read + 1,
+                )
+            )
+
+    return {
+        "tool": tool_name,
+        "path": real_path_str,
+        "events": events,
+        "new_offset": cur_offset,
+        "inode": inode,
+        "mtime_ns": mtime_ns,
+        "size": file_size,
+        "lines_read": lines_read,
+        "rejected_lines": rejected_lines,
+        "parse_warnings": warnings,
+        "context_session_id": "",
+        "context_model": "",
+    }
+
+
+def _record_otlp_events_to_ledger(
+    repo_root: Path,
+    projected_events: Sequence[dict[str, Any]],
+    *,
+    runner: str,
+    now_epoch: float | None = None,
+) -> int:
+    if not projected_events:
+        return 0
+    pricing_table = eos_finops.load_pricing_table(repo_root)
+    ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+    recorded = 0
+    for ev in projected_events:
+        eff_tool = str(ev.get("tool_name") or ev.get("tool") or "antigravity").strip()
+        eff_model = str(ev.get("model") or "").strip()
+        in_tok = eos_finops._nonneg_int(ev.get("input_tokens"))
+        out_tok = eos_finops._nonneg_int(ev.get("output_tokens"))
+        cr_tok = eos_finops._nonneg_int(ev.get("cache_read_tokens"))
+        cw_tok = eos_finops._nonneg_int(ev.get("cache_write_tokens"))
+        total_tok = in_tok + out_tok + cr_tok + cw_tok
+        acus_val = eos_finops._nonneg_float(ev.get("acus"))
+        est = eos_finops.estimate_event_cost(
+            repo_root,
+            model=eff_model,
+            tool=eff_tool,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cache_read_tokens=cr_tok,
+            cache_creation_tokens=cw_tok,
+            total_tokens=total_tok,
+            acus=acus_val,
+            pricing_table=pricing_table,
+            now_epoch=ref_epoch,
+        )
+        _ts_iso, ev_ts = _parse_timestamp_fields(ev.get("timestamp_utc") or ev.get("timestamp"))
+        eff_ts = float(ev_ts) if ev_ts is not None else ref_epoch
+        wall_s = round(eos_finops._nonneg_float(ev.get("duration_ms")) / 1000.0, 6)
+        ledger_ev = eos_device.record_usage_event(
+            repo_root,
+            kind="usage",
+            card_uid="",
+            tokens=total_tok,
+            cost_usd=float(est["cost_usd"]),
+            actor="",
+            now_epoch=eff_ts,
+            tool=eff_tool,
+            model=eff_model,
+            model_family=eos_finops._normalize_model_family(eff_model or eff_tool),
+            runner=runner,
+            wall_seconds=wall_s,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cache_read_tokens=cr_tok,
+            cost_source=str(est["cost_source"]),
+            stage="",
+            session_id=str(ev.get("session_id") or ""),
+            claim_epoch=0,
+            attempt_outcome="active",
+            source_fingerprint=str(ev.get("source_fingerprint") or ""),
+        )
+        if acus_val > 0.0:
+            _attach_acus_to_ledger_event(repo_root, ledger_ev, acus_val)
+        recorded += 1
+    return recorded
+
+
+def ingest_otlp_jsonl(
+    repo_root: Path | str,
+    paths: Sequence[Path | str] | Path | str | None = None,
+    *,
+    allowed_root: Path | str | None = None,
+    tool_name: str = "antigravity",
+    roll_into_ledger: bool = False,
+    dry_run: bool = False,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_lines_per_file: int = DEFAULT_MAX_LINES_PER_FILE,
+    max_line_bytes: int = MAX_JSONL_LINE_BYTES,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Opt-in bounded OTLP JSONL file ingestion projecting strictly allowlisted metrics."""
+    root = Path(repo_root).expanduser().resolve()
+    sink_path = otlp_ingest_path(root)
+    sink_real = Path(os.path.realpath(str(sink_path)))
+
+    raw_inputs: list[Path] = []
+    if paths is None:
+        raw_inputs = []
+    elif isinstance(paths, (str, Path)):
+        raw_inputs = [Path(paths)]
+    else:
+        raw_inputs = [Path(p) for p in paths]
+
+    candidate_files: list[tuple[Path, Path | None]] = []
+    warnings: list[dict[str, Any]] = []
+    eff_allowed = Path(allowed_root) if allowed_root is not None else None
+
+    for raw_item in raw_inputs:
+        item = raw_item.expanduser()
+        if item.is_symlink():
+            warnings.append(
+                _make_warning(
+                    tool=tool_name,
+                    code="symlink_rejected",
+                    message=f"Rejected symlinked OTLP input: {item.name}",
+                    path=str(item),
+                )
+            )
+            continue
+        if item.is_dir():
+            dir_allowed = eff_allowed if eff_allowed is not None else item
+            disc, disc_warns = _discover_tool_files(tool_name, [item])
+            warnings.extend(disc_warns)
+            for real_f, disc_root in disc:
+                if eff_allowed is not None:
+                    ok, _, reason = _validate_contained_path(real_f, eff_allowed)
+                    if not ok:
+                        warnings.append(
+                            _make_warning(
+                                tool=tool_name,
+                                code="symlink_rejected",
+                                message=f"Rejected OTLP file ({reason}): {real_f.name}",
+                                path=str(real_f),
+                            )
+                        )
+                        continue
+                candidate_files.append((real_f, dir_allowed))
+        else:
+            candidate_files.append((item, eff_allowed))
+
+    all_projected: list[dict[str, Any]] = []
+    ledger_pending: list[dict[str, Any]] = []
+    lines_to_append: list[str] = []
+    skipped_duplicates = 0
+    rejected_lines = 0
+    files_scanned = 0
+
+    with ingest_state_lock(root):
+        state = load_ingest_state(root)
+        state_files: dict[str, dict[str, Any]] = dict(state.get("files") or {})
+        known_fps = _known_fingerprints(root)
+        state_dirty = False
+
+        for cand_path, cand_root in candidate_files:
+            if cand_path.is_symlink():
+                warnings.append(
+                    _make_warning(
+                        tool=tool_name,
+                        code="symlink_rejected",
+                        message=f"Rejected symlinked OTLP file: {cand_path.name}",
+                        path=str(cand_path),
+                    )
+                )
+                continue
+            if cand_root is not None:
+                ok, real_f, reason = _validate_contained_path(cand_path, cand_root)
+                if not ok or real_f is None:
+                    warnings.append(
+                        _make_warning(
+                            tool=tool_name,
+                            code="symlink_rejected",
+                            message=f"Rejected OTLP file ({reason}): {cand_path.name}",
+                            path=str(cand_path),
+                        )
+                    )
+                    continue
+            else:
+                real_f = Path(os.path.realpath(str(cand_path)))
+                if not real_f.is_file():
+                    continue
+
+            files_scanned += 1
+            file_key = f"otlp:{real_f}"
+            prev = state_files.get(file_key) if isinstance(state_files.get(file_key), dict) else {}
+            try:
+                st = real_f.stat()
+            except OSError:
+                continue
+
+            prev_inode = eos_finops._nonneg_int(prev.get("inode"))
+            prev_offset = eos_finops._nonneg_int(prev.get("offset"))
+            prev_mtime_ns = eos_finops._nonneg_int(prev.get("mtime_ns"))
+            prev_hashes = [str(h) for h in (prev.get("cursor_hashes") or []) if isinstance(h, str)]
+            prev_hash_set = set(prev_hashes)
+            cur_inode = int(st.st_ino)
+            cur_size = int(st.st_size)
+            cur_mtime_ns = int(st.st_mtime_ns)
+
+            start_offset = prev_offset if (prev and prev_inode == cur_inode and cur_size >= prev_offset) else 0
+            if prev and prev_inode == cur_inode and cur_size == start_offset and prev_mtime_ns == cur_mtime_ns:
+                continue
+
+            parsed = parse_otlp_jsonl(
+                real_f,
+                offset=start_offset,
+                max_file_bytes=max_file_bytes,
+                max_lines_per_file=max_lines_per_file,
+                max_line_bytes=max_line_bytes,
+                allowed_root=cand_root,
+                tool_name=tool_name,
+            )
+            warnings.extend(parsed["parse_warnings"])
+            rejected_lines += int(parsed.get("rejected_lines") or 0)
+
+            new_hashes = list(prev_hashes)
+            for ev in parsed["events"]:
+                fp = str(ev.get("source_fingerprint") or "").strip()
+                if fp and (fp in prev_hash_set or fp in known_fps):
+                    skipped_duplicates += 1
+                    continue
+
+                strict_rec = {k: ev[k] for k in ALLOWLISTED_OTLP_FIELDS}
+                all_projected.append(strict_rec)
+                if real_f != sink_real:
+                    lines_to_append.append(json.dumps(strict_rec, sort_keys=True, separators=(",", ":")))
+                ledger_pending.append({**strict_rec, "source_fingerprint": fp})
+
+                if fp:
+                    known_fps.add(fp)
+                    prev_hash_set.add(fp)
+                    new_hashes.append(fp)
+
+            if not dry_run:
+                next_rec = {
+                    "inode": int(parsed["inode"] or cur_inode),
+                    "offset": int(parsed["new_offset"]),
+                    "mtime_ns": int(parsed["mtime_ns"] or cur_mtime_ns),
+                    "cursor_hashes": new_hashes[-DEFAULT_MAX_CURSOR_HASHES:],
+                    "session_id": "",
+                    "model": "",
+                }
+                if state_files.get(file_key) != next_rec:
+                    state_files[file_key] = next_rec
+                    state_dirty = True
+
+        if not dry_run and state_dirty:
+            _save_ingest_state(root, {"version": 1, "files": state_files})
+
+    if not dry_run and lines_to_append:
+        with otlp_lock(root):
+            _append_jsonl_0600_nofollow(sink_path, lines_to_append)
+
+    if not dry_run and roll_into_ledger and ledger_pending:
+        _record_otlp_events_to_ledger(
+            root,
+            ledger_pending,
+            runner="otlp-jsonl",
+            now_epoch=now_epoch,
+        )
+
+    return {
+        "ingested_events": len(all_projected),
+        "skipped_duplicates": skipped_duplicates,
+        "rejected_lines": rejected_lines,
+        "files_scanned": files_scanned,
+        "records": all_projected,
+        "otlp_ingest_path": str(sink_path),
+        "warnings": warnings,
+        "dry_run": bool(dry_run),
+    }
+
+
+def format_otlp_env_snippet(host: str, port: int, token: str) -> str:
+    """Return a copy-ready shell snippet configuring OTLP HTTP/JSON export to the EOS loopback receiver."""
+    clean_host = str(host or "127.0.0.1").strip().strip("[]")
+    url_host = f"[{clean_host}]" if ":" in clean_host else clean_host
+    endpoint = f"http://{url_host}:{int(port)}"
+    return (
+        f'export OTEL_EXPORTER_OTLP_ENDPOINT="{endpoint}"\n'
+        f'export OTEL_EXPORTER_OTLP_PROTOCOL="http/json"\n'
+        f'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer {token}"'
+    )
+
+
+def _normalize_bind_host(host: str) -> str:
+    clean = str(host or "").strip()
+    if clean.startswith("[") and clean.endswith("]"):
+        clean = clean[1:-1].strip()
+    return clean
+
+
+def _parse_content_length_header(raw_header: str | None) -> int | None:
+    if raw_header is None:
+        return None
+    clean = str(raw_header).strip()
+    if not clean or not clean.isdigit():
+        return None
+    return int(clean)
+
+
+class OtlpLoopbackServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    """Pure-stdlib loopback-only OTLP HTTP/JSON receiver (127.0.0.1 / ::1)."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        repo_root: Path | str,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        roll_into_ledger: bool = False,
+        max_payload_bytes: int = OTLP_MAX_PAYLOAD_BYTES,
+        max_spans_per_request: int = OTLP_MAX_SPANS_PER_REQUEST,
+        rate_limit_per_sec: int = OTLP_RATE_LIMIT_PER_SEC,
+        default_tool_name: str = "antigravity",
+    ) -> None:
+        clean_host = _normalize_bind_host(host)
+        bind_is_loopback = clean_host.lower() in eos_site.LOOPBACK_HOSTS
+        gate = evaluate_otlp_receiver_gate(
+            bind_is_loopback=bind_is_loopback,
+            bearer_token_valid=True,
+            content_type_json=True,
+            payload_within_limit=True,
+            spans_within_limit=True,
+            rate_ok=True,
+        )
+        if gate != "allow_ingest_metrics":
+            raise ValueError(
+                f"Refusing to bind OTLP receiver to non-loopback host {host!r} ({gate}); "
+                "use 127.0.0.1 or ::1."
+            )
+
+        self.repo_root = Path(repo_root).expanduser().resolve()
+        self.bind_host = clean_host
+        self.roll_into_ledger = bool(roll_into_ledger)
+        self.max_payload_bytes = max(1, int(max_payload_bytes))
+        self.max_spans_per_request = max(1, int(max_spans_per_request))
+        self.rate_limit_per_sec = max(1, int(rate_limit_per_sec))
+        self.default_tool_name = str(default_tool_name or "antigravity").strip() or "antigravity"
+
+        _ensure_eos_local_safe(self.repo_root)
+        self.token = secrets.token_urlsafe(32)
+        self.token_path = _write_secret_0600_nofollow(otlp_token_path(self.repo_root), self.token + "\n")
+        self.ingest_path = otlp_ingest_path(self.repo_root)
+
+        self._rate_lock = threading.Lock()
+        self._rate_window: collections.deque[float] = collections.deque()
+        self._seq_lock = threading.Lock()
+        self._req_seq = 0
+        self._thread: threading.Thread | None = None
+
+        if ":" in clean_host:
+            self.address_family = socket.AF_INET6
+        else:
+            self.address_family = socket.AF_INET
+
+        handler_cls = self._build_handler()
+        super().__init__((clean_host, int(port)), handler_cls)
+
+    @property
+    def host(self) -> str:
+        return str(self.server_address[0])
+
+    @property
+    def port(self) -> int:
+        return int(self.server_address[1])
+
+    def env_snippet(self) -> str:
+        return format_otlp_env_snippet(self.bind_host, self.port, self.token)
+
+    def _next_req_id(self) -> int:
+        with self._seq_lock:
+            self._req_seq += 1
+            return self._req_seq
+
+    def _consume_rate_slot(self) -> bool:
+        now = time.monotonic()
+        with self._rate_lock:
+            cutoff = now - 1.0
+            while self._rate_window and self._rate_window[0] <= cutoff:
+                self._rate_window.popleft()
+            if len(self._rate_window) >= self.rate_limit_per_sec:
+                return False
+            self._rate_window.append(now)
+            return True
+
+    def start_background(self) -> "OtlpLoopbackServer":
+        if self._thread is not None and self._thread.is_alive():
+            return self
+        self._thread = threading.Thread(
+            target=self.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+            name="eos-otlp-loopback",
+        )
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        try:
+            self.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=3.0)
+        try:
+            self.server_close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def __enter__(self) -> "OtlpLoopbackServer":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.stop()
+
+    def _build_handler(self) -> type[http.server.BaseHTTPRequestHandler]:
+        srv = self
+
+        class _OtlpHandler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:  # pragma: no cover
+                return
+
+            def _send_json(
+                self,
+                status: int,
+                payload: dict[str, Any],
+                *,
+                extra_headers: dict[str, str] | None = None,
+            ) -> None:
+                body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                if extra_headers:
+                    for hk, hv in extra_headers.items():
+                        self.send_header(hk, hv)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _check_loopback_headers(self) -> bool:
+                host_header = self.headers.get("Host") or ""
+                if not eos_site.is_allowed_loopback_host(host_header):
+                    self._send_json(
+                        403,
+                        {"error": "invalid_host", "message": "Non-loopback Host header refused."},
+                    )
+                    return False
+
+                sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                    self._send_json(
+                        403,
+                        {
+                            "error": "invalid_origin",
+                            "message": f"Cross-origin Sec-Fetch-Site ({sec_fetch_site!r}) refused.",
+                        },
+                    )
+                    return False
+
+                origin = (self.headers.get("Origin") or "").strip()
+                if origin:
+                    if not eos_site.is_allowed_loopback_origin(origin, expected_port=srv.port):
+                        self._send_json(
+                            403,
+                            {"error": "invalid_origin", "message": "Cross-origin requests are refused."},
+                        )
+                        return False
+                return True
+
+            def _method_not_allowed(self) -> None:
+                self._send_json(
+                    405,
+                    {"error": "method_not_allowed", "message": "Only POST /v1/traces or /v1/metrics is supported."},
+                    extra_headers={"Allow": "POST"},
+                )
+
+            def do_GET(self) -> None:
+                self._method_not_allowed()
+
+            def do_HEAD(self) -> None:
+                self._method_not_allowed()
+
+            def do_PUT(self) -> None:
+                self._method_not_allowed()
+
+            def do_DELETE(self) -> None:
+                self._method_not_allowed()
+
+            def do_POST(self) -> None:
+                if not self._check_loopback_headers():
+                    return
+
+                req_path = urllib.parse.urlsplit(self.path or "/").path or "/"
+                if req_path not in OTLP_ALLOWED_PATHS:
+                    self._send_json(
+                        404,
+                        {"error": "not_found", "message": "Only /v1/traces and /v1/metrics are accepted."},
+                    )
+                    return
+
+                auth_hdr = self.headers.get("Authorization") or ""
+                supplied_token = ""
+                if len(auth_hdr) > 7 and auth_hdr[:7].lower() == "bearer ":
+                    supplied_token = auth_hdr[7:].strip()
+                bearer_ok = bool(supplied_token) and secrets.compare_digest(supplied_token, srv.token)
+
+                raw_ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                ctype_json = raw_ctype == "application/json"
+
+                raw_cl_hdr = self.headers.get("Content-Length")
+                content_len = _parse_content_length_header(raw_cl_hdr)
+                if raw_cl_hdr is not None and content_len is None:
+                    self._send_json(400, {"error": "invalid_content_length", "message": "Invalid Content-Length header."})
+                    return
+
+                payload_within_limit = (content_len is None) or (content_len <= srv.max_payload_bytes)
+                pre_gate = evaluate_otlp_receiver_gate(
+                    bind_is_loopback=True,
+                    bearer_token_valid=bearer_ok,
+                    content_type_json=ctype_json,
+                    payload_within_limit=payload_within_limit,
+                    spans_within_limit=True,
+                    rate_ok=True,
+                )
+                if pre_gate == "deny_invalid_bearer_token":
+                    self._send_json(
+                        401,
+                        {"error": "unauthorized", "message": "Missing or invalid Bearer token."},
+                        extra_headers={"WWW-Authenticate": "Bearer"},
+                    )
+                    return
+                if pre_gate == "deny_unsupported_media_type":
+                    self._send_json(
+                        415,
+                        {"error": "unsupported_media_type", "message": "Only Content-Type: application/json is supported."},
+                    )
+                    return
+                if pre_gate == "deny_payload_too_large":
+                    self._send_json(
+                        413,
+                        {"error": "payload_too_large", "message": f"Payload exceeds {srv.max_payload_bytes} bytes."},
+                    )
+                    return
+
+                if content_len is None:
+                    raw_body = self.rfile.read(srv.max_payload_bytes + 1)
+                else:
+                    raw_body = self.rfile.read(min(content_len, srv.max_payload_bytes + 1))
+
+                if len(raw_body) > srv.max_payload_bytes:
+                    self._send_json(
+                        413,
+                        {"error": "payload_too_large", "message": f"Payload exceeds {srv.max_payload_bytes} bytes."},
+                    )
+                    return
+
+                try:
+                    decoded = raw_body.decode("utf-8", errors="strict")
+                    payload_obj = json.loads(decoded)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    self._send_json(400, {"error": "invalid_json", "message": "Request body must be valid UTF-8 JSON."})
+                    return
+
+                if not isinstance(payload_obj, dict):
+                    self._send_json(400, {"error": "invalid_json", "message": "Request body must be a JSON object."})
+                    return
+
+                item_count, _items = _count_and_extract_otlp_items(
+                    payload_obj,
+                    default_tool_name=srv.default_tool_name,
+                )
+                spans_ok = item_count <= srv.max_spans_per_request
+                rate_ok = srv._consume_rate_slot() if spans_ok else True
+
+                final_gate = evaluate_otlp_receiver_gate(
+                    bind_is_loopback=True,
+                    bearer_token_valid=True,
+                    content_type_json=True,
+                    payload_within_limit=True,
+                    spans_within_limit=spans_ok,
+                    rate_ok=rate_ok,
+                )
+                if final_gate == "deny_span_limit_exceeded":
+                    self._send_json(
+                        422,
+                        {
+                            "error": "span_limit_exceeded",
+                            "message": f"Request has {item_count} items (limit {srv.max_spans_per_request}).",
+                        },
+                    )
+                    return
+                if final_gate == "deny_rate_limited":
+                    self._send_json(
+                        429,
+                        {"error": "rate_limited", "message": f"Exceeded {srv.rate_limit_per_sec} req/s rate limit."},
+                        extra_headers={"Retry-After": "1"},
+                    )
+                    return
+
+                try:
+                    _cnt, projected = _project_otlp_payload(
+                        payload_obj,
+                        default_tool_name=srv.default_tool_name,
+                    )
+                except ValueError as exc:
+                    self._send_json(422, {"error": "invalid_otlp_record", "message": str(exc)})
+                    return
+
+                req_id = srv._next_req_id()
+                lines = [json.dumps(rec, sort_keys=True, separators=(",", ":")) for rec in projected]
+                if lines:
+                    with otlp_lock(srv.repo_root):
+                        _append_jsonl_0600_nofollow(srv.ingest_path, lines)
+
+                if srv.roll_into_ledger and projected:
+                    ledger_batch = [
+                        {
+                            **rec,
+                            "source_fingerprint": f"otlp-http:{req_id}:{idx}:{hashlib.sha256(lines[idx].encode('utf-8')).hexdigest()[:16]}",
+                        }
+                        for idx, rec in enumerate(projected)
+                    ]
+                    _record_otlp_events_to_ledger(
+                        srv.repo_root,
+                        ledger_batch,
+                        runner="otlp-loopback",
+                    )
+
+                self._send_json(
+                    200,
+                    {"ok": True, "ingested": len(projected), "partialSuccess": {}},
+                )
+
+        return _OtlpHandler
+
+
+def start_otlp_receiver(
+    repo_root: Path | str,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    roll_into_ledger: bool = False,
+    max_payload_bytes: int = OTLP_MAX_PAYLOAD_BYTES,
+    max_spans_per_request: int = OTLP_MAX_SPANS_PER_REQUEST,
+    rate_limit_per_sec: int = OTLP_RATE_LIMIT_PER_SEC,
+    default_tool_name: str = "antigravity",
+) -> OtlpLoopbackServer:
+    """Create and start a background loopback OTLP HTTP/JSON receiver."""
+    srv = OtlpLoopbackServer(
+        repo_root,
+        host=host,
+        port=port,
+        roll_into_ledger=roll_into_ledger,
+        max_payload_bytes=max_payload_bytes,
+        max_spans_per_request=max_spans_per_request,
+        rate_limit_per_sec=rate_limit_per_sec,
+        default_tool_name=default_tool_name,
+    )
+    return srv.start_background()
+
+
+def run_otlp_receiver(
+    repo_root: Path | str,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 4318,
+    roll_into_ledger: bool = False,
+    json_status: bool = False,
+    serve: bool = True,
+) -> dict[str, Any]:
+    """Run (or print startup status for) the EOS loopback OTLP receiver."""
+    srv = OtlpLoopbackServer(
+        repo_root,
+        host=host,
+        port=port,
+        roll_into_ledger=roll_into_ledger,
+    )
+    info = {
+        "ok": True,
+        "host": srv.bind_host,
+        "port": srv.port,
+        "endpoint": f"http://{f'[{srv.bind_host}]' if ':' in srv.bind_host else srv.bind_host}:{srv.port}",
+        "token_path": str(srv.token_path),
+        "ingest_path": str(srv.ingest_path),
+        "env_snippet": srv.env_snippet(),
+        "roll_into_ledger": srv.roll_into_ledger,
+    }
+    if not serve:
+        srv.server_close()
+        return info
+    if json_status:
+        print(json.dumps({k: v for k, v in info.items() if k != "env_snippet"}, sort_keys=True), flush=True)
+    else:
+        print(f"EOS OTLP loopback receiver listening on {info['endpoint']}", flush=True)
+        print(f"Token stored (0600): {info['token_path']}", flush=True)
+        print(info["env_snippet"], flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:  # pragma: no cover
+        pass
+    finally:
+        srv.server_close()
+    return info
+
+
+_OPENCODE_COL_ALIASES: dict[str, tuple[str, ...]] = {
+    "row_id": ("id",),
+    "session_id": ("session_id", "sessionid", "conversation_id"),
+    "model": ("model_id", "modelid", "model"),
+    "provider": ("provider_id", "providerid", "provider"),
+    "input_tokens": ("input_tokens", "tokens_input", "prompt_tokens"),
+    "output_tokens": ("output_tokens", "tokens_output", "completion_tokens"),
+    "cache_read_tokens": ("cache_read_tokens", "tokens_cache_read", "cache_read_input_tokens", "cached_tokens"),
+    "cache_write_tokens": ("cache_write_tokens", "tokens_cache_write", "cache_creation_input_tokens", "cache_creation_tokens"),
+    "total_tokens": ("total_tokens", "tokens"),
+    "cost_usd": ("cost_usd", "cost"),
+    "duration_ms": ("duration_ms", "wall_ms"),
+    "timestamp": ("created_at", "time_created", "timestamp", "ts", "updated_at"),
+}
+
+
+def _quote_sqlite_ident(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _discover_opencode_dbs(
+    roots: Sequence[Path],
+    *,
+    max_files: int = DEFAULT_MAX_FILES_PER_TOOL,
+    max_depth: int = 6,
+) -> tuple[list[tuple[Path, Path]], list[dict[str, Any]]]:
+    """Discover bounded OpenCode SQLite files inside ``roots`` with symlink & containment validation."""
+    found: list[tuple[Path, Path]] = []
+    seen_real: set[Path] = set()
+    warnings: list[dict[str, Any]] = []
+
+    for raw_root in roots:
+        root = Path(raw_root).expanduser()
+        if not root.exists() or not root.is_dir():
+            continue
+        real_root = Path(os.path.realpath(str(root)))
+
+        for dirpath_str, dirnames, filenames in os.walk(str(root), topdown=True, followlinks=False):
+            dirpath = Path(dirpath_str)
+            try:
+                rel_parts = dirpath.relative_to(root).parts
+            except ValueError:
+                dirnames[:] = []
+                continue
+            if len(rel_parts) > max_depth or not _is_within_real_root(dirpath, real_root):
+                dirnames[:] = []
+                continue
+
+            kept_dirs: list[str] = []
+            for dname in sorted(dirnames):
+                sub = dirpath / dname
+                if sub.is_symlink():
+                    if not _is_within_real_root(sub, real_root):
+                        warnings.append(
+                            _make_warning(
+                                tool="opencode",
+                                code="symlink_rejected",
+                                message=f"Rejected directory symlink escaping allowed opencode root: {dname}",
+                                path=str(sub),
+                            )
+                        )
+                    continue
+                kept_dirs.append(dname)
+            dirnames[:] = kept_dirs
+
+            for fname in sorted(filenames):
+                cand = dirpath / fname
+                if cand.is_symlink():
+                    warnings.append(
+                        _make_warning(
+                            tool="opencode",
+                            code="symlink_rejected",
+                            message=f"Rejected symlinked opencode database: {fname}",
+                            path=str(cand),
+                        )
+                    )
+                    continue
+                if cand.suffix.lower() not in OPENCODE_DB_SUFFIXES:
+                    continue
+                ok, real_cand, reason = _validate_contained_path(cand, root)
+                if not ok or real_cand is None:
+                    warnings.append(
+                        _make_warning(
+                            tool="opencode",
+                            code="symlink_rejected",
+                            message=f"Rejected opencode file ({reason}): {fname}",
+                            path=str(cand),
+                        )
+                    )
+                    continue
+                if real_cand in seen_real:
+                    continue
+                seen_real.add(real_cand)
+                found.append((real_cand, root))
+                if len(found) >= max_files:
+                    return found, warnings
+    return found, warnings
+
+
+def ingest_opencode_sqlite(
+    db_path: Path | str,
+    *,
+    repo_root: Path | str,
+    allowed_root: Path | str | None = None,
+    limit: int = 5000,
+    dry_run: bool = False,
+    roll_into_ledger: bool = True,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Isolated read-only SQLite helper for OpenCode usage rows (strict metric-only allowlist)."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError("limit must be a positive integer.")
+    eff_limit = min(int(limit), 50_000)
+
+    root = Path(repo_root).expanduser().resolve()
+    target = Path(db_path)
+    warnings: list[dict[str, Any]] = []
+
+    if target.is_symlink():
+        warnings.append(
+            _make_warning(
+                tool="opencode",
+                code="symlink_rejected",
+                message=f"Rejected symlinked OpenCode SQLite database: {target.name}",
+                path=str(target),
+            )
+        )
+        return {
+            "tool": "opencode",
+            "path": str(target),
+            "events": [],
+            "ingested_events": 0,
+            "skipped_duplicates": 0,
+            "parse_warnings": warnings,
+            "warnings": warnings,
+        }
+
+    if allowed_root is not None:
+        ok, real_db, reason = _validate_contained_path(target, Path(allowed_root))
+        if not ok or real_db is None:
+            warnings.append(
+                _make_warning(
+                    tool="opencode",
+                    code="symlink_rejected",
+                    message=f"Rejected OpenCode SQLite database ({reason}): {target.name}",
+                    path=str(target),
+                )
+            )
+            return {
+                "tool": "opencode",
+                "path": str(target),
+                "events": [],
+                "ingested_events": 0,
+                "skipped_duplicates": 0,
+                "parse_warnings": warnings,
+                "warnings": warnings,
+            }
+    else:
+        real_db = Path(os.path.realpath(str(target)))
+        if not real_db.is_file():
+            warnings.append(
+                _make_warning(
+                    tool="opencode",
+                    code="missing_db",
+                    message=f"OpenCode SQLite database not found: {target.name}",
+                    path=str(target),
+                )
+            )
+            return {
+                "tool": "opencode",
+                "path": str(real_db),
+                "events": [],
+                "ingested_events": 0,
+                "skipped_duplicates": 0,
+                "parse_warnings": warnings,
+                "warnings": warnings,
+            }
+
+    escaped_db = str(real_db).replace("%", "%25").replace("?", "%3F").replace("#", "%23")
+    uri = f"file:{escaped_db}?mode=ro"
+    events: list[dict[str, Any]] = []
+
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+        if hasattr(conn, "enable_load_extension"):
+            try:
+                conn.enable_load_extension(False)
+            except sqlite3.Error:
+                pass
+        conn.execute("PRAGMA query_only = ON;")
+
+        tables = [
+            str(r[0])
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            ).fetchall()
+            if r and r[0]
+        ]
+
+        remaining = eff_limit
+        for tbl in tables:
+            if remaining <= 0:
+                break
+            col_rows = conn.execute(f"PRAGMA table_info({_quote_sqlite_ident(tbl)})").fetchall()
+            actual_cols = {str(cr[1]).lower(): str(cr[1]) for cr in col_rows if len(cr) >= 2 and cr[1]}
+
+            selected: dict[str, str] = {}
+            for logical, candidates in _OPENCODE_COL_ALIASES.items():
+                for cand in candidates:
+                    if cand in actual_cols:
+                        selected[logical] = actual_cols[cand]
+                        break
+
+            if not any(k in selected for k in ("input_tokens", "output_tokens", "total_tokens")):
+                continue
+
+            select_cols: list[str] = ["rowid AS _eos_rowid"]
+            col_order: list[str] = ["_eos_rowid"]
+            for logical in (
+                "row_id",
+                "session_id",
+                "model",
+                "provider",
+                "input_tokens",
+                "output_tokens",
+                "cache_read_tokens",
+                "cache_write_tokens",
+                "total_tokens",
+                "cost_usd",
+                "duration_ms",
+                "timestamp",
+            ):
+                if logical in selected:
+                    select_cols.append(f"{_quote_sqlite_ident(selected[logical])} AS {_quote_sqlite_ident(logical)}")
+                    col_order.append(logical)
+
+            sql = f"SELECT {', '.join(select_cols)} FROM {_quote_sqlite_ident(tbl)} ORDER BY rowid ASC LIMIT ?"
+            rows = conn.execute(sql, (remaining,)).fetchall()
+            remaining -= len(rows)
+
+            for raw_row in rows:
+                row_map = dict(zip(col_order, raw_row))
+                in_tok = _otlp_nonneg_int(row_map.get("input_tokens")) or 0
+                out_tok = _otlp_nonneg_int(row_map.get("output_tokens")) or 0
+                cr_tok = _otlp_nonneg_int(row_map.get("cache_read_tokens")) or 0
+                cw_tok = _otlp_nonneg_int(row_map.get("cache_write_tokens")) or 0
+                tot_tok = _otlp_nonneg_int(row_map.get("total_tokens"))
+                if tot_tok is None or tot_tok < (in_tok + out_tok):
+                    tot_tok = in_tok + out_tok + cr_tok + cw_tok
+
+                if tot_tok == 0 and in_tok == 0 and out_tok == 0 and cr_tok == 0 and cw_tok == 0:
+                    continue
+
+                raw_model = str(row_map.get("model") or "").strip()
+                raw_prov = str(row_map.get("provider") or "").strip()
+                if raw_model and raw_prov and "/" not in raw_model:
+                    eff_model = f"{raw_prov}/{raw_model}"
+                else:
+                    eff_model = raw_model or raw_prov
+
+                dur_ms = _otlp_nonneg_float(row_map.get("duration_ms")) or 0.0
+                explicit_cost = _otlp_nonneg_float(row_map.get("cost_usd"))
+                ts_iso, ts_epoch = _parse_timestamp_fields(row_map.get("timestamp"))
+                raw_sid = str(row_map.get("session_id") or "").strip()
+                hashed_sid = _hash_session_id(raw_sid)
+                row_key = str(row_map.get("row_id") or row_map.get("_eos_rowid") or "")
+                fp_mat = f"opencode\n{real_db}\n{tbl}\n{row_key}".encode("utf-8")
+                fp = f"sha256:{hashlib.sha256(fp_mat).hexdigest()}"
+
+                events.append({
+                    "tool": "opencode",
+                    "tool_name": "opencode",
+                    "model": eff_model,
+                    "model_family": eos_finops._normalize_model_family(eff_model or "opencode"),
+                    "input_tokens": in_tok,
+                    "output_tokens": out_tok,
+                    "cache_read_tokens": cr_tok,
+                    "cache_write_tokens": cw_tok,
+                    "cache_creation_tokens": cw_tok,
+                    "tokens": tot_tok,
+                    "duration_ms": round(dur_ms, 3),
+                    "wall_seconds": round(dur_ms / 1000.0, 6),
+                    "explicit_cost_usd": explicit_cost,
+                    "acus": 0.0,
+                    "timestamp": ts_iso,
+                    "timestamp_utc": ts_iso or eos_finops._utc_iso(),
+                    "ts_epoch": ts_epoch,
+                    "session_id": hashed_sid,
+                    "_raw_session_id": raw_sid,
+                    "source_fingerprint": fp,
+                })
+    except sqlite3.Error as exc:
+        warnings.append(
+            _make_warning(
+                tool="opencode",
+                code="sqlite_error",
+                message=f"Failed to read OpenCode SQLite database {real_db.name}: {exc}",
+                path=str(real_db),
+            )
+        )
+        events = []
+    finally:
+        if conn is not None:
+            conn.close()
+
+    ingested_events = 0
+    skipped_duplicates = 0
+    if not dry_run and roll_into_ledger and events:
+        known_fps = _known_fingerprints(root)
+        pricing_table = eos_finops.load_pricing_table(root)
+        attr_index = _build_session_attribution_index(root)
+        ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+        for ev in events:
+            fp = str(ev["source_fingerprint"])
+            if fp in known_fps:
+                skipped_duplicates += 1
+                continue
+            card_uid, stage, actor, claim_epoch, amb_warn = _resolve_session_attribution(
+                ev.get("_raw_session_id") or "",
+                attr_index,
+            )
+            if amb_warn is not None:
+                warnings.append(amb_warn)
+            if ev["explicit_cost_usd"] is not None:
+                ev_cost = float(ev["explicit_cost_usd"])
+                ev_cost_source = "explicit"
+            else:
+                est = eos_finops.estimate_event_cost(
+                    root,
+                    model=ev["model"],
+                    tool="opencode",
+                    input_tokens=ev["input_tokens"],
+                    output_tokens=ev["output_tokens"],
+                    cache_read_tokens=ev["cache_read_tokens"],
+                    cache_creation_tokens=ev["cache_write_tokens"],
+                    total_tokens=ev["tokens"],
+                    pricing_table=pricing_table,
+                    now_epoch=ref_epoch,
+                )
+                ev_cost = float(est["cost_usd"])
+                ev_cost_source = str(est["cost_source"])
+            ev_ts = ev["ts_epoch"] if ev["ts_epoch"] is not None else ref_epoch
+            eos_device.record_usage_event(
+                root,
+                kind="usage",
+                card_uid=card_uid,
+                tokens=ev["tokens"],
+                cost_usd=ev_cost,
+                actor=actor,
+                now_epoch=float(ev_ts),
+                tool="opencode",
+                model=ev["model"],
+                model_family=ev["model_family"],
+                runner="opencode-sqlite-ro",
+                wall_seconds=ev["wall_seconds"],
+                input_tokens=ev["input_tokens"],
+                output_tokens=ev["output_tokens"],
+                cache_read_tokens=ev["cache_read_tokens"],
+                cost_source=ev_cost_source,
+                stage=stage,
+                session_id=ev["session_id"],
+                claim_epoch=claim_epoch,
+                attempt_outcome="active",
+                source_fingerprint=fp,
+            )
+            known_fps.add(fp)
+            ingested_events += 1
+    else:
+        ingested_events = len(events)
+
+    # Strip internal _raw_session_id before returning
+    public_events = [
+        {k: v for k, v in ev.items() if k != "_raw_session_id" and k != "explicit_cost_usd"}
+        for ev in events
+    ]
+    return {
+        "tool": "opencode",
+        "path": str(real_db),
+        "events": public_events,
+        "ingested_events": ingested_events,
+        "skipped_duplicates": skipped_duplicates,
+        "parse_warnings": warnings,
+        "warnings": warnings,
+    }
+
+
+def _attach_acus_to_ledger_event(
+    repo_root: Path,
+    recorded_event: dict[str, Any],
+    acus: float,
+) -> None:
+    if acus <= 0.0:
+        return
+    with eos_device._usage_ledger_lock(repo_root):
+        ledger = eos_device.load_usage_ledger(repo_root)
+        events = ledger.get("events") or []
+        target_fp = str(recorded_event.get("source_fingerprint") or "").strip()
+        updated = False
+        for ev in reversed(events):
+            if target_fp and str(ev.get("source_fingerprint") or "").strip() == target_fp:
+                ev["acus"] = round(float(acus), 6)
+                updated = True
+                break
+            if (
+                not target_fp
+                and ev.get("ts_epoch") == recorded_event.get("ts_epoch")
+                and ev.get("card_uid") == recorded_event.get("card_uid")
+                and ev.get("tool") == recorded_event.get("tool")
+            ):
+                ev["acus"] = round(float(acus), 6)
+                updated = True
+                break
+        if updated:
+            eos_device._write_ledger_atomically(eos_device.usage_ledger_path(repo_root), ledger)
+    recorded_event["acus"] = round(float(acus), 6)
 def _known_fingerprints(repo_root: Path) -> set[str]:
     known: set[str] = set()
     try:
@@ -1406,12 +3372,98 @@ def ingest_local_sessions(
                 "warnings": 0,
             }
             tool_roots = _resolve_tool_roots(tool_name, search_roots)
+            if tool_name == "opencode":
+                db_files, disc_warnings = _discover_opencode_dbs(tool_roots)
+                if disc_warnings:
+                    warnings.extend(disc_warnings)
+                    tool_stats["warnings"] += len(disc_warnings)
+                for real_db, allowed_root in db_files:
+                    files_scanned += 1
+                    tool_stats["files_scanned"] += 1
+                    oc_res = ingest_opencode_sqlite(
+                        real_db,
+                        repo_root=root,
+                        allowed_root=allowed_root,
+                        dry_run=dry_run,
+                        roll_into_ledger=False,
+                        now_epoch=ref_epoch,
+                    )
+                    if oc_res["parse_warnings"]:
+                        warnings.extend(oc_res["parse_warnings"])
+                        tool_stats["warnings"] += len(oc_res["parse_warnings"])
+                    for ev in oc_res["events"]:
+                        fp = str(ev.get("source_fingerprint") or "").strip()
+                        if cutoff_epoch is not None:
+                            ev_ep = ev.get("ts_epoch")
+                            if ev_ep is not None and float(ev_ep) < cutoff_epoch:
+                                continue
+                        if fp and fp in known_fps:
+                            skipped_duplicates += 1
+                            tool_stats["skipped_duplicates"] += 1
+                            continue
+                        est = eos_finops.estimate_event_cost(
+                            root,
+                            model=str(ev.get("model") or ""),
+                            tool="opencode",
+                            input_tokens=eos_finops._nonneg_int(ev.get("input_tokens")),
+                            output_tokens=eos_finops._nonneg_int(ev.get("output_tokens")),
+                            cache_read_tokens=eos_finops._nonneg_int(ev.get("cache_read_tokens")),
+                            cache_creation_tokens=eos_finops._nonneg_int(ev.get("cache_write_tokens")),
+                            total_tokens=eos_finops._nonneg_int(ev.get("tokens")),
+                            pricing_table=pricing_table,
+                            now_epoch=ref_epoch,
+                        )
+                        for pw in est.get("pricing_warnings") or []:
+                            if pw not in seen_pricing_warnings:
+                                seen_pricing_warnings.add(pw)
+                                pricing_warnings.append(pw)
+                        ev_cost = float(est["cost_usd"])
+                        ev_tokens = eos_finops._nonneg_int(ev.get("tokens"))
+                        ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
+                        if not dry_run:
+                            eos_device.record_usage_event(
+                                root,
+                                kind="usage",
+                                card_uid="",
+                                tokens=ev_tokens,
+                                cost_usd=ev_cost,
+                                actor="",
+                                now_epoch=float(ev_ts),
+                                tool="opencode",
+                                model=str(ev.get("model") or ""),
+                                model_family=str(ev.get("model_family") or ""),
+                                runner="opencode-sqlite-ro",
+                                wall_seconds=eos_finops._nonneg_float(ev.get("wall_seconds")),
+                                input_tokens=eos_finops._nonneg_int(ev.get("input_tokens")),
+                                output_tokens=eos_finops._nonneg_int(ev.get("output_tokens")),
+                                cache_read_tokens=eos_finops._nonneg_int(ev.get("cache_read_tokens")),
+                                cost_source=str(est["cost_source"]),
+                                stage="",
+                                session_id=str(ev.get("session_id") or ""),
+                                claim_epoch=0,
+                                attempt_outcome="active",
+                                source_fingerprint=fp,
+                            )
+                        if fp:
+                            known_fps.add(fp)
+                        ingested_events += 1
+                        tool_stats["ingested_events"] += 1
+                        tool_stats["tokens"] += ev_tokens
+                        tool_stats["cost_usd"] = round(tool_stats["cost_usd"] + ev_cost, 6)
+                by_tool[tool_name] = tool_stats
+                continue
+
             discovered, disc_warnings = _discover_tool_files(tool_name, tool_roots)
             if disc_warnings:
                 warnings.extend(disc_warnings)
                 tool_stats["warnings"] += len(disc_warnings)
 
-            parser_fn = parse_claude_jsonl if tool_name == "claude" else parse_codex_jsonl
+            if tool_name == "claude":
+                parser_fn = parse_claude_jsonl
+            elif tool_name == "codex":
+                parser_fn = parse_codex_jsonl
+            else:
+                parser_fn = parse_otlp_jsonl
 
             for real_file, allowed_root in discovered:
                 try:
@@ -1598,6 +3650,7 @@ def record_explicit_usage(
     clean_in = eos_device._validate_nonneg_int_arg(input_tokens, "input_tokens")
     clean_out = eos_device._validate_nonneg_int_arg(output_tokens, "output_tokens")
     clean_cr = eos_device._validate_nonneg_int_arg(cache_read_tokens, "cache_read_tokens")
+    clean_acus = eos_device._validate_nonneg_float_arg(acus, "acus")
     if tokens is None:
         eff_tokens = clean_in + clean_out + clean_cr
     else:
@@ -1629,7 +3682,7 @@ def record_explicit_usage(
             output_tokens=clean_out,
             cache_read_tokens=clean_cr,
             total_tokens=eff_tokens,
-            acus=acus,
+            acus=clean_acus,
             now_epoch=now_epoch,
         )
         eff_cost = float(est["cost_usd"])
@@ -1660,6 +3713,10 @@ def record_explicit_usage(
         attempt_outcome=attempt_outcome,
         source_fingerprint=source_fingerprint,
     )
+    if clean_acus > 0.0:
+        _attach_acus_to_ledger_event(root, event, clean_acus)
+    else:
+        event["acus"] = 0.0
     return {
         "event": event,
         "cost_source": eff_cost_source,
@@ -1670,6 +3727,7 @@ def record_explicit_usage(
 
 __all__ = [
     "ALLOWED_LOG_SUFFIXES",
+    "ALLOWLISTED_OTLP_FIELDS",
     "BINARY_LOG_SUFFIXES",
     "DEFAULT_MAX_CURSOR_HASHES",
     "DEFAULT_MAX_FILES_PER_TOOL",
@@ -1677,12 +3735,32 @@ __all__ = [
     "DEFAULT_MAX_LINES_PER_FILE",
     "DEFERRED_INGEST_TOOLS",
     "EXPLICIT_ONLY_TOOLS",
+    "MAX_JSONL_LINE_BYTES",
+    "OPENCODE_DB_SUFFIXES",
+    "OTLP_ALLOWED_PATHS",
+    "OTLP_MAX_PAYLOAD_BYTES",
+    "OTLP_MAX_SPANS_PER_REQUEST",
+    "OTLP_RATE_LIMIT_PER_SEC",
+    "OTLP_RECEIVER_GATE_DECISIONS",
+    "OtlpLoopbackServer",
     "SUPPORTED_INGEST_TOOLS",
     "default_search_roots",
+    "evaluate_otlp_receiver_gate",
+    "format_otlp_env_snippet",
     "ingest_local_sessions",
+    "ingest_opencode_sqlite",
+    "ingest_otlp_jsonl",
+    "ingest_state_lock",
     "ingest_state_path",
     "load_ingest_state",
+    "otlp_ingest_path",
+    "otlp_lock",
+    "otlp_token_path",
     "parse_claude_jsonl",
     "parse_codex_jsonl",
+    "parse_otlp_jsonl",
+    "project_otlp_metric_record",
     "record_explicit_usage",
+    "run_otlp_receiver",
+    "start_otlp_receiver",
 ]
