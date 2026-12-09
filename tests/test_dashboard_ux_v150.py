@@ -1169,3 +1169,38 @@ console.log("AGENT_COLOR_MODE_OK");
 """ % json.dumps(snap)
     out = _run_node(js_script)
     assert "AGENT_COLOR_MODE_OK" in out
+
+
+def test_check_updates_rejects_get_and_static_export_omits_worktree_host_paths(tmp_path: Path) -> None:
+    repo = _init_sample_repo(tmp_path)
+    # 1. Inject a worktree host path onto a card and confirm build_site() static export strips it cleanly.
+    card_path = repo / "specs" / "EPIC_001_TST" / "_eos" / "work" / "S1-01.md"
+    raw = card_path.read_text(encoding="utf-8")
+    fake_host_wt = "/Users/secret-dev/.gemini/antigravity/worktrees/conv-99/swarm-wt"
+    card_path.write_text(
+        raw.replace("status: done", f'status: done\nworktree: "{fake_host_wt}"'),
+        encoding="utf-8",
+    )
+    built = eos_site.build_site(repo, tmp_path / "static_out")
+    s1_item = next(it for it in built["snapshot"]["items"] if it.get("uid") == "EPIC_001_TST/S1-01")
+    assert s1_item["has_worktree"] is True
+    assert "worktree" not in s1_item
+    for node in (built["snapshot"].get("progress_map") or {}).get("nodes") or []:
+        assert "worktree" not in node
+    eos_site.export_public_progress(repo, tmp_path / "public_out")
+    pub_files = [p for p in (tmp_path / "public_out").rglob("*") if p.is_file()]
+    assert pub_files
+    for pf in pub_files:
+        txt = pf.read_text(encoding="utf-8", errors="replace")
+        assert fake_host_wt not in txt
+        assert "/Users/secret-dev" not in txt
+
+    # 2. Verify GET /api/check-updates is rejected (POST-only route, zero GET handler).
+    site_src = (ROOT / "framework" / "eos_site.py").read_text(encoding="utf-8")
+    assert site_src.count('if route_path == "/api/check-updates":') == 1
+    srv = eos_site.create_live_server(repo, port=0, writable=True, epic_mod=epic_mod)
+    try:
+        code_get, _payload_get = _dispatch(srv, "GET", "/api/check-updates")
+        assert code_get == 404
+    finally:
+        srv.server_close()

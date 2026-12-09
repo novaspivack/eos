@@ -693,6 +693,8 @@ def _extract_card_history_ts(body: str) -> list[dict[str, str]]:
 def _enrich_snapshot_execution_metadata(
     snapshot: dict[str, Any],
     epic_mod: Any | None = None,
+    *,
+    include_worktree_paths: bool = False,
 ) -> dict[str, Any]:
     """Attach accurate ``execution_started_at``, ``execution_finished_at``, and claim metadata."""
     if epic_mod is None:
@@ -784,8 +786,10 @@ def _enrich_snapshot_execution_metadata(
         if completed_by_val:
             it["completed_by"] = completed_by_val
         it["has_worktree"] = bool(worktree_val)
-        if worktree_val:
+        if worktree_val and include_worktree_paths:
             it["worktree"] = worktree_val
+        elif not include_worktree_paths:
+            it.pop("worktree", None)
 
         if uid:
             enriched_by_uid[uid] = {
@@ -834,6 +838,7 @@ def site_snapshot(
     exclude_private: bool = False,
     epic_mod: Any | None = None,
     lite: bool = True,
+    include_worktree_paths: bool = False,
 ) -> dict[str, Any]:
     """Collect a Dashboard snapshot enriched with sanitized ``proof_readiness`` and execution timestamps."""
     snapshot = streams.collect_repo_snapshot(
@@ -845,7 +850,11 @@ def site_snapshot(
         lite=lite,
     )
     snapshot = _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
-    return _enrich_snapshot_execution_metadata(snapshot, epic_mod=epic_mod)
+    return _enrich_snapshot_execution_metadata(
+        snapshot,
+        epic_mod=epic_mod,
+        include_worktree_paths=include_worktree_paths,
+    )
 
 
 def render_site_html(
@@ -2871,6 +2880,7 @@ class _RepoContext:
                 exclude_private=self.exclude_private,
                 epic_mod=self.epic_mod,
                 lite=lite,
+                include_worktree_paths=True,
             )
             snap_meta = snap.setdefault("meta", {})
             if self.is_multi_repo:
@@ -4413,19 +4423,6 @@ def create_live_server(
                     },
                     head_only=head_only,
                 )
-                return
-            if route_path == "/api/check-updates":
-                if not ctx.writable:
-                    self._send_readonly_error(ctx, "check for upstream updates")
-                    return
-                if not self._check_csrf(ctx):
-                    return
-                body = self._read_json_body()
-                if body is None:
-                    return
-                force_check = bool(body.get("force", False))
-                res = check_upstream_latest_release(ctx.repo_root, force=force_check)
-                self._send_json(200, res)
                 return
 
             if route_path == "/api/rules-check":
