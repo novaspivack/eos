@@ -2543,6 +2543,10 @@ def _has_meaningful_acceptance(body: str) -> bool:
         ln = re.sub(r"^[-*]\s*(?:\[[ xX]\]\s*)?", "", raw_ln).strip()
         if not ln or ln.lower() in ("(none)", "none", "tbd", "todo", "n/a", "-"):
             continue
+        if ln.startswith("<") and ln.endswith(">"):
+            continue
+        if "exact verifiable criteria" in ln.lower() or "placeholder" in ln.lower():
+            continue
         cleaned_lines.append(ln)
     return bool(cleaned_lines)
 
@@ -2692,9 +2696,40 @@ def compute_card_readiness_score(
         hist_ok = False
     else:
         hist_sec = _extract_markdown_section(body, "History")
-        if hist_sec and re.search(r"\b(?:verify(?:_|\s+)fail|rewound|rework_rewind|verification\s+failed)\b", hist_sec, re.IGNORECASE):
-            hist_ok = False
-        elif resolved_root is not None and epic_id and eos_rewind is not None:
+        if hist_sec:
+            latest_verify_failed = False
+            has_hist_rewind = False
+            for raw_ln in hist_sec.splitlines():
+                ln = raw_ln.strip()
+                if not ln:
+                    continue
+                low = ln.lower()
+                if (
+                    "[rewound by" in low
+                    or "rework_rewind" in low
+                    or "manual_rewind" in low
+                    or "rewound:" in low
+                    or re.search(r"\brewound\b", low)
+                ):
+                    has_hist_rewind = True
+                if (
+                    "verified via" in low
+                    or "verify_fail" in low
+                    or "verify fail" in low
+                    or "verification failed" in low
+                    or "rework_verify_fail" in low
+                ):
+                    if re.search(
+                        r":\s*fail\b|\bverify(?:_|\s+)fail\b|\bverification\s+failed\b|\brework_verify_fail\b|\bexit\s+[1-9]\d*\b",
+                        ln,
+                        re.IGNORECASE,
+                    ):
+                        latest_verify_failed = True
+                    elif re.search(r":\s*pass\b|\bexit\s+0\b", ln, re.IGNORECASE):
+                        latest_verify_failed = False
+            if has_hist_rewind or latest_verify_failed:
+                hist_ok = False
+        if hist_ok and resolved_root is not None and epic_id and eos_rewind is not None:
             cid_val = str(_get_opt("id") or "").strip()
             if cid_val:
                 try:
