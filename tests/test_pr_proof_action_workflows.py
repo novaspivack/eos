@@ -160,7 +160,7 @@ def test_action_embedded_runner_passes_on_verified_pr_and_blocks_shallow_clone(t
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
     installer.install(repo, modules=["github_bridge"])
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Action Test Epic", light=True)

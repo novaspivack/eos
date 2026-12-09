@@ -46,7 +46,7 @@ def _init_git_epic_repo(tmp_path: Path, name: str = "proof_repo") -> tuple[Path,
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
     installer.install(repo, modules=["github_bridge"])
     ep_dir = repo / "specs" / "EPIC_001_TST"
     epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Test PR Proof Epic", light=True)
@@ -578,7 +578,7 @@ def test_eos_proof_delegates_model_normalization_inherits_skeptic_and_fails_clos
 
 def test_nested_private_epic_full_redaction_and_receipt_command_repo_root_scrubbing(tmp_path: Path) -> None:
     repo, _pub_ep = _init_git_epic_repo(tmp_path, "priv_nested_repo")
-    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
     cfg_path = repo / "eos" / "eos_repo_config.yaml"
     cfg_path.write_text(
         cfg_path.read_text(encoding="utf-8")
