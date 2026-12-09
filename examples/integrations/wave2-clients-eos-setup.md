@@ -1,36 +1,33 @@
-# Deferred Wave 2 Clients — Thin Generic EOS Setup Recipes
+# Zed, Block Goose & Sourcegraph Amp — Native EOS Setup Guide
 
-Community setup recipes for **Factory**, **Jules**, **Amp**, **Goose**, and **Zed** using **EOS (Epic Operating System)**'s standard generic `stdio` MCP preset (`--client generic`) and lean `AGENTS.md` rules.
-
-> **Honest Status Notice:** Dedicated `--client` config printers in `eos mcp config` and dedicated `--target` installers in `scripts/install_plugin.py` for **Factory**, **Jules**, **Amp**, **Goose**, and **Zed** are **deferred**. Today, EOS provides native Wave 1 presets for `opencode`, `cline`, and `roo` (alongside `antigravity`, `claude`, `cursor`, `codex`, `devin`, `openclaw`, `vscode`, and `windsurf`). Use the generic `stdio` MCP and `AGENTS.md` recipes below to connect these five Wave 2 clients cleanly right now.
+Native setup recipes for **Zed**, **Block Goose**, and **Sourcegraph Amp** using **EOS (Epic Operating System)**'s native `--client` MCP config generator, `scripts/install_plugin.py --target` installer, and reversible repository rule markers — plus pointers for **Factory** and **Jules** generic-MCP setups.
 
 ## Table of Contents
 
-1. [Wave 2 Support Summary](#1-wave-2-support-summary)
-2. [Shared Prerequisites: Global Trusted CLI & Lean `AGENTS.md`](#2-shared-prerequisites-global-trusted-cli--lean-agentsmd)
-3. [Factory Setup](#3-factory-setup)
-4. [Jules Setup](#4-jules-setup)
-5. [Amp Setup](#5-amp-setup)
-6. [Goose Setup](#6-goose-setup)
-7. [Zed Setup](#7-zed-setup)
+1. [Client Support Matrix](#1-client-support-matrix)
+2. [Shared Prerequisites: Global Trusted CLI](#2-shared-prerequisites-global-trusted-cli)
+3. [Zed Native Setup (`--target zed` / `--client zed`)](#3-zed-native-setup---target-zed----client-zed)
+4. [Block Goose Native Setup (`--target goose` / `--client goose`)](#4-block-goose-native-setup---target-goose----client-goose)
+5. [Sourcegraph Amp Native Setup (`--target amp` / `--client amp`)](#5-sourcegraph-amp-native-setup---target-amp----client-amp)
+6. [Factory Droid & Google Jules](#6-factory-droid--google-jules)
 
 ---
 
-## 1. Wave 2 Support Summary
+## 1. Client Support Matrix
 
-| Client | Dedicated Installer / `--client` Preset | Recommended Integration Path Today | Recommended Profile |
-| :--- | :--- | :--- | :--- |
-| **Factory** | Deferred | `--client generic` (`mcpServers.eos`) + `AGENTS.md` | `full` or `cos` |
-| **Jules** | Deferred | `AGENTS.md` + `.agents/skills/eos-workflow/SKILL.md` + `epic.py` CLI | `full` (via CLI) |
-| **Amp** | Deferred | `--client generic` (`mcpServers.eos`) + `AGENTS.md` | `cos` or `full` |
-| **Goose** | Deferred | Generic `stdio` command (`~/.eos/bin/eos ... mcp serve`) + `AGENTS.md` | `cos` or `readonly` |
-| **Zed** | Deferred | Zed `context_servers` `stdio` entry + `AGENTS.md` | `cos` or `readonly` |
+| Client | `--client` & `--target` Preset | User MCP Config Target | Repo Rule Target | Recommended Profile |
+| :--- | :--- | :--- | :--- | :--- |
+| **Zed** | Native (`zed`) | `~/.config/zed/settings.json` (`context_servers.eos`) | `.rules` | `cos` or `full` |
+| **Block Goose** | Native (`goose`) | `~/.config/goose/config.yaml` (`extensions.eos`) | `.goosehints` | `cos` or `readonly` |
+| **Sourcegraph Amp** | Native (`amp`) | `~/.config/amp/settings.json` (`amp.mcpServers.eos`) | `AGENTS.md` | `cos` or `full` |
+| **Factory Droid** | Generic (`--client generic`) | User Factory MCP JSON (`mcpServers.eos`) | `AGENTS.md` | `full` or `cos` |
+| **Google Jules** | CLI + `AGENTS.md` | Cloud task CLI (`epic.py`) | `AGENTS.md` | `full` (via CLI) |
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 2. Shared Prerequisites: Global Trusted CLI & Lean `AGENTS.md`
+## 2. Shared Prerequisites: Global Trusted CLI
 
 Install the out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`) once so external clients execute verified read-only code from `~/.eos/trusted/`:
 
@@ -39,128 +36,90 @@ Install the out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`) once so extern
 python3 /path/to/eos/scripts/install_global.py
 ```
 
-Add this compact coordination block to your repository's root `AGENTS.md` (and keep full workflow steps in [`.agents/skills/eos-workflow/SKILL.md`](../../.agents/skills/eos-workflow/SKILL.md)):
+[↑ Back to Top](#table-of-contents)
 
-```markdown
-<!-- eos:start -->
-## EOS Coordination Contract (Required)
+---
 
-- **State & Pause Check:** Run `python3 eos/epic.py board status` and read `specs/EOS_HOME.md` before editing.
-- **Atomic Claim Before Editing:** Claim one ready card with explicit `--owns-paths` before touching files (`python3 eos/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP --owns-paths app/main.py`).
-- **Refusals Are Hard Stops:** If `claim` refuses (`CardClaimedError`, `QueuePrecedenceError`, `SandboxRequiredError`), stop or pick a disjoint card / `--worktree`. Never force-release another agent's card.
-- **Verification Receipts:** Run tests through `python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q` before releasing `--status done`.
-- **Full Workflow Skill:** Follow `.agents/skills/eos-workflow/SKILL.md` and `eos/EOS_AGENT_RULES.md`.
-<!-- eos:end -->
+## 3. Zed Native Setup (`--target zed` / `--client zed`)
+
+Install non-clobbering Zed snippets and skill files, wire `.rules` markers cleanly, and generate a Zed-native `context_servers.eos` snippet:
+
+```sh
+# 1. Preview and install non-clobbering Zed plugin files into ~/.config/zed/
+python3 scripts/install_plugin.py --target zed --dry-run
+python3 scripts/install_plugin.py --target zed --repo /path/to/your-repo
+
+# 2. Print a ready-to-merge context_servers.eos JSON block for ~/.config/zed/settings.json
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed --agent zed-cos
+```
+
+> **Security note:** Keep `context_servers` in user-level `~/.config/zed/settings.json` rather than committing `.zed/settings.json` into a shared repository; `eos verify-repo --strict` flags repo-bundled `.zed/settings.json` MCP commands and hostile `.rules` instructions.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Block Goose Native Setup (`--target goose` / `--client goose`)
+
+Install non-clobbering Goose YAML/JSON extension snippets and wire `.goosehints` markers without touching existing `~/.config/goose/config.yaml`:
+
+```sh
+# 1. Preview and install Goose snippets + eos-workflow skill into ~/.config/goose/
+python3 scripts/install_plugin.py --target goose --dry-run
+python3 scripts/install_plugin.py --target goose --repo /path/to/your-repo
+
+# 2. Generate the Goose extensions.eos JSON/YAML config parameters
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client goose --agent goose-cos
+```
+
+Merge `eos-mcp.snippet.yaml` into `~/.config/goose/config.yaml` under `extensions:`:
+
+```yaml
+extensions:
+  eos:
+    name: "eos"
+    type: "stdio"
+    enabled: true
+    cmd: "~/.eos/bin/eos"
+    args:
+      - "--repo"
+      - "/path/to/your-repo"
+      - "mcp"
+      - "serve"
+      - "--profile"
+      - "cos"
+      - "--agent"
+      - "goose-cos"
 ```
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 3. Factory Setup
+## 5. Sourcegraph Amp Native Setup (`--target amp` / `--client amp`)
 
-Use `--client generic` to print a standard `mcpServers.eos` JSON block and register it in your user-level Factory MCP config (outside tracked repo files):
+Install non-clobbering Amp snippets into `~/.config/amp/`, wire reversible `AGENTS.md` markers, and generate an `amp.mcpServers.eos` snippet:
 
 ```sh
-# Print standard stdio MCP JSON for Factory
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile full --client generic --agent factory-1
+# 1. Preview and install Amp snippets + eos-workflow skill into ~/.config/amp/
+python3 scripts/install_plugin.py --target amp --dry-run
+python3 scripts/install_plugin.py --target amp --repo /path/to/your-repo
+
+# 2. Print amp.mcpServers.eos JSON for ~/.config/amp/settings.json
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client amp --agent amp-cos
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile full --client amp --agent amp-worker
 ```
 
-Paste the emitted `mcpServers.eos` block (`command` + `args`) into Factory's user MCP configuration and ensure `AGENTS.md` is present at the repository root.
+Keep `amp.mcpServers` in user-level `~/.config/amp/settings.json` rather than committing `.amp/settings.json` into shared repositories.
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 4. Jules Setup
+## 6. Factory Droid & Google Jules
 
-Jules reads repository instructions from `AGENTS.md` and executes commands inside an isolated cloud task environment. Use `AGENTS.md` + `.agents/skills/eos-workflow/SKILL.md` together with the standard `epic.py` claim, verify, and release commands:
+For **Factory Droid** and **Google Jules** generic-MCP + GitHub PR Proof workflows, see [Factory Droid & Google Jules Integration Guide](factory-and-jules.md).
 
-```sh
-# 1. Inspect pause state and ready cards
-python3 eos/epic.py board status
-python3 eos/epic.py ready --epic specs/EPIC_001_APP --json
-
-# 2. Claim a card atomically with explicit file ownership
-python3 eos/epic.py claim S1-01 --agent jules-1 --epic specs/EPIC_001_APP --owns-paths app/module.py
-
-# 3. Verify tests with a SHA-256 receipt and release cleanly
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --agent jules-1 -- pytest -q
-python3 eos/epic.py release S1-01 --agent jules-1 --status done --note "Verified tests and SHA-256 receipt" --epic specs/EPIC_001_APP
-```
-
-*(If running Jules inside a container with `multi_user` sandbox rules enabled, use `eos mcp config --client generic` only in user/runtime settings rather than committing repo-local `.mcp.json` files.)*
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 5. Amp Setup
-
-Generate a generic `mcpServers.eos` `stdio` configuration for **Amp** and merge it into your user-level Amp MCP settings:
-
-```sh
-# Print standard stdio MCP JSON for Amp (Chief of Staff or full worker)
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client generic --agent amp-cos
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile full --client generic --agent amp-worker
-```
-
-Amp also reads root `AGENTS.md` automatically, so the shared coordination contract above works out of the box.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. Goose Setup
-
-Configure **Goose** with a `stdio` MCP extension invoking `~/.eos/bin/eos` directly (or inspect the command arguments via `--client generic`):
-
-```sh
-# 1. Inspect the exact command and args to register as a Goose stdio extension
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client generic --agent goose-cos
-
-# 2. Test launching the EOS MCP stdio server directly
-~/.eos/bin/eos --repo /path/to/your-repo mcp serve --profile cos --agent goose-cos
-```
-
-In your Goose profile (`~/.config/goose/config.yaml`), register the extension using `cmd: ~/.eos/bin/eos` and `args: ["--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "goose-cos"]`.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 7. Zed Setup
-
-Zed configures MCP servers under `context_servers` in user settings (`~/.config/zed/settings.json`). Run `--client generic` to print the exact command and arguments, then map them into Zed's `context_servers` block:
-
-```sh
-# Print the EOS stdio command and args for reference
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client generic --agent zed-cos
-```
-
-Example `~/.config/zed/settings.json` snippet:
-
-```json
-{
-  "context_servers": {
-    "eos": {
-      "source": "custom",
-      "command": "~/.eos/bin/eos",
-      "args": [
-        "--repo",
-        "/path/to/your-repo",
-        "mcp",
-        "serve",
-        "--profile",
-        "cos",
-        "--agent",
-        "zed-cos"
-      ]
-    }
-  }
-}
-```
-
-Root human-only escapes (`trust approve`, `allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) remain blocked across all profiles (`deny_human_only`) in every Wave 2 client.
+Human-only escapes (`trust approve`, `allow-unsandboxed`, `--override-quota`, `team kick`, `sandbox shell/run`) remain blocked across all profiles (`deny_human_only`) in every Wave 2 client.
 
 [↑ Back to Top](#table-of-contents)

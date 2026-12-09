@@ -80,6 +80,15 @@ _IGNORED_SOURCE_NAMES = frozenset({
 
 REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "epic.py",
+    "eos_security.py",
+    "eos_trust.py",
+    "eos_board.py",
+    "eos_config.py",
+    "eos_device.py",
+    "eos_sandbox.py",
+    "eos_privacy.py",
+    "eos_diff.py",
+    "eos_backlog.py",
     "eos_proof.py",
     "eos_clients.py",
     "eos_init.py",
@@ -89,6 +98,11 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_finops.py",
     "eos_finops_parsers.py",
     "eos_top.py",
+    "eos_recall.py",
+    "eos_triggers.py",
+    "eos_bakeoff.py",
+    "eos_sim.py",
+    "_atomic.py",
     "site_assets/replay.html",
 )
 

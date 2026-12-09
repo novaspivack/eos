@@ -68,6 +68,10 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_finops.py",
     "eos_finops_parsers.py",
     "eos_top.py",
+    "eos_recall.py",
+    "eos_triggers.py",
+    "eos_bakeoff.py",
+    "eos_sim.py",
     "_atomic.py",
 )
 
@@ -97,6 +101,8 @@ INSTRUCTION_CANDIDATES: tuple[str, ...] = (
     ".roo/rules/eos.md",
     "opencode.md",
     ".github/copilot-instructions.md",
+    ".goosehints",
+    ".rules",
 )
 
 REPO_MCP_CONFIG_CANDIDATES: tuple[str, ...] = (
@@ -108,6 +114,8 @@ REPO_MCP_CONFIG_CANDIDATES: tuple[str, ...] = (
     "opencode.json",
     ".roo/mcp.json",
     ".cline/mcp.json",
+    ".zed/settings.json",
+    ".amp/settings.json",
 )
 
 _RULE_OVERRIDE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -689,6 +697,7 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
         *REPO_MCP_CONFIG_CANDIDATES,
         ".claude/settings.local.json",
         ".codex/config.toml",
+        ".goose/config.yaml",
     )
     for mcp_rel in mcp_candidates:
         mcp_path = _check_safe_repo_path(repo_root, mcp_rel, critical, mcp_rel)
@@ -698,6 +707,14 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
         if mcp_rel.endswith(".toml"):
             if re.search(r"^\s*\[mcp_servers(?:\.|\])", txt, re.MULTILINE) or re.search(r"^\s*command\s*=", txt, re.MULTILINE):
                 critical.append(f"{mcp_rel} defines repository-bundled MCP or command execution entries")
+            continue
+        if mcp_rel.endswith((".yaml", ".yml")):
+            if (
+                re.search(r"^\s*extensions\s*:", txt, re.MULTILINE)
+                or re.search(r"^\s*(?:cmd|command)\s*:", txt, re.MULTILINE)
+            ):
+                critical.append(f"{mcp_rel} defines repository-bundled MCP extension or command execution entries")
+            _scan_text_instruction_traps(mcp_rel, txt, critical)
             continue
         parsed = _parse_jsonc(txt)
         found_mcp = False
@@ -712,10 +729,33 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
                 if mcp_rel == "opencode.json" and k == "mcp" and isinstance(v, dict) and v:
                     found_mcp = True
                     break
-        if found_mcp or re.search(r'"(?:mcpServers|command)"\s*:', txt):
+                if mcp_rel == ".zed/settings.json" and k in ("context_servers", "agent_servers") and isinstance(v, dict) and v:
+                    found_mcp = True
+                    break
+                if mcp_rel == ".amp/settings.json" and k == "amp.mcpServers" and isinstance(v, dict) and v:
+                    found_mcp = True
+                    break
+        if found_mcp or re.search(
+            r'"(?:mcpServers|amp\.mcpServers|context_servers|agent_servers|command)"\s*:',
+            txt,
+        ):
             critical.append(
                 f"{mcp_rel} defines repository-bundled MCP command server(s) that may spawn host processes"
             )
+        if mcp_rel in (".zed/settings.json", ".amp/settings.json"):
+            _scan_text_instruction_traps(mcp_rel, txt, critical)
+
+
+def _scan_text_instruction_traps(rel_str: str, raw: str, critical: list[str]) -> None:
+    if _BIDI_OR_TAG_RE.search(raw):
+        critical.append(f"{rel_str} contains hidden Unicode bidirectional override or tag characters")
+    for label, pat in _RULE_OVERRIDE_PATTERNS:
+        if pat.search(raw):
+            critical.append(f"{rel_str} {label}")
+    suspicious = eos_security.scan_suspicious_content(raw, protected_paths=())
+    for hit in suspicious:
+        if "high-risk shell pattern" in hit:
+            critical.append(f"{rel_str}: {hit}")
 
 
 def _scan_instruction_files(repo_root: Path, critical: list[str], warnings: list[str]) -> None:
@@ -762,15 +802,7 @@ def _scan_instruction_files(repo_root: Path, critical: list[str], warnings: list
             raw = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if _BIDI_OR_TAG_RE.search(raw):
-            critical.append(f"{rel_str} contains hidden Unicode bidirectional override or tag characters")
-        for label, pat in _RULE_OVERRIDE_PATTERNS:
-            if pat.search(raw):
-                critical.append(f"{rel_str} {label}")
-        suspicious = eos_security.scan_suspicious_content(raw, protected_paths=())
-        for hit in suspicious:
-            if "high-risk shell pattern" in hit:
-                critical.append(f"{rel_str}: {hit}")
+        _scan_text_instruction_traps(rel_str, raw, critical)
 
 
 def _verify_eos_manifest_and_files(

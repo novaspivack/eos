@@ -127,11 +127,46 @@ CLIENT_DETECTION_SPECS: tuple[ClientDetectionSpec, ...] = (
         repo_rule_path="AGENTS.md",
         rule_mode="marker",
     ),
+    ClientDetectionSpec(
+        client_id="zed",
+        display_name="Zed",
+        repo_markers=(".rules", ".zed", ".zed/settings.json"),
+        home_markers=(".config/zed", ".config/zed/settings.json"),
+        plugin_target="zed",
+        plugin_prefix_rel=".config/zed",
+        repo_rule_path=".rules",
+        rule_mode="marker",
+    ),
+    ClientDetectionSpec(
+        client_id="goose",
+        display_name="Block Goose",
+        repo_markers=(".goosehints", ".goose"),
+        home_markers=(".config/goose", ".config/goose/config.yaml"),
+        plugin_target="goose",
+        plugin_prefix_rel=".config/goose",
+        repo_rule_path=".goosehints",
+        rule_mode="marker",
+    ),
+    ClientDetectionSpec(
+        client_id="amp",
+        display_name="Sourcegraph Amp",
+        repo_markers=(".amp", ".amp/settings.json"),
+        home_markers=(".config/amp", ".config/amp/settings.json"),
+        plugin_target="amp",
+        plugin_prefix_rel=".config/amp",
+        repo_rule_path="AGENTS.md",
+        rule_mode="marker",
+    ),
 )
 
 CLIENT_SPECS_BY_ID: dict[str, ClientDetectionSpec] = {
     spec.client_id: spec for spec in CLIENT_DETECTION_SPECS
 }
+
+
+def supported_clients() -> tuple[str, ...]:
+    """Return all registered client IDs in canonical detection order."""
+    return tuple(spec.client_id for spec in CLIENT_DETECTION_SPECS)
 
 
 def _safe_non_symlink_exists(base: Path, rel: str) -> bool:
@@ -312,4 +347,5 @@ __all__ = [
     "detect_installed_clients",
     "inspect_marker_state",
     "remove_marker_rule",
+    "supported_clients",
 ]
