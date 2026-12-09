@@ -1730,13 +1730,13 @@ def test_checkpoint_fails_loudly_when_state_has_no_checkpoint_line(tmp_path: Pat
     assert "Last checkpoint" not in (epic.eos / "STATE.md").read_text(encoding="utf-8")
 
 
-def test_checkpoint_fails_loudly_when_worktree_integration_is_enabled_without_its_scripts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_checkpoint_runs_native_worktree_engine_when_worktree_integration_is_enabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     epic = make_epic(tmp_path)
     monkeypatch.setattr(eos, "render_epic", lambda e: [])
     monkeypatch.setattr(eos, "validate", lambda *a, **k: eos.Report())
     monkeypatch.setattr(eos_config, "worktree_enabled", lambda: True)
     code, lines = eos.run_checkpoint(epic, now=GUARD_NOW)
-    assert code == 1 and any("worktree checkpoint: not implemented in this copy" in l for l in lines)
+    assert any("worktree checkpoint:" in l and "not implemented" not in l for l in lines)
 
 
 def test_render_command_output_matches_render_epic(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

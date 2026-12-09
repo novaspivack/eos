@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **7** | **0** | **0** | **0** | **0** | **0** | **0** | **7** |
+| **Total** | **4** | **0** | **0** | **3** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 024_001_WKT_CRUCIBLE_AND_SPEC | 024_001_WKT_CRUCIBLE_AND_SPEC: 0 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 024_001_WKT_CRUCIBLE_AND_SPEC | 024_001_WKT_CRUCIBLE_AND_SPEC: 3 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -25,9 +25,9 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Pure-Stdlib Native Git Worktree Engine, IDE Auto-Discovery & Merge Release Gate | todo | — | worktree-engine | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Time-Travel Pre-Claim Refs & eos rewind Negative-Memory Engine | todo | — | rewind-engine | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Core CLI, Primary-Checkout Routing, Sibling-Boundary Fix, DOC-08 & MCP Wiring | todo | — | core-wiring | — | G1 | S1-01, S1-02 |
+| [S1-01](../work/S1-01.md) | Pure-Stdlib Native Git Worktree Engine, IDE Auto-Discovery & Merge Release Gate | done | — | worktree-engine | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Time-Travel Pre-Claim Refs & eos rewind Negative-Memory Engine | done | — | rewind-engine | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Core CLI, Primary-Checkout Routing, Sibling-Boundary Fix, DOC-08 & MCP Wiring | done | — | core-wiring | — | G1 | S1-01, S1-02 |
 
 ### S2
 

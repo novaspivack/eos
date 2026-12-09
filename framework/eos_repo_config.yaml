@@ -7,6 +7,14 @@ epic_id:
 push_policy: no_push
 worktree:
   enabled: false
+  root: null
+  branch_prefix: eos
+  default_target: null
+  squash_merge_check: true
+  max_worktrees: 40
+  stale_dirty_hours: 24
+security:
+  require_signed_commits: false
 validate:
   worktree_check: false
   plugins: [optional_audit, paper_changes]

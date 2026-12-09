@@ -145,6 +145,147 @@ def worktree_validate() -> bool:
     return bool(val.get("worktree_check", True))
 
 
+def load_worktree_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Parse optional ``worktree:`` configuration block with safe defaults."""
+    defaults: dict[str, Any] = {
+        "enabled": True,
+        "root": None,
+        "branch_prefix": "eos",
+        "default_target": None,
+        "squash_merge_check": True,
+        "max_worktrees": 40,
+        "stale_dirty_hours": 24.0,
+    }
+    if cfg is None:
+        try:
+            cfg = load_config()
+        except EosConfigError:
+            cfg = {}
+    if not isinstance(cfg, dict):
+        return defaults
+    raw = cfg.get("worktree")
+    if not isinstance(raw, dict) or not raw:
+        return defaults
+
+    out = dict(defaults)
+    if "enabled" in raw and raw["enabled"] is not None:
+        coerced = _coerce_opt_bool(raw["enabled"])
+        if coerced is not None:
+            out["enabled"] = coerced
+    if "root" in raw and raw["root"] is not None:
+        r_str = str(raw["root"]).strip()
+        out["root"] = r_str or None
+    if "branch_prefix" in raw and raw["branch_prefix"] is not None:
+        bp = str(raw["branch_prefix"]).strip().strip("/")
+        if bp:
+            out["branch_prefix"] = bp
+    if "default_target" in raw and raw["default_target"] is not None:
+        dt = str(raw["default_target"]).strip()
+        out["default_target"] = dt or None
+    if "squash_merge_check" in raw and raw["squash_merge_check"] is not None:
+        coerced_sq = _coerce_opt_bool(raw["squash_merge_check"])
+        if coerced_sq is not None:
+            out["squash_merge_check"] = coerced_sq
+    if "max_worktrees" in raw and raw["max_worktrees"] is not None and not isinstance(raw["max_worktrees"], bool):
+        try:
+            mw = int(raw["max_worktrees"])
+            if mw >= 1:
+                out["max_worktrees"] = mw
+        except (TypeError, ValueError):
+            pass
+    if "stale_dirty_hours" in raw and raw["stale_dirty_hours"] is not None and not isinstance(raw["stale_dirty_hours"], bool):
+        try:
+            sdh = float(raw["stale_dirty_hours"])
+            if sdh > 0:
+                out["stale_dirty_hours"] = sdh
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def validate_worktree_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``worktree:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("worktree")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["worktree must be a mapping"]
+
+    errors: list[str] = []
+    known = {
+        "enabled",
+        "root",
+        "branch_prefix",
+        "default_target",
+        "squash_merge_check",
+        "max_worktrees",
+        "stale_dirty_hours",
+    }
+    unknown = sorted(k for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"worktree has unknown key(s): {', '.join(str(k) for k in unknown)}")
+    for bk in ("enabled", "squash_merge_check"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"worktree.{bk} must be a boolean")
+    if "root" in raw and raw["root"] is not None:
+        if not isinstance(raw["root"], str):
+            errors.append("worktree.root must be a string or null")
+        else:
+            r_s = raw["root"].strip()
+            if r_s.startswith("~") or ".." in Path(r_s).parts:
+                errors.append("worktree.root must not contain '..' or '~'")
+    for sk in ("branch_prefix", "default_target"):
+        if sk in raw and raw[sk] is not None and not isinstance(raw[sk], str):
+            errors.append(f"worktree.{sk} must be a string or null")
+    if "max_worktrees" in raw and raw["max_worktrees"] is not None:
+        mv = raw["max_worktrees"]
+        if isinstance(mv, bool) or not isinstance(mv, int) or mv < 1:
+            errors.append("worktree.max_worktrees must be an integer >= 1")
+    if "stale_dirty_hours" in raw and raw["stale_dirty_hours"] is not None:
+        sv = raw["stale_dirty_hours"]
+        if isinstance(sv, bool) or not isinstance(sv, (int, float)) or float(sv) <= 0:
+            errors.append("worktree.stale_dirty_hours must be a positive number")
+    return errors
+
+
+def require_signed_commits(cfg: dict[str, Any] | None = None) -> bool:
+    """Return True when ``security.require_signed_commits`` is enabled (default False)."""
+    if not isinstance(cfg, dict):
+        return False
+    sec = cfg.get("security")
+    if not isinstance(sec, dict):
+        return False
+    val = sec.get("require_signed_commits")
+    if val is None:
+        return False
+    coerced = _coerce_opt_bool(val)
+    return bool(coerced) if coerced is not None else False
+
+
+def validate_security_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``security:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None or not isinstance(cfg, dict):
+        return []
+    raw = cfg.get("security")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["security must be a mapping"]
+    errors: list[str] = []
+    if "require_signed_commits" in raw and raw["require_signed_commits"] is not None:
+        if not isinstance(raw["require_signed_commits"], bool):
+            errors.append("security.require_signed_commits must be a boolean")
+    if "protected_paths" in raw and raw["protected_paths"] is not None:
+        pp = raw["protected_paths"]
+        if not isinstance(pp, list) or not all(isinstance(x, str) and x.strip() for x in pp):
+            errors.append("security.protected_paths must be a list of non-empty strings")
+    return errors
+
+
 def strict_path_locks() -> bool:
     """Return True when overlapping ``owns_paths`` should hard-refuse even across separate worktrees."""
     cfg = load_config()
@@ -1834,6 +1975,7 @@ def validate_pr_proof_config(cfg: dict[str, Any] | None) -> list[str]:
         "require_head_match",
         "allow_unlinked_prs",
         "case_insensitive",
+        "require_signed_commits",
     )
     known_keys = set(bool_keys) | {"allowed_unowned_globs"}
     unknown = sorted(k for k in raw if str(k) not in known_keys)

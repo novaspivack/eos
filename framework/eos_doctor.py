@@ -46,9 +46,19 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_rules_lint
 
 try:
+    import eos_finops
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_finops
+
+try:
     import eos_trust
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_trust
+
+try:
+    import eos_worktree
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_worktree
 
 try:
     from eos_version import EOS_VERSION
@@ -906,6 +916,408 @@ def _scan_marker_and_tool_path_hygiene(root: Path) -> list[dict[str, Any]]:
     return findings
 
 
+FINOPS_LOCAL_FILES: tuple[str, ...] = (
+    ".eos-local/finops_rollup.json",
+    ".eos-local/pricing.json",
+    ".eos-local/ingest_state.json",
+)
+
+
+def _scan_card_worktree_metadata_light(root: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Lightweight card status + bound worktree scanner (used when epic_mod is unavailable)."""
+    primary = eos_worktree.resolve_primary_repo_root(root)
+    epic_dirs: list[Path] = []
+    for cur_raw, dirnames, filenames in os.walk(root):
+        cur = Path(cur_raw)
+        rel_parts = cur.relative_to(root).parts if cur != root else ()
+        if rel_parts and any(part in _CARD_SKIP_DIRS for part in rel_parts):
+            dirnames[:] = []
+            continue
+        if cur != root and (cur / ".git").exists():
+            dirnames[:] = []
+            continue
+        if cur.name == "_eos" and "EPIC.md" in filenames:
+            epic_dirs.append(cur.parent)
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(d for d in dirnames if d not in _CARD_SKIP_DIRS)
+
+    statuses_by_uid: dict[str, str] = {}
+    bare_counts: dict[str, int] = {}
+    bare_statuses: dict[str, str] = {}
+    worktrees_by_uid: dict[str, str] = {}
+
+    for ep_dir in sorted(epic_dirs):
+        work_dir = ep_dir / "_eos" / "work"
+        if not work_dir.is_dir():
+            continue
+        ep_name = ep_dir.name
+        for cf in sorted(work_dir.glob("*.md")):
+            if cf.is_symlink():
+                continue
+            try:
+                lines = cf.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            if not lines or lines[0].strip() != "---":
+                continue
+            meta: dict[str, str] = {}
+            for ln in lines[1:80]:
+                if ln.strip() == "---":
+                    break
+                if ":" not in ln or ln.startswith((" ", "\t", "-")):
+                    continue
+                k, v = ln.split(":", 1)
+                key = k.strip().lower()
+                if key in ("id", "status", "worktree", "branch"):
+                    val = v.strip().strip('"').strip("'").strip()
+                    if val.lower() not in ("null", "none", "~", ""):
+                        meta[key] = val
+            cid = meta.get("id") or cf.stem
+            status = meta.get("status") or ""
+            uid = f"{ep_name}/{cid}"
+            statuses_by_uid[uid] = status
+            bare_counts[cid] = bare_counts.get(cid, 0) + 1
+            bare_statuses[cid] = status
+            raw_wt = meta.get("worktree")
+            if raw_wt:
+                cand = Path(raw_wt).expanduser()
+                if not cand.is_absolute():
+                    cand = primary / cand
+                worktrees_by_uid[uid] = str(eos_worktree._realpath_path(cand))
+
+    for cid, cnt in bare_counts.items():
+        if cnt == 1:
+            statuses_by_uid[cid] = bare_statuses[cid]
+    return statuses_by_uid, worktrees_by_uid
+
+
+def _collect_card_worktree_metadata(
+    root: Path,
+    *,
+    epic_mod: Any | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    if epic_mod is None:
+        return _scan_card_worktree_metadata_light(root)
+    primary = eos_worktree.resolve_primary_repo_root(root)
+    statuses_by_uid: dict[str, str] = {}
+    bare_counts: dict[str, int] = {}
+    bare_statuses: dict[str, str] = {}
+    worktrees_by_uid: dict[str, str] = {}
+    try:
+        epics = list(epic_mod._iter_repo_epics_for_board(root))
+        if (root / "_eos" / "work").is_dir():
+            root_ep = epic_mod.load_epic(root)
+            if all(ep.root.resolve() != root_ep.root.resolve() for ep in epics):
+                epics.insert(0, root_ep)
+    except Exception:  # noqa: BLE001
+        return _scan_card_worktree_metadata_light(root)
+
+    for ep in epics:
+        try:
+            cards, _ = epic_mod.load_cards(ep)
+        except Exception:  # noqa: BLE001
+            continue
+        for cid, card in cards.items():
+            if card.error:
+                continue
+            uid = f"{ep.name}/{cid}"
+            statuses_by_uid[uid] = card.status
+            bare_counts[cid] = bare_counts.get(cid, 0) + 1
+            bare_statuses[cid] = card.status
+            raw_wt = card.opt("worktree")
+            if raw_wt:
+                cand = Path(str(raw_wt).strip()).expanduser()
+                if not cand.is_absolute():
+                    cand = primary / cand
+                worktrees_by_uid[uid] = str(eos_worktree._realpath_path(cand))
+
+    for cid, cnt in bare_counts.items():
+        if cnt == 1:
+            statuses_by_uid[cid] = bare_statuses[cid]
+    return statuses_by_uid, worktrees_by_uid
+
+
+def _scan_worktree_hygiene_doc08(
+    root: Path,
+    *,
+    epic_mod: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Run squash-merge-safe DOC-08 linked worktree, split-brain _eos/, and closed-card GC checks."""
+    findings: list[dict[str, Any]] = []
+    discovered = eos_worktree.discover_worktrees(root)
+    if not discovered:
+        return findings
+
+    card_statuses, card_worktrees = _collect_card_worktree_metadata(root, epic_mod=epic_mod)
+    unmerged_wts: list[dict[str, Any]] = []
+    split_brain_wts: list[dict[str, Any]] = []
+    closed_bound_wts: list[dict[str, Any]] = []
+
+    for wt in discovered:
+        if wt.get("is_primary") or wt.get("bare"):
+            continue
+        wt_path = str(wt.get("path") or "")
+        wt_branch = str(wt.get("branch") or "(detached)")
+        bound_card = eos_worktree._match_bound_card_id(wt, card_statuses, card_worktrees)
+        bound_status = str(card_statuses.get(bound_card) or "").strip().lower() if bound_card else ""
+
+        if not wt.get("exists"):
+            if bound_card and bound_status in eos_worktree.CLOSED_CARD_STATUSES:
+                closed_bound_wts.append(
+                    {
+                        "path": wt_path,
+                        "branch": wt_branch,
+                        "provider": wt.get("provider"),
+                        "bound_card": bound_card,
+                        "card_status": bound_status,
+                        "prunable": bool(wt.get("prunable")),
+                    }
+                )
+            continue
+
+        dirty_count = int(wt.get("dirty_files") or 0)
+        dirty_eos = list(wt.get("dirty_eos_files") or [])
+        split_brain = bool(wt.get("split_brain_eos_diff"))
+        active_op = wt.get("active_git_op")
+        merge_res = eos_worktree.verify_branch_merged(
+            root,
+            wt_path,
+            branch=wt.get("branch"),
+            head_sha=wt.get("head_sha"),
+            target_branch=wt.get("target_branch"),
+        )
+        is_merged = bool(merge_res.get("merged"))
+
+        if split_brain:
+            split_brain_wts.append(
+                {
+                    "path": wt_path,
+                    "branch": wt_branch,
+                    "provider": wt.get("provider"),
+                    "dirty_eos_files": dirty_eos,
+                }
+            )
+
+        non_eos_dirty = max(0, dirty_count - len(dirty_eos))
+        raw_ahead = int(wt.get("ahead_commits") or 0)
+        eff_ahead = 0 if is_merged else raw_ahead
+
+        if non_eos_dirty > 0 or active_op is not None or (dirty_count == 0 and not is_merged and eff_ahead > 0):
+            unmerged_wts.append(
+                {
+                    "path": wt_path,
+                    "branch": wt_branch,
+                    "provider": wt.get("provider"),
+                    "ahead_commits": eff_ahead,
+                    "dirty_files": dirty_count,
+                    "active_git_op": active_op,
+                    "merge_method": merge_res.get("method"),
+                }
+            )
+        elif dirty_count == 0 and active_op is None and is_merged:
+            if bound_card and bound_status in eos_worktree.CLOSED_CARD_STATUSES:
+                closed_bound_wts.append(
+                    {
+                        "path": wt_path,
+                        "branch": wt_branch,
+                        "provider": wt.get("provider"),
+                        "bound_card": bound_card,
+                        "card_status": bound_status,
+                        "merge_method": merge_res.get("method"),
+                    }
+                )
+
+    if unmerged_wts:
+        sample_wt = ", ".join(
+            f"{w['branch']} ({w['ahead_commits']} unmerged, {w['dirty_files']} dirty)"
+            for w in unmerged_wts[:5]
+        )
+        findings.append(
+            {
+                "code": "DOC-08",
+                "category": "unmerged_worktrees",
+                "severity": "warning",
+                "path": ".git/worktrees",
+                "summary": (
+                    f"{len(unmerged_wts)} linked git worktree(s) have unmerged commits or uncommitted changes "
+                    f"lying around ({sample_wt})."
+                ),
+                "recommendation": (
+                    "Inspect `epic.py worktree list` (or `git worktree list`), merge or rewind verified "
+                    "commits into the primary checkout before marking cards done, and clean up merged worktrees "
+                    "with `epic.py worktree gc --dry-run`."
+                ),
+                "details": {"worktrees": unmerged_wts[:10]},
+            }
+        )
+
+    if split_brain_wts:
+        sample_sb = ", ".join(
+            f"{w['branch']} ({', '.join(w['dirty_eos_files'][:3])})"
+            for w in split_brain_wts[:5]
+        )
+        findings.append(
+            {
+                "code": "DOC-08",
+                "category": "split_brain_eos_diff",
+                "severity": "warning",
+                "path": ".git/worktrees",
+                "summary": (
+                    f"{len(split_brain_wts)} linked git worktree(s) have uncommitted `_eos/` modifications "
+                    f"(split_brain_eos_diff): {sample_sb}."
+                ),
+                "recommendation": (
+                    "EOS state updates should route to the primary checkout via `--git-common-dir`; "
+                    "reconcile and clean dirty `_eos/` changes inside linked worktrees before merging."
+                ),
+                "details": {"worktrees": split_brain_wts[:10]},
+            }
+        )
+
+    if closed_bound_wts:
+        sample_closed = ", ".join(
+            f"{w['bound_card']} ({w['card_status']}) -> {w['branch']}"
+            for w in closed_bound_wts[:5]
+        )
+        findings.append(
+            {
+                "code": "DOC-08",
+                "category": "stale_closed_worktrees",
+                "severity": "warning",
+                "path": ".git/worktrees",
+                "summary": (
+                    f"{len(closed_bound_wts)} closed card(s) remain bound to clean merged linked worktree(s): "
+                    f"{sample_closed}."
+                ),
+                "recommendation": (
+                    "Run `python3 eos/epic.py worktree gc --dry-run` (then `--confirm`) to safely remove "
+                    "clean merged worktrees, or run `epic.py status <ID> done --clear-worktree`."
+                ),
+                "details": {"worktrees": closed_bound_wts[:10]},
+            }
+        )
+
+    return findings
+
+
+def _scan_finops_hygiene_doc15(
+    root: Path,
+    *,
+    fix_permissions: bool = False,
+) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Run DOC-15 FinOps local ledger Git-tracking, .gitignore, 0o600, and pricing staleness checks."""
+    findings: list[dict[str, Any]] = []
+    applied: list[str] = []
+
+    ls_proc = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--", *FINOPS_LOCAL_FILES],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    if ls_proc.returncode == 0:
+        tracked = [ln.strip() for ln in ls_proc.stdout.splitlines() if ln.strip()]
+        if tracked:
+            findings.append(
+                {
+                    "code": "DOC-15",
+                    "category": "finops_local_tracked",
+                    "severity": "error",
+                    "path": ", ".join(tracked[:5]),
+                    "summary": (
+                        f"FinOps local file(s) are tracked in Git ({', '.join(tracked[:5])}), "
+                        "risking leakage of local usage/cost telemetry or custom pricing."
+                    ),
+                    "recommendation": (
+                        "Untrack immediately with `git rm --cached "
+                        + " ".join(tracked[:3])
+                        + "` and ensure `.eos-local/` is listed in `.gitignore`."
+                    ),
+                    "details": {"tracked_files": tracked[:10]},
+                }
+            )
+
+    existing_finops: list[tuple[str, Path]] = []
+    for rel in FINOPS_LOCAL_FILES:
+        cand = root / rel
+        if cand.is_file() and not cand.is_symlink():
+            existing_finops.append((rel, cand))
+
+    if existing_finops and ".eos-local/" in _find_missing_gitignore_entries(root):
+        findings.append(
+            {
+                "code": "DOC-15",
+                "category": "finops_gitignore",
+                "severity": "warning",
+                "path": ".gitignore",
+                "summary": (
+                    "FinOps local files exist under `.eos-local/`, but `.gitignore` does not cover `.eos-local/`."
+                ),
+                "recommendation": "Add `.eos-local/` to `.gitignore` or run `python3 eos/epic.py doctor --fix-gitignore`.",
+                "details": {"files": [rel for rel, _ in existing_finops]},
+            }
+        )
+
+    if os.name != "nt":
+        for rel, cand in existing_finops:
+            try:
+                mode_bits = cand.stat().st_mode & 0o777
+            except OSError:
+                continue
+            if mode_bits & 0o077:
+                if fix_permissions:
+                    try:
+                        os.chmod(cand, 0o600)
+                        applied.append(
+                            f"Tightened permissions on {rel} from 0o{mode_bits:03o} to 0o600"
+                        )
+                        continue
+                    except OSError:
+                        pass
+                findings.append(
+                    {
+                        "code": "DOC-15",
+                        "category": "finops_permissions",
+                        "severity": "warning",
+                        "path": rel,
+                        "summary": (
+                            f"FinOps local file `{rel}` has broad permissions "
+                            f"(0o{mode_bits:03o}; expected 0o600)."
+                        ),
+                        "recommendation": (
+                            f"Tighten permissions with `chmod 600 {rel}` (or run doctor with `--fix`)."
+                        ),
+                        "auto_fixable": True,
+                        "details": {"mode_octal": f"0o{mode_bits:03o}"},
+                    }
+                )
+
+    pricing_status = eos_finops.check_pricing_staleness(repo_root=root)
+    if bool(pricing_status.get("uses_fallback")) and bool(pricing_status.get("is_stale")):
+        findings.append(
+            {
+                "code": "DOC-15",
+                "category": "finops_pricing_stale",
+                "severity": "warning",
+                "path": ".eos-local/pricing.json",
+                "summary": (
+                    f"FinOps pricing uses `DEFAULT_PRICING_FALLBACK` (effective {pricing_status.get('effective_date')}) "
+                    f"which is {pricing_status.get('age_days')} days old (exceeds "
+                    f"{pricing_status.get('stale_after_days')}-day staleness window)."
+                ),
+                "recommendation": (
+                    "Create `.eos-local/pricing.json` (per-repo) or `~/.eos/pricing.json` (global) "
+                    "with current model rates or `billing_mode: \"subscription\"` / `\"local\"` overrides."
+                ),
+                "details": pricing_status,
+            }
+        )
+
+    return findings, applied, pricing_status
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -913,6 +1325,8 @@ def run_doctor(
     check_epics: bool = True,
     fix_gitignore: bool = False,
     clean_junk: bool = False,
+    fix: bool = False,
+    fix_finops: bool = False,
     from_version: str | None = None,
     global_home: Path | None = None,
     home_dir: Path | None = None,
@@ -1122,8 +1536,8 @@ def run_doctor(
 
     # 4. Legacy epic compatibility summary (DOC-05)
     epic_summary: dict[str, Any] = {"epics_checked": 0, "epics_failing": 0, "failing": []}
+    em = epic_mod
     if check_epics:
-        em = epic_mod
         if em is None:
             try:
                 import epic as _epic_mod  # type: ignore[import-not-found]
@@ -1292,103 +1706,6 @@ def run_doctor(
         except Exception:  # noqa: BLE001
             pass
 
-        # 7. Unmerged or dirty linked git worktrees lying around (DOC-08)
-        try:
-            wt_proc = subprocess.run(
-                ["git", "-C", str(root), "worktree", "list", "--porcelain"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if wt_proc.returncode == 0 and wt_proc.stdout.strip():
-                entries: list[dict[str, str]] = []
-                cur: dict[str, str] = {}
-                for raw_ln in wt_proc.stdout.splitlines():
-                    ln = raw_ln.strip()
-                    if not ln:
-                        if cur:
-                            entries.append(cur)
-                            cur = {}
-                        continue
-                    if ln.startswith("worktree "):
-                        cur["path"] = ln[len("worktree ") :].strip()
-                    elif ln.startswith("HEAD "):
-                        cur["head"] = ln[len("HEAD ") :].strip()
-                    elif ln.startswith("branch "):
-                        cur["branch"] = ln[len("branch ") :].strip().removeprefix("refs/heads/")
-                if cur:
-                    entries.append(cur)
-
-                unmerged_wts: list[dict[str, Any]] = []
-                for idx, ent in enumerate(entries):
-                    if idx == 0:
-                        continue  # skip primary checkout
-                    wt_path_str = ent.get("path") or ""
-                    if not wt_path_str:
-                        continue
-                    wt_path = Path(wt_path_str)
-                    if not wt_path.exists():
-                        continue
-                    wt_head = ent.get("head") or ""
-                    wt_branch = ent.get("branch") or "(detached)"
-                    ahead = 0
-                    if wt_head:
-                        rev_proc = subprocess.run(
-                            ["git", "-C", str(root), "rev-list", "--count", f"HEAD..{wt_head}"],
-                            capture_output=True,
-                            text=True,
-                            timeout=5,
-                            check=False,
-                        )
-                        if rev_proc.returncode == 0:
-                            try:
-                                ahead = int(rev_proc.stdout.strip() or "0")
-                            except ValueError:
-                                ahead = 0
-                    dirty_count = 0
-                    st_proc = subprocess.run(
-                        ["git", "-C", str(wt_path), "status", "--porcelain"],
-                        capture_output=True,
-                        text=True,
-                        timeout=5,
-                        check=False,
-                    )
-                    if st_proc.returncode == 0:
-                        dirty_count = len([x for x in st_proc.stdout.splitlines() if x.strip()])
-                    if ahead > 0 or dirty_count > 0:
-                        unmerged_wts.append(
-                            {
-                                "path": wt_path_str,
-                                "branch": wt_branch,
-                                "ahead_commits": ahead,
-                                "dirty_files": dirty_count,
-                            }
-                        )
-                if unmerged_wts:
-                    sample_wt = ", ".join(
-                        f"{w['branch']} ({w['ahead_commits']} unmerged, {w['dirty_files']} dirty)"
-                        for w in unmerged_wts[:5]
-                    )
-                    _add(
-                        code="DOC-08",
-                        category="unmerged_worktrees",
-                        severity="warning",
-                        path=".git/worktrees",
-                        summary=(
-                            f"{len(unmerged_wts)} linked git worktree(s) have unmerged commits or uncommitted changes "
-                            f"lying around ({sample_wt})."
-                        ),
-                        recommendation=(
-                            "Inspect `git worktree list` and `git branch --no-merged main`, merge or hand off verified "
-                            "commits into the primary checkout before marking cards done, and clean up merged worktrees "
-                            "once confirmed safe."
-                        ),
-                        details={"worktrees": unmerged_wts[:10]},
-                    )
-        except Exception:  # noqa: BLE001
-            pass
-
         # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
         try:
             ls_wh = subprocess.run(
@@ -1438,6 +1755,21 @@ def run_doctor(
                     )
         except Exception:  # noqa: BLE001
             pass
+
+    # 7. Unmerged/dirty/split-brain/stale linked git worktrees (DOC-08)
+    try:
+        for wt_finding in _scan_worktree_hygiene_doc08(root, epic_mod=em):
+            _add(
+                code=str(wt_finding.get("code") or "DOC-08"),
+                category=str(wt_finding.get("category") or "unmerged_worktrees"),
+                severity=str(wt_finding.get("severity") or "warning"),
+                path=str(wt_finding.get("path") or ".git/worktrees"),
+                summary=str(wt_finding.get("summary") or ""),
+                recommendation=str(wt_finding.get("recommendation") or ""),
+                details=wt_finding.get("details") if isinstance(wt_finding.get("details"), dict) else None,
+            )
+    except Exception:  # noqa: BLE001
+        pass
 
     # 9. Multi-IDE EOS plugin staleness check (DOC-10)
     if include_global:
@@ -1560,6 +1892,29 @@ def run_doctor(
             details=mk_finding.get("details") if isinstance(mk_finding.get("details"), dict) else None,
         )
 
+    # 14. FinOps local ledger & pricing hygiene (DOC-15)
+    finops_findings, finops_fixes, finops_pricing_status = _scan_finops_hygiene_doc15(
+        root, fix_permissions=bool(fix or fix_finops)
+    )
+    applied_fixes.extend(finops_fixes)
+    for fo_finding in finops_findings:
+        _add(
+            code=str(fo_finding.get("code") or "DOC-15"),
+            category=str(fo_finding.get("category") or "finops_hygiene"),
+            severity=str(fo_finding.get("severity") or "warning"),
+            path=str(fo_finding.get("path") or ".eos-local"),
+            summary=str(fo_finding.get("summary") or ""),
+            recommendation=str(fo_finding.get("recommendation") or ""),
+            auto_fixable=bool(fo_finding.get("auto_fixable", False)),
+            details=fo_finding.get("details") if isinstance(fo_finding.get("details"), dict) else None,
+        )
+
+    checks_executed = [
+        f"DOC-{idx:02d}"
+        for idx in range(1, 16)
+        if check_epics or idx not in (5, 6, 7, 9, 12)
+    ]
+
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
     actionable_count = len(errors) + len(warnings)
@@ -1583,6 +1938,8 @@ def run_doctor(
         "os_junk_files": os_junk_files,
         "skipped_global_paths": skipped_global,
         "epic_summary": epic_summary,
+        "checks_executed": checks_executed,
+        "finops_pricing_status": finops_pricing_status,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }

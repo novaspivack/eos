@@ -348,7 +348,7 @@ def test_resources_list_and_privacy_filtered_reads_across_profiles_and_multi_use
         for profile in eos_mcp.VALID_MCP_PROFILES:
             srv = eos_mcp.EosMcpServer(repo, profile=profile, agent="tester")
 
-            # resources/list exposes all 7 resources
+            # resources/list exposes all 8 resources
             res_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})
             assert res_list is not None
             uris = [r["uri"] for r in res_list["result"]["resources"]]
@@ -360,6 +360,7 @@ def test_resources_list_and_privacy_filtered_reads_across_profiles_and_multi_use
                 "eos://decisions",
                 "eos://proof-packets",
                 "eos://active-scope",
+                "eos://finops",
             ]
 
             # 1. eos://overview never leaks private streams, private cards, or host repo_root

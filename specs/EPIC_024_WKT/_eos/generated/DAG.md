@@ -4,17 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane rewind-engine
+### Lane dashboard-ui
 
 #### Stream (no stream)
 
-- [S1-02](../work/S1-02.md) — Time-Travel Pre-Claim Refs & eos rewind Negative-Memory Engine · gate G1
+- [S2-02](../work/S2-02.md) — Dashboard Worktree Health, Rewind Timeline & 14-Language RTL-Safe UI · gate G2
 
-### Lane worktree-engine
+### Lane formal-ratchets
 
 #### Stream (no stream)
 
-- [S1-01](../work/S1-01.md) — Pure-Stdlib Native Git Worktree Engine, IDE Auto-Discovery & Merge Release Gate · gate G1
+- [S2-01](../work/S2-01.md) — Lean 4 Gate Matrices, Bounded TLA+ Model, AST/Safety Ratchets & Chaos Fuzzing · gate G2
 
 ## In progress
 
@@ -28,25 +28,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
-
-Longest open chain (2 cards): S1-01 (todo) → S1-03 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-01 (todo) → S1-03 (todo) → S2-01 (todo)
+Longest open chain (1 cards): S2-01 (todo)
 
 ### G3
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 5.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
-Longest open chain (5 cards): S1-01 (todo) → S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (3 cards): S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### Longest open chain overall
 
-5 cards: S1-01 (todo) → S1-03 (todo) → S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
+3 cards: S2-01 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -56,11 +54,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Pure-Stdlib Native Git Worktree Engine, IDE Auto-Discovery…"]:::todo
-    S1_02["S1-02 · Time-Travel Pre-Claim Refs & eos rewind Negative-Memory Eng…"]:::todo
-    S1_03["S1-03 · Core CLI, Primary-Checkout Routing, Sibling-Boundary Fix, D…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Lean 4 Gate Matrices, Bounded TLA+ Model, AST/Safety Ratche…"]:::todo
     S2_02["S2-02 · Dashboard Worktree Health, Rewind Timeline & 14-Language RT…"]:::todo
@@ -69,10 +62,6 @@ graph TD
     S3_01["S3-01 · Worktree & Rewind Handbook, Installer Packaging, Assistant…"]:::todo
     S3_02["S3-02 · 8-Language docs/i18n Sync, Live Visual QA, Cold @verifier A…"]:::todo
   end
-  S1_01 --> S1_03
-  S1_02 --> S1_03
-  S1_03 --> S2_01
-  S1_03 --> S2_02
   S2_01 --> S3_01
   S2_02 --> S3_01
   S3_01 --> S3_02

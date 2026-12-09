@@ -65,6 +65,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_trust
 
 try:
+    import eos_worktree
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_worktree
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -200,64 +205,16 @@ def _validate_git_ref(branch: Any) -> str | None:
 
 
 def _validate_worktree_path(repo_root: Path, worktree: Any) -> Path | None:
-    """Validate ``worktree`` lies inside ``repo_root`` or is a verified linked worktree."""
+    """Validate ``worktree`` via ``eos_worktree.validate_worktree_path()``."""
     if not worktree or not str(worktree).strip():
         return None
-    raw = str(worktree).strip()
-    if "\x00" in raw or ".." in Path(raw).parts:
-        return None
-    root_resolved = Path(repo_root).expanduser().resolve()
-    cand = Path(raw).expanduser()
-    wt_resolved = cand.resolve() if cand.is_absolute() else (root_resolved / cand).resolve()
-    if not wt_resolved.is_dir():
-        return None
-    if wt_resolved.is_relative_to(root_resolved):
-        return wt_resolved
     try:
-        wt_list = subprocess.run(
-            ["git", "-C", str(root_resolved), "worktree", "list", "--porcelain"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if wt_list.returncode != 0:
-            return None
-        registered: set[Path] = set()
-        for line in wt_list.stdout.splitlines():
-            if line.startswith("worktree "):
-                wt_str = line[len("worktree ") :].strip()
-                if wt_str:
-                    registered.add(Path(wt_str).resolve())
-        if wt_resolved not in registered:
-            return None
-        root_common = subprocess.run(
-            ["git", "-C", str(root_resolved), "rev-parse", "--git-common-dir"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        wt_common = subprocess.run(
-            ["git", "-C", str(wt_resolved), "rev-parse", "--git-common-dir"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if root_common.returncode != 0 or wt_common.returncode != 0:
-            return None
-        rc_raw = root_common.stdout.strip()
-        wc_raw = wt_common.stdout.strip()
-        if not rc_raw or not wc_raw:
-            return None
-        rc_path = (root_resolved / rc_raw).resolve() if not Path(rc_raw).is_absolute() else Path(rc_raw).resolve()
-        wc_path = (wt_resolved / wc_raw).resolve() if not Path(wc_raw).is_absolute() else Path(wc_raw).resolve()
-        if rc_path != wc_path:
-            return None
-        return wt_resolved
-    except Exception:
+        resolved = eos_worktree.validate_worktree_path(repo_root, str(worktree))
+    except eos_worktree.WorktreeError:
         return None
+    if not resolved.is_dir():
+        return None
+    return resolved
 
 
 def _utc_iso() -> str:

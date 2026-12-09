@@ -86,6 +86,7 @@ import eos_privacy
 import eos_sandbox
 import eos_security
 import eos_trust
+import eos_worktree
 from eos_version import EOS_VERSION
 
 ET = ZoneInfo("America/New_York")
@@ -122,7 +123,7 @@ OPTIONAL_KEYS = (
     "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch", "owns_paths", "started",
-    "claimed_at", "claimed_session_id", "claim_epoch", "owner_pid",
+    "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason",
@@ -150,7 +151,7 @@ FRONT_MATTER_ORDER = (
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
-    "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
+    "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
 )
@@ -744,15 +745,16 @@ def run_card_verification(
         cmd = cmd[1:]
     if not cmd:
         raise EosError("verify requires a command after `--`, e.g. `epic.py verify S1-01 --epic <DIR> -- pytest -q`")
-    cpath = epic_obj.work / f"{card_id}.md"
+    target_epic = resolve_shared_epic_for_claim(epic_obj)
+    cpath = target_epic.work / f"{card_id}.md"
     if not cpath.is_file():
-        raise EosError(f"no card {card_id} at {epic_obj.display(cpath)}")
+        raise EosError(f"no card {card_id} at {target_epic.display(cpath)}")
     pre_card = parse_card(cpath)
     if pre_card.error:
         raise EosError(f"{cpath.name}: {pre_card.error}")
 
-    ev_dir = (epic_obj.root / "evidence").resolve()
-    if not ev_dir.is_relative_to(epic_obj.root.resolve()):
+    ev_dir = (target_epic.root / "evidence").resolve()
+    if not ev_dir.is_relative_to(target_epic.root.resolve()):
         raise PathContainmentError(f"Evidence directory escapes epic root: {ev_dir}")
     default_fn = f"verify-{card_id}.log"
     if receipt_name:
@@ -766,11 +768,12 @@ def run_card_verification(
     if not receipt_path.is_relative_to(ev_dir):
         raise PathContainmentError(f"Verification receipt escapes evidence directory: {receipt_path}")
 
-    repo_root = (epic_obj.repo_root or epic_obj.root).resolve()
+    exec_root = (epic_obj.repo_root or epic_obj.root).resolve()
+    board_root = (target_epic.repo_root or target_epic.root).resolve()
     git_head = "unknown"
     try:
         hp = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            ["git", "-C", str(exec_root), "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
             timeout=5,
@@ -787,7 +790,7 @@ def run_card_verification(
     try:
         proc = subprocess.run(
             cmd,
-            cwd=str(repo_root),
+            cwd=str(exec_root),
             capture_output=True,
             text=True,
             timeout=max(1, int(timeout)),
@@ -833,7 +836,7 @@ def run_card_verification(
     header_lines = [
         f"EOS Verification Receipt (v{EOS_VERSION})",
         f"Card: {card_id}",
-        f"Epic: {epic_obj.name}",
+        f"Epic: {target_epic.name}",
         f"Agent: {(agent or pre_card.opt('agent') or 'local').strip()}",
         f"Git HEAD: {git_head}",
     ]
@@ -862,9 +865,9 @@ def run_card_verification(
     ev_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(receipt_path, receipt_body, encoding="utf-8")
     receipt_sha = hash_evidence_target(receipt_path)
-    rel_receipt = epic_obj.display(receipt_path)
+    rel_receipt = target_epic.display(receipt_path)
 
-    with epic_lock(epic_obj):
+    with epic_lock(target_epic):
         card_now = parse_card(cpath)
         if card_now.error:
             raise EosError(f"{cpath.name}: {card_now.error}")
@@ -916,10 +919,34 @@ def run_card_verification(
             lines[last_i + 1 : last_i + 1] = ins
         atomic_write_text(cpath, "\n".join(lines), encoding="utf-8")
 
+    if exit_code != 0 and (target_epic.repo_root is not None or eos_device.usage_ledger_path(board_root).is_file()):
+        try:
+            eff_actor = (agent or pre_card.opt("agent") or "").strip()
+            eff_epoch = card_claim_epoch(pre_card)
+            eff_sid = (pre_card.opt("claimed_session_id") or pre_card.opt("session_id") or "").strip()
+            eff_tool = (pre_card.opt("writer_tool") or pre_card.opt("session_tool") or "").strip()
+            eff_model = (pre_card.opt("writer_model") or "").strip()
+            eff_mf = (pre_card.opt("writer_model_family") or "").strip()
+            eos_device.record_usage_event(
+                board_root,
+                kind="verify_fail",
+                card_uid=f"{target_epic.name}/{card_id}",
+                actor=eff_actor,
+                tool=eff_tool,
+                model=eff_model,
+                model_family=eff_mf,
+                stage=pre_card.stage,
+                session_id=eff_sid,
+                claim_epoch=eff_epoch,
+                attempt_outcome="rework_verify_fail",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
     return {
         "ok": exit_code == 0,
         "card_id": card_id,
-        "epic": epic_obj.name,
+        "epic": target_epic.name,
         "command": cmd,
         "command_display": cmd_str,
         "status": status_label,
@@ -1439,9 +1466,22 @@ class Epic:
 
 
 def load_epic(path: str | Path) -> Epic:
-    p = Path(path).expanduser().resolve()
+    raw = Path(path).expanduser()
+    p = raw.resolve()
     if p.name == "_eos":
         p = p.parent
+    if not (p / "_eos").is_dir() and not raw.is_absolute():
+        try:
+            import eos_worktree as _eos_worktree
+
+            primary = _eos_worktree.resolve_primary_repo_root(Path.cwd())
+            cand = (primary / raw).resolve()
+            if cand.name == "_eos":
+                cand = cand.parent
+            if (cand / "_eos").is_dir():
+                p = cand
+        except Exception:
+            pass
     if not (p / "_eos").is_dir():
         raise EosError(f"{p} has no _eos/ folder. If this epic predates EOS contract, bootstrap _eos/ (EPIC.md, DECISIONS.md, STATE.md, work/) first.")
     return Epic(p)
@@ -2218,6 +2258,9 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if "claim_epoch" in meta and meta["claim_epoch"] is not None:
         if isinstance(meta["claim_epoch"], bool) or not isinstance(meta["claim_epoch"], int) or meta["claim_epoch"] < 0:
             errs.append(f"{name}: 'claim_epoch' must be a non-negative integer or null")
+    if "rewound_at_epoch" in meta and meta["rewound_at_epoch"] is not None:
+        if isinstance(meta["rewound_at_epoch"], bool) or not isinstance(meta["rewound_at_epoch"], int) or meta["rewound_at_epoch"] < 0:
+            errs.append(f"{name}: 'rewound_at_epoch' must be a non-negative integer or null")
     if "owner_pid" in meta and meta["owner_pid"] is not None:
         if isinstance(meta["owner_pid"], bool) or not isinstance(meta["owner_pid"], int) or meta["owner_pid"] <= 0:
             errs.append(f"{name}: 'owner_pid' must be a positive integer or null")
@@ -2545,6 +2588,38 @@ def validate(
             rep.errors.extend(eos_config.validate_skeptic_config(repo_cfg))
         if "pr_proof" in repo_cfg and repo_cfg.get("pr_proof") is not None:
             rep.errors.extend(eos_config.validate_pr_proof_config(repo_cfg))
+        if "worktree" in repo_cfg and repo_cfg.get("worktree") is not None:
+            rep.errors.extend(eos_config.validate_worktree_config(repo_cfg))
+        if "security" in repo_cfg and repo_cfg.get("security") is not None:
+            rep.errors.extend(eos_config.validate_security_config(repo_cfg))
+        if strict and eos_config.require_signed_commits(repo_cfg):
+            import eos_worktree as _eos_worktree
+
+            sig_root = epic.repo_root or epic.root
+            if _eos_worktree.resolve_git_common_dir(sig_root) is None:
+                rep.errors.append(
+                    "security.require_signed_commits is true, but repository is not a valid Git working tree"
+                )
+            else:
+                primary_sig = _eos_worktree.resolve_primary_repo_root(sig_root)
+                watch_paths: list[str] = []
+                for p_watch in (epic.eos / "DECISIONS.md", epic.eos / "EPIC.md"):
+                    try:
+                        watch_paths.append(p_watch.resolve().relative_to(primary_sig).as_posix())
+                    except ValueError:
+                        pass
+                for cfg_rel in ("eos/eos_repo_config.yaml", "framework/eos_repo_config.yaml", "eos_repo_config.yaml"):
+                    if (primary_sig / cfg_rel).is_file():
+                        watch_paths.append(cfg_rel)
+                if watch_paths:
+                    touched_revs = _eos_worktree.commits_touching_paths(primary_sig, watch_paths, rev_range="HEAD")
+                    if touched_revs:
+                        sig_res = _eos_worktree.verify_commits_signed(primary_sig, touched_revs)
+                        if not sig_res.get("ok"):
+                            bad_revs = ", ".join(str(item.get("rev") or "?")[:12] for item in (sig_res.get("failed") or [])[:5])
+                            rep.errors.append(
+                                f"security.require_signed_commits: unsigned or untrusted commit(s) touching DECISIONS.md/policy files: {bad_revs} ({sig_res.get('summary')})"
+                            )
 
     try:
         expected = render_all(epic, cards, follow=follow)
@@ -2865,35 +2940,60 @@ def check_reason_diversity(epic: Epic) -> list[str]:
 
 @functools.lru_cache(maxsize=8)
 def _worktree_cap_warnings(repo_root: str) -> tuple[str, ...]:
-    """The cap and age breaches of scripts/worktree_cap_check.py, computed once per process (a check reads every worktree)."""
-    _scripts_on_path()
-    import worktree_cap_check  # noqa: PLC0415
+    """Warn via ``eos_worktree`` when registered linked worktrees exceed cap or show split-brain ``_eos/`` edits."""
+    import eos_worktree as _eos_worktree
 
-    return tuple(worktree_cap_check.warnings_for_validate(repo_root))
+    root = Path(repo_root)
+    if _eos_worktree.resolve_git_common_dir(root) is None:
+        return ()
+    wts = _eos_worktree.discover_worktrees(root)
+    linked = [w for w in wts if w.get("is_linked")]
+    cfg = eos_config.load_worktree_config(_effective_repo_config(root))
+    max_wt = int(cfg.get("max_worktrees") or _eos_worktree.DEFAULT_MAX_WORKTREES)
+    warns: list[str] = []
+    if len(linked) > max_wt:
+        warns.append(
+            f"registered linked worktrees ({len(linked)}) exceeds worktree.max_worktrees ({max_wt}); run `epic.py worktree gc --dry-run`"
+        )
+    for wt in linked:
+        if wt.get("split_brain_eos_diff"):
+            dirty_eos = ", ".join((wt.get("dirty_eos_files") or [])[:5])
+            warns.append(
+                f"worktree {wt['path']} has dirty _eos/ edits ({dirty_eos}); _eos/ state belongs strictly in primary checkout"
+            )
+    return tuple(warns)
 
 
 def check_worktree_hygiene(epic: Epic, cards: dict[str, Card]) -> list[str]:
-    """Warnings (X-WORKTREE-HYGIENE-PREVENTION): a `done` card that still names a registered worktree, and the worktree
-    cap/age breaches of `scripts/worktree_cap_check.py` (more than 40 registered, a tree dirty and untouched for over 24 h,
-    an agent worktree past its expiry). Nothing to check outside a git checkout; `PORTABLE_EOS_VALIDATE_WORKTREE_CHECK=0` skips it."""
+    """Warnings (X-WORKTREE-HYGIENE-PREVENTION): closed cards naming registered worktrees, split-brain ``_eos/`` edits, and cap breaches."""
     if not eos_config.worktree_validate():
         return []
     root = epic.repo_root
     if root is None or os.environ.get(eos_config.VALIDATE_WORKTREE_CHECK_ENV_VAR) == "0":
         return []
-    _scripts_on_path()
-    import worktree_common  # noqa: PLC0415
+    import eos_worktree as _eos_worktree
 
-    try:
-        registered = {worktree_common.real(w.path) for w in worktree_common.registered_worktrees(root) if not w.is_main}
-    except worktree_common.WorktreeError:
+    if _eos_worktree.resolve_git_common_dir(root) is None:
         return []
+    registered = {
+        Path(w["path"]).resolve()
+        for w in _eos_worktree.discover_worktrees(root)
+        if not w.get("is_primary")
+    }
     out: list[str] = []
     for c in cards.values():
-        stored = None if c.error or c.status != "done" else c.opt("worktree")
-        if stored and worktree_common.real(card_worktree_path(epic, stored)) in registered:
-            out.append(f"{c.id}: is done but still names worktree {stored}, which is still registered; archive or end it "
-                       f"(`python scripts/agent_worktree.py done {stored} --agent <the id that made it>` from outside the tree, for a tree made with `new`) and run `epic.py status {c.id} done --clear-worktree`")
+        stored = None if c.error or c.status not in ("done", "dropped", "moved") else c.opt("worktree")
+        if not stored:
+            continue
+        try:
+            resolved_wt = card_worktree_path(epic, stored).resolve()
+        except PathContainmentError:
+            continue
+        if resolved_wt in registered:
+            out.append(
+                f"{c.id}: is {c.status} but still names worktree {stored}, which is still registered; "
+                f"run `epic.py worktree gc --dry-run` (or `--confirm` if merged) and `epic.py status {c.id} {c.status} --clear-worktree`"
+            )
     out.extend(_worktree_cap_warnings(str(root)))
     return out
 
@@ -3731,13 +3831,20 @@ def _scripts_on_path() -> None:
 
 
 def card_worktree_path(epic: Epic, stored: str) -> Path:
-    """Resolve a card's stored worktree path and enforce strict containment inside ``repo_root``."""
+    """Resolve a card's stored worktree path via ``eos_worktree.validate_worktree_path``."""
     allowed_root = (epic.repo_root or epic.root).resolve()
     raw = str(stored or "").strip()
     if not raw:
         raise PathContainmentError("worktree path must not be empty")
     if raw.startswith("~"):
         raise PathContainmentError(f"worktree path {stored!r} escapes repository root {allowed_root}")
+    if eos_worktree.resolve_git_common_dir(allowed_root) is not None:
+        try:
+            return eos_worktree.validate_worktree_path(allowed_root, raw)
+        except eos_worktree.WorktreeError as exc:
+            raise PathContainmentError(
+                f"worktree path {stored!r} escapes or is outside repository root / registered worktree boundary ({allowed_root}): {exc}"
+            ) from exc
     p = Path(raw)
     resolved = p.resolve() if p.is_absolute() else (allowed_root / p).resolve()
     if not resolved.is_relative_to(allowed_root):
@@ -3748,13 +3855,38 @@ def card_worktree_path(epic: Epic, stored: str) -> Path:
 
 
 def card_worktree_problems(epic: Epic, stored: str) -> list[str]:
-    """Unfinished work in the worktree a card names (changes, merge in progress, HEAD on no origin branch); [] when none."""
-    if not eos_config.worktree_enabled():
+    """Unfinished work in the worktree a card names (dirty, active git op, unmerged); [] when clean/merged."""
+    if epic.repo_root is None and not eos_config.worktree_enabled():
         return []
-    _scripts_on_path()
-    import worktree_common  # noqa: PLC0415 (scripts/ sits next to this file)
-
-    return worktree_common.worktree_problems(card_worktree_path(epic, stored))
+    resolved = card_worktree_path(epic, stored)
+    primary = (epic.repo_root or epic.root).resolve()
+    if eos_worktree.resolve_git_common_dir(primary) is None:
+        return []
+    cfg = eos_config.load_worktree_config(primary)
+    res = eos_worktree.check_worktree(
+        primary,
+        resolved,
+        target_branch=cfg.get("default_target"),
+        accept_worktree_override=False,
+    )
+    decision = str(res.get("decision") or "")
+    if decision.startswith("allow"):
+        return []
+    problems: list[str] = []
+    if res.get("error") or not res.get("exists"):
+        problems.append(str(res.get("error") or "worktree directory does not exist"))
+    if res.get("active_git_op"):
+        problems.append(f"active git operation: {res['active_git_op']}")
+    if res.get("is_dirty"):
+        problems.append(f"{res.get('dirty_files', 0)} uncommitted change(s)")
+    if res.get("split_brain_eos_diff"):
+        problems.append(f"split-brain _eos/ diff ({len(res.get('dirty_eos_files') or [])} file(s))")
+    if res.get("exists") and not res.get("merge_verified"):
+        ahead = (res.get("merge") or {}).get("ahead_commits", 0)
+        problems.append(f"branch not merged into target ({ahead} unmerged commit(s))")
+    if not problems:
+        problems.append(decision or "worktree release gate blocked")
+    return problems
 
 
 def detect_agent_session() -> tuple[str | None, str | None]:
@@ -3821,7 +3953,10 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          auditor_model_family: str | None = None,
                          auditor_tool: str | None = None,
                          cross_model_attestation: str | None = None,
-                         rehash_evidence: bool = False) -> Path:
+                         rehash_evidence: bool = False,
+                         clear_owner: bool = False,
+                         clear_evidence_hashes: bool = False,
+                         rewound_at_epoch: int | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -3858,12 +3993,11 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             if accept_worktree:
                 guard_note = f"; worktree guard accepted ({summary}): {accept_worktree.strip()}"
             elif worktree_guard_mode() == "error":
-                raise EosError(f"{card_id} cannot move to {status}: {summary}. Archive or finish it (`python scripts/agent_worktree.py done "
-                               f"{named} --agent <the id that made it>`, from outside the tree), then pass --clear-worktree; or pass --accept-worktree \"<reason>\" to accept the state")
+                raise EosError(f"{card_id} cannot move to {status}: {summary}. Commit/merge the branch into target (check via `epic.py worktree check --path {named}`), then pass --clear-worktree; or pass --accept-worktree \"<reason>\" to accept the state")
             else:
                 guard_note = f"; WARNING worktree guard (warn mode, an error from {WORKTREE_GUARD_ERROR_FROM.isoformat()}): {summary}"
                 print(f"WARN: {card_id} moves to {status} with an unfinished worktree: {summary}. This becomes an error on "
-                      f"{WORKTREE_GUARD_ERROR_FROM.isoformat()}; use `agent_worktree.py done <path> --agent <id>` then --clear-worktree, or --accept-worktree \"<reason>\".",
+                      f"{WORKTREE_GUARD_ERROR_FROM.isoformat()}; commit/merge the branch then pass --clear-worktree, or --accept-worktree \"<reason>\".",
                       file=sys.stderr)
     if status == "moved":
         target = moved_to or card.opt("moved_to")
@@ -3936,6 +4070,10 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     if clear_worktree:
         updates["worktree"] = None
         updates["branch"] = None
+    if clear_owner and card.meta.get("owner") is not None:
+        updates["owner"] = None
+    if rewound_at_epoch is not None:
+        updates["rewound_at_epoch"] = rewound_at_epoch
     if clear_awaiting:
         updates["awaiting"] = None
         updates["question"] = None
@@ -3990,6 +4128,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["auditor_model_family"] = None
         if card.meta.get("auditor_tool") is not None:
             updates["auditor_tool"] = None
+    if clear_evidence_hashes and card.meta.get("evidence_hashes") is not None:
+        updates["evidence_hashes"] = None
     if writer_model and str(writer_model).strip():
         updates["writer_model"] = str(writer_model).strip()
     if writer_model_family and str(writer_model_family).strip():
@@ -4048,6 +4188,22 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         lines[insert_at:insert_at] = new_lines
     atomic_write_text(path, "\n".join(lines), encoding="utf-8")
     return path
+
+
+def _append_history_lines(lines: list[str], fm_lines: int, entry: str) -> str:
+    hist = next((i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), None)
+    if hist is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", "## History", "", entry, ""]
+    else:
+        end = next((i for i in range(hist + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines))
+        last = end - 1
+        while last > hist and not lines[last].strip():
+            last -= 1
+        insert_at = last + 1
+        lines[insert_at:insert_at] = [entry] if last > hist else ["", entry]
+    return "\n".join(lines)
 
 
 def _normalize_model_field_value(raw: str | None) -> str | None:
@@ -4220,13 +4376,14 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                auditor_model_family: str | None = None, auditor_tool: str | None = None,
                skip_cross_model: bool = False,
                rehash_evidence: bool = False) -> Path:
-    """Set a card's status under ``epic_lock`` and append a History line."""
+    """Set a card's status under ``epic_lock`` and append a History line (routed to primary checkout if linked)."""
+    target_epic = resolve_shared_epic_for_claim(epic)
     raw_af = str(auditor_model_family or "").strip() or None
     norm_af = _normalize_model_field_value(auditor_model_family)
     clean_at = str(auditor_tool or "").strip() or None
-    with epic_lock(epic):
+    with epic_lock(target_epic):
         updated_path = _set_status_unlocked(
-            epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
+            target_epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
             branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
             started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
             reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
@@ -4237,7 +4394,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
         )
     if status == "done":
         _maybe_run_auto_skeptic_on_done(
-            epic,
+            target_epic,
             card_id,
             skeptic_by=skeptic_by,
             auditor_model_family=raw_af,
@@ -4359,11 +4516,15 @@ def _resolve_shared_epic_root_cached(resolved_epic_root: str) -> str | None:
 def resolve_shared_epic_for_claim(epic: Epic) -> Epic:
     """When invoked from inside a linked ``git worktree``, resolve the primary checkout's matching epic.
 
-    Ensures ``claim`` and ``release`` always synchronize on the single shared primary checkout's
-    ``_eos/.eos.lock`` and ``_eos/work/<ID>.md`` rather than silently locking a worktree-local copy.
+    Ensures ``claim``, ``release``, ``set_status``, ``checkpoint``, ``verify``, and ``validate``
+    always synchronize on the single shared primary checkout's ``_eos/.eos.lock`` and ``_eos/work/<ID>.md``
+    rather than silently locking or mutating a worktree-local copy.
     """
     target = _resolve_shared_epic_root_cached(str(epic.root.resolve()))
     return Epic(Path(target)) if target is not None else epic
+
+
+resolve_shared_epic = resolve_shared_epic_for_claim
 
 
 def clear_path_caches() -> None:
@@ -4818,6 +4979,38 @@ def _maybe_record_claim_usage(
         )
 
 
+def _record_lifecycle_usage_marker(
+    board_root: Path,
+    *,
+    card_uid: str,
+    actor: str,
+    claim_epoch: int,
+    attempt_outcome: str,
+    stage: str,
+) -> None:
+    """Best-effort FinOps lifecycle marker (skipped in synthetic non-git dirs without a ledger)."""
+    has_ledger = eos_device.usage_ledger_path(board_root).is_file()
+    has_git = eos_worktree.resolve_git_common_dir(board_root) is not None
+    if not has_ledger and not has_git:
+        return
+    try:
+        import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+
+        _eos_finops_parsers.record_explicit_usage(
+            board_root,
+            kind="usage",
+            card_uid=card_uid,
+            tokens=0,
+            cost_usd=0.0,
+            actor=actor,
+            stage=stage,
+            claim_epoch=max(0, int(claim_epoch or 0)),
+            attempt_outcome=attempt_outcome,
+        )
+    except Exception:  # noqa: BLE001 — lifecycle telemetry must never break card operations
+        pass
+
+
 def claim_card(
     epic: Epic,
     card_id: str,
@@ -4873,6 +5066,49 @@ def claim_card(
     target_epic = resolve_shared_epic_for_claim(epic)
     board_root = target_epic.repo_root or target_epic.root
     repo_cfg = _effective_repo_config(board_root)
+    has_git_repo = eos_worktree.resolve_git_common_dir(board_root) is not None
+    raw_wt_arg = str(worktree).strip() if worktree is not None else None
+    bind_wt: str | None = None
+    bind_branch: str | None = (str(branch).strip() or None) if branch is not None else None
+    wants_spawn = False
+    if raw_wt_arg is not None and raw_wt_arg.lower() == "auto":
+        if not has_git_repo:
+            raise EosError("--worktree auto requires a git repository")
+        linked = eos_worktree.detect_current_linked_worktree(Path.cwd(), primary_root=board_root)
+        if linked is None and epic.repo_root is not None and target_epic.root.resolve() != epic.root.resolve():
+            linked = eos_worktree.detect_current_linked_worktree(epic.repo_root, primary_root=board_root)
+        if linked is not None:
+            bind_wt = str(linked["path"])
+            bind_branch = bind_branch or linked.get("branch")
+        else:
+            wants_spawn = True
+    elif raw_wt_arg is not None:
+        if has_git_repo:
+            try:
+                validated_wt = eos_worktree.validate_worktree_path(board_root, raw_wt_arg)
+            except eos_worktree.WorktreeError as exc:
+                raise PathContainmentError(str(exc)) from exc
+            if validated_wt.is_dir():
+                try:
+                    binfo = eos_worktree.bind_worktree(board_root, validated_wt)
+                    bind_wt = str(binfo["worktree"])
+                    bind_branch = bind_branch or binfo.get("branch")
+                except eos_worktree.WorktreeError:
+                    bind_wt = str(validated_wt)
+            else:
+                bind_wt = str(validated_wt)
+        else:
+            bind_wt = raw_wt_arg
+    elif has_git_repo:
+        linked = eos_worktree.detect_current_linked_worktree(Path.cwd(), primary_root=board_root)
+        if linked is None and epic.repo_root is not None and target_epic.root.resolve() != epic.root.resolve():
+            linked = eos_worktree.detect_current_linked_worktree(epic.repo_root, primary_root=board_root)
+        if linked is not None:
+            bind_wt = str(linked["path"])
+            bind_branch = bind_branch or linked.get("branch")
+    will_spawn = False
+    claimed_epoch_val = 1
+    claimed_card_uid = ""
     multi_user = eos_config.is_multi_user_mode(repo_cfg)
     team_cfg = eos_config.load_team_config(repo_cfg) if multi_user else {}
     reclaim_cfg = eos_config.load_reclaim_config(repo_cfg)
@@ -5354,11 +5590,16 @@ def claim_card(
                             f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                         )
                 effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
-                effective_wt = worktree or card.opt("worktree")
+                existing_card_wt = card.opt("worktree")
+                will_spawn = bool(
+                    wants_spawn
+                    and not (was_already_claimed and existing_card_wt and Path(existing_card_wt).is_dir())
+                )
+                effective_wt = bind_wt or existing_card_wt
                 card_branch = card.opt("branch")
-                if not effective_wt and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
+                if not effective_wt and not will_spawn and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
                     effective_wt = str(epic.repo_root.resolve())
-                same_primary = _same_working_tree(effective_wt, None, target_epic.repo_root)
+                same_primary = False if will_spawn else _same_working_tree(effective_wt, None, target_epic.repo_root)
                 if effective_owns:
                     for other_id, other in sorted(all_cards.items()):
                         if other_id == card_id or other.error or not is_card_claimed(other):
@@ -5494,14 +5735,16 @@ def claim_card(
                         eff_att = "transcript_corroborated"
                     elif eff_w_mf:
                         eff_att = "self_reported"
+                claimed_epoch_val = next_epoch
+                claimed_card_uid = card_uid
                 updated_path = _set_status_unlocked(
                     target_epic,
                     card_id,
                     "in_progress",
                     effective_note,
                     agent=clean_agent,
-                    worktree=worktree,
-                    branch=branch,
+                    worktree=bind_wt,
+                    branch=bind_branch,
                     session_tool=session_tool,
                     session_id=caller_sid or None,
                     chat_title=chat_title,
@@ -5550,6 +5793,51 @@ def claim_card(
         raise budget_exceeded_err
     assert updated_path is not None
 
+    if will_spawn:
+        wt_cfg = eos_config.load_worktree_config(repo_cfg)
+        try:
+            spawned = eos_worktree.spawn_worktree(
+                board_root,
+                target_epic.name,
+                card_id,
+                epoch=claimed_epoch_val,
+                base_ref=str(wt_cfg.get("default_target") or "HEAD"),
+                worktree_root=wt_cfg.get("root"),
+                branch_prefix=wt_cfg.get("branch_prefix"),
+                sync_allowlist=True,
+            )
+        except eos_worktree.WorktreeError as exc:
+            _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+            raise EosError(str(exc)) from exc
+        effective_wt = str(spawned["worktree"])
+        bind_branch = str(spawned["branch"])
+        with epic_lock(target_epic):
+            c_path = target_epic.work / f"{card_id}.md"
+            cur_card = parse_card(c_path)
+            if not cur_card.error and claimed_by(cur_card) == clean_agent and card_claim_epoch(cur_card) == claimed_epoch_val:
+                updated_path = _set_status_unlocked(
+                    target_epic,
+                    card_id,
+                    cur_card.status,
+                    f"Spawned sibling worktree {Path(effective_wt).name}",
+                    worktree=effective_wt,
+                    branch=bind_branch,
+                )
+
+    if not was_already_claimed and has_git_repo:
+        try:
+            import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+            _eos_rewind.stamp_pre_claim_ref(
+                board_root,
+                target_epic.name,
+                card_id,
+                claimed_epoch_val,
+                worktree_path=effective_wt or board_root,
+            )
+        except Exception:  # noqa: BLE001 — fail-soft on unborn HEAD / non-git fixtures
+            pass
+
     # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
     verify_reservations = bool(effective_owns and not allow_overlap and (same_primary or enforce_across_worktrees))
     try:
@@ -5572,7 +5860,7 @@ def claim_card(
                 card=card_id,
                 owns_paths=effective_owns,
                 worktree=effective_wt,
-                branch=branch or card_branch,
+                branch=bind_branch or card_branch,
                 note=note,
                 transport=transport,
                 verify_not_paused=verify_pause_in_board,
@@ -5600,7 +5888,7 @@ def claim_card(
                         card=card_id,
                         owns_paths=effective_owns,
                         worktree=effective_wt,
-                        branch=branch or card_branch,
+                        branch=bind_branch or card_branch,
                         note=note,
                         transport=transport,
                         verify_not_paused=False,
@@ -5692,9 +5980,13 @@ def release_card(
     clean_agent = str(agent or "").strip() or None
     caller_sid = _detect_session_context(session_id)
     target_epic = resolve_shared_epic_for_claim(epic)
+    board_root = target_epic.repo_root or target_epic.root
+    repo_cfg = _effective_repo_config(board_root)
     rel_agent: str | None = None
     card_sid = ""
     eff_note = note
+    cur_epoch = 0
+    card_uid_rel = ""
     with epic_lock(target_epic):
         path = target_epic.work / f"{card_id}.md"
         if not path.exists():
@@ -5704,6 +5996,7 @@ def release_card(
             raise EosError(f"{path.name}: {card.error}")
         holder = claimed_by(card)
         cur_epoch = card_claim_epoch(card)
+        card_uid_rel = f"{target_epic.name}/{card_id}"
         if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
             raise StaleClaimEpochError(
                 card_id,
@@ -5764,6 +6057,26 @@ def release_card(
                         file=sys.stderr,
                     )
         rel_agent = clean_agent or holder
+        if status == "done" and eos_config.require_signed_commits(repo_cfg):
+            if eos_worktree.resolve_git_common_dir(board_root) is None:
+                raise EosError(f"security.require_signed_commits is true, but {board_root} has no git repository")
+            sig_rev = card.opt("branch") or "HEAD"
+            if check_dir is not None and not card.opt("branch"):
+                head_proc = subprocess.run(
+                    ["git", "-C", str(check_dir), "rev-parse", "--verify", "--quiet", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                if head_proc.returncode == 0 and head_proc.stdout.strip():
+                    sig_rev = head_proc.stdout.strip()
+            sig_res = eos_worktree.verify_commit_signature(board_root, rev=sig_rev)
+            if not (sig_res.get("signed") and sig_res.get("valid")):
+                raise EosError(
+                    f"Cannot release {card_id} as done: security.require_signed_commits is enabled and "
+                    f"commit {sig_rev} failed signature verification ({sig_res.get('reason') or 'unsigned'})"
+                )
         raw_af = str(auditor_model_family or "").strip() or None
         norm_af = _normalize_model_field_value(auditor_model_family)
         clean_at = str(auditor_tool or "").strip() or None
@@ -5822,6 +6135,14 @@ def release_card(
             auditor_tool=clean_at,
             skip_skeptic=skip_skeptic,
             skip_cross_model=skip_cross_model,
+        )
+        _record_lifecycle_usage_marker(
+            board_root,
+            card_uid=card_uid_rel or f"{target_epic.name}/{card_id}",
+            actor=rel_agent or "",
+            claim_epoch=cur_epoch,
+            attempt_outcome="verified_done",
+            stage="release",
         )
     return updated_path
 
@@ -6748,8 +7069,21 @@ def reclaim_card(
 
         old_epoch = card_claim_epoch(card)
         new_epoch = old_epoch + 1
+        diffstat_one_line = ""
+        try:
+            import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+            eff_wt_for_ds = card_wt or str(board_root)
+            ds_res = _eos_rewind.compute_secret_safe_diffstat(eff_wt_for_ds, base_ref="HEAD")
+            one_ln = str(ds_res.get("one_line") or "").strip()
+            if one_ln:
+                diffstat_one_line = one_ln
+        except Exception:  # noqa: BLE001 — non-git / inaccessible worktree must not fail reclaim
+            diffstat_one_line = ""
         tag = "auto-reclaimed" if actor == "auto-reclaim" else f"reclaimed by {actor}"
         hist_note = f"[{tag}: {clean_reason}; claim_epoch {old_epoch} -> {new_epoch}]"
+        if diffstat_one_line:
+            hist_note += f" [{diffstat_one_line}]"
         if boosted_prio is not None:
             hist_note += f" [priority boosted to {boosted_prio}]"
         if force:
@@ -6858,6 +7192,15 @@ def reclaim_card(
     except Exception:  # noqa: BLE001
         pass
 
+    _record_lifecycle_usage_marker(
+        board_root,
+        card_uid=f"{target_epic.name}/{card_id}",
+        actor=holder or actor,
+        claim_epoch=old_epoch,
+        attempt_outcome="rework_reclaim",
+        stage="reclaim",
+    )
+
     return {
         "card_id": card_id,
         "epic": target_epic.name,
@@ -6869,6 +7212,7 @@ def reclaim_card(
         "boosted": boosted_prio is not None,
         "queue_rev": queue_rev,
         "liveness": liveness,
+        "diffstat": diffstat_one_line or None,
         "reclaim_snapshot_path": reclaim_snapshot_info["rel_path"] if reclaim_snapshot_info else None,
         "dirty_file_count": (
             int(reclaim_diff_payload.get("total_files") or 0)
@@ -6877,6 +7221,202 @@ def reclaim_card(
         ),
         "reason": clean_reason,
         "by": actor,
+    }
+
+
+def rewind_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    reason: str = "manual rewind",
+    failure_category: str = "manual_rewind",
+    keep_worktree: bool = False,
+    allow_primary_reset: bool = False,
+    actor: str | None = None,
+    verify_log_path: Path | None = None,
+    expected_claim_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Fail-closed archive-before-reset card rewind with receipt invalidation and Negative Memory."""
+    import eos_board as _eos_board  # noqa: PLC0415
+    import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+    clean_reason = (reason or "").strip() or "manual rewind"
+    eff_actor = (actor or "").strip() or os.environ.get("EOS_AGENT", "").strip() or "operator"
+    target_epic = resolve_shared_epic_for_claim(epic)
+    board_root = (target_epic.repo_root or target_epic.root).resolve()
+    repo_cfg = _effective_repo_config(board_root)
+
+    with epic_lock(target_epic):
+        path = target_epic.work / f"{card_id}.md"
+        if not path.is_file():
+            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+        card = parse_card(path)
+        if card.error:
+            raise EosError(f"{card_id}.md: {card.error}")
+        old_status = card.status
+        old_epoch = card_claim_epoch(card)
+        if expected_claim_epoch is not None and old_epoch != int(expected_claim_epoch):
+            raise StaleClaimEpochError(
+                card_id,
+                expected_epoch=int(expected_claim_epoch),
+                actual_epoch=old_epoch,
+                holder=claimed_by(card),
+            )
+        eff_epoch = max(1, old_epoch)
+        holder = claimed_by(card)
+        card_wt = card.opt("worktree")
+        eff_wt = card_wt or str(board_root)
+        card_meta_copy = dict(card.meta)
+        pre_ref_sha = None
+        if eos_worktree.resolve_git_common_dir(board_root) is not None:
+            pre_ref_sha = _eos_rewind.resolve_pre_claim_ref(
+                board_root, target_epic.name, card_id, epoch=eff_epoch
+            )
+        card_claimed_flag = bool(
+            is_card_claimed(card)
+            or (
+                card.status in ("in_progress", "done", "blocked")
+                and (card_wt is not None or pre_ref_sha is not None)
+            )
+        )
+
+    eff_verify_log = verify_log_path or (target_epic.root / "evidence" / f"verify-{card_id}.log")
+    try:
+        ds_res = _eos_rewind.compute_secret_safe_diffstat(eff_wt, base_ref="HEAD")
+        diffstat_one_line = str(ds_res.get("one_line") or "").strip()
+    except Exception:  # noqa: BLE001
+        diffstat_one_line = "diffstat: 0 files changed, +0/-0"
+
+    rewind_res = _eos_rewind.rewind_worktree(
+        board_root,
+        eff_wt,
+        target_epic.name,
+        card_id,
+        eff_epoch,
+        card_claimed=card_claimed_flag,
+        reason=clean_reason,
+        failure_category=failure_category,
+        verify_log_path=eff_verify_log if eff_verify_log.is_file() else None,
+        allow_primary_reset=allow_primary_reset,
+        keep_worktree=keep_worktree,
+    )
+    if not rewind_res.get("ok"):
+        raise EosError(
+            f"Cannot rewind {card_id}: {rewind_res.get('decision') or 'rewind gate blocked'}"
+        )
+
+    receipt_inv = False
+    if eff_verify_log.is_file():
+        try:
+            receipt_inv = bool(
+                _eos_rewind.invalidate_verify_receipt(
+                    eff_verify_log,
+                    epoch=eff_epoch,
+                    primary_root=board_root,
+                )
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    new_epoch = old_epoch + 1
+    neg_entry_md = str(((rewind_res.get("archive") or {}).get("negative_memory_entry")) or "").strip()
+    is_private = _eos_rewind.is_private_card_context(
+        card_meta_copy, repo_root=board_root, epic_root=target_epic.root
+    )
+    injected = False
+    with epic_lock(target_epic):
+        cur_path = target_epic.work / f"{card_id}.md"
+        cur_card = parse_card(cur_path)
+        if cur_card.error:
+            raise EosError(f"{card_id}.md: {cur_card.error}")
+        if card_claim_epoch(cur_card) != old_epoch:
+            raise StaleClaimEpochError(
+                card_id,
+                expected_epoch=old_epoch,
+                actual_epoch=card_claim_epoch(cur_card),
+                holder=claimed_by(cur_card),
+            )
+        safe_hist_reason, _ = _eos_rewind.redact_secret_text(_eos_rewind.strip_host_paths(clean_reason))
+        hist_note = f"[rewound by {eff_actor}: {safe_hist_reason}; claim_epoch {old_epoch} -> {new_epoch}; {diffstat_one_line}]"
+        updated_path = _set_status_unlocked(
+            target_epic,
+            card_id,
+            "todo",
+            hist_note,
+            clear_agent=True,
+            clear_owner=True,
+            clear_evidence_hashes=True,
+            claim_epoch=new_epoch,
+            rewound_at_epoch=eff_epoch,
+        )
+        if neg_entry_md:
+            cur_text = updated_path.read_text(encoding="utf-8")
+            new_text, injected = _eos_rewind.apply_negative_memory_to_card_text(
+                cur_text,
+                card_meta_copy,
+                neg_entry_md,
+                repo_root=board_root,
+                epic_root=target_epic.root,
+            )
+            if injected and new_text != cur_text:
+                atomic_write_text(updated_path, new_text)
+
+    # Zero-nested-lock invariant: ledger/board operations happen strictly outside epic_lock.
+    try:
+        _eos_rewind.record_rewind_usage_event(
+            board_root,
+            epic_id=target_epic.name,
+            card_id=card_id,
+            actor=holder or eff_actor,
+            claim_epoch=eff_epoch,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        board_cfg = (
+            dict(repo_cfg["board"])
+            if isinstance(repo_cfg.get("board"), dict)
+            else eos_config.board_config()
+        )
+        transport = _eos_board.load_transport(board_root, board_cfg)
+        if holder:
+            _eos_board.record_presence(
+                board_root,
+                agent=holder,
+                status="released",
+                epic=target_epic.name,
+                card=card_id,
+                owns_paths=[],
+                note=hist_note,
+                transport=transport,
+            )
+        _eos_board.bump_queue_seq(board_root, target_epic.name)
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {
+        "ok": True,
+        "card_id": card_id,
+        "epic": target_epic.name,
+        "status": "todo",
+        "previous_status": old_status,
+        "new_status": "todo",
+        "holder": holder,
+        "claim_epoch": new_epoch,
+        "rewound_at_epoch": eff_epoch,
+        "rewound_from_epoch": eff_epoch,
+        "decision": rewind_res.get("decision"),
+        "archived": bool(rewind_res.get("archived")),
+        "reset": bool(rewind_res.get("reset")),
+        "keep_worktree": bool(keep_worktree),
+        "diffstat": diffstat_one_line,
+        "private_card": is_private,
+        "negative_memory_injected": injected,
+        "negative_memory_updated": injected,
+        "verify_receipt_invalidated": receipt_inv,
+        "archive_json_rel": ((rewind_res.get("archive") or {}).get("json_rel_path")),
+        "reason": clean_reason,
     }
 
 
@@ -8424,6 +8964,27 @@ def build_brief(epic: Epic, card_id: str) -> str:
     else:
         card_block = demoted_body
     out += ["", "## The card (verbatim; headings demoted one level)", "", card_block, ""]
+    if "## Prior Attempt Summary (Do Not Repeat)" not in card.body:
+        try:
+            import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+            local_attempts = _eos_rewind.load_card_attempts(
+                repo_root or epic.root, epic.name, card_id, include_patch=False
+            )
+            neg_entries = [
+                str(a.get("negative_memory_entry") or "").strip()
+                for a in local_attempts
+                if str(a.get("negative_memory_entry") or "").strip()
+            ]
+            if neg_entries:
+                out += [
+                    "## Prior Attempt Summary (Do Not Repeat)",
+                    "",
+                    *neg_entries[-_eos_rewind.DEFAULT_MAX_NEGATIVE_MEMORY_ENTRIES :],
+                    "",
+                ]
+        except Exception:  # noqa: BLE001
+            pass
     if comment_rows:
         out += ["## Comments", ""]
         for crow in comment_rows:
@@ -8571,16 +9132,21 @@ WORKTREE_SECTION_RE = re.compile(r"\n\n" + re.escape(WORKTREE_SECTION_HEADING) +
 
 
 def worktree_state_lines(epic: Epic) -> list[str] | None:
-    """The registered-worktree count and the oldest dirty age for the STATE.md auto section; None outside a git checkout."""
-    if not eos_config.worktree_enabled():
+    """Registered-worktree summary lines for STATE.md auto section; None when disabled or outside git."""
+    target_epic = resolve_shared_epic_for_claim(epic)
+    if target_epic.repo_root is None:
         return None
-    if epic.repo_root is None:
+    repo_root = target_epic.repo_root.resolve()
+    repo_cfg = _effective_repo_config(repo_root)
+    wt_cfg = eos_config.load_worktree_config(repo_cfg)
+    if not (eos_config.worktree_enabled() or bool(wt_cfg.get("enabled"))):
         return None
-    _scripts_on_path()
-    import worktree_cap_check  # noqa: PLC0415
-
-    lines = worktree_cap_check.summary_lines(epic.repo_root)
-    return None if len(lines) == 1 and lines[0].startswith("_Worktree count unavailable") else lines
+    if eos_worktree.resolve_git_common_dir(repo_root) is None:
+        return None
+    trees = eos_worktree.discover_worktrees(repo_root, target_branch=wt_cfg.get("default_target"))
+    linked = [t for t in trees if t.get("is_linked")]
+    dirty = [t for t in linked if t.get("is_dirty")]
+    return [f"- Worktrees: {len(trees)} registered ({len(linked)} linked, {len(dirty)} dirty)"]
 
 
 def render_state_auto(
@@ -9471,14 +10037,15 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
     Releases ``epic_lock`` BEFORE the read-only cross-epic ``scan_repo_stale_evidence`` scan so
     concurrent epics are never blocked during repository-wide evidence inspection.
     """
+    target_epic = resolve_shared_epic_for_claim(epic)
     now = now or now_et()
-    with epic_lock(epic):
-        rc, lines = _run_checkpoint_unlocked(epic, now)
+    with epic_lock(target_epic):
+        rc, lines = _run_checkpoint_unlocked(target_epic, now)
 
     # Fast cross-epic stale-evidence & claim binding scan runs strictly OUTSIDE epic_lock.
     if not eos_config.worktree_enabled():
         try:
-            repo_root = find_repo_root(epic.root)
+            repo_root = find_repo_root(target_epic.root)
             if repo_root is not None:
                 import streams as _streams_mod
 
@@ -9502,8 +10069,8 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
                         lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
         except Exception:
             pass
-    banners = _format_active_banners(epic)
-    dir_banners = _format_unread_directive_banner_lines(epic)
+    banners = _format_active_banners(target_epic)
+    dir_banners = _format_unread_directive_banner_lines(target_epic)
     if banners or dir_banners:
         lines = [*banners, *dir_banners, *lines]
     return rc, lines
@@ -9544,10 +10111,23 @@ def _run_checkpoint_unlocked(epic: Epic, now: datetime) -> tuple[int, list[str]]
         lines.append("STATE.md not stamped: validate --strict failed")
     fresh_ok, fresh_msg = check_state_freshness(epic, cards, now)
     lines.append("STATE.md freshness: " + ("OK" if fresh_ok else "FAIL") + " — " + fresh_msg)
-    if eos_config.worktree_enabled():
-        lines.append("worktree checkpoint: not implemented in this copy; set worktree.enabled to false or port the worktree scripts")
-        return 1, lines
-    lines.append("worktree checkpoint: off (worktree.enabled is false in the repo config)")
+    repo_root_ckpt = (epic.repo_root or epic.root).resolve()
+    repo_cfg_ckpt = _effective_repo_config(repo_root_ckpt)
+    wt_cfg_ckpt = eos_config.load_worktree_config(repo_cfg_ckpt)
+    if eos_config.worktree_enabled() or bool(wt_cfg_ckpt.get("enabled")):
+        if eos_worktree.resolve_git_common_dir(repo_root_ckpt) is not None:
+            trees = eos_worktree.discover_worktrees(
+                repo_root_ckpt, target_branch=wt_cfg_ckpt.get("default_target")
+            )
+            linked = [t for t in trees if t.get("is_linked")]
+            dirty = [t for t in linked if t.get("is_dirty")]
+            lines.append(
+                f"worktree checkpoint: OK ({len(trees)} total, {len(linked)} linked, {len(dirty)} dirty)"
+            )
+        else:
+            lines.append("worktree checkpoint: OK (non-git fixture)")
+    else:
+        lines.append("worktree checkpoint: off (worktree.enabled is false in the repo config)")
     pending_inbox = [e for e in load_effective_owner_inbox(epic) if e["status"] == "pending"]
     if pending_inbox:
         lines.append(f"pending owner inbox: {len(pending_inbox)} (process and run `inbox ack`)")
@@ -10074,7 +10654,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cl.add_argument("id")
     cl.add_argument("--agent", required=True, help="unique agent/IDE worker identifier (e.g. antigravity-1, claude-code-1, codex-1)")
     cl.add_argument("--note", default="Claimed for execution", help="short History note")
-    cl.add_argument("--worktree", help="optional isolated git worktree path for this card")
+    cl.add_argument("--worktree", nargs="?", const="auto", default=None, help="isolated git worktree: omit to auto-bind current linked tree, pass bare/--worktree auto to spawn sibling, or pass <path>")
     cl.add_argument("--branch", help="optional git branch for this card")
     cl.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this claim owns (hard-refuses overlaps on shared checkout)")
     cl.add_argument("--strict-paths", action="store_true", help="refuse overlapping owns_paths even across separate git worktrees")
@@ -10388,13 +10968,37 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     usg_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     usg_rec = usg_sub.add_parser("record", help="record token/cost usage event in .eos-local/usage_ledger.json")
-    usg_rec.add_argument("--tokens", type=int, required=True, help="non-negative integer token count")
-    usg_rec.add_argument("--cost-usd", dest="cost_usd", type=float, default=0.0, help="non-negative USD cost (default: 0.0)")
+    usg_rec.add_argument("--tokens", type=int, default=None, help="non-negative integer total token count (derived from input/output/cache if omitted)")
+    usg_rec.add_argument("--input-tokens", dest="input_tokens", type=int, default=0, help="non-negative integer input token count")
+    usg_rec.add_argument("--output-tokens", dest="output_tokens", type=int, default=0, help="non-negative integer output token count")
+    usg_rec.add_argument("--cache-read-tokens", dest="cache_read_tokens", type=int, default=0, help="non-negative integer cache-read token count")
+    usg_rec.add_argument("--cost-usd", dest="cost_usd", type=float, default=None, help="non-negative USD cost (estimated from pricing table if --model/--tool given)")
     usg_rec.add_argument("--card", default="", help="optional card ID or epic/card UID")
     usg_rec.add_argument("--epic", type=Path, default=None, help="optional epic directory when recording against --card")
+    usg_rec.add_argument("--tool", default="", help="AI coding tool (e.g. claude, codex, antigravity, gemini)")
+    usg_rec.add_argument("--model", default="", help="model identifier (e.g. claude-sonnet-4-5, gpt-5)")
+    usg_rec.add_argument("--model-family", dest="model_family", default="", help="canonical model family override")
+    usg_rec.add_argument("--runner", default="", help="execution runner identifier (e.g. cli, ide, sdk)")
+    usg_rec.add_argument("--wall-seconds", dest="wall_seconds", type=float, default=0.0, help="wall-clock seconds for this run")
+    usg_rec.add_argument("--stage", default="", help="lifecycle stage (e.g. implement, verify, release)")
+    usg_rec.add_argument("--session-id", dest="session_id", default="", help="optional session identifier")
+    usg_rec.add_argument("--outcome", default="active", help="attempt outcome (active, verified_done, rework_verify_fail, rework_reclaim, rework_rewind)")
     usg_rec.add_argument("--override-quota", action="store_true", help="human-only override: record usage without failing if per-card budget is exceeded")
     usg_rec.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    usg_ing = usg_sub.add_parser("ingest", help="opt-in bounded ingestion of local Claude Code / Codex JSONL session logs")
+    usg_ing.add_argument("--tool", default="all", choices=("claude", "codex", "all"), help="session source to ingest (default: all)")
+    usg_ing.add_argument("--since", type=float, default=None, help="only inspect session logs modified within the last <hours>")
+    usg_ing.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview ingested usage without writing .eos-local/usage_ledger.json")
+    usg_ing.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    usg_ing.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    usg_lb = usg_sub.add_parser("leaderboard", help="compute empirical multi-agent FinOps leaderboard or privacy-safe share card")
+    usg_lb.add_argument("--epic", default=None, help="filter to a single epic ID or folder")
+    usg_lb.add_argument("--card", default=None, help="filter to a single card ID or UID")
+    usg_lb.add_argument("--share-card", dest="share_card", action="store_true", help="emit anonymized public-safe Markdown share card (excludes private epics)")
+    usg_lb.add_argument("--include-repo-name", dest="include_repo_name", action="store_true", help="include repository basename on the share card")
+    usg_lb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    usg_lb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     usg_rst = usg_sub.add_parser("reset", help="reset .eos-local/usage_ledger.json to an empty ledger")
     usg_rst.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_rst.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -10788,9 +11392,69 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     chk_pr.add_argument("--strict", action="store_true", help="exit non-zero on any failing PR Proof Gate verdict")
     chk_pr.add_argument("--strict-scope", dest="strict_scope", action="store_true", help="fail on non-protected edits outside owns_paths")
     chk_pr.add_argument("--require-cross-model", dest="require_cross_model", action="store_true", help="require distinct writer vs auditor model/agent")
+    chk_pr.add_argument("--require-signed-commits", dest="require_signed_commits", action="store_true", help="require verified GPG/SSH/X.509 commit signatures on checked revisions")
     chk_pr.add_argument("--include-usage", dest="include_usage", action="store_true", help="include numeric-only rolling 24h usage aggregates")
     chk_pr.add_argument("--format", dest="output_format", choices=["md", "json", "check-run"], default="md", help="output format (md|json|check-run)")
     chk_pr.add_argument("--json-out", dest="json_out", type=Path, default=None, help="write full JSON proof packet to path")
+
+    wt_p = sub.add_parser("worktree", help="manage isolated git worktrees, IDE auto-bind, release checks, and safe GC")
+    wt_sub = wt_p.add_subparsers(dest="worktree_cmd", required=True)
+    wt_ls = wt_sub.add_parser("list", help="list registered git worktrees and clean/dirty/merge states")
+    wt_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    wt_ls.add_argument("--epic", default=None, help="optional epic directory to infer repository root")
+    wt_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wt_sp = wt_sub.add_parser("spawn", parents=[common], help="create a sibling worktree for a card and sync env allowlist")
+    wt_sp.add_argument("id", help="card ID (e.g. S1-01)")
+    wt_sp.add_argument("--epoch", type=int, default=None, help="claim epoch number (defaults to card claim_epoch or 1)")
+    wt_sp.add_argument("--base-ref", dest="base_ref", default=None, help="git base ref/branch (defaults to configured default_target or HEAD)")
+    wt_sp.add_argument("--branch-prefix", dest="branch_prefix", default=None, help="override branch prefix (default: eos)")
+    wt_sp.add_argument("--root", dest="wt_root", type=Path, default=None, help="override parent directory for sibling worktree")
+    wt_sp.add_argument("--no-sync-allowlist", dest="no_sync_allowlist", action="store_true", help="skip copying .eos-worktree-allowlist env files")
+    wt_sp.add_argument("--bind", action="store_true", help="also update the card front-matter worktree and branch")
+    wt_sp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    wt_sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wt_bd = wt_sub.add_parser("bind", parents=[common], help="validate and bind an existing/current linked worktree onto a card")
+    wt_bd.add_argument("id", help="card ID (e.g. S1-01)")
+    wt_bd.add_argument("path", nargs="?", default="auto", help="worktree path or 'auto' for current linked worktree")
+    wt_bd.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    wt_bd.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wt_ck = wt_sub.add_parser("check", help="evaluate worktree cleanliness and merge/squash-merge gate")
+    wt_ck.add_argument("--path", dest="wt_path", type=Path, default=None, help="worktree path (defaults to --card worktree or cwd)")
+    wt_ck.add_argument("--card", default=None, help="optional card ID whose bound worktree should be checked")
+    wt_ck.add_argument("--epic", default=None, help="optional epic directory when --card is given")
+    wt_ck.add_argument("--accept-worktree", dest="accept_worktree", default="", help="simulate --accept-worktree override reason")
+    wt_ck.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    wt_ck.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wt_gc = wt_sub.add_parser("gc", help="dry-run list or remove clean, merged, unlocked, non-active worktrees")
+    wt_gc.add_argument("--epic", default=None, help="optional epic directory for card status resolution")
+    wt_gc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    wt_gc.add_argument("--dry-run", dest="dry_run", action="store_true", default=False, help="preview eligible worktrees without removing (default when --confirm is omitted)")
+    wt_gc.add_argument("--confirm", action="store_true", help="actually remove clean, merged, non-active worktrees")
+    wt_gc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rw = sub.add_parser("rewind", parents=[common], help="fail-closed archive-before-reset card rewind and Negative Memory injection")
+    rw.add_argument("id", help="card ID to rewind (e.g. S1-01)")
+    rw.add_argument("--reason", default="manual rewind", help="short explanation for Negative Memory and History")
+    rw.add_argument("--failure-category", dest="failure_category", default="manual_rewind", help="failure category (e.g. test_failure, timeout, manual_rewind)")
+    rw_wt_grp = rw.add_mutually_exclusive_group()
+    rw_wt_grp.add_argument("--keep-worktree", dest="keep_worktree", action="store_true", help="archive attempt and reset card state without running git reset on worktree")
+    rw_wt_grp.add_argument("--reset-worktree", dest="reset_worktree", action="store_true", help="reset worktree to pre-claim ref after archiving (default)")
+    rw.add_argument("--allow-primary-reset", dest="allow_primary_reset", action="store_true", help="explicitly allow resetting the primary checkout if card ran there")
+    rw.add_argument("--actor", default=None, help="actor handle recorded in History and FinOps ledger")
+    rw.add_argument("--verify-log", dest="verify_log", type=Path, default=None, help="optional verify log receipt path to archive & invalidate")
+    rw.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    tp = sub.add_parser("top", help="live terminal telemetry cockpit (workers, cards, FinOps burn, alerts)")
+    tp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    tp.add_argument("--epic", default=None, help="filter cockpit to a single epic ID")
+    tp.add_argument("--interval", type=float, default=1.0, help="refresh interval seconds (default: 1.0)")
+    tp.add_argument("--once", action="store_true", help="render a single frame and exit")
+    tp.add_argument("--json", dest="as_json", action="store_true", help="emit single JSON snapshot and exit")
+    tp.add_argument("--plain", action="store_true", help="disable ANSI colors and curses")
+    tp.add_argument("--no-color", dest="no_color", action="store_true", help="disable ANSI colors")
+    tp.add_argument("--status-line", dest="status_line", action="store_true", help="emit compact one-line status summary for shell prompts")
+    tp.add_argument("--agent", default="operator", help="agent handle for interactive controls")
+    tp.add_argument("--readonly", action="store_true", help="read-only mode (disable pause/resume/ack mutations)")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -11604,6 +12268,7 @@ def main(argv: list[str] | None = None) -> int:
                 strict=bool(getattr(args, "strict", False)),
                 strict_scope=True if getattr(args, "strict_scope", False) else None,
                 require_cross_model=True if getattr(args, "require_cross_model", False) else None,
+                require_signed_commits=True if getattr(args, "require_signed_commits", False) else None,
                 include_usage=bool(getattr(args, "include_usage", False)),
             )
             if getattr(args, "json_out", None) is not None:
@@ -12711,6 +13376,8 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  on_exceed:    {card_budget_eval['effective_on_exceed']}")
                 return 0
             if args.usage_cmd == "record":
+                import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+
                 actor_name = ""
                 try:
                     u_cfg = _effective_repo_config(repo_root)
@@ -12723,15 +13390,39 @@ def main(argv: list[str] | None = None) -> int:
                     if raw_card_ref
                     else (None, None, "", "")
                 )
+                in_tok = int(getattr(args, "input_tokens", 0) or 0)
+                out_tok = int(getattr(args, "output_tokens", 0) or 0)
+                cache_tok = int(getattr(args, "cache_read_tokens", 0) or 0)
+                raw_tok = getattr(args, "tokens", None)
+                if raw_tok is None and in_tok == 0 and out_tok == 0 and cache_tok == 0:
+                    raise EosError("--tokens or --input-tokens/--output-tokens/--cache-read-tokens is required")
+                tool_arg = str(getattr(args, "tool", "") or "").strip()
+                model_arg = str(getattr(args, "model", "") or "").strip()
+                cost_arg = getattr(args, "cost_usd", None)
+                eff_cost = cost_arg if cost_arg is not None else (None if (model_arg or tool_arg) else 0.0)
+                card_ep = card_claim_epoch(target_card) if target_card is not None else 0
                 try:
-                    ev = eos_device.record_usage_event(
+                    rec_res = _eos_finops_parsers.record_explicit_usage(
                         repo_root,
                         kind="usage",
                         card_uid=canonical_uid or raw_card_ref,
-                        tokens=args.tokens,
-                        cost_usd=args.cost_usd,
+                        tokens=raw_tok,
+                        input_tokens=in_tok,
+                        output_tokens=out_tok,
+                        cache_read_tokens=cache_tok,
+                        cost_usd=eff_cost,
                         actor=actor_name,
+                        tool=tool_arg,
+                        model=model_arg,
+                        model_family=str(getattr(args, "model_family", "") or "").strip(),
+                        runner=str(getattr(args, "runner", "") or "").strip(),
+                        wall_seconds=float(getattr(args, "wall_seconds", 0.0) or 0.0),
+                        stage=str(getattr(args, "stage", "") or "").strip(),
+                        session_id=str(getattr(args, "session_id", "") or "").strip(),
+                        claim_epoch=card_ep,
+                        attempt_outcome=str(getattr(args, "outcome", "active") or "active").strip(),
                     )
+                    ev = rec_res["event"]
                 except ValueError as exc:
                     raise EosError(str(exc)) from exc
                 summary = eos_device.summarize_rolling_24h_usage(repo_root)
@@ -12782,6 +13473,9 @@ def main(argv: list[str] | None = None) -> int:
                     "repo_root": str(repo_root),
                     "ledger_path": str(eos_device.usage_ledger_path(repo_root)),
                     "event": ev,
+                    "cost_source": rec_res.get("cost_source"),
+                    "billing_mode": rec_res.get("billing_mode"),
+                    "pricing_warnings": rec_res.get("pricing_warnings") or [],
                     "rolling_24h": summary,
                 }
                 if card_budget_eval is not None:
@@ -12808,6 +13502,69 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(payload, indent=2))
                 else:
                     print(f"reset usage ledger -> {payload['ledger_path']}")
+                return 0
+            if args.usage_cmd == "ingest":
+                import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+
+                primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+                tools_sel = ("claude", "codex") if args.tool == "all" else (args.tool,)
+                ing_res = _eos_finops_parsers.ingest_local_sessions(
+                    primary_root,
+                    tools=tools_sel,
+                    since_hours=getattr(args, "since", None),
+                    dry_run=bool(getattr(args, "dry_run", False)),
+                )
+                if args.as_json:
+                    print(json.dumps(ing_res, indent=2))
+                else:
+                    print(
+                        f"usage ingest ({', '.join(tools_sel)}): "
+                        f"scanned={ing_res.get('files_scanned', 0)} "
+                        f"events_found={ing_res.get('events_parsed', 0)} "
+                        f"ingested={ing_res.get('events_ingested', 0)} "
+                        f"dry_run={bool(ing_res.get('dry_run'))}"
+                    )
+                return 0
+            if args.usage_cmd == "leaderboard":
+                import eos_finops as _eos_finops  # noqa: PLC0415
+
+                primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
+                epic_filt = getattr(args, "epic", None)
+                if epic_filt:
+                    cand_ep = Path(str(epic_filt))
+                    if (cand_ep / "_eos").is_dir():
+                        epic_filt = cand_ep.resolve().name
+                    elif cand_ep.name == "_eos":
+                        epic_filt = cand_ep.resolve().parent.name
+                share_mode = bool(getattr(args, "share_card", False))
+                lb = _eos_finops.compute_finops_leaderboard(
+                    primary_root,
+                    epic_filter=epic_filt,
+                    card_filter=getattr(args, "card", None),
+                    include_private=not share_mode,
+                )
+                if share_mode:
+                    card_md = _eos_finops.format_share_card(
+                        lb,
+                        repo_root=primary_root,
+                        anonymize=True,
+                        include_repo_name=bool(getattr(args, "include_repo_name", False)),
+                    )
+                    if args.as_json:
+                        print(json.dumps({"share_card": card_md, "leaderboard": lb}, indent=2))
+                    else:
+                        print(card_md, end="" if card_md.endswith("\n") else "\n")
+                elif args.as_json:
+                    print(json.dumps(lb, indent=2))
+                else:
+                    rows = lb.get("rows") or []
+                    print(f"EOS FinOps Leaderboard ({len(rows)} group(s))")
+                    for row in rows:
+                        print(
+                            f"  {row.get('model_family', '?')}/{row.get('tool', '?')} "
+                            f"runs={row.get('attempts', 0)} cost=${row.get('total_cost_usd', 0.0):.4f} "
+                            f"tokens={row.get('total_tokens', 0)} pass_rate={row.get('pass_rate', 0.0):.1%}"
+                        )
                 return 0
             return 2
         if args.cmd == "promote":
@@ -12894,6 +13651,205 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, FileNotFoundError, NotADirectoryError, OSError) as exc:
                 raise EosError(str(exc)) from exc
             return 2
+        if args.cmd == "top":
+            import eos_top as _eos_top  # noqa: PLC0415
+
+            top_repo = eos_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(getattr(args, "repo", None)))
+            return int(
+                _eos_top.run_top_cli(
+                    top_repo,
+                    epic=getattr(args, "epic", None),
+                    interval=float(getattr(args, "interval", 1.0) or 1.0),
+                    once=bool(getattr(args, "once", False)),
+                    as_json=bool(getattr(args, "as_json", False)),
+                    plain=bool(getattr(args, "plain", False)),
+                    no_color=bool(getattr(args, "no_color", False)),
+                    status_line=bool(getattr(args, "status_line", False)),
+                    agent=str(getattr(args, "agent", "operator") or "operator"),
+                    readonly=bool(getattr(args, "readonly", False)),
+                )
+            )
+        if args.cmd == "worktree":
+            import eos_board as _eos_board  # noqa: PLC0415
+
+            if getattr(args, "repo", None) is not None:
+                wt_repo = eos_worktree.resolve_primary_repo_root(Path(args.repo).expanduser().resolve())
+            elif getattr(args, "epic", None):
+                ep_tmp_wt = resolve_shared_epic(load_epic(args.epic))
+                wt_repo = eos_worktree.resolve_primary_repo_root(ep_tmp_wt.repo_root or ep_tmp_wt.root)
+            else:
+                wt_repo = eos_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(None))
+            wt_cfg = eos_config.load_worktree_config(_effective_repo_config(wt_repo))
+            if args.worktree_cmd == "list":
+                trees = eos_worktree.discover_worktrees(wt_repo, target_branch=wt_cfg.get("default_target"))
+                if args.as_json:
+                    print(json.dumps({"repo_root": str(wt_repo), "count": len(trees), "worktrees": trees}, indent=2))
+                else:
+                    print(f"Git Worktrees ({wt_repo}, {len(trees)} total):")
+                    for t in trees:
+                        flags = []
+                        if t.get("is_primary"):
+                            flags.append("primary")
+                        if t.get("is_dirty"):
+                            flags.append(f"dirty:{t.get('dirty_files', 0)}")
+                        if not t.get("exists"):
+                            flags.append("missing")
+                        print(f"  {t['path']} [{t.get('branch') or 'detached'}] ({', '.join(flags) or 'clean'})")
+                return 0
+            if args.worktree_cmd == "spawn":
+                ep_sp = resolve_shared_epic(load_epic(args.epic))
+                sp_repo = eos_worktree.resolve_primary_repo_root(ep_sp.repo_root or wt_repo)
+                sp_card = parse_card(ep_sp.work / f"{args.id}.md")
+                if sp_card.error or not (ep_sp.work / f"{args.id}.md").is_file():
+                    raise EosError(f"no valid card {args.id} in {ep_sp.name}")
+                eff_epoch = int(args.epoch) if args.epoch is not None else max(1, card_claim_epoch(sp_card))
+                sp_res = eos_worktree.spawn_worktree(
+                    sp_repo,
+                    ep_sp.name,
+                    args.id,
+                    epoch=eff_epoch,
+                    base_ref=str(args.base_ref or wt_cfg.get("default_target") or "HEAD"),
+                    worktree_root=args.wt_root if args.wt_root is not None else wt_cfg.get("root"),
+                    branch_prefix=args.branch_prefix or wt_cfg.get("branch_prefix"),
+                    sync_allowlist=not bool(args.no_sync_allowlist),
+                )
+                if args.bind:
+                    with epic_lock(ep_sp):
+                        cpath = ep_sp.work / f"{args.id}.md"
+                        raw_txt = cpath.read_text(encoding="utf-8")
+                        lines_wt = raw_txt.split("\n")
+                        _fm_wt, _b_wt, fm_lines_wt = split_front_matter(raw_txt)
+                        stamp_wt = now_et()
+                        set_front_matter(
+                            lines_wt,
+                            fm_lines_wt,
+                            {"worktree": sp_res["worktree"], "branch": sp_res["branch"], "updated": stamp_wt.strftime("%Y-%m-%d")},
+                            cpath.name,
+                        )
+                        _fm_wt2, _b_wt2, fm_lines_wt2 = split_front_matter("\n".join(lines_wt))
+                        out_wt = _append_history_lines(
+                            lines_wt,
+                            fm_lines_wt2,
+                            f"- {stamp_wt.strftime('%Y-%m-%d %H:%M ET')} — spawned & bound worktree {sp_res['worktree']} ({sp_res['branch']})",
+                        )
+                        atomic_write_text(cpath, out_wt, encoding="utf-8")
+                if args.as_json:
+                    print(json.dumps(sp_res, indent=2))
+                else:
+                    print(f"spawned {sp_res['worktree']} (branch={sp_res['branch']}, epoch={sp_res['epoch']})")
+                return 0
+            if args.worktree_cmd == "bind":
+                ep_bd = resolve_shared_epic(load_epic(args.epic))
+                bd_repo = eos_worktree.resolve_primary_repo_root(ep_bd.repo_root or wt_repo)
+                raw_path_arg = str(getattr(args, "path", "auto") or "auto").strip()
+                if raw_path_arg.lower() == "auto":
+                    binfo = eos_worktree.bind_current_worktree(Path.cwd(), repo_root=bd_repo)
+                    if binfo is None:
+                        raise EosError("Not inside a linked git worktree; pass an explicit <path> to bind.")
+                else:
+                    binfo = eos_worktree.bind_worktree(bd_repo, raw_path_arg)
+                with epic_lock(ep_bd):
+                    cpath = ep_bd.work / f"{args.id}.md"
+                    if not cpath.is_file():
+                        raise EosError(f"no card {args.id} at {ep_bd.display(cpath)}")
+                    bd_card = parse_card(cpath)
+                    if bd_card.error:
+                        raise EosError(f"{cpath.name}: {bd_card.error}")
+                    raw_txt = cpath.read_text(encoding="utf-8")
+                    lines_wt = raw_txt.split("\n")
+                    _fm_wt, _b_wt, fm_lines_wt = split_front_matter(raw_txt)
+                    stamp_wt = now_et()
+                    upd_wt: dict[str, Any] = {
+                        "worktree": binfo["worktree"],
+                        "updated": stamp_wt.strftime("%Y-%m-%d"),
+                    }
+                    if binfo.get("branch"):
+                        upd_wt["branch"] = binfo["branch"]
+                    set_front_matter(lines_wt, fm_lines_wt, upd_wt, cpath.name)
+                    _fm_wt2, _b_wt2, fm_lines_wt2 = split_front_matter("\n".join(lines_wt))
+                    out_wt = _append_history_lines(
+                        lines_wt,
+                        fm_lines_wt2,
+                        f"- {stamp_wt.strftime('%Y-%m-%d %H:%M ET')} — bound worktree {binfo['worktree']}"
+                        + (f" ({binfo['branch']})" if binfo.get("branch") else ""),
+                    )
+                    atomic_write_text(cpath, out_wt, encoding="utf-8")
+                if args.as_json:
+                    print(json.dumps({"card_id": args.id, "epic": ep_bd.name, **binfo}, indent=2))
+                else:
+                    print(f"bound {args.id} -> {binfo['worktree']} ({binfo.get('branch') or 'detached'})")
+                return 0
+            if args.worktree_cmd == "check":
+                chk_path: Path | str | None = getattr(args, "wt_path", None)
+                if chk_path is None and getattr(args, "card", None):
+                    ep_ck = resolve_shared_epic(load_epic(args.epic))
+                    ck_card = parse_card(ep_ck.work / f"{args.card}.md")
+                    if ck_card.error or not (ep_ck.work / f"{args.card}.md").is_file():
+                        raise EosError(f"no valid card {args.card} in {ep_ck.name}")
+                    chk_path = ck_card.opt("worktree") or (ep_ck.repo_root or wt_repo)
+                if chk_path is None:
+                    chk_path = Path.cwd().resolve()
+                ck_res = eos_worktree.check_worktree(
+                    wt_repo,
+                    chk_path,
+                    target_branch=wt_cfg.get("default_target"),
+                    accept_worktree_override=bool(str(getattr(args, "accept_worktree", "") or "").strip()),
+                )
+                if args.as_json:
+                    print(json.dumps(ck_res, indent=2))
+                else:
+                    print(
+                        f"worktree check: decision={ck_res.get('decision')} "
+                        f"dirty={ck_res.get('is_dirty')} merge_verified={ck_res.get('merge_verified')} "
+                        f"path={ck_res.get('worktree')}"
+                    )
+                return 0 if str(ck_res.get("decision") or "").startswith("allow") else 1
+            if args.worktree_cmd == "gc":
+                card_statuses: dict[str, str] = {}
+                card_worktrees: dict[str, str] = {}
+                epics_to_scan = (
+                    [resolve_shared_epic(load_epic(args.epic))]
+                    if getattr(args, "epic", None)
+                    else _iter_repo_epics_for_board(wt_repo)
+                )
+                for ep_item in epics_to_scan:
+                    c_map, _ = load_cards(ep_item)
+                    for cid, c_obj in c_map.items():
+                        if c_obj.error:
+                            continue
+                        uid = f"{ep_item.name}/{cid}"
+                        card_statuses[uid] = c_obj.status
+                        card_statuses.setdefault(cid, c_obj.status)
+                        cwt = c_obj.opt("worktree")
+                        if cwt:
+                            card_worktrees[uid] = cwt
+                active_wts = [
+                    str(p.get("worktree"))
+                    for p in _eos_board.list_presence(wt_repo, include_inactive=False)
+                    if isinstance(p, dict) and p.get("worktree")
+                ]
+                eff_confirm = bool(getattr(args, "confirm", False))
+                eff_dry_run = bool(getattr(args, "dry_run", False)) or not eff_confirm
+                gc_res = eos_worktree.gc_worktrees(
+                    wt_repo,
+                    card_statuses=card_statuses or None,
+                    active_presence_worktrees=active_wts,
+                    target_branch=wt_cfg.get("default_target"),
+                    confirm=eff_confirm,
+                    dry_run=eff_dry_run,
+                    card_worktrees=card_worktrees or None,
+                )
+                if args.as_json:
+                    print(json.dumps(gc_res, indent=2))
+                else:
+                    print(
+                        f"worktree gc ({'dry-run' if eff_dry_run else 'confirm'}): "
+                        f"eligible={len(gc_res.get('eligible') or [])} "
+                        f"removed={len(gc_res.get('removed') or [])} "
+                        f"skipped={len(gc_res.get('skipped') or [])}"
+                    )
+                return 0
+            return 2
         if args.cmd == "diff":
             import eos_diff as _eos_diff
 
@@ -12934,31 +13890,32 @@ def main(argv: list[str] | None = None) -> int:
                 print(_eos_diff.format_dirty_diff_text(payload))
             return 0
         epic = load_epic(args.epic)
+        shared_epic = resolve_shared_epic(epic)
         if args.cmd == "validate":
-            rep = validate(epic, args.decisions_base, strict=args.strict)
+            rep = validate(shared_epic, args.decisions_base, strict=args.strict)
             if args.fail_on_warnings:
                 rep.errors.extend(f"(fail-on-warnings) {w}" for w in rep.warnings)
                 rep.warnings = []
-            cards, _ = load_cards(epic)
-            return _print_report(rep, f"{epic.name}: {len(cards)} cards, {len(load_decisions(epic)[0])} decisions")
+            cards, _ = load_cards(shared_epic)
+            return _print_report(rep, f"{shared_epic.name}: {len(cards)} cards, {len(load_decisions(shared_epic)[0])} decisions")
         if args.cmd == "render":
-            for line in render_epic(epic):
+            for line in render_epic(shared_epic):
                 print(line)
             return 0
         if args.cmd == "checkpoint":
-            code, report_lines = run_checkpoint(epic)
+            code, report_lines = run_checkpoint(shared_epic)
             for line in report_lines:
                 print(line)
             return code
         if args.cmd == "state":
-            for banner in _format_active_banners(epic):
+            for banner in _format_active_banners(shared_epic):
                 print(banner)
             if args.print_only:
-                cards, _ = load_cards(epic)
-                print(render_state_auto(epic, cards, None, worktree_state_lines(epic)))
+                cards, _ = load_cards(shared_epic)
+                print(render_state_auto(shared_epic, cards, None, worktree_state_lines(shared_epic)))
                 return 0
-            path, changed = update_state(epic)
-            print(f"{'wrote' if changed else 'unchanged'} {epic.display(path)} (auto section)")
+            path, changed = update_state(shared_epic)
+            print(f"{'wrote' if changed else 'unchanged'} {shared_epic.display(path)} (auto section)")
             return 0
         if args.cmd == "new":
             import eos_board as _eos_board_new
@@ -13124,20 +14081,20 @@ def main(argv: list[str] | None = None) -> int:
                 lane=args.lane,
                 stream=args.stream,
             )
-            print(f"claimed {args.id} for {args.agent} ({epic.display(path)})")
-            for cline in _format_claim_comments_lines(epic, path):
+            print(f"claimed {args.id} for {args.agent} ({shared_epic.display(path)})")
+            for cline in _format_claim_comments_lines(shared_epic, path):
                 print(cline)
             # Auto-quiet peer surfacing: prints ONLY when >=2 sessions are active or direct unread messages exist
             try:
                 import eos_board as _eos_board
 
                 ttl = int(eos_config.board_config().get("presence_ttl_seconds") or _eos_board.DEFAULT_PRESENCE_TTL_SECONDS)
-                summary = _eos_board.active_peer_summary(epic.repo_root or epic.root, for_agent=args.agent, ttl_seconds=ttl)
+                summary = _eos_board.active_peer_summary(shared_epic.repo_root or shared_epic.root, for_agent=args.agent, ttl_seconds=ttl)
                 for bline in _eos_board.format_peer_banner(summary):
                     print(bline)
             except Exception:  # noqa: BLE001
                 pass
-            for dline in _format_unread_directive_banner_lines(epic):
+            for dline in _format_unread_directive_banner_lines(shared_epic):
                 print(dline)
             return 0
         if args.cmd == "snapshot":
@@ -13175,7 +14132,7 @@ def main(argv: list[str] | None = None) -> int:
                 agent=args.agent,
                 model_family=getattr(args, "model_family", None),
             )
-            unread_dirs = _get_unread_coordinator_directives(epic)
+            unread_dirs = _get_unread_coordinator_directives(shared_epic)
             if args.as_json:
                 if unread_dirs:
                     vres = dict(vres)
@@ -13213,19 +14170,39 @@ def main(argv: list[str] | None = None) -> int:
                 skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                 session_id=args.session_id,
             )
-            print(f"released {args.id} → {args.status} ({epic.display(path)})")
+            print(f"released {args.id} → {args.status} ({shared_epic.display(path)})")
             try:
                 import eos_board as _eos_board
 
-                for pline in _eos_board.format_pause_banner(_eos_board.get_control_state(epic.repo_root or epic.root)):
+                for pline in _eos_board.format_pause_banner(_eos_board.get_control_state(shared_epic.repo_root or shared_epic.root)):
                     print(pline)
             except Exception:  # noqa: BLE001
                 pass
-            for dline in _format_unread_directive_banner_lines(epic):
+            for dline in _format_unread_directive_banner_lines(shared_epic):
                 print(dline)
             return 0
+        if args.cmd == "rewind":
+            rw_res = rewind_card(
+                epic,
+                args.id,
+                reason=args.reason,
+                failure_category=args.failure_category,
+                keep_worktree=bool(getattr(args, "keep_worktree", False)),
+                allow_primary_reset=bool(getattr(args, "allow_primary_reset", False)),
+                actor=getattr(args, "actor", None),
+                verify_log_path=getattr(args, "verify_log", None),
+            )
+            if args.as_json:
+                print(json.dumps(rw_res, indent=2))
+            else:
+                print(
+                    f"rewound {rw_res['card_id']} -> todo "
+                    f"(claim_epoch={rw_res['claim_epoch']}, rewound_at_epoch={rw_res['rewound_at_epoch']}, "
+                    f"{rw_res['diffstat']})"
+                )
+            return 0
         if args.cmd == "status":
-            for banner in _format_active_banners(epic):
+            for banner in _format_active_banners(shared_epic):
                 print(banner)
             path = set_status(epic, args.id, args.status, args.note, args.moved_to, args.agent, args.worktree, args.branch,
                               args.awaiting, args.question, args.clear_awaiting, args.started,
@@ -13547,6 +14524,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         EosError,
         eos_config.EosConfigError,
+        eos_worktree.WorktreeError,
         eos_device.CapacityExceededError,
         eos_device.QuotaExceededError,
         eos_security.ConsentRequiredError,

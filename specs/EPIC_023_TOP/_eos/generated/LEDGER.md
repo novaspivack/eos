@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **7** | **0** | **0** | **0** | **0** | **0** | **0** | **7** |
+| **Total** | **4** | **0** | **0** | **3** | **0** | **0** | **0** | **7** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 023_001_TOP_CRUCIBLE_AND_SPEC | 023_001_TOP_CRUCIBLE_AND_SPEC: 0 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
+| 023_001_TOP_CRUCIBLE_AND_SPEC | 023_001_TOP_CRUCIBLE_AND_SPEC: 3 of 7 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02 |
 
 ## Cards
 
@@ -25,9 +25,9 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Empirical FinOps Ledger Schema, Durable Rollup Store, Attribution Gate & Leaderboard Engine | todo | — | finops-core | — | G1 | — |
-| [S1-02](../work/S1-02.md) | User-Configurable Pricing Table, Opt-In Session Log Parsers, FinOps Helpers & Doctor DOC-15 | todo | — | finops-parsers | — | G1 | S1-01 |
-| [S1-03](../work/S1-03.md) | eos top Pure-Stdlib TUI (curses + VT100 + --once --json), stat()-Gated Loop, Safe Controls & MCP Tool | todo | — | top-tui | — | G1 | S1-01, S1-02 |
+| [S1-01](../work/S1-01.md) | Empirical FinOps Ledger Schema, Durable Rollup Store, Attribution Gate & Leaderboard Engine | done | — | finops-core | — | G1 | — |
+| [S1-02](../work/S1-02.md) | User-Configurable Pricing Table, Opt-In Session Log Parsers, FinOps Helpers & Doctor DOC-15 | done | — | finops-parsers | — | G1 | S1-01 |
+| [S1-03](../work/S1-03.md) | eos top Pure-Stdlib TUI (curses + VT100 + --once --json), stat()-Gated Loop, Safe Controls & MCP Tool | done | — | top-tui | — | G1 | S1-01, S1-02 |
 
 ### S2
 
