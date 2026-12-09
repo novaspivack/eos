@@ -4451,12 +4451,17 @@ def create_live_server(
                 if not arc_id:
                     archives = eos_board.list_archives(ctx.repo_root)
                     if ctx.exclude_private:
-                        archives = streams.filter_board_records_for_private(
+                        scope = streams.collect_private_board_scope(
                             ctx.repo_root,
-                            archives,
                             config_path=ctx.config_path,
                             extra_streams_path=ctx.extra_streams_path,
                         )
+                        filtered_arcs = []
+                        for arc_row in archives:
+                            clean_arc = streams.sanitize_archive_entry_for_private(ctx.repo_root, arc_row, scope)
+                            if clean_arc is not None:
+                                filtered_arcs.append(clean_arc)
+                        archives = filtered_arcs
                     self._send_json(200, {"archives": archives}, head_only=head_only)
                     return
                 try:
@@ -4478,15 +4483,19 @@ def create_live_server(
                         config_path=ctx.config_path,
                         extra_streams_path=ctx.extra_streams_path,
                     )
-                    if streams.is_board_record_private(data.get("archive"), scope):
+                    sanitized_arc = streams.sanitize_archive_entry_for_private(
+                        ctx.repo_root, data.get("archive"), scope
+                    )
+                    if sanitized_arc is None:
                         self._send_json(403, {"error": "forbidden_path", "message": "Access to private archive refused."}, head_only=head_only)
                         return
+                    data = dict(data)
+                    data["archive"] = sanitized_arc
                     raw_msgs = data.get("messages")
                     if isinstance(raw_msgs, list):
                         kept_msgs = [m for m in raw_msgs if not streams.is_board_record_private(m, scope)]
                         removed_cnt = len(raw_msgs) - len(kept_msgs)
                         if removed_cnt > 0:
-                            data = dict(data)
                             data["messages"] = kept_msgs
                             if isinstance(data.get("total"), int):
                                 data["total"] = max(len(kept_msgs), data["total"] - removed_cnt)

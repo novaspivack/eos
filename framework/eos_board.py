@@ -1104,6 +1104,8 @@ def _write_archive_chunk_unlocked(
     agents = sorted({str(m.get("from_agent") or "").strip() for m in chunk if m.get("from_agent")})
     epics = sorted({Path(str(m.get("epic"))).name for m in chunk if m.get("epic")})
     preview = str(chunk[-1].get("message") or "")[:140] if chunk else ""
+    preview_epic = str(chunk[-1].get("epic") or "") if chunk else ""
+    preview_card = str(chunk[-1].get("card") or "") if chunk else ""
     meta: dict[str, Any] = {
         "id": next_id,
         "epic": bucket,
@@ -1117,6 +1119,8 @@ def _write_archive_chunk_unlocked(
         "last_ts": str(chunk[-1].get("ts") or "") if chunk else "",
         "agents": agents[:12],
         "preview": preview,
+        "preview_epic": preview_epic,
+        "preview_card": preview_card,
     }
     index.append(meta)
     chunk_max_ts = ""
@@ -2537,6 +2541,7 @@ def post_message(
                 "pause_epoch": eff_pause_epoch,
                 "replied_to_msg_id": replied_id,
                 "state": str(checkin_state or ("paused" if is_paused else "active")).strip(),
+                "epic": entry.get("epic"),
                 "card": card,
                 "summary": clean_msg[:280],
                 "updated_at": now_str,

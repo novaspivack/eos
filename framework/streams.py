@@ -1224,12 +1224,6 @@ def is_board_record_private(row: Any, scope: dict[str, Any]) -> bool:
         str(row.get(k) or "").strip()
         for k in ("epic", "from_epic", "to_epic", "epic_id")
     ]
-    raw_epics_list = row.get("epics")
-    if isinstance(raw_epics_list, (list, tuple)):
-        for ep_item in raw_epics_list:
-            ev_s = str(ep_item or "").strip()
-            if ev_s:
-                epic_vals.append(ev_s)
     non_empty_epics = [ev for ev in epic_vals if ev]
     if any(ev in priv_epics for ev in non_empty_epics):
         return True
@@ -1271,6 +1265,91 @@ def is_board_record_private(row: Any, scope: dict[str, Any]) -> bool:
             if rel_p and rel_p in tv:
                 return True
     return False
+
+
+def sanitize_archive_entry_for_private(
+    repo_root: Path | str,
+    arc: Any,
+    scope: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return a sanitized archive metadata dict for ``exclude_private``, or ``None`` if purely private.
+
+    Purely-private archives (private ``epic`` bucket, all-private ``epics`` list, or zero public
+    messages in the underlying archive chunk) are dropped (returns ``None``). Mixed archives keep
+    public visibility while stripping private epic names, redacting private reasons, and replacing
+    any private preview with the last public message preview (or empty string).
+    """
+    if not isinstance(arc, dict):
+        return None
+    priv_epics: set[str] = scope.get("priv_epics") or set()
+    priv_uids: set[str] = scope.get("priv_uids") or set()
+    priv_cids: set[str] = scope.get("priv_card_ids") or set()
+    has_private_scope = bool(priv_epics or priv_uids or priv_cids)
+
+    bucket = str(arc.get("epic") or "").strip()
+    if bucket and bucket in priv_epics:
+        return None
+
+    raw_epics = arc.get("epics")
+    epics_list = [str(e or "").strip() for e in raw_epics if str(e or "").strip()] if isinstance(raw_epics, (list, tuple)) else []
+    if epics_list and all(e in priv_epics for e in epics_list):
+        return None
+
+    # Inspect the archive chunk file when private epics/cards exist so purely-private archives
+    # (e.g. private card inside a public epic) are dropped and mixed previews are replaced cleanly.
+    public_msgs: list[dict[str, Any]] | None = None
+    total_chunk_msgs = 0
+    if has_private_scope:
+        rel_file = str(arc.get("file") or "").strip()
+        if rel_file:
+            try:
+                import eos_board as _eos_board
+
+                bdir = _eos_board.board_dir(Path(repo_root).expanduser().resolve()).resolve()
+                apath = (bdir / rel_file).resolve()
+                if apath.is_relative_to(bdir) and not apath.is_symlink() and apath.is_file():
+                    raw_msgs = _eos_board._read_messages_readonly(apath)
+                    total_chunk_msgs = len(raw_msgs)
+                    public_msgs = [m for m in raw_msgs if not is_board_record_private(m, scope)]
+                    if total_chunk_msgs > 0 and not public_msgs:
+                        return None
+            except Exception:  # noqa: BLE001
+                public_msgs = None
+
+    cleaned = dict(arc)
+    if isinstance(raw_epics, (list, tuple)):
+        cleaned["epics"] = [e for e in epics_list if e not in priv_epics]
+    if cleaned.get("reason") and is_board_record_private({"message": cleaned.get("reason")}, scope):
+        cleaned["reason"] = "[redacted private archive reason]"
+
+    # Determine whether preview is private via explicit preview_epic/preview_card, text match, or chunk check
+    preview_probe = {
+        "epic": cleaned.get("preview_epic") or (bucket if bucket != "general" else ""),
+        "card": cleaned.get("preview_card") or "",
+        "preview": cleaned.get("preview") or "",
+    }
+    preview_is_private = is_board_record_private(preview_probe, scope)
+    if public_msgs is not None:
+        if len(public_msgs) != total_chunk_msgs:
+            cleaned["count"] = len(public_msgs)
+            if public_msgs:
+                last_pub = public_msgs[-1]
+                cleaned["preview"] = str(last_pub.get("message") or "")[:140]
+                cleaned["preview_epic"] = str(last_pub.get("epic") or "")
+                cleaned["preview_card"] = str(last_pub.get("card") or "")
+            else:
+                cleaned["preview"] = ""
+                cleaned["preview_epic"] = ""
+                cleaned["preview_card"] = ""
+        elif preview_is_private:
+            cleaned["preview"] = ""
+            cleaned["preview_epic"] = ""
+            cleaned["preview_card"] = ""
+    elif preview_is_private:
+        cleaned["preview"] = ""
+        cleaned["preview_epic"] = ""
+        cleaned["preview_card"] = ""
+    return cleaned
 
 
 def filter_board_records_for_private(
@@ -1371,11 +1450,15 @@ def redact_board_snapshot_for_private(
         kept_arcs: list[Any] = []
         removed_arc_msgs = 0
         for row in arcs_b:
-            if is_board_record_private(row, scope):
-                if isinstance(row, dict):
-                    removed_arc_msgs += int(row.get("count") or 0)
+            orig_cnt = int(row.get("count") or 0) if isinstance(row, dict) else 0
+            sanitized_arc = sanitize_archive_entry_for_private(repo_root, row, scope)
+            if sanitized_arc is None:
+                removed_arc_msgs += orig_cnt
                 continue
-            kept_arcs.append(row)
+            new_cnt = int(sanitized_arc.get("count") or 0)
+            if orig_cnt > new_cnt:
+                removed_arc_msgs += (orig_cnt - new_cnt)
+            kept_arcs.append(sanitized_arc)
         redacted["archives"] = kept_arcs
         if removed_arc_msgs > 0 and isinstance(redacted.get("archived_messages_count"), int):
             redacted["archived_messages_count"] = max(0, redacted["archived_messages_count"] - removed_arc_msgs)

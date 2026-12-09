@@ -1033,3 +1033,33 @@ def test_verifier_r3_board_snapshot_newest_unread_schema_and_control_redaction(t
     ]
     assert pub_arcs and all("<untrusted_peer_content" in a["preview"] for a in pub_arcs)
     assert all("<untrusted_peer_content" in a["reason"] for a in pub_arcs)
+
+    # 7. Round-6 regressions: private-card archive preview WITHOUT card ID in message text,
+    #    and private-epic checkin summary WITHOUT epic name in text or card set
+    eos_board.post_message(
+        repo,
+        from_agent="dev-1",
+        message="TOP_SECRET_NO_CARD_ID_IN_TEXT",
+        epic="EPIC_001_SEC",
+        card="PRIV-01",
+    )
+    eos_board.archive_board(repo, reason="Pure priv card archive", archived_by="alice", force=True)
+    is_err, ro_no_cid_arc = _call_tool(ro_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    assert "TOP_SECRET_NO_CARD_ID_IN_TEXT" not in json.dumps(ro_no_cid_arc)
+
+    meta_priv_dir = repo / "specs" / "EPIC_009_PRV"
+    epic_mod.init_epic(meta_priv_dir, "EPIC_009_PRV", "Meta Private Checkin Epic", light=False)
+    ep9_md = meta_priv_dir / "_eos" / "EPIC.md"
+    ep9_md.write_text("---\nprivate: true\n---\n\n" + ep9_md.read_text(encoding="utf-8"), encoding="utf-8")
+    eos_board.post_message(
+        repo,
+        from_agent="dev-9",
+        kind="checkin",
+        message="TOP_SECRET_CHECKIN_NO_EPIC_IN_TEXT",
+        epic="EPIC_009_PRV",
+        card=None,
+    )
+    is_err, ro_ck_snap = _call_tool(ro_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    assert "TOP_SECRET_CHECKIN_NO_EPIC_IN_TEXT" not in json.dumps(ro_ck_snap)

@@ -333,26 +333,28 @@ def test_corrupt_control_fails_closed_and_quarantines_board_files(tmp_path: Path
     bdir = eos_board.board_dir(repo)
     bdir.mkdir(parents=True, exist_ok=True)
 
-    # 1) Corrupt JSON in control.json -> quarantined + fail-closed paused=True, corrupted=True
+    # 1) Corrupt JSON in control.json -> read-only fails closed WITHOUT mutating; locked write quarantines
     (bdir / "control.json").write_text("{truncated json", encoding="utf-8")
     ctrl = eos_board.get_control_state(repo)
     assert ctrl["paused"] is True
     assert ctrl["corrupted"] is True
-    assert list(bdir.glob("control.json.corrupt.*"))
+    assert list(bdir.glob("control.json.corrupt.*")) == []
     with pytest.raises(eos_board.BoardPausedError):
         eos_board.ensure_not_paused(repo)
     # Subsequent reads stay fail-closed!
     assert eos_board.get_control_state(repo)["paused"] is True
 
-    # Resume clears corrupted flag
+    # Resume runs under board_lock (allow_repair=True), quarantines corrupt file, and clears corrupted flag
     eos_board.resume_board(repo, message="Recovered", by="owner")
+    assert list(bdir.glob("control.json.corrupt.*"))
     ctrl2 = eos_board.get_control_state(repo)
     assert ctrl2["paused"] is False and ctrl2["corrupted"] is False
 
-    # 2) Non-dict JSON in control.json -> quarantined + fail-closed
+    # 2) Non-dict JSON in control.json -> read-only fails closed; locked resume quarantines
     (bdir / "control.json").write_text("[1, 2, 3]", encoding="utf-8")
     ctrl3 = eos_board.get_control_state(repo)
     assert ctrl3["paused"] is True and ctrl3["corrupted"] is True
+    eos_board.resume_board(repo, message="Recovered 2", by="owner")
     assert len(list(bdir.glob("control.json.corrupt.*"))) >= 2
 
     # 3) Empty control.json does NOT fail-closed
@@ -365,11 +367,13 @@ def test_corrupt_control_fails_closed_and_quarantines_board_files(tmp_path: Path
     assert res["resource"] == "EPIC_002"
     assert list(bdir.glob("reservations.json.corrupt.*"))
 
-    # 5) Corrupt messages.jsonl quarantined while preserving valid lines
+    # 5) Corrupt messages.jsonl: read-only preserves valid lines without mutating; locked write quarantines
     good_line = json.dumps({"id": "MSG-1", "ts": eos_board._utc_iso(), "from_agent": "a", "message": "ok"})
     (bdir / "messages.jsonl").write_text(good_line + "\n{bad line\n", encoding="utf-8")
     msgs = eos_board.read_messages(repo)
     assert len(msgs) == 1 and msgs[0]["id"] == "MSG-1"
+    assert list(bdir.glob("messages.jsonl.corrupt.*")) == []
+    eos_board.post_message(repo, from_agent="a", message="new post triggers locked quarantine")
     assert list(bdir.glob("messages.jsonl.corrupt.*"))
 
 
