@@ -1,0 +1,2387 @@
+"""Hybrid Anchor-and-Bridge Local Recall Engine for EOS (v1.6.0).
+
+Pure Python 3.9+/3.10+ stdlib + PyYAML + sibling EOS modules (zero third-party
+vector/HTTP dependencies, zero ``shell=True``, zero nested ``epic_lock`` or
+``board_lock``).
+
+Security & privacy invariants:
+- Index lives strictly in gitignored ``.eos-local/recall_index.sqlite`` (``0o600``)
+  guarded by a dedicated ``.eos-local/recall_index.lock`` (``fcntl.flock``).
+- Pre-open symlink and containment validation on ``.eos-local/``, DB, ``-wal``,
+  ``-shm``, and ``-journal`` files; opened via ``os.open(..., O_NOFOLLOW, 0o600)``
+  with ``enable_load_extension(False)`` when supported.
+- Dual-table FTS5 partitioning (``fts_public`` vs ``fts_private``) eliminates
+  BM25 IDF and ``snippet()`` leakage when ``exclude_private=True``.
+- Live privacy policy re-evaluation at query time enforces newly added
+  ``privacy_policy.yaml`` rules and ``visibility: private`` edits immediately.
+- Pre-BFS private vertex and edge stripping removes all private nodes and
+  incident edges before constructing the 2-hop BFS graph so ``A(pub) -> B(priv)
+  -> C(pub)`` never emits ``B`` and never collapses into ``A -> C``.
+- Optional Tier-2 local embeddings are OFF by default, configured strictly in
+  ``.eos-local/recall.yaml``, and gated to loopback-only direct-IP connections
+  with zero HTTP redirects, ``timeout <= 5.0s``, and ``<= 2 MiB`` body cap.
+"""
+
+from __future__ import annotations
+
+from array import array
+from collections import deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import re
+import socket
+import sqlite3
+import stat
+from typing import Any, Iterator
+import urllib.parse
+
+import yaml
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import eos_board
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_board
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+try:
+    import eos_mcp
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_mcp
+
+try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
+
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security
+
+try:
+    import eos_site
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_site
+
+try:
+    import eos_webhooks
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_webhooks
+
+try:
+    import epic as epic_mod
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import epic as epic_mod
+
+try:
+    import streams as streams_mod
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import streams as streams_mod
+
+
+SCHEMA_VERSION = 1
+DEFAULT_HALF_LIFE_DAYS = 45.0
+DEFAULT_BRIDGE_MAX_HOPS = 2
+DEFAULT_BRIDGE_MAX_FANOUT = 24
+DEFAULT_BRIDGE_MAX_RESULTS = 12
+DEFAULT_ANCHOR_TOP_K = 6
+DEFAULT_RRF_K = 60
+MAX_QUERY_TOKENS = 32
+MAX_EMBED_TIMEOUT_SECONDS = 5.0
+MAX_EMBED_RESPONSE_BYTES = 2 * 1024 * 1024
+BRIEF_FOOTER_MAX_ANCHORS = 3
+BRIEF_FOOTER_MAX_BRIDGES = 1
+BRIEF_FOOTER_MAX_CHARS = 600
+BRIEF_FOOTER_MAX_LINES = 8
+BRIEF_FOOTER_HEADER = "## Related Memory (Top 3 · via eos recall)"
+
+_EXEMPT_ACTIVE_CARD_STATUSES: frozenset[str] = frozenset({"todo", "in_progress", "blocked"})
+_SHIPPED_STATUSES: frozenset[str] = frozenset({"done", "complete", "shipped", "adopted", "moved"})
+_WAITING_STATUSES: frozenset[str] = frozenset({"blocked", "deferred", "waiting", "hold"})
+_REJECTED_STATUSES: frozenset[str] = frozenset({"dropped", "rejected", "superseded", "failed", "deprecated", "withdrawn"})
+_GROUP_KEYS: tuple[str, ...] = (
+    "shipped",
+    "active",
+    "waiting",
+    "standing_decisions",
+    "rejected_negative_memory",
+)
+_GROUP_LABELS: dict[str, str] = {
+    "shipped": "Shipped",
+    "active": "Active",
+    "waiting": "Waiting",
+    "standing_decisions": "Standing Decisions",
+    "rejected_negative_memory": "Rejected / Negative Memory",
+}
+
+_FORBIDDEN_EOS_LOCAL_SUBDIRS: frozenset[str] = frozenset({
+    "attempts",
+    "bakeoffs",
+    "reclaim-diffs",
+    "otlp",
+})
+
+_SIDECAR_SUFFIXES: tuple[str, ...] = ("", "-wal", "-shm", "-journal")
+
+RECALL_VISIBILITY_DECISIONS: tuple[str, ...] = (
+    "allow_public",
+    "allow_private_local",
+    "deny_static_export",
+    "deny_private_doc",
+    "deny_private_bridge_hop",
+)
+
+RECALL_EMBEDDING_SSRF_DECISIONS: tuple[str, ...] = (
+    "allow_loopback_embed",
+    "deny_invalid_scheme",
+    "deny_embedded_credentials",
+    "deny_non_loopback_host",
+    "deny_redirects_enabled",
+    "deny_private_doc_non_loopback",
+)
+
+
+class RecallError(RuntimeError):
+    """Base error for EOS Recall operations."""
+
+
+class RecallSecurityError(ValueError, RecallError):
+    """Raised when symlink, path-escape, or SSRF policy validation fails."""
+
+
+def evaluate_recall_visibility_gate(
+    *,
+    is_static_export: bool,
+    exclude_private: bool,
+    doc_is_private: bool,
+    bridge_has_private_hop: bool,
+) -> str:
+    """Pure finite visibility gate for recall hits and bridge paths (16 states -> 5 decisions)."""
+    if is_static_export:
+        return "deny_static_export"
+    if exclude_private and doc_is_private:
+        return "deny_private_doc"
+    if exclude_private and bridge_has_private_hop:
+        return "deny_private_bridge_hop"
+    if doc_is_private:
+        return "allow_private_local"
+    return "allow_public"
+
+
+def evaluate_recall_embedding_endpoint_gate(
+    *,
+    scheme_http_or_https: bool,
+    has_credentials: bool,
+    resolves_loopback_only: bool,
+    redirects_disabled: bool,
+    doc_is_private: bool,
+) -> str:
+    """Pure finite SSRF gate for optional Tier-2 local embedding endpoints (32 states -> 6 decisions)."""
+    if not scheme_http_or_https:
+        return "deny_invalid_scheme"
+    if has_credentials:
+        return "deny_embedded_credentials"
+    if doc_is_private and not resolves_loopback_only:
+        return "deny_private_doc_non_loopback"
+    if not resolves_loopback_only:
+        return "deny_non_loopback_host"
+    if not redirects_disabled:
+        return "deny_redirects_enabled"
+    return "allow_loopback_embed"
+
+
+def _resolve_repo_root(repo_root: Path | str) -> Path:
+    return Path(repo_root).expanduser().resolve()
+
+
+def recall_local_dir(repo_root: Path | str) -> Path:
+    return _resolve_repo_root(repo_root) / ".eos-local"
+
+
+def recall_index_path(repo_root: Path | str) -> Path:
+    return recall_local_dir(repo_root) / "recall_index.sqlite"
+
+
+def recall_lock_path(repo_root: Path | str) -> Path:
+    return recall_local_dir(repo_root) / "recall_index.lock"
+
+
+def recall_config_path(repo_root: Path | str) -> Path:
+    return recall_local_dir(repo_root) / "recall.yaml"
+
+
+def _assert_no_symlink_or_escape(candidate: Path, *, boundary_root: Path, label: str) -> Path:
+    """Verify ``candidate`` and all ancestors up to ``boundary_root`` are non-symlinks contained in ``boundary_root``."""
+    try:
+        real_boundary = Path(os.path.realpath(str(boundary_root)))
+    except OSError as exc:
+        raise RecallSecurityError(f"Failed to resolve boundary root for {label}: {exc}") from exc
+
+    cur = candidate
+    for _ in range(64):
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise RecallSecurityError(f"Refusing symlinked {label} path: {cur}")
+        except OSError as exc:
+            raise RecallSecurityError(f"Failed to stat {label} path {cur}: {exc}") from exc
+        if cur == boundary_root:
+            break
+        try:
+            real_cur = Path(os.path.realpath(str(cur)))
+        except OSError as exc:
+            raise RecallSecurityError(f"Failed to resolve {label} path {cur}: {exc}") from exc
+        if not (real_cur == real_boundary or real_cur.is_relative_to(real_boundary)):
+            raise RecallSecurityError(f"Refusing {label} path escaping repository boundary: {candidate}")
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+
+    try:
+        real_cand = Path(os.path.realpath(str(candidate)))
+    except OSError as exc:
+        raise RecallSecurityError(f"Failed to resolve {label} path {candidate}: {exc}") from exc
+    if not (real_cand == real_boundary or real_cand.is_relative_to(real_boundary)):
+        raise RecallSecurityError(f"Refusing {label} path escaping repository boundary: {candidate}")
+    return real_cand
+
+
+def _ensure_safe_local_dir(repo_root: Path, *, create: bool = True) -> Path:
+    root = _resolve_repo_root(repo_root)
+    local_dir = root / ".eos-local"
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    if local_dir.exists():
+        if not local_dir.is_dir():
+            raise RecallSecurityError(f"Expected directory at {local_dir}, found non-directory")
+    elif create:
+        local_dir.mkdir(parents=True, exist_ok=True)
+    _assert_no_symlink_or_escape(local_dir, boundary_root=root, label=".eos-local")
+    return local_dir
+
+
+def _validate_recall_db_paths(repo_root: Path, *, create_dir: bool = True) -> tuple[Path, Path, tuple[Path, ...]]:
+    """Validate ``.eos-local/`` and all SQLite DB/WAL/SHM/journal paths prior to opening."""
+    local_dir = _ensure_safe_local_dir(repo_root, create=create_dir)
+    real_local = Path(os.path.realpath(str(local_dir)))
+    db_path = local_dir / "recall_index.sqlite"
+    sidecars = tuple(local_dir / f"recall_index.sqlite{suffix}" for suffix in _SIDECAR_SUFFIXES)
+    for target in sidecars:
+        if os.path.islink(str(target)) or target.is_symlink():
+            raise RecallSecurityError(f"Refusing symlinked recall index file: {target}")
+        if target.exists() and target.is_dir():
+            raise RecallSecurityError(f"Refusing directory at recall index path: {target}")
+        _assert_no_symlink_or_escape(target, boundary_root=local_dir, label=target.name)
+        real_target = Path(os.path.realpath(str(target)))
+        if not real_target.is_relative_to(real_local):
+            raise RecallSecurityError(f"Recall index path escapes .eos-local: {target}")
+    return local_dir, db_path, sidecars
+
+
+def _chmod_0600_safe(path: Path) -> None:
+    if not path.exists() or os.path.islink(str(path)) or path.is_symlink():
+        return
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+@contextmanager
+def recall_index_lock(repo_root: Path | str) -> Iterator[None]:
+    """Acquire dedicated ``.eos-local/recall_index.lock`` via ``fcntl.flock`` (never nested with epic/board locks)."""
+    root = _resolve_repo_root(repo_root)
+    local_dir = _ensure_safe_local_dir(root, create=True)
+    lock_path = local_dir / "recall_index.lock"
+    if os.path.islink(str(lock_path)) or lock_path.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked recall lock file: {lock_path}")
+    if lock_path.exists() and lock_path.is_dir():
+        raise RecallSecurityError(f"Refusing directory at recall lock path: {lock_path}")
+    _assert_no_symlink_or_escape(lock_path, boundary_root=local_dir, label="recall_index.lock")
+
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RecallSecurityError(f"Recall lock target is not a regular file: {lock_path}")
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _init_recall_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS docs (
+            doc_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            epic_id TEXT NOT NULL,
+            card_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            visibility TEXT NOT NULL,
+            is_private INTEGER NOT NULL,
+            standing INTEGER NOT NULL,
+            updated_epoch REAL NOT NULL,
+            rel_path TEXT NOT NULL,
+            mtime_ns INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            tokens_meta TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS doc_meta (
+            doc_id TEXT PRIMARY KEY,
+            meta_json TEXT NOT NULL
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_public USING fts5(
+            doc_id UNINDEXED,
+            title,
+            body,
+            tokens_meta,
+            tokenize='porter unicode61'
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_private USING fts5(
+            doc_id UNINDEXED,
+            title,
+            body,
+            tokens_meta,
+            tokenize='porter unicode61'
+        );
+
+        CREATE TABLE IF NOT EXISTS edges (
+            src_id TEXT NOT NULL,
+            dst_id TEXT NOT NULL,
+            rel TEXT NOT NULL,
+            weight REAL NOT NULL,
+            PRIMARY KEY (src_id, dst_id, rel)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst_id, src_id);
+
+        CREATE TABLE IF NOT EXISTS doc_vectors (
+            doc_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            vec BLOB NOT NULL,
+            PRIMARY KEY (doc_id, model)
+        );
+
+        CREATE TABLE IF NOT EXISTS recall_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
+        ("schema_version", str(SCHEMA_VERSION)),
+    )
+
+
+def _open_recall_db(repo_root: Path, *, create: bool = True) -> sqlite3.Connection | None:
+    """Safely open ``.eos-local/recall_index.sqlite`` with ``O_NOFOLLOW``, ``0o600``, WAL, and no extensions."""
+    root = _resolve_repo_root(repo_root)
+    local_dir = root / ".eos-local"
+    if not create and not local_dir.exists() and not os.path.islink(str(local_dir)) and not local_dir.is_symlink():
+        return None
+    _local_dir, db_path, sidecars = _validate_recall_db_paths(root, create_dir=create)
+    if not create and not db_path.exists() and not os.path.islink(str(db_path)) and not db_path.is_symlink():
+        return None
+
+    open_flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    if create:
+        open_flags |= os.O_CREAT
+    fd = os.open(str(db_path), open_flags, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RecallSecurityError(f"Recall DB path is not a regular file: {db_path}")
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+    finally:
+        os.close(fd)
+
+    if os.path.islink(str(db_path)) or db_path.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked recall DB path: {db_path}")
+
+    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    if hasattr(conn, "enable_load_extension"):
+        conn.enable_load_extension(False)
+
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+
+    for sc in sidecars:
+        if os.path.islink(str(sc)) or sc.is_symlink():
+            conn.close()
+            raise RecallSecurityError(f"Refusing symlinked recall sidecar file: {sc}")
+        _chmod_0600_safe(sc)
+
+    if create:
+        _init_recall_schema(conn)
+        conn.commit()
+    return conn
+
+
+def _parse_epoch(raw: Any, *, fallback_epoch: float) -> float:
+    if raw is None:
+        return fallback_epoch
+    s = str(raw).strip().strip("*_`")
+    if not s:
+        return fallback_epoch
+    # Handle trailing TZ markers like "2026-12-09 08:39 ET" or ISO Z
+    s_norm = re.sub(r"\s+(?:ET|EST|EDT|UTC)$", "", s, flags=re.IGNORECASE).strip()
+    if s_norm.endswith("Z"):
+        s_norm = s_norm[:-1] + "+00:00"
+    for candidate in (s_norm, s_norm[:19], s_norm[:16], s_norm[:10]):
+        if not candidate:
+            continue
+        try:
+            dt = datetime.fromisoformat(candidate)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            pass
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(s_norm[:19], fmt).replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            continue
+    return fallback_epoch
+
+
+def _is_forbidden_recall_rel(rel_path: str, *, allow_private_stream_md: bool = True) -> bool:
+    norm = rel_path.replace("\\", "/").lstrip("/")
+    if not norm:
+        return True
+    parts = tuple(p for p in norm.split("/") if p)
+    if not parts:
+        return True
+    if eos_site._is_forbidden_doc_path(parts, allow_private_stream_md=allow_private_stream_md):
+        return True
+    if parts[0] == ".eos-local":
+        if len(parts) < 3 or parts[1] not in ("streams", "private"):
+            return True
+        if len(parts) >= 3 and parts[1] in _FORBIDDEN_EOS_LOCAL_SUBDIRS:
+            return True
+        if parts[-1].startswith(("recall", "usage_ledger", "finops_", "otlp", "verify_receipts")):
+            return True
+    if "_eos" in parts:
+        eos_idx = parts.index("_eos")
+        if eos_idx + 1 < len(parts) and parts[eos_idx + 1] == "generated":
+            return True
+    return False
+
+
+def _safe_rel_posix(path: Path, repo_root: Path) -> str | None:
+    try:
+        real_root = Path(os.path.realpath(str(repo_root)))
+        real_p = Path(os.path.realpath(str(path)))
+        return real_p.relative_to(real_root).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
+def _is_safe_indexable_file(path: Path, repo_root: Path) -> tuple[bool, str]:
+    if os.path.islink(str(path)) or path.is_symlink() or not path.is_file():
+        return False, ""
+    try:
+        _assert_no_symlink_or_escape(path, boundary_root=repo_root, label=path.name)
+    except RecallSecurityError:
+        return False, ""
+    rel = _safe_rel_posix(path, repo_root)
+    if not rel:
+        return False, ""
+    if _is_forbidden_recall_rel(rel, allow_private_stream_md=True):
+        return False, ""
+    return True, rel
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+
+
+def _discover_all_epics(repo_root: Path) -> list[epic_mod.Epic]:
+    root = _resolve_repo_root(repo_root)
+    epics: list[epic_mod.Epic] = []
+    seen: set[Path] = set()
+
+    def _try_add(ep_dir: Path) -> None:
+        if os.path.islink(str(ep_dir)) or ep_dir.is_symlink() or not ep_dir.is_dir():
+            return
+        try:
+            _assert_no_symlink_or_escape(ep_dir, boundary_root=root, label=ep_dir.name)
+            res = Path(os.path.realpath(str(ep_dir)))
+        except (OSError, RecallSecurityError):
+            return
+        if res in seen:
+            return
+        if not (res / "_eos" / "work").is_dir():
+            return
+        try:
+            ep = epic_mod.load_epic(res)
+            seen.add(res)
+            epics.append(ep)
+        except Exception:  # noqa: BLE001
+            return
+
+    if (root / "_eos" / "work").is_dir():
+        _try_add(root)
+
+    try:
+        for ep in epic_mod._iter_repo_epics_for_board(root):
+            _try_add(ep.root)
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        _priv_names, _priv_rels, priv_dirs = eos_mcp._collect_private_epic_scope(root)
+        for pdir in priv_dirs:
+            _try_add(pdir)
+    except Exception:  # noqa: BLE001
+        pass
+
+    return epics
+
+
+def _collect_private_scope(repo_root: Path) -> tuple[dict[str, Any], set[str], list[str], set[Path], list[dict[str, Any]]]:
+    root = _resolve_repo_root(repo_root)
+    policy = eos_privacy.load_privacy_policy(root)
+    all_streams = list(eos_privacy._load_all_configured_streams(root))
+    try:
+        priv_names, priv_rels, priv_dirs_list = eos_mcp._collect_private_epic_scope(root)
+    except Exception:  # noqa: BLE001
+        priv_names, priv_rels, priv_dirs_list = set(), [], []
+    priv_dirs = {Path(os.path.realpath(str(p))) for p in priv_dirs_list}
+    return policy, set(priv_names), list(priv_rels), priv_dirs, all_streams
+
+
+def _rel_matches_private_prefixes(rel_path: str, priv_prefixes: list[str], policy: dict[str, Any]) -> bool:
+    norm = eos_board.normalize_owned_path(rel_path)
+    if not norm:
+        return False
+    priv_storage = eos_board.normalize_owned_path(
+        str(policy.get("private_storage_root") or eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT)
+    )
+    all_prefixes = list(priv_prefixes) + [priv_storage, ".eos-local/streams", ".eos-local/private", "internal/founder-private"]
+    for pref in all_prefixes:
+        p = eos_board.normalize_owned_path(pref)
+        if not p:
+            continue
+        if norm == p or norm.startswith(p + "/"):
+            return True
+    return False
+
+
+def _extract_md_frontmatter_and_heading(path: Path) -> tuple[dict[str, Any], str, str]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}, "", ""
+    fm_text, body, _n = epic_mod.split_front_matter(text)
+    meta: dict[str, Any] = {}
+    if fm_text:
+        try:
+            loaded = eos_config.yaml_safe_load(fm_text)
+            if isinstance(loaded, dict):
+                meta = {str(k): epic_mod.norm_value(v) for k, v in loaded.items()}
+        except Exception:  # noqa: BLE001
+            meta = {}
+    title = str(meta.get("title") or "").strip()
+    if not title:
+        for line in body.splitlines():
+            s = line.strip()
+            if s.startswith("# "):
+                title = s[2:].strip()
+                break
+    return meta, title or path.stem, text
+
+
+def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str, str, float]]]:
+    """Read cards, decisions, specs, watchlists, and ledgers outside any lock."""
+    root = _resolve_repo_root(repo_root)
+    policy, priv_names, priv_rels, priv_dirs, all_streams = _collect_private_scope(root)
+    epics = _discover_all_epics(root)
+
+    docs_by_id: dict[str, dict[str, Any]] = {}
+    card_lookup: dict[tuple[str, str], str] = {}
+    card_id_global: dict[str, list[str]] = {}
+    decision_lookup: dict[tuple[str, str], str] = {}
+    spec_lookup: dict[str, str] = {}
+    card_edges_pending: list[tuple[str, str, dict[str, Any]]] = []
+    decision_edges_pending: list[tuple[str, str, list[str], list[str]]] = []
+    card_owns_paths: list[tuple[str, list[str]]] = []
+    edges: dict[tuple[str, str, str], float] = {}
+
+    def _add_edge(src: str, dst: str, rel: str, weight: float) -> None:
+        if not src or not dst or src == dst:
+            return
+        key = (src, dst, rel)
+        prev = edges.get(key)
+        if prev is None or weight > prev:
+            edges[key] = weight
+
+    epic_by_rel: list[tuple[str, str, bool]] = []
+
+    for ep in epics:
+        ep_real = Path(os.path.realpath(str(ep.root)))
+        epic_id = ep.name
+        ep_is_private = (
+            ep_real in priv_dirs
+            or epic_id in priv_names
+            or eos_privacy.is_epic_in_private_stream(root, ep.root)
+        )
+        ep_rel = _safe_rel_posix(ep_real, root) or epic_id
+        epic_by_rel.append((ep_rel, epic_id, ep_is_private))
+
+        cards, _errs, _extras = streams_mod._load_cards_cached(ep, epic_mod)
+        for cid, card in cards.items():
+            if getattr(card, "error", None):
+                continue
+            ok, rel_path = _is_safe_indexable_file(card.path, root)
+            if not ok:
+                continue
+            try:
+                st = card.path.stat()
+                mtime_ns = int(st.st_mtime_ns)
+                fallback_epoch = st.st_mtime
+            except OSError:
+                continue
+            try:
+                raw_text = card.path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+
+            is_ledger = epic_mod.is_ledger_card(card, repo_root=root)
+            kind = "ledger" if is_ledger else "card"
+            doc_id = f"{kind}:{epic_id}/{card.id}"
+            vis_raw = str(card.opt("visibility") or ("private" if ep_is_private else "public")).strip().lower()
+            is_priv = bool(
+                ep_is_private
+                or _rel_matches_private_prefixes(rel_path, priv_rels, policy)
+                or eos_privacy.card_matches_private_policy(
+                    visibility=card.opt("visibility"),
+                    stream_id=card.opt("stream"),
+                    tags=card.lst("tags"),
+                    card_meta=card.meta,
+                    policy=policy,
+                    repo_root=root,
+                )
+            )
+            standing_val = 1 if str(card.meta.get("standing") or "").strip().lower() in ("true", "yes", "1") else 0
+            updated_raw = (
+                card.opt("updated")
+                or card.opt("completed")
+                or card.opt("started")
+                or card.opt("created")
+            )
+            updated_epoch = _parse_epoch(updated_raw, fallback_epoch=fallback_epoch)
+            tags = card.lst("tags")
+            owns_paths = eos_board.normalize_owned_paths(card.lst("owns_paths"))
+            deps = card.lst("depends_on")
+            dec_refs = card.lst("decisions")
+            spec_refs = card.lst("spec")
+            promoted_raw = card.meta.get("promoted_from")
+            promoted_refs = (
+                [str(x) for x in promoted_raw if x]
+                if isinstance(promoted_raw, list)
+                else ([str(promoted_raw)] if promoted_raw else [])
+            )
+            if card.opt("moved_to"):
+                promoted_refs.append(str(card.opt("moved_to")))
+
+            meta_tokens = " ".join(
+                str(x)
+                for x in [
+                    epic_id,
+                    card.id,
+                    card.status,
+                    card.stage,
+                    card.opt("lane") or "",
+                    card.opt("stream") or "",
+                    card.opt("owner") or "",
+                    card.opt("created_by") or "",
+                    " ".join(tags),
+                    " ".join(owns_paths),
+                    " ".join(deps),
+                    " ".join(dec_refs),
+                    " ".join(spec_refs),
+                    " ".join(promoted_refs),
+                ]
+                if x
+            )
+            meta_dict = {
+                "author": str(card.opt("created_by") or card.opt("owner") or "").strip(),
+                "stream": str(card.opt("stream") or "").strip(),
+                "tags": tags,
+                "stage": card.stage,
+                "owns_paths": owns_paths,
+                "depends_on": deps,
+                "decisions": dec_refs,
+                "specs": spec_refs,
+                "promoted_from": promoted_refs,
+                "short_label": card.id,
+            }
+            docs_by_id[doc_id] = {
+                "doc_id": doc_id,
+                "kind": kind,
+                "epic_id": epic_id,
+                "card_id": card.id,
+                "status": card.status or "todo",
+                "visibility": vis_raw or "public",
+                "is_private": 1 if is_priv else 0,
+                "standing": standing_val,
+                "updated_epoch": float(updated_epoch),
+                "rel_path": rel_path,
+                "mtime_ns": mtime_ns,
+                "sha256": _sha256_text(raw_text),
+                "title": card.title or card.id,
+                "body": card.body or "",
+                "tokens_meta": meta_tokens,
+                "meta_dict": meta_dict,
+            }
+            card_lookup[(epic_id, card.id)] = doc_id
+            card_id_global.setdefault(card.id, []).append(doc_id)
+            card_edges_pending.append((doc_id, epic_id, meta_dict))
+            if owns_paths:
+                card_owns_paths.append((doc_id, owns_paths))
+
+        # Decisions in DECISIONS.md
+        dec_path = ep.eos / "DECISIONS.md"
+        ok_dec, dec_rel = _is_safe_indexable_file(dec_path, root)
+        if ok_dec:
+            try:
+                dec_stat = dec_path.stat()
+                dec_mtime_ns = int(dec_stat.st_mtime_ns)
+                dec_fallback_epoch = dec_stat.st_mtime
+                dec_file_text = dec_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                dec_mtime_ns = 0
+                dec_fallback_epoch = 0.0
+                dec_file_text = ""
+            decisions, _dec_errs = streams_mod._load_decisions_cached(ep, epic_mod)
+            superseded_ids: set[str] = set()
+            for dec in decisions:
+                for sid in dec.supersedes():
+                    superseded_ids.add(sid)
+
+            for dec in decisions:
+                doc_id = f"decision:{epic_id}/{dec.id}"
+                raw_status = dec.field_norm("status").strip().lower()
+                if raw_status in _REJECTED_STATUSES:
+                    status = raw_status
+                elif dec.id in superseded_ids:
+                    status = "superseded"
+                elif dec.flag("standing"):
+                    status = "standing"
+                else:
+                    status = "active"
+                standing_val = 1 if dec.flag("standing") else 0
+                vis_raw = dec.field_norm("visibility").strip().lower() or ("private" if ep_is_private else "public")
+                dec_tags_raw = dec.field_norm("tags")
+                dec_tags = [t.strip() for t in re.split(r"[,\s]+", dec_tags_raw.strip("[]")) if t.strip()]
+                is_priv = bool(
+                    ep_is_private
+                    or vis_raw == "private"
+                    or _rel_matches_private_prefixes(dec_rel, priv_rels, policy)
+                    or eos_privacy.card_matches_private_policy(
+                        visibility=vis_raw,
+                        stream_id=dec.field_norm("stream") or None,
+                        tags=dec_tags,
+                        card_meta=None,
+                        policy=policy,
+                        repo_root=root,
+                    )
+                )
+                date_raw = (
+                    dec.field_norm("date/time (ET)")
+                    or dec.field_norm("date/time")
+                    or dec.field_norm("date")
+                    or dec.field_norm("updated")
+                    or dec.field_norm("created")
+                )
+                updated_epoch = _parse_epoch(date_raw, fallback_epoch=dec_fallback_epoch)
+                author = dec.field_norm("by").strip()
+                meta_tokens = " ".join(
+                    str(x)
+                    for x in [
+                        epic_id,
+                        dec.id,
+                        status,
+                        author,
+                        dec.field_norm("scope"),
+                        dec.field_norm("source"),
+                        " ".join(dec_tags),
+                        " ".join(dec.supersedes()),
+                        " ".join(dec.amends()),
+                    ]
+                    if x
+                )
+                meta_dict = {
+                    "author": author,
+                    "stream": dec.field_norm("stream").strip(),
+                    "tags": dec_tags,
+                    "visibility": vis_raw,
+                    "short_label": dec.id,
+                }
+                docs_by_id[doc_id] = {
+                    "doc_id": doc_id,
+                    "kind": "decision",
+                    "epic_id": epic_id,
+                    "card_id": dec.id,
+                    "status": status,
+                    "visibility": vis_raw,
+                    "is_private": 1 if is_priv else 0,
+                    "standing": standing_val,
+                    "updated_epoch": float(updated_epoch),
+                    "rel_path": dec_rel,
+                    "mtime_ns": dec_mtime_ns,
+                    "sha256": _sha256_text(dec.text or dec_file_text),
+                    "title": dec.title or dec.id,
+                    "body": dec.text or "",
+                    "tokens_meta": meta_tokens,
+                    "meta_dict": meta_dict,
+                }
+                decision_lookup[(epic_id, dec.id)] = doc_id
+                decision_edges_pending.append((doc_id, epic_id, dec.supersedes(), dec.amends()))
+
+    # Watchlists & non-epic markdown_dir ledgers
+    watchlist_rels: set[str] = set()
+    ledger_md_rels: set[str] = set()
+    stream_privacy_by_rel: dict[str, bool] = {}
+
+    for rel_w in (
+        "specs/WATCHLIST.md",
+        "notes/WATCHLIST.md",
+        "WATCHLIST.md",
+        "internal/notes/STANDARDS_AND_TECH_WATCHLIST.md",
+    ):
+        cand_w = root / rel_w
+        ok_w, norm_w = _is_safe_indexable_file(cand_w, root)
+        if ok_w:
+            watchlist_rels.add(norm_w)
+
+    for st_def in all_streams:
+        s_kind = str(st_def.get("kind") or "").strip().lower()
+        s_cat = str(st_def.get("category") or "").strip().lower()
+        s_priv = bool(st_def.get("private", False))
+        for rel_s in eos_privacy._stream_paths(st_def, root):
+            sp = root / rel_s
+            if os.path.islink(str(sp)) or sp.is_symlink():
+                continue
+            if s_kind == "markdown_table" or s_cat == "watchlist" or Path(rel_s).name.upper() == "WATCHLIST.MD":
+                if sp.is_file():
+                    ok_s, norm_s = _is_safe_indexable_file(sp, root)
+                    if ok_s:
+                        watchlist_rels.add(norm_s)
+                        stream_privacy_by_rel[norm_s] = stream_privacy_by_rel.get(norm_s, False) or s_priv
+            elif s_kind == "markdown_dir" and sp.is_dir():
+                for dirpath, dirnames, filenames in os.walk(sp, followlinks=False):
+                    cur = Path(dirpath)
+                    dirnames[:] = [
+                        d for d in sorted(dirnames)
+                        if d not in (".git", "__pycache__", "_eos") and not (cur / d).is_symlink()
+                    ]
+                    for fn in sorted(filenames):
+                        if not fn.lower().endswith(".md"):
+                            continue
+                        fp = cur / fn
+                        ok_f, norm_f = _is_safe_indexable_file(fp, root)
+                        if ok_f:
+                            if fn.upper() == "WATCHLIST.MD":
+                                watchlist_rels.add(norm_f)
+                            else:
+                                ledger_md_rels.add(norm_f)
+                            stream_privacy_by_rel[norm_f] = stream_privacy_by_rel.get(norm_f, False) or s_priv
+
+    def _index_markdown_doc(path: Path, rel_path: str, *, kind: str) -> None:
+        doc_id = f"{kind}:{rel_path}"
+        if doc_id in docs_by_id:
+            return
+        try:
+            st = path.stat()
+            mtime_ns = int(st.st_mtime_ns)
+            fallback_epoch = st.st_mtime
+        except OSError:
+            return
+        fm_meta, title, full_text = _extract_md_frontmatter_and_heading(path)
+        if not full_text and not title:
+            return
+        owning_epic = ""
+        ep_priv_owner = False
+        for ep_rel, ep_id, ep_priv in epic_by_rel:
+            if rel_path == ep_rel or rel_path.startswith(ep_rel + "/"):
+                owning_epic = ep_id
+                ep_priv_owner = ep_priv
+                break
+        vis_raw = str(fm_meta.get("visibility") or "").strip().lower()
+        if not vis_raw and (fm_meta.get("private") is True or str(fm_meta.get("private") or "").lower() in ("true", "yes", "1")):
+            vis_raw = "private"
+        if not vis_raw:
+            vis_raw = "private" if (ep_priv_owner or stream_privacy_by_rel.get(rel_path, False)) else "public"
+        raw_tags = fm_meta.get("tags")
+        tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+        is_priv = bool(
+            ep_priv_owner
+            or stream_privacy_by_rel.get(rel_path, False)
+            or vis_raw == "private"
+            or _rel_matches_private_prefixes(rel_path, priv_rels, policy)
+            or eos_privacy.card_matches_private_policy(
+                visibility=vis_raw,
+                stream_id=str(fm_meta.get("stream") or "") or None,
+                tags=tags,
+                card_meta=fm_meta,
+                policy=policy,
+                repo_root=root,
+            )
+        )
+        raw_status = str(fm_meta.get("status") or "").strip().lower()
+        rel_parts = Path(rel_path).parts
+        if not raw_status:
+            if "COMPLETE" in rel_parts:
+                raw_status = "done"
+            elif "DEFERRED" in rel_parts:
+                raw_status = "deferred"
+            elif kind == "watchlist":
+                raw_status = "waiting"
+            else:
+                raw_status = "active"
+        updated_epoch = _parse_epoch(
+            fm_meta.get("updated") or fm_meta.get("date") or fm_meta.get("created"),
+            fallback_epoch=fallback_epoch,
+        )
+        standing_val = 1 if str(fm_meta.get("standing") or "").strip().lower() in ("true", "yes", "1") else 0
+        author = str(fm_meta.get("created_by") or fm_meta.get("author") or fm_meta.get("owner") or "").strip()
+        meta_dict = {
+            "author": author,
+            "stream": str(fm_meta.get("stream") or "").strip(),
+            "tags": tags,
+            "visibility": vis_raw,
+            "short_label": path.stem,
+        }
+        meta_tokens = " ".join(
+            str(x) for x in [owning_epic, path.stem, rel_path, raw_status, author, " ".join(tags)] if x
+        )
+        docs_by_id[doc_id] = {
+            "doc_id": doc_id,
+            "kind": kind,
+            "epic_id": owning_epic,
+            "card_id": path.stem,
+            "status": raw_status,
+            "visibility": vis_raw,
+            "is_private": 1 if is_priv else 0,
+            "standing": standing_val,
+            "updated_epoch": float(updated_epoch),
+            "rel_path": rel_path,
+            "mtime_ns": mtime_ns,
+            "sha256": _sha256_text(full_text),
+            "title": title or path.stem,
+            "body": full_text,
+            "tokens_meta": meta_tokens,
+            "meta_dict": meta_dict,
+        }
+        if kind == "spec":
+            spec_lookup[rel_path] = doc_id
+            spec_lookup.setdefault(path.stem, doc_id)
+
+    for rel_w in sorted(watchlist_rels):
+        _index_markdown_doc(root / rel_w, rel_w, kind="watchlist")
+    for rel_l in sorted(ledger_md_rels - watchlist_rels):
+        _index_markdown_doc(root / rel_l, rel_l, kind="ledger")
+
+    # Specs: scan specs/**/*.md (excluding _eos and watchlist) and epic-local spec markdowns
+    spec_dirs: list[Path] = []
+    if (root / "specs").is_dir() and not (root / "specs").is_symlink():
+        spec_dirs.append(root / "specs")
+    for ep in epics:
+        for cand_dir in (ep.root, ep.root / "specs"):
+            if cand_dir.is_dir() and not cand_dir.is_symlink():
+                spec_dirs.append(cand_dir)
+
+    seen_spec_rels: set[str] = set()
+    for base_dir in spec_dirs:
+        if base_dir == root:
+            # Only top-level *.md for root epic
+            for fp in sorted(base_dir.glob("*.md")):
+                ok_f, rel_f = _is_safe_indexable_file(fp, root)
+                if ok_f and rel_f not in watchlist_rels and rel_f not in ledger_md_rels and rel_f not in seen_spec_rels:
+                    seen_spec_rels.add(rel_f)
+                    _index_markdown_doc(fp, rel_f, kind="spec")
+            continue
+        for dirpath, dirnames, filenames in os.walk(base_dir, followlinks=False):
+            cur = Path(dirpath)
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d not in (".git", "__pycache__", "_eos", "evidence") and not (cur / d).is_symlink()
+            ]
+            for fn in sorted(filenames):
+                if not fn.lower().endswith(".md"):
+                    continue
+                fp = cur / fn
+                ok_f, rel_f = _is_safe_indexable_file(fp, root)
+                if not ok_f or rel_f in watchlist_rels or rel_f in ledger_md_rels or rel_f in seen_spec_rels:
+                    continue
+                seen_spec_rels.add(rel_f)
+                _index_markdown_doc(fp, rel_f, kind="spec")
+
+    # Resolve edges across depends_on, promoted_from, decisions, spec, owns_paths
+    def _resolve_card_ref(ref: str, src_epic: str) -> str | None:
+        clean = str(ref or "").strip()
+        if not clean:
+            return None
+        if "/" in clean:
+            ep_part, cid_part = clean.split("/", 1)
+            hit = card_lookup.get((ep_part.strip(), cid_part.strip()))
+            if hit:
+                return hit
+            clean = cid_part.strip()
+        hit = card_lookup.get((src_epic, clean))
+        if hit:
+            return hit
+        cands = card_id_global.get(clean) or []
+        return cands[0] if len(cands) == 1 else None
+
+    def _resolve_spec_ref(raw_ref: str, src_epic: str) -> str | None:
+        doc_part, _sec = epic_mod.parse_spec_ref(str(raw_ref or "").strip())
+        if not doc_part:
+            return None
+        norm_rel = eos_board.normalize_owned_path(doc_part)
+        if norm_rel in spec_lookup:
+            return spec_lookup[norm_rel]
+        stem = Path(norm_rel).stem
+        if stem in spec_lookup:
+            return spec_lookup[stem]
+        for k_rel, k_id in spec_lookup.items():
+            if "/" in k_rel and (k_rel.endswith("/" + norm_rel) or Path(k_rel).stem.startswith(stem + "_")):
+                if src_epic and src_epic in k_rel:
+                    return k_id
+        for k_rel, k_id in spec_lookup.items():
+            if Path(k_rel).stem.startswith(stem + "_"):
+                return k_id
+        return None
+
+    spec_to_cards: dict[str, list[str]] = {}
+    for src_doc_id, src_epic, mdict in card_edges_pending:
+        for dep in mdict.get("depends_on") or []:
+            dst = _resolve_card_ref(dep, src_epic)
+            if dst:
+                _add_edge(src_doc_id, dst, "depends_on", 1.0)
+        for prom in mdict.get("promoted_from") or []:
+            dst = _resolve_card_ref(prom, src_epic)
+            if dst:
+                _add_edge(src_doc_id, dst, "promoted_from", 1.0)
+        for did in mdict.get("decisions") or []:
+            dst = decision_lookup.get((src_epic, str(did).strip()))
+            if dst:
+                _add_edge(src_doc_id, dst, "decisions", 0.9)
+        for sref in mdict.get("specs") or []:
+            dst = _resolve_spec_ref(sref, src_epic)
+            if dst:
+                _add_edge(src_doc_id, dst, "spec", 0.8)
+                spec_to_cards.setdefault(dst, []).append(src_doc_id)
+
+    for src_dec_id, src_epic, sup_ids, amend_ids in decision_edges_pending:
+        for sid in sup_ids:
+            dst = decision_lookup.get((src_epic, sid))
+            if dst:
+                _add_edge(src_dec_id, dst, "supersedes", 0.9)
+        for aid in amend_ids:
+            dst = decision_lookup.get((src_epic, aid))
+            if dst:
+                _add_edge(src_dec_id, dst, "amends", 0.8)
+
+    # owns_paths overlap edges (skip wildcard-all paths like "." / "*" / "**")
+    filtered_owns: list[tuple[str, list[str]]] = []
+    for doc_id, opaths in card_owns_paths:
+        clean_paths = [p for p in opaths if p not in (".", "*", "**")]
+        if clean_paths:
+            filtered_owns.append((doc_id, clean_paths))
+
+    for i in range(len(filtered_owns)):
+        doc_a, paths_a = filtered_owns[i]
+        for j in range(i + 1, len(filtered_owns)):
+            doc_b, paths_b = filtered_owns[j]
+            if eos_board.find_path_overlaps(paths_a, paths_b):
+                _add_edge(doc_a, doc_b, "owns_paths", 0.7)
+
+    docs_list = [docs_by_id[k] for k in sorted(docs_by_id)]
+    edge_list = [(s, d, r, w) for (s, d, r), w in sorted(edges.items())]
+    return docs_list, edge_list
+
+
+def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False) -> dict[str, Any]:
+    """Incrementally build or refresh ``.eos-local/recall_index.sqlite`` from live EOS repo artifacts."""
+    root = _resolve_repo_root(repo_root)
+    # Read all cards/decisions/specs/watchlists/ledgers OUTSIDE recall_index_lock
+    docs_list, edge_list = _collect_repo_corpus(root)
+
+    indexed = 0
+    updated = 0
+    removed = 0
+
+    with recall_index_lock(root):
+        conn = _open_recall_db(root, create=True)
+        assert conn is not None
+        try:
+            existing_rows = {
+                str(row["doc_id"]): (
+                    int(row["mtime_ns"]),
+                    str(row["sha256"]),
+                    int(row["is_private"]),
+                    str(row["status"]),
+                    int(row["standing"]),
+                    str(row["rel_path"]),
+                    float(row["updated_epoch"]),
+                )
+                for row in conn.execute(
+                    "SELECT doc_id, mtime_ns, sha256, is_private, status, standing, rel_path, updated_epoch FROM docs"
+                ).fetchall()
+            }
+            desired_ids = {d["doc_id"] for d in docs_list}
+            removed_ids = sorted(set(existing_rows) - desired_ids)
+
+            if force:
+                conn.execute("DELETE FROM docs")
+                conn.execute("DELETE FROM doc_meta")
+                conn.execute("DELETE FROM fts_public")
+                conn.execute("DELETE FROM fts_private")
+                existing_rows.clear()
+                removed = 0
+            else:
+                for rid in removed_ids:
+                    conn.execute("DELETE FROM docs WHERE doc_id = ?", (rid,))
+                    conn.execute("DELETE FROM doc_meta WHERE doc_id = ?", (rid,))
+                    conn.execute("DELETE FROM fts_public WHERE doc_id = ?", (rid,))
+                    conn.execute("DELETE FROM fts_private WHERE doc_id = ?", (rid,))
+                    conn.execute("DELETE FROM doc_vectors WHERE doc_id = ?", (rid,))
+                    removed += 1
+
+            changed_any = bool(force or removed > 0)
+            for doc in docs_list:
+                did = doc["doc_id"]
+                sig = (
+                    int(doc["mtime_ns"]),
+                    str(doc["sha256"]),
+                    int(doc["is_private"]),
+                    str(doc["status"]),
+                    int(doc["standing"]),
+                    str(doc["rel_path"]),
+                    float(doc["updated_epoch"]),
+                )
+                prev = existing_rows.get(did)
+                if prev == sig:
+                    continue
+                changed_any = True
+                if prev is None:
+                    indexed += 1
+                else:
+                    updated += 1
+                    conn.execute("DELETE FROM fts_public WHERE doc_id = ?", (did,))
+                    conn.execute("DELETE FROM fts_private WHERE doc_id = ?", (did,))
+                    if prev[1] != sig[1]:
+                        conn.execute("DELETE FROM doc_vectors WHERE doc_id = ?", (did,))
+
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO docs (
+                        doc_id, kind, epic_id, card_id, status, visibility,
+                        is_private, standing, updated_epoch, rel_path,
+                        mtime_ns, sha256, title, body, tokens_meta
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        did,
+                        doc["kind"],
+                        doc["epic_id"],
+                        doc["card_id"],
+                        doc["status"],
+                        doc["visibility"],
+                        int(doc["is_private"]),
+                        int(doc["standing"]),
+                        float(doc["updated_epoch"]),
+                        doc["rel_path"],
+                        int(doc["mtime_ns"]),
+                        doc["sha256"],
+                        doc["title"],
+                        doc["body"],
+                        doc["tokens_meta"],
+                    ),
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO doc_meta(doc_id, meta_json) VALUES (?, ?)",
+                    (did, json.dumps(doc.get("meta_dict") or {}, sort_keys=True, ensure_ascii=False)),
+                )
+                fts_table = "fts_private" if int(doc["is_private"]) == 1 else "fts_public"
+                conn.execute(
+                    f"INSERT INTO {fts_table}(doc_id, title, body, tokens_meta) VALUES (?, ?, ?, ?)",
+                    (did, doc["title"], doc["body"], doc["tokens_meta"]),
+                )
+
+            existing_edge_count = int(conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0])
+            if changed_any or existing_edge_count != len(edge_list):
+                conn.execute("DELETE FROM edges")
+                if edge_list:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO edges(src_id, dst_id, rel, weight) VALUES (?, ?, ?, ?)",
+                        edge_list,
+                    )
+
+            conn.commit()
+            total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
+            public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
+            private_docs = int(conn.execute("SELECT COUNT(*) FROM fts_private").fetchone()[0])
+            edge_count = int(conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0])
+        finally:
+            conn.close()
+            for sc in (
+                recall_index_path(root),
+                recall_local_dir(root) / "recall_index.sqlite-wal",
+                recall_local_dir(root) / "recall_index.sqlite-shm",
+                recall_local_dir(root) / "recall_index.sqlite-journal",
+            ):
+                _chmod_0600_safe(sc)
+
+    return {
+        "db_path": str(recall_index_path(root)),
+        "indexed": indexed,
+        "updated": updated,
+        "removed": removed,
+        "total_docs": total_docs,
+        "public_docs": public_docs,
+        "private_docs": private_docs,
+        "edge_count": edge_count,
+    }
+
+
+def _tokenize_fts5_query(query: str) -> str:
+    """Escape hostile FTS5 syntax into safe quoted OR terms (never raises OperationalError)."""
+    raw = str(query or "").strip()
+    if not raw:
+        return ""
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"\s+", raw):
+        cleaned = part.strip("\"'()[]{}*^+:")
+        if not cleaned or not re.search(r"\w", cleaned, re.UNICODE):
+            continue
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        escaped = cleaned.replace('"', '""')
+        tokens.append(f'"{escaped}"')
+        if len(tokens) >= MAX_QUERY_TOKENS:
+            break
+    return " OR ".join(tokens)
+
+
+def _compute_decay(
+    *,
+    kind: str,
+    status: str,
+    standing: int,
+    updated_epoch: float,
+    now_epoch: float,
+    half_life_days: float,
+    no_decay: bool,
+) -> float:
+    if no_decay:
+        return 1.0
+    if int(standing) == 1:
+        return 1.0
+    if kind in ("card", "ledger") and status in _EXEMPT_ACTIVE_CARD_STATUSES:
+        return 1.0
+    if half_life_days <= 0.0:
+        return 1.0
+    age_days = max(0.0, (now_epoch - float(updated_epoch)) / 86400.0)
+    return math.exp(-math.log(2.0) * age_days / float(half_life_days))
+
+
+def _classify_doc_group(*, kind: str, status: str, standing: int) -> str:
+    low = str(status or "").strip().lower()
+    if low in _REJECTED_STATUSES:
+        return "rejected_negative_memory"
+    if kind == "decision" or int(standing) == 1:
+        return "standing_decisions"
+    if low in _SHIPPED_STATUSES:
+        return "shipped"
+    if low in _WAITING_STATUSES:
+        return "waiting"
+    return "active"
+
+
+def _build_live_privacy_checker(repo_root: Path):
+    """Build a query-time live privacy evaluator from current repo files outside recall_index_lock."""
+    root = _resolve_repo_root(repo_root)
+    policy, priv_names, priv_rels, priv_dirs, _all_streams = _collect_private_scope(root)
+    epic_meta_private_cache: dict[str, bool] = {}
+
+    def _is_epic_dir_currently_private(epic_id: str, rel_path: str) -> bool:
+        if not epic_id:
+            return False
+        if epic_id in epic_meta_private_cache:
+            return epic_meta_private_cache[epic_id]
+        is_priv = epic_id in priv_names
+        if not is_priv and rel_path:
+            # Infer epic root from rel_path (e.g., specs/EPIC_FOO/_eos/work/C1.md -> specs/EPIC_FOO)
+            parts = Path(rel_path).parts
+            if "_eos" in parts:
+                idx = parts.index("_eos")
+                cand = root.joinpath(*parts[:idx]) if idx > 0 else root
+                if not cand.is_symlink() and cand.is_dir():
+                    is_priv = eos_privacy.is_epic_in_private_stream(root, cand)
+            elif len(parts) >= 2 and parts[1] == epic_id:
+                cand = root / parts[0] / parts[1]
+                if not cand.is_symlink() and cand.is_dir():
+                    is_priv = eos_privacy.is_epic_in_private_stream(root, cand)
+        epic_meta_private_cache[epic_id] = is_priv
+        return is_priv
+
+    def _is_doc_live_private(doc_row: sqlite3.Row | dict[str, Any], meta_dict: dict[str, Any]) -> bool:
+        if int(doc_row["is_private"]) == 1:
+            return True
+        if str(doc_row["visibility"] or "").strip().lower() == "private":
+            return True
+        epic_id = str(doc_row["epic_id"] or "")
+        rel_path = str(doc_row["rel_path"] or "")
+        if _is_epic_dir_currently_private(epic_id, rel_path):
+            return True
+        if rel_path and _rel_matches_private_prefixes(rel_path, priv_rels, policy):
+            return True
+        if eos_privacy.card_matches_private_policy(
+            visibility=str(meta_dict.get("visibility") or doc_row["visibility"] or ""),
+            stream_id=str(meta_dict.get("stream") or "") or None,
+            tags=list(meta_dict.get("tags") or []),
+            card_meta=None,
+            policy=policy,
+            repo_root=root,
+        ):
+            return True
+        # Live disk frontmatter check when visibility: private was edited without reindexing
+        if rel_path and rel_path.lower().endswith(".md"):
+            disk_path = root / rel_path
+            if disk_path.is_file() and not disk_path.is_symlink():
+                try:
+                    real_d = Path(os.path.realpath(str(disk_path)))
+                    if real_d.is_relative_to(root):
+                        if eos_site._is_private_visibility_card_file(disk_path):
+                            return True
+                        fm, _title, _txt = _extract_md_frontmatter_and_heading(disk_path)
+                        if fm and eos_privacy.card_matches_private_policy(
+                            visibility=str(fm.get("visibility") or "") or None,
+                            stream_id=str(fm.get("stream") or "") or None,
+                            tags=[str(t) for t in (fm.get("tags") or [])] if isinstance(fm.get("tags"), list) else [],
+                            card_meta=fm,
+                            policy=policy,
+                            repo_root=root,
+                        ):
+                            return True
+                except OSError:
+                    pass
+        return False
+
+    return _is_doc_live_private
+
+
+def _load_recall_yaml_config(repo_root: Path) -> dict[str, Any]:
+    """Read optional Tier-2 config strictly from ``.eos-local/recall.yaml`` (never tracked config)."""
+    root = _resolve_repo_root(repo_root)
+    local_dir = root / ".eos-local"
+    cfg_path = local_dir / "recall.yaml"
+    if not local_dir.exists() or os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        return {}
+    if os.path.islink(str(cfg_path)) or cfg_path.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked recall config: {cfg_path}")
+    if not cfg_path.is_file():
+        return {}
+    _assert_no_symlink_or_escape(cfg_path, boundary_root=local_dir, label="recall.yaml")
+    try:
+        raw = cfg_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RecallError(f"Failed to read {cfg_path}: {exc}") from exc
+    if not raw.strip():
+        return {}
+    try:
+        loaded = eos_config.yaml_safe_load(raw)
+    except yaml.YAMLError as exc:
+        raise RecallError(f"Invalid YAML in {cfg_path}: {exc}") from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise RecallError(f"{cfg_path} must be a YAML mapping")
+    return dict(loaded)
+
+
+def _validate_embedding_endpoint(
+    raw_url: str,
+    *,
+    doc_is_private: bool = False,
+) -> tuple[str, str, int, str, str]:
+    """Validate Tier-2 embedding URL via ``evaluate_recall_embedding_endpoint_gate`` + DNS/IP check.
+
+    Returns ``(scheme, resolved_ip, port, host_header, path_and_query)``.
+    """
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        decision = evaluate_recall_embedding_endpoint_gate(
+            scheme_http_or_https=False,
+            has_credentials=False,
+            resolves_loopback_only=False,
+            redirects_disabled=True,
+            doc_is_private=doc_is_private,
+        )
+        raise RecallSecurityError(f"Blocked empty embedding endpoint ({decision})")
+
+    cleaned = raw_url.strip()
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in cleaned):
+        raise RecallSecurityError("Embedding endpoint URL must not contain whitespace or control characters")
+
+    parsed = urllib.parse.urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    scheme_ok = scheme in ("http", "https")
+    has_creds = parsed.username is not None or parsed.password is not None
+
+    if not scheme_ok or has_creds:
+        decision = evaluate_recall_embedding_endpoint_gate(
+            scheme_http_or_https=scheme_ok,
+            has_credentials=has_creds,
+            resolves_loopback_only=False,
+            redirects_disabled=True,
+            doc_is_private=doc_is_private,
+        )
+        raise RecallSecurityError(f"Blocked embedding endpoint ({decision})")
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise RecallSecurityError("Embedding endpoint URL is missing a valid host")
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError as exc:
+        raise RecallSecurityError(f"Invalid port in embedding endpoint URL: {exc}") from exc
+
+    unquoted_host = urllib.parse.unquote(hostname)
+    resolved_ips: list[str] = []
+    resolves_loopback_only = True
+
+    parsed_lit = eos_webhooks._parse_ip_with_optional_scope(unquoted_host)
+    if parsed_lit is not None:
+        ip_obj, scope = parsed_lit
+        if scope or eos_webhooks._classify_ip_class(ip_obj) != "loopback":
+            resolves_loopback_only = False
+        else:
+            resolved_ips.append(str(ip_obj))
+    else:
+        try:
+            addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+        except OSError:
+            addr_infos = []
+        if not addr_infos:
+            resolves_loopback_only = False
+        else:
+            for info in addr_infos:
+                sockaddr = info[4]
+                if not sockaddr:
+                    continue
+                raw_ip = str(sockaddr[0])
+                parsed_res = eos_webhooks._parse_ip_with_optional_scope(raw_ip)
+                if parsed_res is None:
+                    resolves_loopback_only = False
+                    break
+                ip_obj, scope = parsed_res
+                if scope or eos_webhooks._classify_ip_class(ip_obj) != "loopback":
+                    resolves_loopback_only = False
+                    break
+                if str(ip_obj) not in resolved_ips:
+                    resolved_ips.append(str(ip_obj))
+            if not resolved_ips:
+                resolves_loopback_only = False
+
+    decision = evaluate_recall_embedding_endpoint_gate(
+        scheme_http_or_https=scheme_ok,
+        has_credentials=has_creds,
+        resolves_loopback_only=resolves_loopback_only,
+        redirects_disabled=True,
+        doc_is_private=doc_is_private,
+    )
+    if decision != "allow_loopback_embed":
+        raise RecallSecurityError(f"Blocked embedding endpoint ({decision})")
+
+    host_part = f"[{hostname}]" if ":" in hostname else hostname
+    host_header = f"{host_part}:{port}" if parsed.port is not None else host_part
+    path_and_query = parsed.path or "/v1/embeddings"
+    if parsed.query:
+        path_and_query = f"{path_and_query}?{parsed.query}"
+    return scheme, resolved_ips[0], int(port), host_header, path_and_query
+
+
+def _request_loopback_embeddings(
+    *,
+    scheme: str,
+    resolved_ip: str,
+    port: int,
+    host_header: str,
+    path_and_query: str,
+    model: str,
+    texts: list[str],
+    timeout_seconds: float,
+) -> list[list[float]]:
+    """POST texts directly to a validated loopback IP via ``http.client`` (zero redirects, bounded body)."""
+    eff_timeout = max(0.2, min(float(timeout_seconds), MAX_EMBED_TIMEOUT_SECONDS))
+    payload = json.dumps({"model": model, "input": texts}).encode("utf-8")
+    conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    http_conn = conn_cls(resolved_ip, port=port, timeout=eff_timeout)
+    try:
+        http_conn.request(
+            "POST",
+            path_and_query,
+            body=payload,
+            headers={
+                "Host": host_header,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "eos-recall/1.6.0",
+            },
+        )
+        resp = http_conn.getresponse()
+        if 300 <= resp.status < 400:
+            raise RecallSecurityError(f"Blocked HTTP {resp.status} redirect from local embedding endpoint")
+        raw = resp.read(MAX_EMBED_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_EMBED_RESPONSE_BYTES:
+            raise RecallError("Embedding endpoint response exceeded 2 MiB safety limit")
+        if resp.status < 200 or resp.status >= 300:
+            raise RecallError(f"Embedding endpoint returned HTTP {resp.status}")
+    finally:
+        http_conn.close()
+
+    data = json.loads(raw.decode("utf-8"))
+    vectors: list[list[float]] = []
+    if isinstance(data, dict) and isinstance(data.get("data"), list):
+        for item in data["data"]:
+            if isinstance(item, dict) and isinstance(item.get("embedding"), list):
+                vectors.append([float(x) for x in item["embedding"]])
+    elif isinstance(data, dict) and isinstance(data.get("embeddings"), list):
+        for item in data["embeddings"]:
+            if isinstance(item, list):
+                vectors.append([float(x) for x in item])
+    elif isinstance(data, dict) and isinstance(data.get("embedding"), list) and len(texts) == 1:
+        vectors.append([float(x) for x in data["embedding"]])
+
+    if len(vectors) != len(texts):
+        raise RecallError(f"Embedding count mismatch: expected {len(texts)}, got {len(vectors)}")
+    return vectors
+
+
+def _cosine_similarity(vec_a: array[float], vec_b: array[float]) -> float:
+    if len(vec_a) != len(vec_b) or not vec_a:
+        return 0.0
+    dot = 0.0
+    norm_a = 0.0
+    norm_b = 0.0
+    for a, b in zip(vec_a, vec_b):
+        dot += a * b
+        norm_a += a * a
+        norm_b += b * b
+    denom = math.sqrt(norm_a) * math.sqrt(norm_b)
+    if denom <= 0.0:
+        return 0.0
+    return dot / denom
+
+
+def _build_fenced_hit(
+    *,
+    doc: dict[str, Any],
+    author: str,
+    local_handle: str,
+    team_cfg: dict[str, Any] | None,
+) -> dict[str, Any]:
+    trust_tier = eos_security.compute_trust_tier(
+        author or None,
+        local_handle or None,
+        team_cfg,
+    )
+    raw_summary = f"[{doc['kind']}:{doc['card_id']}] {doc['title']} — {doc['snippet']}".strip()
+    single_line = " ".join(raw_summary.splitlines())
+    fenced = eos_security.fence_untrusted(
+        single_line,
+        kind="recall_hit",
+        author=author,
+        trust_tier=trust_tier,
+    )
+    return {
+        "doc_id": doc["doc_id"],
+        "card_id": doc["card_id"],
+        "epic_id": doc["epic_id"],
+        "trust_tier": trust_tier,
+        "author": author,
+        "fenced_text": fenced,
+    }
+
+
+def _extract_semantic_cfg(raw_cfg: dict[str, Any]) -> tuple[bool, str, str, float]:
+    sem = raw_cfg.get("semantic") if isinstance(raw_cfg.get("semantic"), dict) else raw_cfg
+    if not isinstance(sem, dict):
+        return False, "", "", MAX_EMBED_TIMEOUT_SECONDS
+    endpoint = str(sem.get("endpoint") or sem.get("url") or "").strip()
+    model = str(sem.get("model") or "nomic-embed-text").strip()
+    timeout = float(sem.get("timeout_seconds") or sem.get("timeout") or 3.0)
+    explicit_enabled = sem.get("enabled")
+    if explicit_enabled is False:
+        return False, endpoint, model, timeout
+    return bool(endpoint), endpoint, model, timeout
+
+
+def _search_bridges_pre_bfs_stripped(
+    *,
+    conn: sqlite3.Connection,
+    anchor_ids: list[str],
+    doc_records: dict[str, sqlite3.Row],
+    meta_by_id: dict[str, dict[str, Any]],
+    is_doc_live_private: Any,
+    exclude_private: bool,
+    is_static_export: bool,
+    max_hops: int = DEFAULT_BRIDGE_MAX_HOPS,
+    max_fanout: int = DEFAULT_BRIDGE_MAX_FANOUT,
+    max_bridges: int = DEFAULT_BRIDGE_MAX_RESULTS,
+) -> list[dict[str, Any]]:
+    """Run bounded bidirectional BFS after stripping ALL private vertices and edges upfront."""
+    if not anchor_ids or is_static_export:
+        return []
+
+    eff_max_hops = max(1, min(int(max_hops), DEFAULT_BRIDGE_MAX_HOPS))
+    eff_max_fanout = max(1, int(max_fanout))
+    eff_max_bridges = max(1, int(max_bridges))
+
+    # Pre-BFS private vertex & edge stripping
+    allowed_nodes: set[str] = set()
+    private_flags: dict[str, bool] = {}
+    for did, row in doc_records.items():
+        priv = bool(is_doc_live_private(row, meta_by_id.get(did) or {}))
+        private_flags[did] = priv
+        if not (exclude_private and priv):
+            allowed_nodes.add(did)
+
+    adj: dict[str, list[tuple[str, str, str, float]]] = {}
+    for edge_row in conn.execute("SELECT src_id, dst_id, rel, weight FROM edges").fetchall():
+        src = str(edge_row["src_id"])
+        dst = str(edge_row["dst_id"])
+        rel = str(edge_row["rel"])
+        wt = float(edge_row["weight"])
+        if src not in allowed_nodes or dst not in allowed_nodes:
+            continue
+        adj.setdefault(src, []).append((dst, rel, "out", wt))
+        adj.setdefault(dst, []).append((src, rel, "in", wt))
+
+    for nid, nbrs in adj.items():
+        nbrs.sort(key=lambda item: (-item[3], item[1], item[2], item[0]))
+        if len(nbrs) > eff_max_fanout:
+            adj[nid] = nbrs[:eff_max_fanout]
+
+    def _short_label(did: str) -> str:
+        row = doc_records.get(did)
+        if row is not None and row["card_id"]:
+            return str(row["card_id"])
+        return did.split("/")[-1]
+
+    def _render_path(nodes: list[str], steps: list[tuple[str, str, str, str]]) -> str:
+        parts = [_short_label(nodes[0])]
+        for _u, v, rel, direction in steps:
+            arrow = f"--[{rel}]-->" if direction == "out" else f"<--[{rel}]--"
+            parts.append(arrow)
+            parts.append(_short_label(v))
+        return " ".join(parts)
+
+    anchor_set = [aid for aid in anchor_ids[:DEFAULT_ANCHOR_TOP_K] if aid in allowed_nodes]
+    anchor_lookup = set(anchor_set)
+    anchor_paths: list[dict[str, Any]] = []
+    neighbor_paths: list[dict[str, Any]] = []
+    seen_keys: set[tuple[Any, ...]] = set()
+
+    for idx, start in enumerate(anchor_set):
+        queue: deque[tuple[str, list[str], list[tuple[str, str, str, str]]]] = deque([(start, [start], [])])
+        visited_at_depth: dict[str, int] = {start: 0}
+        while queue:
+            cur, nodes, steps = queue.popleft()
+            if len(steps) >= eff_max_hops:
+                continue
+            for nxt, rel, direction, _wt in adj.get(cur, ()):
+                if nxt in nodes:
+                    continue
+                next_depth = len(steps) + 1
+                prev_depth = visited_at_depth.get(nxt)
+                if prev_depth is not None and prev_depth < next_depth:
+                    continue
+                visited_at_depth[nxt] = next_depth
+                new_nodes = nodes + [nxt]
+                new_steps = steps + [(cur, nxt, rel, direction)]
+                if next_depth < eff_max_hops:
+                    queue.append((nxt, new_nodes, new_steps))
+
+                # Deduplicate symmetric 1-hop or identical node-pair bridges
+                if next_depth == 1:
+                    canon_key: tuple[Any, ...] = ("1", tuple(sorted((start, nxt))), rel)
+                else:
+                    canon_key = ("2", tuple(sorted((start, nxt))), new_nodes[1])
+                if canon_key in seen_keys:
+                    continue
+
+                any_priv_node = any(private_flags.get(n, False) for n in new_nodes)
+                any_priv_hop = any(private_flags.get(n, False) for n in new_nodes[1:-1]) or any_priv_node
+                gate_dec = evaluate_recall_visibility_gate(
+                    is_static_export=is_static_export,
+                    exclude_private=exclude_private,
+                    doc_is_private=any_priv_node,
+                    bridge_has_private_hop=any_priv_hop,
+                )
+                if gate_dec not in ("allow_public", "allow_private_local"):
+                    continue
+
+                seen_keys.add(canon_key)
+                bridge_obj = {
+                    "src_id": start,
+                    "dst_id": nxt,
+                    "src_label": _short_label(start),
+                    "dst_label": _short_label(nxt),
+                    "hops": next_depth,
+                    "nodes": new_nodes,
+                    "edges": [
+                        {"src_id": u, "dst_id": v, "rel": r, "direction": d}
+                        for u, v, r, d in new_steps
+                    ],
+                    "path_text": _render_path(new_nodes, new_steps),
+                    "visibility_decision": gate_dec,
+                    "connects_anchors": nxt in anchor_lookup and nxt != start,
+                    "anchor_rank": idx,
+                }
+                if bridge_obj["connects_anchors"]:
+                    anchor_paths.append(bridge_obj)
+                else:
+                    neighbor_paths.append(bridge_obj)
+
+    anchor_paths.sort(key=lambda b: (b["hops"], b["anchor_rank"], b["path_text"]))
+    neighbor_paths.sort(key=lambda b: (b["hops"], b["anchor_rank"], b["path_text"]))
+    combined = (anchor_paths + neighbor_paths)[:eff_max_bridges]
+    return combined
+
+
+def query_recall(
+    repo_root: Path | str,
+    query: str,
+    *,
+    epic: str | None = None,
+    no_decay: bool = False,
+    semantic: bool = False,
+    limit: int = 12,
+    exclude_private: bool = True,
+    is_static_export: bool = False,
+    refresh: bool = True,
+    half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
+) -> dict[str, Any]:
+    """Query local EOS recall index with dual-table FTS5 privacy, decay, and 2-hop bridges."""
+    empty_groups: dict[str, list[dict[str, Any]]] = {k: [] for k in _GROUP_KEYS}
+    gate_base = evaluate_recall_visibility_gate(
+        is_static_export=is_static_export,
+        exclude_private=exclude_private,
+        doc_is_private=False,
+        bridge_has_private_hop=False,
+    )
+    if gate_base == "deny_static_export":
+        return {
+            "query": query,
+            "groups": empty_groups,
+            "anchors": [],
+            "bridges": [],
+            "fenced_hits": [],
+            "meta": {
+                "total_hits": 0,
+                "bridge_count": 0,
+                "exclude_private": bool(exclude_private),
+                "is_static_export": True,
+                "no_decay": bool(no_decay),
+                "semantic_used": False,
+                "semantic_error": None,
+                "half_life_days": float(half_life_days),
+                "visibility_decision": gate_base,
+            },
+        }
+
+    root = _resolve_repo_root(repo_root)
+    if refresh:
+        build_or_refresh_recall_index(root)
+
+    # Load live privacy & security context OUTSIDE recall_index_lock
+    is_doc_live_private = _build_live_privacy_checker(root)
+    eff_cfg = eos_config.load_repo_config(repo_root=root)
+    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    team_cfg = eos_config.load_team_config(eff_cfg) if multi_user else None
+    local_id = eos_config.resolve_local_identity(root, eff_cfg) if multi_user else {}
+    local_handle = str(local_id.get("handle") or "").strip()
+
+    sem_cfg_raw: dict[str, Any] = {}
+    if semantic:
+        sem_cfg_raw = _load_recall_yaml_config(root)
+
+    fts_query = _tokenize_fts5_query(query)
+    eff_limit = max(1, int(limit))
+    now_epoch = datetime.now(timezone.utc).timestamp()
+
+    semantic_used = False
+    semantic_error: str | None = None
+
+    with recall_index_lock(root):
+        conn = _open_recall_db(root, create=False)
+        if conn is None:
+            return {
+                "query": query,
+                "groups": empty_groups,
+                "anchors": [],
+                "bridges": [],
+                "fenced_hits": [],
+                "meta": {
+                    "total_hits": 0,
+                    "bridge_count": 0,
+                    "exclude_private": bool(exclude_private),
+                    "is_static_export": False,
+                    "no_decay": bool(no_decay),
+                    "semantic_used": False,
+                    "semantic_error": None,
+                    "half_life_days": float(half_life_days),
+                    "visibility_decision": gate_base,
+                },
+            }
+
+        try:
+            doc_records: dict[str, sqlite3.Row] = {
+                str(r["doc_id"]): r
+                for r in conn.execute("SELECT * FROM docs").fetchall()
+            }
+            meta_by_id: dict[str, dict[str, Any]] = {}
+            for mr in conn.execute("SELECT doc_id, meta_json FROM doc_meta").fetchall():
+                try:
+                    meta_by_id[str(mr["doc_id"])] = json.loads(str(mr["meta_json"]))
+                except Exception:  # noqa: BLE001
+                    meta_by_id[str(mr["doc_id"])] = {}
+
+            # Stage 1A: Dual-table FTS5 MATCH (never touch fts_private when exclude_private=True)
+            fts_candidates: dict[str, tuple[float, str]] = {}
+            if fts_query:
+                tables_to_query = ("fts_public",) if exclude_private else ("fts_public", "fts_private")
+                for tbl in tables_to_query:
+                    sql = (
+                        f"SELECT doc_id, bm25({tbl}, 0.0, 2.0, 1.0, 1.5) AS raw_bm25, "
+                        f"snippet({tbl}, 2, '[', ']', '...', 14) AS snip "
+                        f"FROM {tbl} WHERE {tbl} MATCH ? "
+                        f"ORDER BY raw_bm25 ASC LIMIT ?"
+                    )
+                    for row in conn.execute(sql, (fts_query, max(eff_limit * 6, 60))).fetchall():
+                        did = str(row["doc_id"])
+                        raw_bm25 = float(row["raw_bm25"])
+                        snip = str(row["snip"] or "")
+                        prev = fts_candidates.get(did)
+                        if prev is None or raw_bm25 < prev[0]:
+                            fts_candidates[did] = (raw_bm25, snip)
+
+            # Live privacy & epic filter before normalization
+            filtered_fts: list[tuple[str, float, str, dict[str, Any], bool]] = []
+            epic_filter = str(epic or "").strip()
+            for did, (raw_bm25, snip) in fts_candidates.items():
+                drow = doc_records.get(did)
+                if drow is None:
+                    continue
+                if epic_filter and str(drow["epic_id"]) != epic_filter and epic_filter not in str(drow["rel_path"]):
+                    continue
+                mdict = meta_by_id.get(did) or {}
+                doc_priv = is_doc_live_private(drow, mdict)
+                vgate = evaluate_recall_visibility_gate(
+                    is_static_export=is_static_export,
+                    exclude_private=exclude_private,
+                    doc_is_private=doc_priv,
+                    bridge_has_private_hop=False,
+                )
+                if vgate not in ("allow_public", "allow_private_local"):
+                    continue
+                filtered_fts.append((did, raw_bm25, snip, mdict, doc_priv))
+
+            max_pos_bm25 = max((max(0.0, -raw) for _d, raw, _s, _m, _p in filtered_fts), default=0.0)
+            bm25_scored: dict[str, dict[str, Any]] = {}
+            for did, raw_bm25, snip, mdict, doc_priv in filtered_fts:
+                drow = doc_records[did]
+                raw_pos = max(0.0, -raw_bm25)
+                bm25_norm = (0.25 + 0.75 * (raw_pos / max_pos_bm25)) if max_pos_bm25 > 0.0 else 1.0
+                decay = _compute_decay(
+                    kind=str(drow["kind"]),
+                    status=str(drow["status"]),
+                    standing=int(drow["standing"]),
+                    updated_epoch=float(drow["updated_epoch"]),
+                    now_epoch=now_epoch,
+                    half_life_days=float(half_life_days),
+                    no_decay=bool(no_decay),
+                )
+                score = bm25_norm * decay
+                group_key = _classify_doc_group(
+                    kind=str(drow["kind"]),
+                    status=str(drow["status"]),
+                    standing=int(drow["standing"]),
+                )
+                bm25_scored[did] = {
+                    "doc_id": did,
+                    "kind": str(drow["kind"]),
+                    "epic_id": str(drow["epic_id"]),
+                    "card_id": str(drow["card_id"]),
+                    "status": str(drow["status"]),
+                    "visibility": "private" if doc_priv else "public",
+                    "is_private": doc_priv,
+                    "standing": bool(int(drow["standing"])),
+                    "updated_epoch": float(drow["updated_epoch"]),
+                    "rel_path": str(drow["rel_path"]),
+                    "title": str(drow["title"]),
+                    "snippet": snip or str(drow["title"]),
+                    "raw_bm25": raw_bm25,
+                    "bm25_norm": bm25_norm,
+                    "decay": decay,
+                    "score": score,
+                    "semantic_similarity": None,
+                    "group": group_key,
+                    "author": str(mdict.get("author") or ""),
+                    "visibility_decision": evaluate_recall_visibility_gate(
+                        is_static_export=is_static_export,
+                        exclude_private=exclude_private,
+                        doc_is_private=doc_priv,
+                        bridge_has_private_hop=False,
+                    ),
+                }
+
+            # Stage 1B: Optional Tier-2 local embeddings (OFF by default)
+            if semantic and str(query or "").strip():
+                sem_enabled, endpoint_url, model_name, timeout_s = _extract_semantic_cfg(sem_cfg_raw)
+                if sem_enabled and endpoint_url:
+                    # Eligible docs for semantic scoring respect exclude_private and epic filter
+                    eligible_ids: list[str] = []
+                    for did, drow in doc_records.items():
+                        if epic_filter and str(drow["epic_id"]) != epic_filter and epic_filter not in str(drow["rel_path"]):
+                            continue
+                        mdict = meta_by_id.get(did) or {}
+                        doc_priv = is_doc_live_private(drow, mdict)
+                        if exclude_private and doc_priv:
+                            continue
+                        eligible_ids.append(did)
+
+                    any_priv_eligible = any(
+                        is_doc_live_private(doc_records[did], meta_by_id.get(did) or {})
+                        for did in eligible_ids
+                    )
+                    # SSRF gate must ALWAYS fail-closed (raises RecallSecurityError)
+                    scheme, res_ip, port, host_hdr, path_q = _validate_embedding_endpoint(
+                        endpoint_url,
+                        doc_is_private=any_priv_eligible,
+                    )
+                    try:
+                        existing_vecs = {
+                            str(vr["doc_id"]): (str(vr["sha256"]), bytes(vr["vec"]))
+                            for vr in conn.execute(
+                                "SELECT doc_id, sha256, vec FROM doc_vectors WHERE model = ?",
+                                (model_name,),
+                            ).fetchall()
+                        }
+                        docs_to_embed: list[str] = []
+                        doc_vecs: dict[str, array[float]] = {}
+                        for did in eligible_ids:
+                            drow = doc_records[did]
+                            cached = existing_vecs.get(did)
+                            if cached is not None and cached[0] == str(drow["sha256"]):
+                                arr = array("f")
+                                arr.frombytes(cached[1])
+                                doc_vecs[did] = arr
+                            else:
+                                docs_to_embed.append(did)
+
+                        batch_texts = [str(query)]
+                        for did in docs_to_embed:
+                            drow = doc_records[did]
+                            batch_texts.append(f"{drow['title']}\n{drow['body'][:4000]}")
+
+                        embs = _request_loopback_embeddings(
+                            scheme=scheme,
+                            resolved_ip=res_ip,
+                            port=port,
+                            host_header=host_hdr,
+                            path_and_query=path_q,
+                            model=model_name,
+                            texts=batch_texts,
+                            timeout_seconds=timeout_s,
+                        )
+                        q_vec = array("f", embs[0])
+                        for did, vec_list in zip(docs_to_embed, embs[1:]):
+                            arr = array("f", vec_list)
+                            doc_vecs[did] = arr
+                            conn.execute(
+                                "INSERT OR REPLACE INTO doc_vectors(doc_id, model, sha256, vec) VALUES (?, ?, ?, ?)",
+                                (did, model_name, str(doc_records[did]["sha256"]), arr.tobytes()),
+                            )
+                        if docs_to_embed:
+                            conn.commit()
+
+                        sem_scored: list[tuple[str, float]] = []
+                        for did, dvec in doc_vecs.items():
+                            sim = _cosine_similarity(q_vec, dvec)
+                            if sim > 0.0:
+                                sem_scored.append((did, sim))
+                        sem_scored.sort(key=lambda item: (-item[1], item[0]))
+
+                        bm25_ranked = sorted(
+                            bm25_scored.values(),
+                            key=lambda item: (-item["score"], -item["updated_epoch"], item["doc_id"]),
+                        )
+                        bm25_rank_map = {item["doc_id"]: rank for rank, item in enumerate(bm25_ranked, 1)}
+                        sem_rank_map = {did: rank for rank, (did, _sim) in enumerate(sem_scored, 1)}
+                        sem_sim_map = dict(sem_scored)
+
+                        merged_ids = set(bm25_rank_map) | set(sem_rank_map)
+                        for did in merged_ids:
+                            rrf = 0.0
+                            if did in bm25_rank_map:
+                                rrf += 1.0 / (DEFAULT_RRF_K + bm25_rank_map[did])
+                            if did in sem_rank_map:
+                                rrf += 1.0 / (DEFAULT_RRF_K + sem_rank_map[did])
+                            if did not in bm25_scored:
+                                drow = doc_records[did]
+                                mdict = meta_by_id.get(did) or {}
+                                doc_priv = is_doc_live_private(drow, mdict)
+                                decay = _compute_decay(
+                                    kind=str(drow["kind"]),
+                                    status=str(drow["status"]),
+                                    standing=int(drow["standing"]),
+                                    updated_epoch=float(drow["updated_epoch"]),
+                                    now_epoch=now_epoch,
+                                    half_life_days=float(half_life_days),
+                                    no_decay=bool(no_decay),
+                                )
+                                bm25_scored[did] = {
+                                    "doc_id": did,
+                                    "kind": str(drow["kind"]),
+                                    "epic_id": str(drow["epic_id"]),
+                                    "card_id": str(drow["card_id"]),
+                                    "status": str(drow["status"]),
+                                    "visibility": "private" if doc_priv else "public",
+                                    "is_private": doc_priv,
+                                    "standing": bool(int(drow["standing"])),
+                                    "updated_epoch": float(drow["updated_epoch"]),
+                                    "rel_path": str(drow["rel_path"]),
+                                    "title": str(drow["title"]),
+                                    "snippet": str(drow["title"]),
+                                    "raw_bm25": 0.0,
+                                    "bm25_norm": 0.0,
+                                    "decay": decay,
+                                    "score": rrf * decay,
+                                    "semantic_similarity": sem_sim_map.get(did),
+                                    "group": _classify_doc_group(
+                                        kind=str(drow["kind"]),
+                                        status=str(drow["status"]),
+                                        standing=int(drow["standing"]),
+                                    ),
+                                    "author": str(mdict.get("author") or ""),
+                                    "visibility_decision": evaluate_recall_visibility_gate(
+                                        is_static_export=is_static_export,
+                                        exclude_private=exclude_private,
+                                        doc_is_private=doc_priv,
+                                        bridge_has_private_hop=False,
+                                    ),
+                                }
+                            else:
+                                bm25_scored[did]["semantic_similarity"] = sem_sim_map.get(did)
+                                bm25_scored[did]["score"] = rrf * bm25_scored[did]["decay"]
+                        semantic_used = True
+                    except RecallSecurityError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        semantic_error = str(exc)
+
+            anchors = sorted(
+                bm25_scored.values(),
+                key=lambda item: (-float(item["score"]), -float(item["updated_epoch"]), str(item["doc_id"])),
+            )[:eff_limit]
+
+            groups: dict[str, list[dict[str, Any]]] = {k: [] for k in _GROUP_KEYS}
+            for item in anchors:
+                groups[item["group"]].append(item)
+
+            bridges = _search_bridges_pre_bfs_stripped(
+                conn=conn,
+                anchor_ids=[a["doc_id"] for a in anchors],
+                doc_records=doc_records,
+                meta_by_id=meta_by_id,
+                is_doc_live_private=is_doc_live_private,
+                exclude_private=exclude_private,
+                is_static_export=is_static_export,
+            )
+
+            fenced_hits = [
+                _build_fenced_hit(
+                    doc=a,
+                    author=str(a.get("author") or ""),
+                    local_handle=local_handle,
+                    team_cfg=team_cfg,
+                )
+                for a in anchors
+            ]
+        finally:
+            conn.close()
+
+    return {
+        "query": query,
+        "groups": groups,
+        "anchors": anchors,
+        "bridges": bridges,
+        "fenced_hits": fenced_hits,
+        "meta": {
+            "total_hits": len(anchors),
+            "bridge_count": len(bridges),
+            "exclude_private": bool(exclude_private),
+            "is_static_export": bool(is_static_export),
+            "no_decay": bool(no_decay),
+            "semantic_used": semantic_used,
+            "semantic_error": semantic_error,
+            "half_life_days": float(half_life_days),
+            "visibility_decision": gate_base,
+        },
+    }
+
+
+def format_recall_text(result: dict[str, Any]) -> str:
+    """Format recall query results into 5 grouped status sections + 1-line bridge paths."""
+    groups = result.get("groups") or {}
+    bridges = result.get("bridges") or []
+    lines: list[str] = []
+
+    for gkey in _GROUP_KEYS:
+        label = _GROUP_LABELS[gkey]
+        items = list(groups.get(gkey) or [])
+        lines.append(f"## {label}")
+        if not items:
+            lines.append("- (none)")
+        else:
+            for item in items:
+                cid = eos_security.sanitize_untrusted_text(str(item.get("card_id") or item.get("doc_id") or ""))
+                title = eos_security.sanitize_untrusted_text(str(item.get("title") or ""))
+                status = eos_security.sanitize_untrusted_text(str(item.get("status") or ""))
+                score = float(item.get("score") or 0.0)
+                lines.append(f"- {cid} ({status}, {score:.3f}): {title}")
+        lines.append("")
+
+    lines.append("## Bridges")
+    if not bridges:
+        lines.append("- (none)")
+    else:
+        for b in bridges:
+            ptext = eos_security.sanitize_untrusted_text(str(b.get("path_text") or ""))
+            if ptext:
+                lines.append(f"- {ptext}")
+
+    return "\n".join(lines).rstrip()
+
+
+def format_brief_recall_footer(
+    repo_root: Path | str,
+    *,
+    epic_id: str,
+    card_id: str,
+    card_title: str,
+    owns_paths: list[str],
+    depends_on: list[str],
+    exclude_private: bool = True,
+    no_recall: bool = False,
+    min_score: float = 0.05,
+) -> str:
+    """Render a compact ``## Related Memory (Top 3 · via eos recall)`` footer for ``eos brief``.
+
+    Enforces ``<= 3`` anchors, ``<= 1`` bridge line, ``<= 600`` chars, and ``<= 8`` lines,
+    excluding self and direct ``depends_on`` cards, and fencing non-``local_self`` hits
+    via ``sanitize_untrusted_text()`` + ``fence_untrusted(..., kind="recall_hit")``.
+    """
+    if no_recall:
+        return ""
+
+    query_parts = [str(card_title or "").strip(), *(eos_board.normalize_owned_paths(owns_paths) or [])]
+    query_str = " ".join(p for p in query_parts if p).strip()
+    if not query_str:
+        return ""
+
+    res = query_recall(
+        repo_root,
+        query_str,
+        no_decay=False,
+        semantic=False,
+        limit=12,
+        exclude_private=exclude_private,
+        is_static_export=False,
+        refresh=True,
+    )
+
+    root = _resolve_repo_root(repo_root)
+    eff_cfg = eos_config.load_repo_config(repo_root=root)
+    multi_user = eos_config.is_multi_user_mode(eff_cfg)
+    team_cfg = eos_config.load_team_config(eff_cfg) if multi_user else None
+    local_id = eos_config.resolve_local_identity(root, eff_cfg) if multi_user else {}
+    local_handle = str(local_id.get("handle") or "").strip()
+
+    excluded_cards = {str(card_id or "").strip()}
+    for dep in depends_on or []:
+        clean_dep = str(dep or "").strip()
+        if clean_dep:
+            excluded_cards.add(clean_dep)
+            if "/" in clean_dep:
+                excluded_cards.add(clean_dep.split("/", 1)[1].strip())
+
+    def _is_excluded_doc(item: dict[str, Any]) -> bool:
+        cid = str(item.get("card_id") or "").strip()
+        ep = str(item.get("epic_id") or "").strip()
+        if cid in excluded_cards:
+            return True
+        if ep == str(epic_id or "").strip() and cid == str(card_id or "").strip():
+            return True
+        return False
+
+    qualifying: list[dict[str, Any]] = []
+    for item in res.get("anchors") or []:
+        if _is_excluded_doc(item):
+            continue
+        if float(item.get("score") or 0.0) < float(min_score):
+            continue
+        qualifying.append(item)
+        if len(qualifying) >= BRIEF_FOOTER_MAX_ANCHORS:
+            break
+
+    if not qualifying:
+        return ""
+
+    # Pick at most 1 bridge line excluding self and direct depends_on cards
+    chosen_bridge = ""
+    for br in res.get("bridges") or []:
+        src_lbl = str(br.get("src_label") or "").strip()
+        dst_lbl = str(br.get("dst_label") or "").strip()
+        node_cids = {str(n).split("/")[-1].strip() for n in (br.get("nodes") or [])}
+        if src_lbl in excluded_cards or dst_lbl in excluded_cards or (node_cids & excluded_cards):
+            continue
+        cand_text = eos_security.sanitize_untrusted_text(str(br.get("path_text") or "").strip())
+        cand_text = " ".join(cand_text.splitlines())
+        if cand_text:
+            chosen_bridge = f"- Bridge: {cand_text}"
+            break
+
+    def _render_anchor_block(item: dict[str, Any], *, max_title_chars: int = 72) -> str:
+        cid = eos_security.sanitize_untrusted_text(str(item.get("card_id") or "")).strip()
+        st = eos_security.sanitize_untrusted_text(str(item.get("status") or "")).strip()
+        raw_title = " ".join(eos_security.sanitize_untrusted_text(str(item.get("title") or "")).splitlines()).strip()
+        if len(raw_title) > max_title_chars:
+            raw_title = raw_title[: max(8, max_title_chars - 3)].rstrip() + "..."
+        line = f"- {cid} ({st}): {raw_title}"
+        author = str(item.get("author") or "").strip()
+        trust_tier = eos_security.compute_trust_tier(author or None, local_handle or None, team_cfg)
+        if trust_tier != "local_self":
+            return eos_security.fence_untrusted(
+                line,
+                kind="recall_hit",
+                author=author,
+                trust_tier=trust_tier,
+            )
+        return line
+
+    # Assemble progressively while strictly honoring <= 8 lines and <= 600 chars
+    rendered_blocks: list[str] = [BRIEF_FOOTER_HEADER]
+    current_text = BRIEF_FOOTER_HEADER
+
+    for item in qualifying:
+        for title_cap in (72, 44, 24):
+            block = _render_anchor_block(item, max_title_chars=title_cap)
+            cand = f"{current_text}\n{block}"
+            if len(cand) <= BRIEF_FOOTER_MAX_CHARS and len(cand.splitlines()) <= BRIEF_FOOTER_MAX_LINES:
+                rendered_blocks.append(block)
+                current_text = cand
+                break
+        else:
+            break
+
+    if len(rendered_blocks) <= 1:
+        return ""
+
+    if chosen_bridge:
+        cand = f"{current_text}\n{chosen_bridge}"
+        if len(cand) <= BRIEF_FOOTER_MAX_CHARS and len(cand.splitlines()) <= BRIEF_FOOTER_MAX_LINES:
+            rendered_blocks.append(chosen_bridge)
+            current_text = cand
+        else:
+            # Trim bridge line if only slightly over char cap and lines still fit
+            if len(cand.splitlines()) <= BRIEF_FOOTER_MAX_LINES:
+                avail = BRIEF_FOOTER_MAX_CHARS - len(current_text) - 1
+                if avail >= 20:
+                    trimmed_bridge = chosen_bridge[: avail - 3].rstrip() + "..."
+                    rendered_blocks.append(trimmed_bridge)
+                    current_text = f"{current_text}\n{trimmed_bridge}"
+
+    return current_text
+
+
+__all__ = [
+    "BRIEF_FOOTER_HEADER",
+    "BRIEF_FOOTER_MAX_ANCHORS",
+    "BRIEF_FOOTER_MAX_BRIDGES",
+    "BRIEF_FOOTER_MAX_CHARS",
+    "BRIEF_FOOTER_MAX_LINES",
+    "DEFAULT_ANCHOR_TOP_K",
+    "DEFAULT_BRIDGE_MAX_FANOUT",
+    "DEFAULT_BRIDGE_MAX_HOPS",
+    "DEFAULT_BRIDGE_MAX_RESULTS",
+    "DEFAULT_HALF_LIFE_DAYS",
+    "DEFAULT_RRF_K",
+    "MAX_EMBED_RESPONSE_BYTES",
+    "MAX_EMBED_TIMEOUT_SECONDS",
+    "RECALL_EMBEDDING_SSRF_DECISIONS",
+    "RECALL_VISIBILITY_DECISIONS",
+    "RecallError",
+    "RecallSecurityError",
+    "SCHEMA_VERSION",
+    "build_or_refresh_recall_index",
+    "evaluate_recall_embedding_endpoint_gate",
+    "evaluate_recall_visibility_gate",
+    "format_brief_recall_footer",
+    "format_recall_text",
+    "query_recall",
+    "recall_config_path",
+    "recall_index_lock",
+    "recall_index_path",
+    "recall_local_dir",
+    "recall_lock_path",
+]
