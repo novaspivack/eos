@@ -154,7 +154,7 @@ runs:
             eos_ver = os.environ.get("INPUT_EOS_VERSION", "").strip()
             pkg_spec = f"epic-operating-system=={eos_ver}" if eos_ver else "epic-operating-system"
             subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", pkg_spec], check=True)
-            base_cmd = [sys.executable, "-m", "eos.epic"]
+            base_cmd = [sys.executable, "-m", "eos_pkg"]
 
         # 4. Prepare PR metadata & git refs
         pr_raw = os.environ.get("GH_PR_JSON", "").strip()
@@ -175,7 +175,7 @@ runs:
             head_sha = str((pr_obj.get("head") or {}).get("sha") or "").strip()
             head_ref = head_sha or "HEAD"
 
-        cmd = [*base_cmd, "gh", "check-pr", "--repo", str(repo_root), "--format", "json", "--json-out", str(proof_json_path)]
+        cmd = [*base_cmd, "check-pr", "--repo", str(repo_root), "--format", "json", "--json-out", str(proof_json_path)]
         epic_in = os.environ.get("INPUT_EPIC", "").strip()
         if epic_in:
             cmd.extend(["--epic", epic_in])

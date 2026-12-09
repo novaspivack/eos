@@ -499,3 +499,147 @@ def test_cli_gh_check_pr_formats_discovery_and_site_snapshot(tmp_path: Path) -> 
     assert decoded["proof_readiness"]["total_cards"] == 1
     assert decoded["proof_readiness"]["ready_cards"] == 1
     assert decoded["proof_readiness"]["cards"][0]["id"] == "S1-01"
+
+
+# ---------------------------------------------------------------------------
+# 8. Gate 2 Hardening Regressions (Model Normalization, Fail-Closed Cross-Model, Nested Private Epics, Command Scrubbing)
+# ---------------------------------------------------------------------------
+
+
+def test_eos_proof_delegates_model_normalization_inherits_skeptic_and_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. _normalize_model_family delegates to eos_orchestrator.normalize_model_family (including antigravity-neon)
+    assert not hasattr(eos_proof, "_MODEL_FAMILY_PREFIXES")
+    assert eos_proof._normalize_model_family("antigravity-neon") == "google_gemini"
+    assert eos_proof._normalize_model_family("claude-sonnet-4-5") == "anthropic_claude"
+    assert eos_proof._normalize_model_family("unknown-custom-model") == ""
+
+    # 2. load_pr_proof_config inherits require_cross_model from skeptic.require_different_model_family & Master Policy
+    cfg_inherited = eos_proof.load_pr_proof_config({"skeptic": {"require_different_model_family": True}})
+    assert cfg_inherited["require_cross_model"] is True
+
+    master = tmp_path / "proof_master_policy.yaml"
+    master.write_text("skeptic:\n  require_different_model_family: true\n", encoding="utf-8")
+    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(master))
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "cm_inherit_repo")
+    # Even if repo sets pr_proof.require_cross_model: false, Master Policy lock keeps it True
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8") + "\npr_proof:\n  require_cross_model: false\n",
+        encoding="utf-8",
+    )
+    loaded_cfg = eos_proof.load_pr_proof_config(
+        {"pr_proof": {"require_cross_model": False}},
+        repo_root=repo,
+    )
+    assert loaded_cfg["require_cross_model"] is True
+
+    # 3. Missing/unknown model families fail CLOSED when require_cross_model=True, even when agent handles differ!
+    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(tmp_path / "none_master_policy.yaml"))
+    cfg_path.write_text(
+        "repo_id: cm-inherit\napproval_authority: Owner\ntool_path: eos/epic.py\n"
+        "skeptic:\n  require_different_model_family: true\n",
+        encoding="utf-8",
+    )
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Unknown models distinct agents",
+        "S1",
+        status="todo",
+        owns_paths=["src/app.py"],
+        acceptance="- [x] Verified",
+    )
+    epic_mod.claim_card(ep, "S1-01", agent="alice-dev")
+    epic_mod.run_card_verification(ep, "S1-01", [sys.executable, "-c", "print('ok')"], agent="alice-dev")
+    epic_mod.set_status(ep, "S1-01", "done", "Verified by bob", skeptic_by="bob-rev", skip_cross_model=True)
+    # Manually record skeptic_by without model families
+    cpath = ep.work / "S1-01.md"
+    txt = cpath.read_text(encoding="utf-8")
+    _fm, _b, fm_end = epic_mod.split_front_matter(txt)
+    lines = txt.splitlines()
+    epic_mod.set_front_matter(lines, fm_end, {"skeptic_by": "bob-rev"}, cpath.name)
+    epic_mod.atomic_write_text(cpath, "\n".join(lines) + "\n", encoding="utf-8")
+
+    res_fail = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        diff_paths=["src/app.py"],
+        strict=True,
+    )
+    assert res_fail["require_cross_model"] is True
+    assert res_fail["cross_model"]["distinct"] is False
+    assert res_fail["verdict"] == "fail_cross_model_signoff"
+    assert res_fail["exit_code"] == 1
+
+
+def test_nested_private_epic_full_redaction_and_receipt_command_repo_root_scrubbing(tmp_path: Path) -> None:
+    repo, _pub_ep = _init_git_epic_repo(tmp_path, "priv_nested_repo")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n", encoding="utf-8")
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + "\nstreams:\n  - id: priv\n    title: Private Stream\n    path: .eos-local/private\n    kind: epics_dir\n    private: true\n",
+        encoding="utf-8",
+    )
+
+    priv_ep_dir = repo / ".eos-local" / "private" / "EPIC_099_SEC"
+    epic_mod.init_epic(priv_ep_dir, "EPIC_099_SEC", "Top Secret Nested Epic", light=True)
+    ep = epic_mod.load_epic(priv_ep_dir)
+    cpath = epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Confidential Secret Feature",
+        "S1",
+        owns_paths=["src/app.py"],
+        acceptance="- [ ] Pending",
+        extra_meta={"writer_model_family": "claude", "auditor_model_family": "gemini"},
+        auto_approve_dangerous=True,
+    )
+    epic_mod.claim_card(ep, "S1-01", agent="alice-secret-handle")
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v2'\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-qm", "post-claim commit")
+    epic_mod.run_card_verification(
+        ep,
+        "S1-01",
+        [sys.executable, str(repo / "src" / "app.py")],
+        agent="alice-secret-handle",
+    )
+    # Create post-verify drift to verify drifted_files are redacted too
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v3'\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-qm", "post-verify drift")
+
+    # Test parse_verify_receipt scrubs repo_root from command directly
+    rec_path = priv_ep_dir / "evidence" / "verify-S1-01.log"
+    parsed_rec = eos_proof.parse_verify_receipt(rec_path, "evidence/verify-S1-01.log", None, repo_root=repo)
+    assert parsed_rec is not None
+    assert str(repo.resolve()) not in (parsed_rec["command"] or "")
+
+    res = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=priv_ep_dir,
+        card_ids=["S1-01"],
+        diff_paths=["src/app.py"],
+        base="HEAD~2",
+        head="HEAD",
+    )
+    blob = json.dumps(res)
+    assert "EPIC_099_SEC" not in blob
+    assert ".eos-local" not in blob
+    assert "alice-secret-handle" not in blob
+    assert "Confidential Secret Feature" not in blob
+    assert res["epic"] == "[REDACTED PRIVATE EPIC]"
+    assert res["epics"] == ["[REDACTED PRIVATE EPIC]"]
+    assert res["cards"][0]["drifted_files"] == []
+    assert res["cards"][0]["verify_receipts"][0]["ref"] == "[redacted]"
+    assert res["cards"][0]["verify_receipts"][0]["agent"] == "[redacted]"
+    assert res["cards"][0]["verify_receipts"][0]["drifted_files"] == []
+    assert res["cross_model"]["pairs"][0]["writer_agent"] == "[redacted]"
+    assert res["cross_model"]["pairs"][0]["summary"] == "[redacted]"
+    assert not any("EPIC_099_SEC" in r or ".eos-local" in r for r in res["remediation"])
+    assert "EPIC_099_SEC" not in res["markdown"]

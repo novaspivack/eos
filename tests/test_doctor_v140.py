@@ -240,6 +240,29 @@ def test_doc13_catches_pwn_request_shell_injection_and_shallow_checkout(tmp_path
     assert cats["workflow_shallow_checkout"]["severity"] == "warning"
     assert "eos-shallow-proof.yml" in cats["workflow_shallow_checkout"]["path"]
 
+    # 4. pull_request_target + checkout of ${{ github.head_ref }} -> MUST also be caught by DOC-13!
+    repo2 = _init_clean_repo(tmp_path, "doc13_head_ref")
+    wf_dir2 = repo2 / ".github" / "workflows"
+    wf_dir2.mkdir(parents=True)
+    (wf_dir2 / "eos-prt-head-ref.yml").write_text(
+        "name: EOS Unsafe Head Ref\n"
+        "on: pull_request_target\n"
+        "jobs:\n"
+        "  build:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "        with:\n"
+        "          ref: ${{ github.head_ref }}\n"
+        "      - run: echo ok\n",
+        encoding="utf-8",
+    )
+    rep2 = eos_doctor.run_doctor(repo2, include_global=False, check_epics=False)
+    assert rep2["ok"] is False
+    doc13_2 = [f for f in rep2["findings"] if f["code"] == "DOC-13" and f["category"] == "workflow_pwn_request"]
+    assert len(doc13_2) == 1
+    assert "eos-prt-head-ref.yml" in doc13_2[0]["path"]
+
 
 def test_doc13_passes_clean_workflows_and_reusable_caller(tmp_path: Path) -> None:
     repo = _init_clean_repo(tmp_path, "doc13_clean")

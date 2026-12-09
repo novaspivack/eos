@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK_DIR = REPO_ROOT / "framework"
@@ -91,7 +95,11 @@ def test_legacy_init_and_init_epic_compatibility(tmp_path: Path) -> None:
     assert (target2 / "_eos" / "EPIC.md").is_file()
 
 
-def test_eos_pkg_init_replay_and_wheel_bundling(tmp_path: Path) -> None:
+def test_eos_pkg_init_replay_and_wheel_bundling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "path", sys.path[:])
+    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("EOS_PACKAGE_INSTALL", raising=False)
+
     instr_dir = eos_pkg.resolve_instructions_dir()
     assert instr_dir.is_dir()
     assert (instr_dir / "EOS_AGENT_RULES.md").is_file()
@@ -156,6 +164,119 @@ def test_eos_pkg_init_replay_and_wheel_bundling(tmp_path: Path) -> None:
     assert not (repo / "eos" / "epic.py").exists()
     assert "Keep me intact." in (repo / "AGENTS.md").read_text(encoding="utf-8")
     assert (repo / "specs" / "EOS_HOME.md").is_file()
+    assert "EOS_TRUSTED_RUNTIME" not in os.environ
+    assert "EOS_PACKAGE_INSTALL" not in os.environ
+
+
+def test_wheel_bundled_modules_and_core_check_pr_without_github_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+
+    # Simulate an installed PyPI wheel layout: site-packages/eos_pkg/{_framework,_modules}
+    pkg_root = tmp_path / "site_packages" / "eos_pkg"
+    fw_dst = pkg_root / "_framework"
+    mods_dst = pkg_root / "_modules"
+    shutil.copytree(FRAMEWORK_DIR, fw_dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(REPO_ROOT / "modules", mods_dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+    spec = importlib.util.spec_from_file_location("wheel_eos_config", fw_dst / "eos_config.py")
+    assert spec and spec.loader
+    wcfg = importlib.util.module_from_spec(spec)
+    sys.modules["wheel_eos_config"] = wcfg
+    spec.loader.exec_module(wcfg)
+
+    try:
+        monkeypatch.setenv("EOS_TRUSTED_RUNTIME", "1")
+        monkeypatch.setenv("EOS_PACKAGE_INSTALL", "1")
+        wcfg.clear_module_hook_cache()
+
+        # Resolves wheel-bundled _modules/github_bridge cleanly without OFFICIAL_MANIFEST.json
+        mod_path = wcfg.module_dir("github_bridge")
+        assert mod_path is not None
+        assert mod_path.resolve() == (mods_dst / "github_bridge").resolve()
+        hooks = wcfg.module_hooks_by_name(config={"modules": ["github_bridge"]})
+        assert [name for name, _m in hooks] == ["github_bridge"]
+
+        # Without EOS_PACKAGE_INSTALL=1, trusted runtime STILL fails closed when OFFICIAL_MANIFEST.json is absent!
+        monkeypatch.delenv("EOS_PACKAGE_INSTALL", raising=False)
+        wcfg.clear_module_hook_cache()
+        assert wcfg.module_dir("github_bridge") is None
+
+        # Core `check-pr` subcommand works even on a repo WITHOUT modules: [github_bridge]
+        repo = tmp_path / "core_check_pr_repo"
+        _init_git_repo(repo)
+        assert eos_pkg.main(["init", "--repo", str(repo), "--yes", "--no-open", "--json"]) == 0
+        ep_dir = repo / "specs" / "EPIC_001_CPR"
+        epic.init_epic(ep_dir, "EPIC_001_CPR", "Core Check PR", light=True)
+        assert _git(repo, "add", "-A").returncode == 0
+        assert _git(repo, "commit", "-m", "chore: install EOS and init epic").returncode == 0
+        base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+        ep = epic.load_epic(ep_dir)
+        epic.new_card(
+            ep,
+            "S1-01",
+            "Verified core PR card",
+            "S1",
+            owns_paths=["src/app.py"],
+            acceptance="- [x] Core check-pr passes",
+            extra_meta={"writer_model_family": "claude", "auditor_model_family": "gemini", "skeptic_by": "gemini-rev"},
+        )
+        epic.claim_card(ep, "S1-01", agent="claude-dev")
+        (repo / "src" / "app.py").write_text("def run():\n    return 99\n", encoding="utf-8")
+        assert _git(repo, "add", "-A").returncode == 0
+        assert _git(repo, "commit", "-m", "feat: S1-01").returncode == 0
+        epic.run_card_verification(ep, "S1-01", [sys.executable, "-c", "print('ok')"], agent="claude-dev")
+        epic.release_card(ep, "S1-01", status="done", agent="claude-dev", note="Done", skeptic_by="gemini-rev", auditor_model_family="gemini")
+        assert _git(repo, "add", "-A").returncode == 0
+        assert _git(repo, "commit", "-m", "chore: verify S1-01").returncode == 0
+
+        res = _run_cli(
+            repo,
+            "check-pr",
+            "--repo",
+            str(repo),
+            "--epic",
+            str(ep_dir),
+            "--cards",
+            "S1-01",
+            "--base",
+            base_sha,
+            "--head",
+            "HEAD",
+            "--strict",
+            "--format",
+            "json",
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        pkt = json.loads(res.stdout)
+        assert pkt["verdict"] == "pass_verified"
+        assert pkt["passed"] is True
+    finally:
+        sys.modules.pop("wheel_eos_config", None)
+
+
+def test_eos_trust_manifest_deletion_catches_v140_core_modules(tmp_path: Path) -> None:
+    import eos_trust
+
+    repo = tmp_path / "trust_core_repo"
+    _init_git_repo(repo)
+    install_mod.install(repo)
+    ref_manifest = json.loads((repo / "eos" / "EOS_MANIFEST.json").read_text(encoding="utf-8"))
+    trusted_path = tmp_path / "OFFICIAL_MANIFEST.json"
+    trusted_path.write_text(json.dumps(ref_manifest), encoding="utf-8")
+
+    # Delete EOS_MANIFEST.json and tamper with eos_proof.py & eos_init.py
+    (repo / "eos" / "EOS_MANIFEST.json").unlink()
+    for mod_name in ("eos_proof.py", "eos_init.py", "eos_replay.py", "eos_clients.py"):
+        assert mod_name in eos_trust.CORE_REQUIRED_EOS_FILES
+    (repo / "eos" / "eos_proof.py").write_text("# tampered proof\n", encoding="utf-8")
+    (repo / "eos" / "eos_init.py").write_text("# tampered init\n", encoding="utf-8")
+
+    rep = eos_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
+    assert rep["ok"] is False
+    assert any("eos/eos_proof.py SHA-256 differs" in f for f in rep["critical_findings"])
+    assert any("eos/eos_init.py SHA-256 differs" in f for f in rep["critical_findings"])
 
 
 def test_xray_and_onboard_aliases(tmp_path: Path) -> None:

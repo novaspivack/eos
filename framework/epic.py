@@ -120,7 +120,7 @@ REQUIRED_KEYS = (
 OPTIONAL_KEYS = (
     "kind", "severity", "visibility",
     "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model",
-    "writer_model_family", "writer_tool", "auditor_model_family", "auditor_tool", "cross_model_attestation",
+    "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
@@ -135,7 +135,7 @@ LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags"
 NULLABLE_STR_KEYS = (
     "kind", "severity", "visibility",
     "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model",
-    "writer_model_family", "writer_tool", "auditor_model_family", "auditor_tool", "cross_model_attestation",
+    "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
@@ -148,7 +148,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model",
-    "writer_model_family", "writer_tool", "auditor_model_family", "auditor_tool", "cross_model_attestation",
+    "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
@@ -818,6 +818,7 @@ def run_card_verification(
 
     writer_model_raw = str(
         model_family
+        or pre_card.opt("writer_model")
         or pre_card.opt("writer_model_family")
         or ""
     ).strip()
@@ -878,8 +879,10 @@ def run_card_verification(
         if ev_changed:
             fm_updates["evidence"] = cur_ev
         if model_family and str(model_family).strip():
-            norm_mf = _eos_orch.normalize_model_family(model_family)
-            fm_updates["writer_model_family"] = norm_mf if norm_mf != "unknown" else str(model_family).strip()
+            raw_mf = str(model_family).strip()
+            norm_mf = _eos_orch.normalize_model_family(raw_mf)
+            fm_updates["writer_model"] = raw_mf
+            fm_updates["writer_model_family"] = norm_mf if norm_mf != "unknown" else raw_mf
         set_front_matter(
             lines,
             fm_lines,
@@ -3811,8 +3814,10 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          clear_claimed_session: bool = False,
                          priority: int | None = None,
                          completed_by: str | None = None,
+                         writer_model: str | None = None,
                          writer_model_family: str | None = None,
                          writer_tool: str | None = None,
+                         auditor_model: str | None = None,
                          auditor_model_family: str | None = None,
                          auditor_tool: str | None = None,
                          cross_model_attestation: str | None = None,
@@ -3964,6 +3969,10 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         eff_completed_by = (completed_by or agent or card.opt("agent") or "").strip() or None
         if eff_completed_by and (old != "done" or not card.opt("completed_by")):
             updates["completed_by"] = eff_completed_by
+        if auditor_model and str(auditor_model).strip():
+            raw_am = str(auditor_model).strip()
+            updates["auditor_model"] = raw_am
+            updates["reviewer_model"] = raw_am
         if auditor_model_family and str(auditor_model_family).strip():
             updates["auditor_model_family"] = str(auditor_model_family).strip()
         if auditor_tool and str(auditor_tool).strip():
@@ -3973,10 +3982,14 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["evidence_hashes"] = None
         if card.meta.get("completed_by") is not None:
             updates["completed_by"] = None
+        if card.meta.get("auditor_model") is not None:
+            updates["auditor_model"] = None
         if card.meta.get("auditor_model_family") is not None:
             updates["auditor_model_family"] = None
         if card.meta.get("auditor_tool") is not None:
             updates["auditor_tool"] = None
+    if writer_model and str(writer_model).strip():
+        updates["writer_model"] = str(writer_model).strip()
     if writer_model_family and str(writer_model_family).strip():
         updates["writer_model_family"] = str(writer_model_family).strip()
     if writer_tool and str(writer_tool).strip():
@@ -4055,9 +4068,13 @@ def record_card_auditor_metadata(
 ) -> Path | None:
     """Persist auditor model-family / tool metadata onto an existing card under ``epic_lock``."""
     updates: dict[str, Any] = {}
+    raw_af = str(auditor_model_family or "").strip() or None
     norm_af = _normalize_model_field_value(auditor_model_family)
     if norm_af:
         updates["auditor_model_family"] = norm_af
+    if raw_af:
+        updates["auditor_model"] = raw_af
+        updates["reviewer_model"] = raw_af
     clean_at = str(auditor_tool or "").strip()
     if clean_at:
         updates["auditor_tool"] = clean_at
@@ -4103,9 +4120,15 @@ def _maybe_run_auto_skeptic_on_done(
 
     pol = _eos_orch.effective_policy(repo_root, project_cfg=repo_cfg)
     sk_cfg = pol.get("skeptic") or eos_config.load_skeptic_config(repo_cfg)
-    auto_on_done = bool(sk_cfg.get("auto_on_done", False))
+    require_cross_model = bool(sk_cfg.get("require_different_model_family", False))
+    auto_on_done = bool(sk_cfg.get("auto_on_done", False)) or require_cross_model
     upstream_locked_set = set(pol.get("upstream_locked_true") or [])
-    upstream_locked = "skeptic.auto_on_done" in upstream_locked_set
+    locked_keys = [
+        k
+        for k in ("skeptic.auto_on_done", "skeptic.require_different_model_family")
+        if k in upstream_locked_set
+    ]
+    upstream_locked = bool(locked_keys)
     reopen_cfg = bool(sk_cfg.get("reopen_on_defect", True))
 
     pre_gate = _eos_orch.evaluate_skeptic_done_gate(
@@ -4115,24 +4138,30 @@ def _maybe_run_auto_skeptic_on_done(
         return None
 
     if pre_gate == "deny_skip_locked_reopen":
-        # Master/Parent Policy locked auto_on_done: refuse silent bypass and reopen fail-closed.
+        # Master/Parent Policy locked auto_on_done or require_different_model_family: refuse silent bypass and reopen fail-closed.
+        locked_desc = ", ".join(locked_keys) or "skeptic.auto_on_done"
+        cm_only_locked = (
+            "skeptic.require_different_model_family" in locked_keys
+            and "skeptic.auto_on_done" not in locked_keys
+        )
+        defect_code = "skip_cross_model_denied" if cm_only_locked else "skip_skeptic_denied"
         with epic_lock(epic):
             _set_status_unlocked(
                 epic,
                 card_id,
                 "todo",
-                note="[Skeptic QA refused --skip-skeptic: skeptic.auto_on_done is locked by Master/Parent Policy]",
+                note=f"[Skeptic QA refused --skip-skeptic: {locked_desc} is locked by Master/Parent Policy]",
                 clear_agent=True,
             )
         raise SkepticQaError(
             card_id,
             [
                 {
-                    "code": "skip_skeptic_denied",
+                    "code": defect_code,
                     "severity": "high",
                     "message": (
                         f"Cannot bypass Skeptic QA on {card_id} via --skip-skeptic: "
-                        "skeptic.auto_on_done is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
+                        f"{locked_desc} is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
                     ),
                 }
             ],
@@ -4190,6 +4219,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                skip_cross_model: bool = False,
                rehash_evidence: bool = False) -> Path:
     """Set a card's status under ``epic_lock`` and append a History line."""
+    raw_af = str(auditor_model_family or "").strip() or None
     norm_af = _normalize_model_field_value(auditor_model_family)
     clean_at = str(auditor_tool or "").strip() or None
     with epic_lock(epic):
@@ -4199,6 +4229,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
             reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
             session_id=session_id, chat_title=chat_title,
+            auditor_model=raw_af,
             auditor_model_family=norm_af, auditor_tool=clean_at,
             rehash_evidence=rehash_evidence,
         )
@@ -4207,7 +4238,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             epic,
             card_id,
             skeptic_by=skeptic_by,
-            auditor_model_family=norm_af,
+            auditor_model_family=raw_af,
             auditor_tool=clean_at,
             skip_skeptic=skip_skeptic,
             skip_cross_model=skip_cross_model,
@@ -5444,6 +5475,7 @@ def claim_card(
                     raise EosError("--owner-pid must be a positive integer")
                 auto_tool_c, _auto_sid_c = detect_agent_session()
                 eff_w_tool = (session_tool or "").strip() or auto_tool_c or None
+                raw_w_model = str(model_family or "").strip() or None
                 eff_w_mf = _normalize_model_field_value(model_family)
                 if not eff_w_mf and eff_w_tool:
                     import eos_orchestrator as _eos_orch
@@ -5475,6 +5507,7 @@ def claim_card(
                     claim_epoch=next_epoch,
                     claimed_at=claimed_iso,
                     owner_pid=eff_pid,
+                    writer_model=raw_w_model,
                     writer_model_family=eff_w_mf,
                     writer_tool=eff_w_tool,
                     cross_model_attestation=eff_att,
@@ -5729,6 +5762,7 @@ def release_card(
                         file=sys.stderr,
                     )
         rel_agent = clean_agent or holder
+        raw_af = str(auditor_model_family or "").strip() or None
         norm_af = _normalize_model_field_value(auditor_model_family)
         clean_at = str(auditor_tool or "").strip() or None
         updated_path = _set_status_unlocked(
@@ -5740,6 +5774,7 @@ def release_card(
             clear_worktree=clear_worktree,
             accept_worktree=accept_worktree,
             completed_by=rel_agent if status == "done" else None,
+            auditor_model=raw_af if status == "done" else None,
             auditor_model_family=norm_af if status == "done" else None,
             auditor_tool=clean_at if status == "done" else None,
         )
@@ -5781,7 +5816,7 @@ def release_card(
             target_epic,
             card_id,
             skeptic_by=eff_skeptic_by,
-            auditor_model_family=norm_af,
+            auditor_model_family=raw_af,
             auditor_tool=clean_at,
             skip_skeptic=skip_skeptic,
             skip_cross_model=skip_cross_model,
@@ -10734,6 +10769,27 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     nt_snd.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview formatted payload(s) without sending HTTP requests")
     nt_snd.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    chk_pr = sub.add_parser(
+        "check-pr",
+        help="run EOS PR Proof Gate (blast-radius owns_paths, protected_paths, receipt/HEAD drift, cross-model sign-off)",
+    )
+    chk_pr.add_argument("--epic", default=None, help="optional epic folder (discovers all repo epics when omitted)")
+    chk_pr.add_argument("--repo", type=Path, default=None, help="optional repository root (defaults to owning epic repo or cwd)")
+    chk_pr.add_argument("--cards", default=None, help="comma-separated EOS card IDs (e.g. S1-01,S1-02)")
+    chk_pr.add_argument("--pr-meta-file", dest="pr_meta_file", type=Path, default=None, help="path to GitHub PR metadata JSON")
+    chk_pr.add_argument("--auto-discover", dest="auto_discover", action="store_true", help="auto-discover linked cards from diff/commits")
+    chk_diff_src = chk_pr.add_mutually_exclusive_group()
+    chk_diff_src.add_argument("--diff-file", dest="diff_file", type=Path, default=None, help="newline-separated changed paths file")
+    chk_diff_src.add_argument("--stdin", action="store_true", help="read newline-separated changed paths from stdin")
+    chk_pr.add_argument("--base", default=None, help="base git ref for `git diff --name-only <base>...<head>`")
+    chk_pr.add_argument("--head", default=None, help="head git ref (default: HEAD)")
+    chk_pr.add_argument("--strict", action="store_true", help="exit non-zero on any failing PR Proof Gate verdict")
+    chk_pr.add_argument("--strict-scope", dest="strict_scope", action="store_true", help="fail on non-protected edits outside owns_paths")
+    chk_pr.add_argument("--require-cross-model", dest="require_cross_model", action="store_true", help="require distinct writer vs auditor model/agent")
+    chk_pr.add_argument("--include-usage", dest="include_usage", action="store_true", help="include numeric-only rolling 24h usage aggregates")
+    chk_pr.add_argument("--format", dest="output_format", choices=["md", "json", "check-run"], default="md", help="output format (md|json|check-run)")
+    chk_pr.add_argument("--json-out", dest="json_out", type=Path, default=None, help="write full JSON proof packet to path")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -11520,6 +11576,47 @@ def main(argv: list[str] | None = None) -> int:
                 print("Manual upgrade command (for reference):")
                 print(f"  {res['upgrade_command']}")
             return 0
+        if args.cmd == "check-pr":
+            import eos_proof as _eos_proof
+
+            card_ids = [part.strip() for part in str(args.cards or "").split(",") if part.strip()] if args.cards else None
+            diff_text = sys.stdin.read() if getattr(args, "stdin", False) else None
+            if getattr(args, "repo", None) is not None:
+                eff_repo = Path(args.repo).expanduser().resolve()
+            elif getattr(args, "epic", None):
+                ep_tmp = load_epic(args.epic)
+                eff_repo = Path(ep_tmp.repo_root or ep_tmp.root).resolve()
+            else:
+                eff_repo = _resolve_cli_repo_root(None)
+
+            res = _eos_proof.run_pr_proof_check(
+                eff_repo,
+                epic_path=getattr(args, "epic", None),
+                card_ids=card_ids,
+                pr_meta_file=getattr(args, "pr_meta_file", None),
+                auto_discover=bool(getattr(args, "auto_discover", False)),
+                diff_file=getattr(args, "diff_file", None),
+                diff_text=diff_text,
+                base=getattr(args, "base", None),
+                head=getattr(args, "head", None),
+                strict=bool(getattr(args, "strict", False)),
+                strict_scope=True if getattr(args, "strict_scope", False) else None,
+                require_cross_model=True if getattr(args, "require_cross_model", False) else None,
+                include_usage=bool(getattr(args, "include_usage", False)),
+            )
+            if getattr(args, "json_out", None) is not None:
+                out_p = Path(args.json_out).expanduser().resolve()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(out_p, json.dumps(res, indent=2) + "\n", encoding="utf-8")
+
+            fmt = str(getattr(args, "output_format", "md") or "md").strip().lower()
+            if fmt == "json":
+                print(json.dumps(res, indent=2))
+            elif fmt == "check-run":
+                print(json.dumps(res["check_run"], indent=2))
+            else:
+                print(res["markdown"], end="")
+            return int(res["exit_code"])
         if args.cmd == "stale":
             import streams as _streams_mod
 

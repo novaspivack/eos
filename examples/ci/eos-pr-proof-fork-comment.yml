@@ -29,6 +29,8 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       GH_RUN_ID: ${{ github.event.workflow_run.id }}
+      GH_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      GH_PULL_REQUESTS_JSON: ${{ toJson(github.event.workflow_run.pull_requests) }}
       GH_REPOSITORY: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -67,12 +69,66 @@ jobs:
                   body = body[: MAX_COMMENT_CHARS - len(suffix)].rstrip() + suffix
               return body
 
+          def resolve_verified_pr_number(
+              artifact_pr_number: object,
+              workflow_head_sha: str,
+              workflow_pull_requests: object,
+              fetch_pr_fn: object,
+          ) -> int | None:
+              """Verify PR target against workflow_run metadata and live GitHub PR head SHA/state."""
+              head_sha = str(workflow_head_sha or "").strip()
+              if not head_sha:
+                  raise ValueError("Missing workflow_run head_sha; refusing untrusted artifact pr_number.")
+
+              cand_pr: int | None = None
+              if artifact_pr_number is not None:
+                  if isinstance(artifact_pr_number, bool) or not isinstance(artifact_pr_number, int) or artifact_pr_number <= 0:
+                      raise ValueError(f"Invalid pr_number in eos-proof-packet.json: {artifact_pr_number!r}")
+                  cand_pr = artifact_pr_number
+
+              if isinstance(workflow_pull_requests, list) and workflow_pull_requests:
+                  sha_matched_prs = [
+                      pr for pr in workflow_pull_requests
+                      if isinstance(pr, dict)
+                      and str(((pr.get("head") or {}).get("sha")) or "").strip() == head_sha
+                      and isinstance(pr.get("number"), int)
+                      and not isinstance(pr.get("number"), bool)
+                      and pr["number"] > 0
+                  ]
+                  if cand_pr is not None:
+                      if not any(pr["number"] == cand_pr for pr in sha_matched_prs):
+                          raise ValueError(
+                              f"Artifact pr_number #{cand_pr} does not match workflow_run.pull_requests for head_sha {head_sha[:12]}."
+                          )
+                  elif sha_matched_prs:
+                      cand_pr = int(sha_matched_prs[0]["number"])
+
+              if cand_pr is None:
+                  return None
+
+              pr_obj = fetch_pr_fn(cand_pr)  # type: ignore[operator]
+              if not isinstance(pr_obj, dict):
+                  raise ValueError(f"Unexpected GitHub PR API response for #{cand_pr}")
+              live_sha = str(((pr_obj.get("head") or {}).get("sha")) or "").strip()
+              live_state = str(pr_obj.get("state") or "").strip().lower()
+              if live_sha != head_sha:
+                  raise ValueError(
+                      f"PR #{cand_pr} head.sha ({live_sha[:12]}) does not match workflow_run.head_sha ({head_sha[:12]})."
+                  )
+              if live_state != "open":
+                  raise ValueError(f"PR #{cand_pr} state is {live_state!r} (expected 'open').")
+              return cand_pr
+
           run_id = os.environ.get("GH_RUN_ID", "").strip()
+          gh_head_sha = os.environ.get("GH_HEAD_SHA", "").strip()
+          raw_prs_json = os.environ.get("GH_PULL_REQUESTS_JSON", "").strip()
           gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
           token = os.environ.get("GH_TOKEN", "").strip()
           if not run_id or not gh_repo or not token:
               print("Missing GH_RUN_ID, GH_REPOSITORY, or GH_TOKEN; skipping.", file=sys.stderr)
               sys.exit(0)
+
+          wf_prs = json.loads(raw_prs_json) if raw_prs_json and raw_prs_json != "null" else []
 
           api_base = f"https://api.github.com/repos/{gh_repo}"
           headers = {
@@ -110,9 +166,24 @@ jobs:
               print("Invalid or missing eos-proof-packet.json schema; refusing to post.", file=sys.stderr)
               sys.exit(1)
 
-          pr_number = packet.get("pr_number")
-          if isinstance(pr_number, bool) or not isinstance(pr_number, int) or pr_number <= 0:
-              print("No valid pr_number in eos-proof-packet.json; skipping.")
+          def _fetch_pr(pr_num: int) -> dict:
+              pr_req = urllib.request.Request(f"{api_base}/pulls/{pr_num}", headers=headers)
+              with urllib.request.urlopen(pr_req, timeout=15) as pr_resp:
+                  return json.loads(pr_resp.read().decode("utf-8"))
+
+          try:
+              pr_number = resolve_verified_pr_number(
+                  packet.get("pr_number"),
+                  gh_head_sha,
+                  wf_prs,
+                  _fetch_pr,
+              )
+          except ValueError as exc:
+              print(f"Refusing untrusted PR target from fork artifact: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          if pr_number is None:
+              print("No verified pr_number for workflow_run; skipping.")
               sys.exit(0)
 
           comment_body = sanitize_artifact_markdown(md_raw or str(packet.get("markdown") or ""))

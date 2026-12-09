@@ -55,6 +55,14 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_board.py",
     "eos_config.py",
     "eos_device.py",
+    "eos_sandbox.py",
+    "eos_privacy.py",
+    "eos_diff.py",
+    "eos_backlog.py",
+    "eos_proof.py",
+    "eos_clients.py",
+    "eos_init.py",
+    "eos_replay.py",
     "_atomic.py",
 )
 
@@ -762,7 +770,17 @@ def _verify_eos_manifest_and_files(
                     if m_ver:
                         vendored_ver = m_ver.group(1).strip()
                 if isinstance(ref_hashes, dict) and (not vendored_ver or vendored_ver == ref_ver):
-                    for core_file in ("epic.py", "eos_security.py", "eos_board.py", "eos_config.py", "eos_trust.py", "eos_sandbox.py", "eos_device.py", "eos_privacy.py", "eos_diff.py", "eos_backlog.py", "_atomic.py"):
+                    checked_py: list[str] = []
+                    seen_py: set[str] = set()
+                    for core_file in CORE_REQUIRED_EOS_FILES:
+                        if core_file not in seen_py:
+                            seen_py.add(core_file)
+                            checked_py.append(core_file)
+                    for ref_rel in sorted(ref_hashes.keys()):
+                        if isinstance(ref_rel, str) and ref_rel.endswith(".py") and ref_rel not in seen_py:
+                            seen_py.add(ref_rel)
+                            checked_py.append(ref_rel)
+                    for core_file in checked_py:
                         target = eos_dir / core_file
                         ref_sha = ref_hashes.get(core_file)
                         if target.is_file() and not target.is_symlink() and isinstance(ref_sha, str):
@@ -799,7 +817,7 @@ def _verify_eos_manifest_and_files(
         critical.append("eos/EOS_MANIFEST.json missing non-empty file_sha256 mapping")
         return (False, eos_ver)
 
-    for req_file in ("epic.py", "eos_security.py", "eos_board.py", "eos_config.py", "_atomic.py"):
+    for req_file in CORE_REQUIRED_EOS_FILES:
         if req_file not in file_hashes:
             critical.append(f"eos/EOS_MANIFEST.json omits core security/runtime file {req_file!r}")
 

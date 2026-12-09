@@ -126,25 +126,6 @@ _WALK_SKIP_DIRS: frozenset[str] = frozenset({
     ".lake",
 })
 
-_MODEL_FAMILY_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("claude", "claude"),
-    ("anthropic", "claude"),
-    ("gemini", "gemini"),
-    ("google", "gemini"),
-    ("gpt", "openai"),
-    ("openai", "openai"),
-    ("codex", "openai"),
-    ("o1", "openai"),
-    ("o3", "openai"),
-    ("o4", "openai"),
-    ("llama", "llama"),
-    ("mistral", "mistral"),
-    ("deepseek", "deepseek"),
-    ("qwen", "qwen"),
-    ("grok", "grok"),
-    ("xai", "grok"),
-)
-
 
 class ProofPathError(ValueError):
     """Raised when a PR diff path fails normalization or containment checks."""
@@ -165,6 +146,15 @@ def _epic_mod():
     except ImportError:  # pragma: no cover - package-relative fallback
         from . import epic as _ep
         return _ep
+
+
+def _orchestrator_mod():
+    try:
+        import eos_orchestrator as _orch
+        return _orch
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_orchestrator as _orch
+        return _orch
 
 
 def evaluate_pr_proof_gate(
@@ -220,7 +210,11 @@ def _coerce_bool(val: Any, default: bool) -> bool:
     return bool(val)
 
 
-def load_pr_proof_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+def load_pr_proof_config(
+    cfg: dict[str, Any] | None,
+    *,
+    repo_root: Path | str | None = None,
+) -> dict[str, Any]:
     """Load ``pr_proof:`` policy configuration with safe fail-closed defaults."""
     defaults: dict[str, Any] = {
         "strict_scope": False,
@@ -230,11 +224,23 @@ def load_pr_proof_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "allow_unlinked_prs": False,
         "case_insensitive": False,
     }
-    if not isinstance(cfg, dict):
+    if not isinstance(cfg, dict) and repo_root is None:
         return defaults
 
-    skeptic_cfg = eos_config.load_skeptic_config(cfg)
-    raw = cfg.get("pr_proof")
+    cfg_map = cfg if isinstance(cfg, dict) else {}
+    skeptic_cfg = eos_config.load_skeptic_config(cfg_map)
+    cm_locked = False
+    if repo_root is not None:
+        try:
+            pol = _orchestrator_mod().effective_policy(repo_root, project_cfg=cfg_map)
+            if isinstance(pol, dict):
+                if isinstance(pol.get("skeptic"), dict):
+                    skeptic_cfg = pol["skeptic"]
+                cm_locked = "skeptic.require_different_model_family" in set(pol.get("upstream_locked_true") or ())
+        except Exception:
+            pass
+
+    raw = cfg_map.get("pr_proof")
     if not isinstance(raw, dict):
         raw = {}
 
@@ -249,9 +255,11 @@ def load_pr_proof_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
                 [str(g) for g in raw_globs if g is not None and str(g).strip()]
             )
 
-    if "require_cross_model" in raw and raw["require_cross_model"] is not None:
+    if cm_locked:
+        out["require_cross_model"] = True
+    elif "require_cross_model" in raw and raw["require_cross_model"] is not None:
         out["require_cross_model"] = _coerce_bool(raw["require_cross_model"], False)
-    elif skeptic_cfg.get("require_different_agent"):
+    elif skeptic_cfg.get("require_different_model_family") or skeptic_cfg.get("require_different_agent"):
         out["require_cross_model"] = True
 
     if "require_head_match" in raw and raw["require_head_match"] is not None:
@@ -545,6 +553,7 @@ def parse_verify_receipt(
     *,
     expected_card_id: str | None = None,
     expected_epic_name: str | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any] | None:
     """Parse an EOS verification receipt log and verify card/epic binding, PASS/0, and SHA-256."""
     if not receipt_path.is_file():
@@ -609,7 +618,7 @@ def parse_verify_receipt(
         "agent": agent_m.group(1).strip() if agent_m else None,
         "status": status,
         "exit_code": exit_code,
-        "command": sanitize_public_text(cmd_m.group(1).strip()) if cmd_m else None,
+        "command": sanitize_public_text(cmd_m.group(1).strip(), repo_root=repo_root) if cmd_m else None,
         "finished_utc": fin_m.group(1).strip() if fin_m else None,
         "duration_s": duration_s,
         "git_head": head_m.group(1).strip() if head_m else None,
@@ -621,21 +630,21 @@ def parse_verify_receipt(
 
 
 def _normalize_model_family(raw: str | None) -> str:
-    clean = str(raw or "").strip().lower()
+    clean = str(raw or "").strip()
     if not clean:
         return ""
-    tokens = re.split(r"[/:\s_-]+", clean)
-    for tok in tokens:
-        if not tok:
-            continue
-        for prefix, family in _MODEL_FAMILY_PREFIXES:
-            if tok == prefix or tok.startswith(prefix):
-                return family
-    return clean
+    fam = _orchestrator_mod().normalize_model_family(clean)
+    return "" if fam == "unknown" else fam
 
 
-def _extract_audit_attribution(card: Any, epic_mod: Any) -> dict[str, Any]:
+def _extract_audit_attribution(
+    card: Any,
+    epic_mod: Any,
+    *,
+    require_cross_model: bool = False,
+) -> dict[str, Any]:
     """Extract writer vs auditor agent and model-family attribution for cross-model checks."""
+    orch_mod = _orchestrator_mod()
     writer_agent = ""
     for cand in (card.opt("completed_by"), card.opt("writer_agent"), card.opt("agent")):
         val = str(cand or "").strip()
@@ -669,9 +678,13 @@ def _extract_audit_attribution(card: Any, epic_mod: Any) -> dict[str, Any]:
         if fam:
             writer_family = fam
             break
+    if not writer_family:
+        w_tool = str(card.opt("writer_tool") or card.opt("session_tool") or "").strip()
+        if w_tool:
+            writer_family = orch_mod._tool_expected_model_family(w_tool) or ""
     if not writer_family and writer_agent:
         inferred = _normalize_model_family(writer_agent)
-        if inferred in {fam for _, fam in _MODEL_FAMILY_PREFIXES}:
+        if inferred:
             writer_family = inferred
 
     auditor_family = ""
@@ -680,9 +693,13 @@ def _extract_audit_attribution(card: Any, epic_mod: Any) -> dict[str, Any]:
         if fam:
             auditor_family = fam
             break
+    if not auditor_family:
+        a_tool = str(card.opt("auditor_tool") or "").strip()
+        if a_tool:
+            auditor_family = orch_mod._tool_expected_model_family(a_tool) or ""
     if not auditor_family and auditor_agent:
         inferred = _normalize_model_family(auditor_agent)
-        if inferred in {fam for _, fam in _MODEL_FAMILY_PREFIXES}:
+        if inferred:
             auditor_family = inferred
 
     same_agent = bool(writer_agent and auditor_agent and writer_agent.lower() == auditor_agent.lower())
@@ -705,8 +722,18 @@ def _extract_audit_attribution(card: Any, epic_mod: Any) -> dict[str, Any]:
             cross_model_distinct = True
             same_model_self_audit = False
             reason = f"{writer_family} != {auditor_family}"
+    elif require_cross_model:
+        # Fail closed when cross-model sign-off is required and model families are missing/unknown.
+        cross_model_distinct = False
+        same_model_self_audit = False
+        missing_parts: list[str] = []
+        if not writer_family:
+            missing_parts.append("writer_model_family")
+        if not auditor_family:
+            missing_parts.append("auditor_model_family")
+        reason = f"missing/unknown {' & '.join(missing_parts)}"
     else:
-        # Both agents exist and are distinct, but model families are unspecified
+        # Advisory mode (require_cross_model=False): distinct agent handles without model families
         cross_model_distinct = True
         same_model_self_audit = False
         reason = f"{writer_agent or 'writer'} != {auditor_agent or 'auditor'}"
@@ -878,11 +905,24 @@ def _is_receipt_or_status_mutated_in_pr(
     return False
 
 
+def _is_epic_private(repo_root: Path, ep: Any) -> bool:
+    if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+        return True
+    try:
+        res_ep = Path(ep.root).expanduser().resolve()
+        res_local = (Path(repo_root).expanduser().resolve() / ".eos-local").resolve()
+        if res_ep == res_local or res_ep.is_relative_to(res_local):
+            return True
+    except OSError:
+        pass
+    return False
+
+
 def _is_card_or_epic_private(repo_root: Path, ep: Any, card: Any) -> bool:
     vis = str(card.opt("visibility") or "").strip().lower()
     if vis == "private":
         return True
-    if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+    if _is_epic_private(repo_root, ep):
         return True
     if eos_privacy.card_matches_private_policy(card_meta=card.meta, repo_root=repo_root):
         return True
@@ -1250,7 +1290,7 @@ def run_pr_proof_check(
         eff_root = Path.cwd().resolve()
 
     cfg = eos_config.load_repo_config(repo_root=eff_root)
-    proof_cfg = load_pr_proof_config(cfg)
+    proof_cfg = load_pr_proof_config(cfg, repo_root=eff_root)
     protected_paths = eos_config.get_protected_paths(cfg)
 
     eff_strict_scope = proof_cfg["strict_scope"] if strict_scope is None else bool(strict_scope)
@@ -1381,12 +1421,17 @@ def run_pr_proof_check(
 
     cm_pairs: list[dict[str, Any]] = []
     epics_seen: list[str] = []
+    private_epic_names: set[str] = set()
 
     for ep, card in linked:
-        if ep.name not in epics_seen:
-            epics_seen.append(ep.name)
+        is_ep_priv = _is_epic_private(eff_root, ep)
+        is_priv = is_ep_priv or _is_card_or_epic_private(eff_root, ep, card)
+        if is_ep_priv:
+            private_epic_names.add(ep.name)
+        ep_label = "[REDACTED PRIVATE EPIC]" if is_ep_priv else ep.name
+        if ep_label not in epics_seen:
+            epics_seen.append(ep_label)
 
-        is_priv = _is_card_or_epic_private(eff_root, ep, card)
         raw_title = "[REDACTED PRIVATE CARD]" if is_priv else sanitize_public_text(card.title, repo_root=eff_root)
         clean_title = " ".join(raw_title.splitlines()).strip()
 
@@ -1412,9 +1457,12 @@ def run_pr_proof_check(
         )
         if not card_complete:
             all_cards_done = False
-            remediation.append(
-                f"Complete `{card.id}` (`status={card.status}`, open_deps={len(open_deps)}, unchecked={unchecked_acc + unchecked_rem}) before merging."
-            )
+            if is_priv:
+                remediation.append("Complete redacted private card before merging.")
+            else:
+                remediation.append(
+                    f"Complete `{card.id}` (`status={card.status}`, open_deps={len(open_deps)}, unchecked={unchecked_acc + unchecked_rem}) before merging."
+                )
 
         ev_refs = list(card.lst("evidence"))
         ev_hashes = dict(card.evidence_hashes)
@@ -1434,6 +1482,7 @@ def run_pr_proof_check(
                 ev_hashes.get(norm_ref),
                 expected_card_id=card.id,
                 expected_epic_name=ep.name,
+                repo_root=eff_root,
             )
             if rec is None:
                 continue
@@ -1471,16 +1520,27 @@ def run_pr_proof_check(
                 rec["drift_reason"] = None
 
             if is_priv:
+                rec["ref"] = "[redacted]"
+                if is_ep_priv:
+                    rec["epic_name"] = "[REDACTED PRIVATE EPIC]"
+                if rec.get("agent"):
+                    rec["agent"] = "[redacted]"
                 rec["command"] = "[redacted]"
+                rec["drifted_files"] = []
+                if rec.get("drift_reason"):
+                    rec["drift_reason"] = "[redacted]"
             card_receipts.append(rec)
 
         card_receipts_ok = bool(card_receipts) and all(r["valid"] for r in card_receipts) and not card_head_drifted
         if not card_receipts_ok:
             receipts_valid_and_fresh = False
-            ep_rel = eos_board.normalize_owned_path(ep.display(ep.root))
-            remediation.append(
-                f"Run `python3 eos/epic.py verify {card.id} --epic {ep_rel} -- <test-command>` to refresh verification receipt."
-            )
+            if is_priv:
+                remediation.append("Refresh verification receipt for redacted private card before merging.")
+            else:
+                ep_rel = eos_board.normalize_owned_path(ep.display(ep.root))
+                remediation.append(
+                    f"Run `python3 eos/epic.py verify {card.id} --epic {ep_rel} -- <test-command>` to refresh verification receipt."
+                )
 
         mutated_in_pr = _is_receipt_or_status_mutated_in_pr(
             ep,
@@ -1494,24 +1554,36 @@ def run_pr_proof_check(
         if mutated_in_pr:
             mutated_receipts += 1
 
-        cm_info = _extract_audit_attribution(card, epic_mod)
+        cm_info = _extract_audit_attribution(card, epic_mod, require_cross_model=eff_require_cm)
         if not cm_info["cross_model_distinct"]:
             all_cross_model_distinct = False
         if cm_info["same_model_self_audit"]:
             any_same_model_self_audit = True
-        cm_pairs.append({"card_id": card.id, **cm_info})
+        if is_priv:
+            safe_cm_info: dict[str, Any] = {
+                "writer_agent": "[redacted]" if cm_info.get("writer_agent") else None,
+                "writer_model_family": None,
+                "auditor_agent": "[redacted]" if cm_info.get("auditor_agent") else None,
+                "auditor_model_family": None,
+                "cross_model_distinct": cm_info["cross_model_distinct"],
+                "same_model_self_audit": cm_info["same_model_self_audit"],
+                "summary": "[redacted]",
+            }
+        else:
+            safe_cm_info = cm_info
+        cm_pairs.append({"card_id": card.id, **safe_cm_info})
 
         total_retry_loops += _count_history_retries(card, epic_mod)
 
         card_rows.append({
-            "epic": ep.name,
+            "epic": ep_label,
             "id": card.id,
             "title": clean_title,
             "stage": card.stage,
             "status": card.status,
             "is_private": is_priv,
             "owns_paths": [] if is_priv else eos_board.normalize_owned_paths(card.lst("owns_paths")),
-            "open_deps": open_deps,
+            "open_deps": [] if is_priv else open_deps,
             "unchecked_acceptance": unchecked_acc,
             "unchecked_remaining": unchecked_rem,
             "complete": card_complete,
@@ -1520,9 +1592,9 @@ def run_pr_proof_check(
             "verify_receipts": card_receipts,
             "receipts_valid": card_receipts_ok,
             "head_drifted": card_head_drifted,
-            "drifted_files": card_drifted_files,
+            "drifted_files": [] if is_priv else card_drifted_files,
             "receipt_mutated_in_pr": mutated_in_pr,
-            "cross_model": cm_info,
+            "cross_model": safe_cm_info,
         })
 
     if eff_require_cm and not all_cross_model_distinct:
@@ -1578,6 +1650,14 @@ def run_pr_proof_check(
     if any_same_model_self_audit and not eff_require_cm:
         cm_notice = "Same-Model Self-Audit: writer and auditor share the same model family or no independent auditor was recorded."
 
+    sanitized_remediation: list[str] = []
+    for rem_item in dict.fromkeys(remediation):
+        clean_rem = sanitize_public_text(rem_item, repo_root=eff_root)
+        for priv_ep in private_epic_names:
+            if priv_ep:
+                clean_rem = clean_rem.replace(priv_ep, "[REDACTED PRIVATE EPIC]")
+        sanitized_remediation.append(clean_rem)
+
     out: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "marker": PR_COMMENT_MARKER,
@@ -1611,7 +1691,7 @@ def run_pr_proof_check(
             "pairs": cm_pairs,
         },
         "efficiency": eff_dict,
-        "remediation": list(dict.fromkeys(remediation)),
+        "remediation": sanitized_remediation,
     }
     out["markdown"] = render_proof_packet_markdown(out)
     out["check_run"] = render_proof_packet_check_run(out)
@@ -1623,7 +1703,7 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
     epic_mod = _epic_mod()
     root = Path(repo_root).expanduser().resolve()
     cfg = eos_config.load_repo_config(repo_root=root)
-    proof_cfg = load_pr_proof_config(cfg)
+    proof_cfg = load_pr_proof_config(cfg, repo_root=root)
     epics = _discover_epics(root, epic_mod)
 
     card_items: list[dict[str, Any]] = []
@@ -1644,7 +1724,8 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
             c = cards[cid]
             if getattr(c, "error", None):
                 continue
-            is_priv = _is_card_or_epic_private(root, ep, c)
+            is_ep_priv = _is_epic_private(root, ep)
+            is_priv = is_ep_priv or _is_card_or_epic_private(root, ep, c)
             title = "[REDACTED PRIVATE CARD]" if is_priv else " ".join(
                 sanitize_public_text(c.title, repo_root=root).splitlines()
             ).strip()
@@ -1663,6 +1744,7 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
                     ev_hashes.get(norm_ref),
                     expected_card_id=c.id,
                     expected_epic_name=ep.name,
+                    repo_root=root,
                 )
                 if rec is not None:
                     recs.append(rec)
@@ -1671,7 +1753,11 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
             all_rec_valid = bool(recs) and all(bool(r["valid"]) for r in recs)
             hash_ok = bool(recs) and all(bool(r["hash_matches"]) for r in recs)
             owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
-            cm_info = _extract_audit_attribution(c, epic_mod)
+            cm_info = _extract_audit_attribution(
+                c,
+                epic_mod,
+                require_cross_model=bool(proof_cfg["require_cross_model"]),
+            )
 
             issues: list[str] = []
             if c.status != "done":
@@ -1701,7 +1787,7 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
                 blocked_cards += 1
 
             card_items.append({
-                "epic": ep.name,
+                "epic": "[REDACTED PRIVATE EPIC]" if is_ep_priv else ep.name,
                 "id": c.id,
                 "title": title,
                 "status": c.status,

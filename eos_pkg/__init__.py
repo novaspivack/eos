@@ -89,11 +89,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     framework_dir = resolve_framework_dir()
     epic_py = framework_dir / "epic.py"
 
+    old_sys_path = sys.path[:]
+    old_argv = sys.argv[:]
+    had_trusted_rt = "EOS_TRUSTED_RUNTIME" in os.environ
+    old_trusted_rt = os.environ.get("EOS_TRUSTED_RUNTIME")
+    had_pkg_install = "EOS_PACKAGE_INSTALL" in os.environ
+    old_pkg_install = os.environ.get("EOS_PACKAGE_INSTALL")
+
     sys.path[:] = _prepare_isolated_sys_path(framework_dir, args)
     os.environ.setdefault("EOS_TRUSTED_RUNTIME", "1")
     os.environ.setdefault("EOS_PACKAGE_INSTALL", "1")
-
-    old_argv = sys.argv[:]
     sys.argv = [str(epic_py), *args]
     try:
         runpy.run_path(str(epic_py), run_name="__main__")
@@ -107,6 +112,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     finally:
         sys.argv = old_argv
+        sys.path[:] = old_sys_path
+        if had_trusted_rt:
+            os.environ["EOS_TRUSTED_RUNTIME"] = old_trusted_rt or ""
+        else:
+            os.environ.pop("EOS_TRUSTED_RUNTIME", None)
+        if had_pkg_install:
+            os.environ["EOS_PACKAGE_INSTALL"] = old_pkg_install or ""
+        else:
+            os.environ.pop("EOS_PACKAGE_INSTALL", None)
 
 
 def main_mcp(argv: Sequence[str] | None = None) -> int:

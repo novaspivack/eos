@@ -435,7 +435,7 @@ def test_verify_receipt_records_model_metadata_and_cli_skeptic(tmp_path: Path) -
     assert "Card: S1-01" in receipt
     assert "Epic: EPIC_001_CMT" in receipt
     assert "Git HEAD:" in receipt
-    assert "Writer Model: openai" in receipt
+    assert "Writer Model: gpt-5-codex" in receipt
     assert "Writer Model Family: openai" in receipt
     assert "Writer Tool: codex" in receipt
 
@@ -451,6 +451,7 @@ def test_verify_receipt_records_model_metadata_and_cli_skeptic(tmp_path: Path) -
         "done",
         "--note",
         "Verified",
+        "--skip-cross-model",
     )
     assert rl.returncode == 0, rl.stderr
 
@@ -515,3 +516,178 @@ def test_disabled_cross_model_emits_nonblocking_self_audit_notice(tmp_path: Path
     assert res["flagged_count"] == 0
     assert len(res["cross_model_notices"]) == 1
     assert res["cross_model_notices"][0]["notice"] == "Same-Model Self-Audit"
+
+
+def test_cross_model_one_line_opt_in_and_skip_skeptic_locked_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # P0-2 & P1-2: 1-line opt-in `require_different_model_family: true` without auto_on_done/enabled
+    repo, ep_dir = _setup_repo(
+        tmp_path,
+        name="one_line_cm",
+        config_extra=(
+            "skeptic:\n"
+            "  require_different_model_family: true\n"
+        ),
+    )
+    ep = epic.load_epic(ep_dir)
+    ev = ep_dir / "evidence" / "ok.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("ok\n", encoding="utf-8")
+
+    _make_verifiable_card(ep, "S1-01", evidence=["evidence/ok.txt"])
+    epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
+
+    # 1. Enforces Writer != Auditor on release even without skeptic.auto_on_done: true
+    with pytest.raises(epic.SkepticQaError) as exc_same:
+        epic.release_card(
+            ep,
+            "S1-01",
+            status="done",
+            agent="claude-dev",
+            note="Attempt same family",
+            skeptic_by="claude-rev",
+            auditor_model_family="claude-opus-4",
+        )
+    assert any(d["code"] == "same_model_family_denied" for d in exc_same.value.defects)
+    assert epic.parse_card(ep.work / "S1-01.md").status == "todo"
+
+    # 2. Enforces on `status done` too
+    epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
+    with pytest.raises(epic.SkepticQaError) as exc_status:
+        epic.set_status(
+            ep,
+            "S1-01",
+            "done",
+            "Attempt status done without cross-model",
+            skeptic_by="claude-rev",
+            auditor_model_family="claude-opus-4",
+        )
+    assert any(d["code"] == "same_model_family_denied" for d in exc_status.value.defects)
+    assert epic.parse_card(ep.work / "S1-01.md").status == "todo"
+
+    # 3. Solo `orchestrator skeptic` runs automatically without `--solo` under 1-line opt-in
+    sk_res = _run_cli(
+        repo,
+        "orchestrator",
+        "skeptic",
+        "--repo",
+        str(repo),
+        "--json",
+    )
+    assert sk_res.returncode == 0, sk_res.stderr
+    sk_data = json.loads(sk_res.stdout)
+    assert sk_data["enabled"] is True
+
+    # 4. Master Policy locking `require_different_model_family: true` blocks `--skip-skeptic` fail-closed!
+    master = tmp_path / "cm_master_policy.yaml"
+    master.write_text(
+        "skeptic:\n"
+        "  require_different_model_family: true\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(master))
+    epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
+    with pytest.raises(epic.SkepticQaError) as exc_skip_sk:
+        epic.release_card(
+            ep,
+            "S1-01",
+            status="done",
+            agent="claude-dev",
+            note="Attempt --skip-skeptic bypass",
+            skeptic_by="claude-rev",
+            auditor_model_family="claude-opus-4",
+            skip_skeptic=True,
+        )
+    assert any("locked by Master/Parent Policy" in d["message"] for d in exc_skip_sk.value.defects)
+    assert epic.parse_card(ep.work / "S1-01.md").status == "todo"
+
+
+def test_specific_model_allowlists_preserve_raw_ids_end_to_end(tmp_path: Path) -> None:
+    repo, ep_dir = _setup_repo(
+        tmp_path,
+        name="allowlist_specific",
+        config_extra=(
+            "skeptic:\n"
+            "  require_different_model_family: true\n"
+            "  allowed_writer_models: [claude-sonnet-4-5]\n"
+            "  allowed_auditor_models: [gemini-2.5-pro]\n"
+            "  reopen_on_defect: true\n"
+        ),
+    )
+    ep = epic.load_epic(ep_dir)
+    ev = ep_dir / "evidence" / "ok.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("ok\n", encoding="utf-8")
+
+    # 1. Exact allowed specific writer + specific auditor passes end-to-end
+    _make_verifiable_card(ep, "S1-01", evidence=["evidence/ok.txt"])
+    cl = _run_cli(
+        repo,
+        "claim",
+        "S1-01",
+        "--epic",
+        str(ep_dir),
+        "--agent",
+        "dev-1",
+        "--model-family",
+        "claude-sonnet-4-5",
+    )
+    assert cl.returncode == 0, cl.stderr
+    ver = _run_cli(
+        repo,
+        "verify",
+        "S1-01",
+        "--epic",
+        str(ep_dir),
+        "--",
+        sys.executable,
+        "-c",
+        "print('ok')",
+    )
+    assert ver.returncode == 0, ver.stderr
+    receipt_txt = (ep_dir / "evidence" / "verify-S1-01.log").read_text(encoding="utf-8")
+    assert "Writer Model: claude-sonnet-4-5" in receipt_txt
+    assert "Writer Model Family: anthropic_claude" in receipt_txt
+
+    rl = _run_cli(
+        repo,
+        "release",
+        "S1-01",
+        "--epic",
+        str(ep_dir),
+        "--agent",
+        "dev-1",
+        "--status",
+        "done",
+        "--note",
+        "Verified",
+        "--skeptic-by",
+        "aud-1",
+        "--auditor-model-family",
+        "gemini-2.5-pro",
+    )
+    assert rl.returncode == 0, rl.stderr
+    c1 = epic.parse_card(ep.work / "S1-01.md")
+    assert c1.status == "done"
+    assert c1.opt("writer_model") == "claude-sonnet-4-5"
+    assert c1.opt("writer_model_family") == "anthropic_claude"
+    assert c1.opt("auditor_model_family") == "google_gemini"
+    assert c1.opt("reviewer_model") == "gemini-2.5-pro"
+
+    # 2. Disallowed specific model within the SAME family is still rejected!
+    _make_verifiable_card(ep, "S1-02", evidence=["evidence/ok.txt"])
+    epic.claim_card(ep, "S1-02", agent="dev-2", model_family="claude-opus-4")
+    with pytest.raises(epic.SkepticQaError) as exc_dis:
+        epic.release_card(
+            ep,
+            "S1-02",
+            status="done",
+            agent="dev-2",
+            note="Wrong specific models",
+            skeptic_by="aud-2",
+            auditor_model_family="gemini-2.0-flash",
+        )
+    dis_codes = {d["code"] for d in exc_dis.value.defects}
+    assert "disallowed_writer_model" in dis_codes
+    assert "disallowed_auditor_model" in dis_codes

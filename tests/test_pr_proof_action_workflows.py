@@ -88,6 +88,8 @@ def test_all_pr_proof_workflows_and_action_yaml_security_invariants() -> None:
     assert "git rev-parse --is-shallow-repository" in action_raw
     assert "GITHUB_STEP_SUMMARY" in action_raw
     assert "eos-proof-packet" in action_raw
+    assert "eos.epic" not in action_raw
+    assert '"check-pr"' in action_raw
 
     # 2. Reusable workflow checks
     reusable_doc = yaml.safe_load((ROOT / ".github" / "workflows" / "eos-pr-proof-reusable.yml").read_text(encoding="utf-8"))
@@ -248,3 +250,39 @@ def test_action_embedded_runner_passes_on_verified_pr_and_blocks_shallow_clone(t
     assert proc_sh.returncode == 1
     assert "verdict=error_shallow_clone" in gh_out_sh.read_text(encoding="utf-8")
     assert "fetch-depth: 0" in proc_sh.stderr
+
+
+def test_fork_commenter_rejects_spoofed_pr_number_and_mismatched_sha() -> None:
+    import pytest
+
+    fork_doc = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof-fork-comment.yml").read_text(encoding="utf-8"))
+    script_src = _extract_embedded_python(fork_doc["jobs"]["comment-fork-pr"]["steps"][1]["run"])
+
+    fn_match = re.search(
+        r"def resolve_verified_pr_number\(.*?\n\s*return cand_pr\n",
+        script_src,
+        re.DOTALL,
+    )
+    assert fn_match
+    ns: dict[str, object] = {}
+    exec(compile(fn_match.group(0), "fork_pr_verify.py", "exec"), ns)  # noqa: S102
+    resolve_pr = ns["resolve_verified_pr_number"]
+
+    head_sha = "abc1234567890"
+    wf_prs = [{"number": 42, "head": {"sha": head_sha}}]
+
+    # 1. Spoofed pr_number (#999) when workflow_run.pull_requests specifies #42 -> fail closed!
+    with pytest.raises(ValueError, match="does not match workflow_run.pull_requests"):
+        resolve_pr(999, head_sha, wf_prs, lambda n: {"number": n, "state": "open", "head": {"sha": head_sha}})
+
+    # 2. Fork PR where workflow_run.pull_requests is empty, but live API PR head.sha mismatches -> fail closed!
+    with pytest.raises(ValueError, match="does not match workflow_run.head_sha"):
+        resolve_pr(42, head_sha, [], lambda n: {"number": n, "state": "open", "head": {"sha": "deadbeef"}})
+
+    # 3. Closed PR -> fail closed!
+    with pytest.raises(ValueError, match="expected 'open'"):
+        resolve_pr(42, head_sha, [], lambda n: {"number": n, "state": "closed", "head": {"sha": head_sha}})
+
+    # 4. Valid open PR matching head_sha -> accepted!
+    assert resolve_pr(42, head_sha, wf_prs, lambda n: {"number": n, "state": "open", "head": {"sha": head_sha}}) == 42
+    assert resolve_pr(None, head_sha, wf_prs, lambda n: {"number": n, "state": "open", "head": {"sha": head_sha}}) == 42

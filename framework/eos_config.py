@@ -412,6 +412,10 @@ def _is_trusted_runtime() -> bool:
     return os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
 
 
+def _is_package_install() -> bool:
+    return os.environ.get("EOS_PACKAGE_INSTALL", "").strip() == "1"
+
+
 def enabled_modules(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> list[str]:
     """Module names listed under ``modules:`` in the repo config (a list, or a mapping of name -> true)."""
     if config is not None:
@@ -435,13 +439,18 @@ def enabled_modules(*, repo_root: Path | None = None, config: dict[str, Any] | N
 def module_dir(name: str, *, repo_root: Path | None = None) -> Path | None:
     """Folder of an installed optional module.
 
-    Under ``EOS_TRUSTED_RUNTIME=1`` (Global Trusted CLI), strictly restricts lookup
-    to ``<trusted_dir>/modules/<name>`` (read-only ``0444``) and never falls back to
-    a target repository's ``eos/modules/``.
+    Under ``EOS_TRUSTED_RUNTIME=1`` (Global Trusted CLI or PyPI package install),
+    strictly restricts lookup to ``<trusted_dir>/modules/<name>`` (read-only ``0444``)
+    or wheel-bundled ``eos_pkg/_modules/<name>`` when ``EOS_PACKAGE_INSTALL=1`` and
+    never falls back to a target repository's ``eos/modules/``.
     """
     here = Path(__file__).resolve().parent
     candidates: list[Path] = []
     if _is_trusted_runtime():
+        if _is_package_install() and here.name == "_framework":
+            wheel_mods = here.parent / "_modules"
+            if wheel_mods.is_dir() and not wheel_mods.is_symlink():
+                candidates.append(wheel_mods)
         candidates.append(here / "modules")
     else:
         if repo_root is not None:
@@ -450,6 +459,10 @@ def module_dir(name: str, *, repo_root: Path | None = None) -> Path | None:
             candidates.append(resolved_rr / "modules")
         candidates.append(here / "modules")
         candidates.append(here.parent / "modules")
+        if here.name == "_framework":
+            wheel_mods = here.parent / "_modules"
+            if wheel_mods.is_dir() and not wheel_mods.is_symlink():
+                candidates.append(wheel_mods)
     seen: set[Path] = set()
     for base in candidates:
         try:
@@ -470,11 +483,21 @@ def _verify_module_manifest_sha256(folder: Path, name: str) -> None:
     here = Path(__file__).resolve().parent.resolve()
     resolved_folder = folder.resolve()
     trusted_rt = _is_trusted_runtime()
+    pkg_install = _is_package_install()
 
     manifest_path: Path | None = None
     require_listed = False
     if trusted_rt:
-        if not resolved_folder.is_relative_to(here):
+        wheel_mods_raw = here.parent / "_modules"
+        in_here = resolved_folder.is_relative_to(here)
+        in_wheel_modules = (
+            pkg_install
+            and here.name == "_framework"
+            and wheel_mods_raw.is_dir()
+            and not wheel_mods_raw.is_symlink()
+            and resolved_folder.is_relative_to(wheel_mods_raw.resolve())
+        )
+        if not in_here and not in_wheel_modules:
             raise EosConfigError(
                 f"Refusing to load module {name!r} from untrusted path {resolved_folder} under EOS_TRUSTED_RUNTIME=1"
             )
@@ -482,6 +505,16 @@ def _verify_module_manifest_sha256(folder: Path, name: str) -> None:
         if not manifest_path.is_file():
             manifest_path = here / "EOS_MANIFEST.json"
         if not manifest_path.is_file():
+            if in_wheel_modules:
+                wheel_mods_res = wheel_mods_raw.resolve()
+                for py_file in sorted(resolved_folder.rglob("*.py")):
+                    if "__pycache__" in py_file.parts:
+                        continue
+                    if py_file.is_symlink() or not py_file.resolve().is_relative_to(wheel_mods_res):
+                        raise EosConfigError(
+                            f"Refusing to load symlinked or escaping wheel module file {py_file}"
+                        )
+                return
             raise EosConfigError(
                 f"Missing OFFICIAL_MANIFEST.json / EOS_MANIFEST.json in trusted runtime {here}; refusing to load module {name!r}"
             )

@@ -535,7 +535,7 @@ _EOS_DIFF_PROOF_VALIDATE_RE = re.compile(
     re.IGNORECASE,
 )
 _EVENT_EXPR_RE = re.compile(r"\$\{\{[^}]*\bgithub\.event\.[^}]*\}\}")
-_HEAD_REF_RE = re.compile(r"github\.event\.pull_request\.head\b")
+_HEAD_REF_RE = re.compile(r"(?:github\.event\.pull_request\.head\b|github\.head_ref\b)")
 
 _EPHEMERAL_TOOL_PATH_MARKERS: tuple[str, ...] = (
     "/tmp/",

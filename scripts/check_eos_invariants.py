@@ -1826,6 +1826,111 @@ def check_mcp_resource_privacy_ratchet(
             )
 
 
+def check_v140_core_proof_trust_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce v1.4.0+ ratchets: no `-m eos.epic`, single-source model normalization in eos_proof.py, full core trust check."""
+    # (a) Shipped GitHub Action / workflows must NEVER invoke `-m eos.epic`
+    bad_mod_re = re.compile(r"""(?:-m\s+eos\.epic\b|['"]-m['"]\s*,\s*['"]eos\.epic['"])""")
+    for wf_path in _iter_shipped_workflow_files(repo_root):
+        rel = _rel(wf_path, repo_root) if wf_path.is_relative_to(repo_root) else str(wf_path)
+        raw_text = wf_path.read_text(encoding="utf-8", errors="replace")
+        if bad_mod_re.search(raw_text):
+            errors.append(
+                f"Action entrypoint ratchet violation: {rel} invokes nonexistent `-m eos.epic` (use `-m eos_pkg` or `eos`)"
+            )
+
+    # (b) framework/eos_proof.py must delegate _normalize_model_family() to eos_orchestrator.normalize_model_family
+    proof_path = repo_root / "framework" / "eos_proof.py"
+    if proof_path.is_file():
+        proof_tree = _parsed_ast(proof_path, ast_cache)
+        norm_fn: ast.FunctionDef | None = None
+        for node in proof_tree.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for tgt in targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "_MODEL_FAMILY_PREFIXES":
+                        errors.append(
+                            "Single-source model family ratchet violation: framework/eos_proof.py defines duplicate _MODEL_FAMILY_PREFIXES"
+                        )
+            elif isinstance(node, ast.FunctionDef) and node.name == "_normalize_model_family":
+                norm_fn = node
+        if norm_fn is None:
+            errors.append("Single-source model family ratchet violation: missing _normalize_model_family() in framework/eos_proof.py")
+        else:
+            calls_orch_norm = any(
+                isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "normalize_model_family"
+                for sub in ast.walk(norm_fn)
+            )
+            if not calls_orch_norm:
+                errors.append(
+                    "Single-source model family ratchet violation: framework/eos_proof.py::_normalize_model_family() "
+                    "does not delegate to eos_orchestrator.normalize_model_family()"
+                )
+
+    # (c) framework/eos_trust.py must check all v1.4.0+ core security/runtime modules
+    trust_path = repo_root / "framework" / "eos_trust.py"
+    if trust_path.is_file():
+        trust_tree = _parsed_ast(trust_path, ast_cache)
+        core_req_set: set[str] | None = None
+        verify_fn: ast.FunctionDef | None = None
+        for node in trust_tree.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for tgt in targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "CORE_REQUIRED_EOS_FILES" and node.value is not None:
+                        try:
+                            val = ast.literal_eval(node.value)
+                            if isinstance(val, (tuple, list)):
+                                core_req_set = {str(x) for x in val}
+                        except Exception:
+                            pass
+            elif isinstance(node, ast.FunctionDef) and node.name == "_verify_eos_manifest_and_files":
+                verify_fn = node
+        expected_core = {
+            "epic.py",
+            "eos_security.py",
+            "eos_trust.py",
+            "eos_board.py",
+            "eos_config.py",
+            "eos_device.py",
+            "eos_sandbox.py",
+            "eos_privacy.py",
+            "eos_diff.py",
+            "eos_backlog.py",
+            "eos_proof.py",
+            "eos_clients.py",
+            "eos_init.py",
+            "eos_replay.py",
+            "_atomic.py",
+        }
+        if core_req_set is None:
+            errors.append("Core trust ratchet violation: missing CORE_REQUIRED_EOS_FILES in framework/eos_trust.py")
+        else:
+            missing_core = sorted(expected_core - core_req_set)
+            if missing_core:
+                errors.append(
+                    f"Core trust ratchet violation: framework/eos_trust.py::CORE_REQUIRED_EOS_FILES omits {missing_core}"
+                )
+        if verify_fn is not None:
+            uses_core_req = any(
+                isinstance(sub, ast.Name) and sub.id == "CORE_REQUIRED_EOS_FILES"
+                for sub in ast.walk(verify_fn)
+            )
+            checks_py_suffix = any(
+                isinstance(sub, ast.Constant) and sub.value == ".py"
+                for sub in ast.walk(verify_fn)
+            )
+            if not uses_core_req or not checks_py_suffix:
+                errors.append(
+                    "Core trust ratchet violation: framework/eos_trust.py::verify_repo_security() "
+                    "must check CORE_REQUIRED_EOS_FILES and all '.py' entries in ref_hashes"
+                )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -1846,6 +1951,7 @@ def main() -> int:
     check_shipped_workflow_security_ratchet(errors)
     check_replay_asset_security_ratchet(errors, ast_cache=ast_cache)
     check_mcp_resource_privacy_ratchet(errors, ast_cache=ast_cache)
+    check_v140_core_proof_trust_ratchets(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

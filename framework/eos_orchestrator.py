@@ -1473,14 +1473,16 @@ def _audit_single_done_card(
     cm_upstream_locked = "skeptic.require_different_model_family" in upstream_locked_set
 
     raw_writer_model = str(
-        card.opt("writer_model_family")
-        or card.opt("writer_model")
+        card.opt("writer_model")
         or card.opt("model_family")
+        or card.opt("writer_model_family")
         or ""
     ).strip()
     writer_tool = str(card.opt("writer_tool") or card.opt("session_tool") or "").strip()
     if raw_writer_model:
         writer_family = normalize_model_family(raw_writer_model)
+        if writer_family == "unknown" and card.opt("writer_model_family"):
+            writer_family = normalize_model_family(card.opt("writer_model_family"))
     elif writer_tool:
         inferred_w = _tool_expected_model_family(writer_tool)
         writer_family = inferred_w or "unknown"
@@ -1491,13 +1493,16 @@ def _audit_single_done_card(
 
     raw_auditor_model = str(
         auditor_model_family
-        or card.opt("auditor_model_family")
+        or card.opt("auditor_model")
         or card.opt("reviewer_model")
+        or card.opt("auditor_model_family")
         or ""
     ).strip()
     eff_auditor_tool = str(auditor_tool or card.opt("auditor_tool") or "").strip()
     if raw_auditor_model:
         auditor_family = normalize_model_family(raw_auditor_model)
+        if auditor_family == "unknown" and card.opt("auditor_model_family"):
+            auditor_family = normalize_model_family(card.opt("auditor_model_family"))
     elif eff_auditor_tool:
         inferred_a = _tool_expected_model_family(eff_auditor_tool)
         auditor_family = inferred_a or "unknown"
@@ -1794,6 +1799,7 @@ def skeptic_audit(
         or allow_solo
         or sk_cfg.get("enabled", False)
         or sk_cfg.get("auto_on_done", False)
+        or sk_cfg.get("require_different_model_family", False)
     )
     if not skeptic_enabled:
         return {
