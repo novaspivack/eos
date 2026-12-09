@@ -33,7 +33,7 @@ import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Mapping
 
 import yaml
 
@@ -897,6 +897,39 @@ def _enrich_snapshot_execution_metadata(
     return snapshot
 
 
+_BUILTIN_AUTOPILOT_RUNNERS = frozenset(
+    {"dry-run", "mock", "claude-code", "codex", "antigravity", "opencode"}
+)
+
+
+def _sanitize_module_snapshots_for_privacy(
+    snapshot: dict[str, Any],
+    *,
+    exclude_private: bool,
+) -> dict[str, Any]:
+    """Strip local spend, ledger, and custom runner names from ``modules['autopilot']`` when excluding private data."""
+    if not exclude_private or not isinstance(snapshot, dict):
+        return snapshot
+    modules = snapshot.get("modules")
+    if not isinstance(modules, dict):
+        return snapshot
+    raw_ap = modules.get("autopilot")
+    if isinstance(raw_ap, dict):
+        clean_ap = dict(raw_ap)
+        clean_ap.pop("budget", None)
+        clean_ap.pop("results_ledger", None)
+        clean_ap.pop("ledger", None)
+        if isinstance(clean_ap.get("runners"), list):
+            clean_ap["runners"] = [
+                r
+                for r in clean_ap["runners"]
+                if isinstance(r, str) and r in _BUILTIN_AUTOPILOT_RUNNERS
+            ]
+        clean_ap["exclude_private"] = True
+        modules["autopilot"] = clean_ap
+    return snapshot
+
+
 def site_snapshot(
     repo_root: Path | str,
     *,
@@ -916,6 +949,7 @@ def site_snapshot(
         epic_mod=epic_mod,
         lite=lite,
     )
+    snapshot = _sanitize_module_snapshots_for_privacy(snapshot, exclude_private=exclude_private)
     snapshot = _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
     return _enrich_snapshot_execution_metadata(
         snapshot,
@@ -1407,6 +1441,7 @@ def export_public_progress(
         epic_mod=epic_mod,
         lite=True,
     )
+    snapshot = _sanitize_module_snapshots_for_privacy(snapshot, exclude_private=True)
 
     raw_streams = snapshot.get("streams") if isinstance(snapshot.get("streams"), list) else []
     repo_vis = "private" if bool((snapshot.get("meta") or {}).get("private")) else "public"
@@ -1810,9 +1845,219 @@ def _sanitize_kill_switch_payload(raw_ks: dict[str, Any] | None) -> dict[str, An
     }
 
 
+def _collect_autopilot_private_scope(
+    repo_root: Path,
+    epic_mod: Any | None = None,
+) -> tuple[set[str], list[str], set[str], set[str]]:
+    """Return ``(private_epic_names, private_rel_prefixes, private_card_uids, private_only_card_ids)``."""
+    resolved_root = repo_root.expanduser().resolve()
+    priv_epics: set[str] = set(eos_control._find_configured_private_epic_names(resolved_root))
+    priv_rels: list[str] = []
+    seen_rels: set[str] = set()
+
+    def _add_rel(raw: str) -> None:
+        norm = eos_board.normalize_owned_path(raw)
+        if norm and norm not in seen_rels:
+            seen_rels.add(norm)
+            priv_rels.append(norm)
+
+    for st in eos_privacy._load_all_configured_streams(resolved_root):
+        if not bool(st.get("private", False)):
+            continue
+        for rp in eos_privacy._stream_paths(st, resolved_root):
+            _add_rel(str(rp))
+            cand = (resolved_root / str(rp)).resolve()
+            if (cand / "_eos").is_dir() or str(st.get("kind") or "") == "epic_stream" or cand.name.upper().startswith("EPIC_"):
+                if cand.name:
+                    priv_epics.add(cand.name)
+    for s in eos_privacy.list_private_streams(resolved_root):
+        for sp in s.get("paths") or []:
+            _add_rel(str(sp))
+        if s.get("epic_dir"):
+            _add_rel(str(s["epic_dir"]))
+            cand_ep = (resolved_root / str(s["epic_dir"])).resolve()
+            if cand_ep.name:
+                priv_epics.add(cand_ep.name)
+    try:
+        policy = eos_privacy.load_privacy_policy(resolved_root)
+        priv_root = str(policy.get("private_storage_root") or eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT)
+    except Exception:  # noqa: BLE001
+        priv_root = eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT
+    for extra in (priv_root, ".eos-local/streams", "internal/founder-private"):
+        _add_rel(extra)
+
+    eff_epic_mod = epic_mod
+    if eff_epic_mod is None:
+        try:
+            import epic as _epic_mod
+            eff_epic_mod = _epic_mod
+        except ImportError:
+            eff_epic_mod = None
+
+    private_card_uids: set[str] = set()
+    priv_cids: set[str] = set()
+    pub_cids: set[str] = set()
+    if eff_epic_mod is not None:
+        epics: list[Any] = []
+        seen_roots: set[Path] = set()
+        if (resolved_root / "_eos" / "work").is_dir():
+            try:
+                root_ep = eff_epic_mod.load_epic(resolved_root)
+                epics.append(root_ep)
+                seen_roots.add(root_ep.root.resolve())
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            for ep in eff_epic_mod._iter_repo_epics_for_board(resolved_root):
+                res_ep = ep.root.resolve()
+                if res_ep not in seen_roots:
+                    seen_roots.add(res_ep)
+                    epics.append(ep)
+        except Exception:  # noqa: BLE001
+            pass
+        for rel_p in list(priv_rels):
+            base_dir = (resolved_root / rel_p).resolve()
+            if not base_dir.is_dir():
+                continue
+            cands = [base_dir] if (base_dir / "_eos" / "work").is_dir() else []
+            if not cands:
+                try:
+                    cands = [p.parent.parent for p in base_dir.rglob("_eos/work") if p.is_dir()]
+                except OSError:
+                    cands = []
+            for cand_dir in cands:
+                try:
+                    res_c = cand_dir.resolve()
+                    if res_c not in seen_roots and res_c.is_relative_to(resolved_root):
+                        epics.append(eff_epic_mod.load_epic(res_c))
+                        seen_roots.add(res_c)
+                except Exception:  # noqa: BLE001
+                    continue
+        for ep in epics:
+            ep_is_priv = eos_privacy.is_epic_in_private_stream(resolved_root, ep.root) or (
+                ep.name in priv_epics
+            )
+            if ep_is_priv:
+                priv_epics.add(ep.name)
+                ep_id_attr = str(getattr(ep, "epic_id", "") or getattr(ep, "id", "") or "").strip()
+                if ep_id_attr:
+                    priv_epics.add(ep_id_attr)
+                try:
+                    _add_rel(ep.root.resolve().relative_to(resolved_root).as_posix())
+                except ValueError:
+                    pass
+            try:
+                cards, _ = eff_epic_mod.load_cards(ep)
+            except Exception:  # noqa: BLE001
+                continue
+            for cid, card in cards.items():
+                uid = f"{ep.name}/{cid}"
+                is_priv = ep_is_priv or eos_privacy.card_matches_private_policy(
+                    card_meta=getattr(card, "meta", None),
+                    repo_root=resolved_root,
+                )
+                if is_priv:
+                    private_card_uids.add(uid)
+                    priv_cids.add(cid)
+                else:
+                    pub_cids.add(cid)
+    return priv_epics, priv_rels, private_card_uids, (priv_cids - pub_cids)
+
+
+def _is_autopilot_ref_private(
+    value: Any,
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+) -> bool:
+    s = str(value or "").strip()
+    if not s:
+        return False
+    norm = eos_board.normalize_owned_path(s)
+    parts = [p for p in norm.split("/") if p]
+    if ".eos-local" in parts:
+        return True
+    if any(
+        norm == p or norm.startswith(p.rstrip("/") + "/") or p.rstrip("/") in norm
+        for p in private_rel_prefixes
+        if p
+    ):
+        return True
+    if private_epic_names:
+        priv_low = {n.lower() for n in private_epic_names if n}
+        if s.lower() in priv_low or Path(norm).name.lower() in priv_low:
+            return True
+        if any(seg.lower() in priv_low for seg in parts):
+            return True
+        for name in private_epic_names:
+            if name and re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", s):
+                return True
+    return False
+
+
+def _is_autopilot_record_private(
+    rec: Mapping[str, Any],
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+    private_card_uids: set[str],
+    private_only_card_ids: set[str],
+) -> bool:
+    if bool(rec.get("is_private")) or str(rec.get("visibility") or "").strip().lower() == "private":
+        return True
+    ep_val = str(rec.get("epic_id") or rec.get("epic") or "").strip()
+    if ep_val and _is_autopilot_ref_private(ep_val, private_epic_names, private_rel_prefixes):
+        return True
+    for uid_field in ("card_uid", "source_card_uid"):
+        uid_val = str(rec.get(uid_field) or "").strip()
+        if not uid_val:
+            continue
+        if uid_val in private_card_uids:
+            return True
+        if "/" in uid_val:
+            u_ep, _ = uid_val.split("/", 1)
+            if _is_autopilot_ref_private(u_ep, private_epic_names, private_rel_prefixes):
+                return True
+        elif uid_val in private_only_card_ids:
+            return True
+        if _is_autopilot_ref_private(uid_val, private_epic_names, private_rel_prefixes):
+            return True
+    cid_val = str(rec.get("card_id") or "").strip()
+    if cid_val:
+        if ep_val:
+            if f"{ep_val}/{cid_val}" in private_card_uids:
+                return True
+        elif cid_val in private_only_card_ids:
+            return True
+    for tp in rec.get("target_paths") or ():
+        if _is_autopilot_ref_private(tp, private_epic_names, private_rel_prefixes):
+            return True
+    return False
+
+
+def _scrub_autopilot_private_text(
+    text: Any,
+    repo_root: Path,
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+) -> str:
+    s = str(text or "")
+    if not s:
+        return ""
+    s = re.sub(r"\.eos-local(?:/[^\s`'\"\)\],>]+)?", "[redacted]", s)
+    for prefix in sorted({p for p in private_rel_prefixes if p}, key=len, reverse=True):
+        s = s.replace(prefix, "[redacted]")
+    for ep_name in sorted({n for n in private_epic_names if n}, key=len, reverse=True):
+        s = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(ep_name)}(?![A-Za-z0-9_])", "[redacted]", s)
+    return eos_proof.sanitize_public_text(s, repo_root=repo_root)
+
+
 def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
     repo_root = ctx.repo_root
     excl_priv = bool(ctx.exclude_private)
+    priv_epics, priv_rels, priv_card_uids, priv_only_cids = (
+        _collect_autopilot_private_scope(repo_root, ctx.epic_mod)
+        if excl_priv
+        else (set(), [], set(), set())
+    )
 
     # 1. Kill-switch state
     try:
@@ -1908,6 +2153,84 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
     if eos_sk_mod is not None:
         try:
             skills = eos_sk_mod.get_skills_status(repo_root, exclude_private=excl_priv, limit=20)
+            if excl_priv:
+                try:
+                    all_obs = eos_sk_mod.list_observations(
+                        repo_root, exclude_private=True, include_fenced=True, limit=0
+                    )
+                except Exception:  # noqa: BLE001
+                    all_obs = list(skills.get("observations") or [])
+                filtered_obs = [
+                    o
+                    for o in all_obs
+                    if isinstance(o, dict)
+                    and not _is_autopilot_record_private(
+                        o, priv_epics, priv_rels, priv_card_uids, priv_only_cids
+                    )
+                ]
+                excluded_obs_ids = {
+                    str(o.get("observation_id") or "").strip()
+                    for o in all_obs
+                    if isinstance(o, dict)
+                    and _is_autopilot_record_private(
+                        o, priv_epics, priv_rels, priv_card_uids, priv_only_cids
+                    )
+                    and str(o.get("observation_id") or "").strip()
+                }
+                skills["observations"] = filtered_obs[:20]
+                skills["observations_count"] = len(filtered_obs)
+                skills["quarantined_count"] = sum(
+                    1 for o in filtered_obs if str(o.get("status") or "").lower() == "quarantined"
+                )
+
+                try:
+                    all_sk = eos_sk_mod.list_admitted_skills(
+                        repo_root, include_revoked=False, exclude_private=True, include_fenced=True, limit=0
+                    )
+                except Exception:  # noqa: BLE001
+                    all_sk = list(skills.get("admitted_skills") or [])
+                filtered_sk = [
+                    s
+                    for s in all_sk
+                    if isinstance(s, dict)
+                    and not _is_autopilot_record_private(
+                        s, priv_epics, priv_rels, priv_card_uids, priv_only_cids
+                    )
+                ]
+                excluded_skill_ids = {
+                    str(s.get("skill_id") or "").strip()
+                    for s in all_sk
+                    if isinstance(s, dict)
+                    and _is_autopilot_record_private(
+                        s, priv_epics, priv_rels, priv_card_uids, priv_only_cids
+                    )
+                    and str(s.get("skill_id") or "").strip()
+                }
+                for s in all_sk:
+                    if isinstance(s, dict):
+                        sid_v = str(s.get("skill_id") or "").strip()
+                        oid_v = str(s.get("observation_id") or "").strip()
+                        if sid_v in excluded_skill_ids and oid_v:
+                            excluded_obs_ids.add(oid_v)
+                skills["admitted_skills"] = filtered_sk[:20]
+                if excluded_skill_ids or excluded_obs_ids:
+                    skills["admitted_count"] = len(filtered_sk)
+                    clean_vids = [
+                        vid for vid in (skills.get("verified_ids") or []) if vid not in excluded_skill_ids
+                    ]
+                    skills["verified_ids"] = clean_vids
+                    skills["verified_count"] = len(clean_vids)
+                    tamp_list = skills.get("tampered")
+                    if isinstance(tamp_list, list):
+                        for t_item in tamp_list:
+                            if not isinstance(t_item, dict):
+                                continue
+                            if (
+                                str(t_item.get("skill_id") or "") in excluded_skill_ids
+                                or str(t_item.get("observation_id") or "") in excluded_obs_ids
+                            ):
+                                t_item["skill_id"] = "[redacted_private]"
+                                t_item["observation_id"] = "[redacted_private]"
         except Exception as exc:  # noqa: BLE001
             skills["errors"] = [str(exc)[:240]]
 
@@ -1925,10 +2248,37 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
     profiles: list[dict[str, Any]] = []
     if eos_kern_mod is not None:
         try:
-            ledger = eos_kern_mod.ResultsLedger(repo_root).summarize(
+            ledger_obj = eos_kern_mod.ResultsLedger(repo_root)
+            ledger = ledger_obj.summarize(
                 exclude_private=excl_priv,
                 limit=15,
             )
+            if excl_priv:
+                all_ledger = ledger_obj.list_entries(limit=0, exclude_private=True)
+                visible_ledger = []
+                for raw_e in all_ledger:
+                    if not isinstance(raw_e, dict):
+                        continue
+                    if _is_autopilot_record_private(
+                        raw_e, priv_epics, priv_rels, priv_card_uids, priv_only_cids
+                    ):
+                        continue
+                    e_out = dict(raw_e)
+                    for txt_k in ("summary", "reason"):
+                        if isinstance(e_out.get(txt_k), str) and e_out[txt_k]:
+                            e_out[txt_k] = _scrub_autopilot_private_text(
+                                e_out[txt_k], repo_root, priv_epics, priv_rels
+                            )
+                    visible_ledger.append(e_out)
+                wins = sum(1 for e in visible_ledger if e.get("outcome") == "win")
+                losses = sum(1 for e in visible_ledger if e.get("outcome") == "loss")
+                total = wins + losses
+                ledger["total_wins"] = wins
+                ledger["total_losses"] = losses
+                ledger["total_outcomes"] = total
+                ledger["win_rate"] = round(wins / total, 4) if total > 0 else 0.0
+                ledger["retained_count"] = len(visible_ledger)
+                ledger["recent"] = visible_ledger[:15]
         except Exception as exc:  # noqa: BLE001
             ledger["error"] = str(exc)[:240]
 

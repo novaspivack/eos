@@ -20393,7 +20393,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const oid = String(obs.observation_id || obs.skill_id || "obs");
         return `<div class="ap-list-row">
           <div class="ap-list-row-head">
-            <span>${escHtml(String(obs.title || obs.summary || oid))}</span>
+            <span>${escHtml(String(obs.name || obs.title || obs.summary || oid))}</span>
             <span class="pill pill-held">${escHtml(t("autopilot.skill_quarantined_badge"))}</span>
           </div>
         </div>`;

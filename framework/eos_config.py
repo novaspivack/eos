@@ -2221,20 +2221,35 @@ def load_autopilot_config(
             )
         )
 
-    allow_caps = _normalize_str_list(
-        ap.get("allow") or ap.get("allow_capabilities") or ap.get("allowed_capabilities"),
-        lowercase=True,
-    )
+    _ALLOW_KEYS = ("allow", "allow_capabilities", "allowed_capabilities")
+    ap_has_allow = False
+    allow_caps: list[str] = []
+    for _k in _ALLOW_KEYS:
+        if _k in ap and ap[_k] is not None:
+            cur_ap_allow = _normalize_str_list(ap[_k], lowercase=True)
+            if not ap_has_allow:
+                allow_caps = cur_ap_allow
+                ap_has_allow = True
+            else:
+                allow_caps = [c for c in allow_caps if c in cur_ap_allow]
+
+    mp_has_allow = False
     mp_allow_list: list[str] = []
     for mp_src in (mp_ap, mp):
-        cur_mp_allow = _normalize_str_list(
-            mp_src.get("allow") or mp_src.get("allow_capabilities") or mp_src.get("allowed_capabilities"),
-            lowercase=True,
-        )
-        if cur_mp_allow:
-            mp_allow_list = cur_mp_allow if not mp_allow_list else [c for c in mp_allow_list if c in cur_mp_allow]
-    if mp_allow_list:
-        allow_caps = [c for c in allow_caps if c in mp_allow_list] if allow_caps else mp_allow_list
+        for _k in _ALLOW_KEYS:
+            if _k in mp_src and mp_src[_k] is not None:
+                cur_mp_allow = _normalize_str_list(mp_src[_k], lowercase=True)
+                if not mp_has_allow:
+                    mp_allow_list = cur_mp_allow
+                    mp_has_allow = True
+                else:
+                    mp_allow_list = [c for c in mp_allow_list if c in cur_mp_allow]
+
+    if mp_has_allow:
+        if ap_has_allow:
+            allow_caps = [c for c in allow_caps if c in mp_allow_list]
+        else:
+            allow_caps = list(mp_allow_list)
     if deny_caps:
         allow_caps = [c for c in allow_caps if c not in deny_caps]
 

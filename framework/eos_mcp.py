@@ -31,7 +31,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 try:
     import eos_board
@@ -1136,6 +1136,8 @@ def _collect_private_epic_scope(repo_root: Path) -> tuple[set[str], list[str], l
                     _add_ep_dir(nep)
             elif (cand / "_eos").is_dir() or str(st.get("kind") or "") == "epic_stream":
                 _add_ep_dir(cand)
+            elif cand.name and cand.name.upper().startswith("EPIC_"):
+                names.add(cand.name)
 
     for s in eos_privacy.list_private_streams(resolved_root):
         for sp in s.get("paths") or []:
@@ -1160,8 +1162,97 @@ def _collect_private_epic_scope(repo_root: Path) -> tuple[set[str], list[str], l
     for ep in _discover_repo_epics(resolved_root):
         if eos_privacy.is_epic_in_private_stream(resolved_root, ep.root):
             _add_ep_dir(ep.root)
+            ep_id_attr = str(getattr(ep, "epic_id", "") or getattr(ep, "id", "") or "").strip()
+            if ep_id_attr:
+                names.add(ep_id_attr)
 
     return names, rels, ep_dirs
+
+
+def _collect_private_card_scope(
+    repo_root: Path,
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+    private_epic_dirs: list[Path],
+) -> tuple[set[str], set[str]]:
+    """Return ``(private_card_uids, private_only_card_ids)`` across repo and private-stream epics."""
+    epics = _discover_repo_epics(repo_root)
+    seen_roots = {ep.root.resolve() for ep in epics}
+    for pdir in private_epic_dirs:
+        try:
+            res_p = pdir.resolve()
+            if res_p not in seen_roots and (res_p / "_eos" / "work").is_dir():
+                epics.append(epic_mod.load_epic(res_p))
+                seen_roots.add(res_p)
+        except Exception:  # noqa: BLE001
+            continue
+
+    private_card_uids: set[str] = set()
+    priv_cids: set[str] = set()
+    pub_cids: set[str] = set()
+    for ep in epics:
+        ep_rel = ep.display(ep.root)
+        ep_is_priv = (
+            eos_privacy.is_epic_in_private_stream(repo_root, ep.root)
+            or _is_private_path_or_epic_ref(ep.name, private_epic_names, private_rel_prefixes)
+            or _is_private_path_or_epic_ref(ep_rel, private_epic_names, private_rel_prefixes)
+        )
+        try:
+            cards, _ = epic_mod.load_cards(ep)
+        except Exception:  # noqa: BLE001
+            continue
+        for cid, card in cards.items():
+            uid = f"{ep.name}/{cid}"
+            is_priv = ep_is_priv or eos_privacy.card_matches_private_policy(
+                card_meta=getattr(card, "meta", None),
+                repo_root=repo_root,
+            )
+            if is_priv:
+                private_card_uids.add(uid)
+                priv_cids.add(cid)
+            else:
+                pub_cids.add(cid)
+    return private_card_uids, (priv_cids - pub_cids)
+
+
+def _is_autopilot_record_private(
+    rec: Mapping[str, Any],
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+    private_card_uids: set[str],
+    private_only_card_ids: set[str],
+) -> bool:
+    """Return True if a skill/observation/ledger record references any private epic, card, or path."""
+    if bool(rec.get("is_private")) or str(rec.get("visibility") or "").strip().lower() == "private":
+        return True
+    ep_val = str(rec.get("epic_id") or rec.get("epic") or "").strip()
+    if ep_val and _is_private_path_or_epic_ref(ep_val, private_epic_names, private_rel_prefixes):
+        return True
+    for uid_field in ("card_uid", "source_card_uid"):
+        uid_val = str(rec.get(uid_field) or "").strip()
+        if not uid_val:
+            continue
+        if uid_val in private_card_uids:
+            return True
+        if "/" in uid_val:
+            u_ep, _ = uid_val.split("/", 1)
+            if _is_private_path_or_epic_ref(u_ep, private_epic_names, private_rel_prefixes):
+                return True
+        elif uid_val in private_only_card_ids:
+            return True
+        if _is_private_path_or_epic_ref(uid_val, private_epic_names, private_rel_prefixes):
+            return True
+    cid_val = str(rec.get("card_id") or "").strip()
+    if cid_val:
+        if ep_val:
+            if f"{ep_val}/{cid_val}" in private_card_uids:
+                return True
+        elif cid_val in private_only_card_ids:
+            return True
+    for tp in rec.get("target_paths") or ():
+        if _is_private_path_or_epic_ref(tp, private_epic_names, private_rel_prefixes):
+            return True
+    return False
 
 
 def _is_private_path_or_epic_ref(
@@ -5096,12 +5187,11 @@ def _tool_autopilot_status(server: "EosMcpServer", args: dict[str, Any]) -> dict
     requested_profile = str(args.get("profile") or "").strip() or None
 
     eff_cfg = sec_ctx["cfg"]
-    enabled_modules = [
-        str(m).strip().lower()
-        for m in (eff_cfg.get("modules") or [])
-        if str(m or "").strip()
-    ]
-    autopilot_enabled = "autopilot" in enabled_modules
+    try:
+        ap_cfg = eos_config.load_autopilot_config(eff_cfg)
+        autopilot_enabled = bool(ap_cfg.get("enabled", False))
+    except eos_config.EosConfigError:
+        autopilot_enabled = False
 
     profiles_out: dict[str, Any] = {}
     if requested_profile is not None:
@@ -5161,16 +5251,44 @@ def _tool_autopilot_status(server: "EosMcpServer", args: dict[str, Any]) -> dict
                 )
         agents_out.append(item)
 
-    private_epic_names, private_rel_prefixes, _ = (
+    private_epic_names, private_rel_prefixes, private_epic_dirs = (
         _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
+    private_card_uids, private_only_card_ids = (
+        _collect_private_card_scope(server.repo_root, private_epic_names, private_rel_prefixes, private_epic_dirs)
+        if exclude_private
+        else (set(), set())
     )
     ledger_ok = True
     ledger_error: str | None = None
     try:
-        ledger_summary = eos_autopilot_kernel.ResultsLedger(server.repo_root).summarize(
+        ledger_obj = eos_autopilot_kernel.ResultsLedger(server.repo_root)
+        ledger_summary = ledger_obj.summarize(
             exclude_private=exclude_private,
             limit=limit,
         )
+        if exclude_private:
+            all_ledger_entries = ledger_obj.list_entries(limit=0, exclude_private=True)
+            visible_ledger = [
+                dict(e)
+                for e in all_ledger_entries
+                if not _is_autopilot_record_private(
+                    e,
+                    private_epic_names,
+                    private_rel_prefixes,
+                    private_card_uids,
+                    private_only_card_ids,
+                )
+            ]
+            wins = sum(1 for e in visible_ledger if e.get("outcome") == "win")
+            losses = sum(1 for e in visible_ledger if e.get("outcome") == "loss")
+            total = wins + losses
+            ledger_summary["total_wins"] = wins
+            ledger_summary["total_losses"] = losses
+            ledger_summary["total_outcomes"] = total
+            ledger_summary["win_rate"] = round(wins / total, 4) if total > 0 else 0.0
+            ledger_summary["retained_count"] = len(visible_ledger)
+            ledger_summary["recent"] = visible_ledger[: max(1, limit)] if limit > 0 else []
         if exclude_private or sec_ctx["multi_user"]:
             clean_recent: list[dict[str, Any]] = []
             for entry in ledger_summary.get("recent") or []:
@@ -5361,9 +5479,96 @@ def _tool_skills_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
         exclude_private=exclude_private,
     )
 
+    raw_obs_source = list(status.get("observations") or [])
+    raw_skills_source = list(status.get("admitted_skills") or [])
+    if exclude_private:
+        priv_names, priv_rels, priv_dirs = _collect_private_epic_scope(server.repo_root)
+        priv_card_uids, priv_only_cids = _collect_private_card_scope(
+            server.repo_root, priv_names, priv_rels, priv_dirs
+        )
+        try:
+            all_obs = eos_skills.list_observations(
+                server.repo_root,
+                exclude_private=True,
+                include_fenced=True,
+                limit=0,
+            )
+        except Exception:  # noqa: BLE001
+            all_obs = raw_obs_source
+        filtered_all_obs = [
+            o
+            for o in all_obs
+            if isinstance(o, dict)
+            and not _is_autopilot_record_private(o, priv_names, priv_rels, priv_card_uids, priv_only_cids)
+        ]
+        excluded_obs_ids = {
+            str(o.get("observation_id") or "").strip()
+            for o in all_obs
+            if isinstance(o, dict)
+            and _is_autopilot_record_private(o, priv_names, priv_rels, priv_card_uids, priv_only_cids)
+            and str(o.get("observation_id") or "").strip()
+        }
+        status["observations_count"] = len(filtered_all_obs)
+        status["quarantined_count"] = sum(
+            1 for o in filtered_all_obs if str(o.get("status") or "").lower() == "quarantined"
+        )
+        raw_obs_source = filtered_all_obs[:limit] if limit > 0 else filtered_all_obs
+
+        try:
+            all_sk = eos_skills.list_admitted_skills(
+                server.repo_root,
+                include_revoked=False,
+                exclude_private=True,
+                include_fenced=True,
+                limit=0,
+            )
+        except Exception:  # noqa: BLE001
+            all_sk = raw_skills_source
+        filtered_all_sk = [
+            s
+            for s in all_sk
+            if isinstance(s, dict)
+            and not _is_autopilot_record_private(s, priv_names, priv_rels, priv_card_uids, priv_only_cids)
+        ]
+        excluded_skill_ids = {
+            str(s.get("skill_id") or "").strip()
+            for s in all_sk
+            if isinstance(s, dict)
+            and _is_autopilot_record_private(s, priv_names, priv_rels, priv_card_uids, priv_only_cids)
+            and str(s.get("skill_id") or "").strip()
+        }
+        for s in all_sk:
+            if isinstance(s, dict):
+                sid_v = str(s.get("skill_id") or "").strip()
+                oid_v = str(s.get("observation_id") or "").strip()
+                if sid_v in excluded_skill_ids and oid_v:
+                    excluded_obs_ids.add(oid_v)
+        raw_skills_source = filtered_all_sk[:limit] if limit > 0 else filtered_all_sk
+        if excluded_skill_ids or excluded_obs_ids:
+            status["admitted_count"] = len(filtered_all_sk)
+            clean_verified_ids = [
+                vid for vid in (status.get("verified_ids") or []) if vid not in excluded_skill_ids
+            ]
+            status["verified_ids"] = clean_verified_ids
+            status["verified_count"] = len(clean_verified_ids)
+            verification["verified_ids"] = list(clean_verified_ids)
+            verification["verified_count"] = len(clean_verified_ids)
+            for tamp_container in (status, verification):
+                tamp_list = tamp_container.get("tampered")
+                if isinstance(tamp_list, list):
+                    for t_item in tamp_list:
+                        if not isinstance(t_item, dict):
+                            continue
+                        if (
+                            str(t_item.get("skill_id") or "") in excluded_skill_ids
+                            or str(t_item.get("observation_id") or "") in excluded_obs_ids
+                        ):
+                            t_item["skill_id"] = "[redacted_private]"
+                            t_item["observation_id"] = "[redacted_private]"
+
     obs_out: list[dict[str, Any]] = []
     any_untrusted_peer = False
-    for raw_obs in status.get("observations") or []:
+    for raw_obs in raw_obs_source:
         if not isinstance(raw_obs, dict):
             continue
         obs = dict(raw_obs)
@@ -5392,7 +5597,7 @@ def _tool_skills_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
         obs_out.append(obs)
 
     skills_out: list[dict[str, Any]] = []
-    for raw_sk in status.get("admitted_skills") or []:
+    for raw_sk in raw_skills_source:
         if not isinstance(raw_sk, dict):
             continue
         sk = dict(raw_sk)

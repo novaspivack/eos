@@ -12041,6 +12041,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rx_ev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     rx_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    rx_rs = rx_sub.add_parser("reset", help="reset bounded $0 reflex counters and cooldown state")
+    rx_rs.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rx_rs.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     sk_p = sub.add_parser("skills", help="manage quarantined skill observations and SHA-256-pinned admitted skills")
     sk_sub = sk_p.add_subparsers(dest="skills_cmd", required=True)
     sk_ls = sk_sub.add_parser("list", help="list SHA-256-pinned admitted skills and quarantined observations")
@@ -14569,8 +14573,11 @@ def main(argv: list[str] | None = None) -> int:
                         repo_cfg = _effective_repo_config(repo_root)
                     except eos_config.EosConfigError:
                         repo_cfg = {}
-                    explicit_cap = _explicit_autopilot_cap_usd(repo_cfg)
-                    band_info = eos_device.get_current_budget_band(repo_root, cap_usd=explicit_cap)
+                    band_info = _resolve_autopilot_budget_cli(
+                        repo_root,
+                        repo_cfg,
+                        is_new_launch=True,
+                    )
                     eff_band = str(band_info.get("spend_band") or "green")
                 res = _eos_reflex.evaluate_reflexes(
                     repo_root,
@@ -14591,6 +14598,20 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     for w in res.get("wake_recommendations") or []:
                         print(f"  WAKE [{w.get('classification')}] {w.get('target_key')}: {w.get('action')}")
+                return 0 if res.get("ok", True) else 1
+            if args.reflex_cmd == "reset":
+                try:
+                    res = _eos_reflex.reset_reflex_state(repo_root)
+                except _eos_reflex.ReflexError as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"Reflex Reset ({repo_root}): reset={res.get('reset')} "
+                        f"existed={res.get('existed')} was_corrupt={res.get('was_corrupt')} "
+                        f"path={res.get('state_path')}"
+                    )
                 return 0 if res.get("ok", True) else 1
             return 2
         if args.cmd == "skills":

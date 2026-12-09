@@ -1703,30 +1703,41 @@ def get_current_budget_band(
         eff_spent = float(usage_24h.get("cost_usd_24h") or 0.0)
 
     policy_corrupt = False
+    explicit_cap: float | None = None
     if cap_usd is not None:
         if isinstance(cap_usd, bool):
             raise ValueError("cap_usd must be a numeric value")
-        eff_cap: float | None = float(cap_usd)
+        explicit_cap = float(cap_usd)
+
+    cap_candidates: list[float] = []
+    if explicit_cap is not None and not math.isnan(explicit_cap):
+        cap_candidates.append(explicit_cap)
+
+    prof = load_effective_device_profile(root, allow_detect=False)
+    local_cap = _positive_float_or_none(prof.get("max_daily_cost_usd"))
+    if local_cap is not None:
+        cap_candidates.append(local_cap)
+
+    raw_mp_env = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
+    raw_mp_path = Path(raw_mp_env).expanduser() if raw_mp_env else (_kernel._global_eos_dir() / "master_policy.yaml")
+    if os.path.islink(str(raw_mp_path)) or raw_mp_path.is_symlink():
+        policy_corrupt = True
     else:
-        cap_candidates: list[float] = []
-        prof = load_effective_device_profile(root, allow_detect=False)
-        local_cap = _positive_float_or_none(prof.get("max_daily_cost_usd"))
-        if local_cap is not None:
-            cap_candidates.append(local_cap)
-        raw_mp_env = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
-        raw_mp_path = Path(raw_mp_env).expanduser() if raw_mp_env else (_kernel._global_eos_dir() / "master_policy.yaml")
-        if os.path.islink(str(raw_mp_path)) or raw_mp_path.is_symlink():
-            policy_corrupt = True
-        else:
-            try:
-                mp = _kernel._effective_master_policy_dict()
-                mp_auto = _kernel._extract_master_autopilot_section(mp)
+        try:
+            mp = _kernel._effective_master_policy_dict()
+            mp_auto = _kernel._extract_master_autopilot_section(mp)
+            mp_bp = mp.get("budget_pacing") if isinstance(mp, dict) and isinstance(mp.get("budget_pacing"), dict) else {}
+            for src in (mp_auto, mp_bp, mp if isinstance(mp, dict) else {}):
                 for key in ("daily_cap_usd", "max_daily_cap_usd", "max_daily_cost_usd"):
-                    cand = _positive_float_or_none(mp_auto.get(key))
+                    cand = _positive_float_or_none(src.get(key))
                     if cand is not None:
                         cap_candidates.append(cand)
-            except _kernel.AutopilotPolicyError:
-                policy_corrupt = True
+        except _kernel.AutopilotPolicyError:
+            policy_corrupt = True
+
+    if explicit_cap is not None and math.isnan(explicit_cap):
+        eff_cap: float | None = explicit_cap
+    else:
         eff_cap = min(cap_candidates) if cap_candidates else None
 
     try:
