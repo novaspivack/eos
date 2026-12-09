@@ -88,6 +88,8 @@ if __name__ == "__main__":
 from _atomic import atomic_write_text
 import eos_config
 import eos_device
+import eos_factory
+import eos_intake
 import eos_privacy
 import eos_sandbox
 import eos_security
@@ -110,13 +112,14 @@ EXIT_NEW_BOARD_MESSAGE = 12
 # WCH=competitor/vendor/tech watchlist, NOT=living notes) are never queued engineering work, so the
 # ready queue, DAG critical paths, and STATE.md engineering counts leave them out while still
 # providing strict schema validation, History, cross-links (`related`), and `epic.py ledger` queries.
-STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "BUG", "PAP", "CRM", "IDE", "WCH", "NOT")
+STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "BUG", "INB", "PAP", "CRM", "IDE", "WCH", "NOT")
 LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
 CARD_KINDS = ("task", "bug", "chore", "spike")
 SEVERITIES = ("P0", "P1", "P2", "P3")
 VALID_VISIBILITIES = eos_privacy.VALID_VISIBILITIES
 
-CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|BUG|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|BUG|INB|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+_INB_CARD_ID_RE = re.compile(r"^INB-\d{8}-\d{3,}$")
 D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
 
@@ -133,6 +136,8 @@ OPTIONAL_KEYS = (
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
     "priority", "hold", "hold_reason", "wake_on",
+    "quarantine", "auto_dispatch", "trust_tier", "human_promoted",
+    "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
     "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
@@ -146,6 +151,7 @@ NULLABLE_STR_KEYS = (
     "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
+    "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
 )
 VALID_CROSS_MODEL_ATTESTATIONS = ("dispatcher_observed", "transcript_corroborated", "self_reported")
@@ -154,6 +160,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason", "wake_on",
+    "quarantine", "auto_dispatch", "trust_tier", "human_promoted", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
@@ -247,6 +254,18 @@ class CardClaimedError(EosError):
             or f"Card {card_id} is currently claimed and being worked on by {agent}. "
             f"You cannot modify it mid-flight, but you can add a follow-on task (depends_on: [{card_id}]) "
             f"or queue a note in _eos/OWNER_INBOX.md."
+        )
+
+
+class QuarantinedCardError(EosError, eos_intake.IntakeQuarantineError):
+    """Raised when a coding worker attempts to claim a quarantined or unpromoted intake card."""
+
+    def __init__(self, card_id: str, message: str | None = None) -> None:
+        self.card_id = card_id
+        super().__init__(
+            message
+            or f"Card {card_id} is quarantined and cannot be claimed by coding workers. "
+            f"Triage via Dashboard #1 Inbox or `epic.py intake triage {card_id} --action promote --to-epic <EPIC> --confirm`."
         )
 
 
@@ -2236,6 +2255,637 @@ def compute_queue_rev(
     return f"q{local_seq}:{digest}"
 
 
+def _read_epic_frontmatter_for_quarantine(epic_root: Path) -> dict[str, Any]:
+    epic_md = epic_root / "_eos" / "EPIC.md"
+    if not epic_md.is_file() or epic_md.is_symlink():
+        return {}
+    try:
+        fm_txt, _b, _n = split_front_matter(epic_md.read_text(encoding="utf-8"))
+        if not fm_txt:
+            return {}
+        loaded = yaml.safe_load(fm_txt)
+        return dict(loaded) if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def _evaluate_card_quarantine_for_worker(
+    card: Card,
+    *,
+    epic_root: Path | None = None,
+    repo_root: Path | None = None,
+    epic_cache: dict[str, tuple[dict[str, Any], bool, bool]] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Evaluate ``eos_intake.evaluate_inbox_quarantine_gate`` for a coding worker."""
+    meta = card.meta if isinstance(card.meta, dict) else {}
+    eff_epic = epic_root
+    if eff_epic is None and isinstance(card.path, Path):
+        p = card.path
+        if p.parent.name == "work" and p.parent.parent.name == "_eos":
+            eff_epic = p.parent.parent.parent
+    eff_repo = repo_root
+    if eff_repo is None and eff_epic is not None:
+        eff_repo = find_repo_root(eff_epic)
+
+    cid = str(card.id or "").strip().upper()
+    stage = str(card.stage or "").strip().upper()
+    card_kind = str(meta.get("kind") or meta.get("stream_kind") or "").strip().lower()
+    stream_id = str(meta.get("stream") or meta.get("stream_id") or "").strip().lower()
+
+    ep_fm: dict[str, Any] = {}
+    ep_is_triage = False
+    stream_auto_dispatch_false = False
+
+    if eff_epic is not None:
+        cache_key = str(eff_epic)
+        if epic_cache is not None and cache_key in epic_cache:
+            ep_fm, ep_is_triage, stream_auto_dispatch_false = epic_cache[cache_key]
+        else:
+            ep_fm = _read_epic_frontmatter_for_quarantine(eff_epic)
+            if eff_repo is not None:
+                try:
+                    r_res = eff_repo.resolve()
+                    ep_res = eff_epic.resolve()
+                    if ep_res == eos_intake.resolve_triage_inbox_epic_dir(r_res).resolve():
+                        ep_is_triage = True
+                    for st in eos_privacy._load_all_configured_streams(r_res):
+                        if not isinstance(st, dict):
+                            continue
+                        st_path = str(st.get("path") or "").strip()
+                        if not st_path:
+                            continue
+                        try:
+                            st_dir = (r_res / st_path).resolve()
+                        except OSError:
+                            continue
+                        if st_dir == ep_res or ep_res.is_relative_to(st_dir):
+                            skind = str(st.get("kind") or "").strip().lower()
+                            sid = str(st.get("id") or "").strip().lower()
+                            if skind == "triage_inbox" or sid == "inbox":
+                                ep_is_triage = True
+                            if st.get("auto_dispatch") is False:
+                                stream_auto_dispatch_false = True
+                except Exception:
+                    pass
+            if epic_cache is not None:
+                epic_cache[cache_key] = (ep_fm, ep_is_triage, stream_auto_dispatch_false)
+
+    if stream_id and eff_repo is not None and not (ep_is_triage and stream_auto_dispatch_false):
+        try:
+            for st in eos_privacy._load_all_configured_streams(eff_repo.resolve()):
+                if not isinstance(st, dict):
+                    continue
+                sid = str(st.get("id") or "").strip().lower()
+                if sid == stream_id:
+                    if str(st.get("kind") or "").strip().lower() == "triage_inbox" or sid == "inbox":
+                        ep_is_triage = True
+                    if st.get("auto_dispatch") is False:
+                        stream_auto_dispatch_false = True
+        except Exception:
+            pass
+
+    ep_kind = str(ep_fm.get("kind") or "").strip().lower()
+    ep_id = str(ep_fm.get("id") or "").strip().lower()
+    ep_stream = str(ep_fm.get("stream") or "").strip().lower()
+
+    is_triage_inbox = bool(
+        ep_is_triage
+        or ep_kind == "triage_inbox"
+        or ep_id == "inbox"
+        or ep_stream == "inbox"
+        or card_kind == "triage_inbox"
+        or stream_id == "inbox"
+        or cid.startswith("INB-")
+        or stage == "INB"
+        or meta.get("quarantine") is True
+    )
+
+    if is_triage_inbox or stream_auto_dispatch_false or ep_fm.get("auto_dispatch") is False:
+        auto_dispatch = False
+    elif "auto_dispatch" in meta and meta.get("auto_dispatch") is not None:
+        auto_dispatch = bool(meta.get("auto_dispatch"))
+    else:
+        auto_dispatch = True
+
+    raw_tier = str(meta.get("trust_tier") or "").strip().lower()
+    has_untrusted_hint = bool(
+        is_triage_inbox
+        or meta.get("source_channel")
+        or meta.get("routed_from")
+    )
+    if has_untrusted_hint:
+        trust_tier = raw_tier if raw_tier in eos_intake.VALID_INTAKE_TRUST_TIERS else "untrusted_external"
+    else:
+        trust_tier = raw_tier or "local_self"
+
+    human_promoted = bool(meta.get("human_promoted", False))
+    decision = eos_intake.evaluate_inbox_quarantine_gate(
+        is_triage_inbox=is_triage_inbox,
+        auto_dispatch=auto_dispatch,
+        trust_tier=trust_tier,
+        human_promoted=human_promoted,
+        actor="coding_worker",
+    )
+    return decision, {
+        "decision": decision,
+        "is_triage_inbox": is_triage_inbox,
+        "auto_dispatch": auto_dispatch,
+        "trust_tier": trust_tier,
+        "human_promoted": human_promoted,
+    }
+
+
+def _warn_git_index_lock_preflight(repo_root: Path | str | None) -> dict[str, Any] | None:
+    """Fast O(1) lstat preflight warning to stderr if ``.git/index.lock`` exists."""
+    if repo_root is None:
+        return None
+    try:
+        res = eos_worktree.check_git_index_lock_preflight(repo_root)
+    except Exception:  # noqa: BLE001
+        return None
+    if not res.get("ok", True) or res.get("present"):
+        warn_msg = res.get("warning")
+        rec_msg = res.get("recommendation")
+        if warn_msg:
+            print(f"WARN: {warn_msg}", file=sys.stderr)
+        if rec_msg and (not warn_msg or rec_msg not in warn_msg):
+            print(f"WARN: {rec_msg}", file=sys.stderr)
+    return res
+
+
+def _dry_run_sync_email_inbox(
+    repo_root: Path,
+    *,
+    from_json: Path | None = None,
+    from_eml: Path | None = None,
+    from_mbox: Path | None = None,
+    stdin_text: str | None = None,
+    config_path: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only dry-run preview of ``eos_intake.sync_email_inbox`` (zero disk mutations)."""
+    import email
+    import email.policy
+    import email.utils
+    import mailbox
+
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise eos_intake.IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+    cfg = eos_intake.load_inbox_bridge_config(root, config_path=config_path, require_0600=True)
+
+    def _safe_file(p: Path, label: str) -> Path:
+        raw_p = Path(p).expanduser()
+        if raw_p.is_symlink():
+            raise eos_intake.IntakeValidationError(f"Refusing symlinked {label}: {raw_p}")
+        for anc in raw_p.parents:
+            if anc.is_symlink():
+                raise eos_intake.IntakeValidationError(f"Refusing symlinked ancestor on {label}: {anc}")
+        res = raw_p.resolve()
+        if not res.is_file():
+            raise eos_intake.IntakeValidationError(f"{label} does not exist: {res}")
+        return res
+
+    def _rec_from_msg(msg: email.message.Message) -> dict[str, Any]:
+        sender_raw = str(msg.get("From") or "")
+        _d, sender_addr = email.utils.parseaddr(sender_raw)
+        sender_clean = (sender_addr or sender_raw).strip().lower()
+        recips: list[str] = []
+        for hdr_name in ("Delivered-To", "X-Original-To", "Envelope-To", "To", "Cc"):
+            for rv in msg.get_all(hdr_name, []):
+                for _dn, addr in email.utils.getaddresses([str(rv)]):
+                    if addr:
+                        recips.append(addr.strip().lower())
+        auth_passed, auth_verdict = eos_intake.verify_email_auth(
+            [str(v) for v in msg.get_all("Authentication-Results", [])]
+        )
+        text_parts: list[str] = []
+        html_parts: list[str] = []
+        if msg.is_multipart():
+            for part in msg.walk():
+                if part.is_multipart():
+                    continue
+                ctype = (part.get_content_type() or "").lower()
+                if part.get_filename() or (part.get_content_disposition() or "").lower() == "attachment":
+                    continue
+                payload = part.get_payload(decode=True) or b""
+                decoded = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+                if ctype == "text/plain":
+                    text_parts.append(decoded)
+                elif ctype == "text/html":
+                    html_parts.append(decoded)
+        else:
+            payload = msg.get_payload(decode=True)
+            decoded = (
+                payload.decode(msg.get_content_charset() or "utf-8", errors="replace")
+                if isinstance(payload, bytes)
+                else str(msg.get_payload() or "")
+            )
+            if (msg.get_content_type() or "text/plain").lower() == "text/html":
+                html_parts.append(decoded)
+            else:
+                text_parts.append(decoded)
+        return {
+            "sender": sender_clean,
+            "recipients": recips,
+            "subject": str(msg.get("Subject") or "").strip(),
+            "message_id": str(msg.get("Message-ID") or "").strip(),
+            "auth_passed": auth_passed,
+            "auth": auth_verdict,
+            "body": "\n".join(text_parts),
+            "html_body": "\n".join(html_parts),
+            "source_channel": "email_gmail",
+        }
+
+    def _recs_from_json(raw_txt: str) -> list[dict[str, Any]]:
+        loaded = json.loads(raw_txt)
+        if isinstance(loaded, dict):
+            items = loaded["messages"] if isinstance(loaded.get("messages"), list) else [loaded]
+        elif isinstance(loaded, list):
+            items = loaded
+        else:
+            raise eos_intake.IntakeValidationError("JSON email input must be an object, list, or {messages: [...]}")
+        out: list[dict[str, Any]] = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise eos_intake.IntakeValidationError(f"JSON email record[{idx}] must be an object")
+            s_raw = str(item.get("sender") or item.get("from") or "").strip()
+            _d, s_addr = email.utils.parseaddr(s_raw)
+            recips: list[str] = []
+            for key in ("recipient", "recipients", "to", "delivered_to"):
+                val = item.get(key)
+                if isinstance(val, str) and val.strip():
+                    for _dn, addr in email.utils.getaddresses([val]):
+                        if addr:
+                            recips.append(addr.strip().lower())
+                elif isinstance(val, (list, tuple)):
+                    for entry in val:
+                        for _dn, addr in email.utils.getaddresses([str(entry)]):
+                            if addr:
+                                recips.append(addr.strip().lower())
+            if "authentication_results" in item:
+                a_ok, a_ver = eos_intake.verify_email_auth(item.get("authentication_results"))
+            elif isinstance(item.get("auth"), dict):
+                a_ok, a_ver = eos_intake.verify_email_auth(item.get("auth"))
+            else:
+                a_ok, a_ver = False, {"dkim": "none", "spf": "none", "dmarc": "none"}
+            out.append({
+                "sender": (s_addr or s_raw).strip().lower(),
+                "recipients": recips,
+                "subject": str(item.get("subject") or item.get("title") or "").strip(),
+                "message_id": str(item.get("message_id") or item.get("nonce") or "").strip(),
+                "auth_passed": a_ok,
+                "auth": a_ver,
+                "body": str(item.get("body") or item.get("text") or ""),
+                "html_body": str(item.get("html_body") or item.get("html") or ""),
+                "suggested_stream": item.get("suggested_stream"),
+                "account_profile": str(item.get("account_profile") or "").strip(),
+                "source_channel": str(item.get("source_channel") or "email_cloudflare").strip().lower(),
+                "hmac_envelope": item.get("hmac_envelope"),
+            })
+        return out
+
+    records: list[dict[str, Any]] = []
+    if from_json is not None:
+        records.extend(_recs_from_json(_safe_file(from_json, "from_json").read_text(encoding="utf-8")))
+    elif from_eml is not None:
+        ef = _safe_file(from_eml, "from_eml")
+        records.append(_rec_from_msg(email.message_from_bytes(ef.read_bytes(), policy=email.policy.default)))
+    elif from_mbox is not None:
+        mf = _safe_file(from_mbox, "from_mbox")
+        mb = mailbox.mbox(str(mf), factory=None, create=False)
+        try:
+            for msg in mb:
+                records.append(_rec_from_msg(msg))
+        finally:
+            mb.close()
+    elif stdin_text is not None:
+        stripped = stdin_text.lstrip()
+        if stripped.startswith("{") or stripped.startswith("["):
+            records.extend(_recs_from_json(stdin_text))
+        else:
+            records.append(
+                _rec_from_msg(email.message_from_bytes(stdin_text.encode("utf-8", errors="replace"), policy=email.policy.default))
+            )
+    elif cfg.get("pull_command_argv"):
+        import eos_autopilot_kernel as _eos_ak
+
+        ok_argv, safe_argv, err = _eos_ak.validate_command_argv_safety(cfg["pull_command_argv"])
+        if not ok_argv:
+            raise eos_intake.IntakeConfigError(f"Unsafe pull_command_argv: {err}")
+        proc = subprocess.run(
+            list(safe_argv),
+            cwd=str(root),
+            shell=False,
+            capture_output=True,
+            text=True,
+            timeout=eos_intake.MAX_PULL_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise eos_intake.IntakeError(f"pull_command_argv failed (exit {proc.returncode}): {proc.stderr.strip()}")
+        if proc.stdout.strip():
+            records.extend(_recs_from_json(proc.stdout.strip()))
+    else:
+        raise eos_intake.IntakeValidationError(
+            "Provide one of from_json, from_eml, from_mbox, stdin_text, or configure pull_command_argv"
+        )
+
+    dedup_path = root / ".eos-local" / "inbox_dedup.json"
+    dedup_set: set[str] = set()
+    if dedup_path.is_file() and not dedup_path.is_symlink():
+        try:
+            loaded_dd = json.loads(dedup_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_dd, dict) and isinstance(loaded_dd.get("ids"), list):
+                dedup_set = {str(x) for x in loaded_dd["ids"] if str(x).strip()}
+        except Exception:
+            dedup_set = set()
+
+    try:
+        inbox_ep = eos_intake.resolve_triage_inbox_epic_dir(root)
+        priv_res = eos_privacy.enforce_card_write_privacy(
+            root,
+            epic_root=inbox_ep,
+            card_id=f"INB-{datetime.now(timezone.utc).strftime('%Y%m%d')}-001",
+            visibility="private",
+            stream_id="inbox",
+            tags=["intake"],
+        )
+        dest_ok = priv_res.get("decision") == "allow_private_gitignored"
+    except Exception:
+        dest_ok = False
+
+    max_body = int(cfg["max_body_bytes"])
+    allowlist = [str(a).strip().lower() for a in (cfg.get("sender_allowlist") or []) if str(a).strip()]
+    exp_alias = str(cfg.get("expected_recipient_alias") or "").strip().lower()
+    exp_slug = str(cfg.get("expected_repo_slug") or "").strip().lower()
+    acct_prof = str(cfg.get("account_profile") or "").strip().lower()
+
+    would_ingest: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    for idx, rec in enumerate(records):
+        sender = str(rec.get("sender") or "")
+        subject = str(rec.get("subject") or "(no subject)")
+        raw_body = str(rec.get("body") or "")
+        raw_html = str(rec.get("html_body") or "")
+        primary_bytes = len((raw_body if raw_body.strip() else raw_html).encode("utf-8"))
+        raw_mid = str(rec.get("message_id") or "").strip()
+        if raw_mid:
+            dedup_key = f"mid:{hashlib.sha256(raw_mid.encode('utf-8')).hexdigest()}"
+        else:
+            fp_src = f"{sender}\x00{subject}\x00{raw_body[:512]}".encode("utf-8")
+            dedup_key = f"fp:{hashlib.sha256(fp_src).hexdigest()}"
+        auth_ok = bool(rec.get("auth_passed", False))
+        env_chk = rec.get("hmac_envelope")
+        if isinstance(env_chk, dict):
+            sec_env = str(cfg.get("hmac_secret_env") or "").strip()
+            secret = os.environ.get(sec_env, "") if sec_env else ""
+            ok_hmac, _ = eos_intake.verify_cloudflare_hmac_envelope(
+                str(env_chk.get("payload") or "").encode("utf-8"),
+                signature_header=str(env_chk.get("signature") or ""),
+                timestamp_header=env_chk.get("timestamp") or 0,
+                nonce=str(env_chk.get("nonce") or ""),
+                secret=secret,
+                replay_window_seconds=int(cfg["replay_window_seconds"]),
+            )
+            auth_ok = auth_ok and ok_hmac
+            if env_chk.get("nonce"):
+                n_key = f"nonce:{hashlib.sha256(str(env_chk['nonce']).encode('utf-8')).hexdigest()}"
+                if n_key in dedup_set:
+                    dedup_key = n_key
+
+        _sd, parsed_s = email.utils.parseaddr(sender)
+        norm_s = (parsed_s or sender).strip().lower()
+        sender_ok = False
+        if "@" in norm_s and allowlist:
+            dom = "@" + norm_s.split("@", 1)[1]
+            sender_ok = any(p == norm_s or (p.startswith("@") and p == dom) for p in allowlist)
+
+        msg_prof = str(rec.get("account_profile") or "").strip().lower()
+        acct_ok = False
+        matched_addr = ""
+        if not (acct_prof and msg_prof and acct_prof != msg_prof):
+            for rcp in rec.get("recipients") or []:
+                pa = eos_intake.parse_recipient_alias(rcp)
+                if pa is None:
+                    continue
+                if exp_alias and pa["address"] != exp_alias:
+                    continue
+                if exp_slug and pa["repo_slug"] != exp_slug:
+                    continue
+                acct_ok = True
+                matched_addr = pa["address"]
+                break
+
+        gate_decision = eos_intake.evaluate_email_intake_gate(
+            auth_ok,
+            sender_ok,
+            acct_ok,
+            dedup_key not in dedup_set,
+            dest_ok,
+            primary_bytes <= max_body,
+        )
+        clean_subj = eos_intake.sanitize_intake_title(subject, max_chars=eos_intake.MAX_BOARD_NOTICE_TITLE_CHARS)
+        if gate_decision != "allow_quarantine_ingest":
+            rejected.append({
+                "index": idx,
+                "sender": sender,
+                "subject": clean_subj,
+                "message_id": raw_mid,
+                "decision": gate_decision,
+            })
+        else:
+            dedup_set.add(dedup_key)
+            would_ingest.append({
+                "index": idx,
+                "sender": sender,
+                "subject": clean_subj,
+                "alias": matched_addr,
+                "decision": gate_decision,
+            })
+
+    return {
+        "ok": True,
+        "dry_run": True,
+        "ingested": would_ingest,
+        "would_ingest": would_ingest,
+        "rejected": rejected,
+        "counts": {
+            "total": len(records),
+            "ingested": 0,
+            "would_ingest": len(would_ingest),
+            "rejected": len(rejected),
+        },
+    }
+
+
+def score_card_readiness(card: Card | dict[str, Any], ctx: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Compute a deterministic 0-100 card readiness score (``high`` | ``medium`` | ``draft``).
+
+    Factors:
+      - ``owns_paths`` non-empty: +25
+      - ``## Acceptance`` non-empty & non-placeholder: +25
+      - all ``depends_on`` resolved: +20
+      - zero ``protected_paths`` / ``holdout.paths`` conflict: +15
+      - zero recent verify-fail / rewind history: +15
+    """
+    if isinstance(card, Card):
+        card_id = card.id
+        meta = card.meta if isinstance(card.meta, dict) else {}
+        body = card.body or ""
+        card_path = card.path
+        deps = [str(d).strip() for d in card.deps if str(d).strip()]
+        owns = [str(p).strip() for p in card.lst("owns_paths") if str(p).strip()]
+    elif isinstance(card, dict):
+        meta = card.get("meta") if isinstance(card.get("meta"), dict) else card
+        card_id = str(card.get("id") or meta.get("id") or "")
+        body = str(card.get("body") or "")
+        raw_p = card.get("path")
+        card_path = Path(raw_p) if raw_p else None
+        raw_deps = meta.get("depends_on")
+        deps = [str(d).strip() for d in raw_deps if str(d).strip()] if isinstance(raw_deps, list) else []
+        raw_owns = meta.get("owns_paths")
+        owns = [str(p).strip() for p in raw_owns if str(p).strip()] if isinstance(raw_owns, list) else []
+    else:
+        raise TypeError(f"Expected Card or dict, got {type(card).__name__}")
+
+    cctx = dict(ctx or {})
+    reasons: list[str] = []
+    score = 0
+
+    # 1. owns_paths (+25)
+    if owns:
+        score += 25
+        reasons.append("+25 owns_paths declared")
+    else:
+        reasons.append("+0 missing owns_paths")
+
+    # 2. ## Acceptance (+25)
+    acc_raw = section_text(body, "Acceptance") or ""
+    acc_clean = acc_raw.replace(PLACEHOLDER_ACCEPTANCE, "").strip()
+    acc_lines = [
+        ln.lstrip("-* ").strip()
+        for ln in acc_clean.splitlines()
+        if ln.lstrip("-* ").strip()
+    ]
+    acc_meaningful = [
+        ln for ln in acc_lines
+        if not (ln.startswith("<") and ln.endswith(">"))
+    ]
+    if acc_meaningful:
+        score += 25
+        reasons.append("+25 Acceptance section present")
+    else:
+        reasons.append("+0 missing or placeholder ## Acceptance")
+
+    # 3. Resolved depends_on (+20)
+    if not deps:
+        score += 20
+        reasons.append("+20 no unresolved depends_on")
+    else:
+        cards_map = cctx.get("cards")
+        follow_map = cctx.get("follow")
+        if not isinstance(cards_map, dict) and isinstance(card_path, Path):
+            if card_path.parent.name == "work" and card_path.parent.parent.name == "_eos":
+                cand_ep_root = card_path.parent.parent.parent
+                if (cand_ep_root / "_eos" / "EPIC.md").is_file():
+                    try:
+                        ep_loaded = load_epic(cand_ep_root)
+                        loaded_cards, _ = load_cards(ep_loaded)
+                        cards_map = {k: v for k, v in loaded_cards.items() if not v.error}
+                        if follow_map is None:
+                            follow_map = moved_follow(ep_loaded, cards_map)
+                    except Exception:
+                        cards_map = None
+        if isinstance(cards_map, dict):
+            f_arg = follow_map if isinstance(follow_map, dict) else None
+            unresolved = [d for d in deps if not dep_done(cards_map, d, f_arg)]
+            if not unresolved:
+                score += 20
+                reasons.append("+20 all depends_on resolved")
+            else:
+                reasons.append(f"+0 unresolved depends_on: {', '.join(unresolved)}")
+        elif "deps_resolved" in cctx:
+            if bool(cctx["deps_resolved"]):
+                score += 20
+                reasons.append("+20 all depends_on resolved")
+            else:
+                reasons.append(f"+0 unresolved depends_on: {', '.join(deps)}")
+        else:
+            reasons.append(f"+0 unresolved depends_on: {', '.join(deps)}")
+
+    # 4. Zero protected_paths / holdout.paths conflict (+15)
+    repo_cfg = cctx.get("repo_cfg")
+    if repo_cfg is None and cctx.get("repo_root") is not None:
+        try:
+            repo_cfg = _effective_repo_config(Path(cctx["repo_root"]))
+        except Exception:
+            repo_cfg = None
+    if cctx.get("protected_paths") is not None:
+        prot_patterns = tuple(str(p) for p in cctx["protected_paths"] if str(p).strip())
+    else:
+        prot_patterns = eos_config.get_protected_paths(repo_cfg if isinstance(repo_cfg, dict) else None)
+    if cctx.get("holdout_paths") is not None:
+        hold_patterns = tuple(str(p) for p in cctx["holdout_paths"] if str(p).strip())
+    else:
+        hold_patterns = eos_security.get_holdout_paths(repo_cfg if isinstance(repo_cfg, dict) else None)
+
+    conflicts: list[str] = []
+    if bool(cctx.get("protected_conflict")) or bool(cctx.get("holdout_conflict")):
+        conflicts.append("context_conflict")
+    all_restricted = tuple(dict.fromkeys([*prot_patterns, *hold_patterns]))
+    for op in owns:
+        hit = False
+        if hold_patterns and eos_security.matches_holdout_path(op, hold_patterns, case_insensitive=True):
+            hit = True
+        if not hit:
+            for pat in all_restricted:
+                if eos_security._matches_protected_pattern(op, pat, case_insensitive=True) or eos_security._matches_protected_pattern(pat, op, case_insensitive=True):
+                    hit = True
+                    break
+        if hit and op not in conflicts:
+            conflicts.append(op)
+    if not conflicts:
+        score += 15
+        reasons.append("+15 no protected_paths/holdout.paths conflict")
+    else:
+        reasons.append(f"+0 protected_paths/holdout.paths conflict: {', '.join(conflicts)}")
+
+    # 5. Zero recent verify-fail / rewind history (+15)
+    has_rewound_meta = meta.get("rewound_at_epoch") is not None
+    recent_fail_ids = set(str(x) for x in (cctx.get("recent_verify_fails") or cctx.get("verify_fail_cards") or cctx.get("rewound_cards") or ()))
+    has_ctx_fail = bool(cctx.get("has_recent_verify_fail")) or bool(cctx.get("has_rewind_history")) or (bool(card_id) and card_id in recent_fail_ids)
+
+    hist_txt = section_text(body, "History") or ""
+    latest_verify_failed = False
+    has_hist_rewind = False
+    for raw_ln in hist_txt.splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        low = ln.lower()
+        if "[rewound by" in low or "rework_rewind" in low or "manual_rewind" in low or "rewound:" in low:
+            has_hist_rewind = True
+        if "verified via" in low or "verify_fail" in low or "rework_verify_fail" in low:
+            if re.search(r":\s*fail\b|\bverify_fail\b|\brework_verify_fail\b|\bexit\s+[1-9]\d*\b", ln, re.IGNORECASE):
+                latest_verify_failed = True
+            elif re.search(r":\s*pass\b|\bexit\s+0\b", ln, re.IGNORECASE):
+                latest_verify_failed = False
+
+    if not (has_rewound_meta or has_ctx_fail or has_hist_rewind or latest_verify_failed):
+        score += 15
+        reasons.append("+15 no recent verify-fail/rewind history")
+    else:
+        reasons.append("+0 recent verify-fail or rewind history")
+
+    band = "high" if score >= 80 else ("medium" if score >= 50 else "draft")
+    return {
+        "score": score,
+        "band": band,
+        "reasons": reasons,
+    }
+
+
 def ready_cards(
     cards: dict[str, Card],
     lane: str | None = None,
@@ -2246,11 +2896,19 @@ def ready_cards(
     device_profile: dict[str, Any] | None = None,
     repo_root: Path | None = None,
 ) -> list[Card]:
-    """Todo cards whose dependencies are all done and not held; sorted by unified queue comparator."""
+    """Todo cards whose dependencies are all done, not held, and not quarantined; sorted by unified queue comparator."""
     out: list[Card] = []
     loaded_profile = device_profile
+    epic_cache: dict[str, tuple[dict[str, Any], bool, bool]] = {}
     for c in cards.values():
         if c.status != "todo" or is_ledger_card(c) or is_card_held(c):
+            continue
+        q_decision, _q_info = _evaluate_card_quarantine_for_worker(
+            c,
+            repo_root=repo_root,
+            epic_cache=epic_cache,
+        )
+        if q_decision != "allow_dispatch":
             continue
         if not all(dep_done(cards, d, follow) for d in c.deps):
             continue
@@ -2444,7 +3102,7 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         errs.append(f"{name}: 'moved_to' is only for status moved (status is {meta.get('status')!r}); remove it or set status moved")
     pf = meta.get("promoted_from")
     if pf not in (None, ""):
-        if not isinstance(pf, str) or not eff_moved_re.match(pf):
+        if not isinstance(pf, str) or (not eff_moved_re.match(pf) and not _INB_CARD_ID_RE.match(pf)):
             errs.append(f"{name}: 'promoted_from' {pf!r} must be '<EPIC_ID>/<card id>' (for example EPIC_002_IDE/IDE-12)")
     if meta.get("awaiting") not in (None, ""):
         if not str(meta.get("question") or "").strip():
@@ -2488,6 +3146,12 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             )
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
+    for bkey in ("quarantine", "auto_dispatch", "human_promoted"):
+        if bkey in meta and meta[bkey] is not None and not isinstance(meta[bkey], bool):
+            errs.append(f"{name}: '{bkey}' must be true, false, or null")
+    if "attachments" in meta and meta["attachments"] is not None:
+        if not isinstance(meta["attachments"], list) or not all(isinstance(x, dict) for x in meta["attachments"]):
+            errs.append(f"{name}: 'attachments' must be a list of metadata mappings or null")
     if "wake_on" in meta and meta["wake_on"] is not None:
         import eos_triggers as _eos_triggers
 
@@ -5340,6 +6004,9 @@ def claim_card(
         if linked is not None:
             bind_wt = str(linked["path"])
             bind_branch = bind_branch or linked.get("branch")
+    _warn_git_index_lock_preflight(board_root)
+    if bind_wt and Path(bind_wt).resolve() != board_root.resolve():
+        _warn_git_index_lock_preflight(bind_wt)
     will_spawn = False
     claimed_epoch_val = 1
     claimed_card_uid = ""
@@ -5461,6 +6128,19 @@ def claim_card(
                 )
             if card.status in ("done", "moved", "dropped"):
                 raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
+            q_decision, q_info = _evaluate_card_quarantine_for_worker(
+                card,
+                epic_root=target_epic.root,
+                repo_root=board_root,
+            )
+            if q_decision != "allow_dispatch":
+                raise QuarantinedCardError(
+                    card_id,
+                    f"Cannot claim {card_id}: quarantined by inbox quarantine gate "
+                    f"(triage_inbox={q_info['is_triage_inbox']}, auto_dispatch={q_info['auto_dispatch']}, "
+                    f"trust_tier={q_info['trust_tier']}, human_promoted={q_info['human_promoted']}). "
+                    f"Triage via Dashboard #1 Inbox or `epic.py intake triage {card_id} --action promote --to-epic <EPIC> --confirm`.",
+                )
             if is_card_held(card):
                 reason = card.opt("hold_reason")
                 suffix = f" ({reason})" if reason else ""
@@ -5681,7 +6361,7 @@ def claim_card(
                         lane_filter = (lane or "").strip().lower()
                         stream_filter = (stream or "").strip().lower()
                         target_key = card_queue_sort_key(card)
-                        ready_list = ready_cards(all_cards)
+                        ready_list = ready_cards(all_cards, repo_root=board_root)
                         higher_candidates: list[Card] = []
                         for cand in ready_list:
                             if cand.id == card_id:
@@ -10324,6 +11004,7 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
     concurrent epics are never blocked during repository-wide evidence inspection.
     """
     target_epic = resolve_shared_epic_for_claim(epic)
+    _warn_git_index_lock_preflight(target_epic.repo_root or find_repo_root(target_epic.root) or target_epic.root)
     explicit_today = (now.astimezone(ET).date() if now.tzinfo else now.date()) if now is not None else None
     now = now or now_et()
     with epic_lock(target_epic):
@@ -11136,6 +11817,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     r.add_argument("--lane")
     r.add_argument("--stream")
     r.add_argument("--fit-local", action="store_true", help="exclude cards whose resources: exceed local device capacity")
+    r.add_argument("--score", action="store_true", help="compute deterministic 0-100 readiness score (high|medium|draft) per card")
     r.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     cl = sub.add_parser("claim", parents=[common], help="atomically claim an unclaimed card across concurrent IDEs/agents (CAS under flock)")
@@ -11203,6 +11885,46 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ib_res.add_argument("--by", default=None, help="resolving leader handle")
     ib_res.add_argument("--note", default="", help="optional resolution rationale")
     ib_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it = sub.add_parser("intake", help="create, email-sync, or triage quarantined INB-* drops in Stream #1 Inbox")
+    it_sub = it.add_subparsers(dest="intake_cmd", required=True)
+    it_add = it_sub.add_parser("add", help="create a quarantined INB-* intake drop with metadata-only board notice")
+    it_add.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_add.add_argument("--title", required=True, help="intake item title")
+    it_add.add_argument("--body", default="", help="intake body text (sanitized and untrusted-fenced)")
+    it_add.add_argument("--html-body", dest="html_body", default=None, help="optional raw HTML body (stripped safely)")
+    it_add.add_argument("--source-channel", dest="source_channel", default="cli", choices=eos_intake.VALID_INTAKE_CHANNELS, help="intake channel (default: cli)")
+    it_add.add_argument("--sender", default="", help="optional sender handle or email")
+    it_add.add_argument("--source-ref", dest="source_ref", default="", help="optional external reference or message ID")
+    it_add.add_argument("--suggested-stream", dest="suggested_stream", default=None, help="optional suggested target stream")
+    it_add.add_argument("--target-epic", dest="target_epic", default=None, help="optional target epic hint for board notice routing")
+    it_add.add_argument("--tag", dest="tags", action="append", default=[], help="optional extra tag (repeatable)")
+    it_add.add_argument("--no-board-notify", dest="no_board_notify", action="store_true", help="skip best-effort .eos-board/ intake notice")
+    it_add.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_sync = it_sub.add_parser("sync-email", help="ingest authenticated email drops into quarantined Inbox")
+    it_sync.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_sync.add_argument("--config", type=Path, default=None, help="optional path to inbox_bridge.yaml")
+    it_src = it_sync.add_mutually_exclusive_group()
+    it_src.add_argument("--from-json", dest="from_json", type=Path, default=None, help="path to JSON email export/envelope")
+    it_src.add_argument("--from-eml", dest="from_eml", type=Path, default=None, help="path to RFC 5322 .eml message")
+    it_src.add_argument("--from-mbox", dest="from_mbox", type=Path, default=None, help="path to mbox archive")
+    it_src.add_argument("--stdin", dest="use_stdin", action="store_true", help="read JSON or RFC 5322 email from stdin")
+    it_sync.add_argument("--dry-run", dest="dry_run", action="store_true", help="evaluate email intake gates without writing INB-* cards")
+    it_sync.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_tri = it_sub.add_parser("triage", help="promote, route, or drop a quarantined INB-* card")
+    it_tri.add_argument("id", help="intake card ID (e.g. INB-20261209-001)")
+    it_tri.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_tri.add_argument("--action", required=True, choices=("promote", "route", "drop"), help="triage transition")
+    it_tri.add_argument("--to-epic", dest="to_epic", default=None, help="target epic ID or path (required for promote)")
+    it_tri.add_argument("--stage", default="S1", help="target stage for promote (default: S1)")
+    it_tri.add_argument("--confirm", action="store_true", help="explicit human confirmation (required to promote untrusted_external cards)")
+    it_tri.add_argument("--to-stream", dest="to_stream", default=None, help="target non-epic stream ID/title (required for route)")
+    it_tri.add_argument("--reason", default="", help="drop rationale (required for drop) or optional note")
+    it_tri.add_argument("--note", default="", help="optional triage note")
+    it_tri.add_argument("--visibility", default=None, help="optional visibility override (public|private)")
+    it_tri.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
@@ -11280,9 +12002,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_archive.add_argument("--force", action="store_true", help="archive even while paused or pending escalations/moderation exist")
     bd_archive.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_archive.add_argument("--repo", type=Path, default=None, help="repository root")
-    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause or unread-message loop (exits 0=RESUMED/TIMEOUT, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT, 12=NEW_BOARD_MESSAGE)")
+    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause or unread-message loop (exits 0=RESUMED/TIMEOUT, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT, 12=NEW_BOARD_MESSAGE, 13=NEW_INBOX_DROP)")
     bd_watch.add_argument("--agent", required=True, help="agent identifier watching the board")
     bd_watch.add_argument("--wake-on-message", action="store_true", help="exit immediately with code 12 (NEW_BOARD_MESSAGE) when unread messages for --agent/@all/@owner exist or arrive, or 0 on timeout")
+    bd_watch.add_argument("--watch-inbox", dest="watch_inbox", action="store_true", help="with --wake-on-message, also watch triage_inbox via O(1) stat() polling and exit 13 (NEW_INBOX_DROP) on new drops")
+    bd_watch.add_argument("--inbox-poll-seconds", dest="inbox_poll_seconds", type=float, default=60.0, help="fallback stat() poll interval in seconds for --watch-inbox (default: 60.0, floor: 5.0)")
     bd_watch.add_argument("--timeout", type=float, default=None, help="timeout in seconds (default: 30 in pause mode, 300 with --wake-on-message)")
     bd_watch.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
     bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore messages/prompts at or before this message ID")
@@ -11645,6 +12369,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     uc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     uc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    import eos_mcp as _eos_mcp_cli
+
     mcp = sub.add_parser("mcp", help="run or configure the zero-dependency local MCP JSON-RPC 2.0 stdio server")
     mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)
     mcp_serve = mcp_sub.add_parser("serve", help="serve EOS over MCP JSON-RPC 2.0 stdio")
@@ -11652,7 +12378,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     mcp_serve.add_argument(
         "--profile",
         default="cos",
-        choices=("readonly", "cos", "full"),
+        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "inbox_only", "cos", "full"))),
         help="least-privilege MCP tool profile (default: cos)",
     )
     mcp_serve.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
@@ -11661,10 +12387,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     mcp_cfg.add_argument(
         "--profile",
         default="cos",
-        choices=("readonly", "cos", "full"),
+        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "inbox_only", "cos", "full"))),
         help="least-privilege MCP tool profile (default: cos)",
     )
-    import eos_mcp as _eos_mcp_cli
 
     mcp_cfg.add_argument(
         "--client",
@@ -11679,6 +12404,22 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         help="target MCP client format (default: generic)",
     )
     mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
+
+    fac = sub.add_parser("factory", help="export, plan, or atomically apply declarative eos_factory.yaml into eos/eos_repo_config.yaml")
+    fac_sub = fac.add_subparsers(dest="factory_cmd", required=True)
+    fac_exp = fac_sub.add_parser("export", help="export current eos/eos_repo_config.yaml to eos_factory.yaml schema")
+    fac_exp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fac_exp.add_argument("--output", type=Path, default=None, help="optional output YAML file path")
+    fac_exp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    fac_pln = fac_sub.add_parser("plan", help="validate eos_factory.yaml, expand lifecycle_packs, and preview config diff")
+    fac_pln.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fac_pln.add_argument("--file", type=Path, default=None, help="optional path to eos_factory.yaml")
+    fac_pln.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    fac_app = fac_sub.add_parser("apply", help="compile eos_factory.yaml atomically into eos/eos_repo_config.yaml")
+    fac_app.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    fac_app.add_argument("--file", type=Path, default=None, help="optional path to eos_factory.yaml")
+    fac_app.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview plan without writing eos/eos_repo_config.yaml")
+    fac_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     cr = sub.add_parser(
         "check-rules",
@@ -11697,6 +12438,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     doc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     doc.add_argument("--fix-gitignore", dest="fix_gitignore", action="store_true", help="opt-in: append missing EOS entries to .gitignore (never overwrites)")
     doc.add_argument("--clean-junk", dest="clean_junk", action="store_true", help="opt-in: remove benign OS metadata files (.DS_Store, Thumbs.db, ._*) inside eos/")
+    doc.add_argument("--fix-stale-locks", dest="fix_stale_locks", action="store_true", help="opt-in: TOCTOU-safe removal of stale (>=120s, zero live writer) allowlisted Git lockfiles (DOC-18; never enabled by --fix)")
     doc.add_argument("--ack", action="store_true", help="record current EOS version in .eos-local/last_seen_eos_version.json to clear the post-upgrade notice on this machine")
     doc.add_argument("--no-global", dest="no_global", action="store_true", help="skip scanning personal global IDE rule folders")
     doc.add_argument("--no-epics", dest="no_epics", action="store_true", help="skip running validate --strict across repo epics")
@@ -12631,6 +13373,7 @@ def main(argv: list[str] | None = None) -> int:
                 check_epics=not bool(args.no_epics),
                 fix_gitignore=bool(args.fix_gitignore),
                 clean_junk=bool(args.clean_junk),
+                fix_stale_locks=bool(getattr(args, "fix_stale_locks", False)),
                 from_version=getattr(args, "from_version", None),
                 epic_mod=sys.modules[__name__],
             )
@@ -13304,6 +14047,8 @@ def main(argv: list[str] | None = None) -> int:
                         since_msg_id=args.since_msg_id,
                         wake_on_message=bool(args.wake_on_message),
                         epic=getattr(args, "epic", None),
+                        watch_inbox=bool(getattr(args, "watch_inbox", False)),
+                        inbox_poll_interval=float(getattr(args, "inbox_poll_seconds", 60.0)),
                     )
                     if args.as_json:
                         print(json.dumps(watch_payload, indent=2))
@@ -13316,6 +14061,12 @@ def main(argv: list[str] | None = None) -> int:
                                     f"  [{m.get('id', '')} {m.get('kind', 'note')}] "
                                     f"{m.get('from_agent', '')} -> {m.get('to', '')}: {m.get('message', '')}"
                                 )
+                        elif int(watch_rc) == getattr(_eos_board, "EXIT_NEW_INBOX_DROP", 13):
+                            drops = watch_payload.get("drops") or []
+                            print(f"NEW_INBOX_DROP ({len(drops)} quarantined drop(s) in triage_inbox):")
+                            for d in drops:
+                                notice = d.get("fenced_notice") or d.get("title") or ""
+                                print(f"  [{d.get('card_id', '')}] {notice}")
                         elif int(watch_rc) == 0:
                             print(f"TIMEOUT (0 unread for {args.agent})")
                         else:
@@ -14963,6 +15714,10 @@ def main(argv: list[str] | None = None) -> int:
                 wt_repo = eos_worktree.resolve_primary_repo_root(ep_tmp_wt.repo_root or ep_tmp_wt.root)
             else:
                 wt_repo = eos_worktree.resolve_primary_repo_root(_resolve_cli_repo_root(None))
+            _warn_git_index_lock_preflight(wt_repo)
+            cwd_res = Path.cwd().resolve()
+            if cwd_res != wt_repo.resolve():
+                _warn_git_index_lock_preflight(cwd_res)
             wt_cfg = eos_config.load_worktree_config(_effective_repo_config(wt_repo))
             if args.worktree_cmd == "list":
                 trees = eos_worktree.discover_worktrees(wt_repo, target_branch=wt_cfg.get("default_target"))
@@ -15173,6 +15928,157 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(_eos_diff.format_dirty_diff_text(payload))
             return 0
+        if args.cmd == "intake":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.intake_cmd == "add":
+                res = eos_intake.create_intake_drop(
+                    repo_root,
+                    title=args.title,
+                    body=args.body,
+                    html_body=args.html_body,
+                    source_channel=args.source_channel,
+                    sender=args.sender,
+                    source_ref=args.source_ref,
+                    suggested_stream=args.suggested_stream,
+                    tags=args.tags or None,
+                    notify_board=not bool(args.no_board_notify),
+                    target_epic_hint=args.target_epic,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"created quarantined intake drop {res['card_id']} at {res['rel_path']} "
+                        f"(source={res['source_channel']}, quarantine=true)"
+                    )
+                return 0
+            if args.intake_cmd == "sync-email":
+                stdin_text = sys.stdin.read() if args.use_stdin else None
+                if args.dry_run:
+                    res = _dry_run_sync_email_inbox(
+                        repo_root,
+                        from_json=args.from_json,
+                        from_eml=args.from_eml,
+                        from_mbox=args.from_mbox,
+                        stdin_text=stdin_text,
+                        config_path=args.config,
+                    )
+                else:
+                    res = eos_intake.sync_email_inbox(
+                        repo_root,
+                        from_json=args.from_json,
+                        from_eml=args.from_eml,
+                        from_mbox=args.from_mbox,
+                        stdin_text=stdin_text,
+                        config_path=args.config,
+                    )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    cnt = res.get("counts") or {}
+                    if args.dry_run:
+                        print(
+                            f"sync-email dry-run: total={cnt.get('total', 0)} "
+                            f"would_ingest={cnt.get('would_ingest', 0)} rejected={cnt.get('rejected', 0)}"
+                        )
+                    else:
+                        print(
+                            f"sync-email: total={cnt.get('total', 0)} "
+                            f"ingested={cnt.get('ingested', 0)} rejected={cnt.get('rejected', 0)}"
+                        )
+                    for r_item in res.get("rejected") or []:
+                        print(f"  rejected[{r_item.get('index')}]: {r_item.get('decision')} ({r_item.get('sender')})")
+                return 0
+            if args.intake_cmd == "triage":
+                if args.action == "promote":
+                    if not args.to_epic:
+                        raise EosError("--to-epic is required when --action promote is used")
+                    res = eos_intake.promote_intake_card(
+                        repo_root,
+                        card_id=args.id,
+                        to_epic=args.to_epic,
+                        stage=args.stage,
+                        visibility=args.visibility,
+                        confirm=bool(args.confirm),
+                        note=(args.note or args.reason or None),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"promoted {res['src_card_id']} -> {res['dest_uid']} ({res['dest_path']})")
+                    return 0
+                if args.action == "route":
+                    if not args.to_stream:
+                        raise EosError("--to-stream is required when --action route is used")
+                    res = eos_intake.route_intake_card(
+                        repo_root,
+                        card_id=args.id,
+                        to_stream=args.to_stream,
+                        visibility=args.visibility,
+                        note=(args.note or args.reason or None),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"routed {res['src_card_id']} -> {res['to_stream']} ({res['dest_uid']})")
+                    return 0
+                if args.action == "drop":
+                    rationale = (args.reason or args.note or "").strip()
+                    if not rationale:
+                        raise EosError("--reason is required when --action drop is used")
+                    res = eos_intake.drop_intake_card(
+                        repo_root,
+                        card_id=args.id,
+                        rationale=rationale,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"dropped {res['card_id']}: {res['rationale']}")
+                    return 0
+            return 2
+        if args.cmd == "factory":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.factory_cmd == "export":
+                doc = eos_factory.export_factory_yaml(repo_root, output_path=args.output)
+                if args.as_json:
+                    print(json.dumps(doc, indent=2))
+                elif args.output is not None:
+                    print(f"exported eos_factory.yaml -> {args.output}")
+                else:
+                    sys.stdout.write(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
+                return 0
+            if args.factory_cmd == "plan":
+                plan = eos_factory.plan_factory_apply(repo_root, factory_path=args.file)
+                if args.as_json:
+                    print(json.dumps(plan, indent=2))
+                else:
+                    packs = ", ".join(plan.get("lifecycle_packs") or []) or "(none)"
+                    print(f"factory plan: decision={plan['decision']} allowed={plan['allowed']} changed={plan['changed']} packs=[{packs}]")
+                    for err in plan.get("violations") or []:
+                        print(f"  violation: {err}")
+                    if plan.get("diff_summary"):
+                        print(plan["diff_summary"])
+                return 0 if plan.get("allowed") else 1
+            if args.factory_cmd == "apply":
+                res = eos_factory.apply_factory_yaml(
+                    repo_root,
+                    factory_path=args.file,
+                    dry_run=bool(args.dry_run),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    packs = ", ".join(res.get("lifecycle_packs") or []) or "(none)"
+                    mode_lbl = "dry-run" if res.get("dry_run") else ("written" if res.get("written") else "unchanged")
+                    print(
+                        f"factory apply ({mode_lbl}): decision={res['decision']} "
+                        f"allowed={res['allowed']} target={res.get('target_config_path')} packs=[{packs}]"
+                    )
+                    for err in res.get("violations") or []:
+                        print(f"  violation: {err}")
+                return 0 if res.get("allowed") else 1
+            return 2
         epic = load_epic(args.epic)
         shared_epic = resolve_shared_epic(epic)
         if args.cmd == "validate":
@@ -15576,11 +16482,12 @@ def main(argv: list[str] | None = None) -> int:
                 if needs_profile
                 else None
             )
+            moved_follow_map = moved_follow(epic, valid_cards)
             rc = ready_cards(
                 valid_cards,
                 args.lane,
                 args.stream,
-                moved_follow(epic, valid_cards),
+                moved_follow_map,
                 fit_local=args.fit_local,
                 device_profile=profile,
                 repo_root=repo_root,
@@ -15592,6 +16499,17 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     fits, reasons = True, []
                 rows.append((c, fits, reasons))
+            want_score = bool(getattr(args, "score", False))
+            score_ctx = (
+                {
+                    "cards": valid_cards,
+                    "follow": moved_follow_map,
+                    "repo_root": repo_root,
+                    "repo_cfg": repo_cfg,
+                }
+                if want_score
+                else None
+            )
             woken_candidates: list[dict[str, Any]] = []
             if any(c.meta.get("wake_on") for c in valid_cards.values()):
                 try:
@@ -15607,33 +16525,50 @@ def main(argv: list[str] | None = None) -> int:
                     woken_candidates = []
             if args.as_json:
                 qrev = compute_queue_rev(epic, valid_cards, repo_root=repo_root)
+                card_entries: list[dict[str, Any]] = []
+                for c, fits, reasons in rows:
+                    entry: dict[str, Any] = {
+                        "id": c.id,
+                        "title": c.title,
+                        "lane": c.opt("lane"),
+                        "stream": c.opt("stream"),
+                        "priority": card_priority(c),
+                        "resources": c.resources,
+                        "fits_local": fits,
+                        "capacity_warnings": reasons,
+                    }
+                    if want_score:
+                        sc = score_card_readiness(c, score_ctx)
+                        entry["score"] = sc["score"]
+                        entry["band"] = sc["band"]
+                        entry["readiness"] = sc
+                    card_entries.append(entry)
                 payload = {
                     "count": len(rows),
                     "fit_local": bool(args.fit_local),
                     "queue_rev": qrev,
                     "banners": banners,
-                    "cards": [
-                        {
-                            "id": c.id,
-                            "title": c.title,
-                            "lane": c.opt("lane"),
-                            "stream": c.opt("stream"),
-                            "priority": card_priority(c),
-                            "resources": c.resources,
-                            "fits_local": fits,
-                            "capacity_warnings": reasons,
-                        }
-                        for c, fits, reasons in rows
-                    ],
+                    "cards": card_entries,
                     "woken_candidates": woken_candidates,
                 }
+                if want_score:
+                    payload["scored"] = True
                 print(json.dumps(payload, indent=2))
                 return 0
             for c, fits, reasons in rows:
                 prio = card_priority(c)
                 ptag = f" [P{prio}]" if prio is not None else ""
                 cap_tag = f" [exceeds local capacity: {'; '.join(reasons)}]" if not fits else ""
-                print(f"{c.id}\t[{c.opt('lane') or '-'} / {c.opt('stream') or '-'}]{ptag}\t{c.title}{cap_tag}")
+                sc: dict[str, Any] | None = None
+                score_tag = ""
+                if want_score:
+                    sc = score_card_readiness(c, score_ctx)
+                    score_tag = f" [score:{sc['score']}/100 {sc['band']}]"
+                print(f"{c.id}\t[{c.opt('lane') or '-'} / {c.opt('stream') or '-'}]{ptag}{score_tag}\t{c.title}{cap_tag}")
+                if sc is not None and sc["score"] < 100:
+                    deductions = [r for r in sc["reasons"] if r.startswith("+0 ")]
+                    if deductions:
+                        print(f"    readiness: {'; '.join(deductions)}")
             if not rows:
                 print("(no ready cards)")
             if woken_candidates:
@@ -15830,6 +16765,8 @@ def main(argv: list[str] | None = None) -> int:
     except (
         EosError,
         eos_config.EosConfigError,
+        eos_factory.FactoryError,
+        eos_intake.IntakeError,
         eos_worktree.WorktreeError,
         eos_device.CapacityExceededError,
         eos_device.QuotaExceededError,
