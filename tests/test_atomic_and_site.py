@@ -269,7 +269,7 @@ def test_collect_repo_snapshot_full_and_exclude_private(tmp_path):
     )
 
     stream_ids = [s["id"] for s in snap["streams"]]
-    assert stream_ids == ["epics", "ideas", "watchlist", "notes", "kg", "crm"]
+    assert stream_ids == ["inbox", "epics", "ideas", "watchlist", "notes", "kg", "crm"]
     assert snap["meta"]["counts"]["epics"] == 3
     assert snap["meta"]["counts"]["decisions"] == 1
     assert snap["meta"]["counts"]["stale_evidence"] == 1

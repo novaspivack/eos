@@ -66,6 +66,10 @@ try:
     import eos_triggers
 except ImportError:  # pragma: no cover
     eos_triggers = None  # type: ignore[assignment]
+try:
+    import eos_intake
+except ImportError:  # pragma: no cover
+    eos_intake = None  # type: ignore[assignment]
 from eos_version import EOS_VERSION
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -2515,6 +2519,351 @@ def snooze_card(
     }
 
 
+def _extract_markdown_section(body: str, heading: str) -> str:
+    """Return stripped text under ``## <heading>`` in card Markdown body."""
+    if not body:
+        return ""
+    pattern = re.compile(rf"^##\s+{re.escape(heading)}\s*$", re.IGNORECASE | re.MULTILINE)
+    m = pattern.search(body)
+    if not m:
+        return ""
+    rest = body[m.end():]
+    next_h = re.search(r"^##\s+", rest, re.MULTILINE)
+    chunk = rest[: next_h.start()] if next_h else rest
+    return chunk.strip()
+
+
+def _has_meaningful_acceptance(body: str) -> bool:
+    """Return True if ``## Acceptance`` exists and contains real non-placeholder text."""
+    sec = _extract_markdown_section(body, "Acceptance")
+    if not sec:
+        return False
+    cleaned_lines: list[str] = []
+    for raw_ln in sec.splitlines():
+        ln = re.sub(r"^[-*]\s*(?:\[[ xX]\]\s*)?", "", raw_ln).strip()
+        if not ln or ln.lower() in ("(none)", "none", "tbd", "todo", "n/a", "-"):
+            continue
+        cleaned_lines.append(ln)
+    return bool(cleaned_lines)
+
+
+def _collect_protected_and_holdout_patterns(
+    repo_root: Path | None,
+    cfg: dict[str, Any] | None,
+) -> list[str]:
+    """Collect normalized protected_paths and holdout.paths patterns without leaking raw paths."""
+    patterns: list[str] = []
+    seen: set[str] = set()
+
+    def _add_list(raw: Any) -> None:
+        if not isinstance(raw, (list, tuple, set)):
+            return
+        for item in raw:
+            norm = _norm_owned_path(str(item or ""))
+            if norm and norm not in seen:
+                seen.add(norm)
+                patterns.append(norm)
+
+    default_prot = getattr(eos_config, "DEFAULT_PROTECTED_PATHS", ())
+    _add_list(list(default_prot))
+
+    eff_cfg = cfg if isinstance(cfg, dict) else (eos_config.load_repo_config(repo_root=repo_root) if repo_root else {})
+    if isinstance(eff_cfg, dict):
+        sec_cfg = eff_cfg.get("security")
+        if isinstance(sec_cfg, dict):
+            _add_list(sec_cfg.get("protected_paths"))
+        hold_cfg = eff_cfg.get("holdout")
+        if isinstance(hold_cfg, dict):
+            _add_list(hold_cfg.get("paths"))
+        elif isinstance(eff_cfg.get("holdout_paths"), list):
+            _add_list(eff_cfg.get("holdout_paths"))
+
+    # Check common holdout directory conventions if configured
+    _add_list(["holdout/", ".eos-local/holdout/"])
+    return patterns
+
+
+def compute_card_readiness_score(
+    card: Any,
+    *,
+    cards_by_id: dict[str, Any] | None = None,
+    cards_by_uid: dict[str, Any] | None = None,
+    repo_root: Path | str | None = None,
+    cfg: dict[str, Any] | None = None,
+    epic_id: str | None = None,
+) -> dict[str, Any]:
+    """Compute the deterministic 5-factor 0–100 ``ready --score`` breakdown for a card.
+
+    Exact 5-factor 0–100 formula:
+      1. ``owns_paths`` declared (+25)
+      2. ``## Acceptance`` present and non-empty (+25)
+      3. ``depends_on`` all resolved (``done``/``moved``, or empty) (+20)
+      4. Zero ``protected_paths`` / ``holdout.paths`` overlap conflict (+15)
+      5. Zero recent verify-fail / rewind history (+15)
+    """
+    resolved_root = Path(repo_root).expanduser().resolve() if repo_root else None
+    meta = getattr(card, "meta", None) if not isinstance(card, dict) else card
+    body = str(getattr(card, "body", "") or "") if not isinstance(card, dict) else str(card.get("markdown") or "")
+
+    def _get_list(key: str) -> list[str]:
+        if isinstance(card, dict):
+            raw = card.get(key)
+            if isinstance(raw, (list, tuple)):
+                return [str(x).strip() for x in raw if str(x or "").strip()]
+            return []
+        if hasattr(card, "lst"):
+            return [str(x).strip() for x in card.lst(key) if str(x or "").strip()]
+        raw = (meta or {}).get(key) if isinstance(meta, dict) else None
+        if isinstance(raw, (list, tuple)):
+            return [str(x).strip() for x in raw if str(x or "").strip()]
+        return []
+
+    def _get_opt(key: str) -> Any:
+        if isinstance(card, dict):
+            return card.get(key)
+        if hasattr(card, "opt"):
+            val = card.opt(key)
+            if val is not None:
+                return val
+        return (meta or {}).get(key) if isinstance(meta, dict) else None
+
+    # Factor 1: owns_paths (+25)
+    owns_raw = _get_list("owns_paths")
+    owns_ok = bool(owns_raw)
+    owns_pts = 25 if owns_ok else 0
+
+    # Factor 2: ## Acceptance (+25)
+    acc_ok = _has_meaningful_acceptance(body)
+    acc_pts = 25 if acc_ok else 0
+
+    # Factor 3: resolved depends_on (+20)
+    deps_raw = _get_list("depends_on_raw") or _get_list("depends_on")
+    deps_ok = True
+    unresolved_count = 0
+    if deps_raw:
+        for dep in deps_raw:
+            dep_str = str(dep).strip()
+            if not dep_str:
+                continue
+            target = None
+            if cards_by_uid and dep_str in cards_by_uid:
+                target = cards_by_uid[dep_str]
+            elif cards_by_uid and epic_id and f"{epic_id}/{dep_str}" in cards_by_uid:
+                target = cards_by_uid[f"{epic_id}/{dep_str}"]
+            elif cards_by_id and dep_str in cards_by_id:
+                target = cards_by_id[dep_str]
+            if target is None:
+                deps_ok = False
+                unresolved_count += 1
+            else:
+                t_status = str(
+                    target.get("status") if isinstance(target, dict) else getattr(target, "status", "")
+                ).strip().lower()
+                if t_status not in ("done", "moved"):
+                    deps_ok = False
+                    unresolved_count += 1
+    deps_pts = 20 if deps_ok else 0
+
+    # Factor 4: zero protected_paths / holdout.paths conflict (+15)
+    prot_ok = True
+    if owns_raw:
+        prot_patterns = _collect_protected_and_holdout_patterns(resolved_root, cfg)
+        for own in owns_raw:
+            norm_own = _norm_owned_path(own)
+            if not norm_own:
+                continue
+            for pat in prot_patterns:
+                if _paths_overlap_safe(norm_own, pat):
+                    prot_ok = False
+                    break
+            if not prot_ok:
+                break
+    prot_pts = 15 if prot_ok else 0
+
+    # Factor 5: zero recent verify-fail / rewind history (+15)
+    hist_ok = True
+    rewound_epoch = _get_opt("rewound_at_epoch")
+    fail_cat = str(_get_opt("failure_category") or "").strip().lower()
+    if rewound_epoch not in (None, "", 0, "0", False):
+        hist_ok = False
+    elif fail_cat in ("verify_fail", "retry_loop", "stalled_dirty"):
+        hist_ok = False
+    elif "## Prior Attempt Summary (Do Not Repeat)" in body:
+        hist_ok = False
+    else:
+        hist_sec = _extract_markdown_section(body, "History")
+        if hist_sec and re.search(r"\b(?:verify(?:_|\s+)fail|rewound|rework_rewind|verification\s+failed)\b", hist_sec, re.IGNORECASE):
+            hist_ok = False
+        elif resolved_root is not None and epic_id and eos_rewind is not None:
+            cid_val = str(_get_opt("id") or "").strip()
+            if cid_val:
+                try:
+                    att_dir = resolved_root / ".eos-local" / "attempts" / epic_id / cid_val
+                    if att_dir.is_dir():
+                        atts = eos_rewind.load_card_attempts(resolved_root, epic_id, cid_val, include_patch=False)
+                        if atts:
+                            hist_ok = False
+                except Exception:  # noqa: BLE001
+                    pass
+    hist_pts = 15 if hist_ok else 0
+
+    score = owns_pts + acc_pts + deps_pts + prot_pts + hist_pts
+    band = "high" if score >= 80 else ("medium" if score >= 50 else "draft")
+
+    reasons: list[str] = [
+        "+25 owns_paths declared" if owns_ok else "0/25 missing owns_paths",
+        "+25 ## Acceptance present" if acc_ok else "0/25 missing ## Acceptance",
+        "+20 dependencies resolved" if deps_ok else f"0/20 unresolved depends_on ({unresolved_count})",
+        "+15 no protected/holdout conflict" if prot_ok else "0/15 protected_paths or holdout.paths conflict",
+        "+15 clean verify/rewind history" if hist_ok else "0/15 recent verify-fail or rewind history",
+    ]
+    factors = [
+        {"key": "owns_paths", "passed": owns_ok, "points": owns_pts, "max_points": 25},
+        {"key": "acceptance", "passed": acc_ok, "points": acc_pts, "max_points": 25},
+        {"key": "depends_on", "passed": deps_ok, "points": deps_pts, "max_points": 20},
+        {"key": "protected_paths", "passed": prot_ok, "points": prot_pts, "max_points": 15},
+        {"key": "verify_history", "passed": hist_ok, "points": hist_pts, "max_points": 15},
+    ]
+    return {
+        "score": score,
+        "band": band,
+        "reasons": reasons,
+        "factors": factors,
+    }
+
+
+def _raise_intake_control_error(exc: Exception, em: Any) -> None:
+    """Translate ``eos_intake`` / ``eos_privacy`` / ``epic`` exceptions into HTTP ``ControlError``."""
+    if isinstance(exc, ControlError):
+        raise exc
+    if eos_intake is not None and isinstance(exc, eos_intake.IntakeQuarantineError):
+        raise ControlError(str(exc), status=403, code="quarantine_confirmation_required") from exc
+    if isinstance(exc, eos_privacy.PrivacyPolicyError):
+        raise ControlError(
+            str(exc),
+            status=403,
+            code=exc.decision or "privacy_policy_error",
+            extra={"decision": exc.decision, **exc.details},
+        ) from exc
+    card_claimed_cls = getattr(em, "CardClaimedError", None)
+    if card_claimed_cls is not None and isinstance(exc, card_claimed_cls):
+        raise ControlError(str(exc), status=409, code="card_claimed_by_agent") from exc
+    if eos_intake is not None and isinstance(exc, (eos_intake.IntakeValidationError, eos_intake.IntakeConfigError, eos_intake.IntakeError)):
+        raise ControlError(str(exc), status=400, code="intake_triage_error") from exc
+    eos_err_cls = getattr(em, "EosError", None)
+    if eos_err_cls is not None and isinstance(exc, eos_err_cls):
+        raise ControlError(str(exc), status=400, code="eos_error") from exc
+    if isinstance(exc, ValueError):
+        raise ControlError(str(exc), status=400, code="invalid_request") from exc
+    raise ControlError(str(exc), status=400, code="intake_triage_error") from exc
+
+
+def promote_inbox_card(
+    repo_root: Path | str,
+    *,
+    card_id: str,
+    to_epic: str,
+    stage: str = "S1",
+    new_id: str | None = None,
+    lane: str | None = None,
+    gate: str | None = None,
+    visibility: str | None = None,
+    confirm: bool = False,
+    note: str = "",
+    by_handle: str | None = None,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Promote a quarantined ``INB-*`` card into a target epic via ``eos_intake.promote_intake_card``."""
+    if eos_intake is None:
+        raise ControlError("eos_intake module is unavailable.", status=503, code="intake_unavailable")
+    em = _ensure_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+    actor = _resolve_local_actor_handle(root, by_handle)
+    clean_note = str(note or "").strip()
+    full_note = f"{clean_note} [by {actor}]".strip() if clean_note else f"by {actor}"
+    try:
+        res = eos_intake.promote_intake_card(
+            root,
+            card_id=str(card_id or "").strip(),
+            to_epic=str(to_epic or "").strip(),
+            stage=str(stage or "S1").strip() or "S1",
+            new_id=new_id,
+            lane=lane,
+            gate=gate,
+            visibility=visibility,
+            confirm=bool(confirm is True),
+            note=full_note,
+            actor="human_triage",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise_intake_control_error(exc, em)
+    res["by"] = actor
+    res["message"] = f"Promoted {res.get('src_card_id')} -> {res.get('dest_uid')}."
+    return res
+
+
+def route_inbox_card(
+    repo_root: Path | str,
+    *,
+    card_id: str,
+    to_stream: str,
+    visibility: str | None = None,
+    note: str = "",
+    by_handle: str | None = None,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Route a quarantined ``INB-*`` card into a non-epic stream via ``eos_intake.route_intake_card``."""
+    if eos_intake is None:
+        raise ControlError("eos_intake module is unavailable.", status=503, code="intake_unavailable")
+    em = _ensure_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+    actor = _resolve_local_actor_handle(root, by_handle)
+    clean_note = str(note or "").strip()
+    full_note = f"{clean_note} [by {actor}]".strip() if clean_note else f"by {actor}"
+    try:
+        res = eos_intake.route_intake_card(
+            root,
+            card_id=str(card_id or "").strip(),
+            to_stream=str(to_stream or "").strip(),
+            visibility=visibility,
+            note=full_note,
+            actor="human_triage",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise_intake_control_error(exc, em)
+    res["by"] = actor
+    res["message"] = f"Routed {res.get('src_card_id')} -> stream {res.get('to_stream')} ({res.get('dest_uid')})."
+    return res
+
+
+def drop_inbox_card(
+    repo_root: Path | str,
+    *,
+    card_id: str,
+    rationale: str,
+    by_handle: str | None = None,
+    epic_mod: Any | None = None,
+) -> dict[str, Any]:
+    """Drop a quarantined ``INB-*`` card with rationale via ``eos_intake.drop_intake_card``."""
+    if eos_intake is None:
+        raise ControlError("eos_intake module is unavailable.", status=503, code="intake_unavailable")
+    em = _ensure_epic_mod(epic_mod)
+    root = Path(repo_root).expanduser().resolve()
+    actor = _resolve_local_actor_handle(root, by_handle)
+    try:
+        res = eos_intake.drop_intake_card(
+            root,
+            card_id=str(card_id or "").strip(),
+            rationale=str(rationale or "").strip(),
+            actor="human_triage",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise_intake_control_error(exc, em)
+    res["by"] = actor
+    res["message"] = f"Dropped {res.get('card_id')} ({res.get('rationale')})."
+    return res
+
+
 def execute_action(
     repo_root: Path | str,
     snapshot: dict[str, Any],
@@ -3179,31 +3528,119 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
+                "- **Quarantined `#1 Inbox`, Push-on-Intake Notify & Dual Email Bridge (`v1.8.0`, `framework/eos_intake.py`, `DOC-01..DOC-18`):**\n"
+                "  - **Stream #1 `Inbox` (`kind: triage_inbox`, `auto_dispatch: false`, `deletable: false`) & Topbar `Attention`:** Hard-quarantined `INB-YYYYMMDD-NNN` drops enforced by `evaluate_inbox_quarantine_gate()` across `ready_cards`, `claim_card`, `eos_reflex`, and `autopilot` (never auto-dispatched), plus 1-click Dashboard Triage (`POST /api/inbox/promote|route|drop`, explicit `confirm: true` quarantine clearance for `untrusted_external`).\n"
+                "  - **Collision-Safe Intake & Blind `inbox_only` MCP Profile:** `eos intake add|sync-email|triage` and MCP `eos_intake_add` (`43` total MCP tools: `23` readonly / `1` inbox_only / `41` cos / `43` full — `23/1/41/43`) keep `OWNER_INBOX.md` (`OI-*`) untouched.\n"
+                "  - **Push-on-Intake + `$0` 60s `--watch-inbox` & Dual Email Bridge (`<mailbox>+eos-inbox[-<repo>]@<domain>`):** Metadata-only `<untrusted_intake_notice>` `.eos-board/` notices (`10s` coalescing), `board watch --watch-inbox` (`EXIT_NEW_INBOX_DROP = 13`, `60s` `os.stat()`), and zero-server Gmail/Cloudflare Email Worker bridges.\n"
+                "- **Doctor `DOC-18` Stale Git Lockfiles & Customizable Release Playbook (`v1.8.0`, `framework/eos_doctor.py`, `modules/releases/releases.py`):**\n"
+                "  - **`DOC-18` (`--fix-stale-locks`):** Read-only stale `.git/*.lock` / worktree `index.lock` diagnostics (`age >= 120s`, zero live writer) + TOCTOU-safe `O_NOFOLLOW` `fstat` remediation proven by `EOSStaleLockRace.tla`.\n"
+                "  - **Release Playbook & `HEAD`-Pinned Formal QA:** `epic.py rel init-playbook --profile minimal|standard|high-assurance` and `epic.py rel gate-check` using public `check_receipt_head_freshness()`.\n"
+                "- **Full-Lifecycle Methodology Packs, `/eos-design`, `$0` Ready Score, Merge Confidence & `eos_factory.yaml` (`v1.8.0`):**\n"
+                "  - **13th Slash Command (`/eos-design`) & Expanded Packs:** **20 templates** (`+10`), **13 blueprints** (`+8` incl. Eval Gate, Expand-Contract Migration, SRE Ops Round, Hygiene Sweep), and **37 operational handbooks** (`+4`).\n"
+                "  - **`epic.py ready --score`, PR Proof `Merge Confidence` & `eos_factory.yaml`:** Deterministic 5-factor `0–100` `readiness_score`, 1-line `HIGH|MEDIUM|LOW` `compute_merge_confidence()` badge, atomic `eos factory export|plan|apply` (`framework/eos_factory.py`), Google Workspace Gemini guide, and `15` `--client` presets incl. `gemini-cli`.\n"
                 "- **Autopilot & Safety Kernel (`v1.7.0`, `framework/eos_autopilot_kernel.py`, `eos_reflex.py`, `eos_skills.py`, `eos_acp.py`, `eos_device.py`, `eos_board.py`):**\n"
                 "  - **Global `<=5s` Kill-Switch (`eos_board.trigger_kill_switch` / `clear_kill_switch`, `POST /api/autopilot/kill-switch`):** Immediately pauses the board and signals managed Autopilot process groups (`SIGTERM` -> `SIGKILL` within `<=5s`), fail-closed on `.eos-local/kill_switch.json`.\n"
                 "  - **Green/Amber/Orange/Red Budget Pacing (`eos_device.get_current_budget_band`, `evaluate_budget_pacing_gate()`):** `<60%` (`allow_full`), `60–80%` (`downshift_worker`), `80–95%` (`freeze_new_launches`), `>=95%` (`hard_halt`).\n"
-                "  - **Zero-Token `$0` Reflex Tree (`framework/eos_reflex.py`):** Deterministic `$0` event routing (`addressed|failed|approval`) with bounded hops, cooldowns, and dedup.\n"
+                "  - **Zero-Token `$0` Reflex Tree (`framework/eos_reflex.py`):** Deterministic `$0` event routing (`addressed|failed|approval|inbox_new_drop`) with bounded hops, cooldowns, and dedup.\n"
                 "  - **Admitted Skills & Quarantined Observations (`framework/eos_skills.py`):** XML-fenced quarantined observations vs. SHA-256-verified admitted skills.\n"
                 "  - **ACP Local Transport & ResultsLedger (`framework/eos_acp.py`, `ResultsLedger`):** Local stdio/loopback JSON-RPC (`eos acp`) + symmetric Positive/Negative `ResultsLedger`, Capability Profiles (`basic|engineer`), and Dashboard **Autopilot & Safety** module (`GET /api/autopilot/status`).\n"
                 "- **Hybrid Anchor-and-Bridge Local Recall (`v1.6.0`, `framework/eos_recall.py`, `DOC-16`):** SQLite FTS5 dual-table (`fts_public` / `fts_private`) + 45-day recency decay (`--no-decay`) + pre-BFS private-stripped 2-hop graph bridges + optional loopback-only embeddings, returning 5 grouped status sections (**Shipped**, **Active**, **Waiting**, **Standing Decisions**, **Rejected / Negative Memory**) via `eos recall`, `GET /api/recall`, Dashboard **Recall** drawer, and MCP `eos_recall_related`.\n"
                 "- **Mechanical `wake_on:` Conditional Triggers (`v1.6.0`, `framework/eos_triggers.py`):** Local read-only trigger evaluation (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`, `snoozed_until`) that surfaces ready-to-wake cards without auto-claiming, paired with Dashboard `⏳` / `⚡` chips and 1-click **Wake to Todo** (`POST /api/card/wake`) / **Snooze 7d** (`POST /api/card/snooze`).\n"
                 "- **Role-Stack Bake-Off Engine & Scorecard (`v1.6.0`, `framework/eos_bakeoff.py`):** `eos bakeoff compare|run` grades two isolated worktrees/role-stacks from the same base commit and renders a privacy-scrubbed `1200x630` SVG + Markdown Scorecard (`GET /api/bakeoffs` + FinOps tab preview).\n"
                 "- **Live `#epic` Factory Rooms over `.eos-board/` (`v1.6.0`, `D-20261209-02`):** Discord-style `#all` + per-epic `#EPIC_...` room channels, 1-click `@agent` mention quick-reply chips, clickable inline card-ID badges, and writable room composer (`to_epic` routing).\n"
-                "- **Portfolio `eos top --portfolio`, OTLP/OpenCode/Devin FinOps & New Clients (`v1.6.0`):** Multi-repo portfolio cockpit (`eos top --portfolio`), OTLP/OpenCode/Cognition Devin FinOps log parsers, plus `zed`, `goose`, and `amp` client presets (`eos init` / `eos mcp config --client`).\n"
+                "- **Portfolio `eos top --portfolio`, OTLP/OpenCode/Devin FinOps & New Clients (`v1.6.0`):** Multi-repo portfolio cockpit (`eos top --portfolio`), OTLP/OpenCode/Cognition Devin FinOps log parsers, plus `zed`, `goose`, `amp`, and `gemini-cli` client presets (`eos init` / `eos mcp config --client`).\n"
                 "- **Sim-Lab, Holdout Scenarios & Typed Personas (`v1.6.0`):** `epic.py sim-lab` deterministic simulation harness, Holdout Scenarios, and Typed Personas for structured multi-agent verification.\n"
-                "- **Security Audit & Cross-Seam Privacy Hardening (`v1.5.2`):** Unified `exclude_private` parity (`is_epic_meta_private()`, `sanitize_archive_entry_for_private()`) across MCP, Dashboard HTTP/chronology/archives, and bridges; hardened multi-user peer fencing (`from_user`/`user_handle`, reservations, checkins, archives, pause reasons), read-only `.eos-local` DevContainer mounts, case-insensitive/broad-wildcard protected paths, unconditional `Owned Files SHA-256` 1-commit waivers, multi-epic `orchestrator_tick()`, non-mutating board readers, `doctor --no-global --strict` symmetry, Dashboard cache/RTL fixes, and optional FinOps `cache_write_per_1m`.\n"
-                "- **Universal `Verified by EOS` Badges (`v1.5.1`, `actions/eos-proof-check/`, `.github/workflows/release.yml`, `framework/eos_init.py`):** Extends the 5-line Proof Gate to direct `push` to `main` (full `GITHUB_STEP_SUMMARY` + `eos-proof-packet` artifact, `DOC-13`-safe `env:` vars, fails closed on drift/unlinked commits), stamps every GitHub Release with a `Verified by EOS` badge, and prints a copy-ready live `README.md` badge snippet offline during `eos init` (`docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md`).\n"
-                "- **Native Git Worktrees & IDE Auto-Discovery (`v1.5.0`, `framework/eos_worktree.py`, `DOC-08`):** `epic.py claim --worktree [<path>|auto]` & `epic.py worktree list|spawn|bind|check|gc`, IDE auto-discovery (Antigravity/Claude Code/Cursor/Devin), primary `--git-common-dir` `_eos/` routing, symlink-safe `.eos-local/worktree_env_allowlist`, Git `< 2.38` + `merge-tree` squash-merge checks, non-destructive `worktree gc` (`--dry-run` default), and opt-in `require_signed_commits`.\n"
-                "- **Time-Travel `eos rewind` & Negative Memory (`v1.5.0`, `framework/eos_rewind.py`):** Pre-claim refs (`refs/eos/pre-claim/...`), archive-before-reset `.eos-local/attempts/` (`0600`), safe untracked cleanup (never `git clean -fd`), receipt invalidation, count-only diffstats (`reclaim`/`rewind`), and secret-safe `## Prior Attempt Summary (Do Not Repeat)` Negative Memory (local-only for private cards).\n"
-                "- **Live Terminal Control Room (`eos top`) & Empirical FinOps (`v1.5.0`, `framework/eos_top.py`, `eos_finops.py`, `eos_finops_parsers.py`, `DOC-15`):** Pure-stdlib `curses`/VT100/`--once --json`/`--status-line` cockpit with `sanitize_terminal_text()`, plus `usage record`, opt-in bounded `usage ingest` (Claude Code/Codex JSONL), `.eos-local/pricing.json` / `~/.eos/pricing.json` (`api`/`subscription`/`local`), `usage leaderboard --share-card`, and `DOC-15`.\n"
-                "- **PR Proof Packets & Cross-Model Gate (`v1.4.0`, `framework/eos_proof.py`, `epic.py gh check-pr --strict`, MCP `eos_check_pr_proof`, `DOC-13`):** Offline-deterministic blast-radius merge gate verifying linked cards, `owns_paths` vs `protected_paths`, SHA-256 `verify-*.log` receipts, `Git HEAD` drift, opt-in `require_signed_commits`, and optional `writer != auditor` cross-model sign-off, with collapsible `<!-- eos-pr-summary -->` Proof Packets, `actions/eos-proof-check/`, automated `.github/workflows/release.yml` + floating `@v1` tag, and Dashboard **PR Proof Readiness** previews.\n"
-                "- **Zero-Config Onboarding, Repo X-Ray & Build Replay (`v1.4.0`, `framework/eos_init.py`, `framework/eos_replay.py`, `framework/eos_clients.py`, `DOC-14`):** `eos init` (`uvx epic-operating-system init`, `--xray` docs/IDEs/lint scan with `--scan-todos` strictly opt-in, reversible `<!-- eos:start -->` markers, multi-IDE wiring for Antigravity, Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Windsurf, and OpenHands), `eos replay` (1200×630 SVG summary card + zero-CDN strict-CSP HTML build movie), and Dashboard **Export Replay** modal (`GET /api/replay/download`, `POST /api/replay/export`).\n"
-                "- **Observability Intake & Expanded MCP Resources (`modules/trackers/observability.py`, `framework/eos_mcp.py`):** Offline-deterministic `sentry`, `datadog`, and `ci-log` bug intake with secret/header/DSN scrubbing, plus `8` read-only privacy-filtered `eos://` MCP resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, `eos://active-scope`, `eos://finops`).\n"
-                "- **Privacy Guardrails, Dirty Worktree Diffs, Cognition Devin & Card Promotion (`v1.3.2`, `framework/eos_privacy.py`, `eos_diff.py`, `eos_backlog.py`):** Private-stream routing, `epic.py check-privacy --strict` (`DOC-11`), local-only secret-redacted `epic.py diff` & MCP `eos_get_card_dirty_diff`, `devin-cloud` hints & `--client devin`, and atomic `epic.py promote` / MCP `eos_promote_card` + `stale --check-backlog` (`DOC-12`).\n"
-                "- **PyPI Package, Tracker/CRM Bridge, Fork Safety & Retry-Loop Detection (`v1.3.0`–`v1.3.1`):** `epic-operating-system` (`eos` / `eos-mcp`), Official MCP Registry `server.json`, Portable Agent Plugins (`plugins/agent-plugin/`), `--with-module trackers` (`epic.py sync`), `ForkedSessionError`, and `reclaim.retry_loop_threshold`.\n"
-                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json`, `1,892` keys/locale + RTL + Autopilot & Safety Kernel panel with Budget Pacing Gauge, Agent Registry & 1-click `<=5s` Kill-Switch, Reflex/Skills/Ledger view, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard, Upgrade/Asset-Reload banner, Active Epics Progress & Live Swarm strips), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **33 operational handbooks**.\n"
-                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts (including `--holdout` + Typed Personas `can_edit_code: false`), `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-17`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, `$0` `epic.py sim-lab` (`6/6` real-process scenarios incl. `autopilot_safety_cycle`), and **36 Lean 4 modules / 285 public theorems (`258` public machine-checked `decide` theorems, `319` total, `0 sorry`, `0 axiom`)** + **6 TLA+ models** (`12` configs, `2,978,466` Fixed states).\n"
-                "- **Universal Ecosystem Bridges, MCP & ACP (`v1.2.0`–`v1.7.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), **12-command native `/eos` Slash Command Pack** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden` across Antigravity, Claude Code, Cursor, and OpenCode), `8` official optional modules (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, `trackers`, `autopilot`), native **EOS ACP Adapter** (`epic.py acp serve`), and native Chief of Staff MCP (`eos mcp serve`, `42` total tools: `23` readonly / `40` cos / `42` full with typed `effect_class` & `outcome_state`, `8` `eos://` resources, and `14` `--client` presets including `zed`, `goose`, and `amp`)."
+                "- **Security Audit & Cross-Seam Privacy Hardening (`v1.5.2`):** Unified `exclude_private` parity (`is_epic_meta_private()`, `sanitize_archive_entry_for_private()`) across MCP, Dashboard HTTP/chronology/archives, and bridges; hardened multi-user peer fencing, read-only `.eos-local` DevContainer mounts, case-insensitive/broad-wildcard protected paths, unconditional `Owned Files SHA-256` 1-commit waivers, multi-epic `orchestrator_tick()`, non-mutating board readers, `doctor --no-global --strict` symmetry, and Dashboard cache/RTL fixes.\n"
+                "- **Universal `Verified by EOS` Badges, Worktrees, `eos rewind`, `eos top` & PR Proof (`v1.4.0`–`v1.5.1`):** Offline-deterministic PR Proof blast-radius merge gate (`epic.py gh check-pr --strict`, `actions/eos-proof-check/`, `Merge Confidence`, `eos://proof-packets`), native Git worktrees (`epic.py claim --worktree`, `DOC-08`), `eos rewind` Negative Memory, `eos top` TUI, empirical FinOps (`DOC-15`), zero-config `eos init --xray` (`DOC-14`), Observability intake (`sentry`, `datadog`, `ci-log`), and Build Replay (`eos replay`).\n"
+                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json` + RTL, topbar **Attention** + Stream #1 **Inbox** 1-Click Triage drawer, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel panel, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, and **37 operational handbooks**.\n"
+                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, Post-Upgrade Doctor (`DOC-01`..`DOC-18`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, `$0` `epic.py sim-lab`, and **41 Lean 4 modules** (`0 sorry`, `0 axiom`) + **7 TLA+ models** (`14` configs).\n"
+                "- **Universal Ecosystem Bridges, MCP & ACP (`v1.2.0`–`v1.8.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade`), **13-command native `/eos` Slash Command Pack** (incl. `/eos-design` across Antigravity, Claude Code, Cursor, and OpenCode), `8` official optional modules, native **EOS ACP Adapter** (`epic.py acp serve`), and native Chief of Staff MCP (`eos mcp serve`, `43` total tools: `23/1/41/43` across `readonly`/`inbox_only`/`cos`/`full`, `8` `eos://` resources, and `15` `--client` presets including `gemini-cli`)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    # --- Focused topic answers for v1.8.0 Intake, Ready Score, Merge Confidence, Factory, DOC-18, Release Playbook & /eos-design ---
+    if re.search(r"\b(?:eos\s+intake|triage_inbox|inbox_only|eos_intake_add|sync-email|watch-inbox|untrusted_intake_notice)\b", low) or "+eos-inbox" in low:
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Quarantined `#1 Inbox`, Email Bridge & `inbox_only` MCP Profile (`framework/eos_intake.py`):**\n"
+                "- **Quarantine-First Stream #1 (`Inbox`):** Untrusted drops (`INB-YYYYMMDD-NNN.md`) land in `kind: triage_inbox` (`auto_dispatch: false`, `deletable: false`, `trust_tier: untrusted_external`) and are blocked from `ready_cards`, `claim_card`, `eos_reflex`, and `autopilot` via `evaluate_inbox_quarantine_gate()` until human triage.\n"
+                "- **Collision-Safe Intake & Blind MCP:** `eos intake add|sync-email|triage` and MCP `eos_intake_add` (behind the strictly blind write-only `inbox_only` profile: `23/1/41/43`) preserve `OWNER_INBOX.md` (`OI-*`) untouched.\n"
+                "- **Push-on-Intake + 60s `--watch-inbox` & Email Bridge:** Creates metadata-only `<untrusted_intake_notice>` `.eos-board/` notices (`10s` coalescing) + `$0` `board watch --watch-inbox` (`EXIT_NEW_INBOX_DROP = 13`, 60s `os.stat()`), with `<mailbox>+eos-inbox[-<repo>]@<domain>` Gmail/Cloudflare bridges and 1-Click Dashboard Triage (`POST /api/inbox/promote|route|drop`)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:ready\s+--score|readiness[\s_-]?score|readiness\s+band)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} `$0` `ready --score` Readiness Scoring (`framework/eos_control.py`):**\n"
+                "- **5-Factor `0–100` Formula:** `owns_paths` declared (`+25`), non-empty `## Acceptance` (`+25`), resolved `depends_on` (`+20`), zero `protected_paths`/`holdout.paths` conflict (`+15`), and zero recent verify-fail/rewind history (`+15`).\n"
+                "- **Bands & Dashboard:** `>=80` (**high**, green), `50–79` (**medium**, amber `⚠`), `<50` (**draft**, muted), shown as micro-pills on unclaimed `todo` cards with the full 5-factor breakdown inside the Card Inspector."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:merge[\s_-]?confidence|compute_merge_confidence)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} PR Proof 1-Line `Merge Confidence` (`framework/eos_proof.py`):**\n"
+                "- **Deterministic Levels:** `HIGH` (all receipts fresh, clean blast radius, zero blockers), `MEDIUM` (passed with non-blocking advisories such as single-model self-audit or large blast radius), and `LOW` (hard blocker such as missing/tampered receipt, `HEAD` drift, protected path escape, or incomplete card).\n"
+                "- **Surfaces:** Rendered in PR Proof comments, JSON (`eos_check_pr_proof`), and inside the Dashboard Card Inspector `#inspProofReadinessDetails > summary`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:eos_factory|eos\s+factory|factory-as-code|lifecycle_packs)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Declarative `eos_factory.yaml` Compiler (`framework/eos_factory.py`):**\n"
+                "- **Atomic Compile & Apply:** `eos factory export|plan|apply` compiles cleanly to/from `eos/eos_repo_config.yaml` with `lifecycle_packs:` phase presets; runtime never reads `eos_factory.yaml` directly.\n"
+                "- **Policy Clamping:** `evaluate_factory_apply_gate()` enforces monotonic subordination to `~/.eos/master_policy.yaml`, `HUMAN_ONLY_CAPABILITIES`, `DEFAULT_PROTECTED_PATHS`, and `FORBIDDEN_RULE_KEYS`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:doc-18|stale\s+lock|fix-stale-locks|index\.lock)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} `DOC-18` Stale Git Lockfiles (`framework/eos_doctor.py`, `framework/eos_worktree.py`):**\n"
+                "- **Read-Only `DOC-18`:** Detects stale allowlisted `.git/*.lock` / `.git/worktrees/*/index.lock` (`age >= 120s`, zero live writer), stuck mid-op states (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REBASE_HEAD`), and broken worktree `gitdir` pointers.\n"
+                "- **TOCTOU-Safe `--fix-stale-locks`:** Verifies `O_RDONLY | O_NOFOLLOW`, `S_ISREG`, `st_nlink == 1`, `age >= 120s`, `(st_dev, st_ino, st_mtime_ns)` match, and zero live writer (`EOSStaleLockRace.tla`)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:release\s+playbook|init-playbook|gate-check|check_receipt_head_freshness)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Customizable Release Playbook & `HEAD`-Pinned Formal QA (`modules/releases/releases.py`):**\n"
+                "- **Profiles (`minimal | standard | high_assurance`):** Generate with `epic.py rel init-playbook --profile standard --write` and validate with `epic.py rel gate-check`.\n"
+                "- **`HEAD`-Pinned Freshness:** Uses `eos_proof.check_receipt_head_freshness()` to enforce clean tree, valid SHA-256 receipt, zero `Git HEAD` drift, and optional cross-model `writer != auditor` sign-off."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:eos-design|gemini-cli|workspace\.google\.com/gemini)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} `/eos-design`, Methodology Packs & Google Gemini Support:**\n"
+                "- **13th Slash Command (`/eos-design`):** Runs anti-bloat triage, 4-mode classification, and role-matched cold critics (`RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md`) across **20 templates**, **13 blueprints**, and **37 handbooks**.\n"
+                "- **Gemini Ecosystem:** Ships `--client gemini-cli` (`15` presets) plus Google Workspace Gemini (`workspace.google.com/gemini`) intake workflows (`examples/integrations/google-workspace-gemini-eos.md`)."
             ),
             "proposals": [],
             "writable": writable,
@@ -3488,11 +3925,11 @@ def _local_grounded_chat(
         return {
             "provider": "local",
             "reply": (
-                f"**EOS v{EOS_VERSION} 12-Command `/eos` Slash Command Pack (`EOS_ASSISTANT_KNOWLEDGE.md`):**\n"
+                f"**EOS v{EOS_VERSION} 13-Command `/eos` Slash Command Pack (`EOS_ASSISTANT_KNOWLEDGE.md`):**\n"
                 "- **Cockpit & Pulse:** `/eos` (smart `eos init` / rehydrate & execute) · `/eos-status` (read-only pulse: active epics `X/Y` done, worktrees, Inbox, board)\n"
                 "- **Execution & Cards:** `/eos-next` (pick top ready card, claim, verify, release, checkpoint) · `/eos-card` (scoped card / deferred idea + `render` DAG) · `/eos-bug` (file `BUG-*`, claim, fix + sweep + regression test, verify, release)\n"
                 "- **Fleet, Rewind & Ship:** `/eos-rewind` (archive-before-reset + Negative Memory) · `/eos-top` (`eos top --once` + `usage leaderboard`) · `/eos-ship` (strict pre-push gate: `check-pr`, `stale`, `check-privacy`, `validate`, `check-rules`, `board read`)\n"
-                "- **Planning, Audit & Hardening:** `/eos-plan` (numbered `EPIC_<EEE>_<XXX>` + DAG cards) · `/eos-crucible` (multi-angle adversarial review) · `/eos-audit` (cold read-only Cross-Seam + Skeptic + Align `P0`/`P1`/`P2`) · `/eos-harden` (state machines, AST ratchets, chaos fuzz, Lean 4 / TLA+)\n"
+                "- **Planning, Design, Audit & Hardening:** `/eos-plan` (numbered `EPIC_<EEE>_<XXX>` + DAG cards) · `/eos-design` (anti-bloat triage, 4-mode classification, multi-critic design review) · `/eos-crucible` (multi-angle adversarial review) · `/eos-audit` (cold read-only Cross-Seam + Skeptic + Align `P0`/`P1`/`P2`) · `/eos-harden` (state machines, AST ratchets, chaos fuzz, Lean 4 / TLA+)\n"
                 "- **IDE Install:** Shipped as Antigravity & Agent Plugin `SKILL.md` skills and installed into `commands/` for Claude Code, Cursor, and OpenCode via `scripts/install_plugin.py`."
             ),
             "proposals": [],
@@ -3577,6 +4014,7 @@ def _local_grounded_chat(
         "recall", "wake_on", "snooze", "bakeoff", "bake-off", "otlp", "zed", "goose", "amp",
         "sim-lab", "holdout", "persona", "factory room", "portfolio",
         "autopilot", "kill-switch", "kill switch", "budget pacing", "reflex", "admitted skills", "acp", "resultsledger", "v1.7.0",
+        "v1.8.0", "intake", "triage_inbox", "inbox_only", "doc-18", "eos-design", "gemini-cli", "eos_factory", "ready --score", "merge confidence", "release playbook",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()
