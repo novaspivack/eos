@@ -54,9 +54,13 @@ jobs:
         run: python scripts/export_eos_tables_to_lean.py --check
 
       - name: Install elan & build Lean 4 formal proofs (0 sorry, 0 axiom)
+        env:
+          ELAN_INIT_URL: https://raw.githubusercontent.com/leanprover/elan/55dc2814ca42ace25f05ba4dd7a43a8c701a0549/elan-init.sh
+          ELAN_INIT_SHA256: a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
         run: |
           TOOLCHAIN=$(cat formal/lean/lean-toolchain | tr -d '[:space:]')
-          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -fsSL --retry 3 "$ELAN_INIT_URL" -o "$RUNNER_TEMP/elan-init.sh"
+          echo "$ELAN_INIT_SHA256  $RUNNER_TEMP/elan-init.sh" | sha256sum -c -
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain "$TOOLCHAIN"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.elan/bin:$PATH"

@@ -50,7 +50,7 @@ jobs:
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Run unit and integration test suite
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto --dist loadfile
 
       - name: Validate reference example (strict)
         run: python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
