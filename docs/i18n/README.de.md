@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
+<!-- eos-i18n-source-sha256: 0f6bd52e62c70a10c78bc2fc31912636fd59e775521443be4fc895d13388cb9f -->
 
 # EOS: die Open-Source-, Git-native KI-Software-Factory-Control-Plane
 
@@ -11,7 +11,7 @@
 
 **Betreibe eine vollständige Software-Fabrik auf den KI-Coding-Agenten, die du bereits nutzt — 100 % kostenlos und Open Source (AGPL-3.0), ohne Server, ohne Datenbank, ohne API-Keys und ohne Vendor-Lock-in.** EOS verwandelt Git-versioniertes Markdown und YAML in deinem Repository in eine gemeinsame Control Plane für KI-Coding-Agenten und Menschen — mit Live-Multi-Repo-Dashboard, atomaren Karten-Claims, Dateisperren, persistentem Speicher, Verify-Quittungen, PR-Proof-Gates, optionalem Autopilot mit `<= 5s`-Kill-Switch und formal verifizierten Leitplanken — nativ verbunden mit Claude Code, Codex, Antigravity, Cursor, OpenClaw, Gemini CLI, Zed und deinem Stack über MCP, ACP, GitHub, E-Mail und Issue-Tracker, damit Agenten kollisionsfrei parallel planen, bauen, prüfen und ausliefern können.
 
-[Schnellstart](QUICKSTART.de.md) · [**CLI-Spickzettel**](#cli-spickzettel) · [**FAQ (72 F&A)**](../../docs/FAQ.md) · [**Handbücher (37 Leitfäden)**](../../docs/handbooks/README.md) · [Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md) · [Vokabular](../../docs/VOCABULARY.md) · [Sicherheitsmodell](../../SECURITY.md) · [Verifikation](../../docs/VERIFICATION.md)
+[Schnellstart](QUICKSTART.de.md) · [Plattform-Architekturkarte](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Vergleichsmatrix](../../docs/COMPARISON_MATRIX.md) · [**CLI-Spickzettel**](#cli-spickzettel) · [**FAQ (72 F&A)**](../../docs/FAQ.md) · [**Handbücher (37 Leitfäden)**](../../docs/handbooks/README.md) · [Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md) · [Vokabular](../../docs/VOCABULARY.md) · [Sicherheitsmodell](../../SECURITY.md) · [Verifikation](../../docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
@@ -71,16 +71,11 @@ python3 eos/epic.py site serve --writable --port 8765
 >
 > Vollständige technische Details, CLI-Flags und Release-Historie: **[CHANGELOG.md](../../CHANGELOG.md)** · **[Aktuelles Release](https://github.com/novaspivack/eos/releases/latest)**
 
-### Wie sich EOS von gehosteten Software-Fabriken unterscheidet
+### Wie sich EOS mit Software-Fabriken, Agent-Harnesses & Frameworks vergleicht
 
-| Fähigkeit | Gehostete Cloud-Fabriken | **EOS (Open Source, Local-First)** |
-| :--- | :--- | :--- |
-| **Daten- & Zustandshoheit** | Hersteller-Datenbanken / proprietäres SaaS | **100 % in deinem Git** (Markdown + POSIX-Dateisperren, null externe DB) |
-| **Unterstützte Agenten** | Oft auf ein Ökosystem beschränkt | **Alle führenden IDEs & CLIs** + MCP (`43` Tools) + **ACP** + Cloud-Runner (`superplane`, Actions) |
-| **Kollisions- & Race-Schutz** | Queue-basiert / Best-Effort | **Atomare Dateisperren, Epoch-Fencing & Worktrees**, formal bewiesen in **TLA+ / Lean 4** |
-| **Verifikationsnachweis** | Flüchtige Ausführungslogs | **SHA-256-`Verified by EOS`-Proof-Packet**, geprüft bei PRs, direkten Pushes & Releases |
-| **Not-Aus & Budgets** | Bezahlte Cloud-Konsole | **4-Schicht-Kill-Switch + harte Autopilot-Budget-Caps + lokales OTLP FinOps** |
-| **Koordinationskosten** | Monatliches Abo pro Seat | **Für immer kostenlos (`AGPL-3.0`)** · null Laufzeitabhängigkeiten außer Python 3.10+ + PyYAML |
+Gehostete Software-Fabriken führen Agenten auf fremden Servern aus, Agent-Harnesses kapseln eine einzelne Coding-Schleife und SDK-Frameworks verlangen eine eigene Orchestrierungsschicht. **EOS ist die 100 % kostenlose, Local-First- und Git-native Kontrollinstanz, die *alle* KI-Coding-Agenten, die du bereits nutzt (`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `Gemini CLI`, `OpenClaw` u. a.), in deinem eigenen Repository koordiniert, erinnert und verifiziert** — ohne Server, ohne Datenbank und ohne Datenabfluss.
+
+Den vollständigen Vergleich mit gehosteten/selbstgehosteten Software-Fabriken, Agent-Harnesses und Multi-Agenten-Frameworks (plus gemeinsame Nutzung) findest du in der **[EOS Vergleichsmatrix (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**.
 
 ---
 
@@ -98,6 +93,8 @@ Wenn EOS deinem Multi-Agenten-Workflow hilft, hinterlasse einen **Stern**, aktiv
 ---
 
 ## Inhaltsverzeichnis
+
+> **Vollständiger Plattform-Architekturbaum (`1.` – `11.3`):** Du suchst eine nummerierte Gesamtübersicht aller EOS-Subsysteme, Integrationen, Guardrails, optionalen Module, Methodiken und Handbücher? Springe direkt zur **[EOS Plattform-Architektur- & Fähigkeitskarte (`docs/PLATFORM_ARCHITECTURE_MAP.md`)](../../docs/PLATFORM_ARCHITECTURE_MAP.md)**.
 
 1. [Warum es EOS gibt](#warum-es-eos-gibt)
 2. [Schnellstart (2 Minuten)](#schnellstart-2-minuten)

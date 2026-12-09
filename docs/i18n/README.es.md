@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
+<!-- eos-i18n-source-sha256: 0f6bd52e62c70a10c78bc2fc31912636fd59e775521443be4fc895d13388cb9f -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: el plano de control open source y nativo en Git para fábricas de software con IA
 
@@ -13,7 +13,7 @@
 
 **Ejecuta una fábrica de software de ciclo completo sobre los agentes de programación de IA que ya usas — 100 % gratis y open source (AGPL-3.0), sin servidor, sin base de datos, sin claves API y sin dependencia de proveedor.** EOS convierte archivos Markdown y YAML versionados con Git dentro de tu repositorio en un único plano de control compartido para agentes de programación y humanos — combinando un Panel multi-repositorio en vivo, reclamos atómicos de tarjetas, bloqueos de archivos, memoria persistente, recibos de verificación, puertas de prueba PR, Autopilot opcional con kill-switch de `<= 5s` y salvaguardas verificadas formalmente — conectado de forma nativa a Claude Code, Codex, Antigravity, Cursor, OpenClaw, Gemini CLI, Zed y tu pila mediante MCP, ACP, GitHub, correo y trackers para planificar, construir, verificar y publicar en paralelo sin colisiones.
 
-[Inicio rápido](QUICKSTART.es.md) · [**Hoja de referencia de la CLI**](#hoja-de-referencia-de-la-cli) · [**Preguntas frecuentes (72 PyR)**](../../docs/FAQ.md) · [**Manuales (37 guías)**](../../docs/handbooks/README.md) · [Modelo de seguridad](../../SECURITY.md) · [Verificación](../../docs/VERIFICATION.md) · [Lanzamientos](https://github.com/novaspivack/eos/releases)
+[Inicio rápido](QUICKSTART.es.md) · [Mapa de plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matriz comparativa](../../docs/COMPARISON_MATRIX.md) · [**Hoja de referencia de la CLI**](#hoja-de-referencia-de-la-cli) · [**Preguntas frecuentes (72 PyR)**](../../docs/FAQ.md) · [**Manuales (37 guías)**](../../docs/handbooks/README.md) · [Modelo de seguridad](../../SECURITY.md) · [Verificación](../../docs/VERIFICATION.md) · [Lanzamientos](https://github.com/novaspivack/eos/releases)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
@@ -71,9 +71,11 @@ Detalles técnicos completos e historial de lanzamientos: **[CHANGELOG.md](../..
 
 </details>
 
-### Cómo se compara EOS con las fábricas de software alojadas
+### Cómo se compara EOS con fábricas de software, harnesses de agentes y frameworks
 
-Las plataformas alojadas de fábrica de software ejecutan tus agentes en sus servidores. **EOS es la alternativa local, gratuita y nativa de Git: coordina y verifica los agentes que ya usas (`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `OpenClaw` y más) dentro de tu propio repositorio**, sin servidor que mantener, sin base de datos y sin datos saliendo de tu máquina. ¿Ya usas un pipeline alojado como **SuperPlane**? Conecta **`Verified by EOS`** (`eos-pr-proof`) como comprobación obligatoria de fusión en `.superplane/main.yml` ([receta de SuperPlane](../../examples/integrations/superplane-verified-by-eos.md)).
+Las fábricas de software alojadas ejecutan agentes por ti en servidores remotos, los harnesses de agentes envuelven un único bucle de programación y los frameworks SDK te piden construir tu propia capa de orquestación. **EOS es el plano de control 100 % gratuito, local-first y nativo en Git que coordina, recuerda y verifica *todos* los agentes de programación de IA que ya usas (`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `Gemini CLI`, `OpenClaw` y más) dentro de tu propio repositorio** — sin servidor, sin base de datos y sin que tus datos salgan de tu máquina.
+
+Lee la comparativa completa frente a fábricas de software alojadas/autoalojadas, harnesses de agentes y frameworks multiagente (y cómo EOS se combina con cada uno): **[Matriz Comparativa de EOS (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**.
 
 ### Dale estrella al repositorio y sigue los lanzamientos
 
@@ -84,6 +86,8 @@ Si EOS te resulta útil, **[⭐ dale una estrella a este repositorio](https://gi
 ---
 
 ## Tabla de contenidos
+
+> **Árbol completo de arquitectura de plataforma (`1.` – `11.3`):** ¿Buscas un mapa jerárquico numerado con todos los subsistemas, integraciones, salvaguardas, módulos opcionales, metodologías y manuales de EOS? Salta directamente al **[Mapa de Arquitectura y Capacidades de EOS (`docs/PLATFORM_ARCHITECTURE_MAP.md`)](../../docs/PLATFORM_ARCHITECTURE_MAP.md)**.
 
 1. [Por qué existe EOS](#por-qué-existe-eos)
 2. [Inicio rápido (2 minutos)](#inicio-rápido-2-minutos)

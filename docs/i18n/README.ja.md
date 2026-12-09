@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
+<!-- eos-i18n-source-sha256: 0f6bd52e62c70a10c78bc2fc31912636fd59e775521443be4fc895d13388cb9f -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：オープンソース・Git ネイティブの AI ソフトウェアファクトリー・コントロールプレーン
 
@@ -13,7 +13,7 @@
 
 **すでに使っている AI コーディングエージェント上でフルライフサイクルのソフトウェアファクトリーを運用できます — 100% 無料＆オープンソース（AGPL-3.0）、サーバー不要、データベース不要、API キー不要、ベンダーロックインなし。** EOS はリポジトリ内の Git 管理されたプレーンな Markdown と YAML を AI コーディングエージェントと人間向けの単一コントロールプレーンに変え、ライブマルチリポジトリ・ダッシュボード、アトミックなカードクレーム、ファイルロック、永続メモリ、verify レシート、PR Proof ゲート、`<= 5s` キルスイッチ付きオプトイン Autopilot、形式的検証済みガードレールを統合します — MCP、ACP、GitHub、メール、イシュートラッカー経由で Claude Code、Codex、Antigravity、Cursor、OpenClaw、Gemini CLI、Zed などにネイティブ接続し、エージェントが衝突せず並列に計画・構築・検証・出荷できるようにします。
 
-[クイックスタート](QUICKSTART.ja.md) · [**CLI チートシート**](#cli-チートシート) · [**FAQ（72問72答）**](../../docs/FAQ.md) · [**ハンドブック（37ガイド）**](../../docs/handbooks/README.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [リリース](https://github.com/novaspivack/eos/releases)
+[クイックスタート](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [**CLI チートシート**](#cli-チートシート) · [**FAQ（72問72答）**](../../docs/FAQ.md) · [**ハンドブック（37ガイド）**](../../docs/handbooks/README.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [リリース](https://github.com/novaspivack/eos/releases)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
@@ -71,9 +71,11 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 </details>
 
-### ホスト型ソフトウェアファクトリーとの比較
+### ソフトウェアファクトリー・エージェントハーネス・フレームワークとの比較
 
-ホスト型ソフトウェアファクトリーは、クラウドサーバー上であなたに代わってエージェントを実行します。**EOS はローカル・無料・Git ネイティブな代替手段であり、あなた自身のリポジトリ内で手元のエージェント（`Claude Code`、`Codex`、`Antigravity`、`Cursor`、`OpenClaw` など）を協調・検証します**。サーバー運用もデータベースも不要で、データがマシン外に出ることもありません。すでに **SuperPlane** などのパイプラインをお使いの場合は、`.superplane/main.yml` で **`Verified by EOS`**（`eos-pr-proof`）を必須 PR マージチェックとして組み込めます（[SuperPlane レシピ](../../examples/integrations/superplane-verified-by-eos.md)）。
+ホスト型ソフトウェアファクトリーはリモートサーバー上でエージェントを実行し、エージェントハーネスは単一のコーディングループをラップし、SDK フレームワークは独自のオーケストレーション構築を要求します。**EOS は 100% 無料・ローカルファースト・Git ネイティブなコントロールプレーンであり、あなた自身のリポジトリ内で既に利用しているすべての AI コーディングエージェント（`Claude Code`、`Codex`、`Antigravity`、`Cursor`、`Gemini CLI`、`OpenClaw` など）を協調・記憶・検証します** — サーバー不要、データベース不要、データはマシン外へ出ません。
+
+ホスト型・セルフホスト型ソフトウェアファクトリー、エージェントハーネス、マルチエージェントフレームワークとの詳細な比較（および併用方法）は **[EOS 比較マトリクス（`docs/COMPARISON_MATRIX.md`）](../../docs/COMPARISON_MATRIX.md)** をご覧ください。
 
 ### リポジトリにスターを付けてリリースを購読する
 
@@ -84,6 +86,8 @@ EOS が役に立ったらぜひ **[⭐ スターを付ける](https://github.com
 ---
 
 ## 目次
+
+> **プラットフォーム全体アーキテクチャツリー（`1.` – `11.3`）：** EOS の全サブシステム、統合、ガードレール、オプションモジュール、手法、ハンドブックを番号付き階層で一望したい場合は **[EOS プラットフォーム構成・機能マップ（`docs/PLATFORM_ARCHITECTURE_MAP.md`）](../../docs/PLATFORM_ARCHITECTURE_MAP.md)** をご覧ください。
 
 1. [EOS が存在する理由](#eos-が存在する理由)
 2. [クイックスタート（2分で完了）](#クイックスタート2分で完了)

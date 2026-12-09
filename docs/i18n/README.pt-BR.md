@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
+<!-- eos-i18n-source-sha256: 0f6bd52e62c70a10c78bc2fc31912636fd59e775521443be4fc895d13388cb9f -->
 
 # EOS: o plano de controle open source e nativo em Git para fábricas de software com IA
 
@@ -11,7 +11,7 @@
 
 **Execute uma fábrica de software de ciclo completo nos agentes de programação com IA que você já usa — 100% gratuito e open source (AGPL-3.0), sem servidor, sem banco de dados, sem chaves de API e sem dependência de fornecedor.** O EOS transforma Markdown e YAML simples versionados no Git em seu repositório em um plano de controle compartilhado para agentes de programação com IA e humanos — combinando um Painel multi-repositório ao vivo, reivindicações atômicas de cartões, travas de arquivo, memória persistente, recibos de verificação, portões de Prova de PR, Piloto Automático opt-in com interruptor de parada em <= 5s e barreiras formalmente verificadas — conectado nativamente ao Claude Code, Codex, Antigravity, Cursor, OpenClaw, Gemini CLI, Zed e sua stack via MCP, ACP, GitHub, e-mail e trackers de issues para que agentes possam planejar, construir, verificar e entregar em paralelo sem colidir.
 
-[Início rápido](QUICKSTART.pt-BR.md) · [**Folha de referência da CLI**](#folha-de-referência-da-cli) · [**FAQ (72 P&R)**](../../docs/FAQ.md) · [**Manuais (37 Guias)**](../../docs/handbooks/README.md) · [Permissões de agentes](../../docs/AGENT_PERMISSIONS.md) · [Vocabulário](../../docs/VOCABULARY.md) · [Modelo de segurança](../../SECURITY.md) · [Verificação](../../docs/VERIFICATION.md)
+[Início rápido](QUICKSTART.pt-BR.md) · [Mapa da plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matriz comparativa](../../docs/COMPARISON_MATRIX.md) · [**Folha de referência da CLI**](#folha-de-referência-da-cli) · [**FAQ (72 P&R)**](../../docs/FAQ.md) · [**Manuais (37 Guias)**](../../docs/handbooks/README.md) · [Permissões de agentes](../../docs/AGENT_PERMISSIONS.md) · [Vocabulário](../../docs/VOCABULARY.md) · [Modelo de segurança](../../SECURITY.md) · [Verificação](../../docs/VERIFICATION.md)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
@@ -72,16 +72,11 @@ python3 eos/epic.py site serve --writable --port 8765
 >
 > Detalhes técnicos completos, flags da CLI e histórico de versões: **[CHANGELOG.md](../../CHANGELOG.md)** · **[Última Release](https://github.com/novaspivack/eos/releases/latest)**
 
-### Como o EOS se compara às fábricas de software hospedadas
+### Como o EOS se compara a fábricas de software, harnesses de agentes e frameworks
 
-| Capacidade | Fábricas hospedadas em nuvem | **EOS (open source, local-first)** |
-| :--- | :--- | :--- |
-| **Controle de dados e estado** | Bancos de dados de fornecedor / SaaS proprietário | **100% no seu Git** (Markdown + travas POSIX, zero banco externo) |
-| **Agentes suportados** | Geralmente limitados a um ecossistema | **Todos os principais IDEs e CLIs** + MCP (`43` ferramentas) + **ACP** + executores em nuvem (`superplane`, Actions) |
-| **Segurança contra colisões e corrida** | Baseada em fila / melhor esforço | **Travas atômicas de arquivo, cercamento de época & worktrees**, provados formalmente em **TLA+ / Lean 4** |
-| **Prova de verificação** | Logs efêmeros de execução | **Pacote de Prova `Verified by EOS` em SHA-256** verificado em PRs, pushes diretos e Releases |
-| **Parada de emergência e orçamento** | Painel de nuvem pago | **Kill-switch em 4 camadas + limites rígidos de Piloto Automático + FinOps OTLP local** |
-| **Custo de coordenação** | Assinatura mensal por assento | **Gratuito para sempre (`AGPL-3.0`)** · zero dependências além do Python 3.10+ + PyYAML |
+Fábricas de software hospedadas executam agentes em servidores remotos, harnesses de agentes encapsulam um único loop de programação e frameworks SDK exigem construir sua própria orquestração. **O EOS é o plano de controle 100% gratuito, local-first e nativo em Git que coordena, memoriza e verifica *todos* os agentes de IA que você já usa (`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `Gemini CLI`, `OpenClaw` e mais) dentro do seu próprio repositório** — sem servidor, sem banco de dados e sem dados saindo da sua máquina.
+
+Veja a comparação detalhada com fábricas hospedadas/auto-hospedadas, harnesses de agentes e frameworks multiagente (e como o EOS funciona em conjunto com cada um): **[Matriz Comparativa do EOS (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**.
 
 ---
 
@@ -99,6 +94,8 @@ Se o EOS ajudar seu fluxo de trabalho multiagente, deixe uma **Estrela**, ative 
 ---
 
 ## Índice
+
+> **Árvore completa da arquitetura da plataforma (`1.` – `11.3`):** Quer um mapa hierárquico numerado com todos os subsistemas, integrações, salvaguardas, módulos opcionais, metodologias e manuais do EOS? Acesse diretamente o **[Mapa de Arquitetura e Capacidades do EOS (`docs/PLATFORM_ARCHITECTURE_MAP.md`)](../../docs/PLATFORM_ARCHITECTURE_MAP.md)**.
 
 1. [Por que o EOS existe](#por-que-o-eos-existe)
 2. [Início rápido (2 minutos)](#início-rápido-2-minutos)

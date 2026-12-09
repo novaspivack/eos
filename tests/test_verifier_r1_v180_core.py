@@ -729,3 +729,33 @@ def test_verifier_r1_ast_ratchets_pass() -> None:
     errs: list[str] = []
     check_eos_invariants.check_v180_verifier_r1_core_ratchets(errs)
     assert errs == []
+
+
+def test_module_hook_import_never_writes_pycache_and_starter_epic_validates_in_both_modes(
+    tmp_path: Path,
+) -> None:
+    """In-process module loading must not pollute consumer repos with __pycache__, and starter epic must pass both in-process and CLI validation."""
+    eos_config.clear_module_hook_cache()
+    repo = tmp_path / "consumer_no_pyc"
+    repo.mkdir()
+    installer.install(repo, modules=("releases",), with_starter=True)
+
+    prev_dw = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = False
+        hooks = eos_config.module_hooks_by_name(repo_root=repo)
+        assert [name for name, _mod in hooks] == ["releases"]
+    finally:
+        sys.dont_write_bytecode = prev_dw
+
+    # Zero __pycache__ / *.pyc files inside installed eos/modules/
+    pyc_files = list((repo / "eos").rglob("*.pyc"))
+    assert pyc_files == [], f"Unexpected bytecode files written into consumer repo: {pyc_files}"
+
+    # Starter epic passes strict validation BOTH in-process (framework/epic.py) and via vendored CLI (eos/epic.py)
+    starter_dir = repo / "specs" / "EPIC_000_EOS"
+    ep = epic_mod.load_epic(starter_dir)
+    rep = epic_mod.validate(ep, strict=True)
+    assert rep.errors == [], f"In-process starter validation failed: {rep.errors}"
+    cli_res = _run_py(repo, "eos/epic.py", "validate", "--epic", "specs/EPIC_000_EOS", "--strict", ok=False)
+    assert cli_res.returncode == 0, cli_res.stdout + cli_res.stderr

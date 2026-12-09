@@ -51,7 +51,7 @@
   - `.eos-chat/sessions/index.json` & `.eos-chat/sessions/phase-NNN.jsonl` — rolling phased chat history (flock-protected via `.eos-chat/.chat.lock`).
   - `.eos-chat/settings.json` (per-repo) or `~/.eos/settings.json` (global) — Dashboard Assistant model/provider config (never stores raw API keys).
   - `eos/EOS_MANIFEST.json` — shipped file SHA-256 manifest for fork-safe `--upgrade` drift detection.
-- **Front-door multi-language docs (`docs/i18n/`):** Canonical English `README.md` and `QUICKSTART.md` plus 7 top global developer languages (`zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with automated `<!-- eos-i18n-source-sha256: ... -->` drift detection in `scripts/check_eos_invariants.py` and `tests/test_readme_and_quickstart.py`.
+- **Front-door multi-language docs (`docs/i18n/`) & platform overviews:** Canonical English `README.md`, `QUICKSTART.md`, `docs/PLATFORM_ARCHITECTURE_MAP.md` (full numbered `1.`–`11.3` platform architecture & capabilities tree), `docs/COMPARISON_MATRIX.md` (side-by-side comparison across hosted/self-hosted software factories, native IDE/CLI agent harnesses, multi-agent frameworks, and trackers), plus 7 top global developer languages (`zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with automated `<!-- eos-i18n-source-sha256: ... -->` drift detection in `scripts/check_eos_invariants.py` and `tests/test_readme_and_quickstart.py`.
 - **Operating rules & knowledge:** `eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `eos/EOS_ASSISTANT_KNOWLEDGE.md` (this file).
 
 ## Core Multi-Agent & Metaswarm Safeguards (`v0.5.4` – `v1.8.0`)

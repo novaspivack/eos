@@ -406,7 +406,6 @@ def test_doc18_toctou_inode_swap_refused(
     lock_p.write_text("original\n", encoding="utf-8")
     _age_file(lock_p, 300.0)
 
-    orig_probe = eos_doctor._probe_no_active_git_writer_doc18
     calls = {"count": 0}
 
     def _swap_during_toctou(
@@ -419,12 +418,13 @@ def test_doc18_toctou_inode_swap_refused(
         calls["count"] += 1
         if calls["count"] == 1:
             # First probe returns clean; right before O_NOFOLLOW open, an attacker swaps lock_p!
-            res = orig_probe(lp, gd, rr, ignore_pids=ignore_pids)
+            # Stub the active-writer probe cleanly so parallel pytest-xdist workers running git
+            # commands in unrelated temp repos cannot race this TOCTOU inode-swap test.
             swapped = lp.with_name("index.lock.swapped")
             swapped.write_text("new-active-lock\n", encoding="utf-8")
             os.replace(swapped, lp)
-            return res
-        return orig_probe(lp, gd, rr, ignore_pids=ignore_pids)
+            return True, "clean_probe_stub"
+        return True, "clean_probe_stub"
 
     monkeypatch.setattr(eos_doctor, "_probe_no_active_git_writer_doc18", _swap_during_toctou)
     rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)

@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
+<!-- eos-i18n-source-sha256: 0f6bd52e62c70a10c78bc2fc31912636fd59e775521443be4fc895d13388cb9f -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：开源、Git 原生的 AI 软件工厂控制面
 
@@ -13,7 +13,7 @@
 
 **在你正在使用的 AI 编程智能体上运行全生命周期软件工厂——100% 免费且开源（AGPL-3.0），无需服务器、无需数据库、无需 API 密钥，零厂商锁定。** EOS 将仓库中由 Git 版本管理的纯 Markdown 与 YAML 转化为面向 AI 编程智能体与人类协作的统一控制面——集实时多仓库仪表盘、原子化卡片认领、文件作用域锁、持久记忆、验证回执、PR 证明门控、配备 `<= 5s` 急停开关的可选 Autopilot 自动驾驶，以及经形式化验证的安全护栏于一体——通过 MCP、ACP、GitHub、邮件与工单追踪系统原生连接 Claude Code、Codex、Antigravity、Cursor、OpenClaw、Gemini CLI、Zed 与你的工程工具栈，让多智能体能够安全并行地规划、构建、验证与交付而互不碰撞。
 
-[快速开始](QUICKSTART.zh-CN.md) · [**CLI 速查表**](#cli-速查表) · [**常见问题（72 问）**](../../docs/FAQ.md) · [**操作手册（37 篇指南）**](../../docs/handbooks/README.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [版本发布](https://github.com/novaspivack/eos/releases)
+[快速开始](QUICKSTART.zh-CN.md) · [平台架构图谱](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [对比矩阵](../../docs/COMPARISON_MATRIX.md) · [**CLI 速查表**](#cli-速查表) · [**常见问题（72 问）**](../../docs/FAQ.md) · [**操作手册（37 篇指南）**](../../docs/handbooks/README.md) · [安全模型](../../SECURITY.md) · [验证报告](../../docs/VERIFICATION.md) · [版本发布](https://github.com/novaspivack/eos/releases)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
@@ -71,9 +71,11 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 </details>
 
-### EOS 与托管软件工厂平台的对比
+### EOS 与软件工厂、智能体 Harness 及多智能体框架的对比
 
-托管软件工厂平台会在其云端服务器上代你运行智能体。**EOS 则是纯本地、免费、Git 原生的替代方案：它在你自己的仓库内协调并验证你已经在使用的智能体（`Claude Code`、`Codex`、`Antigravity`、`Cursor`、`OpenClaw` 等）**，无需部署服务器，无需数据库，也不会有任何代码或数据离开你的机器。如果你已经在运行 **SuperPlane** 等托管流水线，只需在 `.superplane/main.yml` 中将 **`Verified by EOS`**（`eos-pr-proof`）接入为 PR 合并必需门禁即可（[SuperPlane 集成配方](../../examples/integrations/superplane-verified-by-eos.md)）。
+托管软件工厂会在远程服务器上代你运行智能体，智能体 Harness 封装单一编码工具循环，而 SDK 框架则需要你自行编写编排层。**EOS 是 100% 免费、本地优先、Git 原生的控制平面，在你自己的仓库内统一协调、记忆并验证你已经在使用的所有 AI 编程智能体（`Claude Code`、`Codex`、`Antigravity`、`Cursor`、`Gemini CLI`、`OpenClaw` 等）**——无需服务器、无需数据库、数据绝不离开你的机器。
+
+阅读涵盖托管/自托管软件工厂、原生智能体 Harness 与多智能体框架的完整横向对比（以及 EOS 如何与它们协同工作）：**[EOS 对比矩阵（`docs/COMPARISON_MATRIX.md`）](../../docs/COMPARISON_MATRIX.md)**。
 
 ### 点亮 Star，订阅发布动态
 
@@ -84,6 +86,8 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 ---
 
 ## 目录
+
+> **完整平台架构树（`1.` – `11.3`）：** 想在一份文档中按编号层级总览 EOS 的全部子系统、集成、安全护栏、可选模块、方法论与手册？请直接查看 **[EOS 平台架构与能力图谱（`docs/PLATFORM_ARCHITECTURE_MAP.md`）](../../docs/PLATFORM_ARCHITECTURE_MAP.md)**。
 
 1. [为什么需要 EOS](#为什么需要-eos)
 2. [快速开始（2 分钟上手）](#快速开始2-分钟上手)

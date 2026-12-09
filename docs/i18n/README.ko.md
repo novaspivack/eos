@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
+<!-- eos-i18n-source-sha256: 0f6bd52e62c70a10c78bc2fc31912636fd59e775521443be4fc895d13388cb9f -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: 오픈소스, Git 네이티브 AI 소프트웨어 팩토리 컨트롤 플레인
 
@@ -13,7 +13,7 @@
 
 **이미 사용 중인 AI 코딩 에이전트 위에서 전체 수명주기 소프트웨어 팩토리를 운영하세요 — 서버, 데이터베이스, API 키, 벤더 종속 없이 100% 무료 오픈소스(AGPL-3.0)로 동작합니다.** EOS는 저장소 내 Git으로 버전 관리되는 일반 Markdown과 YAML을 AI 코딩 에이전트와 사람을 위한 하나의 공유 컨트롤 플레인으로 전환하여 실시간 멀티 저장소 대시보드, 원자적 카드 할당, 파일 잠금, 영구 메모리, 검증 영수증, PR 증명 게이트, `<= 5s` 킬 스위치를 갖춘 옵트인 Autopilot, 정형 검증된 가드레일을 결합합니다 — MCP, ACP, GitHub, 이메일 및 이슈 트래커를 통해 Claude Code, Codex, Antigravity, Cursor, OpenClaw, Gemini CLI, Zed 및 개발 스택과 기본 연결되어 에이전트들이 충돌 없이 병렬로 계획, 구현, 검증 및 배포할 수 있습니다.
 
-[빠른 시작](QUICKSTART.ko.md) · [**CLI 치트 시트**](#cli-치트-시트) · [**FAQ (72문 72답)**](../../docs/FAQ.md) · [**핸드북 (37개 가이드)**](../../docs/handbooks/README.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [릴리스](https://github.com/novaspivack/eos/releases)
+[빠른 시작](QUICKSTART.ko.md) · [플랫폼 아키텍처 맵](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [비교 매트릭스](../../docs/COMPARISON_MATRIX.md) · [**CLI 치트 시트**](#cli-치트-시트) · [**FAQ (72문 72답)**](../../docs/FAQ.md) · [**핸드북 (37개 가이드)**](../../docs/handbooks/README.md) · [보안 모델](../../SECURITY.md) · [검증 보고서](../../docs/VERIFICATION.md) · [릴리스](https://github.com/novaspivack/eos/releases)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
@@ -71,9 +71,11 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 </details>
 
-### 호스트형 소프트웨어 팩토리와의 비교
+### 소프트웨어 팩토리, 에이전트 하네스 및 프레임워크와의 비교
 
-호스트형 소프트웨어 팩토리 플랫폼은 자체 클라우드 서버에서 에이전트를 대신 실행합니다. **EOS는 로컬 기반 무료 Git 네이티브 대안으로, 이미 사용 중인 에이전트(`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `OpenClaw` 등)를 내 저장소 안에서 직접 조율하고 검증합니다.** 실행할 서버도, 데이터베이스도, 머신 밖으로 나가는 데이터도 없습니다. **SuperPlane** 같은 호스트 파이프라인을 이미 사용 중이라면 `.superplane/main.yml`에 **`Verified by EOS`**(`eos-pr-proof`)를 필수 PR 병합 체크로 연결할 수 있습니다([SuperPlane 레시피](../../examples/integrations/superplane-verified-by-eos.md)).
+호스트형 소프트웨어 팩토리는 원격 서버에서 에이전트를 실행하고, 에이전트 하네스는 단일 코딩 루프를 감싸며, SDK 프레임워크는 오케스트레이션 계층을 직접 구현해야 합니다. **EOS는 100% 무료·로컬 우선·Git 네이티브 컨트롤 플레인으로, 이미 사용 중인 모든 AI 코딩 에이전트(`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `Gemini CLI`, `OpenClaw` 등)를 내 저장소 안에서 조율·기억·검증합니다** — 서버·데이터베이스 없이, 데이터가 머신 밖으로 나가지 않습니다.
+
+호스트형/셀프호스트형 소프트웨어 팩토리, 에이전트 하네스, 멀티에이전트 프레임워크와의 전체 비교(및 함께 사용하는 방법)는 **[EOS 비교 매트릭스(`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)** 를 확인하세요.
 
 ### 스타를 누르고 릴리스 알림 받기
 
@@ -84,6 +86,8 @@ EOS가 도움이 되었다면 **[⭐ 스타를 눌러 주세요](https://github.
 ---
 
 ## 목차
+
+> **전체 플랫폼 아키텍처 트리(`1.` – `11.3`):** EOS의 모든 하위 시스템, 통합, 가드레일, 선택 모듈, 방법론, 핸드북을 번호가 매겨진 계층 구조로 한눈에 보려면 **[EOS 플랫폼 아키텍처 및 기능 맵(`docs/PLATFORM_ARCHITECTURE_MAP.md`)](../../docs/PLATFORM_ARCHITECTURE_MAP.md)** 으로 이동하세요.
 
 1. [왜 EOS가 필요한가](#왜-eos가-필요한가)
 2. [빠른 시작 (2분)](#빠른-시작-2분)

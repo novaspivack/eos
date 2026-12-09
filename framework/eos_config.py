@@ -751,7 +751,12 @@ def module_hooks_by_name(
             mod = importlib.util.module_from_spec(spec)
             mod.__package__ = pkg_name
             _sys.modules[mod_ident] = mod
-            spec.loader.exec_module(mod)  # type: ignore[union-attr]
+            prev_dont_write = _sys.dont_write_bytecode
+            _sys.dont_write_bytecode = True
+            try:
+                spec.loader.exec_module(mod)  # type: ignore[union-attr]
+            finally:
+                _sys.dont_write_bytecode = prev_dont_write
             if not getattr(mod, "MODULE_NAME", None):
                 setattr(mod, "MODULE_NAME", name)
             _MODULE_HOOKS[cache_key] = mod
