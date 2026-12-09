@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;">
+  <title>__EOS_REPLAY_TITLE__</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-page: #0b101b;
+      --bg-surface: #121928;
+      --bg-elevated: #182235;
+      --bg-subtle: #1f2b42;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #7c8ea6;
+      --border: #25334d;
+      --border-strong: #36496b;
+      --accent: #60a5fa;
+      --accent-soft: #172a4d;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --purple: #a78bfa;
+      --claimed: #22d3ee;
+      --actor-0: #60a5fa;
+      --actor-1: #34d399;
+      --actor-2: #a78bfa;
+      --actor-3: #fbbf24;
+      --actor-4: #f472b6;
+      --actor-5: #22d3ee;
+      --actor-6: #fb923c;
+      --actor-7: #818cf8;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg-page: #f4f6fa;
+      --bg-surface: #ffffff;
+      --bg-elevated: #f8fafc;
+      --bg-subtle: #eef2f7;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --border: #dce3ee;
+      --border-strong: #cbd5e1;
+      --accent: #2563eb;
+      --accent-soft: #e8f0fe;
+      --ok: #059669;
+      --warn: #d97706;
+      --danger: #dc2626;
+      --purple: #7c3aed;
+      --claimed: #0284c7;
+      --actor-0: #1d4ed8;
+      --actor-1: #047857;
+      --actor-2: #6d28d9;
+      --actor-3: #b45309;
+      --actor-4: #be185d;
+      --actor-5: #0e7490;
+      --actor-6: #c2410c;
+      --actor-7: #4338ca;
+    }
+    @media (prefers-color-scheme: light) {
+      html:not([data-theme="dark"]):not([data-theme="light"]) {
+        color-scheme: light;
+        --bg-page: #f4f6fa;
+        --bg-surface: #ffffff;
+        --bg-elevated: #f8fafc;
+        --bg-subtle: #eef2f7;
+        --text-primary: #0f172a;
+        --text-secondary: #475569;
+        --text-muted: #64748b;
+        --border: #dce3ee;
+        --border-strong: #cbd5e1;
+        --accent: #2563eb;
+        --accent-soft: #e8f0fe;
+        --ok: #059669;
+        --warn: #d97706;
+        --danger: #dc2626;
+        --purple: #7c3aed;
+        --claimed: #0284c7;
+        --actor-0: #1d4ed8;
+        --actor-1: #047857;
+        --actor-2: #6d28d9;
+        --actor-3: #b45309;
+        --actor-4: #be185d;
+        --actor-5: #0e7490;
+        --actor-6: #c2410c;
+        --actor-7: #4338ca;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.45;
+    }
+    .replay-shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+    }
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .title-block h1 {
+      margin: 6px 0 2px;
+      font-size: 22px;
+      font-weight: 800;
+    }
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .stat-tile {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .stat-label {
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .stat-value {
+      font-size: 19px;
+      font-weight: 800;
+      margin-top: 2px;
+    }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button.ctrl-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.ctrl-btn:hover {
+      border-color: var(--accent);
+    }
+    button.ctrl-btn[aria-pressed="true"],
+    button.ctrl-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .scrubber-wrap {
+      flex: 1 1 240px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 200px;
+    }
+    #timelineScrubber {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .step-badge {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    .stage-wrap {
+      overflow-x: auto;
+      min-height: 240px;
+    }
+    .replay-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .active-banner {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .active-banner-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .kind-pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .event-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 420px;
+      overflow-y: auto;
+    }
+    .event-row {
+      text-align: start;
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-radius: 8px;
+      padding: 8px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-family: var(--font-sans);
+    }
+    .event-row.current {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .event-row-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .event-row-title {
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .footer-note {
+      text-align: center;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+  </style>
+</head>
+<body>
+  <main class="replay-shell">
+    <section class="card-panel">
+      <div class="header-row">
+        <div class="title-block">
+          <span class="brand-pill" id="brandPill">EOS BUILD REPLAY</span>
+          <h1 id="repoTitle">EOS Build Replay</h1>
+          <div class="subtitle" id="epicSubtitle"></div>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="ctrl-btn" id="btnThemeToggle" aria-label="Toggle color theme">Theme: Auto</button>
+        </div>
+      </div>
+      <div class="stats-bar" id="statsBar"></div>
+    </section>
+
+    <section class="card-panel controls-bar" aria-label="Replay controls">
+      <div class="btn-group">
+        <button type="button" class="ctrl-btn primary" id="btnPlayPause">Play</button>
+        <button type="button" class="ctrl-btn" id="btnStepBack">Step Back</button>
+        <button type="button" class="ctrl-btn" id="btnStepFwd">Step Forward</button>
+      </div>
+      <div class="scrubber-wrap">
+        <input type="range" id="timelineScrubber" min="0" max="0" value="0" aria-label="Timeline step scrubber">
+        <span class="step-badge" id="stepLabel">0 / 0</span>
+      </div>
+      <div class="btn-group" role="group" aria-label="Playback speed">
+        <button type="button" class="ctrl-btn speed-btn" data-speed="1" aria-pressed="true">1x</button>
+        <button type="button" class="ctrl-btn speed-btn" data-speed="4" aria-pressed="false">4x</button>
+        <button type="button" class="ctrl-btn speed-btn" data-speed="10" aria-pressed="false">10x</button>
+      </div>
+      <div class="btn-group" role="group" aria-label="Visualization mode">
+        <button type="button" class="ctrl-btn" id="btnViewSubway" aria-pressed="true">Subway Map</button>
+        <button type="button" class="ctrl-btn" id="btnViewGantt" aria-pressed="false">Gantt</button>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <div class="card-panel stage-wrap" id="svgHost" aria-live="polite"></div>
+      <aside class="card-panel">
+        <div class="active-banner" id="activeBanner"></div>
+        <div class="event-list" id="eventFeed"></div>
+      </aside>
+    </section>
+
+    <footer class="footer-note" id="footerNote"></footer>
+  </main>
+
+  <script id="eosReplayData" type="application/json">__EOS_REPLAY_BUNDLE_JSON__</script>
+  <script>
+    (function () {
+      "use strict";
+
+      var SVG_NS = "http://www.w3.org/2000/svg";
+      var rawNode = document.getElementById("eosReplayData");
+      var BUNDLE = {};
+      try {
+        BUNDLE = JSON.parse((rawNode && rawNode.textContent) || "{}");
+      } catch (_err) {
+        BUNDLE = {};
+      }
+
+      var events = Array.isArray(BUNDLE.events) ? BUNDLE.events : [];
+      var cards = Array.isArray(BUNDLE.cards) ? BUNDLE.cards : [];
+      var epics = Array.isArray(BUNDLE.epics) ? BUNDLE.epics : [];
+      var edges = Array.isArray(BUNDLE.edges) ? BUNDLE.edges : [];
+      var summary = (BUNDLE.summary && typeof BUNDLE.summary === "object") ? BUNDLE.summary : {};
+      var project = (BUNDLE.project && typeof BUNDLE.project === "object") ? BUNDLE.project : {};
+
+      var state = {
+        step: events.length,
+        playing: false,
+        speed: 1,
+        view: "subway",
+        theme: (BUNDLE.theme === "light" || BUNDLE.theme === "dark") ? BUNDLE.theme : "auto",
+        timerId: null
+      };
+
+      var els = {
+        repoTitle: document.getElementById("repoTitle"),
+        epicSubtitle: document.getElementById("epicSubtitle"),
+        statsBar: document.getElementById("statsBar"),
+        btnThemeToggle: document.getElementById("btnThemeToggle"),
+        btnPlayPause: document.getElementById("btnPlayPause"),
+        btnStepBack: document.getElementById("btnStepBack"),
+        btnStepFwd: document.getElementById("btnStepFwd"),
+        scrubber: document.getElementById("timelineScrubber"),
+        stepLabel: document.getElementById("stepLabel"),
+        btnViewSubway: document.getElementById("btnViewSubway"),
+        btnViewGantt: document.getElementById("btnViewGantt"),
+        svgHost: document.getElementById("svgHost"),
+        activeBanner: document.getElementById("activeBanner"),
+        eventFeed: document.getElementById("eventFeed"),
+        footerNote: document.getElementById("footerNote")
+      };
+
+      function clearNode(node) {
+        while (node && node.firstChild) {
+          node.removeChild(node.firstChild);
+        }
+      }
+
+      function svgEl(tag, attrs, text) {
+        var el = document.createElementNS(SVG_NS, tag);
+        if (attrs) {
+          Object.keys(attrs).forEach(function (k) {
+            if (attrs[k] !== null && attrs[k] !== undefined) {
+              el.setAttribute(k, String(attrs[k]));
+            }
+          });
+        }
+        if (text !== undefined && text !== null) {
+          el.textContent = String(text);
+        }
+        return el;
+      }
+
+      function applyTheme(nextTheme) {
+        state.theme = nextTheme;
+        if (nextTheme === "light" || nextTheme === "dark") {
+          document.documentElement.setAttribute("data-theme", nextTheme);
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+        var label = nextTheme === "light" ? "Theme: Light" : (nextTheme === "dark" ? "Theme: Dark" : "Theme: Auto");
+        els.btnThemeToggle.textContent = label;
+      }
+
+      function statusColor(status) {
+        var st = String(status || "todo").toLowerCase();
+        if (st === "done") return "var(--ok)";
+        if (st === "in_progress") return "var(--claimed)";
+        if (st === "blocked") return "var(--danger)";
+        if (st === "deferred") return "var(--warn)";
+        return "var(--text-muted)";
+      }
+
+      function parseTsMs(iso) {
+        if (!iso) return null;
+        var ms = Date.parse(String(iso));
+        return Number.isFinite(ms) ? ms : null;
+      }
+
+      function computeStepCardStates(stepIdx) {
+        var map = {};
+        cards.forEach(function (c) {
+          map[c.uid] = {
+            status: events.length === 0 ? (c.status || "todo") : "todo",
+            actor: ""
+          };
+        });
+        for (var i = 0; i < stepIdx && i < events.length; i += 1) {
+          var ev = events[i];
+          var uid = ev.card_uid;
+          if (!uid || !map[uid]) continue;
+          if (ev.status) {
+            map[uid].status = ev.status;
+          } else if (ev.kind === "verify_receipt" && ev.meta && ev.meta.status === "PASS") {
+            map[uid].status = map[uid].status === "todo" ? "in_progress" : map[uid].status;
+          }
+          if (ev.actor) {
+            map[uid].actor = ev.actor;
+          }
+        }
+        if (stepIdx >= events.length) {
+          cards.forEach(function (c) {
+            if (c.status) map[c.uid].status = c.status;
+            if (c.actor && !map[c.uid].actor) map[c.uid].actor = c.actor;
+          });
+        }
+        return map;
+      }
+
+      function renderStatsBar(cardStates) {
+        clearNode(els.statsBar);
+        var doneNow = 0;
+        cards.forEach(function (c) {
+          var st = (cardStates[c.uid] && cardStates[c.uid].status) || c.status;
+          if (st === "done") doneNow += 1;
+        });
+
+        var items = [
+          { label: "Cards Done", value: doneNow + " / " + cards.length },
+          { label: "Actors", value: String(summary.actors_count || 0) },
+          { label: "Collisions Prevented", value: String(summary.collisions_prevented || 0) },
+          { label: "Retry Loops Caught", value: String(summary.retry_loops_caught || 0) },
+          { label: "SHA-256 Receipts", value: String(summary.verified_receipts || 0) },
+          { label: "Wall Duration", value: String(summary.wall_duration_label || "0s") }
+        ];
+        if (BUNDLE.include_cost && summary.cost_included) {
+          var usd = Number(summary.total_cost_usd || 0).toFixed(2);
+          items.push({ label: "Recorded Cost", value: "$" + usd });
+        }
+
+        items.forEach(function (it) {
+          var tile = document.createElement("div");
+          tile.className = "stat-tile";
+          var lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          lbl.textContent = it.label;
+          var val = document.createElement("div");
+          val.className = "stat-value";
+          val.textContent = it.value;
+          tile.appendChild(lbl);
+          tile.appendChild(val);
+          els.statsBar.appendChild(tile);
+        });
+      }
+
+      function renderSubwaySvg(cardStates, activeUid) {
+        clearNode(els.svgHost);
+        if (!cards.length) {
+          var emptySvg = svgEl("svg", { class: "replay-svg", viewBox: "0 0 640 120", width: 640, height: 120 });
+          emptySvg.appendChild(svgEl("text", { x: 320, y: 64, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 13 }, "No public cards in replay scope"));
+          els.svgHost.appendChild(emptySvg);
+          return;
+        }
+
+        var buckets = {};
+        var epicOrder = [];
+        cards.forEach(function (c) {
+          var ep = c.epic_id || "EPIC";
+          if (!buckets[ep]) {
+            buckets[ep] = [];
+            epicOrder.push(ep);
+          }
+          buckets[ep].push(c);
+        });
+
+        var MAX_STACK = 4;
+        var SUB_COL_W = 112;
+        var DEPTH_GAP = 36;
+        var ROW_H = 54;
+        var PAD_TOP = 28;
+        var PAD_BOT = 24;
+        var LEFT_RAIL = 176;
+
+        var maxDepth = 0;
+        var maxSubByDepth = {};
+        epicOrder.forEach(function (ep) {
+          var counts = {};
+          buckets[ep].forEach(function (c) {
+            var d = Math.max(0, Number(c.depth || 0));
+            if (d > maxDepth) maxDepth = d;
+            counts[d] = (counts[d] || 0) + 1;
+          });
+          Object.keys(counts).forEach(function (dKey) {
+            var subCols = Math.max(1, Math.ceil(counts[dKey] / MAX_STACK));
+            if (subCols > (maxSubByDepth[dKey] || 1)) maxSubByDepth[dKey] = subCols;
+          });
+        });
+
+        var depthX = {};
+        var curX = LEFT_RAIL + 44;
+        for (var d = 0; d <= maxDepth; d += 1) {
+          depthX[d] = curX;
+          curX += (maxSubByDepth[d] || 1) * SUB_COL_W + DEPTH_GAP;
+        }
+        var svgW = Math.max(700, curX + 28);
+
+        var placedByUid = {};
+        var lanes = [];
+        var placedList = [];
+        var curY = 20;
+
+        epicOrder.forEach(function (ep, epIdx) {
+          var epCards = buckets[ep].slice().sort(function (a, b) {
+            var da = Number(a.depth || 0);
+            var db = Number(b.depth || 0);
+            if (da !== db) return da - db;
+            return String(a.id).localeCompare(String(b.id));
+          });
+          var byDepth = {};
+          var maxRows = 1;
+          epCards.forEach(function (c) {
+            var dv = Math.max(0, Number(c.depth || 0));
+            if (!byDepth[dv]) byDepth[dv] = [];
+            byDepth[dv].push(c);
+          });
+          Object.keys(byDepth).forEach(function (dk) {
+            var used = Math.min(MAX_STACK, byDepth[dk].length);
+            if (used > maxRows) maxRows = used;
+          });
+
+          var laneH = Math.max(82, PAD_TOP + maxRows * ROW_H + PAD_BOT);
+          var railY = curY + PAD_TOP + Math.floor(((maxRows - 1) * ROW_H) / 2);
+          var doneCnt = epCards.filter(function (c) {
+            return ((cardStates[c.uid] && cardStates[c.uid].status) || c.status) === "done";
+          }).length;
+          lanes.push({
+            epic_id: ep,
+            topY: curY,
+            height: laneH,
+            railY: railY,
+            color: "var(--actor-" + (epIdx % 8) + ")",
+            done: doneCnt,
+            total: epCards.length
+          });
+
+          Object.keys(byDepth).forEach(function (dk) {
+            var baseX = depthX[dk] || (LEFT_RAIL + 44);
+            byDepth[dk].forEach(function (c, idx) {
+              var subCol = Math.floor(idx / MAX_STACK);
+              var subRow = idx % MAX_STACK;
+              var px = baseX + subCol * SUB_COL_W;
+              var py = curY + PAD_TOP + subRow * ROW_H;
+              var p = { card: c, x: px, y: py };
+              placedList.push(p);
+              placedByUid[c.uid] = p;
+            });
+          });
+          curY += laneH + 10;
+        });
+
+        var svgH = Math.max(150, curY + 14);
+        var svg = svgEl("svg", {
+          class: "replay-svg",
+          viewBox: "0 0 " + svgW + " " + svgH,
+          width: svgW,
+          height: svgH,
+          role: "img",
+          "aria-label": "Subway Map Replay"
+        });
+
+        lanes.forEach(function (ln, idx) {
+          svg.appendChild(svgEl("rect", {
+            x: 8, y: ln.topY, width: svgW - 16, height: ln.height, rx: 10,
+            fill: idx % 2 === 1 ? "var(--bg-elevated)" : "transparent",
+            opacity: idx % 2 === 1 ? "0.65" : "1"
+          }));
+          svg.appendChild(svgEl("rect", {
+            x: 10, y: ln.railY - 14, width: 4, height: 32, rx: 2,
+            fill: ln.color, opacity: "0.8"
+          }));
+          var epShort = ln.epic_id.length > 18 ? ln.epic_id.slice(0, 17) + "…" : ln.epic_id;
+          svg.appendChild(svgEl("text", {
+            x: 20, y: ln.railY - 2, fill: "var(--text-primary)",
+            "font-size": 12, "font-weight": 700, "font-family": "var(--font-mono)"
+          }, epShort));
+          svg.appendChild(svgEl("text", {
+            x: 20, y: ln.railY + 14, fill: "var(--text-muted)", "font-size": 10.5
+          }, ln.done + " / " + ln.total + " done"));
+        });
+
+        edges.forEach(function (e) {
+          var fromP = placedByUid[e.to];
+          var toP = placedByUid[e.from];
+          if (!fromP || !toP) return;
+          var mx = fromP.x + (toP.x - fromP.x) / 2;
+          var dPath = "M " + fromP.x + " " + fromP.y + " L " + mx + " " + fromP.y + " L " + mx + " " + toP.y + " L " + toP.x + " " + toP.y;
+          svg.appendChild(svgEl("path", {
+            d: dPath,
+            fill: "none",
+            stroke: e.cross_epic ? "var(--warn)" : "var(--border-strong)",
+            "stroke-width": 2,
+            "stroke-dasharray": e.cross_epic ? "4 3" : null
+          }));
+        });
+
+        placedList.forEach(function (p) {
+          var c = p.card;
+          var stObj = cardStates[c.uid] || { status: c.status, actor: c.actor };
+          var col = statusColor(stObj.status);
+          var isAct = activeUid && activeUid === c.uid;
+          var g = svgEl("g");
+          if (isAct) {
+            g.appendChild(svgEl("circle", {
+              cx: p.x, cy: p.y, r: 16, fill: "none", stroke: "var(--accent)", "stroke-width": 2.5
+            }));
+          }
+          g.appendChild(svgEl("circle", {
+            cx: p.x, cy: p.y, r: 10, fill: col, stroke: "var(--bg-surface)", "stroke-width": 2.5
+          }));
+          g.appendChild(svgEl("text", {
+            x: p.x, y: p.y + 23, "text-anchor": "middle", fill: "var(--text-primary)",
+            "font-size": 10.5, "font-weight": 700, "font-family": "var(--font-mono)"
+          }, c.id));
+          if (stObj.actor) {
+            var actShort = stObj.actor.length > 12 ? stObj.actor.slice(0, 11) + "…" : stObj.actor;
+            g.appendChild(svgEl("text", {
+              x: p.x, y: p.y - 14, "text-anchor": "middle", fill: "var(--text-secondary)",
+              "font-size": 9.5, "font-family": "var(--font-mono)"
+            }, actShort));
+          }
+          svg.appendChild(g);
+        });
+
+        els.svgHost.appendChild(svg);
+      }
+
+      function renderGanttSvg(cardStates, activeUid, stepTsMs) {
+        clearNode(els.svgHost);
+        var W = 920;
+        if (!cards.length) {
+          var emptySvg = svgEl("svg", { class: "replay-svg", viewBox: "0 0 " + W + " 120", width: W, height: 120 });
+          emptySvg.appendChild(svgEl("text", { x: W / 2, y: 64, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 13 }, "No public cards in replay scope"));
+          els.svgHost.appendChild(emptySvg);
+          return;
+        }
+
+        var scheduled = [];
+        var unscheduled = [];
+        cards.forEach(function (c) {
+          var tsList = [c.created_at, c.claimed_at, c.started_at, c.updated_at, c.completed_at]
+            .map(parseTsMs).filter(function (v) { return v !== null; });
+          if (!tsList.length) {
+            unscheduled.push(c);
+            return;
+          }
+          var sMs = Math.min.apply(null, tsList);
+          var eMs = Math.max.apply(null, tsList);
+          scheduled.push({ card: c, startMs: sMs, endMs: Math.max(sMs, eMs) });
+        });
+
+        var LABEL_W = 210;
+        var TRACK_X = LABEL_W + 10;
+        var TRACK_W = W - TRACK_X - 24;
+        var HEADER_H = 42;
+        var ROW_H = 30;
+        var BAR_H = 18;
+        var curY = HEADER_H;
+
+        var totalH = HEADER_H + Math.max(1, scheduled.length) * ROW_H + (unscheduled.length ? 48 : 16);
+        var svg = svgEl("svg", {
+          class: "replay-svg",
+          viewBox: "0 0 " + W + " " + totalH,
+          width: W,
+          height: totalH,
+          role: "img",
+          "aria-label": "Gantt Timeline Replay"
+        });
+
+        if (scheduled.length) {
+          var minMs = Math.min.apply(null, scheduled.map(function (r) { return r.startMs; }));
+          var maxMs = Math.max.apply(null, scheduled.map(function (r) { return r.endMs; }));
+          if (stepTsMs !== null) {
+            minMs = Math.min(minMs, stepTsMs);
+            maxMs = Math.max(maxMs, stepTsMs);
+          }
+          var span = Math.max(60000, maxMs - minMs);
+          var pad = span * 0.05;
+          var domMin = minMs - pad;
+          var domSpan = (maxMs + pad) - domMin;
+          var toX = function (ms) { return TRACK_X + ((ms - domMin) / domSpan) * TRACK_W; };
+
+          svg.appendChild(svgEl("rect", {
+            x: TRACK_X, y: 8, width: TRACK_W, height: HEADER_H - 12, rx: 6,
+            fill: "var(--bg-elevated)", stroke: "var(--border)"
+          }));
+
+          for (var t = 0; t <= 4; t += 1) {
+            var frac = t / 4;
+            var tx = TRACK_X + frac * TRACK_W;
+            var tickDate = new Date(domMin + frac * domSpan);
+            var tickLbl = tickDate.toISOString().slice(11, 16) + "Z";
+            svg.appendChild(svgEl("line", {
+              x1: tx.toFixed(1), y1: HEADER_H, x2: tx.toFixed(1), y2: HEADER_H + scheduled.length * ROW_H,
+              stroke: "var(--border)", "stroke-dasharray": "2 3"
+            }));
+            svg.appendChild(svgEl("text", {
+              x: t === 0 ? tx + 6 : (t === 4 ? tx - 6 : tx), y: 28,
+              "text-anchor": t === 0 ? "start" : (t === 4 ? "end" : "middle"),
+              fill: "var(--text-secondary)", "font-size": 10.5, "font-family": "var(--font-mono)"
+            }, tickLbl));
+          }
+
+          scheduled.forEach(function (row, idx) {
+            var ry = curY + idx * ROW_H;
+            var c = row.card;
+            var stObj = cardStates[c.uid] || { status: c.status };
+            var col = statusColor(stObj.status);
+            if (idx % 2 === 1) {
+              svg.appendChild(svgEl("rect", {
+                x: 8, y: ry, width: W - 16, height: ROW_H, rx: 4,
+                fill: "var(--bg-elevated)", opacity: "0.55"
+              }));
+            }
+            var lbl = c.id + " · " + c.title;
+            if (lbl.length > 26) lbl = lbl.slice(0, 25) + "…";
+            svg.appendChild(svgEl("text", {
+              x: 16, y: ry + 19, fill: "var(--text-primary)", "font-size": 11.5, "font-weight": 600
+            }, lbl));
+
+            var effEnd = row.endMs;
+            if (stepTsMs !== null && stepTsMs < row.endMs) {
+              effEnd = Math.max(row.startMs, stepTsMs);
+            }
+            var bx = toX(row.startMs);
+            var bw = Math.max(12, toX(effEnd) - bx);
+            var by = ry + (ROW_H - BAR_H) / 2;
+            var isVisible = (stepTsMs === null) || (row.startMs <= stepTsMs);
+            svg.appendChild(svgEl("rect", {
+              x: bx.toFixed(1), y: by, width: bw.toFixed(1), height: BAR_H, rx: 5,
+              fill: col,
+              opacity: isVisible ? "1" : "0.22",
+              stroke: activeUid === c.uid ? "var(--accent)" : "none",
+              "stroke-width": activeUid === c.uid ? 2 : 0
+            }));
+          });
+
+          if (stepTsMs !== null) {
+            var playX = toX(stepTsMs);
+            svg.appendChild(svgEl("line", {
+              x1: playX.toFixed(1), y1: 8, x2: playX.toFixed(1), y2: HEADER_H + scheduled.length * ROW_H,
+              stroke: "var(--accent)", "stroke-width": 1.8, "stroke-dasharray": "4 3"
+            }));
+          }
+        }
+        els.svgHost.appendChild(svg);
+      }
+
+      function renderFeed(stepIdx) {
+        clearNode(els.activeBanner);
+        clearNode(els.eventFeed);
+
+        var curEv = (stepIdx > 0 && stepIdx <= events.length) ? events[stepIdx - 1] : null;
+        if (curEv) {
+          var metaRow = document.createElement("div");
+          metaRow.className = "active-banner-meta";
+
+          var kp = document.createElement("span");
+          kp.className = "kind-pill";
+          kp.textContent = curEv.kind || "event";
+          metaRow.appendChild(kp);
+
+          if (curEv.ts_utc) {
+            var tsSpan = document.createElement("span");
+            tsSpan.textContent = curEv.ts_utc;
+            metaRow.appendChild(tsSpan);
+          }
+          if (curEv.actor) {
+            var actSpan = document.createElement("span");
+            actSpan.textContent = "@" + curEv.actor;
+            metaRow.appendChild(actSpan);
+          }
+          if (curEv.receipt_sha256) {
+            var shaSpan = document.createElement("span");
+            shaSpan.textContent = String(curEv.receipt_sha256).slice(0, 19);
+            metaRow.appendChild(shaSpan);
+          }
+
+          var bodyTxt = document.createElement("div");
+          bodyTxt.className = "event-row-title";
+          bodyTxt.textContent = curEv.title_sanitized || curEv.card_uid || "Event";
+
+          els.activeBanner.appendChild(metaRow);
+          els.activeBanner.appendChild(bodyTxt);
+        } else {
+          var initTxt = document.createElement("div");
+          initTxt.className = "subtitle";
+          initTxt.textContent = events.length ? "Initial repository state (Step 0)" : "No timeline events recorded";
+          els.activeBanner.appendChild(initTxt);
+        }
+
+        events.forEach(function (ev, idx) {
+          var rowBtn = document.createElement("button");
+          rowBtn.type = "button";
+          rowBtn.className = "event-row" + (idx + 1 === stepIdx ? " current" : "");
+          var top = document.createElement("div");
+          top.className = "event-row-top";
+
+          var left = document.createElement("span");
+          left.textContent = "#" + ev.seq + " · " + (ev.kind || "");
+          var right = document.createElement("span");
+          right.textContent = ev.ts_utc || "";
+          top.appendChild(left);
+          top.appendChild(right);
+
+          var ttl = document.createElement("div");
+          ttl.className = "event-row-title";
+          ttl.textContent = ev.title_sanitized || ev.card_uid || "";
+
+          rowBtn.appendChild(top);
+          rowBtn.appendChild(ttl);
+          rowBtn.addEventListener("click", function () {
+            pausePlayback();
+            setStep(idx + 1);
+          });
+          els.eventFeed.appendChild(rowBtn);
+        });
+      }
+
+      function render() {
+        var cardStates = computeStepCardStates(state.step);
+        var curEv = (state.step > 0 && state.step <= events.length) ? events[state.step - 1] : null;
+        var activeUid = curEv ? curEv.card_uid : "";
+        var stepTsMs = curEv ? parseTsMs(curEv.ts_utc) : null;
+
+        els.scrubber.max = String(events.length);
+        els.scrubber.value = String(state.step);
+        els.stepLabel.textContent = state.step + " / " + events.length;
+
+        renderStatsBar(cardStates);
+        if (state.view === "gantt") {
+          renderGanttSvg(cardStates, activeUid, stepTsMs);
+        } else {
+          renderSubwaySvg(cardStates, activeUid);
+        }
+        renderFeed(state.step);
+      }
+
+      function setStep(nextStep) {
+        var clamped = Math.max(0, Math.min(events.length, Number(nextStep) || 0));
+        state.step = clamped;
+        render();
+      }
+
+      function pausePlayback() {
+        state.playing = false;
+        if (state.timerId !== null) {
+          window.clearInterval(state.timerId);
+          state.timerId = null;
+        }
+        els.btnPlayPause.textContent = "Play";
+      }
+
+      function startPlayback() {
+        if (!events.length) return;
+        if (state.step >= events.length) {
+          state.step = 0;
+        }
+        state.playing = true;
+        els.btnPlayPause.textContent = "Pause";
+        if (state.timerId !== null) {
+          window.clearInterval(state.timerId);
+        }
+        var intervalMs = Math.max(80, Math.round(900 / state.speed));
+        state.timerId = window.setInterval(function () {
+          if (state.step >= events.length) {
+            pausePlayback();
+            return;
+          }
+          setStep(state.step + 1);
+        }, intervalMs);
+      }
+
+      els.repoTitle.textContent = project.title || project.repo_id || "EOS Build Replay";
+      if (epics.length === 1) {
+        els.epicSubtitle.textContent = epics[0].id + " — " + (epics[0].title || "");
+      } else {
+        els.epicSubtitle.textContent = epics.length + " public epics · " + events.length + " events";
+      }
+      els.footerNote.textContent = "Built with EOS v" + (project.eos_version || "") + " · Zero-CDN Offline Replay";
+
+      applyTheme(state.theme);
+      els.btnThemeToggle.addEventListener("click", function () {
+        var next = state.theme === "auto" ? "light" : (state.theme === "light" ? "dark" : "auto");
+        applyTheme(next);
+      });
+
+      els.btnPlayPause.addEventListener("click", function () {
+        if (state.playing) pausePlayback();
+        else startPlayback();
+      });
+      els.btnStepBack.addEventListener("click", function () {
+        pausePlayback();
+        setStep(state.step - 1);
+      });
+      els.btnStepFwd.addEventListener("click", function () {
+        pausePlayback();
+        setStep(state.step + 1);
+      });
+      els.scrubber.addEventListener("input", function () {
+        pausePlayback();
+        setStep(els.scrubber.value);
+      });
+
+      var speedBtns = document.querySelectorAll(".speed-btn");
+      speedBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var spd = Number(btn.getAttribute("data-speed") || 1);
+          state.speed = spd;
+          speedBtns.forEach(function (b) {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          if (state.playing) {
+            startPlayback();
+          }
+        });
+      });
+
+      els.btnViewSubway.addEventListener("click", function () {
+        state.view = "subway";
+        els.btnViewSubway.setAttribute("aria-pressed", "true");
+        els.btnViewGantt.setAttribute("aria-pressed", "false");
+        render();
+      });
+      els.btnViewGantt.addEventListener("click", function () {
+        state.view = "gantt";
+        els.btnViewSubway.setAttribute("aria-pressed", "false");
+        els.btnViewGantt.setAttribute("aria-pressed", "true");
+        render();
+      });
+
+      document.addEventListener("keydown", function (e) {
+        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON")) return;
+        if (e.key === "ArrowLeft") {
+          pausePlayback();
+          setStep(state.step - 1);
+        } else if (e.key === "ArrowRight") {
+          pausePlayback();
+          setStep(state.step + 1);
+        } else if (e.key === " ") {
+          e.preventDefault();
+          if (state.playing) pausePlayback();
+          else startPlayback();
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
