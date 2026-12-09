@@ -3360,6 +3360,22 @@ def check_v180_verifier_r1_core_ratchets(
                     "v1.8.0 verifier-r1 ratchet violation: watch_board() must auto-enable wake mode when watch_inbox=True"
                 )
 
+    # 6. framework/eos_intake.py promote_intake_card new_id containment & sync_email_inbox HMAC payload binding
+    intake_path = repo_root / "framework" / "eos_intake.py"
+    if intake_path.is_file():
+        tree = _parsed_ast(intake_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        prom_fn = fn_map.get("promote_intake_card")
+        if prom_fn is None or not _has_call_name(prom_fn, "_assert_safe_repo_subpath"):
+            errors.append(
+                "v1.8.0 verifier-r1 ratchet violation: promote_intake_card() must enforce _assert_safe_repo_subpath() containment on new_id"
+            )
+        sync_fn = fn_map.get("sync_email_inbox")
+        if sync_fn is None or not _has_call_name(sync_fn, "resolve_verified_email_record"):
+            errors.append(
+                "v1.8.0 verifier-r1 ratchet violation: sync_email_inbox() must bind signed HMAC payloads via resolve_verified_email_record()"
+            )
+
 
 def main() -> int:
     errors: list[str] = []
