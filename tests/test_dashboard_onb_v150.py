@@ -369,6 +369,57 @@ def test_post_replay_export_gates_containment_and_forced_readonly(tmp_path: Path
     finally:
         forced_srv.server_close()
 
+    # 4. Multi-repo: primary repo_a forced_readonly, secondary repo_b writable -> POST /api/replay/export?repo=exp_repo_b succeeds with repo_b CSRF token
+    multi_forced_srv = eos_site.create_live_server(
+        repo_a,
+        port=0,
+        writable=True,
+        repos=[repo_a, repo_b],
+        epic_mod=epic_mod,
+    )
+    try:
+        assert multi_forced_srv.eos_repo_registry["exp_repo_a"].forced_readonly is True
+        assert multi_forced_srv.eos_repo_registry["exp_repo_b"].writable is True
+        tok_a = multi_forced_srv.eos_repo_csrf_tokens["exp_repo_a"]
+        tok_b = multi_forced_srv.eos_repo_csrf_tokens["exp_repo_b"]
+        assert tok_a != tok_b
+
+        # Default repo_a remains read_only_server (405)
+        st_def, _, body_def = _dispatch(
+            multi_forced_srv,
+            "POST",
+            "/api/replay/export",
+            body={"format": "svg"},
+            headers={"X-EOS-CSRF": tok_a},
+        )
+        assert st_def == 405 and json.loads(body_def)["error"] == "read_only_server"
+
+        # Wrong CSRF token for repo_b (using repo_a's token) fails with 403 invalid_csrf
+        st_bad_tok, _, body_bad_tok = _dispatch(
+            multi_forced_srv,
+            "POST",
+            "/api/replay/export?repo=exp_repo_b",
+            body={"format": "svg"},
+            headers={"X-EOS-CSRF": tok_a},
+        )
+        assert st_bad_tok == 403 and json.loads(body_bad_tok)["error"] == "invalid_csrf"
+
+        # Valid ?repo=exp_repo_b with repo_b's CSRF token succeeds and writes inside repo_b only
+        st_ok_b, _, body_ok_b = _dispatch(
+            multi_forced_srv,
+            "POST",
+            "/api/replay/export?repo=exp_repo_b",
+            body={"format": "svg", "epic": "EPIC_001_PUB", "out_path": "exports/repo_b_summary.svg"},
+            headers={"X-EOS-CSRF": tok_b},
+        )
+        assert st_ok_b == 200, body_ok_b
+        res_b = json.loads(body_ok_b)
+        assert res_b["ok"] is True
+        assert (repo_b / "exports" / "repo_b_summary.svg").is_file()
+        assert not (repo_a / "exports" / "repo_b_summary.svg").exists()
+    finally:
+        multi_forced_srv.server_close()
+
 
 def test_frontend_replay_modal_rtl_14_locales_and_mobile_css() -> None:
     css_text = (ASSETS_DIR / "styles.css").read_text(encoding="utf-8")

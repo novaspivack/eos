@@ -103,10 +103,18 @@ _SKIP_COPY_FILENAMES: frozenset[str] = frozenset(
         "Thumbs.db",
         "desktop.ini",
         MANIFEST_FILENAME,
+        "OFFICIAL_MANIFEST.json",
+        "OFFICIAL_MANIFEST.json.sig",
+        "OFFICIAL_SIGNERS",
+        "EOS_GLOBAL_SAFETY_RULE.md",
         "eos_repo_config.yaml",
         "eos_local_streams.yaml",
+        "ENV_PREFIX",
+        "allowed_signers",
     }
 )
+
+_SKIP_COPY_TOP_DIRS: frozenset[str] = frozenset({"modules", "instructions", "__pycache__"})
 
 _SCAN_SKIP_DIRS: frozenset[str] = frozenset(
     {
@@ -241,9 +249,9 @@ def resolve_framework_dir() -> Path:
 
 
 def resolve_instructions_dir(framework_dir: Path | None = None) -> Path | None:
-    """Return the active EOS instructions directory (``_instructions/`` in wheel or ``instructions/`` in checkout)."""
+    """Return the active EOS instructions directory (trusted ``instructions/``, ``_instructions/`` in wheel, or ``instructions/`` in checkout)."""
     fw_dir = framework_dir if framework_dir is not None else resolve_framework_dir()
-    for cand in (fw_dir.parent / "_instructions", fw_dir.parent / "instructions"):
+    for cand in (fw_dir / "instructions", fw_dir.parent / "_instructions", fw_dir.parent / "instructions"):
         if cand.is_dir() and not cand.is_symlink():
             return cand
     return None
@@ -561,6 +569,8 @@ def _candidate_rule_paths(root: Path, detected_clients: list[dict[str, Any]]) ->
         _add(".roo/rules/eos.md")
     if (root / "opencode.md").exists() or (root / "opencode.md").is_symlink() or "opencode" in detected_ids:
         _add("opencode.md")
+    if (root / ".windsurfrules").exists() or (root / ".windsurfrules").is_symlink() or "windsurf" in detected_ids:
+        _add(".windsurfrules")
 
     if not targets:
         _add("AGENTS.md")
@@ -820,16 +830,18 @@ def _copy_framework_into_repo(
     file_sha256: dict[str, str] = {}
 
     for src in sorted(fw_dir.rglob("*")):
+        rel = src.relative_to(fw_dir)
+        rel_posix = rel.as_posix()
         if (
             "__pycache__" in src.parts
+            or (rel.parts and rel.parts[0] in _SKIP_COPY_TOP_DIRS)
             or src.is_symlink()
             or src.suffix in (".pyc", ".pyo")
             or src.name in _SKIP_COPY_FILENAMES
             or src.name.startswith("._")
+            or (instr_dir is not None and rel_posix in ("EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"))
         ):
             continue
-        rel = src.relative_to(fw_dir)
-        rel_posix = rel.as_posix()
         dest = target_eos / rel
         if src.is_dir():
             dest.mkdir(parents=True, exist_ok=True)

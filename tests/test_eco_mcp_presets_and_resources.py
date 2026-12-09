@@ -534,7 +534,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
     global_bin.parent.mkdir(parents=True, exist_ok=True)
     global_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     opencode_global = eos_mcp.build_mcp_client_config(repo, profile="cos", client="opencode")
-    assert opencode_global["mcp"]["eos"]["command"] == [
+    assert [
         str(global_bin),
         "--repo",
         resolved_repo,
@@ -544,5 +544,95 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
         "cos",
         "--agent",
         "cos-agent",
-    ]
+    ] == opencode_global["mcp"]["eos"]["command"]
     assert not (repo / ".mcp.json").exists()
+
+
+def test_nested_eos_local_private_epic_filtered_across_mcp_resources_and_overview(tmp_path: Path) -> None:
+    repo, pub_ep, _ = _setup_repo_with_public_and_private_streams(tmp_path, multi_user=False)
+
+    # Add .eos-local/private (kind: epics_dir) with multiple nested private epics (EPIC_098_BOT, EPIC_099_SEC)
+    priv_root = repo / ".eos-local" / "private"
+    sec_ep_dir = priv_root / "EPIC_099_SEC"
+    bot_ep_dir = priv_root / "EPIC_098_BOT"
+    epic_mod.init_epic(bot_ep_dir, "EPIC_098_BOT", "Nested Bot Private Epic", light=False, scope="Bot secret scope")
+    epic_mod.init_epic(sec_ep_dir, "EPIC_099_SEC", "Nested Security Private Epic", light=False, scope="Nested secret scope")
+    sec_ep = epic_mod.load_epic(sec_ep_dir)
+    epic_mod.new_card(
+        sec_ep,
+        "S1-77",
+        "SECRET_NESTED_EOS_LOCAL_CARD_TITLE",
+        "S1",
+        scope="Secret nested scope",
+        owns_paths=["src/nested_secret.py"],
+    )
+    epic_mod.claim_card(sec_ep, "S1-77", agent="sec-worker", owns_paths=["src/nested_secret.py"])
+    (sec_ep.eos / "DECISIONS.md").write_text(
+        "# Decisions\n\n"
+        "## D-20261208-77 — Nested Secret Decision\n"
+        "- **Date/Time (ET):** 2026-12-08 12:00 PM\n"
+        "- **By:** alice\n"
+        "- **Standing:** true\n"
+        "- **Decision:** SECRET_NESTED_DECISION_BODY.\n",
+        encoding="utf-8",
+    )
+
+    local_streams = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_streams.write_text(
+        "streams:\n"
+        "  - id: local-priv-dir\n"
+        "    title: Local Private Epics Dir\n"
+        "    kind: epics_dir\n"
+        "    path: .eos-local/private\n"
+        "    private: true\n",
+        encoding="utf-8",
+    )
+
+    # Board reservation referencing nested private epic name & path (including path without .eos-local)
+    eos_board.reserve_paths(
+        repo,
+        paths=["src/nested_secret.py"],
+        agent="sec-worker",
+        epic="EPIC_099_SEC",
+        note="Working on .eos-local/private/EPIC_099_SEC",
+    )
+    eos_board.reserve_paths(
+        repo,
+        paths=[".eos-local/private/EPIC_098_BOT/file.py"],
+        agent="bot-worker",
+        epic="EPIC_098_BOT",
+        note="Bot work",
+    )
+
+    # Owner inbox item referencing EPIC_099_SEC
+    (repo / "OWNER_INBOX.md").write_text(
+        "# Owner Inbox\n\n"
+        "- [ ] **EPIC_099_SEC / S1-77** — Approve SECRET_INBOX_NESTED_ITEM?\n"
+        "- [ ] **EPIC_001_PUB / S1-01** — Public inbox item.\n",
+        encoding="utf-8",
+    )
+
+    for prof in ("readonly", "cos", "full"):
+        srv = eos_mcp.EosMcpServer(repo, profile=prof, agent="auditor")
+        for uri in ("eos://active-scope", "eos://decisions", "eos://proof-packets", "eos://overview"):
+            payload = _read_resource(srv, uri)
+            dumped = json.dumps(payload)
+            assert "EPIC_099_SEC" not in dumped, f"{uri} leaked EPIC_099_SEC in {prof}"
+            assert "EPIC_098_BOT" not in dumped, f"{uri} leaked EPIC_098_BOT in {prof}"
+            assert "SECRET_NESTED_EOS_LOCAL_CARD_TITLE" not in dumped, f"{uri} leaked card title in {prof}"
+            assert "SECRET_NESTED_DECISION_BODY" not in dumped, f"{uri} leaked decision in {prof}"
+            assert "SECRET_INBOX_NESTED_ITEM" not in dumped, f"{uri} leaked inbox in {prof}"
+            assert ".eos-local/" not in dumped, f"{uri} leaked .eos-local path in {prof}"
+            assert "src/nested_secret.py" not in dumped, f"{uri} leaked private reservation in {prof}"
+
+        is_err, ov_tool = _call_tool(srv, "eos_overview", {"exclude_private": True})
+        assert is_err is False
+        ov_dump = json.dumps(ov_tool)
+        assert "EPIC_099_SEC" not in ov_dump
+        assert "SECRET_INBOX_NESTED_ITEM" not in ov_dump
+
+    # Solo cos opt-in (exclude_private=False) still sees nested private claims in active-scope
+    cos_srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="cos")
+    act_full = _read_resource(cos_srv, "eos://active-scope", extra_params={"exclude_private": False})
+    assert any(c["epic"] == "EPIC_099_SEC" and c["card_id"] == "S1-77" for c in act_full["active_claims"])
+    assert pub_ep.name == "EPIC_001_PUB"

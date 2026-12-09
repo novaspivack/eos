@@ -384,3 +384,60 @@ def test_interactive_cross_model_opt_in_and_uvx_cache_path_isolation(
     # Ephemeral tool_path explicitly rejected
     with pytest.raises(ValueError, match="ephemeral"):
         eos_init.validate_tool_path(str(uvx_cache_fw / "epic.py"))
+
+
+def test_global_trusted_init_filters_trusted_artifacts_copies_instructions_and_detects_windsurf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import eos_trust  # noqa: E402
+    import install_global as install_global_mod  # noqa: E402
+
+    prefix = tmp_path / "global_eos"
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(prefix))
+    installed = install_global_mod.install_global_eos(prefix)
+    trusted_dir = Path(installed["trusted_dir"])
+
+    # install_global.py copies global artifacts + modules + instructions/ templates
+    assert (trusted_dir / "OFFICIAL_MANIFEST.json").is_file()
+    assert (trusted_dir / "EOS_GLOBAL_SAFETY_RULE.md").is_file()
+    assert (trusted_dir / "modules" / "theory" / "hooks.py").is_file()
+    for tmpl in ("AGENTS.example.md", "EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
+        assert (trusted_dir / "instructions" / tmpl).is_file()
+
+    # Simulate running `eos init` from ~/.eos/trusted/
+    monkeypatch.setattr(eos_init, "resolve_framework_dir", lambda: trusted_dir)
+    assert eos_init.resolve_instructions_dir(trusted_dir) == trusted_dir / "instructions"
+
+    repo = _make_git_repo(tmp_path, "windsurf_global_init_repo")
+    home = tmp_path / "home_ws"
+    (home / ".codeium" / "windsurf").mkdir(parents=True)
+    orig_ws = "# Windsurf Rules\n\nKeep changes minimal.\n"
+    (repo / ".windsurfrules").write_text(orig_ws, encoding="utf-8")
+
+    res = eos_init.run_repo_init(repo, yes=True, no_open=True, home_dir=home, is_tty=False)
+    assert res["ok"] is True, res
+    assert res["status"] == "applied"
+
+    # Global-only artifacts and opt-in modules MUST NOT pollute <target>/eos/
+    assert not (repo / "eos" / "OFFICIAL_MANIFEST.json").exists()
+    assert not (repo / "eos" / "EOS_GLOBAL_SAFETY_RULE.md").exists()
+    assert not (repo / "eos" / "modules").exists()
+    assert not (repo / "eos" / "instructions").exists()
+
+    # Core rules + AGENTS.eos.example.md MUST be written cleanly and verify-repo passes against OFFICIAL_MANIFEST.json
+    assert (repo / "eos" / "EOS_AGENT_RULES.md").is_file()
+    assert (repo / "eos" / "EPIC_DEVELOPMENT_DISCIPLINE.md").is_file()
+    assert (repo / "AGENTS.eos.example.md").is_file()
+    assert "eos/EOS_AGENT_RULES.md" in (repo / "AGENTS.eos.example.md").read_text(encoding="utf-8")
+    trust_rep = eos_trust.verify_repo_security(repo)
+    assert trust_rep["ok"] is True, trust_rep
+
+    # Windsurf .windsurfrules detected, updated reversibly, and cleanly restored on uninstall
+    assert ".windsurfrules" in res["xray"]["rule_targets"]
+    ws_after = (repo / ".windsurfrules").read_text(encoding="utf-8")
+    assert ws_after.startswith(orig_ws)
+    assert eos_clients.EOS_MARKER_START in ws_after
+
+    un = eos_init.run_repo_init(repo, uninstall=True, home_dir=home, is_tty=False)
+    assert un["ok"] is True
+    assert (repo / ".windsurfrules").read_text(encoding="utf-8") == orig_ws

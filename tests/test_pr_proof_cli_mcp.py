@@ -357,3 +357,146 @@ def test_eos_claim_and_release_cross_model_schema_and_skip_denied(
         "auditor_tool": "antigravity",
     }
     assert inspect.signature(epic_mod.claim_card)  # sanity check inspect remained intact
+
+
+def test_eos_check_pr_proof_redacts_nested_private_epics_cards_pairs_and_markdown(tmp_path: Path) -> None:
+    repo, pub_ep = _setup_pr_proof_repo(tmp_path)
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
+
+    # Private visibility card inside public epic with secret agents, title, owns_paths, and verify receipt
+    epic_mod.new_card(
+        pub_ep,
+        "S1-99",
+        "SECRET_VIS_PRIVATE_TITLE",
+        "S1",
+        scope="Private task inside public epic",
+        owns_paths=[".eos-local/priv_card_secret.py"],
+    )
+    s199_path = pub_ep.work / "S1-99.md"
+    s199_txt = s199_path.read_text(encoding="utf-8").replace(
+        "status: todo\n",
+        "status: done\nvisibility: private\nagent: secret-writer-agent\nskeptic_by: secret-auditor-agent\nwriter_model_family: gemini\nauditor_model_family: claude\n",
+        1,
+    )
+    s199_path.write_text(s199_txt, encoding="utf-8")
+
+    # Private epics_dir under internal/private-ops (discovered by eos_proof) AND nested .eos-local/private/EPIC_097_LOC
+    sec_ep_dir = repo / "internal" / "private-ops" / "EPIC_099_SEC"
+    epic_mod.init_epic(sec_ep_dir, "EPIC_099_SEC", "Top Secret Nested Epic", light=False, scope="Secret scope")
+    sec_ep = epic_mod.load_epic(sec_ep_dir)
+    epic_mod.new_card(
+        sec_ep,
+        "S1-88",
+        "SECRET_NESTED_PR_CARD_TITLE",
+        "S1",
+        scope="Nested secret scope",
+        owns_paths=["internal/private-ops/secret_module.py"],
+    )
+    s188_path = sec_ep.work / "S1-88.md"
+    s188_txt = s188_path.read_text(encoding="utf-8").replace(
+        "status: todo\n",
+        "status: in_progress\nagent: sec-ops-writer\nskeptic_by: sec-ops-auditor\nwriter_model_family: gemini\nauditor_model_family: claude\n",
+        1,
+    )
+    s188_path.write_text(s188_txt, encoding="utf-8")
+    epic_mod.run_card_verification(sec_ep, "S1-88", [sys.executable, "-c", "print('sec ok')"])
+
+    loc_ep_dir = repo / ".eos-local" / "private" / "EPIC_097_LOC"
+    epic_mod.init_epic(loc_ep_dir, "EPIC_097_LOC", "Local Nested Private Epic", light=False, scope="Local secret scope")
+    loc_ep = epic_mod.load_epic(loc_ep_dir)
+    epic_mod.new_card(
+        loc_ep,
+        "S1-66",
+        "SECRET_LOCAL_PR_CARD_TITLE",
+        "S1",
+        scope="Local nested scope",
+        owns_paths=[".eos-local/private/local_secret.py"],
+    )
+    s166_path = loc_ep.work / "S1-66.md"
+    s166_txt = s166_path.read_text(encoding="utf-8").replace(
+        "status: todo\n",
+        "status: in_progress\nagent: loc-ops-writer\nskeptic_by: loc-ops-auditor\nwriter_model_family: gemini\nauditor_model_family: claude\n",
+        1,
+    )
+    s166_path.write_text(s166_txt, encoding="utf-8")
+    epic_mod.run_card_verification(loc_ep, "S1-66", [sys.executable, "-c", "print('loc ok')"])
+
+    local_streams = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_streams.write_text(
+        "streams:\n"
+        "  - id: priv-ops-dir\n"
+        "    title: Private Ops Epics Dir\n"
+        "    kind: epics_dir\n"
+        "    path: internal/private-ops\n"
+        "    private: true\n"
+        "  - id: local-priv-dir\n"
+        "    title: Local Private Epics Dir\n"
+        "    kind: epics_dir\n"
+        "    path: .eos-local/private\n"
+        "    private: true\n",
+        encoding="utf-8",
+    )
+
+    for prof in ("readonly", "cos"):
+        srv = eos_mcp.EosMcpServer(repo, profile=prof, agent="reviewer")
+        is_err, res = _call_tool(
+            srv,
+            "eos_check_pr_proof",
+            {
+                "cards": ["EPIC_001_PRF/S1-01", "EPIC_001_PRF/S1-99", "EPIC_099_SEC/S1-88"],
+                "diff_paths": ["app/feature.py"],
+                "include_markdown": True,
+            },
+        )
+        assert is_err is False
+        dumped = json.dumps(res)
+        for forbidden in (
+            "EPIC_099_SEC",
+            "internal/private-ops",
+            ".eos-local/priv_card_secret.py",
+            "SECRET_VIS_PRIVATE_TITLE",
+            "SECRET_NESTED_PR_CARD_TITLE",
+            "secret-writer-agent",
+            "secret-auditor-agent",
+            "sec-ops-writer",
+            "sec-ops-auditor",
+        ):
+            assert forbidden not in dumped, f"Leaked {forbidden!r} in {prof} eos_check_pr_proof"
+
+        assert "EPIC_099_SEC" not in (res.get("epics") or [])
+        assert "EPIC_099_SEC" not in str(res.get("epic") or "")
+        assert "[redacted]" in (res.get("epics") or [])
+
+        priv_cards = [c for c in res["cards"] if c.get("is_private")]
+        assert len(priv_cards) == 2
+        for pc in priv_cards:
+            assert pc["title"] == "[REDACTED PRIVATE CARD]"
+            assert pc["verify_receipts"] == []
+            assert pc["owns_paths"] == []
+            assert pc["cross_model"] == {"summary": "[redacted]"}
+
+        priv_pairs = [p for p in res["cross_model"]["pairs"] if p["card_id"] in ("S1-99", "S1-88")]
+        assert len(priv_pairs) == 2
+        for pair in priv_pairs:
+            assert pair["writer_agent"] == "[redacted]"
+            assert pair["auditor_agent"] == "[redacted]"
+            assert pair["summary"] == "[redacted]"
+
+        # Also check nested .eos-local/private/EPIC_097_LOC direct invocation
+        is_err2, res_priv_only = _call_tool(
+            srv,
+            "eos_check_pr_proof",
+            {"epic": ".eos-local/private/EPIC_097_LOC", "cards": ["S1-66"], "diff_paths": ["app/feature.py"]},
+        )
+        assert is_err2 is False
+        assert res_priv_only["epic"] == "[redacted]"
+        assert res_priv_only["epics"] == ["[redacted]"]
+        dumped2 = json.dumps(res_priv_only)
+        for forbidden2 in (
+            "EPIC_097_LOC",
+            ".eos-local/",
+            "SECRET_LOCAL_PR_CARD_TITLE",
+            "loc-ops-writer",
+            "loc-ops-auditor",
+        ):
+            assert forbidden2 not in dumped2, f"Leaked {forbidden2!r} in local private eos_check_pr_proof"

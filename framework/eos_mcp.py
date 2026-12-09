@@ -26,11 +26,12 @@ import inspect
 import io
 import json
 import math
+import os
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 try:
     import eos_board
@@ -915,6 +916,168 @@ def _scrub_host_paths_obj(obj: Any, repo_root: Path) -> Any:
     return obj
 
 
+def _discover_nested_epic_dirs(base_dir: Path, resolved_root: Path) -> list[Path]:
+    """Walk ``base_dir`` safely (without following symlinks) to discover all nested epic directories."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+    try:
+        if base_dir.is_symlink() or not base_dir.is_dir():
+            return found
+        res_base = base_dir.resolve()
+        if not res_base.is_relative_to(resolved_root):
+            return found
+    except OSError:
+        return found
+
+    for dirpath, dirnames, _filenames in os.walk(res_base, followlinks=False):
+        cur = Path(dirpath)
+        try:
+            res_cur = cur.resolve()
+        except OSError:
+            dirnames[:] = []
+            continue
+        if not res_cur.is_relative_to(resolved_root):
+            dirnames[:] = []
+            continue
+        if (res_cur / "_eos" / "EPIC.md").is_file() or (res_cur / "_eos").is_dir():
+            if res_cur not in seen:
+                seen.add(res_cur)
+                found.append(res_cur)
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d not in (".git", "__pycache__", "_eos") and not (cur / d).is_symlink()
+            ]
+            continue
+        dirnames[:] = [
+            d for d in sorted(dirnames)
+            if d not in (".git", "__pycache__") and not (cur / d).is_symlink()
+        ]
+    return found
+
+
+def _collect_private_epic_scope(repo_root: Path) -> tuple[set[str], list[str], list[Path]]:
+    """Return ``(private_epic_names, private_rel_prefixes, private_epic_dirs)`` including nested ``.eos-local/`` epics."""
+    resolved_root = repo_root.resolve()
+    names: set[str] = set()
+    rels: list[str] = []
+    seen_rels: set[str] = set()
+    ep_dirs: list[Path] = []
+    seen_dirs: set[Path] = set()
+
+    def _add_rel(raw_rel: str) -> None:
+        norm = eos_board.normalize_owned_path(raw_rel)
+        if norm and norm not in seen_rels:
+            seen_rels.add(norm)
+            rels.append(norm)
+
+    def _add_ep_dir(ep_dir: Path) -> None:
+        try:
+            res = ep_dir.resolve()
+        except OSError:
+            return
+        if not res.is_relative_to(resolved_root):
+            return
+        if res not in seen_dirs:
+            seen_dirs.add(res)
+            ep_dirs.append(res)
+        if res.name:
+            names.add(res.name)
+        try:
+            _add_rel(res.relative_to(resolved_root).as_posix())
+        except ValueError:
+            pass
+
+    for st in eos_privacy._load_all_configured_streams(resolved_root):
+        if not bool(st.get("private", False)):
+            continue
+        for rel_p in eos_privacy._stream_paths(st, resolved_root):
+            _add_rel(rel_p)
+            cand = (resolved_root / rel_p).resolve()
+            nested = _discover_nested_epic_dirs(cand, resolved_root)
+            if nested:
+                for nep in nested:
+                    _add_ep_dir(nep)
+            elif (cand / "_eos").is_dir() or str(st.get("kind") or "") == "epic_stream":
+                _add_ep_dir(cand)
+
+    for s in eos_privacy.list_private_streams(resolved_root):
+        for sp in s.get("paths") or []:
+            _add_rel(str(sp))
+            cand = (resolved_root / str(sp)).resolve()
+            for nep in _discover_nested_epic_dirs(cand, resolved_root):
+                _add_ep_dir(nep)
+        if s.get("epic_dir"):
+            _add_rel(str(s["epic_dir"]))
+            _add_ep_dir(resolved_root / str(s["epic_dir"]))
+
+    try:
+        policy = eos_privacy.load_privacy_policy(resolved_root)
+        priv_root = str(policy.get("private_storage_root") or eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT)
+    except Exception:  # noqa: BLE001
+        priv_root = eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT
+    for rel_extra in (priv_root, ".eos-local/streams", "internal/founder-private"):
+        _add_rel(rel_extra)
+        for nep in _discover_nested_epic_dirs((resolved_root / rel_extra).resolve(), resolved_root):
+            _add_ep_dir(nep)
+
+    for ep in _discover_repo_epics(resolved_root):
+        if eos_privacy.is_epic_in_private_stream(resolved_root, ep.root):
+            _add_ep_dir(ep.root)
+
+    return names, rels, ep_dirs
+
+
+def _is_private_path_or_epic_ref(
+    value: Any,
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+) -> bool:
+    s = str(value or "").strip()
+    if not s:
+        return False
+    norm = eos_board.normalize_owned_path(s)
+    parts = [p for p in norm.split("/") if p]
+    if ".eos-local" in parts:
+        return True
+    if any(
+        norm == p or norm.startswith(p.rstrip("/") + "/") or p.rstrip("/") in norm
+        for p in private_rel_prefixes
+        if p
+    ):
+        return True
+    if private_epic_names:
+        priv_low = {n.lower() for n in private_epic_names if n}
+        if s.lower() in priv_low or Path(norm).name.lower() in priv_low:
+            return True
+        if any(seg.lower() in priv_low for seg in parts):
+            return True
+        for name in private_epic_names:
+            if name and re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", s):
+                return True
+    return False
+
+
+def _scrub_private_refs(
+    text: Any,
+    repo_root: Path,
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+    extra_terms: Sequence[str] = (),
+) -> str:
+    s = str(text or "")
+    if not s:
+        return ""
+    s = re.sub(r"\.eos-local(?:/[^\s`'\"\)\],>]+)?", "[redacted]", s)
+    for prefix in sorted({p for p in private_rel_prefixes if p}, key=len, reverse=True):
+        s = s.replace(prefix, "[redacted]")
+    for ep_name in sorted({n for n in private_epic_names if n}, key=len, reverse=True):
+        s = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(ep_name)}(?![A-Za-z0-9_])", "[redacted]", s)
+    for term in sorted({str(t).strip() for t in extra_terms if str(t or "").strip()}, key=len, reverse=True):
+        if len(term) >= 4:
+            s = s.replace(term, "[redacted]")
+    return eos_proof.sanitize_public_text(s, repo_root=repo_root)
+
+
 # ---------------------------------------------------------------------------
 # Tool Handlers
 # ---------------------------------------------------------------------------
@@ -949,11 +1112,16 @@ def _tool_overview(
     meta = snap.get("meta") or {}
     epics_list = list(snap.get("epics") or [])
     filtered_epics: list[dict[str, Any]] = []
-    private_epic_ids: set[str] = set()
+    private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
     for e in epics_list:
         rel_p = str(e.get("rel_path") or "").strip()
         ep_dir = (server.repo_root / rel_p).resolve() if rel_p else server.repo_root
-        is_priv_ep = bool(e.get("private")) or eos_privacy.is_epic_in_private_stream(server.repo_root, ep_dir)
+        is_priv_ep = (
+            bool(e.get("private"))
+            or _is_private_path_or_epic_ref(e.get("id"), private_epic_ids, private_rel_prefixes)
+            or _is_private_path_or_epic_ref(rel_p, private_epic_ids, private_rel_prefixes)
+            or eos_privacy.is_epic_in_private_stream(server.repo_root, ep_dir)
+        )
         ep_gate = evaluate_mcp_resource_gate(
             profile_allows_private_opt_in=(server.profile in ("cos", "full")),
             is_multi_user=sec_ctx["multi_user"],
@@ -963,6 +1131,10 @@ def _tool_overview(
         if ep_gate == "filter_private":
             if e.get("id"):
                 private_epic_ids.add(str(e["id"]))
+            if rel_p:
+                norm_rel = eos_board.normalize_owned_path(rel_p)
+                if norm_rel and norm_rel not in private_rel_prefixes:
+                    private_rel_prefixes.append(norm_rel)
             continue
         filtered_epics.append(e)
     epics_list = filtered_epics
@@ -981,11 +1153,23 @@ def _tool_overview(
         _fence_inbox_entry(e, sec_ctx)
         for e in (snap.get("owner_inbox") or [])
         if e.get("status") == "pending"
-        and not (exclude_private and (bool(e.get("private")) or str(e.get("epic_id") or "") in private_epic_ids))
+        and not (
+            exclude_private
+            and (
+                bool(e.get("private"))
+                or _is_private_path_or_epic_ref(e.get("epic_id"), private_epic_ids, private_rel_prefixes)
+                or _is_private_path_or_epic_ref(e.get("rel_path"), private_epic_ids, private_rel_prefixes)
+                or _is_private_path_or_epic_ref(e.get("message"), private_epic_ids, private_rel_prefixes)
+            )
+        )
     ]
     pause_reason = str(control.get("reason") or "")
     if _for_resource or exclude_private:
-        pause_reason = eos_proof.sanitize_public_text(pause_reason, repo_root=server.repo_root)
+        pause_reason = (
+            _scrub_private_refs(pause_reason, server.repo_root, private_epic_ids, private_rel_prefixes)
+            if exclude_private
+            else eos_proof.sanitize_public_text(pause_reason, repo_root=server.repo_root)
+        )
     payload: dict[str, Any] = {
         "repo_name": meta.get("repo_name") or server.repo_root.name,
         "eos_version": EOS_VERSION,
@@ -2591,11 +2775,37 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
 
     sec_ctx = _security_context(server.repo_root)
     profile_allows_private = server.profile in ("cos", "full")
+    private_epic_names, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
+    redacted_epic_names: set[str] = set(private_epic_names)
+    redacted_card_indices: set[int] = set()
+    redacted_card_ids: set[str] = set()
+    extra_private_terms: list[str] = []
+
+    raw_cards = list(res.get("cards") or [])
+    public_epics_seen: set[str] = set()
+    private_epics_seen: set[str] = set()
+    card_is_priv: list[bool] = []
+    for raw_c in raw_cards:
+        c_ep = str(raw_c.get("epic") or "").strip()
+        is_priv = bool(raw_c.get("is_private")) or _is_private_path_or_epic_ref(
+            c_ep, private_epic_names, private_rel_prefixes
+        )
+        card_is_priv.append(is_priv)
+        if is_priv:
+            if c_ep:
+                private_epics_seen.add(c_ep)
+        elif c_ep:
+            public_epics_seen.add(c_ep)
+
+    for c_ep in private_epics_seen:
+        if c_ep not in public_epics_seen:
+            redacted_epic_names.add(c_ep)
+
     cards_out: list[dict[str, Any]] = []
     receipt_digests: list[dict[str, Any]] = []
-    for raw_c in res.get("cards") or []:
+    for idx, raw_c in enumerate(raw_cards):
         c = dict(raw_c)
-        is_priv = bool(c.get("is_private"))
+        is_priv = card_is_priv[idx]
         gate = evaluate_mcp_resource_gate(
             profile_allows_private_opt_in=profile_allows_private,
             is_multi_user=sec_ctx["multi_user"],
@@ -2603,6 +2813,24 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
             exclude_private_requested=True,
         )
         if gate == "filter_private" and is_priv:
+            redacted_card_indices.add(idx)
+            if c.get("id"):
+                redacted_card_ids.add(str(c["id"]))
+            if raw_c.get("title"):
+                extra_private_terms.append(str(raw_c["title"]))
+            for p_item in raw_c.get("owns_paths") or []:
+                extra_private_terms.append(str(p_item))
+            for ev_item in raw_c.get("evidence") or []:
+                extra_private_terms.append(str(ev_item))
+            for df_item in raw_c.get("drifted_files") or []:
+                extra_private_terms.append(str(df_item))
+            for rec in raw_c.get("verify_receipts") or []:
+                if isinstance(rec, dict):
+                    for k_rec in ("ref", "command", "epic_name"):
+                        if rec.get(k_rec):
+                            extra_private_terms.append(str(rec[k_rec]))
+                    for df_item in rec.get("drifted_files") or []:
+                        extra_private_terms.append(str(df_item))
             c = {
                 "epic": "[redacted]",
                 "id": c.get("id"),
@@ -2614,12 +2842,46 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                 "complete": bool(c.get("complete")),
                 "receipts_valid": bool(c.get("receipts_valid")),
                 "head_drifted": bool(c.get("head_drifted")),
+                "drifted_files": [],
                 "verify_receipts": [],
                 "cross_model": {"summary": "[redacted]"},
             }
         else:
-            c["title"] = eos_proof.sanitize_public_text(c.get("title"), repo_root=server.repo_root)
-            for rec in c.get("verify_receipts") or []:
+            c["title"] = _scrub_private_refs(
+                c.get("title"),
+                server.repo_root,
+                redacted_epic_names,
+                private_rel_prefixes,
+            )
+            if isinstance(c.get("drifted_files"), list):
+                c["drifted_files"] = [
+                    "[redacted]"
+                    if _is_private_path_or_epic_ref(df, redacted_epic_names, private_rel_prefixes)
+                    else df
+                    for df in c["drifted_files"]
+                ]
+            cleaned_recs: list[dict[str, Any]] = []
+            for raw_rec in c.get("verify_receipts") or []:
+                rec = dict(raw_rec)
+                if _is_private_path_or_epic_ref(rec.get("ref"), redacted_epic_names, private_rel_prefixes):
+                    rec["ref"] = "[redacted]"
+                if _is_private_path_or_epic_ref(rec.get("epic_name"), redacted_epic_names, private_rel_prefixes):
+                    rec["epic_name"] = "[redacted]"
+                if isinstance(rec.get("drifted_files"), list):
+                    rec["drifted_files"] = [
+                        "[redacted]"
+                        if _is_private_path_or_epic_ref(df, redacted_epic_names, private_rel_prefixes)
+                        else df
+                        for df in rec["drifted_files"]
+                    ]
+                if rec.get("command"):
+                    rec["command"] = _scrub_private_refs(
+                        rec["command"],
+                        server.repo_root,
+                        redacted_epic_names,
+                        private_rel_prefixes,
+                    )
+                cleaned_recs.append(rec)
                 receipt_digests.append(
                     {
                         "epic": c.get("epic"),
@@ -2635,7 +2897,65 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                         "valid": bool(rec.get("valid")),
                     }
                 )
+            c["verify_receipts"] = cleaned_recs
         cards_out.append(c)
+
+    epics_out: list[str] = []
+    for raw_ep in res.get("epics") or []:
+        ep_s = str(raw_ep or "").strip()
+        if not ep_s:
+            continue
+        if _is_private_path_or_epic_ref(ep_s, redacted_epic_names, private_rel_prefixes):
+            if "[redacted]" not in epics_out:
+                epics_out.append("[redacted]")
+        else:
+            epics_out.append(eos_proof.sanitize_public_text(ep_s, repo_root=server.repo_root))
+    epic_out = epics_out[0] if len(epics_out) == 1 else (", ".join(epics_out) if epics_out else None)
+
+    br_out = dict(res.get("blast_radius") or {})
+    for br_key in ("in_scope", "protected_escapes", "unowned_non_protected", "sensitive_files"):
+        if isinstance(br_out.get(br_key), list):
+            br_out[br_key] = [
+                "[redacted]"
+                if _is_private_path_or_epic_ref(p, redacted_epic_names, private_rel_prefixes)
+                else p
+                for p in br_out[br_key]
+            ]
+
+    cm_out = dict(res.get("cross_model") or {})
+    raw_pairs = list(cm_out.get("pairs") or [])
+    pairs_out: list[dict[str, Any]] = []
+    for p_idx, raw_pair in enumerate(raw_pairs):
+        pair = dict(raw_pair)
+        is_priv_pair = (
+            (len(raw_pairs) == len(raw_cards) and p_idx in redacted_card_indices)
+            or (len(raw_pairs) != len(raw_cards) and str(pair.get("card_id") or "") in redacted_card_ids)
+        )
+        if is_priv_pair:
+            pair["writer_agent"] = "[redacted]" if pair.get("writer_agent") else None
+            pair["auditor_agent"] = "[redacted]" if pair.get("auditor_agent") else None
+            pair["summary"] = "[redacted]"
+        pairs_out.append(pair)
+    cm_out["pairs"] = pairs_out
+    if cm_out.get("notice"):
+        cm_out["notice"] = _scrub_private_refs(
+            cm_out["notice"],
+            server.repo_root,
+            redacted_epic_names,
+            private_rel_prefixes,
+            extra_private_terms,
+        )
+
+    remediation_out = [
+        _scrub_private_refs(
+            r,
+            server.repo_root,
+            redacted_epic_names,
+            private_rel_prefixes,
+            extra_private_terms,
+        )
+        for r in (res.get("remediation") or [])
+    ]
 
     out: dict[str, Any] = {
         "schema_version": res.get("schema_version", 1),
@@ -2648,29 +2968,37 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         "require_cross_model": bool(res.get("require_cross_model")),
         "require_head_match": bool(res.get("require_head_match")),
         "allow_unlinked_prs": bool(res.get("allow_unlinked_prs")),
-        "epic": res.get("epic"),
-        "epics": list(res.get("epics") or []),
+        "epic": epic_out,
+        "epics": epics_out,
         "diff_unavailable": bool(res.get("diff_unavailable")),
         "is_shallow_clone": bool(res.get("is_shallow_clone")),
         "diff_error": (
-            eos_proof.sanitize_public_text(res.get("diff_error"), repo_root=server.repo_root)
+            _scrub_private_refs(
+                res.get("diff_error"),
+                server.repo_root,
+                redacted_epic_names,
+                private_rel_prefixes,
+                extra_private_terms,
+            )
             if res.get("diff_error")
             else None
         ),
         "cards": cards_out,
-        "blast_radius": dict(res.get("blast_radius") or {}),
+        "blast_radius": br_out,
         "receipts": dict(res.get("receipts") or {}),
         "receipt_digests": receipt_digests,
-        "cross_model": dict(res.get("cross_model") or {}),
+        "cross_model": cm_out,
         "efficiency": dict(res.get("efficiency") or {}),
-        "remediation": [
-            eos_proof.sanitize_public_text(r, repo_root=server.repo_root)
-            for r in (res.get("remediation") or [])
-        ],
+        "remediation": remediation_out,
     }
     if bool(args.get("include_markdown", True)):
-        out["markdown"] = eos_proof.sanitize_public_text(
-            res.get("markdown") or "", repo_root=server.repo_root
+        rendered_md = eos_proof.render_proof_packet_markdown(out)
+        out["markdown"] = _scrub_private_refs(
+            rendered_md,
+            server.repo_root,
+            redacted_epic_names,
+            private_rel_prefixes,
+            extra_private_terms,
         )
     return out
 
@@ -2697,12 +3025,16 @@ def _read_resource_decisions(
         epic_mod=epic_mod,
         lite=True,
     )
+    private_epic_names, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
     decisions_out: list[dict[str, Any]] = []
     for raw_d in snap.get("decisions") or []:
         rel_p = str(raw_d.get("rel_path") or "").strip()
         ep_dir = (server.repo_root / Path(rel_p).parent.parent).resolve() if rel_p else server.repo_root
-        is_priv = bool(raw_d.get("private")) or eos_privacy.is_epic_in_private_stream(
-            server.repo_root, ep_dir
+        is_priv = (
+            bool(raw_d.get("private"))
+            or _is_private_path_or_epic_ref(raw_d.get("epic_id"), private_epic_names, private_rel_prefixes)
+            or _is_private_path_or_epic_ref(rel_p, private_epic_names, private_rel_prefixes)
+            or eos_privacy.is_epic_in_private_stream(server.repo_root, ep_dir)
         )
         gate = evaluate_mcp_resource_gate(
             profile_allows_private_opt_in=profile_allows_private,
@@ -2722,11 +3054,15 @@ def _read_resource_decisions(
             if sec_ctx["strict_authorship"] and d_tier == "local_self":
                 d_tier = "unverified_peer"
 
-        title_clean = eos_proof.sanitize_public_text(
-            str(raw_d.get("title") or ""), repo_root=server.repo_root
+        title_clean = (
+            _scrub_private_refs(raw_d.get("title"), server.repo_root, private_epic_names, private_rel_prefixes)
+            if exclude_private
+            else eos_proof.sanitize_public_text(str(raw_d.get("title") or ""), repo_root=server.repo_root)
         )
-        summary_clean = eos_proof.sanitize_public_text(
-            str(raw_d.get("summary") or ""), repo_root=server.repo_root
+        summary_clean = (
+            _scrub_private_refs(raw_d.get("summary"), server.repo_root, private_epic_names, private_rel_prefixes)
+            if exclude_private
+            else eos_proof.sanitize_public_text(str(raw_d.get("summary") or ""), repo_root=server.repo_root)
         )
         if d_tier != "local_self":
             title_clean = eos_security.fence_untrusted(
@@ -2781,6 +3117,7 @@ def _read_resource_proof_packets(
 
     snap = eos_proof.compute_proof_readiness_snapshot(server.repo_root)
     epics_by_name = {ep.name: ep for ep in _discover_repo_epics(server.repo_root)}
+    private_epic_names, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
 
     cards_out: list[dict[str, Any]] = []
     done_cards = 0
@@ -2792,7 +3129,9 @@ def _read_resource_proof_packets(
     self_audit_cards = 0
 
     for raw_c in snap.get("cards") or []:
-        is_priv = bool(raw_c.get("is_private"))
+        is_priv = bool(raw_c.get("is_private")) or _is_private_path_or_epic_ref(
+            raw_c.get("epic"), private_epic_names, private_rel_prefixes
+        )
         gate = evaluate_mcp_resource_gate(
             profile_allows_private_opt_in=profile_allows_private,
             is_multi_user=sec_ctx["multi_user"],
@@ -2876,40 +3215,36 @@ def _read_resource_active_scope(
 
     epics = _discover_repo_epics(server.repo_root)
     seen_ep_roots = {ep.root.resolve() for ep in epics}
-    private_epic_names: set[str] = set()
-    private_epic_rels: list[str] = []
-    for s in eos_privacy.list_private_streams(server.repo_root):
-        for sp in s.get("paths") or []:
-            norm_sp = eos_board.normalize_owned_path(sp)
-            if norm_sp:
-                private_epic_rels.append(norm_sp)
-        if s.get("epic_dir"):
-            norm_ep_dir = eos_board.normalize_owned_path(s["epic_dir"])
-            if norm_ep_dir:
-                private_epic_rels.append(norm_ep_dir)
-            if not exclude_private:
-                cand_ep = (server.repo_root / str(s["epic_dir"])).resolve()
-                if cand_ep not in seen_ep_roots and (cand_ep / "_eos" / "EPIC.md").is_file():
-                    try:
-                        epics.append(epic_mod.load_epic(cand_ep))
-                        seen_ep_roots.add(cand_ep)
-                    except epic_mod.EosError:
-                        pass
+    private_epic_names, private_epic_rels, private_epic_dirs = _collect_private_epic_scope(server.repo_root)
+    if not exclude_private:
+        for cand_ep in private_epic_dirs:
+            if cand_ep not in seen_ep_roots and (cand_ep / "_eos" / "EPIC.md").is_file():
+                try:
+                    epics.append(epic_mod.load_epic(cand_ep))
+                    seen_ep_roots.add(cand_ep)
+                except epic_mod.EosError:
+                    pass
 
     active_claims: list[dict[str, Any]] = []
+    private_card_uids: set[str] = set()
     for ep in epics:
-        ep_private = eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root)
+        ep_private = (
+            ep.name in private_epic_names
+            or eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root)
+        )
         ep_rel = _sanitize_repo_relative_path(ep.display(ep.root), server.repo_root) or ep.name
         if ep_private:
             private_epic_names.add(ep.name)
-            private_epic_rels.append(eos_board.normalize_owned_path(ep_rel))
+            norm_ep_rel = eos_board.normalize_owned_path(ep_rel)
+            if norm_ep_rel and norm_ep_rel not in private_epic_rels:
+                private_epic_rels.append(norm_ep_rel)
         try:
             cards, _ = epic_mod.load_cards(ep)
         except Exception:
             continue
         for cid in sorted(cards.keys()):
             card = cards[cid]
-            if getattr(card, "error", None) or not epic_mod.is_card_claimed(card):
+            if getattr(card, "error", None):
                 continue
             card_private = (
                 ep_private
@@ -2918,6 +3253,10 @@ def _read_resource_active_scope(
                     card_meta=card.meta, repo_root=server.repo_root
                 )
             )
+            if card_private:
+                private_card_uids.add(f"{ep.name}/{card.id}")
+            if not epic_mod.is_card_claimed(card):
+                continue
             gate = evaluate_mcp_resource_gate(
                 profile_allows_private_opt_in=profile_allows_private,
                 is_multi_user=sec_ctx["multi_user"],
@@ -2971,20 +3310,21 @@ def _read_resource_active_scope(
     reservations_out: list[dict[str, Any]] = []
     for rec in eos_board.list_reservations(server.repo_root, include_expired=False):
         res_epic = str(rec.get("epic") or "").strip()
+        res_card = str(rec.get("card") or "").strip()
         raw_target = str(
             rec.get("resource") or rec.get("target") or rec.get("path") or rec.get("key") or ""
         ).strip()
         if raw_target.startswith("path:") and not rec.get("resource"):
             raw_target = raw_target[len("path:") :]
         norm_target = eos_board.normalize_owned_path(raw_target)
+        raw_key = str(rec.get("key") or "").strip()
+        raw_reason = str(rec.get("note") or rec.get("reason") or "")
         is_priv_res = (
-            (res_epic in private_epic_names)
-            or (".eos-local" in norm_target.split("/"))
-            or any(
-                norm_target == p or norm_target.startswith(p.rstrip("/") + "/")
-                for p in private_epic_rels
-                if p
-            )
+            (res_epic and res_card and f"{res_epic}/{res_card}" in private_card_uids)
+            or _is_private_path_or_epic_ref(res_epic, private_epic_names, private_epic_rels)
+            or _is_private_path_or_epic_ref(norm_target, private_epic_names, private_epic_rels)
+            or _is_private_path_or_epic_ref(raw_key, private_epic_names, private_epic_rels)
+            or _is_private_path_or_epic_ref(raw_reason, private_epic_names, private_epic_rels)
         )
         gate = evaluate_mcp_resource_gate(
             profile_allows_private_opt_in=profile_allows_private,
@@ -3004,8 +3344,10 @@ def _read_resource_active_scope(
             if sec_ctx["strict_authorship"] and r_tier == "local_self":
                 r_tier = "unverified_peer"
 
-        reason_out = eos_proof.sanitize_public_text(
-            str(rec.get("note") or rec.get("reason") or ""), repo_root=server.repo_root
+        reason_out = (
+            _scrub_private_refs(raw_reason, server.repo_root, private_epic_names, private_epic_rels)
+            if exclude_private
+            else eos_proof.sanitize_public_text(raw_reason, repo_root=server.repo_root)
         )
         if r_tier != "local_self" and reason_out:
             reason_out = eos_security.fence_untrusted(

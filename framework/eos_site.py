@@ -342,13 +342,7 @@ def _sanitize_proof_readiness_payload(
     private_epics: set[str] = set()
     if exclude_private:
         try:
-            for st in eos_privacy._load_all_configured_streams(repo_root):
-                if not bool(st.get("private", False)):
-                    continue
-                for rel_p in eos_privacy._stream_paths(st, repo_root):
-                    cand = (repo_root / rel_p).resolve()
-                    if cand.name:
-                        private_epics.add(cand.name)
+            private_epics.update(eos_control._find_configured_private_epic_names(repo_root))
         except Exception:  # noqa: BLE001
             pass
 
@@ -3654,6 +3648,13 @@ def create_live_server(
                             target_ctx.repo_root, epic_id, epic_mod
                         )
                         ep_res = ep_obj.root.resolve()
+                        if eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep_res) or eos_control._is_private_epic_dir(target_ctx.repo_root, ep_res):
+                            self._send_json(
+                                403,
+                                {"error": "forbidden_path", "message": "Access to private stream card diff refused."},
+                                head_only=head_only,
+                            )
+                            return
                         scfg = eos_config.load_streams_config(
                             base_config_path=target_ctx.config_path,
                             extra_config_path=target_ctx.extra_streams_path,
@@ -5050,6 +5051,14 @@ def create_live_server(
                 return
 
             if route_path == "/api/replay/export":
+                qs_post = urllib.parse.parse_qs(parsed.query)
+                req_repo = (qs_post.get("repo") or [""])[0].strip()
+                if req_repo and not parsed.path.startswith("/api/repos/"):
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
+                        return
+                    ctx = found_ctx
                 if not ctx.writable:
                     self._send_readonly_error(ctx, "export replay artifacts")
                     return
@@ -5058,21 +5067,7 @@ def create_live_server(
                 body = self._read_json_body()
                 if body is None:
                     return
-                qs_post = urllib.parse.parse_qs(parsed.query)
-                req_repo = (qs_post.get("repo") or [""])[0].strip()
                 target_ctx = ctx
-                if req_repo and not parsed.path.startswith("/api/repos/"):
-                    found_ctx = repo_registry.get(req_repo)
-                    if found_ctx is None:
-                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
-                        return
-                    if found_ctx is not ctx:
-                        if not found_ctx.writable:
-                            self._send_readonly_error(found_ctx, "export replay artifacts")
-                            return
-                        if not self._check_csrf(found_ctx):
-                            return
-                    target_ctx = found_ctx
                 fmt = str(body.get("format") or "html").strip().lower()
                 epic_param = str(body.get("epic") or body.get("epic_id") or "").strip() or None
                 theme = str(body.get("theme") or "auto").strip().lower()

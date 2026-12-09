@@ -6313,11 +6313,17 @@
 
   const PR_PROOF_LOCAL_CMD = "python3 eos/epic.py gh check-pr --strict";
   const PR_PROOF_WORKFLOW_SNIPPET = [
-    "on: [pull_request]",
+    "name: Verified by EOS",
+    "on:",
+    "  pull_request:",
+    "    types: [opened, synchronize, reopened]",
+    "permissions:",
+    "  contents: read",
+    "  pull-requests: write",
+    "  checks: write",
     "jobs:",
     "  eos-proof:",
-    "    runs-on: ubuntu-latest",
-    "    steps: [{ uses: novaspivack/eos/actions/eos-proof-check@v1 }]",
+    "    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1",
   ].join("\n");
 
   function getProofReadinessData(snap) {

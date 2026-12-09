@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import subprocess
 from datetime import datetime
@@ -501,13 +502,83 @@ def _classify_board_telemetry_line(obj: dict[str, Any]) -> str | None:
     return None
 
 
+def _discover_nested_epics_under_dir(base_dir: Path, resolved_root: Path) -> list[Path]:
+    """Walk ``base_dir`` safely (no symlink traversal) and return all nested epic directories."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+    try:
+        if base_dir.is_symlink() or not base_dir.is_dir():
+            return found
+        res_base = base_dir.resolve()
+        if not res_base.is_relative_to(resolved_root):
+            return found
+    except OSError:
+        return found
+
+    for dirpath, dirnames, _filenames in os.walk(res_base, followlinks=False):
+        cur = Path(dirpath)
+        try:
+            res_cur = cur.resolve()
+        except OSError:
+            dirnames[:] = []
+            continue
+        if not res_cur.is_relative_to(resolved_root):
+            dirnames[:] = []
+            continue
+        if (res_cur / "_eos" / "EPIC.md").is_file() or (res_cur / "_eos").is_dir():
+            if res_cur not in seen:
+                seen.add(res_cur)
+                found.append(res_cur)
+            dirnames[:] = [d for d in sorted(dirnames) if d not in (".git", "__pycache__", "_eos") and not (cur / d).is_symlink()]
+            continue
+        dirnames[:] = [d for d in sorted(dirnames) if d not in (".git", "__pycache__") and not (cur / d).is_symlink()]
+    return found
+
+
+def _text_or_path_mentions_excluded(
+    text: str,
+    *,
+    excluded_epic_ids: set[str],
+    excluded_stream_rels: set[str],
+) -> bool:
+    """Return True if ``text`` references ``.eos-local``, any excluded stream path, or any excluded epic ID."""
+    s = str(text or "").strip()
+    if not s:
+        return False
+    norm = s.replace("\\", "/")
+    parts = [p for p in norm.split("/") if p]
+    if ".eos-local" in parts:
+        return True
+    norm_low = norm.lower().strip("/")
+    for rel_p in excluded_stream_rels:
+        rp = rel_p.lower().strip("/")
+        if rp and (norm_low == rp or norm_low.startswith(rp + "/") or f"/{rp}/" in f"/{norm_low}/" or rp in norm_low):
+            return True
+    if excluded_epic_ids:
+        ex_low = {e.lower() for e in excluded_epic_ids if e}
+        if s.lower() in ex_low or Path(norm).name.lower() in ex_low:
+            return True
+        if any(p.lower() in ex_low for p in parts):
+            return True
+        for ep_m in _EPIC_ID_RE.findall(s):
+            if ep_m.lower() in ex_low:
+                return True
+        for ex_id in excluded_epic_ids:
+            if ex_id and re.search(rf"(?<![A-Za-z0-9_]){re.escape(ex_id)}(?![A-Za-z0-9_])", s, re.IGNORECASE):
+                return True
+    return False
+
+
 def _collect_board_telemetry(
     resolved_root: Path,
     *,
     public_epic_ids: set[str],
     excluded_epic_ids: set[str],
+    excluded_stream_rels: set[str],
     public_card_ids_by_epic: dict[str, set[str]],
     excluded_card_uids: set[str],
+    excluded_card_ids: set[str],
+    public_card_lookup: dict[str, list[str]],
     include_cost: bool,
 ) -> tuple[dict[str, int], list[dict[str, Any]]]:
     """Read anonymized coordination counters from ``.eos-board/`` only.
@@ -584,13 +655,29 @@ def _collect_board_telemetry(
                 continue
 
             raw_ep = str(obj.get("epic") or obj.get("to_epic") or "").strip()
+            from_ep = str(obj.get("from_epic") or "").strip()
             raw_cid = str(obj.get("card") or "").strip()
-            if raw_ep and raw_ep in excluded_epic_ids:
+            raw_msg = str(obj.get("message") or "")
+            raw_path = str(obj.get("path") or obj.get("resource") or "").strip()
+            owns_raw = obj.get("owns_paths") or obj.get("paths") or []
+            owns_list = [str(x) for x in owns_raw] if isinstance(owns_raw, list) else [str(owns_raw)]
+            if any(
+                _text_or_path_mentions_excluded(
+                    cand,
+                    excluded_epic_ids=excluded_epic_ids,
+                    excluded_stream_rels=excluded_stream_rels,
+                )
+                for cand in (raw_ep, from_ep, raw_path, raw_msg, *owns_list)
+                if cand
+            ):
                 continue
-            if raw_ep and raw_cid and f"{raw_ep}/{raw_cid}" in excluded_card_uids:
+            ep_norm = Path(raw_ep.replace("\\", "/")).name if raw_ep else ""
+            if ep_norm and raw_cid and f"{ep_norm}/{raw_cid}" in excluded_card_uids:
+                continue
+            if not ep_norm and raw_cid and raw_cid in excluded_card_ids and raw_cid not in public_card_lookup:
                 continue
 
-            ep_out = raw_ep if raw_ep in public_epic_ids else ""
+            ep_out = ep_norm if ep_norm in public_epic_ids else ""
             card_uid_out = (
                 f"{ep_out}/{raw_cid}"
                 if ep_out and raw_cid and raw_cid in public_card_ids_by_epic.get(ep_out, set())
@@ -693,6 +780,7 @@ def compile_replay_bundle(
     candidate_epics = _discover_candidate_epics(resolved_root, epic_dirs)
 
     excluded_epic_ids: set[str] = set()
+    excluded_stream_rels: set[str] = set()
     excluded_card_uids: set[str] = set()
     excluded_card_ids: set[str] = set()
 
@@ -703,9 +791,34 @@ def compile_replay_bundle(
         is_ops_s = s_cat == "ops" or s_id.lower() == "ops"
         if is_priv_s or is_ops_s:
             for rel_p in eos_privacy._stream_paths(s, resolved_root):
+                if rel_p:
+                    excluded_stream_rels.add(rel_p)
                 cand_ep = (resolved_root / rel_p).resolve()
-                if cand_ep.name:
+                nested_eps = _discover_nested_epics_under_dir(cand_ep, resolved_root)
+                if nested_eps:
+                    for nep in nested_eps:
+                        if nep.name:
+                            excluded_epic_ids.add(nep.name)
+                        try:
+                            excluded_stream_rels.add(nep.relative_to(resolved_root).as_posix())
+                        except ValueError:
+                            pass
+                elif cand_ep.name and ((cand_ep / "_eos").is_dir() or str(s.get("kind") or "") == "epic_stream"):
                     excluded_epic_ids.add(cand_ep.name)
+
+    priv_storage = str(policy.get("private_storage_root") or eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT)
+    for rel_extra in (priv_storage, ".eos-local/streams", "internal/founder-private"):
+        clean_rel = str(rel_extra or "").strip().replace("\\", "/").strip("/")
+        if clean_rel:
+            excluded_stream_rels.add(clean_rel)
+            base_extra = (resolved_root / clean_rel).resolve()
+            for nep in _discover_nested_epics_under_dir(base_extra, resolved_root):
+                if nep.name:
+                    excluded_epic_ids.add(nep.name)
+                try:
+                    excluded_stream_rels.add(nep.relative_to(resolved_root).as_posix())
+                except ValueError:
+                    pass
 
     public_epics: list[dict[str, Any]] = []
     public_cards: list[dict[str, Any]] = []
@@ -1048,32 +1161,42 @@ def compile_replay_bundle(
     if evaluate_replay_export_filter("public", "git_commit", "core", bool(include_cost)) == "include_event":
         for c_idx, commit in enumerate(_read_git_commits(resolved_root)):
             subj = commit["subject"]
+            if _text_or_path_mentions_excluded(
+                subj,
+                excluded_epic_ids=excluded_epic_ids,
+                excluded_stream_rels=excluded_stream_rels,
+            ):
+                continue
             matched_ep = ""
             matched_uid = ""
-            ep_m = _EPIC_ID_RE.search(subj)
-            if ep_m:
-                cand_ep = ep_m.group(1)
-                if cand_ep in excluded_epic_ids:
+            ep_matches = _EPIC_ID_RE.findall(subj)
+            if ep_matches:
+                if epic_dirs is not None and not any(m in public_epic_ids for m in ep_matches):
                     continue
-                if epic_dirs is not None and cand_ep not in public_epic_ids:
-                    continue
-                if cand_ep in public_epic_ids:
-                    matched_ep = cand_ep
+                for cand_ep in ep_matches:
+                    if cand_ep in public_epic_ids:
+                        matched_ep = cand_ep
+                        break
             # Check card ID references in commit subject
-            card_m = streams.CARD_ID_REF_RE.search(subj)
-            if card_m:
+            skip_commit_card = False
+            for card_m in streams.CARD_ID_REF_RE.finditer(subj):
                 ref_ep = card_m.group(1) or ""
                 ref_cid = card_m.group(2)
                 if ref_ep and f"{ref_ep}/{ref_cid}" in excluded_card_uids:
-                    continue
+                    skip_commit_card = True
+                    break
                 if not ref_ep and ref_cid in excluded_card_ids and ref_cid not in public_card_lookup:
-                    continue
-                if ref_ep and ref_ep in public_epic_ids and ref_cid in public_card_ids_by_epic.get(ref_ep, set()):
-                    matched_ep = ref_ep
-                    matched_uid = f"{ref_ep}/{ref_cid}"
-                elif not ref_ep and ref_cid in public_card_lookup:
-                    matched_uid = public_card_lookup[ref_cid][0]
-                    matched_ep = matched_uid.split("/", 1)[0]
+                    skip_commit_card = True
+                    break
+                if not matched_uid:
+                    if ref_ep and ref_ep in public_epic_ids and ref_cid in public_card_ids_by_epic.get(ref_ep, set()):
+                        matched_ep = ref_ep
+                        matched_uid = f"{ref_ep}/{ref_cid}"
+                    elif not ref_ep and ref_cid in public_card_lookup:
+                        matched_uid = public_card_lookup[ref_cid][0]
+                        matched_ep = matched_uid.split("/", 1)[0]
+            if skip_commit_card:
+                continue
             if epic_dirs is not None and not matched_ep and not matched_uid:
                 continue
 
@@ -1102,8 +1225,11 @@ def compile_replay_bundle(
         resolved_root,
         public_epic_ids=public_epic_ids,
         excluded_epic_ids=excluded_epic_ids,
+        excluded_stream_rels=excluded_stream_rels,
         public_card_ids_by_epic=public_card_ids_by_epic,
         excluded_card_uids=excluded_card_uids,
+        excluded_card_ids=excluded_card_ids,
+        public_card_lookup=public_card_lookup,
         include_cost=bool(include_cost),
     )
     for b_idx, bev in enumerate(board_events):
@@ -1468,8 +1594,15 @@ def render_replay_html(bundle: dict[str, Any], *, theme: str = "auto") -> str:
     page_title = html.escape(f"{title_raw} — EOS Build Replay", quote=True)
 
     safe_json = eos_site._safe_json_for_script(payload)
-    rendered = template.replace("__EOS_REPLAY_TITLE__", page_title)
-    rendered = rendered.replace("__EOS_REPLAY_BUNDLE_JSON__", safe_json)
+    replacements = {
+        "__EOS_REPLAY_TITLE__": page_title,
+        "__EOS_REPLAY_BUNDLE_JSON__": safe_json,
+    }
+    rendered = re.sub(
+        r"__EOS_REPLAY_TITLE__|__EOS_REPLAY_BUNDLE_JSON__",
+        lambda m: replacements[m.group(0)],
+        template,
+    )
 
     html_violations = eos_site.check_public_secret_hygiene(rendered)
     if html_violations:

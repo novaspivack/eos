@@ -475,7 +475,9 @@ async function main() {
   assert(!modHtml.includes("<img "), "Raw <img tag must be escaped");
   assert(modHtml.includes("&lt;img src=x onerror=alert(1)&gt;"), "Escaped XSS payload expected");
   assert(modHtml.includes("python3 eos/epic.py gh check-pr --strict"));
-  assert(modHtml.includes("novaspivack/eos/actions/eos-proof-check@v1"));
+  assert(modHtml.includes("novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1"));
+  assert(modHtml.includes("pull-requests: write"));
+  assert(!modHtml.includes("steps: [{ uses: novaspivack/eos/actions/eos-proof-check@v1 }]"));
   assert(modHtml.includes('dir="ltr"'));
 
   const panelHtml = app.renderProofReadinessCardPanelHtml({ epic_id: "EPIC_001_TST", id: "S1-01" }, testSnap);
@@ -500,3 +502,20 @@ main().catch((err) => { console.error(err); process.exit(1); });
     proc = subprocess.run([node_bin, "-"], input=node_script, cwd=str(ROOT), capture_output=True, text=True)
     assert proc.returncode == 0, f"Node failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "NODE_PR_PROOF_14_LOCALES_OK" in proc.stdout
+
+
+def test_pr_proof_workflow_snippet_matches_reusable_example() -> None:
+    app_js = (ASSETS_DIR / "app.js").read_text(encoding="utf-8")
+    m = __import__("re").search(
+        r"const PR_PROOF_WORKFLOW_SNIPPET = \[(.*?)\]\.join\(\"\\n\"\);",
+        app_js,
+        __import__("re").DOTALL,
+    )
+    assert m is not None, "PR_PROOF_WORKFLOW_SNIPPET not found in app.js"
+    lines = json.loads("[" + m.group(1).strip().rstrip(",") + "]")
+    snippet_yaml = yaml.safe_load("\n".join(lines))
+    example_yaml = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof.yml").read_text(encoding="utf-8"))
+    assert snippet_yaml == example_yaml
+    assert snippet_yaml["jobs"]["eos-proof"]["uses"] == "novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1"
+    assert snippet_yaml["permissions"]["contents"] == "read"
+    assert snippet_yaml["permissions"]["pull-requests"] == "write"

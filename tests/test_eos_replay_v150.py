@@ -557,3 +557,94 @@ def test_compile_example_epic_smoke() -> None:
     assert "EPIC_001_DEM" in html_doc
     assert eos_site.check_public_secret_hygiene(html_doc, repo_root=REPO_ROOT) == []
 
+
+def test_nested_eos_local_epics_dir_filtered_from_replay_board_and_commits(tmp_path: Path) -> None:
+    import eos_control
+
+    repo = _init_sample_repo(tmp_path)
+    nested_priv = repo / ".eos-local" / "private" / "EPIC_099_SEC"
+    (nested_priv / "_eos" / "work").mkdir(parents=True)
+    (nested_priv / "_eos" / "EPIC.md").write_text(
+        "---\nid: EPIC_099_SEC\ntitle: \"NESTED_PRIVATE_EPIC_TITLE\"\nstatus: in_progress\n---\n",
+        encoding="utf-8",
+    )
+    (nested_priv / "_eos" / "work" / "S1-01.md").write_text(
+        "---\nid: S1-01\ntitle: \"NESTED_PRIVATE_CARD_TITLE\"\nstatus: done\n---\n",
+        encoding="utf-8",
+    )
+    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+        "streams:\n"
+        "  - id: founder_private\n"
+        "    path: .eos-local/streams/EPIC_002_PRV\n"
+        "    private: true\n"
+        "  - id: local_priv_dir\n"
+        "    kind: epics_dir\n"
+        "    path: .eos-local/private\n"
+        "    private: true\n",
+        encoding="utf-8",
+    )
+
+    # Append board telemetry lines referencing EPIC_099_SEC and .eos-local/private/EPIC_099_SEC
+    mpath = repo / ".eos-board" / "messages.jsonl"
+    existing_lines = mpath.read_text(encoding="utf-8").splitlines()
+    existing_lines.extend(
+        [
+            json.dumps(
+                {
+                    "id": "MSG-PRIV-1",
+                    "ts": "2026-12-08T14:10:00Z",
+                    "kind": "warning",
+                    "epic": "EPIC_099_SEC",
+                    "card": "S1-01",
+                    "message": "owns_paths collision prevented on EPIC_099_SEC",
+                }
+            ),
+            json.dumps(
+                {
+                    "id": "MSG-PRIV-2",
+                    "ts": "2026-12-08T14:11:00Z",
+                    "kind": "warning",
+                    "epic": ".eos-local/private/EPIC_099_SEC",
+                    "message": "retry loop detected in .eos-local/private/EPIC_099_SEC",
+                }
+            ),
+        ]
+    )
+    mpath.write_text("\n".join(existing_lines) + "\n", encoding="utf-8")
+
+    # Add git commits mentioning EPIC_099_SEC (alone and alongside EPIC_001_PUB)
+    (repo / "README.md").write_text("# Updated\n", encoding="utf-8")
+    _run_git(repo, "add", "README.md")
+    _run_git(repo, "commit", "-m", "fix(EPIC_099_SEC): SECRET_NESTED_COMMIT")
+    (repo / "README.md").write_text("# Updated 2\n", encoding="utf-8")
+    _run_git(repo, "add", "README.md")
+    _run_git(repo, "commit", "-m", "chore: sync EPIC_001_PUB and EPIC_099_SEC SECRET_MULTI_EPIC_COMMIT")
+
+    for scoped_dirs in (None, [repo / "specs" / "EPIC_001_PUB"]):
+        bundle = eos_replay.compile_replay_bundle(repo, epic_dirs=scoped_dirs)
+        dumped = json.dumps(bundle)
+        for needle in (
+            "EPIC_099_SEC",
+            "NESTED_PRIVATE_EPIC_TITLE",
+            "NESTED_PRIVATE_CARD_TITLE",
+            "SECRET_NESTED_COMMIT",
+            "SECRET_MULTI_EPIC_COMMIT",
+            ".eos-local/",
+        ):
+            assert needle not in dumped, f"Leaked {needle!r} in replay bundle (scoped={scoped_dirs is not None})"
+
+    # build_replay_artifact with exclude_private=True refuses nested private epic with 403
+    with pytest.raises(eos_control.ControlError) as exc_info:
+        eos_control.build_replay_artifact(repo, epic_id="EPIC_099_SEC", exclude_private=True)
+    assert exc_info.value.status == 403
+    assert exc_info.value.code == "forbidden_path"
+
+
+def test_render_replay_html_single_pass_placeholder_collision(tmp_path: Path) -> None:
+    repo = _init_sample_repo(tmp_path)
+    bundle = eos_replay.compile_replay_bundle(repo)
+    bundle["project"]["title"] = "__EOS_REPLAY_BUNDLE_JSON__"
+    html_out = eos_replay.render_replay_html(bundle, theme="dark")
+    assert "<title>__EOS_REPLAY_BUNDLE_JSON__ — EOS Build Replay</title>" in html_out
+    assert eos_site.check_public_secret_hygiene(html_out, repo_root=repo) == []
+

@@ -1170,6 +1170,11 @@ def _privacy_policy_control_error(exc: eos_privacy.PrivacyPolicyError) -> Contro
 def _is_private_epic_dir(repo_root: Path, ep_dir: Path) -> bool:
     resolved_ep = ep_dir.resolve()
     try:
+        if eos_privacy.is_epic_in_private_stream(repo_root, resolved_ep):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         policy = eos_privacy.load_privacy_policy(repo_root)
         if eos_privacy._is_under_private_storage(resolved_ep, repo_root, policy):
             return True
@@ -1180,6 +1185,10 @@ def _is_private_epic_dir(repo_root: Path, ep_dir: Path) -> bool:
             ep_rel = str(ps.get("epic_dir") or "").strip()
             if ep_rel and (repo_root / ep_rel).resolve() == resolved_ep:
                 return True
+            for rel_p in ps.get("paths") or []:
+                cand = (repo_root / str(rel_p)).resolve()
+                if resolved_ep == cand or resolved_ep.is_relative_to(cand):
+                    return True
     except Exception:  # noqa: BLE001
         pass
     return False
@@ -1931,6 +1940,13 @@ def _resolve_epic_including_private(
             resolved = ep_dir.resolve()
             if resolved.is_relative_to(repo_root):
                 return epic_mod.load_epic(resolved)
+        for rel_p in eos_privacy._stream_paths(st, repo_root):
+            cand = (repo_root / rel_p).resolve()
+            if not cand.is_dir() or not cand.is_relative_to(repo_root):
+                continue
+            for ep_cand in _discover_nested_epic_dirs(cand, repo_root):
+                if ep_cand.name == wanted and (ep_cand / "_eos").is_dir():
+                    return epic_mod.load_epic(ep_cand)
     raise ControlError(f"Unknown epic {wanted!r} in repository", status=404, code="epic_not_found")
 
 
@@ -4188,6 +4204,39 @@ def _is_epic_dir_private(resolved_root: Path, ep_dir: Path) -> bool:
     )
 
 
+def _discover_nested_epic_dirs(base_dir: Path, resolved_root: Path) -> list[Path]:
+    """Discover all epic directories under ``base_dir`` safely without following symlinks."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+    try:
+        if base_dir.is_symlink() or not base_dir.is_dir():
+            return found
+        res_base = base_dir.resolve()
+        if not res_base.is_relative_to(resolved_root):
+            return found
+    except OSError:
+        return found
+
+    for dirpath, dirnames, _filenames in os.walk(res_base, followlinks=False):
+        cur = Path(dirpath)
+        try:
+            res_cur = cur.resolve()
+        except OSError:
+            dirnames[:] = []
+            continue
+        if not res_cur.is_relative_to(resolved_root):
+            dirnames[:] = []
+            continue
+        if (res_cur / "_eos" / "EPIC.md").is_file() or (res_cur / "_eos").is_dir():
+            if res_cur not in seen:
+                seen.add(res_cur)
+                found.append(res_cur)
+            dirnames[:] = [d for d in sorted(dirnames) if d not in (".git", "__pycache__", "_eos") and not (cur / d).is_symlink()]
+            continue
+        dirnames[:] = [d for d in sorted(dirnames) if d not in (".git", "__pycache__") and not (cur / d).is_symlink()]
+    return found
+
+
 def _find_configured_private_epic_names(resolved_root: Path) -> set[str]:
     names: set[str] = set()
     for st in eos_privacy._load_all_configured_streams(resolved_root):
@@ -4195,8 +4244,23 @@ def _find_configured_private_epic_names(resolved_root: Path) -> set[str]:
             continue
         for rel_p in eos_privacy._stream_paths(st, resolved_root):
             cand = (resolved_root / rel_p).resolve()
-            if cand.name:
+            nested = _discover_nested_epic_dirs(cand, resolved_root)
+            if nested:
+                for ep_d in nested:
+                    if ep_d.name:
+                        names.add(ep_d.name)
+            elif cand.name and (cand / "_eos").is_dir():
                 names.add(cand.name)
+    try:
+        policy = eos_privacy.load_privacy_policy(resolved_root)
+        priv_root = str(policy.get("private_storage_root") or eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT)
+    except Exception:  # noqa: BLE001
+        priv_root = eos_privacy.DEFAULT_PRIVATE_STORAGE_ROOT
+    for rel_extra in (priv_root, ".eos-local/streams", "internal/founder-private"):
+        base = (resolved_root / rel_extra).resolve()
+        for ep_d in _discover_nested_epic_dirs(base, resolved_root):
+            if ep_d.name:
+                names.add(ep_d.name)
     return names
 
 

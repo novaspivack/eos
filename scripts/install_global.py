@@ -83,7 +83,7 @@ def _build_official_manifest(trusted_dir: Path) -> dict[str, object]:
         rel = p.relative_to(trusted_dir).as_posix()
         if rel in PRESERVED_IN_REPO or rel == "OFFICIAL_MANIFEST.json" or rel == "EOS_GLOBAL_SAFETY_RULE.md":
             continue
-        if rel.startswith("footers/"):
+        if rel.startswith(("footers/", "instructions/")):
             continue
         file_sha256[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
     return {
@@ -164,6 +164,11 @@ def install_global_eos(
         extra_src = ROOT / "instructions" / extra_name
         if extra_src.is_file():
             _atomic_write_bytes(trusted_dir / extra_name, extra_src.read_bytes(), mode=0o444)
+
+    for instr_name in ("AGENTS.example.md", "EOS_AGENT_RULES.md", "EPIC_DEVELOPMENT_DISCIPLINE.md"):
+        instr_src = ROOT / "instructions" / instr_name
+        if instr_src.is_file():
+            _atomic_write_bytes(trusted_dir / "instructions" / instr_name, instr_src.read_bytes(), mode=0o444)
 
     modules_root = ROOT / "modules"
     if modules_root.is_dir():
