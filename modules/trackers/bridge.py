@@ -39,6 +39,21 @@ import eos_config  # noqa: E402
 import eos_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
+try:
+    from .observability import (
+        OBSERVABILITY_PROVIDERS,
+        OBSERVABILITY_SECRET_PATTERNS,
+        normalize_observability_items,
+        scrub_observability_text,
+    )
+except ImportError:  # pragma: no cover - direct path loading fallback
+    from observability import (  # type: ignore[no-redef]
+        OBSERVABILITY_PROVIDERS,
+        OBSERVABILITY_SECRET_PATTERNS,
+        normalize_observability_items,
+        scrub_observability_text,
+    )
+
 MODULE_NAME = "trackers"
 CARD_SCHEMA: dict[str, str] = {}
 
@@ -49,6 +64,7 @@ SUPPORTED_PROVIDERS: tuple[str, ...] = (
     "notion",
     "salesforce",
     "generic",
+    *OBSERVABILITY_PROVIDERS,
 )
 
 DEFAULT_TRACKER_IMPORT_LIMIT: int = 25
@@ -126,6 +142,8 @@ _TRACKER_URL_HINTS: tuple[str, ...] = (
     "notion.site",
     "salesforce.com",
     "force.com",
+    "sentry.io",
+    "datadoghq.com",
 )
 
 # ---------------------------------------------------------------------------
@@ -181,7 +199,7 @@ def _luhn_ok(raw_digits: str) -> bool:
 
 
 def scan_text_for_pii(text: str) -> list[dict[str, Any]]:
-    """Scan ``text`` for emails, phones, SSNs, postal addresses, credit cards, and API keys/tokens."""
+    """Scan ``text`` for emails, phones, SSNs, postal addresses, credit cards, headers/DSNs, and API keys/tokens."""
     if not text:
         return []
     findings: list[dict[str, Any]] = []
@@ -191,6 +209,7 @@ def scan_text_for_pii(text: str) -> list[dict[str, Any]]:
         ("phone", _PHONE_US_RE),
         ("phone", _PHONE_INTL_RE),
         ("postal_address", _ADDRESS_RE),
+        *OBSERVABILITY_SECRET_PATTERNS,
         *_SECRET_RES,
     )
     for lineno, line in enumerate(str(text).splitlines(), 1):
@@ -207,7 +226,8 @@ def scan_text_for_pii(text: str) -> list[dict[str, Any]]:
 def _mask_pii_text(text: str | None) -> str | None:
     if text is None:
         return None
-    out = _EMAIL_RE.sub("[REDACTED_EMAIL]", str(text))
+    out = scrub_observability_text(str(text), scrub_pii=False)
+    out = _EMAIL_RE.sub("[REDACTED_EMAIL]", out)
     out = _SSN_RE.sub("[REDACTED_SSN]", out)
     out = _PHONE_US_RE.sub("[REDACTED_PHONE]", out)
     out = _PHONE_INTL_RE.sub("[REDACTED_PHONE]", out)
@@ -984,22 +1004,27 @@ def normalize_tracker_items(provider: str, payload: Any) -> list[dict[str, Any]]
         raise epic_mod.EosError(
             f"Unsupported provider {provider!r} (deny_invalid_provider; expected one of {', '.join(SUPPORTED_PROVIDERS)})"
         )
-    raw_items, list_map = _extract_raw_items(clean_provider, payload)
     normalized: list[dict[str, Any]] = []
-    for raw in raw_items:
-        if clean_provider == "jira":
-            item = _normalize_jira_item(raw)
-        elif clean_provider == "linear":
-            item = _normalize_linear_item(raw)
-        elif clean_provider == "trello":
-            item = _normalize_trello_item(raw, list_map)
-        elif clean_provider == "notion":
-            item = _normalize_notion_item(raw)
-        elif clean_provider == "salesforce":
-            item = _normalize_salesforce_item(raw)
-        else:
-            item = _normalize_generic_item(raw)
+    if clean_provider in OBSERVABILITY_PROVIDERS:
+        items_to_finalize = normalize_observability_items(clean_provider, payload)
+    else:
+        raw_items, list_map = _extract_raw_items(clean_provider, payload)
+        items_to_finalize = []
+        for raw in raw_items:
+            if clean_provider == "jira":
+                items_to_finalize.append(_normalize_jira_item(raw))
+            elif clean_provider == "linear":
+                items_to_finalize.append(_normalize_linear_item(raw))
+            elif clean_provider == "trello":
+                items_to_finalize.append(_normalize_trello_item(raw, list_map))
+            elif clean_provider == "notion":
+                items_to_finalize.append(_normalize_notion_item(raw))
+            elif clean_provider == "salesforce":
+                items_to_finalize.append(_normalize_salesforce_item(raw))
+            else:
+                items_to_finalize.append(_normalize_generic_item(raw))
 
+    for item in items_to_finalize:
         slug_id = re.sub(r"\s+", "-", item["external_id"].strip())
         item["provider_tag"] = f"{clean_provider}:{slug_id}"
         probe_chunks = [
@@ -1038,7 +1063,8 @@ def _infer_stage_kind_severity(
     requested_stage: str | None = None,
 ) -> tuple[str, str, str | None]:
     low_labels = {lbl.lower() for lbl in item["labels"]}
-    is_bug = any(
+    is_obs = item["provider"] in OBSERVABILITY_PROVIDERS
+    is_bug = is_obs or any(
         lbl == "bug" or lbl.startswith(("bug:", "bug/", "type:bug", "kind/bug"))
         for lbl in low_labels
     )
@@ -1055,20 +1081,43 @@ def _infer_stage_kind_severity(
     return stage, kind, item.get("severity")
 
 
+def _snapshot_name_for_item(provider: str, external_id: str, fmt: str) -> str:
+    ext = "json" if fmt == "json" else "txt"
+    raw_slug = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{provider}-{external_id}").strip("-")
+    if not raw_slug or not raw_slug[0].isalnum():
+        raw_slug = f"obs-{raw_slug}" if raw_slug else f"obs-{provider}"
+    max_base = 96 - len(ext) - 1
+    base = raw_slug[:max_base].rstrip("._-") or f"obs-{provider}"
+    return f"{base}.{ext}"
+
+
 def _find_linked_card(cards: dict[str, Any], external_url: str, provider_tag: str) -> Any | None:
     norm_target = _normalize_url(external_url)
     tag_low = provider_tag.strip().lower()
-    for cid in sorted(cards.keys()):
-        card = cards[cid]
-        if getattr(card, "error", None):
-            continue
-        if norm_target:
+    provider_pfx = f"{tag_low.split(':', 1)[0]}:" if ":" in tag_low else ""
+    ordered_ids = sorted(cards.keys())
+    if tag_low:
+        for cid in ordered_ids:
+            card = cards[cid]
+            if getattr(card, "error", None):
+                continue
+            if any(str(t).strip().lower() == tag_low for t in card.lst("tags")):
+                return card
+    if norm_target:
+        for cid in ordered_ids:
+            card = cards[cid]
+            if getattr(card, "error", None):
+                continue
+            card_tags_low = [str(t).strip().lower() for t in card.lst("tags")]
+            has_conflicting_provider_tag = bool(
+                provider_pfx
+                and tag_low
+                and any(t.startswith(provider_pfx) and t != tag_low for t in card_tags_low)
+            )
+            if has_conflicting_provider_tag:
+                continue
             for ref in card.lst("external_refs"):
                 if _normalize_url(ref) == norm_target:
-                    return card
-        if tag_low:
-            for t in card.lst("tags"):
-                if str(t).strip().lower() == tag_low:
                     return card
     return None
 
@@ -1227,6 +1276,7 @@ def sync_import(
     limit: int = DEFAULT_TRACKER_IMPORT_LIMIT,
     allow_pii_private: bool = False,
     dry_run: bool = False,
+    pin_snapshot: bool = True,
 ) -> dict[str, Any]:
     """Import normalized tracker items as quarantined thin EOS cards (idempotent & fail-closed)."""
     clean_provider = str(provider or "").strip().lower()
@@ -1331,9 +1381,28 @@ def sync_import(
                     )
                     continue
 
+                snap_res: dict[str, Any] | None = None
+                existing_evidence = list(existing.lst("evidence"))
+                if clean_provider in OBSERVABILITY_PROVIDERS and pin_snapshot:
+                    snap_bytes = it.get("scrubbed_snapshot_bytes")
+                    snap_fmt = str(it.get("scrubbed_snapshot_format") or "json")
+                    if isinstance(snap_bytes, (bytes, bytearray)) and snap_bytes:
+                        snap_res = epic_mod.pin_external_snapshot(
+                            ep,
+                            _snapshot_name_for_item(clean_provider, it["external_id"], snap_fmt),
+                            bytes(snap_bytes),
+                            source=f"tracker-{clean_provider}:{it['external_id']}",
+                            fmt=snap_fmt,
+                            card_id=None,
+                        )
+                        if snap_res["artifact_path"] not in existing_evidence:
+                            existing_evidence.append(snap_res["artifact_path"])
+
                 updates: dict[str, Any] = {"tags": new_tags}
                 if existing_refs:
                     updates["external_refs"] = existing_refs
+                if snap_res is not None:
+                    updates["evidence"] = existing_evidence
                 if eff_sev and not existing.opt("severity"):
                     updates["severity"] = eff_sev
                 hist_note = (
@@ -1353,21 +1422,23 @@ def sync_import(
                     epic_mod.atomic_write_text(updated_path, refreshed_txt, encoding="utf-8")
                 cards[existing.id] = epic_mod.parse_card(updated_path)
                 updated_count += 1
-                results.append(
-                    {
-                        "action": "updated",
-                        "created": False,
-                        "updated": True,
-                        "already_linked": True,
-                        "id": existing.id,
-                        "stage": existing.stage,
-                        "status": existing.status,
-                        "external_id": it["external_id"],
-                        "external_refs": existing_refs,
-                        "tags": new_tags,
-                        "path": str(updated_path),
-                    }
-                )
+                item_res = {
+                    "action": "updated",
+                    "created": False,
+                    "updated": True,
+                    "already_linked": True,
+                    "id": existing.id,
+                    "stage": existing.stage,
+                    "status": existing.status,
+                    "external_id": it["external_id"],
+                    "external_refs": existing_refs,
+                    "tags": new_tags,
+                    "path": str(updated_path),
+                }
+                if snap_res is not None:
+                    item_res["snapshot_path"] = snap_res["artifact_path"]
+                    item_res["snapshot_sha256"] = snap_res["sha256"]
+                results.append(item_res)
                 continue
 
             next_id = epic_mod._next_card_id_unlocked(ep, eff_stage, cards=cards)
@@ -1394,6 +1465,22 @@ def sync_import(
                 )
                 continue
 
+            snap_res_new: dict[str, Any] | None = None
+            card_evidence: list[str] | None = None
+            if clean_provider in OBSERVABILITY_PROVIDERS and pin_snapshot:
+                snap_bytes = it.get("scrubbed_snapshot_bytes")
+                snap_fmt = str(it.get("scrubbed_snapshot_format") or "json")
+                if isinstance(snap_bytes, (bytes, bytearray)) and snap_bytes:
+                    snap_res_new = epic_mod.pin_external_snapshot(
+                        ep,
+                        _snapshot_name_for_item(clean_provider, it["external_id"], snap_fmt),
+                        bytes(snap_bytes),
+                        source=f"tracker-{clean_provider}:{it['external_id']}",
+                        fmt=snap_fmt,
+                        card_id=None,
+                    )
+                    card_evidence = [snap_res_new["artifact_path"]]
+
             crm_f = it.get("crm_fields") or {}
             key_facts_lines = [
                 f"- Provider: `{clean_provider}` (`{it['provider_tag']}`, external_status=`{it['external_status']}`)",
@@ -1401,11 +1488,24 @@ def sync_import(
             ]
             if it["external_url"]:
                 key_facts_lines.insert(1, f"- External Ref: {it['external_url']}")
+            if snap_res_new is not None:
+                key_facts_lines.append(
+                    f"- Scrubbed Snapshot: `{snap_res_new['artifact_path']}` (`{snap_res_new['sha256']}`)"
+                )
 
-            acceptance_txt = _truncate_clean(
-                f"- Review imported `{it['provider_tag']}` scope and verify acceptance locally.",
-                MAX_THIN_CARD_CHARS,
-            )
+            if clean_provider in OBSERVABILITY_PROVIDERS:
+                safe_ext_id = " ".join(sanitize_external_text(it["external_id"]).splitlines()).strip() or "unknown"
+                acceptance_txt = _truncate_clean(
+                    f"- Add/run failing reproduction test for {safe_ext_id} and verify PASS via "
+                    f"epic.py verify {next_id} -- <test_cmd>\n"
+                    f"- Confirm fix resolves the {clean_provider} failure without regressions.",
+                    MAX_THIN_CARD_CHARS,
+                )
+            else:
+                acceptance_txt = _truncate_clean(
+                    f"- Review imported `{it['provider_tag']}` scope and verify acceptance locally.",
+                    MAX_THIN_CARD_CHARS,
+                )
 
             created_path = epic_mod.new_card(
                 ep,
@@ -1415,6 +1515,7 @@ def sync_import(
                 status="todo",
                 kind=eff_kind,
                 severity=eff_sev,
+                evidence=card_evidence,
                 tags=merged_tags,
                 external_refs=ext_refs or None,
                 created_by=EXTERNAL_SYNC_AUTHOR,
@@ -1430,23 +1531,25 @@ def sync_import(
             )
             cards[next_id] = epic_mod.parse_card(created_path)
             created_count += 1
-            results.append(
-                {
-                    "action": "created",
-                    "created": True,
-                    "updated": False,
-                    "already_linked": False,
-                    "id": next_id,
-                    "stage": eff_stage,
-                    "status": "todo",
-                    "title": it["title"],
-                    "created_by": EXTERNAL_SYNC_AUTHOR,
-                    "external_id": it["external_id"],
-                    "external_refs": ext_refs,
-                    "tags": merged_tags,
-                    "path": str(created_path),
-                }
-            )
+            created_res = {
+                "action": "created",
+                "created": True,
+                "updated": False,
+                "already_linked": False,
+                "id": next_id,
+                "stage": eff_stage,
+                "status": "todo",
+                "title": it["title"],
+                "created_by": EXTERNAL_SYNC_AUTHOR,
+                "external_id": it["external_id"],
+                "external_refs": ext_refs,
+                "tags": merged_tags,
+                "path": str(created_path),
+            }
+            if snap_res_new is not None:
+                created_res["snapshot_path"] = snap_res_new["artifact_path"]
+                created_res["snapshot_sha256"] = snap_res_new["sha256"]
+            results.append(created_res)
 
         return {
             "ok": True,
@@ -1819,16 +1922,29 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _read_json_input(from_file: Path | None, use_stdin: bool) -> Any:
+def _read_tracker_input(provider: str, from_file: Path | None, use_stdin: bool) -> Any:
     if from_file is not None:
         src = from_file.expanduser().resolve()
         if not src.is_file():
-            raise epic_mod.EosError(f"JSON input file not found: {src}")
-        raw_text = src.read_text(encoding="utf-8")
+            raise epic_mod.EosError(f"Input file not found: {src}")
+        raw_text = src.read_text(encoding="utf-8", errors="replace")
     elif use_stdin:
         raw_text = sys.stdin.read()
     else:
-        raise epic_mod.EosError("Specify --from-file <JSON> or --stdin")
+        raise epic_mod.EosError("Specify --from-file <PATH> or --stdin")
+
+    clean_provider = str(provider or "").strip().lower()
+    if clean_provider == "ci-log":
+        stripped = raw_text.lstrip()
+        if stripped.startswith(("{", "[")):
+            try:
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, (dict, list)):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
+        return raw_text
+
     try:
         return json.loads(raw_text)
     except json.JSONDecodeError as exc:
@@ -1836,7 +1952,7 @@ def _read_json_input(from_file: Path | None, use_stdin: bool) -> Any:
 
 
 def _handle_sync_plan(args: argparse.Namespace, _epic_mod: Any) -> int:
-    payload = _read_json_input(args.from_file, args.stdin)
+    payload = _read_tracker_input(args.provider, args.from_file, args.stdin)
     res = sync_plan(
         args.epic,
         args.provider,
@@ -1860,7 +1976,7 @@ def _handle_sync_plan(args: argparse.Namespace, _epic_mod: Any) -> int:
 
 
 def _handle_sync_import(args: argparse.Namespace, _epic_mod: Any) -> int:
-    payload = _read_json_input(args.from_file, args.stdin)
+    payload = _read_tracker_input(args.provider, args.from_file, args.stdin)
     res = sync_import(
         args.epic,
         args.provider,
@@ -1869,6 +1985,7 @@ def _handle_sync_import(args: argparse.Namespace, _epic_mod: Any) -> int:
         limit=args.limit,
         allow_pii_private=args.allow_pii_private,
         dry_run=args.dry_run,
+        pin_snapshot=args.pin_snapshot,
     )
     if args.as_json:
         print(json.dumps(res, indent=2))
@@ -1906,12 +2023,12 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     plan_p = sync_sub.add_parser(
         "plan",
         parents=[common_parent],
-        help="read-only preview comparing tracker working-set JSON against existing epic cards",
+        help="read-only preview comparing tracker working-set JSON or CI log against existing epic cards",
     )
-    plan_p.add_argument("--provider", required=True, choices=SUPPORTED_PROVIDERS, help="source tracker/CRM provider")
+    plan_p.add_argument("--provider", required=True, choices=SUPPORTED_PROVIDERS, help="source tracker/CRM/observability provider")
     plan_src = plan_p.add_mutually_exclusive_group(required=True)
-    plan_src.add_argument("--from-file", dest="from_file", type=Path, help="path to exported JSON payload")
-    plan_src.add_argument("--stdin", action="store_true", help="read exported JSON payload from stdin")
+    plan_src.add_argument("--from-file", dest="from_file", type=Path, help="path to exported JSON or CI log payload")
+    plan_src.add_argument("--stdin", action="store_true", help="read exported JSON or CI log payload from stdin")
     plan_p.add_argument("--limit", type=int, default=DEFAULT_TRACKER_IMPORT_LIMIT, help="batch cap (default 25, max 100)")
     plan_p.add_argument("--allow-pii-private", dest="allow_pii_private", action="store_true", help="allow PII only when targeting a private gitignored stream")
     plan_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -1920,16 +2037,17 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     imp_p = sync_sub.add_parser(
         "import",
         parents=[common_parent],
-        help="import filtered tracker/CRM working-set JSON into quarantined thin EOS cards",
+        help="import filtered tracker/CRM or observability/CI payload into quarantined thin EOS cards",
     )
-    imp_p.add_argument("--provider", required=True, choices=SUPPORTED_PROVIDERS, help="source tracker/CRM provider")
+    imp_p.add_argument("--provider", required=True, choices=SUPPORTED_PROVIDERS, help="source tracker/CRM/observability provider")
     imp_src = imp_p.add_mutually_exclusive_group(required=True)
-    imp_src.add_argument("--from-file", dest="from_file", type=Path, help="path to exported JSON payload")
-    imp_src.add_argument("--stdin", action="store_true", help="read exported JSON payload from stdin")
+    imp_src.add_argument("--from-file", dest="from_file", type=Path, help="path to exported JSON or CI log payload")
+    imp_src.add_argument("--stdin", action="store_true", help="read exported JSON or CI log payload from stdin")
     imp_p.add_argument("--stage", default=None, help="override target stage (e.g. S1, BUG, CRM)")
     imp_p.add_argument("--limit", type=int, default=DEFAULT_TRACKER_IMPORT_LIMIT, help="batch cap (default 25, max 100)")
     imp_p.add_argument("--allow-pii-private", dest="allow_pii_private", action="store_true", help="allow PII only when targeting a private gitignored stream")
     imp_p.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing any card")
+    imp_p.add_argument("--no-snapshot", dest="pin_snapshot", action="store_false", default=True, help="skip pinning scrubbed observability/CI snapshot into evidence/snapshots/")
     imp_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     imp_p.set_defaults(_module_handler=_handle_sync_import)
 
