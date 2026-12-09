@@ -527,3 +527,84 @@ def test_doc13_catches_shallow_checkout_on_core_check_pr(tmp_path: Path) -> None
     codes = [i.get("code") for i in issues]
     assert "DOC-13" in codes
     assert any("fetch-depth: 0" in str(i) for i in issues)
+
+
+def test_doc13_universal_self_referenced_action_tag_check(tmp_path: Path) -> None:
+    # 1. Consuming repo with origin=https://github.com/acme/my-action.git referencing acme/my-action@v1
+    #    with no local v1 tag/branch and no release maintainer -> DOC-13 WARN
+    repo = _init_clean_repo(tmp_path, "doc13_self_tag_warn")
+    _git(repo, "remote", "add", "origin", "https://github.com/acme/my-action.git")
+    wf_dir = repo / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    (wf_dir / "ci.yml").write_text(
+        "name: CI\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  test:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "      - uses: Acme/My-Action@v1\n"
+        "      - uses: acme/my-action@11bd71901bbe5b1630ceea73d27597364c9af683\n",
+        encoding="utf-8",
+    )
+    ex_dir = repo / "examples" / "ci"
+    ex_dir.mkdir(parents=True)
+    (ex_dir / "caller.yml").write_text(
+        "name: Caller\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  call:\n"
+        "    uses: acme/my-action/.github/workflows/reusable.yml@v1\n",
+        encoding="utf-8",
+    )
+
+    rep_warn = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    self_warns = [
+        f
+        for f in rep_warn["findings"]
+        if f["code"] == "DOC-13" and f["category"] == "workflow_unresolved_self_ref"
+    ]
+    assert len(self_warns) == 2
+    assert all(f["severity"] == "warning" for f in self_warns)
+    assert {f["path"] for f in self_warns} == {".github/workflows/ci.yml", "examples/ci/caller.yml"}
+    assert all("@v1" in f["summary"] or "`v1`" in f["summary"] for f in self_warns)
+
+    # 2. Once local v1 tag exists -> DOC-13 OK (0 unresolved self-ref warnings)
+    _git(repo, "tag", "v1")
+    rep_tag_ok = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    assert not any(f["code"] == "DOC-13" for f in rep_tag_ok["findings"]), rep_tag_ok["findings"]
+
+    # 3. SSH origin git@github.com:acme/my-action.git with release.yml maintaining floating major tag -> DOC-13 OK
+    repo_rel = _init_clean_repo(tmp_path, "doc13_self_tag_release_ok")
+    _git(repo_rel, "remote", "add", "origin", "git@github.com:acme/my-action.git")
+    wf_rel_dir = repo_rel / ".github" / "workflows"
+    wf_rel_dir.mkdir(parents=True)
+    (wf_rel_dir / "ci.yml").write_text(
+        "name: CI\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  test:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: acme/my-action/actions/check@v1\n",
+        encoding="utf-8",
+    )
+    (wf_rel_dir / "release.yml").write_text(
+        "name: Release\n"
+        "on:\n"
+        "  push:\n"
+        "    tags: ['v*.*.*']\n"
+        "jobs:\n"
+        "  release:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - name: Update floating major tag\n"
+        "        run: |\n"
+        "          MAJOR=${GITHUB_REF_NAME%%.*}\n"
+        "          git tag -f \"$MAJOR\"\n"
+        "          git push -f origin \"refs/tags/$MAJOR\"\n",
+        encoding="utf-8",
+    )
+    rep_rel_ok = eos_doctor.run_doctor(repo_rel, include_global=False, check_epics=False)
+    assert not any(f["code"] == "DOC-13" for f in rep_rel_ok["findings"]), rep_rel_ok["findings"]

@@ -245,7 +245,6 @@ def _setup_repo_with_public_and_private_streams(
         created_by="alice" if multi_user else None,
     )
     wt_inside = repo / ".worktrees" / "wt-pub"
-    wt_inside.mkdir(parents=True, exist_ok=True)
     epic_mod.claim_card(
         pub_ep,
         "S1-03",
@@ -255,11 +254,14 @@ def _setup_repo_with_public_and_private_streams(
         owns_paths=["app/main.py"],
         accept_remote_card=True,
     )
+    ext_wt = (tmp_path / "mu_ext" / "external_wt_secret") if multi_user else (tmp_path / "external_wt_secret")
+    ext_wt.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, "worktree", "add", "-b", "feat/prv-secret", str(ext_wt), "HEAD")
     epic_mod.claim_card(
         priv_ep,
         "S1-99",
         agent="worker-prv",
-        worktree=str(tmp_path / "external_wt_secret"),
+        worktree=str(ext_wt),
         branch="feat/prv-secret",
         owns_paths=["internal/private-ops/secret.md"],
         accept_remote_card=True,

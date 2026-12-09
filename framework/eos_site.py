@@ -2978,6 +2978,7 @@ def create_live_server(
         private_wt_paths: set[str] = set()
         private_branches: set[str] = set()
         private_card_ids: set[str] = set()
+        private_epic_ids: set[str] = set()
 
         def _scan_items(items_list: list[dict[str, Any]], *, is_public: bool) -> None:
             for it in items_list:
@@ -3019,6 +3020,8 @@ def create_live_server(
                         private_card_ids.add(cid)
                     if uid:
                         private_card_ids.add(uid)
+                    if eid:
+                        private_epic_ids.add(eid)
                 if is_public:
                     info = {
                         "uid": uid,
@@ -3089,6 +3092,7 @@ def create_live_server(
             "private_wt_paths": private_wt_paths,
             "private_branches": private_branches,
             "private_card_ids": private_card_ids,
+            "private_epic_ids": private_epic_ids,
         }
 
     def _sanitize_attempt_record(rec: dict[str, Any]) -> dict[str, Any]:
@@ -3128,7 +3132,7 @@ def create_live_server(
             "reason": _clean_str(rec.get("reason") or "", limit=280),
             "diffstat": diffstat,
             "files_touched": files_out,
-            "negative_memory": _clean_str(rec.get("negative_memory") or "", limit=600),
+            "negative_memory": _clean_str(rec.get("negative_memory_entry") or rec.get("negative_memory") or "", limit=600),
             "retry_loop_detected": bool(rli.get("detected", False) or rli.get("retry_loop_detected", False)),
         }
 
@@ -3257,6 +3261,7 @@ def create_live_server(
 
             head_sha = str(wt.get("head_sha") or "")
             raw_branch = str(wt.get("branch") or "")
+            raw_skip_reason = "" if gc_ok else skip_reasons.get(wt_path, "")
             is_private_wt = bool(
                 target_ctx.exclude_private
                 and (
@@ -3266,6 +3271,10 @@ def create_live_server(
                         priv_cid and (priv_cid in raw_branch or priv_cid in display_path)
                         for priv_cid in bindings["private_card_ids"]
                     )
+                    or any(
+                        tok and re.search(rf"(?<![A-Za-z0-9_]){re.escape(tok)}(?![A-Za-z0-9_])", raw_skip_reason)
+                        for tok in (bindings["private_card_ids"] | bindings.get("private_epic_ids", set()))
+                    )
                 )
             )
             dirty_eos_out = (
@@ -3273,7 +3282,7 @@ def create_live_server(
                 if target_ctx.exclude_private
                 else [str(x) for x in (wt.get("dirty_eos_files") or [])[:15]]
             )
-            skip_reason_out = "" if gc_ok else skip_reasons.get(wt_path, "")
+            skip_reason_out = raw_skip_reason
             if is_private_wt:
                 wt_path_out = "[private-worktree]"
                 display_path_out = "[private-worktree]"
@@ -5785,6 +5794,14 @@ def create_live_server(
                     card_worktrees=bindings["all_card_worktrees"],
                 )
                 pub_uids = set(bindings["public_cards_by_uid"].keys()) | set(bindings["public_cards_by_id"].keys())
+                priv_ids = bindings["private_card_ids"] | bindings.get("private_epic_ids", set())
+                wt_branch_by_path: dict[str, str] = {}
+                if ctx.exclude_private:
+                    wt_branch_by_path = {
+                        str(w.get("path") or ""): str(w.get("branch") or "")
+                        for w in eos_worktree.discover_worktrees(ctx.repo_root, target_branch=t_branch)
+                        if isinstance(w, dict)
+                    }
 
                 def _sanitize_gc_entries(entries: list[Any]) -> list[dict[str, Any]]:
                     out_list: list[dict[str, Any]] = []
@@ -5794,12 +5811,38 @@ def create_live_server(
                         rec = dict(item)
                         if ctx.exclude_private:
                             rec_path = str(rec.get("path") or "")
-                            rec_branch = str(rec.get("branch") or "")
+                            try:
+                                rec_path_norm = str(Path(rec_path).expanduser().resolve()) if rec_path else ""
+                            except OSError:
+                                rec_path_norm = rec_path
+                            rec_branch = str(
+                                rec.get("branch")
+                                or wt_branch_by_path.get(rec_path)
+                                or wt_branch_by_path.get(rec_path_norm)
+                                or ""
+                            )
                             rec_bc = str(rec.get("bound_card") or "")
+                            rec_reason = str(rec.get("reason") or "")
+                            reason_bc = ""
+                            if rec_reason.startswith("active_card:"):
+                                rest = rec_reason[len("active_card:"):]
+                                reason_bc = rest.rsplit(":", 1)[0] if ":" in rest else rest
+                            branch_tail = rec_branch.rsplit("/", 1)[-1] if "/" in rec_branch else rec_branch
                             is_priv_rec = (
                                 rec_path in bindings["private_wt_paths"]
+                                or rec_path_norm in bindings["private_wt_paths"]
                                 or (rec_branch and rec_branch in bindings["private_branches"])
+                                or (branch_tail and branch_tail in bindings["private_card_ids"])
                                 or (rec_bc and rec_bc not in pub_uids)
+                                or (reason_bc and (reason_bc in bindings["private_card_ids"] or reason_bc not in pub_uids))
+                                or any(
+                                    tok and re.search(rf"(?<![A-Za-z0-9_]){re.escape(tok)}(?![A-Za-z0-9_])", rec_reason)
+                                    for tok in priv_ids
+                                )
+                                or any(
+                                    tok and re.search(rf"(?<![A-Za-z0-9_]){re.escape(tok)}(?![A-Za-z0-9_])", rec_path)
+                                    for tok in bindings.get("private_epic_ids", set())
+                                )
                             )
                             if is_priv_rec:
                                 rec["path"] = "[private-worktree]"
@@ -5808,7 +5851,14 @@ def create_live_server(
                                 if "bound_card" in rec:
                                     rec["bound_card"] = None
                                 if rec.get("reason"):
-                                    rec["reason"] = str(rec["reason"]).split(":", 1)[0]
+                                    prefix = str(rec["reason"]).split(":", 1)[0]
+                                    if any(
+                                        tok and re.search(rf"(?<![A-Za-z0-9_]){re.escape(tok)}(?![A-Za-z0-9_])", prefix)
+                                        for tok in priv_ids
+                                    ):
+                                        rec["reason"] = "[private-reason]"
+                                    else:
+                                        rec["reason"] = prefix
                         out_list.append(rec)
                     return out_list
 

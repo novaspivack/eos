@@ -108,6 +108,7 @@ _VERIFY_RECEIPT_KV_RE: dict[str, re.Pattern[str]] = {
     "epic": re.compile(r"^Epic:\s*(.+)$", re.MULTILINE),
     "agent": re.compile(r"^Agent:\s*(.+)$", re.MULTILINE),
     "git_head": re.compile(r"^Git HEAD:\s*(.+)$", re.MULTILINE),
+    "owned_files_sha256": re.compile(r"^Owned Files SHA-256:\s*(.+)$", re.MULTILINE),
     "command": re.compile(r"^Command:\s*(.+)$", re.MULTILINE),
     "status": re.compile(r"^Status:\s*(.+)$", re.MULTILINE),
     "exit_code": re.compile(r"^Exit Code:\s*(-?\d+)$", re.MULTILINE),
@@ -270,7 +271,7 @@ def load_pr_proof_config(
         out["require_cross_model"] = True
     elif "require_cross_model" in raw and raw["require_cross_model"] is not None:
         out["require_cross_model"] = _coerce_bool(raw["require_cross_model"], False)
-    elif skeptic_cfg.get("require_different_model_family") or skeptic_cfg.get("require_different_agent"):
+    elif skeptic_cfg.get("require_different_model_family"):
         out["require_cross_model"] = True
 
     if "require_head_match" in raw and raw["require_head_match"] is not None:
@@ -759,6 +760,7 @@ def parse_verify_receipt(
     epic_m = _VERIFY_RECEIPT_KV_RE["epic"].search(text)
     agent_m = _VERIFY_RECEIPT_KV_RE["agent"].search(text)
     head_m = _VERIFY_RECEIPT_KV_RE["git_head"].search(text)
+    owned_sha_m = _VERIFY_RECEIPT_KV_RE["owned_files_sha256"].search(text)
     cmd_m = _VERIFY_RECEIPT_KV_RE["command"].search(text)
     status_m = _VERIFY_RECEIPT_KV_RE["status"].search(text)
     exit_m = _VERIFY_RECEIPT_KV_RE["exit_code"].search(text)
@@ -808,6 +810,7 @@ def parse_verify_receipt(
         "finished_utc": fin_m.group(1).strip() if fin_m else None,
         "duration_s": duration_s,
         "git_head": head_m.group(1).strip() if head_m else None,
+        "owned_files_sha256": owned_sha_m.group(1).strip() if owned_sha_m else None,
         "sha256": actual_hash,
         "recorded_sha256": recorded_hash,
         "hash_matches": hash_matches,
@@ -995,6 +998,162 @@ def _commit_message_card_ids(repo_root: Path, base: str | None, head: str | None
     return list(dict.fromkeys(_CARD_ID_RE.findall(txt)))
 
 
+def _has_symlink_component(root: Path, rel_path: str) -> bool:
+    cur = root
+    for seg in PurePosixPath(rel_path).parts:
+        if not seg or seg in (".", ".."):
+            return True
+        cur = cur / seg
+        try:
+            if cur.is_symlink():
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def compute_owned_files_sha256(
+    repo_root: Path | str,
+    owns_paths: list[str] | tuple[str, ...],
+    *,
+    git_rev: str | None = None,
+    case_insensitive: bool = False,
+) -> str | None:
+    """Compute deterministic SHA-256 over sorted existing files matching ``owns_paths``.
+
+    Hashes ``relpath + "\\0" + file_bytes + "\\0"`` for each matching regular file
+    in sorted repo-relative path order, returning ``sha256:empty`` when no
+    matching files exist. When ``git_rev`` is given, reads committed git blobs at
+    that revision (returning ``None`` fail-closed if git inspection fails).
+    """
+    norm_owns = eos_board.normalize_owned_paths(list(owns_paths or []))
+    if not norm_owns:
+        return "sha256:empty"
+
+    root = Path(repo_root).expanduser().resolve()
+    file_entries: list[tuple[str, bytes]] = []
+
+    if git_rev is not None:
+        try:
+            safe_rev = _validate_git_ref(git_rev, label="git_rev")
+        except ProofDiffError:
+            return None
+        try:
+            tree_proc = _run_git(
+                root,
+                ["-c", "core.quotepath=false", "ls-tree", "-r", "-z", safe_rev],
+                timeout=10.0,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if tree_proc.returncode != 0:
+            return None
+        rel_to_blob: dict[str, str] = {}
+        for chunk in tree_proc.stdout.split(b"\x00"):
+            if not chunk:
+                continue
+            tab_idx = chunk.find(b"\t")
+            if tab_idx <= 0:
+                continue
+            meta_str = chunk[:tab_idx].decode("utf-8", errors="replace")
+            path_str = chunk[tab_idx + 1 :].decode("utf-8", errors="replace")
+            parts = meta_str.split()
+            if len(parts) < 3:
+                continue
+            mode, obj_type, obj_sha = parts[0], parts[1], parts[2]
+            if obj_type != "blob" or not mode.startswith("100"):
+                continue
+            rel = eos_board.normalize_owned_path(path_str)
+            if not rel:
+                continue
+            if _matches_any_pattern(rel, norm_owns, case_insensitive=case_insensitive):
+                rel_to_blob[rel] = obj_sha
+        if not rel_to_blob:
+            return "sha256:empty"
+        for rel in sorted(rel_to_blob):
+            blob_sha = rel_to_blob[rel]
+            try:
+                blob_proc = _run_git(root, ["cat-file", "blob", blob_sha], timeout=10.0)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if blob_proc.returncode != 0:
+                return None
+            file_entries.append((rel, blob_proc.stdout))
+    else:
+        candidates: list[str] = []
+        used_git = False
+        if _is_git_repo(root):
+            try:
+                ls_proc = _run_git(
+                    root,
+                    ["-c", "core.quotepath=false", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+                    timeout=10.0,
+                )
+                if ls_proc.returncode == 0:
+                    used_git = True
+                    seen_cands: set[str] = set()
+                    for chunk in ls_proc.stdout.split(b"\x00"):
+                        if not chunk:
+                            continue
+                        rel = eos_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+                        if rel and rel not in seen_cands:
+                            seen_cands.add(rel)
+                            candidates.append(rel)
+            except (OSError, subprocess.SubprocessError):
+                used_git = False
+        if not used_git:
+            skip_dirs = {
+                ".git",
+                ".hg",
+                ".svn",
+                ".eos-site",
+                ".eos-board",
+                ".eos-chat",
+                ".eos-local",
+                ".pytest_cache",
+                "__pycache__",
+                "node_modules",
+                ".lake",
+            }
+            for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+                for fn in sorted(filenames):
+                    fp = Path(dirpath) / fn
+                    if fp.is_symlink():
+                        continue
+                    try:
+                        rel = eos_board.normalize_owned_path(fp.relative_to(root).as_posix())
+                    except ValueError:
+                        continue
+                    if rel:
+                        candidates.append(rel)
+        for rel in sorted(set(candidates)):
+            if not _matches_any_pattern(rel, norm_owns, case_insensitive=case_insensitive):
+                continue
+            if _has_symlink_component(root, rel):
+                continue
+            cand = root / rel
+            try:
+                resolved_cand = cand.resolve()
+                if resolved_cand != root and not resolved_cand.is_relative_to(root):
+                    continue
+                if not cand.is_file() or cand.is_symlink():
+                    continue
+                file_entries.append((rel, cand.read_bytes()))
+            except OSError:
+                continue
+
+    if not file_entries:
+        return "sha256:empty"
+    h = hashlib.sha256()
+    for rel, data in sorted(file_entries, key=lambda item: item[0]):
+        h.update(rel.encode("utf-8"))
+        h.update(b"\x00")
+        h.update(data)
+        h.update(b"\x00")
+    return f"sha256:{h.hexdigest()}"
+
+
 def _check_git_head_drift(
     repo_root: Path,
     receipt_git_head: str | None,
@@ -1003,6 +1162,8 @@ def _check_git_head_drift(
     diff_paths: list[str],
     *,
     case_insensitive: bool = False,
+    receipt_relpath: str | None = None,
+    receipt_owned_sha256: str | None = None,
 ) -> tuple[bool, list[str], str | None]:
     """Return ``(drifted, drifted_files, reason)`` checking commits from ``receipt_git_head..head_ref``."""
     head_sha = str(receipt_git_head or "").strip()
@@ -1014,13 +1175,23 @@ def _check_git_head_drift(
     except ProofDiffError as exc:
         return True, [], str(exc)
 
-    anc_proc = _run_git(repo_root, ["merge-base", "--is-ancestor", safe_rec, safe_head], timeout=10.0)
+    rec_rev_proc = _run_git(repo_root, ["rev-parse", "--verify", "--quiet", f"{safe_rec}^{{commit}}"], timeout=10.0)
+    head_rev_proc = _run_git(repo_root, ["rev-parse", "--verify", "--quiet", f"{safe_head}^{{commit}}"], timeout=10.0)
+    if rec_rev_proc.returncode != 0 or head_rev_proc.returncode != 0:
+        return True, [], f"unable to resolve Git HEAD {safe_rec[:12]} or {safe_head}"
+    rec_sha = rec_rev_proc.stdout.decode("utf-8", errors="replace").strip()
+    resolved_head_sha = head_rev_proc.stdout.decode("utf-8", errors="replace").strip()
+
+    anc_proc = _run_git(repo_root, ["merge-base", "--is-ancestor", rec_sha, resolved_head_sha], timeout=10.0)
     if anc_proc.returncode != 0:
         return True, [], f"receipt Git HEAD {safe_rec[:12]} is not an ancestor of {safe_head}"
 
+    if rec_sha == resolved_head_sha:
+        return False, [], None
+
     diff_proc = _run_git(
         repo_root,
-        ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{safe_rec}..{safe_head}"],
+        ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{rec_sha}..{resolved_head_sha}"],
         timeout=10.0,
     )
     if diff_proc.returncode != 0:
@@ -1050,9 +1221,73 @@ def _check_git_head_drift(
             if p in pr_code_set:
                 drifted.append(p)
 
-    if drifted:
-        return True, drifted, f"{len(drifted)} file(s) changed after verify ({safe_rec[:12]}..{safe_head})"
-    return False, [], None
+    if not drifted:
+        return False, [], None
+
+    # Allow normal 1-commit PR flow: edit -> verify -> release -> single commit -> check-pr,
+    # ONLY when receipt_git_head == receipt_commit^1, zero later commits touched owns_paths,
+    # and Owned Files SHA-256 (when present) matches committed git blobs at receipt_commit.
+    clean_rec_rel = str(receipt_relpath or "").strip()
+    if (
+        norm_owns
+        and clean_rec_rel
+        and not clean_rec_rel.startswith("-")
+        and not _CTRL_OR_BIDI_RE.search(clean_rec_rel)
+        and ".." not in PurePosixPath(clean_rec_rel).parts
+    ):
+        rc_proc = _run_git(
+            repo_root,
+            ["log", "-n", "1", "--format=%H", resolved_head_sha, "--", clean_rec_rel],
+            timeout=10.0,
+        )
+        receipt_commit = rc_proc.stdout.decode("utf-8", errors="replace").strip() if rc_proc.returncode == 0 else ""
+        if receipt_commit:
+            parent_proc = _run_git(
+                repo_root,
+                ["rev-parse", "--verify", "--quiet", f"{receipt_commit}^1"],
+                timeout=10.0,
+            )
+            parent_sha = parent_proc.stdout.decode("utf-8", errors="replace").strip() if parent_proc.returncode == 0 else ""
+            if parent_sha and parent_sha == rec_sha:
+                after_proc = _run_git(
+                    repo_root,
+                    ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{receipt_commit}..{resolved_head_sha}"],
+                    timeout=10.0,
+                )
+                if after_proc.returncode != 0:
+                    return True, drifted, f"failed diffing {receipt_commit[:12]}..{safe_head}"
+                changed_after = [
+                    eos_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+                    for chunk in after_proc.stdout.split(b"\x00")
+                    if chunk
+                ]
+                drifted_after = [
+                    p for p in changed_after
+                    if p and _matches_any_pattern(p, norm_owns, case_insensitive=case_insensitive)
+                ]
+                if drifted_after:
+                    return (
+                        True,
+                        drifted_after,
+                        f"{len(drifted_after)} file(s) changed after receipt commit ({receipt_commit[:12]}..{safe_head})",
+                    )
+                rec_owned_sha = str(receipt_owned_sha256 or "").strip()
+                if rec_owned_sha:
+                    committed_sha = compute_owned_files_sha256(
+                        repo_root,
+                        norm_owns,
+                        git_rev=receipt_commit,
+                        case_insensitive=case_insensitive,
+                    )
+                    if not committed_sha or committed_sha != rec_owned_sha:
+                        return (
+                            True,
+                            drifted,
+                            f"owned files SHA-256 mismatch at receipt commit {receipt_commit[:12]}",
+                        )
+                return False, [], None
+
+    return True, drifted, f"{len(drifted)} file(s) changed after verify ({safe_rec[:12]}..{safe_head})"
 
 
 def _is_receipt_or_status_mutated_in_pr(
@@ -1712,6 +1947,14 @@ def run_pr_proof_check(
 
             # Check Git HEAD drift when repo has git history and require_head_match is enabled
             if eff_require_head and has_git and (used_git_diff or head is not None or (eff_root / ".git").exists()):
+                rec_repo_rel: str | None = None
+                try:
+                    res_ev = resolved_ev.resolve()
+                    res_eff = eff_root.resolve()
+                    if res_ev.is_relative_to(res_eff):
+                        rec_repo_rel = res_ev.relative_to(res_eff).as_posix()
+                except OSError:
+                    rec_repo_rel = None
                 drifted, dfiles, drift_reason = _check_git_head_drift(
                     eff_root,
                     rec.get("git_head"),
@@ -1719,6 +1962,8 @@ def run_pr_proof_check(
                     card.lst("owns_paths"),
                     resolved_diff,
                     case_insensitive=case_insensitive,
+                    receipt_relpath=rec_repo_rel,
+                    receipt_owned_sha256=rec.get("owned_files_sha256"),
                 )
                 rec["head_drifted"] = drifted
                 rec["drifted_files"] = dfiles

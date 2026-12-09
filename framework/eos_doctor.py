@@ -546,6 +546,12 @@ _EOS_DIFF_PROOF_VALIDATE_RE = re.compile(
 )
 _EVENT_EXPR_RE = re.compile(r"\$\{\{[^}]*\bgithub\.event\.[^}]*\}\}")
 _HEAD_REF_RE = re.compile(r"(?:github\.event\.pull_request\.head\b|github\.head_ref\b)")
+_GITHUB_ORIGIN_RE = re.compile(
+    r"github\.com[:/](?P<owner>[A-Za-z0-9._-]+)/(?P<repo>[A-Za-z0-9._-]+?)(?:\.git)?/?$",
+    re.IGNORECASE,
+)
+_HEX_40_SHA_RE = re.compile(r"[0-9a-fA-F]{40}")
+_RAW_USES_LINE_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*['\"]?([^\s#'\"]+)['\"]?")
 
 _EPHEMERAL_TOOL_PATH_MARKERS: tuple[str, ...] = (
     "/tmp/",
@@ -601,36 +607,211 @@ def _workflow_has_trigger(doc: dict[Any, Any], trigger: str) -> bool:
     return False
 
 
-def _scan_github_workflow_hygiene(root: Path) -> list[dict[str, Any]]:
-    """Inspect ``.github/workflows/*.yml|yaml`` for DOC-13 security & shallow-clone hygiene."""
-    gh_dir = root / ".github"
-    wf_dir = gh_dir / "workflows"
+def _collect_safe_yaml_files(root: Path, *rel_parts: str) -> list[Path]:
+    """Safely enumerate non-symlink ``*.yml|yaml`` files under ``root/rel_parts``."""
+    cur = root
     try:
-        if gh_dir.is_symlink() or wf_dir.is_symlink() or not wf_dir.is_dir():
+        root_res = root.resolve()
+        for part in rel_parts:
+            cur = cur / part
+            if cur.is_symlink():
+                return []
+        if not cur.is_dir():
             return []
-        wf_dir_res = wf_dir.resolve()
-        if not wf_dir_res.is_relative_to(root.resolve()):
+        dir_res = cur.resolve()
+        if not dir_res.is_relative_to(root_res):
             return []
+        entries = sorted(cur.iterdir())
     except OSError:
         return []
 
-    wf_files: list[Path] = []
-    try:
-        entries = sorted(wf_dir.iterdir())
-    except OSError:
-        return []
+    found: list[Path] = []
     for entry in entries:
         try:
             if entry.is_symlink() or not entry.is_file():
                 continue
             if entry.suffix.lower() not in (".yml", ".yaml"):
                 continue
-            if not entry.resolve().is_relative_to(wf_dir_res):
+            if not entry.resolve().is_relative_to(dir_res):
                 continue
-            wf_files.append(entry)
+            found.append(entry)
         except OSError:
             continue
-    if not wf_files:
+    return found
+
+
+def _derive_github_owner_repo(root: Path) -> str | None:
+    """Derive ``owner/repo`` purely offline from ``git remote get-url origin``."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    url = (proc.stdout or "").strip()
+    if not url:
+        return None
+    m = _GITHUB_ORIGIN_RE.search(url)
+    if not m:
+        return None
+    return f"{m.group('owner')}/{m.group('repo')}"
+
+
+def _git_ref_exists_offline(root: Path, ref: str) -> bool:
+    """Return True if ``ref`` exists offline as a local git tag or local/origin branch."""
+    clean = str(ref or "").strip()
+    if not clean or clean.startswith("-") or any(ch.isspace() or ord(ch) < 32 for ch in clean):
+        return False
+    try:
+        tag_proc = subprocess.run(
+            ["git", "-C", str(root), "tag", "-l", "--", clean],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if tag_proc.returncode == 0:
+            tags = {ln.strip() for ln in (tag_proc.stdout or "").splitlines() if ln.strip()}
+            if clean in tags:
+                return True
+        for full_ref in (f"refs/heads/{clean}", f"refs/remotes/origin/{clean}"):
+            ref_proc = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", full_ref],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if ref_proc.returncode == 0:
+                return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return False
+
+
+def _workflow_maintains_floating_tag(wf_blobs: list[str], ref: str) -> bool:
+    """Return True if any workflow in ``.github/workflows/`` explicitly maintains ``ref``."""
+    clean = str(ref or "").strip()
+    if not clean:
+        return False
+    is_major_tag = bool(re.fullmatch(r"v[0-9]+", clean))
+    esc_ref = re.escape(clean)
+    exact_pats = (
+        re.compile(rf"(?<![A-Za-z0-9_/-])(?:git/)?refs?/tags/{esc_ref}(?![A-Za-z0-9._-])"),
+        re.compile(rf"\bgit\s+tag\b[^\n]*\b{esc_ref}\b"),
+        re.compile(rf"\bgit\s+push\b[^\n]*\b{esc_ref}\b"),
+    )
+    mech_pat = re.compile(
+        r"(?:refs/tags/|git/refs?/tags/|git\s+tag\b[^\n]*(?:-f|-fa|\bforce\b)|git\s+update-ref\s+refs/tags/|updateRef|createRef|sync_floating_major_tag)",
+        re.IGNORECASE,
+    )
+    major_pat = re.compile(
+        r"(?:sync_floating_major_tag|\bmajor_tag\b|\$\{?MAJOR\b|refs/tags/v\$\{?|git/refs?/tags/\{?major|tags/v\{?major)",
+        re.IGNORECASE,
+    )
+    for blob in wf_blobs:
+        if any(p.search(blob) for p in exact_pats):
+            return True
+        if is_major_tag and mech_pat.search(blob) and major_pat.search(blob):
+            return True
+    return False
+
+
+def _extract_workflow_uses_refs(doc: Any, raw_text: str) -> list[str]:
+    """Extract ``uses:`` strings from job-level and step-level workflow entries."""
+    uses_list: list[str] = []
+    if isinstance(doc, dict):
+        jobs = doc.get("jobs")
+        if isinstance(jobs, dict):
+            for job in jobs.values():
+                if not isinstance(job, dict):
+                    continue
+                job_uses = job.get("uses")
+                if isinstance(job_uses, str) and job_uses.strip():
+                    uses_list.append(job_uses.strip())
+                steps = job.get("steps")
+                if isinstance(steps, list):
+                    for step in steps:
+                        if isinstance(step, dict):
+                            step_uses = step.get("uses")
+                            if isinstance(step_uses, str) and step_uses.strip():
+                                uses_list.append(step_uses.strip())
+    else:
+        for ln in raw_text.splitlines():
+            if ln.lstrip().startswith("#"):
+                continue
+            m = _RAW_USES_LINE_RE.match(ln)
+            if m:
+                uses_list.append(m.group(1).strip())
+    return uses_list
+
+
+def _scan_self_referenced_action_tags(
+    root: Path,
+    parsed_items: list[dict[str, Any]],
+    gh_wf_blobs: list[str],
+) -> list[dict[str, Any]]:
+    """Flag self-referenced ``owner/repo@ref`` workflow uses when ``ref`` is missing offline."""
+    owner_repo = _derive_github_owner_repo(root)
+    if not owner_repo or not parsed_items:
+        return []
+    self_uses_re = re.compile(
+        rf"^{re.escape(owner_repo)}(?:/[^\s@]+)?@([^\s#]+)$",
+        re.IGNORECASE,
+    )
+    findings: list[dict[str, Any]] = []
+    ref_ok_cache: dict[str, bool] = {}
+
+    for item in parsed_items:
+        rel = item["rel"]
+        seen_in_file: set[str] = set()
+        for uses_str in _extract_workflow_uses_refs(item["doc"], item["raw_text"]):
+            m = self_uses_re.match(uses_str)
+            if not m:
+                continue
+            ref = m.group(1).strip()
+            if not ref or _HEX_40_SHA_RE.fullmatch(ref):
+                continue
+            if ref in seen_in_file:
+                continue
+            seen_in_file.add(ref)
+            if ref not in ref_ok_cache:
+                ref_ok_cache[ref] = _git_ref_exists_offline(root, ref) or _workflow_maintains_floating_tag(
+                    gh_wf_blobs, ref
+                )
+            if not ref_ok_cache[ref]:
+                findings.append(
+                    {
+                        "code": "DOC-13",
+                        "category": "workflow_unresolved_self_ref",
+                        "severity": "warning",
+                        "path": rel,
+                        "summary": (
+                            f"Workflow {rel} references self-hosted action/workflow `{uses_str}` (`@{ref}`), "
+                            f"but ref `{ref}` does not exist locally (tag/branch) and no workflow in "
+                            f"`.github/workflows/` maintains it."
+                        ),
+                        "recommendation": (
+                            f"Create and push tag/branch `{ref}` (or maintain floating tag `{ref}` in "
+                            f"`.github/workflows/release.yml`, or pin `{uses_str}` to a 40-char commit SHA)."
+                        ),
+                        "details": {"uses": uses_str, "ref": ref, "owner_repo": owner_repo},
+                    }
+                )
+    return findings
+
+
+def _scan_github_workflow_hygiene(root: Path) -> list[dict[str, Any]]:
+    """Inspect ``.github/workflows/*.yml|yaml`` and ``examples/ci/*.yml|yaml`` for DOC-13 hygiene."""
+    wf_files = _collect_safe_yaml_files(root, ".github", "workflows")
+    example_ci_files = _collect_safe_yaml_files(root, "examples", "ci")
+    if not wf_files and not example_ci_files:
         return []
 
     repo_cfg = eos_config.load_repo_config(repo_root=root)
@@ -640,45 +821,55 @@ def _scan_github_workflow_hygiene(root: Path) -> list[dict[str, Any]]:
         enabled_mods = []
     github_bridge_enabled = "github_bridge" in enabled_mods
 
-    parsed_wfs: list[dict[str, Any]] = []
-    for wf in wf_files:
-        rel = wf.relative_to(root).as_posix()
-        try:
-            raw_text = wf.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        doc: Any = None
-        parse_err: str | None = None
-        try:
-            doc = eos_config.yaml_safe_load(raw_text)
-        except Exception as exc:
-            parse_err = str(exc)
+    def _parse_wf_items(files: list[Path]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for wf in files:
+            rel = wf.relative_to(root).as_posix()
+            try:
+                raw_text = wf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            doc: Any = None
+            parse_err: str | None = None
+            try:
+                doc = eos_config.yaml_safe_load(raw_text)
+            except Exception as exc:
+                parse_err = str(exc)
 
-        if isinstance(doc, dict):
-            non_comment_blob = "\n".join(_collect_yaml_strings(doc))
-        else:
-            non_comment_blob = "\n".join(
-                ln for ln in raw_text.splitlines() if not ln.lstrip().startswith("#")
+            if isinstance(doc, dict):
+                non_comment_blob = "\n".join(_collect_yaml_strings(doc))
+            else:
+                non_comment_blob = "\n".join(
+                    ln for ln in raw_text.splitlines() if not ln.lstrip().startswith("#")
+                )
+            is_eos = wf.name.lower().startswith(("eos-", "eos_")) or bool(
+                _EOS_WORKFLOW_TEXT_RE.search(non_comment_blob)
             )
-        is_eos = wf.name.lower().startswith(("eos-", "eos_")) or bool(
-            _EOS_WORKFLOW_TEXT_RE.search(non_comment_blob)
-        )
-        parsed_wfs.append(
-            {
-                "path": wf,
-                "rel": rel,
-                "name": wf.name.lower(),
-                "doc": doc,
-                "parse_err": parse_err,
-                "blob": non_comment_blob,
-                "is_eos": is_eos,
-            }
-        )
+            out.append(
+                {
+                    "path": wf,
+                    "rel": rel,
+                    "name": wf.name.lower(),
+                    "doc": doc,
+                    "parse_err": parse_err,
+                    "raw_text": raw_text,
+                    "blob": non_comment_blob,
+                    "is_eos": is_eos,
+                }
+            )
+        return out
 
-    if not github_bridge_enabled and not any(item["is_eos"] for item in parsed_wfs):
-        return []
+    parsed_wfs = _parse_wf_items(wf_files)
+    parsed_examples = _parse_wf_items(example_ci_files)
+    gh_wf_blobs = [item["blob"] for item in parsed_wfs]
 
-    findings: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = _scan_self_referenced_action_tags(
+        root, parsed_wfs + parsed_examples, gh_wf_blobs
+    )
+
+    if not parsed_wfs or (not github_bridge_enabled and not any(item["is_eos"] for item in parsed_wfs)):
+        return findings
+
     for item in parsed_wfs:
         rel = item["rel"]
         doc = item["doc"]

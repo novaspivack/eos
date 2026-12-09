@@ -701,3 +701,157 @@ def test_github_bridge_format_pr_comment_and_site_snapshot_redact_private_epics(
     assert "Confidential Secret Title" not in snap_blob
     assert snap["linked_cards"][0]["epic"] == "[REDACTED PRIVATE EPIC]"
     assert snap["linked_cards"][0]["created_by"] == "[redacted]"
+
+
+# ---------------------------------------------------------------------------
+# 9. 1-Commit PR Flow, Owned Files SHA-256 Tamper Detection & require_cross_model Config Fix
+# ---------------------------------------------------------------------------
+
+
+def _make_1_commit_pr_repo(tmp_path: Path, name: str) -> tuple[Path, Path, str]:
+    repo, ep_dir = _init_git_epic_repo(tmp_path, name)
+    base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Single commit PR card",
+        "S1",
+        status="todo",
+        owns_paths=["src/app.py"],
+        acceptance="- [x] Verified before commit",
+        extra_meta={"writer_model_family": "claude"},
+    )
+    epic_mod.claim_card(ep, "S1-01", agent="claude-coder")
+    # Edit code WITHOUT committing first (normal 1-commit PR flow)
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v2-verified'\n", encoding="utf-8")
+    epic_mod.run_card_verification(ep, "S1-01", [sys.executable, "-c", "print('ok')"], agent="claude-coder")
+    epic_mod.release_card(
+        ep,
+        "S1-01",
+        status="done",
+        agent="claude-coder",
+        note="Verified and released before single commit",
+        skeptic_by="gemini-verifier",
+        auditor_model_family="gemini",
+    )
+    return repo, ep_dir, base_sha
+
+
+def test_single_commit_pr_flow_passes_with_owned_files_sha256(tmp_path: Path) -> None:
+    repo, ep_dir, base_sha = _make_1_commit_pr_repo(tmp_path, "one_commit_ok")
+    rec_txt = (ep_dir / "evidence" / "verify-S1-01.log").read_text(encoding="utf-8")
+    assert "Owned Files SHA-256: sha256:" in rec_txt
+
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "feat(S1-01): edit, verify, release, commit")
+
+    res = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        base=base_sha,
+        head="HEAD",
+        strict=True,
+    )
+    assert res["verdict"] == "pass_verified"
+    assert res["passed"] is True
+    assert res["exit_code"] == 0
+    assert res["cards"][0]["head_drifted"] is False
+    assert res["cards"][0]["cross_model"]["auditor_agent"] == "gemini-verifier"
+
+
+def test_single_commit_pr_pre_commit_post_verify_edit_fails_closed(tmp_path: Path) -> None:
+    repo, ep_dir, base_sha = _make_1_commit_pr_repo(tmp_path, "one_commit_pre_tamper")
+
+    # Tamper with owned file AFTER verify/release BEFORE git commit
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v3-tampered-before-commit'\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "feat(S1-01): tampered before commit")
+
+    res = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        base=base_sha,
+        head="HEAD",
+        strict=True,
+    )
+    assert res["verdict"] == "fail_stale_or_invalid_evidence"
+    assert res["passed"] is False
+    assert res["exit_code"] == 1
+    assert res["cards"][0]["head_drifted"] is True
+
+
+def test_single_commit_pr_post_commit_edit_fails_closed(tmp_path: Path) -> None:
+    repo, ep_dir, base_sha = _make_1_commit_pr_repo(tmp_path, "one_commit_post_tamper")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "feat(S1-01): verified commit")
+
+    # Commit another edit to owns_paths AFTER receipt_commit
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v4-post-commit-edit'\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-qm", "post-commit unverified edit")
+
+    res = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        base=base_sha,
+        head="HEAD",
+        strict=True,
+    )
+    assert res["verdict"] == "fail_stale_or_invalid_evidence"
+    assert res["passed"] is False
+    assert res["exit_code"] == 1
+    assert res["cards"][0]["head_drifted"] is True
+    assert res["cards"][0]["drifted_files"] == ["src/app.py"]
+
+
+def test_require_different_agent_does_not_enable_require_cross_model(tmp_path: Path) -> None:
+    cfg = eos_proof.load_pr_proof_config(
+        {"skeptic": {"require_different_agent": True, "require_different_model_family": False}}
+    )
+    assert cfg["require_cross_model"] is False
+
+    # End-to-end: repo with require_different_agent: true & require_different_model_family: false
+    # and release(..., skeptic_by=...) with auto_on_done: false shows real auditor attribution and passes
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "diff_agent_only_repo")
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        "repo_id: diff-agent-only\napproval_authority: Owner\ntool_path: eos/epic.py\n"
+        "skeptic:\n  auto_on_done: false\n  require_different_agent: true\n  require_different_model_family: false\n",
+        encoding="utf-8",
+    )
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Distinct agent without model family",
+        "S1",
+        status="todo",
+        owns_paths=["src/app.py"],
+        acceptance="- [x] Verified",
+    )
+    epic_mod.claim_card(ep, "S1-01", agent="alice-dev")
+    epic_mod.run_card_verification(ep, "S1-01", [sys.executable, "-c", "print('ok')"], agent="alice-dev")
+    epic_mod.release_card(
+        ep,
+        "S1-01",
+        status="done",
+        agent="alice-dev",
+        note="Released with independent reviewer",
+        skeptic_by="bob-rev",
+    )
+    res = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        diff_paths=["src/app.py"],
+        strict=True,
+    )
+    assert res["require_cross_model"] is False
+    assert res["verdict"] == "pass_verified"
+    assert res["exit_code"] == 0
+    assert res["cross_model"]["pairs"][0]["auditor_agent"] == "bob-rev"
+    assert "alice-dev != bob-rev" in res["cross_model"]["pairs"][0]["summary"]

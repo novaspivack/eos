@@ -1603,6 +1603,7 @@ def _sanitize_share_text(
     text: str,
     *,
     private_terms: list[str] | None = None,
+    escape_pipes: bool = True,
 ) -> str:
     clean = eos_security.sanitize_untrusted_text(str(text or ""))
     clean = _UNIX_USER_PATH_RE.sub("[redacted-path]", clean)
@@ -1613,7 +1614,7 @@ def _sanitize_share_text(
     for term in private_terms or []:
         if term:
             clean = re.sub(re.escape(term), "[redacted-private]", clean, flags=re.IGNORECASE)
-    return clean.replace("|", "/")
+    return clean.replace("|", "/") if escape_pipes else clean
 
 
 def format_share_card(
@@ -1699,7 +1700,7 @@ def format_share_card(
         )
 
     rendered = "\n".join(lines) + "\n"
-    return _sanitize_share_text(rendered, private_terms=private_terms)
+    return _sanitize_share_text(rendered, private_terms=private_terms, escape_pipes=False)
 
 
 __all__ = [

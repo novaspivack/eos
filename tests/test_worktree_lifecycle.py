@@ -587,3 +587,27 @@ def test_verify_commit_signature_and_commits_touching_paths(
     silent_exit = eos_worktree.verify_commit_signature(repo, dec_sha)
     assert silent_exit["valid"] is False
     assert silent_exit["reason"] == "empty_verification_output"
+
+
+def test_spawn_worktree_epoch_2_after_epoch_1_avoids_branch_collision(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "epoch-repo")
+
+    sp1 = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
+    assert sp1["branch"] == "eos/EPIC_024_WKT/S1-05"
+    assert Path(sp1["worktree"]).name == "epoch-repo-wt-S1-05-e1"
+
+    # Respawning for epoch=2 after rewind/reclaim must succeed without branch-already-exists failure
+    sp2 = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=2, base_ref="main")
+    assert sp2["branch"] == "eos/EPIC_024_WKT/S1-05-e2"
+    assert Path(sp2["worktree"]).name == "epoch-repo-wt-S1-05-e2"
+    assert Path(sp2["worktree"]).is_dir()
+
+    # If base branch already exists even at epoch=1 (e.g. reused card directory removed but branch kept),
+    # spawn_worktree appends -e1 instead of failing on branch collision.
+    _git(repo, "worktree", "remove", "--force", sp1["worktree"])
+    sp1_retry = eos_worktree.spawn_worktree(repo, "EPIC_024_WKT", "S1-05", epoch=1, base_ref="main")
+    assert sp1_retry["branch"] == "eos/EPIC_024_WKT/S1-05-e1"
+    assert Path(sp1_retry["worktree"]).is_dir()
+
+    _git(repo, "worktree", "remove", "--force", sp1_retry["worktree"])
+    _git(repo, "worktree", "remove", "--force", sp2["worktree"])

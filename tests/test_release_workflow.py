@@ -14,13 +14,17 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
-if str(FRAMEWORK) not in sys.path:
-    sys.path.insert(0, str(FRAMEWORK))
+SCRIPTS = ROOT / "scripts"
+for _p in (str(FRAMEWORK), str(SCRIPTS)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+import check_eos_invariants  # noqa: E402
 import eos_doctor  # noqa: E402
 
 RELEASE_WF = ROOT / ".github" / "workflows" / "release.yml"
 PUBLISH_PYPI_WF = ROOT / ".github" / "workflows" / "publish-pypi.yml"
+PUBLISH_MCP_WF = ROOT / ".github" / "workflows" / "publish-mcp.yml"
 PINNED_SHA_USES_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 
 
@@ -292,3 +296,159 @@ def test_discussion_announcement_is_idempotent_across_paginated_comments() -> No
 
     skipped = post_discussion_announcement("novaspivack/eos", "v1.5.0", comment_body, "tok", request_fn=fake_req_skip)
     assert skipped is None
+
+
+def test_sync_floating_major_tag_creates_and_updates_ref() -> None:
+    ns = _load_release_module()
+    sync_floating_major_tag = ns["sync_floating_major_tag"]
+    target_sha = "a" * 40
+
+    # 1. Floating v1 ref does not exist yet (404 -> POST refs/tags/v1)
+    create_calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    def fake_create_ref(
+        url: str,
+        token: str,
+        *,
+        method: str = "GET",
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        create_calls.append((method, url, payload))
+        if method == "GET":
+            raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b"{}"))
+        return {"ref": "refs/tags/v1", "object": {"sha": target_sha}}
+
+    res_create = sync_floating_major_tag(
+        "novaspivack/eos",
+        "v1.5.0",
+        target_sha,
+        "tok",
+        request_fn=fake_create_ref,
+    )
+    assert res_create["ref"] == "refs/tags/v1"
+    assert create_calls == [
+        ("GET", "https://api.github.com/repos/novaspivack/eos/git/ref/tags/v1", None),
+        (
+            "POST",
+            "https://api.github.com/repos/novaspivack/eos/git/refs",
+            {"ref": "refs/tags/v1", "sha": target_sha},
+        ),
+    ]
+
+    # 2. Existing v1 ref (200 -> PATCH force: True)
+    update_calls: list[tuple[str, str, dict[str, Any] | None]] = []
+    new_sha = "b" * 40
+
+    def fake_update_ref(
+        url: str,
+        token: str,
+        *,
+        method: str = "GET",
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        update_calls.append((method, url, payload))
+        if method == "GET":
+            return {"ref": "refs/tags/v1", "object": {"sha": target_sha}}
+        return {"ref": "refs/tags/v1", "object": {"sha": new_sha}}
+
+    res_update = sync_floating_major_tag(
+        "novaspivack/eos",
+        "v1.5.0",
+        new_sha,
+        "tok",
+        request_fn=fake_update_ref,
+    )
+    assert res_update["object"]["sha"] == new_sha
+    assert update_calls == [
+        ("GET", "https://api.github.com/repos/novaspivack/eos/git/ref/tags/v1", None),
+        (
+            "PATCH",
+            "https://api.github.com/repos/novaspivack/eos/git/refs/tags/v1",
+            {"sha": new_sha, "force": True},
+        ),
+    ]
+
+    # 3. Release workflow main() calls sync_floating_major_tag right after upsert_github_release
+    rel_src = RELEASE_WF.read_text(encoding="utf-8")
+    upsert_pos = rel_src.index("upsert_github_release(")
+    sync_pos = rel_src.index("sync_floating_major_tag(", upsert_pos + 1)
+    disc_pos = rel_src.index("post_discussion_announcement(", upsert_pos + 1)
+    assert upsert_pos < sync_pos < disc_pos
+
+
+def test_publish_mcp_workflow_pins_checkout_head_sha_and_passes_hygiene() -> None:
+    assert PUBLISH_MCP_WF.is_file(), f"Missing {PUBLISH_MCP_WF}"
+    mcp_doc = yaml.safe_load(PUBLISH_MCP_WF.read_text(encoding="utf-8"))
+    assert isinstance(mcp_doc, dict)
+    checkout_step = mcp_doc["jobs"]["publish-mcp"]["steps"][0]
+    assert PINNED_SHA_USES_RE.fullmatch(str(checkout_step["uses"]).strip())
+    assert checkout_step["uses"].startswith("actions/checkout@")
+    assert checkout_step["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
+
+    findings = eos_doctor._scan_github_workflow_hygiene(ROOT)
+    mcp_findings = [f for f in findings if f.get("path") == ".github/workflows/publish-mcp.yml"]
+    assert mcp_findings == [], f"Unexpected DOC-13 findings on publish-mcp.yml: {mcp_findings}"
+
+
+def test_self_referenced_action_tag_ratchet_positive_and_negative(tmp_path: Path) -> None:
+    # Positive: live repository passes with zero errors
+    live_errs: list[str] = []
+    check_eos_invariants.check_self_referenced_action_tags(live_errs, repo_root=ROOT)
+    assert live_errs == [], f"Live repo failed self-referenced action tag ratchet: {live_errs}"
+
+    # Positive: synthetic repo with @v1 + maintained release.yml passes
+    good_repo = tmp_path / "good_repo"
+    (good_repo / ".github" / "workflows").mkdir(parents=True)
+    (good_repo / "examples" / "ci").mkdir(parents=True)
+    (good_repo / "framework").mkdir(parents=True)
+    (good_repo / "framework" / "eos_version.py").write_text('EOS_VERSION = "1.5.0"\n', encoding="utf-8")
+    (good_repo / ".github" / "workflows" / "release.yml").write_text(
+        "name: Release\njobs:\n  release:\n    steps:\n      - run: |\n          # sync_floating_major_tag git/refs/tags/\n",
+        encoding="utf-8",
+    )
+    (good_repo / "examples" / "ci" / "eos-pr-proof.yml").write_text(
+        "jobs:\n  eos-proof:\n    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1\n",
+        encoding="utf-8",
+    )
+    good_errs: list[str] = []
+    check_eos_invariants.check_self_referenced_action_tags(good_errs, repo_root=good_repo)
+    assert good_errs == []
+
+    # Negative 1: @v1 referenced when release.yml lacks floating major tag maintenance
+    unmaintained_repo = tmp_path / "unmaintained_repo"
+    (unmaintained_repo / ".github" / "workflows").mkdir(parents=True)
+    (unmaintained_repo / "examples" / "ci").mkdir(parents=True)
+    (unmaintained_repo / ".github" / "workflows" / "release.yml").write_text(
+        "name: Release\njobs:\n  release:\n    steps:\n      - run: echo release\n",
+        encoding="utf-8",
+    )
+    (unmaintained_repo / "examples" / "ci" / "eos-pr-proof.yml").write_text(
+        "jobs:\n  eos-proof:\n    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1\n",
+        encoding="utf-8",
+    )
+    unmaintained_errs: list[str] = []
+    check_eos_invariants.check_self_referenced_action_tags(unmaintained_errs, repo_root=unmaintained_repo)
+    assert any("@v1" in e and "release.yml" in e for e in unmaintained_errs), unmaintained_errs
+
+    # Negative 2: unmaintained floating ref like @main or @v9 in action/workflow
+    bad_ref_repo = tmp_path / "bad_ref_repo"
+    (bad_ref_repo / ".github" / "workflows").mkdir(parents=True)
+    (bad_ref_repo / "actions" / "eos-proof-check").mkdir(parents=True)
+    (bad_ref_repo / "framework").mkdir(parents=True)
+    (bad_ref_repo / "framework" / "eos_version.py").write_text('EOS_VERSION = "1.5.0"\n', encoding="utf-8")
+    (bad_ref_repo / ".github" / "workflows" / "release.yml").write_text(
+        "name: Release\njobs:\n  release:\n    steps:\n      - run: |\n          # sync_floating_major_tag git/refs/tags/\n",
+        encoding="utf-8",
+    )
+    (bad_ref_repo / ".github" / "workflows" / "eos-pr-proof-reusable.yml").write_text(
+        "jobs:\n  pr-proof:\n    steps:\n      - uses: novaspivack/eos/actions/eos-proof-check@main\n",
+        encoding="utf-8",
+    )
+    (bad_ref_repo / "actions" / "eos-proof-check" / "action.yml").write_text(
+        "runs:\n  using: composite\n  steps:\n    - uses: novaspivack/eos/actions/helper@v9\n",
+        encoding="utf-8",
+    )
+    bad_ref_errs: list[str] = []
+    check_eos_invariants.check_self_referenced_action_tags(bad_ref_errs, repo_root=bad_ref_repo)
+    assert any("@main" in e for e in bad_ref_errs), bad_ref_errs
+    assert any("@v9" in e for e in bad_ref_errs), bad_ref_errs

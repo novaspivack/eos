@@ -74,6 +74,7 @@ jobs:
           import os
           import pathlib
           import re
+          import subprocess
           import sys
           import urllib.error
           import urllib.request
@@ -252,6 +253,47 @@ jobs:
               )
 
 
+          def sync_floating_major_tag(
+              repo: str,
+              tag: str,
+              target_sha: str,
+              token: str,
+              *,
+              request_fn: Callable[..., dict[str, Any]] = _api_json,
+          ) -> dict[str, Any]:
+              clean_tag = validate_release_tag(tag)
+              clean_sha = str(target_sha or "").strip()
+              if not re.fullmatch(r"[0-9a-fA-F]{40}", clean_sha):
+                  raise ValueError(f"Invalid target commit SHA {clean_sha!r}")
+              major_tag = f"v{clean_tag[1:].split('.')[0]}"
+              api_base = f"https://api.github.com/repos/{repo}"
+              exists = False
+              try:
+                  existing = request_fn(f"{api_base}/git/ref/tags/{major_tag}", token, method="GET")
+                  if isinstance(existing, dict) and existing.get("ref"):
+                      exists = True
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      detail = exc.read().decode("utf-8", errors="replace")
+                      raise RuntimeError(
+                          f"GitHub Git Ref lookup failed ({exc.code}): {detail}"
+                      ) from exc
+
+              if exists:
+                  return request_fn(
+                      f"{api_base}/git/refs/tags/{major_tag}",
+                      token,
+                      method="PATCH",
+                      payload={"sha": clean_sha, "force": True},
+                  )
+              return request_fn(
+                  f"{api_base}/git/refs",
+                  token,
+                  method="POST",
+                  payload={"ref": f"refs/tags/{major_tag}", "sha": clean_sha},
+              )
+
+
           def _graphql(
               query: str,
               variables: dict[str, Any],
@@ -373,6 +415,14 @@ jobs:
                   release_obj.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}"
               )
               print(f"Published GitHub Release {tag}: {release_url}")
+
+              target_sha = subprocess.check_output(
+                  ["git", "rev-parse", "HEAD^{commit}"],
+                  text=True,
+              ).strip()
+              major_tag = f"v{tag[1:].split('.')[0]}"
+              sync_floating_major_tag(repo, tag, target_sha, token)
+              print(f"Synced floating major tag {major_tag} -> {target_sha}")
 
               comment_body = build_discussion_comment(
                   tag=tag,

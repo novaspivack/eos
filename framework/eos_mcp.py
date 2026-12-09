@@ -3563,12 +3563,20 @@ def _collect_repo_card_worktree_maps(
     epic_arg: str | None = None,
 ) -> tuple[dict[str, str], dict[str, str], dict[str, dict[str, Any]]]:
     primary = eos_worktree.resolve_primary_repo_root(repo_root)
-    private_epic_names, private_epic_rels, _ = _collect_private_epic_scope(repo_root)
-    target_epics = (
-        [_resolve_epic_and_card(repo_root, epic_arg)[0]]
-        if epic_arg
-        else _discover_repo_epics(repo_root)
-    )
+    private_epic_names, private_epic_rels, private_epic_dirs = _collect_private_epic_scope(repo_root)
+    if epic_arg:
+        target_epics = [_resolve_epic_and_card(repo_root, epic_arg)[0]]
+    else:
+        target_epics = _discover_repo_epics(repo_root)
+        seen_roots = {ep.root.resolve() for ep in target_epics}
+        for pdir in private_epic_dirs:
+            try:
+                res_p = pdir.resolve()
+                if res_p not in seen_roots and (res_p / "_eos" / "work").is_dir():
+                    target_epics.append(epic_mod.load_epic(res_p))
+                    seen_roots.add(res_p)
+            except Exception:  # noqa: BLE001
+                continue
     card_statuses_by_uid: dict[str, str] = {}
     bare_id_counts: dict[str, int] = {}
     bare_id_statuses: dict[str, str] = {}
@@ -3713,6 +3721,8 @@ def _tool_worktree_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[
     ep_name: str | None = None
     card_id_out: str | None = None
     card_branch: str | None = None
+    card_obj_id: str | None = None
+    card_obj_ep: str | None = None
     filter_priv = False
 
     if card_arg is not None:
@@ -3736,6 +3746,8 @@ def _tool_worktree_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[
         filter_priv = gate == "filter_private"
         ep_name = "[redacted]" if filter_priv else ep.name
         card_id_out = "[redacted]" if filter_priv else card.id
+        card_obj_id = card.id
+        card_obj_ep = ep.name
         card_branch = card.opt("branch")
         if wt_arg is None:
             wt_arg = card.opt("worktree")
@@ -3768,7 +3780,64 @@ def _tool_worktree_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[
         )
         chk["merge"] = merge_res
         chk["merge_verified"] = bool(merge_res.get("merged"))
+        chk["decision"] = eos_worktree.evaluate_worktree_release_gate(
+            worktree_configured=True,
+            worktree_exists=bool(chk.get("exists")),
+            is_dirty=bool(chk.get("is_dirty")),
+            merge_verified=bool(chk["merge_verified"]),
+            accept_worktree_override=bool(args.get("accept_worktree_override", False)),
+        )
     chk["worktree_configured"] = True
+    bound_meta: dict[str, Any] | None = None
+    if card_arg is None:
+        card_statuses, card_worktrees, meta_by_uid = _collect_repo_card_worktree_maps(server.repo_root)
+        wt_probe = {
+            "path": str(chk.get("worktree") or validated_wt),
+            "branch": chk.get("branch"),
+        }
+        bound_id = eos_worktree._match_bound_card_id(wt_probe, card_statuses, card_worktrees)
+        bound_meta = meta_by_uid.get(bound_id) if bound_id else None
+        if bound_meta is None and bound_id and "/" not in bound_id:
+            bound_meta = next((v for v in meta_by_uid.values() if v["card_id"] == bound_id), None)
+        if bound_meta is None and chk.get("branch"):
+            br_val = str(chk.get("branch") or "")
+            bound_meta = next(
+                (v for v in meta_by_uid.values() if v.get("branch") and v["branch"] == br_val),
+                None,
+            )
+        is_priv_wt = (
+            bool(bound_meta and bound_meta.get("is_private"))
+            or _is_private_path_or_epic_ref(str(chk.get("branch") or ""), private_epic_names, private_epic_rels)
+            or _is_private_path_or_epic_ref(str(chk.get("worktree") or ""), private_epic_names, private_epic_rels)
+            or any(
+                _is_private_path_or_epic_ref(p, private_epic_names, private_epic_rels)
+                for p in (chk.get("dirty_eos_files") or [])
+            )
+        )
+        gate = evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in=profile_allows_private,
+            is_multi_user=sec_ctx["multi_user"],
+            is_private_stream=is_priv_wt,
+            exclude_private_requested=False,
+        )
+        filter_priv = gate == "filter_private"
+        if bound_meta is not None:
+            if filter_priv:
+                chk["bound_card"] = {
+                    "uid": "[redacted]",
+                    "epic": "[redacted]",
+                    "card_id": "[redacted]",
+                    "status": bound_meta["status"],
+                    "is_private": True,
+                }
+            else:
+                chk["bound_card"] = {
+                    "uid": bound_meta["uid"],
+                    "epic": bound_meta["epic"],
+                    "card_id": bound_meta["card_id"],
+                    "status": bound_meta["status"],
+                    "is_private": bool(bound_meta["is_private"]),
+                }
     if ep_name is not None:
         chk["epic"] = ep_name
     if card_id_out is not None:
@@ -3776,8 +3845,30 @@ def _tool_worktree_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[
     if filter_priv:
         if chk.get("branch"):
             chk["branch"] = "[redacted]"
+        priv_extra_terms: tuple[str, ...] = ()
+        if bound_meta and bound_meta.get("is_private"):
+            priv_extra_terms = tuple(
+                str(x)
+                for x in (
+                    bound_meta.get("uid"),
+                    bound_meta.get("card_id"),
+                    bound_meta.get("epic"),
+                    bound_meta.get("branch"),
+                )
+                if x
+            )
+        elif card_arg is not None:
+            priv_extra_terms = tuple(
+                str(x) for x in (card_obj_ep, card_obj_id, card_branch) if x
+            )
         chk["dirty_eos_files"] = [
-            _scrub_private_refs(p, server.repo_root, private_epic_names, private_epic_rels)
+            _scrub_private_refs(
+                p,
+                server.repo_root,
+                private_epic_names,
+                private_epic_rels,
+                extra_terms=priv_extra_terms,
+            )
             for p in (chk.get("dirty_eos_files") or [])
         ]
     return chk
@@ -4168,16 +4259,67 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
     )
     sec_ctx = _security_context(server.repo_root)
     profile_allows_private = server.profile in ("cos", "full")
+    private_epic_names, private_epic_rels, _ = _collect_private_epic_scope(server.repo_root)
+    priv_wt_paths = {
+        card_worktrees[uid]
+        for uid, info in meta_by_uid.items()
+        if info.get("is_private") and uid in card_worktrees
+    }
+    priv_branches = {
+        str(info["branch"])
+        for info in meta_by_uid.values()
+        if info.get("is_private") and info.get("branch")
+    }
+    priv_uids = {uid for uid, info in meta_by_uid.items() if info.get("is_private")}
+    priv_card_ids = {str(info["card_id"]) for info in meta_by_uid.values() if info.get("is_private")}
+    wt_branch_by_path = {
+        str(w.get("path") or ""): str(w.get("branch") or "")
+        for w in eos_worktree.discover_worktrees(server.repo_root, target_branch=clean_target)
+        if isinstance(w, dict)
+    }
 
     def _scrub_gc_entries(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for item in items:
             row = dict(item)
+            orig_path = str(row.get("path") or "")
+            norm_path = str(eos_worktree._realpath_path(Path(orig_path))) if orig_path else ""
+            orig_branch = str(
+                row.get("branch")
+                or wt_branch_by_path.get(orig_path)
+                or wt_branch_by_path.get(norm_path)
+                or ""
+            )
+            orig_reason = str(row.get("reason") or "")
             bc = row.get("bound_card")
+            if not bc and orig_reason.startswith("active_card:"):
+                rest = orig_reason[len("active_card:"):]
+                bc = rest.rsplit(":", 1)[0] if ":" in rest else rest
             bmeta = meta_by_uid.get(str(bc)) if bc else None
             if bmeta is None and bc and "/" not in str(bc):
                 bmeta = next((v for v in meta_by_uid.values() if v["card_id"] == bc), None)
-            is_priv = bool(bmeta and bmeta.get("is_private"))
+            if bmeta is None and (orig_path in priv_wt_paths or norm_path in priv_wt_paths):
+                matched_uid = next(
+                    (uid for uid, wp in card_worktrees.items() if wp in (orig_path, norm_path)),
+                    None,
+                )
+                if matched_uid:
+                    bmeta = meta_by_uid.get(matched_uid)
+            if bmeta is None and orig_branch and orig_branch in priv_branches:
+                bmeta = next(
+                    (v for v in meta_by_uid.values() if v.get("is_private") and v.get("branch") == orig_branch),
+                    None,
+                )
+            is_priv = (
+                bool(bmeta and bmeta.get("is_private"))
+                or orig_path in priv_wt_paths
+                or norm_path in priv_wt_paths
+                or (bool(orig_branch) and orig_branch in priv_branches)
+                or (bool(bc) and (str(bc) in priv_uids or str(bc) in priv_card_ids))
+                or _is_private_path_or_epic_ref(orig_path, private_epic_names, private_epic_rels)
+                or _is_private_path_or_epic_ref(orig_branch, private_epic_names, private_epic_rels)
+                or _is_private_path_or_epic_ref(orig_reason, private_epic_names, private_epic_rels)
+            )
             gate = evaluate_mcp_resource_gate(
                 profile_allows_private_opt_in=profile_allows_private,
                 is_multi_user=sec_ctx["multi_user"],
@@ -4185,9 +4327,41 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
                 exclude_private_requested=False,
             )
             if gate == "filter_private" and is_priv:
-                row["bound_card"] = "[redacted]"
+                if "path" in row and row["path"]:
+                    row["path"] = "[redacted]"
+                if "bound_card" in row and row["bound_card"]:
+                    row["bound_card"] = "[redacted]"
                 if row.get("branch"):
                     row["branch"] = "[redacted]"
+                if orig_reason:
+                    if orig_reason.startswith("active_card:"):
+                        rest = orig_reason[len("active_card:"):]
+                        status_part = rest.rsplit(":", 1)[1] if ":" in rest else ""
+                        row["reason"] = (
+                            f"active_card:[redacted]:{status_part}"
+                            if status_part
+                            else "active_card:[redacted]"
+                        )
+                    else:
+                        extra_terms = [
+                            str(x)
+                            for x in (
+                                orig_path,
+                                norm_path,
+                                orig_branch,
+                                str(bc or ""),
+                                (bmeta or {}).get("epic"),
+                                (bmeta or {}).get("card_id"),
+                            )
+                            if x
+                        ]
+                        row["reason"] = _scrub_private_refs(
+                            orig_reason,
+                            server.repo_root,
+                            private_epic_names,
+                            private_epic_rels,
+                            extra_terms=extra_terms,
+                        )
             out.append(row)
         return out
 
@@ -4195,7 +4369,7 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
         "dry_run": bool(gc_res.get("dry_run", True)),
         "eligible": _scrub_gc_entries(list(gc_res.get("eligible") or [])),
         "removed": _scrub_gc_entries(list(gc_res.get("removed") or [])),
-        "skipped": list(gc_res.get("skipped") or []),
+        "skipped": _scrub_gc_entries(list(gc_res.get("skipped") or [])),
     }
 
 

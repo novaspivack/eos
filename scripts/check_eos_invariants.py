@@ -2139,6 +2139,123 @@ def check_v150_worktree_rewind_top_finops_ratchets(
                             )
 
 
+_SELF_ACTION_USES_RE = re.compile(r"^novaspivack/eos(?:/[^\s@]+)?@([^\s#]+)$")
+_MAJOR_FLOATING_REF_RE = re.compile(r"^v([0-9]+)$")
+_PINNED_SHA_REF_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_SEMVER_TAG_REF_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
+
+
+def _iter_self_action_scan_files(repo_root: pathlib.Path) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    gh_wf = repo_root / ".github" / "workflows"
+    if gh_wf.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(gh_wf.glob(ext)))
+    ex_ci = repo_root / "examples" / "ci"
+    if ex_ci.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(ex_ci.glob(ext)))
+    actions_dir = repo_root / "actions"
+    if actions_dir.is_dir():
+        for action_sub in sorted(actions_dir.iterdir()):
+            if not action_sub.is_dir():
+                continue
+            for name in ("action.yml", "action.yaml"):
+                cand = action_sub / name
+                if cand.is_file():
+                    files.append(cand)
+    return files
+
+
+def check_self_referenced_action_tags(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Verify every self-referenced `novaspivack/eos...@<ref>` tag is maintained by release.yml."""
+    import yaml
+
+    release_yml = repo_root / ".github" / "workflows" / "release.yml"
+    release_maintains_major = False
+    if release_yml.is_file():
+        release_text = release_yml.read_text(encoding="utf-8", errors="replace")
+        has_sync = "sync_floating_major_tag" in release_text and (
+            "git/refs/tags/" in release_text or "refs/tags/" in release_text
+        )
+        has_raw_api = "git/refs/tags/" in release_text and (
+            "PATCH" in release_text or "force" in release_text
+        )
+        release_maintains_major = has_sync or has_raw_api
+
+    current_major: int | None = None
+    ver_file = repo_root / "framework" / "eos_version.py"
+    if ver_file.is_file():
+        ver_m = re.search(
+            r'EOS_VERSION\s*=\s*["\']([0-9]+)\.[0-9]+\.[0-9]+["\']',
+            ver_file.read_text(encoding="utf-8", errors="replace"),
+        )
+        if ver_m:
+            current_major = int(ver_m.group(1))
+
+    for wf_path in _iter_self_action_scan_files(repo_root):
+        rel = _rel(wf_path, repo_root) if wf_path.is_relative_to(repo_root) else str(wf_path)
+        raw_text = wf_path.read_text(encoding="utf-8", errors="replace")
+        try:
+            doc = yaml.safe_load(raw_text)
+        except Exception as exc:
+            errors.append(f"Self-referenced action tag YAML parse error in {rel}: {exc}")
+            continue
+        if not isinstance(doc, dict):
+            continue
+
+        uses_entries: list[tuple[str, str]] = []
+        jobs = doc.get("jobs")
+        if isinstance(jobs, dict):
+            for job_id, job_obj in jobs.items():
+                if not isinstance(job_obj, dict):
+                    continue
+                job_uses = job_obj.get("uses")
+                if isinstance(job_uses, str) and job_uses.strip():
+                    uses_entries.append((f"jobs.{job_id}.uses", job_uses.strip()))
+                steps = job_obj.get("steps")
+                if isinstance(steps, list):
+                    for idx, st in enumerate(steps):
+                        if isinstance(st, dict) and isinstance(st.get("uses"), str) and st["uses"].strip():
+                            uses_entries.append((f"jobs.{job_id}.steps[{idx}].uses", st["uses"].strip()))
+        runs = doc.get("runs")
+        if isinstance(runs, dict) and isinstance(runs.get("steps"), list):
+            for idx, st in enumerate(runs["steps"]):
+                if isinstance(st, dict) and isinstance(st.get("uses"), str) and st["uses"].strip():
+                    uses_entries.append((f"runs.steps[{idx}].uses", st["uses"].strip()))
+
+        for loc, uses_val in uses_entries:
+            m = _SELF_ACTION_USES_RE.match(uses_val)
+            if not m:
+                continue
+            ref = m.group(1).strip()
+            if _PINNED_SHA_REF_RE.fullmatch(ref) or _SEMVER_TAG_REF_RE.fullmatch(ref):
+                continue
+            maj_m = _MAJOR_FLOATING_REF_RE.fullmatch(ref)
+            if maj_m:
+                if not release_maintains_major:
+                    errors.append(
+                        f"Self-referenced floating action tag violation: {rel} ({loc}) uses {uses_val!r}, "
+                        "but .github/workflows/release.yml lacks floating major tag maintenance"
+                    )
+                    continue
+                maj_num = int(maj_m.group(1))
+                if current_major is not None and (maj_num == 0 or maj_num > current_major):
+                    errors.append(
+                        f"Self-referenced floating action tag violation: {rel} ({loc}) uses {uses_val!r}, "
+                        f"which exceeds active major version v{current_major}"
+                    )
+                continue
+            errors.append(
+                f"Unmaintained self-referenced floating action tag violation: {rel} ({loc}) uses {uses_val!r} "
+                "(must use maintained @vN, strict @vX.Y.Z, or 40-char SHA)"
+            )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -2157,6 +2274,7 @@ def main() -> int:
     check_v140_diff_leakage_ratchets(errors, ast_cache=ast_cache)
     check_cloud_anti_spoof_ratchet(errors, ast_cache=ast_cache)
     check_shipped_workflow_security_ratchet(errors)
+    check_self_referenced_action_tags(errors)
     check_replay_asset_security_ratchet(errors, ast_cache=ast_cache)
     check_mcp_resource_privacy_ratchet(errors, ast_cache=ast_cache)
     check_v140_core_proof_trust_ratchets(errors, ast_cache=ast_cache)

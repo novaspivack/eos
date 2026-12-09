@@ -729,3 +729,36 @@ def test_share_card_privacy_sanitization(tmp_path: Path) -> None:
     assert ".eos-local" not in share_md
     assert "n=1 verified cards" in share_md
     assert "Pricing:" in share_md
+
+    # Regression (Finding #2): Markdown table pipe delimiters must be preserved in format_share_card(),
+    # while pipes inside cell values are escaped to "/".
+    table_lines = [ln for ln in share_md.splitlines() if ln.startswith("|")]
+    assert len(table_lines) >= 3
+    assert table_lines[0].startswith("| Tool / Model | Verified Cards |")
+    assert table_lines[1].startswith("| :--- | :---: |")
+    assert any(ln.startswith("| codex / gpt-5-codex | 1 |") for ln in table_lines[2:])
+
+    lb_pipe = {
+        "repo_name": "pipe|repo",
+        "summary": {"total_verified_cards": 1, "unattributed_cost_usd": 0.0, "estimated_cost_usd": 0.0},
+        "pricing_status": {"cost_source": "explicit", "is_stale": False},
+        "rows": [
+            {
+                "tool": "my|tool",
+                "model": "my|model",
+                "verified_cards": 1,
+                "cost_per_verified_card_usd": 0.1,
+                "verified_cost_usd": 0.1,
+                "rework_cost_usd": 0.0,
+                "first_pass_verify_rate": 1.0,
+                "retry_loop_rate": 0.0,
+                "median_cycle_seconds": 5.0,
+                "cost_source_summary": {"primary": "explicit"},
+            }
+        ],
+    }
+    pipe_md = eos_finops.format_share_card(lb_pipe, anonymize=False, include_repo_name=True)
+    assert "**Repository:** pipe/repo" in pipe_md
+    pipe_rows = [ln for ln in pipe_md.splitlines() if ln.startswith("|")]
+    assert len(pipe_rows) == 3
+    assert pipe_rows[2].startswith("| my/tool / my/model | 1 |")

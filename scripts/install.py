@@ -84,6 +84,11 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_clients.py",
     "eos_init.py",
     "eos_replay.py",
+    "eos_worktree.py",
+    "eos_rewind.py",
+    "eos_finops.py",
+    "eos_finops_parsers.py",
+    "eos_top.py",
     "site_assets/replay.html",
 )
 

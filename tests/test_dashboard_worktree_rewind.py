@@ -732,3 +732,74 @@ main().catch((err) => { console.error(err); process.exit(1); });
     proc = subprocess.run([node_bin, "-"], input=node_script, cwd=str(ROOT), capture_output=True, text=True)
     assert proc.returncode == 0, f"Node failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "NODE_WORKTREE_REWIND_14_LOCALES_OK" in proc.stdout
+
+
+def test_attempts_api_surfaces_real_rewind_negative_memory_and_gc_skipped_redaction(
+    tmp_path: Path,
+) -> None:
+    env = _setup_worktree_repo(tmp_path)
+    repo = env["repo"]
+    ep_dir = env["ep_dir"]
+    ep_obj = epic_mod.load_epic(ep_dir)
+
+    # 1. Real epic.rewind_card() -> GET /api/card/attempts must surface non-empty negative_memory
+    rw_res = epic_mod.rewind_card(
+        ep_obj,
+        "S1-01",
+        reason="Dead end refactor attempt",
+        failure_category="retry_loop",
+        expected_claim_epoch=1,
+        actor="worker-1",
+        allow_primary_reset=False,
+    )
+    assert rw_res["archived"] is True
+
+    # 2. Private card S1-88 matched ONLY by branch name (clean active worktree -> GC skipped)
+    (ep_dir / "_eos" / "work" / "S1-88.md").write_text(
+        "---\n"
+        "id: S1-88\n"
+        "title: \"Secret branch-bound task\"\n"
+        "stage: S1\n"
+        "status: in_progress\n"
+        "visibility: private\n"
+        "agent: priv-worker\n"
+        "created: \"2026-12-08\"\n"
+        "updated: \"2026-12-08\"\n"
+        "---\n\n## History\n\n- 2026-12-08 — claimed\n",
+        encoding="utf-8",
+    )
+    wt_priv_branch = tmp_path / "wt_dash_repo-wt-s1-88"
+    _git(repo, "worktree", "add", "-b", "eos/EPIC_001_TST/S1-88", str(wt_priv_branch), "HEAD")
+
+    srv = eos_site.create_live_server(
+        repo,
+        port=0,
+        exclude_private=True,
+        writable=True,
+        epic_mod=epic_mod,
+    )
+    try:
+        att_st, att_data = _dispatch(srv, "GET", "/api/card/attempts?epic=EPIC_001_TST&card=S1-01")
+        assert att_st == 200
+        assert len(att_data["attempts"]) == 1
+        neg_mem = att_data["attempts"][0]["negative_memory"]
+        assert neg_mem != ""
+        assert "Dead end refactor attempt" in neg_mem
+
+        gc_st, gc_data = _dispatch(
+            srv,
+            "POST",
+            "/api/worktrees/gc",
+            body_json={"confirm": False},
+            headers={"X-EOS-CSRF": srv.eos_csrf_token},
+        )
+        assert gc_st == 200
+        gc_json = json.dumps(gc_data)
+        assert "S1-88" not in gc_json
+        assert str(wt_priv_branch.resolve()) not in gc_json
+        assert any(
+            s.get("path") == "[private-worktree]" and s.get("reason") == "active_card"
+            for s in gc_data["skipped"]
+        )
+    finally:
+        srv.server_close()

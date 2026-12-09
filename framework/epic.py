@@ -120,7 +120,7 @@ REQUIRED_KEYS = (
 )
 OPTIONAL_KEYS = (
     "kind", "severity", "visibility",
-    "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model",
+    "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "owner_pid",
@@ -135,7 +135,7 @@ KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONA
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
     "kind", "severity", "visibility",
-    "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model",
+    "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
@@ -148,7 +148,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason",
-    "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model",
+    "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
@@ -818,6 +818,22 @@ def run_card_verification(
         stderr_txt = "...[truncated head]...\n" + stderr_txt[-_VERIFY_MAX_STREAM_CHARS:]
 
     import eos_orchestrator as _eos_orch
+    import eos_proof as _eos_proof
+
+    ci_owned = False
+    try:
+        ci_owned = bool(
+            _eos_proof.load_pr_proof_config(_effective_repo_config(exec_root), repo_root=exec_root).get(
+                "case_insensitive", False
+            )
+        )
+    except Exception:
+        ci_owned = False
+    owned_files_sha = _eos_proof.compute_owned_files_sha256(
+        exec_root,
+        pre_card.lst("owns_paths"),
+        case_insensitive=ci_owned,
+    ) or "sha256:empty"
 
     writer_model_raw = str(
         model_family
@@ -839,6 +855,7 @@ def run_card_verification(
         f"Epic: {target_epic.name}",
         f"Agent: {(agent or pre_card.opt('agent') or 'local').strip()}",
         f"Git HEAD: {git_head}",
+        f"Owned Files SHA-256: {owned_files_sha}",
     ]
     if writer_model_raw:
         header_lines.append(f"Writer Model: {writer_model_raw}")
@@ -954,6 +971,7 @@ def run_card_verification(
         "timed_out": timed_out,
         "duration_s": duration_s,
         "git_head": git_head,
+        "owned_files_sha256": owned_files_sha,
         "writer_model": writer_model_raw or None,
         "writer_model_family": writer_fam or None,
         "receipt_path": rel_receipt,
@@ -3862,7 +3880,7 @@ def card_worktree_problems(epic: Epic, stored: str) -> list[str]:
     primary = (epic.repo_root or epic.root).resolve()
     if eos_worktree.resolve_git_common_dir(primary) is None:
         return []
-    cfg = eos_config.load_worktree_config(primary)
+    cfg = eos_config.load_worktree_config(_effective_repo_config(primary))
     res = eos_worktree.check_worktree(
         primary,
         resolved,
@@ -3946,6 +3964,7 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          clear_claimed_session: bool = False,
                          priority: int | None = None,
                          completed_by: str | None = None,
+                         skeptic_by: str | None = None,
                          writer_model: str | None = None,
                          writer_model_family: str | None = None,
                          writer_tool: str | None = None,
@@ -4107,6 +4126,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         eff_completed_by = (completed_by or agent or card.opt("agent") or "").strip() or None
         if eff_completed_by and (old != "done" or not card.opt("completed_by")):
             updates["completed_by"] = eff_completed_by
+        if skeptic_by and str(skeptic_by).strip():
+            updates["skeptic_by"] = str(skeptic_by).strip()
         if auditor_model and str(auditor_model).strip():
             raw_am = str(auditor_model).strip()
             updates["auditor_model"] = raw_am
@@ -4120,6 +4141,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["evidence_hashes"] = None
         if card.meta.get("completed_by") is not None:
             updates["completed_by"] = None
+        if card.meta.get("skeptic_by") is not None:
+            updates["skeptic_by"] = None
         if card.meta.get("auditor_model") is not None:
             updates["auditor_model"] = None
         if card.meta.get("reviewer_model") is not None:
@@ -4381,6 +4404,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
     raw_af = str(auditor_model_family or "").strip() or None
     norm_af = _normalize_model_field_value(auditor_model_family)
     clean_at = str(auditor_tool or "").strip() or None
+    clean_sb = str(skeptic_by or "").strip() or None
     with epic_lock(target_epic):
         updated_path = _set_status_unlocked(
             target_epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
@@ -4388,8 +4412,10 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
             reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
             session_id=session_id, chat_title=chat_title,
-            auditor_model=raw_af,
-            auditor_model_family=norm_af, auditor_tool=clean_at,
+            skeptic_by=clean_sb if status == "done" else None,
+            auditor_model=raw_af if status == "done" else None,
+            auditor_model_family=norm_af if status == "done" else None,
+            auditor_tool=clean_at if status == "done" else None,
             rehash_evidence=rehash_evidence,
         )
     if status == "done":
@@ -6080,6 +6106,7 @@ def release_card(
         raw_af = str(auditor_model_family or "").strip() or None
         norm_af = _normalize_model_field_value(auditor_model_family)
         clean_at = str(auditor_tool or "").strip() or None
+        clean_sb = str(skeptic_by or "").strip() or None
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
@@ -6089,6 +6116,7 @@ def release_card(
             clear_worktree=clear_worktree,
             accept_worktree=accept_worktree,
             completed_by=rel_agent if status == "done" else None,
+            skeptic_by=clean_sb if status == "done" else None,
             auditor_model=raw_af if status == "done" else None,
             auditor_model_family=norm_af if status == "done" else None,
             auditor_tool=clean_at if status == "done" else None,
@@ -7267,6 +7295,7 @@ def rewind_card(
         card_wt = card.opt("worktree")
         eff_wt = card_wt or str(board_root)
         card_meta_copy = dict(card.meta)
+        pre_rewind_card_text = path.read_text(encoding="utf-8")
         pre_ref_sha = None
         if eos_worktree.resolve_git_common_dir(board_root) is not None:
             pre_ref_sha = _eos_rewind.resolve_pre_claim_ref(
@@ -7326,6 +7355,24 @@ def rewind_card(
     injected = False
     with epic_lock(target_epic):
         cur_path = target_epic.work / f"{card_id}.md"
+        reset_wt_str = str(((rewind_res.get("reset_result") or {}).get("worktree")) or "").strip()
+        primary_was_reset = bool(
+            allow_primary_reset
+            and rewind_res.get("reset")
+            and reset_wt_str
+            and Path(reset_wt_str).resolve() == board_root.resolve()
+        )
+        if primary_was_reset:
+            if not cur_path.is_file():
+                atomic_write_text(cur_path, pre_rewind_card_text, encoding="utf-8")
+            else:
+                probe_card = parse_card(cur_path)
+                if (
+                    not probe_card.error
+                    and card_claim_epoch(probe_card) <= old_epoch
+                    and cur_path.read_text(encoding="utf-8") != pre_rewind_card_text
+                ):
+                    atomic_write_text(cur_path, pre_rewind_card_text, encoding="utf-8")
         cur_card = parse_card(cur_path)
         if cur_card.error:
             raise EosError(f"{card_id}.md: {cur_card.error}")
@@ -10043,32 +10090,31 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
         rc, lines = _run_checkpoint_unlocked(target_epic, now)
 
     # Fast cross-epic stale-evidence & claim binding scan runs strictly OUTSIDE epic_lock.
-    if not eos_config.worktree_enabled():
-        try:
-            repo_root = find_repo_root(target_epic.root)
-            if repo_root is not None:
-                import streams as _streams_mod
+    try:
+        repo_root = find_repo_root(target_epic.root)
+        if repo_root is not None:
+            import streams as _streams_mod
 
-                repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
-                resolved_cfg = repo_cfg if repo_cfg.is_file() else None
-                cross_stale = _streams_mod.scan_repo_stale_evidence(
-                    repo_root,
-                    config_path=resolved_cfg,
-                    exclude_private=False,
-                    epic_mod=sys.modules[__name__],
+            repo_cfg = repo_root / "eos" / "eos_repo_config.yaml"
+            resolved_cfg = repo_cfg if repo_cfg.is_file() else None
+            cross_stale = _streams_mod.scan_repo_stale_evidence(
+                repo_root,
+                config_path=resolved_cfg,
+                exclude_private=False,
+                epic_mod=sys.modules[__name__],
+            )
+            if not cross_stale:
+                lines.append("cross-epic stale evidence: none")
+            else:
+                lines.append(
+                    f"WARN: cross-epic stale evidence: {len(cross_stale)} item(s) "
+                    "— run `eos/epic.py stale` to inspect & resolve"
                 )
-                if not cross_stale:
-                    lines.append("cross-epic stale evidence: none")
-                else:
-                    lines.append(
-                        f"WARN: cross-epic stale evidence: {len(cross_stale)} item(s) "
-                        "— run `eos/epic.py stale` to inspect & resolve"
-                    )
-                    for item in cross_stale[:10]:
-                        reasons_str = "; ".join(item.get("reasons") or [])
-                        lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
-        except Exception:
-            pass
+                for item in cross_stale[:10]:
+                    reasons_str = "; ".join(item.get("reasons") or [])
+                    lines.append(f"  {item.get('uid', '?')}: {reasons_str}")
+    except Exception:
+        pass
     banners = _format_active_banners(target_epic)
     dir_banners = _format_unread_directive_banner_lines(target_epic)
     if banners or dir_banners:
@@ -13520,8 +13566,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"usage ingest ({', '.join(tools_sel)}): "
                         f"scanned={ing_res.get('files_scanned', 0)} "
-                        f"events_found={ing_res.get('events_parsed', 0)} "
-                        f"ingested={ing_res.get('events_ingested', 0)} "
+                        f"ingested={ing_res.get('ingested_events', 0)} "
+                        f"skipped_duplicates={ing_res.get('skipped_duplicates', 0)} "
                         f"dry_run={bool(ing_res.get('dry_run'))}"
                     )
                 return 0
@@ -13560,10 +13606,15 @@ def main(argv: list[str] | None = None) -> int:
                     rows = lb.get("rows") or []
                     print(f"EOS FinOps Leaderboard ({len(rows)} group(s))")
                     for row in rows:
+                        fp_rate = row.get("first_pass_verify_rate")
+                        fp_str = f"{float(fp_rate):.1%}" if isinstance(fp_rate, (int, float)) else "n/a"
                         print(
                             f"  {row.get('model_family', '?')}/{row.get('tool', '?')} "
-                            f"runs={row.get('attempts', 0)} cost=${row.get('total_cost_usd', 0.0):.4f} "
-                            f"tokens={row.get('total_tokens', 0)} pass_rate={row.get('pass_rate', 0.0):.1%}"
+                            f"verified_cards={row.get('verified_cards', 0)} "
+                            f"verified_cost=${float(row.get('verified_cost_usd') or 0.0):.4f} "
+                            f"rework_cost=${float(row.get('rework_cost_usd') or 0.0):.4f} "
+                            f"unattributed_cost=${float(row.get('unattributed_cost_usd') or 0.0):.4f} "
+                            f"tokens={row.get('total_tokens', 0)} first_pass={fp_str}"
                         )
                 return 0
             return 2

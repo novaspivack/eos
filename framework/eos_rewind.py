@@ -1306,7 +1306,26 @@ def reset_worktree_to_pre_claim(
             "error": f"Worktree directory does not exist: {resolved_wt}",
         }
 
-    if resolved_wt == resolved_primary and not bool(allow_primary_reset):
+    top_proc = _git_run(resolved_wt, ["rev-parse", "--show-toplevel"])
+    if top_proc is None or top_proc.returncode != 0 or not top_proc.stdout.strip():
+        return {
+            "ok": False,
+            "reset": False,
+            "decision": "deny_outside_worktree_boundary",
+            "error": f"Cannot resolve git toplevel for worktree: {resolved_wt}",
+        }
+    wt_toplevel = _realpath_path(top_proc.stdout.strip())
+    if not wt_toplevel.is_dir() or not eos_diff.is_path_inside_worktree_boundary(resolved_primary, wt_toplevel):
+        return {
+            "ok": False,
+            "reset": False,
+            "decision": "deny_outside_worktree_boundary",
+            "error": f"worktree toplevel is outside worktree boundary: {wt_toplevel}",
+        }
+
+    if not bool(allow_primary_reset) and (
+        wt_toplevel == resolved_primary or resolved_wt.is_relative_to(resolved_primary)
+    ):
         return {
             "ok": False,
             "reset": False,
@@ -1322,7 +1341,7 @@ def reset_worktree_to_pre_claim(
             "decision": "deny_missing_checkpoint_ref",
             "error": f"Invalid pre_claim_ref: {pre_claim_ref!r}",
         }
-    rev_proc = _git_run(resolved_wt, ["rev-parse", "--verify", "--quiet", f"{clean_ref}^{{commit}}"])
+    rev_proc = _git_run(wt_toplevel, ["rev-parse", "--verify", "--quiet", f"{clean_ref}^{{commit}}"])
     if rev_proc is None or rev_proc.returncode != 0 or not rev_proc.stdout.strip():
         return {
             "ok": False,
@@ -1348,7 +1367,7 @@ def reset_worktree_to_pre_claim(
             "decision": "block_unarchived_dirty_work",
             "error": "Refusing reset: archive files missing for dirty worktree",
         }
-    if gate_decision == "allow_rewind_clean" and _has_dirty_work(resolved_wt) and not archive_ok:
+    if gate_decision == "allow_rewind_clean" and _has_dirty_work(wt_toplevel) and not archive_ok:
         return {
             "ok": False,
             "reset": False,
@@ -1356,7 +1375,7 @@ def reset_worktree_to_pre_claim(
             "error": "Refusing reset: worktree became dirty without an archive",
         }
 
-    reset_proc = _git_run(resolved_wt, ["reset", "--hard", resolved_sha])
+    reset_proc = _git_run(wt_toplevel, ["reset", "--hard", resolved_sha])
     if reset_proc is None or reset_proc.returncode != 0:
         err = reset_proc.stderr.strip() if reset_proc is not None else "git reset --hard failed"
         return {
@@ -1367,7 +1386,7 @@ def reset_worktree_to_pre_claim(
         }
 
     manifest_found, pre_existing = _load_pre_claim_untracked_manifest(resolved_primary, safe_epic, safe_card, ep)
-    status_ok, current_untracked = _list_untracked_files(resolved_wt)
+    status_ok, current_untracked = _list_untracked_files(wt_toplevel)
 
     removed_untracked: list[str] = []
     preserved_untracked: list[str] = []
@@ -1396,14 +1415,14 @@ def reset_worktree_to_pre_claim(
                 preserved_untracked.append(rel_path)
                 continue
 
-            cand = resolved_wt / rel_path
-            if _has_symlink_component(cand, stop_at=resolved_wt):
+            cand = wt_toplevel / rel_path
+            if _has_symlink_component(cand, stop_at=wt_toplevel):
                 skipped_untracked.append(rel_path)
                 preserved_untracked.append(rel_path)
                 continue
 
             resolved_cand = _realpath_path(cand)
-            if resolved_cand == resolved_wt or not resolved_cand.is_relative_to(resolved_wt):
+            if resolved_cand == wt_toplevel or not resolved_cand.is_relative_to(wt_toplevel):
                 skipped_untracked.append(rel_path)
                 preserved_untracked.append(rel_path)
                 continue
@@ -1412,7 +1431,7 @@ def reset_worktree_to_pre_claim(
                 try:
                     cand.unlink()
                     removed_untracked.append(rel_path)
-                    _prune_empty_parents(cand.parent, stop_at=resolved_wt)
+                    _prune_empty_parents(cand.parent, stop_at=wt_toplevel)
                 except OSError:
                     preserved_untracked.append(rel_path)
             else:
@@ -1422,7 +1441,7 @@ def reset_worktree_to_pre_claim(
         "ok": True,
         "reset": True,
         "decision": gate_decision,
-        "worktree": str(resolved_wt),
+        "worktree": str(wt_toplevel),
         "pre_claim_ref": clean_ref,
         "reset_sha": resolved_sha,
         "manifest_found": manifest_found,

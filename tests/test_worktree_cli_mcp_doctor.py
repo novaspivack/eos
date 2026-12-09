@@ -617,3 +617,170 @@ def test_top_and_finops_usage_cli_subcommands(tmp_path: Path) -> None:
     r_top_sl = _run_cli(repo, "top", "--repo", str(repo), "--status-line")
     assert r_top_sl.returncode == 0, r_top_sl.stderr
     assert r_top_sl.stdout.strip()
+
+    # Regression (Finding #4): non-JSON `usage ingest` & `usage leaderboard` output must read real keys
+    r_ing_txt = _run_cli(
+        repo,
+        "usage",
+        "ingest",
+        "--repo",
+        str(repo),
+        "--tool",
+        "all",
+        "--dry-run",
+        env_override=ingest_env,
+    )
+    assert r_ing_txt.returncode == 0, r_ing_txt.stderr
+    assert "scanned=" in r_ing_txt.stdout
+    assert "ingested=" in r_ing_txt.stdout
+    assert "skipped_duplicates=" in r_ing_txt.stdout
+
+    # Add an unattributed event (first_pass_verify_rate is None -> formatted as n/a)
+    _run_cli(
+        repo,
+        "usage",
+        "record",
+        "--repo",
+        str(repo),
+        "--tool",
+        "codex",
+        "--model",
+        "gpt-5-codex",
+        "--input-tokens",
+        "500",
+        "--output-tokens",
+        "100",
+    )
+    r_lb_txt = _run_cli(repo, "usage", "leaderboard", "--repo", str(repo))
+    assert r_lb_txt.returncode == 0, r_lb_txt.stderr
+    assert "EOS FinOps Leaderboard" in r_lb_txt.stdout
+    assert "verified_cards=" in r_lb_txt.stdout
+    assert "verified_cost=$" in r_lb_txt.stdout
+    assert "rework_cost=$" in r_lb_txt.stdout
+    assert "unattributed_cost=$" in r_lb_txt.stdout
+    assert "first_pass=n/a" in r_lb_txt.stdout
+
+
+def test_card_worktree_problems_honors_non_main_default_target(tmp_path: Path) -> None:
+    repo, ep_dir = _setup_repo(
+        tmp_path,
+        "develop_target_repo",
+        extra_config="worktree:\n  enabled: true\n  default_target: develop\n",
+    )
+    _git(repo, "checkout", "-b", "develop")
+    (repo / "README.md").write_text("# Develop base\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-qm", "develop base")
+
+    r_cl = _run_cli(repo, "claim", "S1-01", "--agent", "dev-1", "--worktree", "--epic", str(ep_dir))
+    assert r_cl.returncode == 0, r_cl.stderr
+    ep = epic_mod.load_epic(ep_dir)
+    card = epic_mod.parse_card(ep.work / "S1-01.md")
+    wt_path = Path(card.opt("worktree")).resolve()
+    branch = card.opt("branch")
+    assert branch
+
+    (wt_path / "src" / "app.py").write_text("def hello():\n    return 'on-develop'\n", encoding="utf-8")
+    _git(wt_path, "add", "src/app.py")
+    _git(wt_path, "commit", "-qm", "feature for develop")
+
+    # Before merging into develop, card_worktree_problems blocks
+    problems_before = epic_mod.card_worktree_problems(ep, str(wt_path))
+    assert problems_before
+
+    # Merge into develop (NOT main); card_worktree_problems must honor worktree.default_target: develop
+    _git(repo, "merge", "--no-ff", branch, "-m", "merge into develop")
+    problems_after = epic_mod.card_worktree_problems(ep, str(wt_path))
+    assert problems_after == []
+
+    r_rel = _run_cli(repo, "release", "S1-01", "--agent", "dev-1", "--status", "done", "--epic", str(ep_dir))
+    assert r_rel.returncode == 0, r_rel.stderr
+    assert epic_mod.parse_card(ep.work / "S1-01.md").status == "done"
+
+    _git(repo, "worktree", "remove", "--force", str(wt_path))
+
+
+def test_release_and_status_persist_skeptic_by_when_auto_on_done_disabled(tmp_path: Path) -> None:
+    repo, ep_dir = _setup_repo(
+        tmp_path,
+        "persist_skeptic_repo",
+        extra_config="skeptic:\n  auto_on_done: false\n  require_different_agent: true\n  require_different_model_family: false\n",
+    )
+    ep = epic_mod.load_epic(ep_dir)
+
+    # 1. release --status done --skeptic-by --auditor-model-family persists frontmatter even with auto_on_done: false
+    assert _run_cli(repo, "claim", "S1-01", "--agent", "claude-writer", "--epic", str(ep_dir)).returncode == 0
+    r_rel = _run_cli(
+        repo,
+        "release",
+        "S1-01",
+        "--agent",
+        "claude-writer",
+        "--status",
+        "done",
+        "--skeptic-by",
+        "gemini-auditor",
+        "--auditor-model-family",
+        "google_gemini",
+        "--epic",
+        str(ep_dir),
+    )
+    assert r_rel.returncode == 0, r_rel.stderr
+    c1 = epic_mod.parse_card(ep.work / "S1-01.md")
+    assert c1.opt("skeptic_by") == "gemini-auditor"
+    assert c1.opt("auditor_model_family") == "google_gemini"
+
+    # 2. status done --skeptic-by --auditor-model-family also persists onto frontmatter
+    r_st = _run_cli(
+        repo,
+        "status",
+        "S1-02",
+        "done",
+        "--note",
+        "Done with auditor",
+        "--agent",
+        "codex-writer",
+        "--skeptic-by",
+        "claude-auditor",
+        "--auditor-model-family",
+        "anthropic_claude",
+        "--epic",
+        str(ep_dir),
+    )
+    assert r_st.returncode == 0, r_st.stderr
+    c2 = epic_mod.parse_card(ep.work / "S1-02.md")
+    assert c2.opt("skeptic_by") == "claude-auditor"
+    assert c2.opt("auditor_model_family") == "anthropic_claude"
+
+    # Strict schema validation must accept skeptic_by frontmatter cleanly
+    assert _run_cli(repo, "render", "--epic", str(ep_dir)).returncode == 0
+    assert _run_cli(repo, "state", "--epic", str(ep_dir)).returncode == 0
+    r_val = _run_cli(repo, "validate", "--strict", "--epic", str(ep_dir))
+    assert r_val.returncode == 0, r_val.stdout + r_val.stderr
+
+
+def test_rewind_primary_reset_preserves_uncommitted_claim_epoch(tmp_path: Path) -> None:
+    repo, ep_dir = _setup_repo(tmp_path, "primary_rewind_epoch_repo")
+    # Claim directly on primary checkout WITHOUT committing _eos/work/S1-01.md
+    assert _run_cli(repo, "claim", "S1-01", "--agent", "coder-primary", "--epic", str(ep_dir)).returncode == 0
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'broken'\n", encoding="utf-8")
+
+    r_rw = _run_cli(
+        repo,
+        "rewind",
+        "S1-01",
+        "--epic",
+        str(ep_dir),
+        "--reason",
+        "Primary reset keeps claim_epoch",
+        "--allow-primary-reset",
+        "--json",
+    )
+    assert r_rw.returncode == 0, r_rw.stderr
+    rw = json.loads(r_rw.stdout)
+    assert rw["claim_epoch"] == 2
+    assert rw["rewound_at_epoch"] == 1
+    assert "return 'v1'" in (repo / "src" / "app.py").read_text(encoding="utf-8")
+    c = epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-01.md")
+    assert c.status == "todo"
+    assert epic_mod.card_claim_epoch(c) == 2

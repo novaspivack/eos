@@ -554,3 +554,70 @@ def test_receipt_invalidation_and_rework_usage_ledger(tmp_path: Path) -> None:
     ledger = eos_device.load_usage_ledger(repo)
     assert len(ledger["events"]) == 1
     assert ledger["events"][0]["kind"] == "rework_rewind"
+
+
+def test_primary_subdirectory_refuses_reset_without_allow_primary_reset(tmp_path: Path) -> None:
+    repo, _wt = _init_repo_with_worktree(tmp_path, name="subdir_guard_repo")
+    base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    eos_rewind.stamp_pre_claim_ref(repo, "EPIC_024_WKT", "S1-04", 1, worktree_path=repo)
+
+    (repo / "src" / "app.py").write_text("VALUE = 999\n", encoding="utf-8")
+    (repo / "post_claim_root.txt").write_text("untracked at root\n", encoding="utf-8")
+
+    # Passing a subdirectory of primary checkout ("src" or repo / "src") MUST NOT bypass allow_primary_reset=False!
+    for sub_arg in ("src", repo / "src"):
+        refusal = eos_rewind.reset_worktree_to_pre_claim(
+            repo,
+            sub_arg,
+            eos_rewind.pre_claim_ref_name("EPIC_024_WKT", "S1-04", 1),
+            "EPIC_024_WKT",
+            "S1-04",
+            1,
+            "allow_rewind_clean",
+            allow_primary_reset=False,
+        )
+        assert refusal["ok"] is False
+        assert refusal["reset"] is False
+        assert refusal["decision"] == "deny_primary_checkout_reset"
+        assert "VALUE = 999" in (repo / "src" / "app.py").read_text(encoding="utf-8")
+        assert (repo / "post_claim_root.txt").exists()
+
+    # With allow_primary_reset=True, passing a subdirectory still roots reset & untracked cleanup at wt_toplevel
+    allowed = eos_rewind.reset_worktree_to_pre_claim(
+        repo,
+        "src",
+        eos_rewind.pre_claim_ref_name("EPIC_024_WKT", "S1-04", 1),
+        "EPIC_024_WKT",
+        "S1-04",
+        1,
+        "allow_rewind_clean",
+        allow_primary_reset=True,
+    )
+    # Dirty worktree without archive blocks clean rewind even when allow_primary_reset=True; archive first then reset
+    assert allowed["ok"] is False
+    assert allowed["decision"] == "block_unarchived_dirty_work"
+
+    arch = eos_rewind.archive_failed_attempt(
+        repo,
+        repo,
+        "EPIC_024_WKT",
+        "S1-04",
+        1,
+        reason="Reset primary with explicit opt-in",
+    )
+    assert arch["ok"] is True
+    allowed_arch = eos_rewind.reset_worktree_to_pre_claim(
+        repo,
+        "src",
+        eos_rewind.pre_claim_ref_name("EPIC_024_WKT", "S1-04", 1),
+        "EPIC_024_WKT",
+        "S1-04",
+        1,
+        "allow_rewind_archived",
+        allow_primary_reset=True,
+    )
+    assert allowed_arch["ok"] is True
+    assert allowed_arch["reset"] is True
+    assert _git(repo, "rev-parse", "HEAD").stdout.strip() == base_sha
+    assert "VALUE = 1" in (repo / "src" / "app.py").read_text(encoding="utf-8")
+    assert not (repo / "post_claim_root.txt").exists()

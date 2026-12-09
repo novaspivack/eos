@@ -733,7 +733,15 @@ def spawn_worktree(
     cfg = get_worktree_settings(primary)
     eff_prefix = (branch_prefix if branch_prefix is not None else cfg.get("branch_prefix")) or DEFAULT_BRANCH_PREFIX
     eff_prefix = str(eff_prefix).strip().strip("/")
-    branch_name = _validate_git_branch_name(f"{eff_prefix}/{safe_epic}/{safe_card}")
+    base_branch = _validate_git_branch_name(f"{eff_prefix}/{safe_epic}/{safe_card}")
+    if epoch_num > 1:
+        branch_name = _validate_git_branch_name(f"{base_branch}-e{epoch_num}")
+    else:
+        ref_chk = _run_git(primary, ["show-ref", "--verify", "--quiet", f"refs/heads/{base_branch}"])
+        if ref_chk.returncode == 0:
+            branch_name = _validate_git_branch_name(f"{base_branch}-e{epoch_num}")
+        else:
+            branch_name = base_branch
 
     clean_base_ref = str(base_ref or "HEAD").strip()
     if not clean_base_ref or _has_control_chars(clean_base_ref) or clean_base_ref.startswith("-"):
@@ -790,7 +798,11 @@ def bind_worktree(repo_root: Path | str, candidate_path: Path | str) -> dict[str
         raise WorktreeError(f"Worktree directory does not exist: {resolved}")
 
     matched: dict[str, Any] | None = None
-    for wt in discover_worktrees(primary):
+    for wt in sorted(
+        discover_worktrees(primary),
+        key=lambda item: (len(Path(item["path"]).parts), len(str(item["path"]))),
+        reverse=True,
+    ):
         wt_root = Path(wt["path"])
         if resolved == wt_root or resolved.is_relative_to(wt_root):
             matched = wt

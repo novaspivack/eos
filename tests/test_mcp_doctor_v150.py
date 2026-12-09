@@ -557,3 +557,68 @@ def test_doctor_doc15_tracked_permissions_fix_and_pricing_staleness(
     cli_rep = json.loads(proc.stdout)
     assert "DOC-08" in cli_rep["checks_executed"]
     assert "DOC-15" in cli_rep["checks_executed"]
+
+
+def test_mcp_worktree_gc_skipped_and_status_private_redaction(tmp_path: Path) -> None:
+    repo, _ep = _create_repo(tmp_path, name="mcp_priv_wt_repo", multi_user=True)
+
+    # Create a private stream epic under .eos-local/streams/EPIC_999_PRV
+    priv_dir = repo / ".eos-local" / "streams" / "EPIC_999_PRV"
+    epic_mod.init_epic(priv_dir, "EPIC_999_PRV", "Secret Private Stream", light=False, scope="Private scope")
+    priv_ep = epic_mod.load_epic(priv_dir)
+    epic_mod.new_card(priv_ep, "S1-99", "Confidential private task", "S1", scope="Private work")
+    (repo / "eos" / "eos_local_streams.yaml").write_text(
+        "streams:\n  secret_stream:\n    path: .eos-local/streams/EPIC_999_PRV\n    private: true\n",
+        encoding="utf-8",
+    )
+
+    # Spawn a clean linked worktree bound by branch name (active in_progress card -> skipped in GC)
+    wt_prv = tmp_path / "mcp_priv_wt_repo-wt-s1-99"
+    _git(repo, "worktree", "add", "-b", "eos/EPIC_999_PRV/S1-99", str(wt_prv), "HEAD")
+    epic_mod.claim_card(
+        priv_ep,
+        "S1-99",
+        agent="alice",
+        branch="eos/EPIC_999_PRV/S1-99",
+        accept_remote_card=True,
+    )
+
+    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="ro-agent")
+    cos_srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="alice")
+
+    # 1. eos_worktree_gc in multi_user mode must redact private active_card UID & path in skipped
+    is_err, gc_res = _call_tool(cos_srv, "eos_worktree_gc", {"confirm": False})
+    assert is_err is False, gc_res
+    skipped_json = json.dumps(gc_res["skipped"])
+    assert "EPIC_999_PRV" not in skipped_json
+    assert "S1-99" not in skipped_json
+    assert str(wt_prv.resolve()) not in skipped_json
+    redacted_skips = [
+        s for s in gc_res["skipped"] if str(s.get("reason") or "").startswith("active_card:[redacted]")
+    ]
+    assert len(redacted_skips) == 1
+    assert redacted_skips[0]["path"] == "[redacted]"
+
+    # 2. eos_worktree_status(worktree=...) WITHOUT card_id= redacts branch, bound_card, and dirty_eos_files
+    #    and keeps decision synchronized with merge_verified
+    dirty_priv = wt_prv / ".eos-local" / "streams" / "EPIC_999_PRV" / "_eos" / "work" / "S1-99.md"
+    dirty_priv.parent.mkdir(parents=True, exist_ok=True)
+    dirty_priv.write_text("secret split-brain\n", encoding="utf-8")
+
+    is_err, st_res = _call_tool(ro_srv, "eos_worktree_status", {"worktree": str(wt_prv)})
+    assert is_err is False, st_res
+    assert st_res["branch"] == "[redacted]"
+    assert st_res["bound_card"]["uid"] == "[redacted]"
+    assert st_res["bound_card"]["epic"] == "[redacted]"
+    assert st_res["bound_card"]["card_id"] == "[redacted]"
+    assert st_res["bound_card"]["is_private"] is True
+    st_json = json.dumps(st_res)
+    assert "EPIC_999_PRV" not in st_json
+    assert "S1-99" not in st_json
+    assert st_res["decision"] == eos_worktree.evaluate_worktree_release_gate(
+        True,
+        bool(st_res["exists"]),
+        bool(st_res["is_dirty"]),
+        bool(st_res["merge_verified"]),
+        False,
+    )
