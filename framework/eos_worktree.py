@@ -224,7 +224,11 @@ def classify_worktree_provider(
     pfx = (branch_prefix or DEFAULT_BRANCH_PREFIX).strip().lower()
     base_name = Path(norm).name if norm else ""
 
-    if "/.gemini/antigravity/worktrees/" in norm or "/antigravity/worktrees/" in norm or br.startswith("antigravity/"):
+    if (
+        "/.gemini/antigravity/worktrees/" in norm
+        or "/antigravity/worktrees/" in norm
+        or br.startswith(("antigravity/", "swarm-"))
+    ):
         return "antigravity"
     if "/.claude/worktrees/" in norm or "/claude/worktrees/" in norm or br.startswith("claude/"):
         return "claude-code"

@@ -152,6 +152,7 @@ def test_ide_worktree_discovery_and_boundary_validation(tmp_path: Path) -> None:
         assert rec["provider"] == expected_prov
 
     # Auto-detect & auto-bind when invoked inside an IDE worktree (even from a subdirectory).
+    assert eos_worktree.classify_worktree_provider("/tmp/custom-wt", "swarm-w1-worker-abc123") == "antigravity"
     detected = eos_worktree.detect_current_linked_worktree(ag_sub, primary_root=repo)
     assert detected is not None
     assert Path(detected["path"]) == Path(os.path.realpath(ag_wt))

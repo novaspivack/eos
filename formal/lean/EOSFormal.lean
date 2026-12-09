@@ -20,3 +20,7 @@ import EOSFormal.PrProofGateMatrix
 import EOSFormal.InitSafetyGateMatrix
 import EOSFormal.ReplayExportFilterMatrix
 import EOSFormal.McpResourcePrivacyMatrix
+import EOSFormal.WorktreeReleaseGateMatrix
+import EOSFormal.RewindGateMatrix
+import EOSFormal.TopControlGateMatrix
+import EOSFormal.FinopsAttributionGateMatrix

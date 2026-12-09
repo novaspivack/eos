@@ -45,8 +45,6 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 ALLOWED_LOCAL_MODULES = {
     "_atomic",
     "epic_plugins",
-    "worktree_cap_check",
-    "worktree_common",
     "paper_reconcile",
 }
 
@@ -1325,6 +1323,11 @@ _V140_OFFLINE_MODULES: tuple[str, ...] = (
     "framework/eos_init.py",
     "framework/eos_replay.py",
     "framework/eos_clients.py",
+    "framework/eos_worktree.py",
+    "framework/eos_rewind.py",
+    "framework/eos_finops.py",
+    "framework/eos_finops_parsers.py",
+    "framework/eos_top.py",
 )
 _V140_BANNED_NET_ROOTS: frozenset[str] = frozenset({
     "urllib",
@@ -1741,12 +1744,14 @@ _MCP_PRIVATE_SENSITIVE_RESOURCES: tuple[str, ...] = (
     "eos://decisions",
     "eos://proof-packets",
     "eos://active-scope",
+    "eos://finops",
 )
 _MCP_RESOURCE_READER_FNS: tuple[str, ...] = (
     "_tool_overview",
     "_read_resource_decisions",
     "_read_resource_proof_packets",
     "_read_resource_active_scope",
+    "_read_resource_finops",
 )
 
 
@@ -1931,6 +1936,209 @@ def check_v140_core_proof_trust_ratchets(
                 )
 
 
+_V150_STDLIB_ONLY_MODULES: tuple[str, ...] = (
+    "framework/eos_worktree.py",
+    "framework/eos_rewind.py",
+    "framework/eos_finops.py",
+    "framework/eos_finops_parsers.py",
+    "framework/eos_top.py",
+)
+_V150_BANNED_TUI_ROOTS: frozenset[str] = frozenset({
+    "textual",
+    "rich",
+    "urwid",
+    "blessed",
+    "windows_curses",
+})
+_V150_NEVER_TRACKED_FINOPS_FILES: frozenset[str] = frozenset({
+    "usage_ledger.json",
+    "finops_rollup.json",
+    "pricing.json",
+    "ingest_state.json",
+})
+_V150_STATIC_EXPORT_FORBIDDEN_STRINGS: tuple[str, ...] = (
+    "usage_ledger.json",
+    "finops_rollup.json",
+    "ingest_state.json",
+    ".eos-local/attempts",
+    "/api/finops/",
+    "/api/worktrees",
+    "/api/card/attempts",
+    "/api/card/rewind",
+)
+
+
+def check_v150_worktree_rewind_top_finops_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+    tracked_files: list[str] | None = None,
+) -> None:
+    """Enforce v1.5.0 stdlib/offline/safety/ANSI/FinOps ratchets across worktree, rewind, top, and finops."""
+    # 1. Zero banned TUI frameworks, zero network imports, and zero shell=True in v1.5.0 core modules
+    for rel in _V150_STDLIB_ONLY_MODULES:
+        py_file = repo_root / rel
+        if not py_file.is_file():
+            continue
+        tree = _parsed_ast(py_file, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    if top in _V150_BANNED_TUI_ROOTS:
+                        errors.append(f"v1.5.0 TUI ratchet violation: {rel}:{node.lineno} imports {alias.name!r}")
+                    if top in _V140_BANNED_NET_ROOTS:
+                        errors.append(f"v1.5.0 offline ratchet violation: {rel}:{node.lineno} imports {alias.name!r}")
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                top = node.module.split(".", 1)[0]
+                if top in _V150_BANNED_TUI_ROOTS:
+                    errors.append(f"v1.5.0 TUI ratchet violation: {rel}:{node.lineno} imports {node.module!r}")
+                if top in _V140_BANNED_NET_ROOTS:
+                    errors.append(f"v1.5.0 offline ratchet violation: {rel}:{node.lineno} imports {node.module!r}")
+            elif isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                        errors.append(f"v1.5.0 subprocess shell=True violation in {rel}:{node.lineno}")
+
+    # 2. framework/eos_rewind.py: never `git clean`, never `git reset --hard` outside gated `reset_worktree_to_pre_claim()`,
+    #    and negative-memory formatters never serialize raw `diff_text` / `diff_lines`.
+    rewind_path = repo_root / "framework" / "eos_rewind.py"
+    if rewind_path.is_file():
+        rewind_tree = _parsed_ast(rewind_path, ast_cache)
+        fn_map = {n.name: n for n in rewind_tree.body if isinstance(n, ast.FunctionDef)}
+        for node in rewind_tree.body:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            for sub in ast.walk(node):
+                if isinstance(sub, (ast.List, ast.Tuple)):
+                    str_elts = [
+                        e.value for e in sub.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                    ]
+                    if "clean" in str_elts:
+                        errors.append(
+                            f"Rewind safety ratchet violation: framework/eos_rewind.py:{sub.lineno} "
+                            f"uses forbidden `git clean` argument list in {node.name}()"
+                        )
+                    if "reset" in str_elts and "--hard" in str_elts and node.name != "reset_worktree_to_pre_claim":
+                        errors.append(
+                            f"Rewind safety ratchet violation: framework/eos_rewind.py:{sub.lineno} "
+                            f"invokes `git reset --hard` outside reset_worktree_to_pre_claim() (in {node.name}())"
+                        )
+        reset_fn = fn_map.get("reset_worktree_to_pre_claim")
+        if reset_fn is None:
+            errors.append("Rewind safety ratchet violation: missing reset_worktree_to_pre_claim() in framework/eos_rewind.py")
+        else:
+            reset_strs = {
+                s.value for s in ast.walk(reset_fn) if isinstance(s, ast.Constant) and isinstance(s.value, str)
+            }
+            reset_calls = {_ast_call_target_name(s.func) for s in ast.walk(reset_fn) if isinstance(s, ast.Call)}
+            if (
+                "allow_rewind_clean" not in reset_strs
+                or "allow_rewind_archived" not in reset_strs
+                or "_archive_files_exist" not in reset_calls
+            ):
+                errors.append(
+                    "Rewind safety ratchet violation: reset_worktree_to_pre_claim() must enforce gate decision and _archive_files_exist()"
+                )
+        rewind_fn = fn_map.get("rewind_worktree")
+        if rewind_fn is None or not any(
+            isinstance(s, ast.Call) and _ast_call_target_name(s.func) == "evaluate_rewind_gate"
+            for s in ast.walk(rewind_fn)
+        ):
+            errors.append("Rewind safety ratchet violation: rewind_worktree() must route through evaluate_rewind_gate()")
+
+        for neg_fn_name in (
+            "format_negative_memory_entry",
+            "upsert_negative_memory_section",
+            "apply_negative_memory_to_card_text",
+        ):
+            neg_fn = fn_map.get(neg_fn_name)
+            if neg_fn is not None:
+                for sub in ast.walk(neg_fn):
+                    if isinstance(sub, ast.Constant) and sub.value in ("diff_text", "diff_lines"):
+                        errors.append(
+                            f"Rewind diff-leakage ratchet violation: framework/eos_rewind.py:{sub.lineno} "
+                            f"references {sub.value!r} inside {neg_fn_name}()"
+                        )
+
+    # 3. framework/eos_worktree.py: never invoke `git worktree remove --force` (or `-f`)
+    wkt_path = repo_root / "framework" / "eos_worktree.py"
+    if wkt_path.is_file():
+        wkt_tree = _parsed_ast(wkt_path, ast_cache)
+        for sub in ast.walk(wkt_tree):
+            if isinstance(sub, (ast.List, ast.Tuple)):
+                str_elts = [
+                    e.value for e in sub.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                ]
+                if "worktree" in str_elts and "remove" in str_elts and ("--force" in str_elts or "-f" in str_elts):
+                    errors.append(
+                        f"Worktree safety ratchet violation: framework/eos_worktree.py:{sub.lineno} "
+                        f"invokes forbidden `git worktree remove --force`"
+                    )
+
+    # 4. framework/eos_top.py: must define and invoke sanitize_terminal_text() across rendering paths
+    top_path = repo_root / "framework" / "eos_top.py"
+    if top_path.is_file():
+        top_tree = _parsed_ast(top_path, ast_cache)
+        top_fns = {n.name: n for n in top_tree.body if isinstance(n, ast.FunctionDef)}
+        if "sanitize_terminal_text" not in top_fns:
+            errors.append("Terminal ANSI ratchet violation: missing sanitize_terminal_text() in framework/eos_top.py")
+        for req_render_fn in (
+            "render_status_line",
+            "render_dirty_diff_overlay",
+            "_render_leaderboard_lines",
+            "render_plain_snapshot",
+            "_safe_addstr",
+        ):
+            rnode = top_fns.get(req_render_fn)
+            if rnode is None:
+                errors.append(f"Terminal ANSI ratchet violation: missing {req_render_fn}() in framework/eos_top.py")
+            else:
+                calls_san = any(
+                    isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "sanitize_terminal_text"
+                    for sub in ast.walk(rnode)
+                )
+                if not calls_san:
+                    errors.append(
+                        f"Terminal ANSI ratchet violation: framework/eos_top.py::{req_render_fn}() "
+                        f"does not invoke sanitize_terminal_text()"
+                    )
+
+    # 5. Sensitive local FinOps state files must NEVER be Git-tracked
+    files = tracked_files if tracked_files is not None else _git_tracked_files(repo_root)
+    for rel_tracked in files:
+        norm = rel_tracked.replace("\\", "/")
+        p_obj = pathlib.PurePosixPath(norm)
+        if p_obj.name in _V150_NEVER_TRACKED_FINOPS_FILES or (
+            ".eos-local" in p_obj.parts and p_obj.name in _V150_NEVER_TRACKED_FINOPS_FILES
+        ):
+            errors.append(f"FinOps privacy ratchet violation: Git-tracked local FinOps file {norm!r}")
+
+    # 6. framework/eos_site.py static export functions must never embed local FinOps/worktree/rewind paths
+    site_path = repo_root / "framework" / "eos_site.py"
+    if site_path.is_file():
+        site_tree = _parsed_ast(site_path, ast_cache)
+        for fn in site_tree.body:
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            is_static_export_fn = (
+                fn.name in ("render_site_html", "build_site", "export_public_progress")
+                or fn.name.startswith(("build_", "export_", "render_site"))
+                or "_public_" in fn.name
+            )
+            if not is_static_export_fn:
+                continue
+            for sub in ast.walk(fn):
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                    for bad_tok in _V150_STATIC_EXPORT_FORBIDDEN_STRINGS:
+                        if bad_tok in sub.value:
+                            errors.append(
+                                f"v1.5.0 static export privacy ratchet violation: framework/eos_site.py:{sub.lineno} "
+                                f"embeds {bad_tok!r} inside static export function {fn.name}()"
+                            )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -1952,6 +2160,7 @@ def main() -> int:
     check_replay_asset_security_ratchet(errors, ast_cache=ast_cache)
     check_mcp_resource_privacy_ratchet(errors, ast_cache=ast_cache)
     check_v140_core_proof_trust_ratchets(errors, ast_cache=ast_cache)
+    check_v150_worktree_rewind_top_finops_ratchets(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

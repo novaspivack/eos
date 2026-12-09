@@ -62,6 +62,16 @@ EXPECTED_MODELS: dict[str, dict[str, object]] = {
             "NoStalePostMutationCacheRead",
         ],
     },
+    "EOSWorktreeRewind": {
+        "models": ["framework/eos_worktree.py", "framework/eos_rewind.py"],
+        "flag": "AllowBuggyRace",
+        "invariants": [
+            "ArchiveBeforeReset",
+            "NoStaleEpochWorktreeMutation",
+            "PrimaryEosAuthority",
+            "NoNestedLockDeadlock",
+        ],
+    },
 }
 
 
@@ -150,6 +160,8 @@ def test_run_tlc_discover_and_list() -> None:
         "EOSCommunityApplicationFlow_Fixed.cfg": "pass",
         "EOSPortfolioCsrfIsolation_Buggy.cfg": "fail",
         "EOSPortfolioCsrfIsolation_Fixed.cfg": "pass",
+        "EOSWorktreeRewind_Buggy.cfg": "fail",
+        "EOSWorktreeRewind_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -162,7 +174,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 8
+    assert len(payload["configs"]) == 10
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

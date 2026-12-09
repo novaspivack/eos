@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.4.0)
+Card: S2-02
+Epic: EPIC_023_TOP
+Agent: w2-formal-ratchets
+Git HEAD: ac2495b0ffff75061586f6b18d7333455dd04921
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_top_finops_chaos.py tests/test_v140_chaos_fuzz.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T04:33:03Z
+Finished (UTC): 2026-12-09T04:33:17Z
+Duration (s): 13.826
+
+--- STDOUT ---
+.................                                                        [100%]
+17 passed in 12.69s
+
+--- STDERR ---
+

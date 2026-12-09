@@ -1,0 +1,19 @@
+EOS Verification Receipt (v1.4.0)
+Card: S2-01
+Epic: EPIC_024_WKT
+Agent: w2-formal-ratchets
+Git HEAD: ac2495b0ffff75061586f6b18d7333455dd04921
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_worktree_rewind_chaos.py tests/test_worktree_lifecycle.py tests/test_formal_tla.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-09T04:32:40Z
+Finished (UTC): 2026-12-09T04:33:03Z
+Duration (s): 22.883
+
+--- STDOUT ---
+........................                                                 [100%]
+24 passed in 22.52s
+
+--- STDERR ---
+
