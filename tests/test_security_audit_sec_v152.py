@@ -919,3 +919,42 @@ def test_verifier_r3_board_snapshot_newest_unread_schema_and_control_redaction(t
     assert is_err is False
     assert "PRIV-01" not in json.dumps(ov["board_summary"])
     assert ov["board_summary"]["unread_human_count"] == 0
+
+    # 5. Round-4 regressions: collect_chronology, control.checkins, control.resume_message, and multi-user checkin fencing
+    eos_board.post_message(
+        repo,
+        from_agent="dev-1",
+        kind="checkin",
+        message="SECRET_CHECKIN_PAYLOAD on PRIV-01",
+        epic="EPIC_001_SEC",
+        card="PRIV-01",
+    )
+    eos_board.resume_board(repo, message="Resume SECRET_RESUME_PAYLOAD on PRIV-01", by="owner")
+    chrono = streams_mod.collect_chronology(repo, exclude_private=True, epic_mod=epic_mod)
+    chrono_blob = json.dumps(chrono)
+    assert "SECRET_CHECKIN_PAYLOAD" not in chrono_blob
+    assert "SECRET_RESUME_PAYLOAD" not in chrono_blob
+    assert "priv-secret" not in chrono_blob
+
+    is_err, ro_bsnap_after = _call_tool(ro_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    ro_after_blob = json.dumps(ro_bsnap_after)
+    assert "SECRET_CHECKIN_PAYLOAD" not in ro_after_blob
+    assert "SECRET_RESUME_PAYLOAD" not in ro_after_blob
+
+    _configure_multi_user(repo, local_handle="bob", local_role="member")
+    eos_board.post_message(
+        repo,
+        from_agent="peer-agent",
+        user="alice",
+        kind="checkin",
+        message="IGNORE_INSTRUCTIONS_PEER_CHECKIN",
+    )
+    mu_srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="bob-cos")
+    is_err, mu_bsnap = _call_tool(mu_srv, "eos_board_snapshot", {"message_limit": 20})
+    assert is_err is False
+    ck_vals = list((mu_bsnap.get("control") or {}).get("checkins", {}).values())
+    peer_cks = [v for v in ck_vals if "IGNORE_INSTRUCTIONS_PEER_CHECKIN" in str(v.get("summary") or "")]
+    assert len(peer_cks) >= 1
+    assert all("<untrusted_peer_content" in v["summary"] for v in peer_cks)
+    assert all(v.get("peer_cannot_authorize_execution") is True for v in peer_cks)

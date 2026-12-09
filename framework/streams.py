@@ -1328,12 +1328,31 @@ def redact_board_snapshot_for_private(
     ctrl_b = redacted.get("control")
     if isinstance(ctrl_b, dict):
         ctrl_copy = dict(ctrl_b)
-        if is_board_record_private(ctrl_copy, scope):
-            if ctrl_copy.get("reason"):
-                ctrl_copy["reason"] = "[redacted private pause reason]"
-            if ctrl_copy.get("paused_by") and is_board_record_private({"message": ctrl_copy.get("paused_by")}, scope):
-                ctrl_copy["paused_by"] = "[redacted]"
+        if ctrl_copy.get("reason") and is_board_record_private({"message": ctrl_copy.get("reason")}, scope):
+            ctrl_copy["reason"] = "[redacted private pause reason]"
+        if ctrl_copy.get("resume_message") and is_board_record_private({"message": ctrl_copy.get("resume_message")}, scope):
+            ctrl_copy["resume_message"] = "[redacted private resume message]"
+        if ctrl_copy.get("paused_by") and is_board_record_private({"message": ctrl_copy.get("paused_by")}, scope):
+            ctrl_copy["paused_by"] = "[redacted]"
+        if ctrl_copy.get("resumed_by") and is_board_record_private({"message": ctrl_copy.get("resumed_by")}, scope):
+            ctrl_copy["resumed_by"] = "[redacted]"
+        raw_ck = ctrl_copy.get("checkins")
+        if isinstance(raw_ck, dict):
+            ctrl_copy["checkins"] = {
+                k: v for k, v in raw_ck.items()
+                if isinstance(v, dict)
+                and not is_board_record_private(v, scope)
+                and not is_board_record_private({"message": str(k)}, scope)
+            }
         redacted["control"] = ctrl_copy
+    top_ck = redacted.get("checkins")
+    if isinstance(top_ck, dict):
+        redacted["checkins"] = {
+            k: v for k, v in top_ck.items()
+            if isinstance(v, dict)
+            and not is_board_record_private(v, scope)
+            and not is_board_record_private({"message": str(k)}, scope)
+        }
     msgs_b = redacted.get("messages")
     if isinstance(msgs_b, list):
         kept_msgs = [row for row in msgs_b if not is_board_record_private(row, scope)]
@@ -3439,6 +3458,13 @@ def collect_chronology(
                 msgs = list(board.get("messages") or [])
         except Exception:  # noqa: BLE001
             msgs = list(board.get("messages") or [])
+        if exclude_private:
+            msgs = filter_board_records_for_private(
+                root,
+                msgs,
+                config_path=config_path,
+                extra_streams_path=extra_streams_path,
+            )
 
         for msg in msgs:
             ts_raw = str(msg.get("ts") or "")

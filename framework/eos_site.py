@@ -2755,7 +2755,7 @@ class _RepoContext:
         control = enriched.get("control") if isinstance(enriched.get("control"), dict) else {}
         if "checkins" not in enriched:
             raw_checkins = control.get("checkins")
-            if raw_checkins is None and self.board_seed_file is None:
+            if raw_checkins is None and self.board_seed_file is None and not self.exclude_private:
                 try:
                     ctrl_path = eos_board.board_dir(self.repo_root) / "control.json"
                     if ctrl_path.is_file():

@@ -1987,6 +1987,45 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                     )
         att_items.append(row)
     snap["human_attention_items"] = att_items
+
+    # Fence peer control.reason, control.resume_message, and control.checkins[*].summary
+    raw_ctrl = snap.get("control")
+    if isinstance(raw_ctrl, dict):
+        ctrl_out = dict(raw_ctrl)
+        p_author = str(ctrl_out.get("paused_by") or "")
+        p_tier = _peer_tier(p_author)
+        if p_tier != "local_self" and isinstance(ctrl_out.get("reason"), str) and ctrl_out["reason"]:
+            ctrl_out["peer_cannot_authorize_execution"] = True
+            ctrl_out["reason"] = eos_security.fence_untrusted(
+                ctrl_out["reason"], kind="peer_content", author=p_author, trust_tier=p_tier
+            )
+        r_author = str(ctrl_out.get("resumed_by") or "")
+        r_tier = _peer_tier(r_author)
+        if r_tier != "local_self" and isinstance(ctrl_out.get("resume_message"), str) and ctrl_out["resume_message"]:
+            ctrl_out["peer_cannot_authorize_execution"] = True
+            ctrl_out["resume_message"] = eos_security.fence_untrusted(
+                ctrl_out["resume_message"], kind="peer_content", author=r_author, trust_tier=r_tier
+            )
+        raw_ck = ctrl_out.get("checkins")
+        if isinstance(raw_ck, dict):
+            ck_out: dict[str, Any] = {}
+            for ck_key, ck_val in raw_ck.items():
+                if not isinstance(ck_val, dict):
+                    ck_out[ck_key] = ck_val
+                    continue
+                ck_row = dict(ck_val)
+                ck_author = str(ck_row.get("user") or ck_row.get("agent") or ck_row.get("from_agent") or "")
+                ck_tier = _peer_tier(ck_author)
+                if ck_tier != "local_self":
+                    ck_row["peer_cannot_authorize_execution"] = True
+                    if isinstance(ck_row.get("summary"), str) and ck_row["summary"]:
+                        ck_row["summary"] = eos_security.fence_untrusted(
+                            ck_row["summary"], kind="peer_content", author=ck_author, trust_tier=ck_tier
+                        )
+                ck_out[ck_key] = ck_row
+            ctrl_out["checkins"] = ck_out
+        snap["control"] = ctrl_out
+
     return _strip_raw_messages(snap)
 
 
