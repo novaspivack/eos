@@ -30,7 +30,9 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
+import time
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -262,6 +264,232 @@ def detect_active_git_op(worktree_path: Path | str) -> str | None:
         if (git_dir / marker).exists():
             return marker
     return None
+
+
+def check_git_index_lock_preflight(
+    repo_root: Path | str,
+    *,
+    stale_seconds: float = 120.0,
+) -> dict[str, Any]:
+    """Fast O(1) ``os.lstat`` preflight checking ``.git/index.lock`` (primary & linked worktrees).
+
+    Never spawns subprocesses, never mutates files, and never follows symlinked
+    ``.git`` or ``index.lock`` entries.
+    """
+    stale_threshold = max(0.0, float(stale_seconds))
+    raw = str(repo_root or "").strip()
+    if not raw or _has_control_chars(raw):
+        return {
+            "ok": True,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": None,
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": False,
+            "is_regular_file": False,
+            "nlink": 0,
+            "warning": None,
+            "recommendation": None,
+        }
+
+    base = Path(raw).expanduser()
+    dot_git = base / ".git"
+    try:
+        dot_st = os.lstat(dot_git)
+    except OSError:
+        return {
+            "ok": True,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": None,
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": False,
+            "is_regular_file": False,
+            "nlink": 0,
+            "warning": None,
+            "recommendation": None,
+        }
+
+    if stat.S_ISLNK(dot_st.st_mode):
+        return {
+            "ok": False,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": None,
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": True,
+            "is_regular_file": False,
+            "nlink": int(dot_st.st_nlink),
+            "warning": f"Git entry {dot_git} is a symlink (refusing to follow).",
+            "recommendation": "Inspect and replace symlinked .git with a real directory or gitdir file.",
+        }
+
+    git_dir: Path | None = None
+    if stat.S_ISDIR(dot_st.st_mode):
+        git_dir = dot_git
+    elif stat.S_ISREG(dot_st.st_mode):
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(str(dot_git), flags)
+        except OSError:
+            fd = -1
+        if fd >= 0:
+            try:
+                raw_bytes = os.read(fd, 4096)
+            finally:
+                os.close(fd)
+            text = raw_bytes.decode("utf-8", errors="replace")
+            for ln in text.splitlines():
+                if ln.lower().startswith("gitdir:"):
+                    raw_gd = ln.split(":", 1)[1].strip()
+                    if raw_gd and not _has_control_chars(raw_gd):
+                        cand = Path(raw_gd)
+                        if not cand.is_absolute():
+                            cand = base / cand
+                        git_dir = Path(os.path.normpath(str(cand)))
+                    break
+
+    if git_dir is None:
+        return {
+            "ok": True,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": None,
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": False,
+            "is_regular_file": False,
+            "nlink": 0,
+            "warning": None,
+            "recommendation": None,
+        }
+
+    try:
+        gd_st = os.lstat(git_dir)
+    except OSError:
+        return {
+            "ok": True,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": str(git_dir),
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": False,
+            "is_regular_file": False,
+            "nlink": 0,
+            "warning": None,
+            "recommendation": None,
+        }
+
+    if stat.S_ISLNK(gd_st.st_mode):
+        return {
+            "ok": False,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": str(git_dir),
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": True,
+            "is_regular_file": False,
+            "nlink": int(gd_st.st_nlink),
+            "warning": f"Git admin directory {git_dir} is a symlink (refusing to follow).",
+            "recommendation": "Inspect the linked worktree gitdir pointer and run `git worktree repair` if needed.",
+        }
+
+    if not stat.S_ISDIR(gd_st.st_mode):
+        return {
+            "ok": True,
+            "present": False,
+            "stale": False,
+            "is_git": False,
+            "lock_path": None,
+            "git_dir": str(git_dir),
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": False,
+            "is_regular_file": False,
+            "nlink": 0,
+            "warning": None,
+            "recommendation": None,
+        }
+
+    lock_path = git_dir / "index.lock"
+    try:
+        lock_st = os.lstat(lock_path)
+    except OSError:
+        return {
+            "ok": True,
+            "present": False,
+            "stale": False,
+            "is_git": True,
+            "lock_path": str(lock_path),
+            "git_dir": str(git_dir),
+            "age_seconds": None,
+            "stale_seconds": stale_threshold,
+            "is_symlink": False,
+            "is_regular_file": False,
+            "nlink": 0,
+            "warning": None,
+            "recommendation": None,
+        }
+
+    is_symlink = stat.S_ISLNK(lock_st.st_mode)
+    is_regular = stat.S_ISREG(lock_st.st_mode)
+    nlink = int(lock_st.st_nlink)
+    age_seconds = max(0.0, time.time() - (lock_st.st_mtime_ns / 1e9))
+    stale = bool(is_regular and not is_symlink and age_seconds >= stale_threshold)
+
+    if is_symlink:
+        warning = f"Git index.lock at {lock_path} is a symlink (refusing to follow); inspect manually."
+        recommendation = "Inspect and remove the symlinked index.lock manually after verifying no git process is active."
+    elif not is_regular:
+        warning = f"Non-regular Git index.lock entry detected at {lock_path}; inspect manually."
+        recommendation = "Inspect the non-regular index.lock entry manually."
+    elif stale:
+        warning = (
+            f"Stale Git index.lock detected at {lock_path} "
+            f"(age {age_seconds:.0f}s >= {stale_threshold:.0f}s). "
+            "Verify no git process is running, then run `python3 eos/epic.py doctor --fix-stale-locks`."
+        )
+        recommendation = "Verify no git writer is running, then run `python3 eos/epic.py doctor --fix-stale-locks`."
+    else:
+        warning = (
+            f"Active or recent Git index.lock detected at {lock_path} "
+            f"(age {age_seconds:.1f}s < {stale_threshold:.0f}s). "
+            "Wait for the concurrent git command to finish before retrying."
+        )
+        recommendation = "Wait for the active git operation to complete, or run `python3 eos/epic.py doctor` after 120s."
+
+    return {
+        "ok": False,
+        "present": True,
+        "stale": stale,
+        "is_git": True,
+        "lock_path": str(lock_path),
+        "git_dir": str(git_dir),
+        "age_seconds": round(age_seconds, 3),
+        "stale_seconds": stale_threshold,
+        "is_symlink": is_symlink,
+        "is_regular_file": is_regular,
+        "nlink": nlink,
+        "warning": warning,
+        "recommendation": recommendation,
+    }
 
 
 def _is_eos_state_relpath(rel_path: str) -> bool:

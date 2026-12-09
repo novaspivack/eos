@@ -1,0 +1,566 @@
+"""Comprehensive tests for EOS v1.8.0 Doctor DOC-18 & O(1) index.lock preflight."""
+
+from __future__ import annotations
+
+import itertools
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAMEWORK = ROOT / "framework"
+SCRIPTS = ROOT / "scripts"
+for _p in (str(FRAMEWORK), str(SCRIPTS)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import eos_board  # noqa: E402
+import eos_config  # noqa: E402
+import eos_doctor  # noqa: E402
+from eos_version import EOS_VERSION  # noqa: E402
+import eos_worktree  # noqa: E402
+import epic as epic_mod  # noqa: E402
+import install as install_mod  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    fake_home = tmp_path / "isolated_home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+    monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
+    monkeypatch.delenv("EOS_AGENT_ID", raising=False)
+    monkeypatch.setattr(eos_config, "_CONFIG", None)
+    eos_board.clear_caches()
+    epic_mod.clear_path_caches()
+    return fake_home
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _init_clean_repo(tmp_path: Path, name: str = "doc18_repo") -> Path:
+    repo = tmp_path / name
+    repo.mkdir(parents=True, exist_ok=True)
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "dev@example.com")
+    _git(repo, "config", "user.name", "Dev")
+    install_mod.install(repo, with_starter=True)
+    (repo / ".gitignore").write_text(
+        "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "AGENTS.md").write_text(
+        f"# Project Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{EOS_VERSION}).\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "Clean EOS baseline")
+    return repo
+
+
+def _age_file(path: Path, seconds_ago: float) -> None:
+    ts = time.time() - seconds_ago
+    os.utime(path, (ts, ts))
+
+
+# ---------------------------------------------------------------------------
+# 1. Pure 64-State Gate Matrix
+# ---------------------------------------------------------------------------
+
+
+def test_evaluate_stale_lock_gate_all_64_states() -> None:
+    seen_decisions: set[str] = set()
+    states = list(itertools.product([False, True], repeat=6))
+    assert len(states) == 64
+
+    for explicit_fix, in_allowlist, no_sym_hard, age_ok, no_writer, inode_ok in states:
+        dec = eos_doctor.evaluate_stale_lock_gate(
+            explicit_fix,
+            in_allowlist,
+            no_sym_hard,
+            age_ok,
+            no_writer,
+            inode_ok,
+        )
+        seen_decisions.add(dec)
+        assert dec in eos_doctor.STALE_LOCK_GATE_DECISIONS
+
+        if explicit_fix and in_allowlist and no_sym_hard and age_ok and no_writer and inode_ok:
+            assert dec == "allow_unlink_stale_lock"
+        elif not explicit_fix:
+            assert dec == "deny_missing_explicit_fix_flag"
+        elif not in_allowlist:
+            assert dec == "deny_not_in_lock_allowlist"
+        elif not no_sym_hard:
+            assert dec == "deny_symlink_or_hardlink"
+        elif not age_ok:
+            assert dec == "deny_lock_too_fresh"
+        elif not no_writer:
+            assert dec == "deny_active_writer_or_probe_error"
+        else:
+            assert dec == "deny_inode_changed_toctou"
+
+    assert seen_decisions == set(eos_doctor.STALE_LOCK_GATE_DECISIONS)
+
+
+# ---------------------------------------------------------------------------
+# 2. Clean Healthy Repos Stay Clean Under DOC-01..DOC-18
+# ---------------------------------------------------------------------------
+
+
+def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "clean_primary")
+    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 19)]
+    assert rep["ok"] is True
+    assert rep["clean"] is True
+    assert [f for f in rep["findings"] if f["code"] == "DOC-18"] == []
+
+    # With check_epics=False, DOC-18 is still executed
+    rep_no_ep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    assert "DOC-18" in rep_no_ep["checks_executed"]
+    assert [f for f in rep_no_ep["findings"] if f["code"] == "DOC-18"] == []
+
+    # With a valid clean linked worktree, DOC-18 emits zero warnings
+    wt = (tmp_path / "clean_primary-wt").resolve()
+    _git(repo, "worktree", "add", str(wt), "-b", "feat/clean-wt")
+    try:
+        rep_wt = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        assert [f for f in rep_wt["findings"] if f["code"] == "DOC-18"] == []
+        rep_from_wt = eos_doctor.run_doctor(wt, include_global=False, check_epics=False)
+        assert [f for f in rep_from_wt["findings"] if f["code"] == "DOC-18"] == []
+    finally:
+        _git(repo, "worktree", "remove", "--force", str(wt))
+
+    # Active EOS repo itself stays clean under DOC-18
+    rep_root = eos_doctor.run_doctor(ROOT, include_global=False, check_epics=False)
+    assert "DOC-18" in rep_root["checks_executed"]
+    assert [f for f in rep_root["findings"] if f["code"] == "DOC-18"] == []
+
+
+# ---------------------------------------------------------------------------
+# 3. Allowlist, Read-Only Scan, Generic fix=True Refusal, and --fix-stale-locks
+# ---------------------------------------------------------------------------
+
+
+def test_doc18_allowlist_and_explicit_fix_stale_locks_only(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "locks_repo")
+    wt = (tmp_path / "locks_repo-wt").resolve()
+    _git(repo, "worktree", "add", str(wt), "-b", "feat/locks-wt")
+
+    try:
+        allowlisted_paths = [
+            repo / ".git" / "index.lock",
+            repo / ".git" / "HEAD.lock",
+            repo / ".git" / "packed-refs.lock",
+            repo / ".git" / "shallow.lock",
+            repo / ".git" / "config.lock",
+            repo / ".git" / "worktrees" / wt.name / "index.lock",
+            repo / ".git" / "worktrees" / wt.name / "HEAD.lock",
+            repo / ".git" / "refs" / "heads" / "main.lock",
+            repo / ".git" / "refs" / "remotes" / "origin" / "topic" / "sub.lock",
+        ]
+        for lp in allowlisted_paths:
+            lp.parent.mkdir(parents=True, exist_ok=True)
+            lp.write_text("stale\n", encoding="utf-8")
+            _age_file(lp, 300.0)
+
+        # Non-allowlisted lockfile and fresh allowlisted lockfile must NEVER be touched
+        non_allow = repo / ".git" / "objects" / "custom.lock"
+        non_allow.parent.mkdir(parents=True, exist_ok=True)
+        non_allow.write_text("do-not-delete\n", encoding="utf-8")
+        _age_file(non_allow, 600.0)
+
+        # Read-only scan detects all 9 allowlisted stale locks without removing any
+        rep_ro = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+        doc18_stale = [
+            f for f in rep_ro["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock"
+        ]
+        assert len(doc18_stale) == len(allowlisted_paths)
+        assert all(f["severity"] == "warning" for f in doc18_stale)
+        assert all(lp.exists() for lp in allowlisted_paths)
+
+        # Generic fix=True MUST NOT remove stale locks!
+        rep_gen_fix = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix=True)
+        doc18_after_gen = [
+            f for f in rep_gen_fix["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock"
+        ]
+        assert len(doc18_after_gen) == len(allowlisted_paths)
+        assert all(lp.exists() for lp in allowlisted_paths)
+
+        # Opt-in fix_stale_locks=True removes all 9 allowlisted stale locks and leaves non-allowlisted intact
+        rep_fix = eos_doctor.run_doctor(
+            repo,
+            include_global=False,
+            check_epics=False,
+            fix_stale_locks=True,
+        )
+        assert [f for f in rep_fix["findings"] if f["code"] == "DOC-18"] == []
+        assert rep_fix["workspace_friction_summary"]["locks_removed"] == len(allowlisted_paths)
+        assert len(rep_fix["applied_fixes"]) == len(allowlisted_paths)
+        assert all(not lp.exists() for lp in allowlisted_paths)
+        assert non_allow.exists()
+    finally:
+        _git(repo, "worktree", "remove", "--force", str(wt))
+
+
+def test_doc18_fresh_lock_never_deleted(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "fresh_lock")
+    lock_p = repo / ".git" / "index.lock"
+    lock_p.write_text("fresh\n", encoding="utf-8")
+    _age_file(lock_p, 10.0)
+
+    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    assert lock_p.exists()
+    assert rep["workspace_friction_summary"]["locks_removed"] == 0
+    assert rep["workspace_friction_summary"]["locks_refused"] >= 1
+
+
+# ---------------------------------------------------------------------------
+# 4. Stuck Mid-Op Markers (WARN ONLY — NEVER Auto-Deleted)
+# ---------------------------------------------------------------------------
+
+
+def test_doc18_stuck_mid_op_markers_warn_only_never_deleted(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "mid_op_repo")
+    git_dir = repo / ".git"
+    (git_dir / "MERGE_HEAD").write_text("0" * 40 + "\n", encoding="utf-8")
+    (git_dir / "CHERRY_PICK_HEAD").write_text("0" * 40 + "\n", encoding="utf-8")
+    (git_dir / "REBASE_HEAD").write_text("0" * 40 + "\n", encoding="utf-8")
+    (git_dir / "rebase-merge").mkdir()
+    (git_dir / "rebase-apply").mkdir()
+
+    rep = eos_doctor.run_doctor(
+        repo,
+        include_global=False,
+        check_epics=False,
+        fix=True,
+        fix_stale_locks=True,
+    )
+    mid_warns = [f for f in rep["findings"] if f["code"] == "DOC-18" and f["category"] == "stuck_git_mid_op"]
+    assert len(mid_warns) == 5
+    assert all(w["severity"] == "warning" and w["auto_fixable"] is False for w in mid_warns)
+    assert rep["workspace_friction_summary"]["stuck_mid_ops"] == 5
+
+    # Every marker MUST survive intact
+    assert (git_dir / "MERGE_HEAD").is_file()
+    assert (git_dir / "CHERRY_PICK_HEAD").is_file()
+    assert (git_dir / "REBASE_HEAD").is_file()
+    assert (git_dir / "rebase-merge").is_dir()
+    assert (git_dir / "rebase-apply").is_dir()
+
+
+# ---------------------------------------------------------------------------
+# 5. Symlink, Hardlink, Live Writer, Probe Error & TOCTOU Refusals
+# ---------------------------------------------------------------------------
+
+
+def test_doc18_rejects_symlinks_and_hardlinks(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "sym_hard_repo")
+    outside_a = tmp_path / "outside_secret_a.txt"
+    outside_a.write_text("keep-me-a\n", encoding="utf-8")
+    _age_file(outside_a, 300.0)
+
+    # Symlinked index.lock
+    idx_lock = repo / ".git" / "index.lock"
+    os.symlink(outside_a, idx_lock)
+
+    # Hardlinked HEAD.lock (st_nlink == 2)
+    outside_b = tmp_path / "outside_secret_b.txt"
+    outside_b.write_text("keep-me-b\n", encoding="utf-8")
+    _age_file(outside_b, 300.0)
+    head_lock = repo / ".git" / "HEAD.lock"
+    os.link(outside_b, head_lock)
+
+    # Symlinked directory under refs/
+    ext_refs_dir = tmp_path / "ext_refs"
+    ext_refs_dir.mkdir()
+    ext_lock = ext_refs_dir / "main.lock"
+    ext_lock.write_text("keep-me-c\n", encoding="utf-8")
+    _age_file(ext_lock, 300.0)
+    os.symlink(ext_refs_dir, repo / ".git" / "refs" / "evil_sym")
+
+    rep = eos_doctor.run_doctor(
+        repo,
+        include_global=False,
+        check_epics=False,
+        fix_stale_locks=True,
+    )
+    unsafe = [f for f in rep["findings"] if f["code"] == "DOC-18" and f["category"] == "unsafe_git_lock"]
+    assert len(unsafe) == 2
+    assert idx_lock.is_symlink()
+    assert head_lock.exists()
+    assert outside_a.read_text(encoding="utf-8") == "keep-me-a\n"
+    assert outside_b.read_text(encoding="utf-8") == "keep-me-b\n"
+    assert ext_lock.exists()
+
+
+def test_doc18_rejects_live_open_writer_and_clears_after_exit(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "live_writer_repo")
+    lock_p = repo / ".git" / "index.lock"
+    lock_p.write_text("held\n", encoding="utf-8")
+    _age_file(lock_p, 300.0)
+
+    # Hold lock_p open in a real background Python process
+    holder = subprocess.Popen(
+        [sys.executable, "-c", "import sys, time; f=open(sys.argv[1],'r+'); print('READY', flush=True); time.sleep(15)", str(lock_p)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        ready = holder.stdout.readline().strip()
+        assert ready == "READY"
+
+        rep_held = eos_doctor.run_doctor(
+            repo,
+            include_global=False,
+            check_epics=False,
+            fix_stale_locks=True,
+        )
+        assert lock_p.exists()
+        assert rep_held["workspace_friction_summary"]["locks_removed"] == 0
+    finally:
+        holder.terminate()
+        holder.wait(timeout=5)
+
+    # Once holder exits, fix_stale_locks=True cleans it up
+    rep_after = eos_doctor.run_doctor(
+        repo,
+        include_global=False,
+        check_epics=False,
+        fix_stale_locks=True,
+    )
+    assert not lock_p.exists()
+    assert rep_after["workspace_friction_summary"]["locks_removed"] == 1
+
+
+def test_doc18_fails_closed_on_probe_errors_and_active_ps_writer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _init_clean_repo(tmp_path, "probe_err_repo")
+    lock_p = repo / ".git" / "index.lock"
+    lock_p.write_text("stale\n", encoding="utf-8")
+    _age_file(lock_p, 300.0)
+
+    orig_run = subprocess.run
+
+    def _lsof_error_run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if isinstance(cmd, list) and cmd and cmd[0] == "lsof":
+            return subprocess.CompletedProcess(cmd, returncode=2, stdout="", stderr="lsof failed")
+        return orig_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _lsof_error_run)
+    rep_lsof_err = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    assert lock_p.exists()
+    unver = [f for f in rep_lsof_err["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock_unverified"]
+    assert len(unver) == 1
+    assert unver[0]["details"]["gate_decision"] == "deny_active_writer_or_probe_error"
+
+    def _ps_error_run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if isinstance(cmd, list) and cmd and cmd[0] == "lsof":
+            return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+        if isinstance(cmd, list) and cmd and cmd[0] == "ps":
+            return subprocess.CompletedProcess(cmd, returncode=2, stdout="", stderr="ps error")
+        return orig_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_error_run)
+    rep_ps_err = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    assert lock_p.exists()
+    assert rep_ps_err["workspace_friction_summary"]["locks_removed"] == 0
+
+    def _ps_active_git_run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if isinstance(cmd, list) and cmd and cmd[0] == "lsof":
+            return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+        if isinstance(cmd, list) and cmd and cmd[0] == "ps":
+            return subprocess.CompletedProcess(cmd, returncode=0, stdout="42424 git git commit -m wip\n", stderr="")
+        return orig_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_active_git_run)
+    rep_ps_git = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    assert lock_p.exists()
+    assert rep_ps_git["workspace_friction_summary"]["locks_removed"] == 0
+
+
+def test_doc18_toctou_inode_swap_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _init_clean_repo(tmp_path, "toctou_repo")
+    lock_p = repo / ".git" / "index.lock"
+    lock_p.write_text("original\n", encoding="utf-8")
+    _age_file(lock_p, 300.0)
+
+    orig_probe = eos_doctor._probe_no_active_git_writer_doc18
+    calls = {"count": 0}
+
+    def _swap_during_toctou(
+        lp: Path,
+        gd: Path,
+        rr: Path,
+        *,
+        ignore_pids: frozenset[int] = frozenset(),
+    ) -> tuple[bool, str]:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            # First probe returns clean; right before O_NOFOLLOW open, an attacker swaps lock_p!
+            res = orig_probe(lp, gd, rr, ignore_pids=ignore_pids)
+            swapped = lp.with_name("index.lock.swapped")
+            swapped.write_text("new-active-lock\n", encoding="utf-8")
+            os.replace(swapped, lp)
+            return res
+        return orig_probe(lp, gd, rr, ignore_pids=ignore_pids)
+
+    monkeypatch.setattr(eos_doctor, "_probe_no_active_git_writer_doc18", _swap_during_toctou)
+    rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    assert lock_p.exists()
+    assert lock_p.read_text(encoding="utf-8") == "new-active-lock\n"
+    assert rep["workspace_friction_summary"]["locks_removed"] == 0
+    assert rep["workspace_friction_summary"]["locks_refused"] >= 1
+    refused = [f for f in rep["findings"] if f["code"] == "DOC-18" and f["category"] == "stale_git_lock"]
+    assert len(refused) == 1
+    assert refused[0]["details"]["gate_decision"] == "deny_inode_changed_toctou"
+
+
+# ---------------------------------------------------------------------------
+# 6. Broken Linked-Worktree gitdir Back-Pointers & Dead Same-Host Claim PIDs
+# ---------------------------------------------------------------------------
+
+
+def test_doc18_broken_worktree_gitdir_and_dead_claim_pids(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "wt_pid_repo")
+    wt1 = (tmp_path / "wt_pid_repo-wt1").resolve()
+    wt2 = (tmp_path / "wt_pid_repo-wt2").resolve()
+    _git(repo, "worktree", "add", str(wt1), "-b", "feat/wt1")
+    _git(repo, "worktree", "add", str(wt2), "-b", "feat/wt2")
+
+    # Break wt1 by removing its checkout directory manually; break wt2 by corrupting .git pointer
+    import shutil
+
+    shutil.rmtree(wt1)
+    (wt2 / ".git").write_text("gitdir: /nonexistent/path/worktrees/wrong\n", encoding="utf-8")
+
+    # Seed cards: dead same-host PID, live PID, dead remote-host PID
+    ep = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    epic_mod.new_card(ep, "S1-91", "Dead local pid card", "S1", status="todo")
+    epic_mod.new_card(ep, "S1-92", "Live local pid card", "S1", status="todo")
+    epic_mod.new_card(ep, "S1-93", "Remote host pid card", "S1", status="todo")
+    epic_mod.claim_card(ep, "S1-91", agent="dead-local", owner_pid=999999, ack_precedence="test")
+    epic_mod.claim_card(ep, "S1-92", agent="live-local", owner_pid=os.getpid(), ack_precedence="parallel")
+    epic_mod.claim_card(ep, "S1-93", agent="remote-bot", owner_pid=999999, ack_precedence="parallel")
+    eos_board.record_presence(repo, agent="remote-bot", status="active", host="remote-ci-node.invalid")
+
+    rep_full = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, epic_mod=epic_mod)
+    broken_wt = [f for f in rep_full["findings"] if f["code"] == "DOC-18" and f["category"] == "broken_worktree_gitdir"]
+    dead_pids = [f for f in rep_full["findings"] if f["code"] == "DOC-18" and f["category"] == "dead_claim_pid"]
+    assert len(broken_wt) == 2
+    assert len(dead_pids) == 1
+    assert dead_pids[0]["details"]["card_id"] == "S1-91"
+    assert dead_pids[0]["details"]["owner_pid"] == 999999
+
+    # Also verify lightweight fallback (epic_mod=None) catches dead same-host PID identically
+    rep_light = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, epic_mod=None)
+    dead_pids_light = [f for f in rep_light["findings"] if f["code"] == "DOC-18" and f["category"] == "dead_claim_pid"]
+    assert len(dead_pids_light) == 1
+    assert dead_pids_light[0]["details"]["card_id"] == "S1-91"
+
+    # Cleanup git worktree admin state
+    _git(repo, "worktree", "prune")
+
+
+# ---------------------------------------------------------------------------
+# 7. O(1) Preflight check_git_index_lock_preflight (Primary & Linked Worktree)
+# ---------------------------------------------------------------------------
+
+
+def test_worktree_index_lock_preflight_o1_primary_and_linked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _init_clean_repo(tmp_path, "preflight_repo")
+    wt = (tmp_path / "preflight_repo-wt").resolve()
+    _git(repo, "worktree", "add", str(wt), "-b", "feat/preflight")
+    non_git = tmp_path / "plain_dir"
+    non_git.mkdir()
+
+    try:
+        # Prove O(1) zero-subprocess execution
+        def _forbid_subprocess(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("check_git_index_lock_preflight must not spawn subprocesses")
+
+        monkeypatch.setattr(eos_worktree.subprocess, "run", _forbid_subprocess)
+
+        # Non-git dir -> clean
+        res_ng = eos_worktree.check_git_index_lock_preflight(non_git)
+        assert res_ng["ok"] is True
+        assert res_ng["present"] is False
+        assert res_ng["is_git"] is False
+
+        # Clean primary & linked worktree
+        res_p0 = eos_worktree.check_git_index_lock_preflight(repo)
+        assert res_p0["ok"] is True and res_p0["present"] is False and res_p0["is_git"] is True
+        res_w0 = eos_worktree.check_git_index_lock_preflight(wt)
+        assert res_w0["ok"] is True and res_w0["present"] is False and res_w0["is_git"] is True
+
+        # Fresh lock in primary -> present=True, stale=False, never mutated
+        p_lock = repo / ".git" / "index.lock"
+        p_lock.write_text("active\n", encoding="utf-8")
+        res_p_fresh = eos_worktree.check_git_index_lock_preflight(repo, stale_seconds=120.0)
+        assert res_p_fresh["ok"] is False
+        assert res_p_fresh["present"] is True
+        assert res_p_fresh["stale"] is False
+        assert res_p_fresh["warning"] is not None
+        assert p_lock.exists()
+
+        # Aged lock in primary -> stale=True, actionable --fix-stale-locks hint
+        _age_file(p_lock, 240.0)
+        res_p_stale = eos_worktree.check_git_index_lock_preflight(repo, stale_seconds=120.0)
+        assert res_p_stale["ok"] is False
+        assert res_p_stale["present"] is True
+        assert res_p_stale["stale"] is True
+        assert "--fix-stale-locks" in (res_p_stale["warning"] or "")
+        assert p_lock.exists()
+
+        # Aged lock in linked worktree admin dir -> detected via .git gitdir: file!
+        wt_lock = repo / ".git" / "worktrees" / wt.name / "index.lock"
+        wt_lock.write_text("wt-stale\n", encoding="utf-8")
+        _age_file(wt_lock, 240.0)
+        res_w_stale = eos_worktree.check_git_index_lock_preflight(wt, stale_seconds=120.0)
+        assert res_w_stale["ok"] is False
+        assert res_w_stale["present"] is True
+        assert res_w_stale["stale"] is True
+        assert Path(res_w_stale["lock_path"]).resolve() == wt_lock.resolve()
+        assert wt_lock.exists()
+
+        # Symlinked index.lock -> is_symlink=True, stale=False
+        p_lock.unlink()
+        target = tmp_path / "sym_target"
+        target.write_text("x\n", encoding="utf-8")
+        os.symlink(target, p_lock)
+        res_sym = eos_worktree.check_git_index_lock_preflight(repo)
+        assert res_sym["ok"] is False
+        assert res_sym["present"] is True
+        assert res_sym["is_symlink"] is True
+        assert res_sym["stale"] is False
+        assert "symlink" in (res_sym["warning"] or "").lower()
+    finally:
+        for cand in (repo / ".git" / "index.lock", repo / ".git" / "worktrees" / wt.name / "index.lock"):
+            if cand.is_symlink() or cand.exists():
+                cand.unlink()
+        monkeypatch.undo()
+        _git(repo, "worktree", "remove", "--force", str(wt))
